@@ -9,3 +9,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | RFC | Title | Status |
 |---|---|---|
 | [0001](0001-how-rfcs-work.md) | How RFCs work | accepted |
+| [0007](0007-verification.md) | Verification | discussion |
