@@ -4,7 +4,9 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#12
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24)
+- **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
 
@@ -14,8 +16,8 @@ gets a **contract file** that records what it promises and how strongly. Compari
 whether a change breaks a caller or weakens a guarantee. The command line, `pnk`, starts with five commands. Exact
 formats are left to later RFCs.
 
-The concepts are those of RFC 0004 (the domain model), RFC 0005 (repository and versions), RFC 0006 (the store, in
-discussion) and RFC 0007 (verification, in discussion). If a name changes in the last two, this RFC follows.
+The concepts are those of RFC 0004 (the domain model), RFC 0005 (repository and versions), and RFC 0006 (the store) and
+RFC 0007 (verification), both in discussion. If a name changes in the last two, this RFC follows.
 
 ## Motivation
 
@@ -32,6 +34,7 @@ first tag. RFC 0001 also asks for a gate that catches a weakened guarantee, and 
 | **public surface** | Everything an app may depend on. A change to it follows RFC 0001's steps. |
 | **contract file** | One file per module, written by Pinky: what the module promises, and how strongly each rule is known to hold. |
 | **answer** | What every call returns: a value or a refusal. |
+| **part** | One operation in a flow's list. RFC 0004 called it a step. A **step** is now only a move of a run, and a whole flow is one step. |
 | **offered** | Said of an operation that other modules' flows may use and nobody can call alone. |
 
 ### The DSL
@@ -95,8 +98,8 @@ module Crossings
   exposes :schedule, :depart, :board_with_pass, :show_sailing, :sailings_with_room
 
   class BoardWithPass < Pinky::Flow
-    step Passes::UseRides, rides: :passengers # the flow's input `passengers` is this step's `rides`
-    step Board
+    part Passes::UseRides, rides: :passengers # the flow's input `passengers` is this part's `rides`
+    part Board
 
     ensures("every passenger who boards uses one ride") do |before, after, _input|
       before.pass.rides_left - after.pass.rides_left == after.sailing.aboard - before.sailing.aboard
@@ -127,9 +130,9 @@ Each concept has one form. The words are the ones people would use to talk about
 | operation | a class under `Pinky::Operation`, with `creates`, `changes` or `reads` | The verb says which of the three it is, and names the aggregate. |
 | guard, postcondition | `requires` and `ensures`, each with its sentence | Meyer's words for the two halves of a contract. |
 | invariant, machine | `invariant`, and `machine` with `on … from: … to: …` | RFC 0004's words. |
-| refusal | `refusal: :code`, on a guard, a rule or a machine; `next:` on a guard | The code is for programs. The sentence, and what to do next, are for people. |
+| refusal | `refusal: :code`, and `next:` beside it, on a guard, a rule or a machine | The code is for programs. The sentence, and what to do next, are for people. |
 | deciding, changing | `emits`, `def decide`, and `evolve` with `creates` and `on` | `decide` is a method because it is the app's own code. `evolve` is a table, with one line per event. |
-| flow | a class under `Pinky::Flow`, with one `step` per operation | A flow reads as its list of steps. |
+| flow | a class under `Pinky::Flow`, with one `part` per operation | A part is less than the whole, and only the whole flow happens or doesn't. |
 | listing | a class under `Pinky::Listing`, with `reads`, `where` and `answers` | It is a read over many aggregates, so it shares a read's words. |
 | what a call returns | `answers` | It is the only way a value leaves a module. |
 
@@ -139,11 +142,15 @@ A few conventions keep these keywords few:
   `BoardWithPass`.
 - **An id is named after its aggregate.** `changes Sailing` takes `sailing_id`, and `creates Sailing` answers with it.
   Nobody declares it.
-- **A flow asks for whatever its steps need** and no earlier step answered. `step Op, theirs: :ours` renames a value,
-  for example when two steps use two passes. A flow's `ensures` sees each aggregate under its id's name, without
+- **A flow asks for whatever its parts need** and no earlier part answered. `part Op, theirs: :ours` renames a value,
+  for example when two parts use two passes. A flow's `ensures` sees each aggregate under its id's name, without
   `_id`.
-- **An operation that emits can answer with values of its events.** `answers :number` lets a later step use a number
+- **An operation that emits can answer with values of its events.** `answers :number` lets a later part use a number
   that an earlier one decided. Nothing else about the event gets out.
+- **Every refusal an app declares can say what to do next.** A machine's `next:` goes with the status guard derived from it. A rule's
+  goes with any guard that refuses with the rule's code and has no `next:` of its own.
+- **The name `pinky` is reserved:** no input may use it, not even one renamed by a flow. A later RFC can then add call
+  options, such as a call's identity, under `pinky:`.
 
 **Types.** v0.1.0 has `Integer` with `min:` and `max:`, `String`, and `Pinky::Id` for the id of another aggregate.
 Every input is required.
@@ -155,10 +162,16 @@ that settles for less says so beside the rule, with a reason:
 invariant("…", accept: :searched, because: "the total multiplies two unknowns") { |order| … }
 ```
 
-It works the same way on a postcondition and a machine. The levels are spelled `:proved`, `:searched` and `:runtime`.
-This is the record RFC 0001 asks for when an app lowers its own rule, and without it the check fails (RFC 0007). A rule
-Pinky has no proof for yet, such as a flow's postcondition, needs no such line. When Pinky learns to prove a new sort of
-rule, expecting that proof from existing apps is a breaking change.
+It works the same way on a postcondition and a machine. The levels are spelled `:proved`, `:searched` and `:runtime`, and
+a level added later is accepted the same way. This is the record RFC 0001 asks for when an app lowers its own rule, and
+without it the check fails (RFC 0007).
+
+- **`because:` is required,** and an empty one fails the check.
+- **The accepted level is a floor.** The contract file records the level the rule really reaches. If that is higher,
+  `check` still passes and says so, with a `Next:` step to remove the line. If it is lower, the check fails.
+- **A gap in Pinky is not the app's choice.** A rule Pinky has no proof for yet, such as a flow's postcondition, needs no
+  such line, and the reason reported for its level says that the gap is Pinky's. When Pinky learns to prove a new sort of
+  rule, expecting that proof from existing apps is a breaking change.
 
 ### Calling an app
 
@@ -173,7 +186,8 @@ When `ok?` is true, `value` is a hash of what the call answers, or a list of the
 raised. A violation is a bug, so it raises `Pinky::Violation`. Pinky has two refusal codes of its own,
 `:invalid_input` and `:not_found`. All the others belong to the app.
 
-In tests, `Pinky.from_empty { … }` runs a block on an empty store and then puts the previous one back.
+In tests, `Pinky.from_empty { … }` runs a block on an empty store. Only the block and the threads it starts see that
+store. Every other thread keeps its own, so tests can run in parallel.
 
 ### What is public
 
@@ -182,10 +196,14 @@ In tests, `Pinky.from_empty { … }` runs a block on an empty store and then put
 | **The DSL** | Every spelling above, and what RFC 0004 says it means |
 | **Calls** | `ok?`, `value`, `refusal` with its `code`, `message` and `next`, `Pinky::Violation`, `Pinky.from_empty` |
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
-| **The contract file** | What it records, and its format once a later RFC settles it |
-| **The command line** | The commands, their options, `--json` output and exit codes |
+| **The contract file** | What it records. Its format is provisional |
+| **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
+
+**Provisional in v0.1.0: the format of the contract file, and `--json` output.** Both may change in any release, outside
+RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the format is provisional: a
+weakened guarantee is breaking from the first release.
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
@@ -194,17 +212,17 @@ depending on one is visible in the app's code. Four things are easily mistaken f
   text isn't.
 - **The interface between Pinky and a store.** RFC 0006 keeps it internal until a second store exists to judge it by.
 - **The form of an id.** It can be stored, passed and compared, and nothing more.
-- **The order of a listing.** It isn't promised until a listing can declare one (RFC 0006).
+- **The order of a listing.** It isn't promised until a listing can declare one (RFC 0006), and neither the guides nor
+  the console may suggest that it is.
 
-A new entry in this list needs an RFC. So "is it breaking?" has a first question with a clear answer: is it on the
-list?
+A new entry in this list needs an RFC. The first question of "is it breaking?" is then: is it on the list?
 
 ### The contract file
 
 Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes and offers:** each operation, flow and listing, with its inputs and their limits, what it
-  answers, and its refusal codes in the order they are judged;
+  answers, its guards' sentences, and its refusal codes in the order they are judged;
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search, and any
   lower level the app accepted, with the reason;
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
@@ -212,12 +230,9 @@ Each module has one, kept in the app's repository. It records:
 
 Three principles hold whatever the format:
 
-- **Pinky writes it, from the code, when a check passes.** Nobody edits it, so it can't promise what the code doesn't
-  do.
-- **The same code gives the same file,** on any machine. A level that depended on how busy the machine was would look
-  like a weakening.
-- **It is made to be reviewed.** A change to a promise shows up as a small change to this file, in the same pull
-  request.
+- **Pinky writes it, from the code, when a check passes.** Nobody edits it, so it can't promise what the code doesn't do.
+- **The same code gives the same file,** on any machine. A level that varied with the load would look like a weakening.
+- **It is made to be reviewed.** A changed promise is a small change to this file, in the same pull request.
 
 ### Comparing two contracts
 
@@ -225,21 +240,22 @@ A change to a module's contract is one of three kinds:
 
 | Kind | When |
 |---|---|
-| **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. An input is new, or its limits are tighter. An answered value is gone, or its type changed. A refusal code is new, renamed or judged in a different order. |
+| **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, or its level or its search bounds are lower. |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
-A new refusal code counts as breaking because a call that used to be accepted is now refused. A rule is known by its
-sentence, so a reworded rule shows as one gone and one new. Changes to events are shown but not judged until a store
-keeps history on disk, since no older event exists before that.
+A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
+seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
+rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences, so a
+reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
+and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk.
 
 **The gate, in principle.** For a framework PR, each registered app's code is the same on both sides, and only Pinky
-differs. So every difference between the two contracts was caused by Pinky. The gate refuses the PR if a difference
-is breaking or weakening and no accepted RFC lists it, under Contract changes or Rule changes. The RFC has to be
-accepted first: a PR can't bring its own permission. A level the gate doesn't know is not a pass (RFC 0007).
+differs. So every difference between the two contracts was caused by Pinky. If one is breaking or weakening, the gate
+refuses the PR, unless an RFC lists it under Contract changes or Rule changes. That RFC has to be accepted first: a PR
+can't bring its own permission. A level the gate doesn't know is not a pass (RFC 0007).
 
-**In an app's own changes,** the same comparison is a report. The app decides what to promise its own callers, and
-needs no RFC from anyone.
+**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
 
 ### The command line
 
@@ -269,14 +285,16 @@ typed as it is written in Ruby.
 - **Every failure ends with a `Next:` line** that says what to do. That includes a finding with two ways out, such as
   an unconfirmed case (RFC 0007). The line is always there. Its wording may change.
 - **`check`, `explain` and `diff` take `--json`.** They then print one JSON document and nothing else on standard
-  output, with the next step as a value in it. New values may be added, so a program ignores those it doesn't know.
+  output, with the next step as a value in it.
 
 ### Left to later RFCs
 
 | Topic | Why it waits |
 |---|---|
-| Format of the contract file and of `--json` | They follow from what a real check has to report. **Needed before the first tag,** since both are public from then on. |
-| More types, optional inputs, defaults, limits on text | They depend on what the prover can follow. |
+| Format of the contract file and of `--json` | They follow from what a real check has to report. They are provisional until that RFC, soon after the first tag. |
+| Paging and order for a listing | We need real apps first. Both are to arrive as compatible additions: optional inputs, and the same shape of answer. |
+| A call's identity | It needs a store that remembers calls. The name `pinky` is reserved for it. |
+| More types, optional inputs, defaults, limits on text | They depend on what the prover can follow. Limits on text come early. |
 | The spelling of a value for a field that older events lack | No event outlives the process yet. It comes with the on-disk format. |
 | The interface for writing a store | It takes a second store to judge it by. |
 | Generators beyond `new` | We need to see what people write by hand again and again. |
@@ -289,17 +307,17 @@ typed as it is written in Ruby.
 All are new, so all are *compatible*.
 
 - `Pinky::Module`, `exposes`, `offers`: new — a module says what others may use.
-- `Pinky::Aggregate`, `Pinky::Event`, `field`, `invariant`, `machine`, `evolve`: new — the state and its rules.
+- `Pinky::Aggregate`, `Pinky::Event`, `Pinky::Id`, `field`, `invariant`, `machine`, `evolve`: new — the state and its rules.
 - `Pinky::Operation`, `creates`, `changes`, `reads`, `emits`, `input`, `requires`, `ensures`, `answers`, `decide`: new
   — what an app can do.
-- `Pinky::Flow`, `step`: new — several operations as one.
+- `Pinky::Flow`, `part`: new — several operations as one.
 - `Pinky::Listing`, `where`: new — a read over many aggregates.
+- `refusal:`, `next:`: new — a code for programs, and a next step for people.
 - `accept:`, `because:`: new — an app records a lower level on purpose.
-- `Pinky::Id`: new — the type of a reference to another aggregate.
+- `pinky:` in a call: reserved — call options can come later without clashing with an app's inputs.
 - Answers, `Pinky::Violation`, `Pinky.from_empty`, `:invalid_input`, `:not_found`: new — how an app is called.
-- The contract file: new — what the gate compares.
-- `pinky-cli`, with `pnk new`, `check`, `explain`, `diff`, `console`, `--json` and exit codes 0, 1 and 2: new — the
-  command line.
+- The contract file: new, its format provisional — what the gate compares.
+- `pinky-cli`, `pnk` with its five commands, `--json` (its output provisional) and exit codes: new — the command line.
 
 ## Rule changes
 
@@ -313,59 +331,69 @@ None: there is no code and no app yet.
 
 **The prototype** (`pinky-shop-sample` at `5971540`; read for reasons, no code taken).
 
-- **Kept:**
-  - a contract file per module, generated by a passing check and never edited (`docs/guides/contracts.md`, §13);
-  - a comparison that refuses a breaking or weakening change unless an approved document, already on the base, lists
-    it (`README.md`, "Rule changes are gated"; `docs/design/contract-changes.md`);
-  - `requires` and `ensures`, and exit code 2 for "nothing to check".
-- **Changed:**
-  - **A new refusal code was compatible** if it came last (`contract-changes.md`, "Compatible"). Here it is breaking.
-  - **Its command line grew to 24 commands** (`bin/pnk help`, itself included). We start with 5, and each new
-    one needs an RFC.
-  - **An operation's kind took up to three lines** (`aggregate`, `effect`, `creates`). Now it takes one verb.
-  - **Verdicts once depended on the machine.** With a time limit on the solver, a busy machine left cases undecided
-    (`docs/design/proofs.md`, "A deterministic limit"). Hence "the same code gives the same file".
+- **Kept:** a contract file per module, written by a passing check (`docs/guides/contracts.md`, §13), and a comparison
+  that refuses a breaking or weakening change unless a document approved earlier lists it
+  (`docs/design/contract-changes.md`).
+- **Changed:** a new refusal code was compatible if it came last (same file, "Compatible"). Here it is breaking.
+- **Changed:** the command line grew to 24 commands (`bin/pnk help`). We start with 5, and each new one needs an RFC.
+- **Learned:** with a time limit on the solver, a busy machine left cases undecided (`docs/design/proofs.md`, "A
+  deterministic limit"). Hence "the same code gives the same file".
 
-**A throwaway sketch** runs every DSL spelling in this RFC, and lists each module's operations, refusal codes, events
-and rules from the classes alone. It is in the pull request. It shows that the spelling holds together, and nothing
-about checking, proving or the command line.
-
-**Bundler, tried for this RFC** (2.7.2, a scratch repository): an app that names `pinky-core`, and `pinky-cli` for
-development only, also gets the libraries `pinky-cli` depends on. So the app never has to name the verification
-library.
+**A throwaway sketch** in the pull request runs every DSL spelling in this RFC. It shows that the spelling holds
+together, and nothing about checking, proving or the command line.
 
 ## Grounding
 
 - **Ousterhout, *A Philosophy of Software Design*, ch. 4 (deep modules).** The test for each keyword was how much it
-  hides. `changes Sailing` stands for loading, the id, the missing case, the status guard, the transaction and
-  storing.
-- **Evans, *Domain-Driven Design*, ubiquitous language and published language.** The DSL uses RFC 0004's words. The
-  contract file is a module's published language, which is why it leaves out how anything is done.
-- **Metz, *Practical Object-Oriented Design in Ruby*, ch. 4 (flexible interfaces).** A public interface is explicit,
-  small and stable, and says what it does rather than how. **Departure:** she is wary of inheritance, and apps inherit
-  from our classes here. The hierarchy is one level deep, and an app never calls `super`.
+  hides. `changes Sailing` stands for loading, the id, the missing case, the status guard, the transaction and storing.
+- **Evans, *Domain-Driven Design*, ubiquitous language and published language.** One word, one meaning: hence `part`.
+  The contract file is a module's published language, so it leaves out how anything is done.
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 1.** Hyrum's Law: whatever can be observed
-  will be depended on. Hence a closed list, and a namespace that makes stepping outside it visible.
+  will be depended on. Hence a closed list. **Departure:** two observable formats are provisional, and we say so.
 - **Bertrand Meyer, "Applying 'Design by Contract'" (1992).** A subcontractor may ask less of the caller and promise
-  more, never the reverse. We apply his rule to the next version of a module, and the three kinds of change follow
-  from it.
+  more, never the reverse. The three kinds of change apply his rule to a module's next version.
+
 
 ## Alternatives
 
 1. **Do nothing, and call public whatever the first release contains.** Hyrum's Law would then write the list for us.
-2. **Configuration files instead of a Ruby DSL.** Easier for other tools to read. But guards and rules are code, and
-   the code that is proved must be the code that runs.
-3. **Public unless marked internal.** Less to write, but forgetting a mark would be a promise.
-4. **Keep the contract in memory and compare by running both versions.** No file to commit. But a reviewer would no
-   longer see a promise change.
-5. **`pnk call` instead of `console`.** Better for scripts, and worth adding once a store outlives the process.
+2. **Public unless marked internal.** Less to write, but forgetting a mark would be a promise.
+3. **`pnk call` instead of `console`.** Better for scripts, and worth adding once a store outlives the process.
 
 ## Unresolved questions
 
-1. **`step` means two things.** In a flow it is one operation of the list. In a run it is one move of the whole
-   system, and a flow is a single one. I kept RFC 0004's word for both. If that confuses a reader, the flow's keyword
-   should change, and it has to change before the first tag.
+None that block acceptance.
 
 ## Discussion
 
-None yet.
+### First round
+
+All four leads approve, at `149a53b`. tickoff marked one change as a blocker, and printfarm two. All three are taken.
+
+**Decided: a flow has parts, and `step` belongs to runs.** The draft used `step` for both, which confused printfarm, chirp
+and tickoff. storefront would have kept it in flows, where people write it every day. But RFC 0004 is accepted and defines
+a step as a move of the system, and RFC 0007 builds on that.
+- **printfarm's blocker** was the danger behind the word: "a crash can fall between steps" would seem to allow one between
+  a flow's operations. `part` makes no such claim. Using the rides and boarding are the two parts of one crossing.
+- printfarm's own word, `runs`, would give "run" a second meaning. So would chirp's `call`, which is a kind of step.
+
+**printfarm (lead):**
+- **Blocker:** reserve room for a call's identity. Taken as a reserved name. The identity itself waits for its own RFC.
+- `because:` can't be empty, and an accepted level is a floor. Taken. chirp asked for the first too.
+- Show a refusal that is gone beside the rules it protected. Taken.
+- `from_empty` must not empty the store under other threads. Taken, for chirp's parallel tests too.
+
+**tickoff (lead):**
+- **Blocker:** `next:` on a machine's refusal and on a rule's. Taken. The commonest "no" is a status, and it has to help.
+- Don't let the order of a listing look promised. Taken.
+
+**storefront (lead):**
+- Say when a rule reaches more than was accepted. Taken, without failing the check, so a better prover breaks no app.
+- On RFC 0007: a level held back by Pinky must not read as the app's choice. Taken here, where levels are spelled.
+
+**chirp (lead):**
+- A new guard under an old code went unseen. Taken: guards are recorded, and what still can't be seen is named.
+- `accept:` takes any level, and paging arrives compatibly. Taken. Limits on text come early, but without a date.
+
+**All four** agree that a new refusal code is breaking. **The maintainer** made the two formats provisional, as decided in
+issue #6: fixed before any real check has run, they would be guesses that apps then pay for.
