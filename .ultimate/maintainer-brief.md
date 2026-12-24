@@ -113,7 +113,10 @@ all of them that still keeps Pinky's promise.
 
 ## Standing decisions (card 1404)
 
-- ~~The framework's CI runs every app's checks and proofs~~ Reversed by Sophie on 2026-12-24: Pinky's CI never runs app repositories. Apps pin versions, and they own their upgrades and migrations.
+- **Dependencies point one way: apps depend on Pinky, never the reverse** (Sophie, 2026-12-24: "circular dependency we
+  want to avoid at all costs"). Pinky's merges, releases and CI never wait on an app's code, repository, CI or
+  migration, and nothing in Pinky names or registers an app. Pinky's CI runs only its own libraries and example apps.
+  Apps pin versions, and they own their upgrades and migrations. This replaces card 1404's cross-app CI gate (RFC 0009).
 - Apps pin released versions.
 - Each lead runs on a different model with its own priorities.
 - You report weekly measures to Sophie: time from RFC to merge, extensions migrated, breaking changes, and how each
