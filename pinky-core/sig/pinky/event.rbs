@@ -1,0 +1,4 @@
+module Pinky
+  class Event < Internal::Value
+  end
+end

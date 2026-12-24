@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    class Answer < Data
+      # escape: what a call answers with depends on the operation (RFC 0010, "Left to later RFCs").
+      attr_reader value: Hash[Symbol, untyped]?
+      attr_reader refusal: Refusal?
+
+      # escape: as for value.
+      def self.new: (?value: Hash[Symbol, untyped]?, ?refusal: Refusal?) -> instance
+      # escape: as for value.
+      def initialize: (?value: Hash[Symbol, untyped]?, ?refusal: Refusal?) -> void
+      def ok?: () -> bool
+    end
+  end
+end

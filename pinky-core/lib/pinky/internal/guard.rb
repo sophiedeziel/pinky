@@ -5,6 +5,7 @@ module Pinky
     # A condition on the state and the input under which a call may go ahead, as declared (RFC 0004). The sentence is
     # the message of its refusal.
     Guard = Data.define(:sentence, :condition, :refusal, :next) do
+      # @implements Guard
       include Condition
 
       def initialize(sentence:, condition:, refusal: nil, next: nil)

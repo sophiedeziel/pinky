@@ -1,0 +1,28 @@
+module Pinky
+  module Internal
+    class Declaration
+      @operation: singleton(Operation)
+
+      def self.check: (singleton(Operation) operation) -> void
+      def initialize: (singleton(Operation) operation) -> void
+      def check: () -> void
+
+      private
+
+      def aggregate: () -> kind
+      def check_machine: (Machine machine) -> void
+      def check_move: (Machine machine, Machine::Move move, Hash[event_class, bool] creating) -> void
+      def misfit: (String problem, String next_step) -> bot
+      def check_input: () -> void
+      def check_read: () -> void
+      def check_events: () -> void
+      def check_creation: (Array[Evolve::Line] lines) -> void
+      def check_decide: () -> void
+      def check_event_answers: () -> void
+      def check_blocks: () -> void
+      def check_parameters: (Array[Guard] | Array[Rule] conditions, Integer given) -> void
+      def decides?: () -> bool
+      def fail_with: (String problem, String next_step) -> bot
+    end
+  end
+end

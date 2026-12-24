@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    class Refusal < Data
+      attr_reader code: Symbol
+      attr_reader message: String
+      attr_reader next: String?
+
+      def self.new: (code: Symbol, message: String, next: String?) -> instance
+    end
+  end
+end

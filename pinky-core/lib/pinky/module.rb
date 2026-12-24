@@ -21,21 +21,24 @@ module Pinky
     # Names the operations that anyone may call: `exposes :board` makes `Crossings.board(…)` run `Board`. Without any,
     # returns those declared.
     def exposes(*names)
-      return @exposes || [].freeze if names.empty?
+      return (@exposes || []).freeze if names.empty?
 
-      @exposes = show("exposes", names, @exposes)
+      @exposes = shown = show("exposes", names, @exposes)
       names.each do |name|
         define_singleton_method(name) do |*unnamed, **values|
+          # escape: Ruby's own signature forgets that self is still this module, and what the block is given.
+          # @type self: ::Module & Module
+          # @type var values: Internal::given
           Internal.call(operation(name), values, unnamed:)
         end
       end
-      @exposes
+      shown
     end
 
     # Names the operations that other modules' flows may use, and that nobody can call alone. Without any, returns
     # those declared.
     def offers(*names)
-      return @offers || [].freeze if names.empty?
+      return (@offers || []).freeze if names.empty?
 
       @offers = show("offers", names, @offers)
     end
@@ -92,12 +95,11 @@ module Pinky
     end
 
     def method_missing(name, ...)
-      return super unless offers.include?(name)
+      # escape: every object has a method_missing, but Ruby's own signatures leave it out.
+      return super unless offers.include?(name) # steep:ignore UnexpectedSuper
 
       raise NoMethodError.new("#{self} offers #{name} to flows only, so nobody can call it alone.\n" \
                               "Next: call a flow that uses it, or add it to exposes instead.", name, receiver: self)
     end
-
-    def respond_to_missing?(...) = super
   end
 end

@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    class Guard < Data
+      include Condition
+
+      attr_reader sentence: String
+      attr_reader condition: Proc
+      attr_reader refusal: Symbol
+      attr_reader next: String?
+
+      def self.new: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?) -> instance
+      def initialize: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?) -> void
+    end
+  end
+end

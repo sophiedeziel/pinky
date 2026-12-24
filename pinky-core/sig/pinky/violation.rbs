@@ -1,0 +1,4 @@
+module Pinky
+  class Violation < Exception
+  end
+end

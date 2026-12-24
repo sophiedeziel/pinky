@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    class Call
+      NOT_FOUND_NEXT: String
+
+      @operation: singleton(Operation)
+      @store: StandIn
+
+      def initialize: (singleton(Operation) operation, StandIn store) -> void
+      def run: (given values, ?Array[top] unnamed) -> Answer
+
+      private
+
+      def kind: () -> kind
+      def name_inputs: () -> String
+      def judge_input: (given values) -> [Id?, Input | Refusal]
+      def load: (Id id) -> Aggregate?
+      def keep: (Id? id, Array[Event] events) -> Hash[Symbol, Id]
+      def not_found: () -> Refusal
+    end
+  end
+end

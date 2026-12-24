@@ -157,6 +157,17 @@ class MachineTest < Minitest::Test
     assert_equal({ status: :boarding, aboard: 0 }, show(id))
   end
 
+  def test_an_event_decided_before_the_creation_is_a_violation
+    too_early = Class.new(Pinky::Operation) do
+      creates Sailing
+      emits SailingScheduled, PassengersBoarded
+      def decide(_) = [PassengersBoarded.new(passengers: 1), SailingScheduled.new(capacity: 1)]
+    end
+
+    error = assert_raises(Pinky::Violation) { call(too_early) }
+    assert_match(/PassengersBoarded while the sailing doesn't exist yet/, error.message)
+  end
+
   def test_a_replay_never_refuses_a_move
     state = fold(SailingDeparted.new, PassengersBoarded.new(passengers: 1))
 

@@ -6,3 +6,7 @@ gem "pinky-core", path: "pinky-core"
 
 gem "minitest"
 gem "rake"
+
+# rake types (RFC 0010). Pinned exactly: a new version can find new errors in unchanged code.
+gem "rbs", "4.4.0", require: false
+gem "steep", "2.2.0", require: false
