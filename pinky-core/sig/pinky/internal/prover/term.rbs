@@ -1,0 +1,31 @@
+module Pinky
+  module Internal
+    module Prover
+      module Term
+        class Unknown < Data
+          attr_reader name: Symbol
+
+          def self.new: (Symbol name) -> instance
+          def to_smt: () -> String
+        end
+
+        class Constant < Data
+          attr_reader value: Integer
+
+          def self.new: (Integer value) -> instance
+          def to_smt: () -> String
+        end
+
+        class Application < Data
+          attr_reader function: Symbol
+          attr_reader arguments: Array[term]
+
+          def self.new: (Symbol function, Array[term] arguments) -> instance
+          def to_smt: () -> String
+        end
+
+        def self.apply: (Symbol function, *term arguments) -> Application
+      end
+    end
+  end
+end

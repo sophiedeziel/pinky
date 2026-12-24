@@ -2,3 +2,4 @@
 dependencies:
   - name: did_you_mean
   - name: securerandom
+  - name: timeout

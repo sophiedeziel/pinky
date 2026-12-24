@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    module Prover
+      # What the prover knows of a value.
+      type term = Term::Unknown | Term::Constant | Term::Application
+
+      # Questions already answered on a path, in order.
+      type answers = Array[[term, bool]]
+    end
+  end
+end

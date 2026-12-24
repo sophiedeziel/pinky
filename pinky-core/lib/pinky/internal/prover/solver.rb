@@ -23,11 +23,13 @@ module Pinky
         OUT_OF_WORK = /canceled|resource limit/
         private_constant :CHECK, :OUT_OF_WORK
 
-        def self.open(**)
-          solver = new(**)
-          yield solver
-        ensure
-          solver&.close
+        def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
+          solver = new(command:, max_work:, timeout:)
+          begin
+            yield solver
+          ensure
+            solver.close
+          end
         end
 
         def initialize(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
@@ -38,21 +40,25 @@ module Pinky
 
         # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
         def ask(conditions, unknowns)
-          answer = Timeout.timeout(@timeout) { answer_to(conditions, unknowns) }
-          answered = true
-          answer
-        rescue Timeout::Error
-          Unsettled.new("Z3 took more than #{@timeout} seconds")
-        ensure
-          # What Z3 still has to say must never be read as the answer to the next question.
-          close unless answered
+          answered = false
+          begin
+            answer = Timeout.timeout(@timeout) { answer_to(conditions, unknowns) }
+            answered = true
+            answer
+          rescue Timeout::Error
+            Unsettled.new("Z3 took more than #{@timeout} seconds")
+          ensure
+            # What Z3 still has to say must never be read as the answer to the next question.
+            close unless answered
+          end
         end
 
         def close
-          return unless @z3
+          z3 = @z3 or return
 
-          Process.kill(:KILL, @z3.pid)
-          @z3.close
+          pid = z3.pid
+          Process.kill(:KILL, pid) if pid
+          z3.close
           @z3 = nil
         end
 
@@ -85,7 +91,7 @@ module Pinky
         def value_of(name)
           case answer = put("(eval #{Term::Unknown.new(name).to_smt} :completion true)")
           when /\A\d+\z/ then Integer(answer, 10)
-          when /\A\(- (\d+)\)\z/ then -Integer($1, 10)
+          when /\A\(- (\d+)\)\z/ then Integer("-#{$1}", 10)
           else raise SolverFault, answer
           end
         end

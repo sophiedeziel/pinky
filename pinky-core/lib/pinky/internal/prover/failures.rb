@@ -9,6 +9,8 @@ module Pinky
 
       # The Ruby has no translation the solver understands.
       NoTranslation = Data.define(:reason, :location) do
+        # @implements NoTranslation
+
         def message = <<~TEXT.chomp
           The prover can't follow this code: #{reason}, at #{location}.
           Next: change the code so that the prover can follow it, or #{ACCEPT}.
@@ -17,6 +19,8 @@ module Pinky
 
       # The question was translated, and the solver has no answer.
       Unsettled = Data.define(:reason) do
+        # @implements Unsettled
+
         def message = <<~TEXT.chomp
           The solver can't settle the question: #{reason}.
           Next: simplify the arithmetic (multiplying two unknown amounts is the usual cause), or #{ACCEPT}.
