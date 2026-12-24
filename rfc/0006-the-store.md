@@ -206,8 +206,8 @@ None: there is no code and no app yet.
 
 **A throwaway sketch** of these five actions, in 16 lines of Ruby, is in the pull request. A flow refused at its
 second step leaves both histories unchanged. Four threads making 160 attempts to use 100 rides end with 0 rides left and
-100 passengers aboard. Listing 10,000 aggregates of 10 events took about 45 ms, and of 100 events about 410 ms (Ruby 3.4.4
-on one Mac). The fold was written by hand, so expect Pinky's own to be slower.
+100 passengers aboard. Listing 10,000 aggregates of 10 events took 32 to 37 ms, and of 100 events 338 to 577 ms (three runs,
+Ruby 3.4.4 on one busy Mac). The fold was written by hand, so expect Pinky's own to be slower.
 
 ## Grounding
 
@@ -286,5 +286,5 @@ first as input, and that is acceptable in memory. All four also confirm that one
 - Name the retried create as a gap, instead of dismissing it in Alternative 3. Taken, as a row of its own.
 - The shared test suite should race threads. Taken.
 - On #7: a call that keeps losing must end with an error the caller sees, after a limited number of attempts, and never
-  with a refusal or a silent wait. Taken as a principle for every store. The limit itself waits for the first store that can
-  have a conflict.
+  with a refusal or a silent wait. Taken as a principle for every store. The limit itself waits for the first store that
+  can have a conflict.
