@@ -30,9 +30,14 @@ module Pinky
           @code = code
           @max_paths = max_paths
           @max_questions = max_questions
+          @watch = Watch.new
         end
 
-        def paths
+        def paths = @watch.open { follow_all }
+
+        private
+
+        def follow_all
           followed = []
           turns = [[]]
           while (turn = turns.pop)
@@ -45,8 +50,6 @@ module Pinky
           followed
         end
 
-        private
-
         def follow(walk)
           outcome = run(walk)
           walk.finish
@@ -55,23 +58,11 @@ module Pinky
 
         def run(walk)
           integers = @unknowns.map { |name| SymbolicInteger.new(Term::Unknown.new(name), walk) }
-          Returned.new(watching(walk) { @code.call(*integers) })
+          Returned.new(@watch.over(walk) { @code.call(*integers) })
         rescue Walk::Stopped
           nil # the walk knows why
         rescue StandardError => e
           Raised.new(e)
-        end
-
-        # Tells the walk about two errors as they are raised, because the app's code could rescue them and go on.
-        # Some of Ruby's own methods want a real Integer, and raise a TypeError for what stands for one.
-        def watching(walk, &)
-          TracePoint.new(:raise) do |event|
-            error = event.raised_exception
-            walk.note_stopped(error) if error.instance_of?(Walk::Stopped)
-            next unless error.instance_of?(TypeError)
-
-            walk.note("it raises a TypeError, maybe only for an unknown value (#{error.message})")
-          end.enable(&)
         end
 
         def not_followed(turn)

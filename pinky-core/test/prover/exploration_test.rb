@@ -85,6 +85,60 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { |a| 10.gcd(a) rescue 0 }
   end
 
+  def test_a_type_error_that_the_code_raises_is_its_own_error
+    [
+      ->(_) { raise TypeError, "nozzle must be set" },
+      ->(_) { fail TypeError.new("nozzle must be set") },
+      ->(_) { [1].each { raise TypeError, "nozzle must be set", caller } }
+    ].each do |code|
+      outcome = Exploration.paths(:a, &code).first.outcome
+      assert_instance_of Raised, outcome
+      assert_equal "nozzle must be set", outcome.error.message
+    end
+    assert_equal [Returned.new(1)], Exploration.paths(:a) { raise TypeError rescue 1 }.map(&:outcome)
+  end
+
+  def test_a_type_error_of_ruby_next_to_one_of_the_code_is_still_noticed
+    assert_no_translation { |a| (raise TypeError rescue 10.gcd(a)) rescue 0 }
+    assert_no_translation { |a| raise TypeError, 10.gcd(a).to_s rescue 0 }
+    failing = Class.new(StandardError) { def initialize(value) = super(10.gcd(value)) }
+    assert_no_translation { |a| raise failing, a rescue 0 }
+    failing = Class.new(StandardError) { def initialize(_) = super(Integer(nil)) }
+    assert_no_translation { |a| raise failing, a rescue 0 }
+  end
+
+  # Found in the review of #44: this was proved to be 1 for every value, and it is 5 for 5.
+  def test_code_that_starts_a_thread_has_no_translation
+    outcome = Exploration.paths(:a) { |a| Thread.new { 5.gcd(a) rescue 1 }.value }.first.outcome
+    assert_equal "it starts a thread or a process", outcome.reason
+
+    assert_no_translation { |a| Thread.start { 5.gcd(a) rescue 1 }.value }
+    assert_no_translation { |a| Thread.fork { 5.gcd(a) rescue 1 }.value }
+    assert_no_translation { |a| Class.new(Thread).new { 5.gcd(a) rescue 1 }.value }
+    assert_no_translation do |a|
+      Thread.new { 5.gcd(a) }.value
+    rescue Exception
+      1
+    end
+  end
+
+  def test_code_that_starts_a_process_or_a_ractor_has_no_translation
+    assert_no_translation { fork { exit! } }
+    assert_no_translation { Process.fork { exit! } }
+    assert_no_translation { Kernel.fork { exit! } }
+    assert_no_translation { |a| Ractor.new(a) { |b| 5.gcd(b) rescue 1 } }
+  end
+
+  def test_a_type_error_in_a_thread_that_was_already_running_is_noticed
+    questions = Queue.new
+    answers = Queue.new
+    worker = Thread.new { answers << (5.gcd(questions.pop) rescue 1) }
+
+    assert_no_translation { |a| questions << a; answers.pop }
+  ensure
+    worker.kill
+  end
+
   def test_what_would_need_a_guess_has_no_translation
     assert_no_translation { |a| "#{a} rides" }
     assert_no_translation { |a| { 1 => :one }[a] }
