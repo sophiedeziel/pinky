@@ -1,8 +1,17 @@
 {
   "modelFamilies": {
     "families": {
-      "default": { "model": "claude-code/claude-opus-5-6", "thinking": "high" }
+      "default": {
+        "model": "claude-code/claude-opus-5-6",
+        "thinking": "high"
+      }
     }
   },
-  "capacity": { "maxBranches": 2 }
+  "capacity": {
+    "maxBranches": 2
+  },
+  "app": {
+    "name": "Ultimate - pinky",
+    "icon": "assets/logo.png"
+  }
 }

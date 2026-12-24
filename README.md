@@ -1,3 +1,5 @@
+<img src="assets/logo.png" width="96" alt="">
+
 # Pinky
 
 Pinky is a Ruby framework where every operation is a contract. Rules about stored state are declared once and
