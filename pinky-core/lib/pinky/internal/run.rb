@@ -1,0 +1,72 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # A sequence of steps from the empty system (RFC 0007, "A run is a sequence of steps"). Each step has a kind and the
+    # values needed to play it again. A refused call is a step too, and leaves the state unchanged (RFC 0004).
+    class Run < Data.define(:steps)
+      # The kinds of step this version knows. v0.1.0 has one: an operation called with its input. Flows come with #21.
+      KINDS = %i[call].freeze
+
+      # `values` are the call's input by name, its own id included. An id is the one the run made (Run.made), or one
+      # that no run makes (Run.missing).
+      Step = Data.define(:kind, :operation, :values)
+
+      # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
+      # :violation with the message of a broken rule, or :error with the message of another bug in the app's code: any
+      # other Pinky::Violation, or a StandardError that it raised.
+      Outcome = Data.define(:verdict, :code, :message)
+
+      # The id of the aggregate that the run creates `number`th, counting every kind, from 1.
+      def self.made(kind, number) = Internal.id(kind, number)
+
+      # An id of `kind` that no run makes.
+      def self.missing(kind) = Internal.id(kind, 0)
+
+      # What a step came to when the app's code raised `error`, a StandardError.
+      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
+
+      # The number of steps. A run with a step of a kind this version doesn't know isn't counted (RFC 0007).
+      def size = known.steps.size
+
+      # Plays the run again as plain Ruby, through the calls an app makes, on an empty store (Pinky.from_empty), and gives
+      # the outcome of each step. A run with a step of a kind this version doesn't know isn't played, since skipping it
+      # would play another run.
+      def replay
+        steps = known.steps
+        made = Hash.new
+        Pinky.from_empty { steps.map { |step| play(step, made) } }
+      end
+
+      private
+
+      # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place.
+      def play(step, made)
+        operation = step.operation
+        answer = Internal.call(operation, step.values.transform_values { |value| made.fetch(value, value) })
+        # An operation answers with a hash; only a listing answers with rows.
+        value = answer.value
+        if value.is_a?(Hash) && operation.verb == :creates
+          made[Run.made(operation.aggregate, made.size + 1)] = value.fetch(operation.id_name)
+        end
+        answer.ok? ? accepted : refused(answer.refusal)
+      rescue Violation => e
+        Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
+      rescue StandardError => e
+        Run.error(e)
+      end
+
+      def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)
+
+      def refused(refusal) = Outcome.new(verdict: :refused, code: refusal&.code, message: refusal&.message)
+
+      def known
+        unknown = steps.find { |step| !KINDS.include?(step.kind) } or return self
+
+        raise ArgumentError, "this run has a step of the kind #{unknown.kind.inspect}, which this version of Pinky doesn't " \
+                             "know, so it can be shown but neither played nor counted.\n" \
+                             "Next: use the version of Pinky that made the run, or one that knows #{unknown.kind.inspect}."
+      end
+    end
+  end
+end

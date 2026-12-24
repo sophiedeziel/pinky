@@ -2,10 +2,10 @@
 
 require_relative "pinky/version"
 require_relative "pinky/id"
+require_relative "pinky/violation"
 require_relative "pinky/internal"
 require_relative "pinky/event"
 require_relative "pinky/aggregate"
-require_relative "pinky/violation"
 require_relative "pinky/operation"
 require_relative "pinky/listing"
 require_relative "pinky/module"
