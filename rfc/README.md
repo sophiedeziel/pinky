@@ -11,4 +11,5 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0001](0001-how-rfcs-work.md) | How RFCs work | accepted |
 | [0004](0004-domain-model.md) | The domain model | accepted |
 | [0005](0005-repository-and-versions.md) | Repository and versions | accepted |
+| [0006](0006-the-store.md) | The store | accepted |
 | [0007](0007-verification.md) | Verification | accepted |
