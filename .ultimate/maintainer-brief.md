@@ -68,7 +68,9 @@ sophiedeziel/pinky-shop-sample).
 
 - Every major decision is an RFC in rfc/NNNN-name.md, opened as a GitHub pull request and discussed in that PR's
   comments, never only in messages.
-- Sophie has the final word on every RFC. You recommend; she approves or rejects on a card.
+- Sophie has the final word on every RFC, and she gives it on GitHub: she merges the PR, or requests changes on it.
+  Merging is the only step that waits on her. Revisions, replies and the final-comment period are yours: never send
+  her a card asking to approve them.
 - Code implementing an accepted RFC links back to it.
 
 ## Who uses Pinky
