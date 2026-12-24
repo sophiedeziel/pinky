@@ -4,6 +4,8 @@ module Pinky
   module Internal
     # The values a caller passes to an operation (RFC 0004). Input that doesn't fit is refused, never raised.
     class Input < Value
+      REFUSED_NEXT = "Correct the input, and call again."
+
       def self.field(name, ...)
         Names.check_input(name)
         super
@@ -12,8 +14,10 @@ module Pinky
       # The input made of `values`, or the refusal `:invalid_input` that says what is wrong with them (RFC 0008).
       def self.judge(values)
         found = problem(values)
-        found ? Refusal.new(code: :invalid_input, message: found, next: nil) : new(**values)
+        found ? refusal(found) : new(**values)
       end
+
+      def self.refusal(problem) = Refusal.new(code: :invalid_input, message: problem, next: REFUSED_NEXT)
     end
 
     # `input { field … }`, for a class that takes input, such as an operation.

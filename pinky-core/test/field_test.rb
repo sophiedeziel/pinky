@@ -2,8 +2,11 @@
 
 require "minitest/autorun"
 require "pinky"
+require_relative "support/misdeclared"
 
 class FieldTest < Minitest::Test
+  include Misdeclared
+
   Field = Pinky::Internal::Field
 
   def test_the_types_of_v010
@@ -12,7 +15,7 @@ class FieldTest < Minitest::Test
 
   def test_any_other_type_is_refused_when_declared
     [Float, Rational, Symbol, Hash, "Integer"].each do |type|
-      assert_raises(ArgumentError) { Field.declare(:x, type) }
+      assert_misdeclared { Field.declare(:x, type) }
     end
   end
 
@@ -46,23 +49,23 @@ class FieldTest < Minitest::Test
   def test_an_id_is_a_pinky_id
     pass = Field.declare(:pass_id, Pinky::Id)
 
-    assert_nil pass.problem(Pinky::Internal.id("p1"))
+    assert_nil pass.problem(Pinky::Internal.id(:any, "p1"))
     assert_match(/pass_id must be an id/, pass.problem("p1"))
   end
 
   def test_limits_are_integers_and_in_order
-    assert_raises(ArgumentError) { Field.declare(:x, Integer, min: 0.5) }
-    assert_raises(ArgumentError) { Field.declare(:x, Integer, max: true) }
-    assert_raises(ArgumentError) { Field.declare(:x, Integer, min: 2, max: 1) }
+    assert_misdeclared { Field.declare(:x, Integer, min: 0.5) }
+    assert_misdeclared { Field.declare(:x, Integer, max: true) }
+    assert_misdeclared { Field.declare(:x, Integer, min: 2, max: 1) }
     assert_equal 2, Field.declare(:x, Integer, min: 2, max: 2).max
   end
 
   def test_only_an_integer_has_limits
-    assert_raises(ArgumentError) { Field.declare(:x, String, max: 10) }
-    assert_raises(ArgumentError) { Field.declare(:x, Pinky::Id, min: 1) }
+    assert_misdeclared { Field.declare(:x, String, max: 10) }
+    assert_misdeclared { Field.declare(:x, Pinky::Id, min: 1) }
   end
 
   def test_a_name_is_a_symbol
-    assert_raises(ArgumentError) { Field.declare("x", Integer) }
+    assert_misdeclared { Field.declare("x", Integer) }
   end
 end
