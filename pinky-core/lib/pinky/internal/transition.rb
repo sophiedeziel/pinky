@@ -49,8 +49,10 @@ module Pinky
         @operation.emits.none? { |event| machine.allows?(machine.status_of(before), event) }
       end
 
+      # The first event in `emits` decides, so that the same call always gets the same code.
       def wrong_status(before)
-        Refusal.new(code: machine.refusal, message: "the #{status_words(before)}", next: machine.next)
+        code, next_step = machine.refusal_for(@operation.emits.first)
+        Refusal.new(code:, message: "the #{status_words(before)}", next: next_step)
       end
 
       def status_words(state) = "#{Names.words(@operation.aggregate)} is #{machine.status_of(state).name.tr("_", " ")}"
@@ -64,9 +66,11 @@ module Pinky
         @operation.aggregate.evolve.apply(state, event)
       end
 
-      # A guard with no next step of its own takes the one of a rule with its code (RFC 0008, "The DSL").
+      # A guard with no next step of its own takes the one of a rule, or a machine's line, with its code (RFC 0008, "The
+      # DSL").
       def refusal(guard)
-        rules = [*@operation.aggregate.invariants, *@operation.postconditions, *machine]
+        rules = [*@operation.aggregate.invariants, *@operation.postconditions, *machine,
+                 *machine&.moves&.select(&:refusal)]
         next_step = guard.next || rules.find { |rule| rule.refusal == guard.refusal && rule.next }&.next
         Refusal.new(code: guard.refusal, message: guard.sentence, next: next_step)
       end

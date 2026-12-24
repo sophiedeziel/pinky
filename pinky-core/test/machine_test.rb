@@ -184,7 +184,7 @@ class MachineTest < Minitest::Test
     machine = Sailing.machine
 
     assert_equal %i[boarding held_up departed departed_late], machine.statuses
-    assert_equal [SailingDelayed, :boarding, :held_up], machine.moves[2].deconstruct
+    assert_equal [SailingDelayed, :boarding, :held_up, nil, nil], machine.moves[2].deconstruct
     assert_equal [:status, :not_boarding, "Take the next ferry.", nil, nil],
                  [machine.name, machine.refusal, machine.next, machine.accept, machine.because]
   end
@@ -194,6 +194,98 @@ class MachineTest < Minitest::Test
   def misdeclared(words, **options, &)
     options = { refusal: :no, **options }
     assert_match(words, assert_misdeclared { aggregate { machine(:status, **options, &) } }.message)
+  end
+
+  # tickoff's projects, from the review of #46.
+  class ProjectCreated < Pinky::Event; end
+  class ProjectRenamed < Pinky::Event; end
+  class ProjectArchived < Pinky::Event; end
+  class ProjectUnarchived < Pinky::Event; end
+
+  class Project < Pinky::Aggregate
+    machine :status, refusal: :archived, next: "Unarchive the project first, or pick another one." do
+      on ProjectCreated, to: :active
+      on ProjectRenamed, from: :active
+      on ProjectArchived, from: :active, to: :archived, next: "Nothing to do: it is in the archive."
+      on ProjectUnarchived, from: :archived, to: :active, refusal: :not_archived, next: "The project is already active."
+    end
+
+    evolve do
+      creates(ProjectCreated) { |_| new }
+      on ProjectRenamed
+      on ProjectArchived
+      on ProjectUnarchived
+    end
+  end
+
+  def self.project(verb, *events, &guards)
+    Class.new(Pinky::Operation) do
+      public_send(verb, Project)
+      emits(*events)
+      class_eval(&guards) if guards
+      define_method(:decide) { |*| [events.first.new] }
+    end
+  end
+
+  Create = project(:creates, ProjectCreated)
+  Rename = project(:changes, ProjectRenamed)
+  Archive = project(:changes, ProjectArchived)
+  Unarchive = project(:changes, ProjectUnarchived)
+
+  def created = call(Create).value.fetch(:project_id)
+  def archived = created.tap { |id| call(Archive, project_id: id) }
+  def refusal(operation, id) = call(operation, project_id: id).refusal&.deconstruct
+
+  def test_renaming_an_archived_project_gets_the_machine_s_refusal
+    assert_equal [:archived, "the project is archived", "Unarchive the project first, or pick another one."],
+                 refusal(Rename, archived)
+  end
+
+  def test_archiving_twice_gets_the_next_step_of_its_line
+    assert_equal [:archived, "the project is archived", "Nothing to do: it is in the archive."], refusal(Archive, archived)
+  end
+
+  def test_unarchiving_an_active_project_gets_the_refusal_of_its_line
+    assert_equal [:not_archived, "the project is active", "The project is already active."], refusal(Unarchive, created)
+    assert_nil refusal(Unarchive, archived)
+  end
+
+  def test_the_first_event_in_emits_decides_the_refusal
+    codes = [[ProjectArchived, ProjectRenamed], [ProjectRenamed, ProjectArchived]].map do |events|
+      refusal(self.class.project(:changes, *events), archived).last
+    end
+
+    assert_equal ["Nothing to do: it is in the archive.", "Unarchive the project first, or pick another one."], codes
+  end
+
+  def test_a_line_with_its_own_code_never_takes_the_machine_s_next_step
+    machine = Pinky::Internal::Machine.new(:status, refusal: :archived, next: "Unarchive it first.")
+    machine.on(ProjectUnarchived, from: :archived, to: :active, refusal: :not_archived)
+
+    assert_equal [:not_archived, nil], machine.refusal_for(ProjectUnarchived)
+  end
+
+  def test_the_refusal_of_one_line_answers_for_the_event_in_every_status
+    machine = Pinky::Internal::Machine.new(:status, refusal: :closed)
+    machine.on(SailingDeparted, from: :boarding, to: :departed)
+    machine.on(SailingDeparted, from: :held_up, to: :departed, refusal: :gone, next: "Take the next ferry.")
+
+    assert_equal [:gone, "Take the next ferry."], machine.refusal_for(SailingDeparted)
+  end
+
+  def test_a_guard_with_a_line_s_code_takes_its_next_step
+    guarded = self.class.project(:changes, ProjectRenamed) { requires("never", refusal: :not_archived) { |_, _| false } }
+
+    assert_equal [:not_archived, "never", "The project is already active."], refusal(guarded, created)
+  end
+
+  def test_a_line_s_refusal_that_can_not_be_right_is_refused
+    misdeclared(/Pinky's own code/) { on SailingDeparted, from: :boarding, refusal: :not_found }
+    misdeclared(/no status refuses it/) { on SailingScheduled, to: :boarding, refusal: :full }
+    misdeclared(/on two lines/) do
+      on SailingDeparted, from: :boarding, refusal: :gone
+      on SailingDeparted, from: :held_up, next: "Wait."
+    end
   end
 
   def test_a_line_that_can_not_be_right_is_refused

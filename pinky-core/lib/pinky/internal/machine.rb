@@ -6,7 +6,8 @@ module Pinky
     # It alone writes the status. The status guards are derived from it.
     class Machine
       # One line. `from` is nil for an event that creates, and `to` is nil when the status stays as it is.
-      Move = Data.define(:event, :from, :to)
+      # `refusal` and `next` are the line's own, or nil.
+      Move = Data.define(:event, :from, :to, :refusal, :next)
 
       # `name` is what the state calls its status. The rest is as on any Rule.
       attr_reader :name, :refusal, :next, :accept, :because, :moves
@@ -28,8 +29,9 @@ module Pinky
         @moves = []
       end
 
-      # An event that may happen, in the status `from` when the aggregate exists, and the status it leads to.
-      def on(event, from: nil, to: nil)
+      # An event that may happen, in the status `from` when the aggregate exists, and the status it leads to. `refusal`
+      # and `next` answer a call that comes when this event may not happen, in place of the machine's.
+      def on(event, from: nil, to: nil, refusal: nil, next: nil)
         unless event.is_a?(Class) && event < Event
           Internal.misdeclared "the machine #{name} has a line for a class under Pinky::Event, got #{event.inspect}",
                                "name an event's class."
@@ -49,7 +51,18 @@ module Pinky
                                "keep one. If it could end in two statuses, make two events and let decide pick."
         end
 
-        @moves << Move.new(event:, from:, to:)
+        move = Move.new(event:, from:, to:, refusal:, next:)
+        check_refusal(move) if move.refusal || move.next
+        @moves << move
+      end
+
+      # The code and the next step for a call refused because `event` may not happen. A line with a code of its own
+      # never takes the machine's next step, which was written for another reason.
+      def refusal_for(event)
+        own = @moves.find { |move| move.event == event && (move.refusal || move.next) }
+        return [refusal, self.next] unless own
+
+        [own.refusal || refusal, own.next]
       end
 
       # Every status, in the order the lines name them.
@@ -72,6 +85,18 @@ module Pinky
       end
 
       private
+
+      def check_refusal(move)
+        Names.check_refusal(move.refusal) if move.refusal
+        unless move.from
+          Internal.misdeclared "#{move.event} creates, so no status refuses it, but its line has a refusal: or a next:",
+                               "remove them from this line."
+        end
+        return if @moves.none? { |other| other.event == move.event && (other.refusal || other.next) }
+
+        Internal.misdeclared "#{move.event} has a refusal: or a next: on two lines of the machine #{name}",
+                             "keep them on one line: they answer for the event in every status it may not happen in."
+      end
 
       def move(status, event) = @moves.find { |move| move.event == event && move.from == status }
     end
