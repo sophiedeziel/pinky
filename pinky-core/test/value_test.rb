@@ -1,0 +1,86 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+
+class ValueTest < Minitest::Test
+  class Sailing < Pinky::Internal::Value
+    field :name, String
+    field :capacity, Integer, min: 1, max: 400
+    field :aboard, Integer
+  end
+
+  def sailing(**changes) = Sailing.new(name: "Morning", capacity: 40, aboard: 0, **changes)
+
+  def test_a_value_reads_its_fields
+    assert_equal ["Morning", 40, 0], [sailing.name, sailing.capacity, sailing.aboard]
+  end
+
+  def test_a_value_is_immutable
+    assert_predicate sailing, :frozen?
+    assert_predicate sailing.name, :frozen?
+    refute_respond_to sailing, :aboard=
+  end
+
+  def test_a_value_does_not_share_the_string_it_was_given
+    name = +"Morning"
+    value = sailing(name:)
+    name << " ferry"
+
+    assert_equal "Morning", value.name
+  end
+
+  def test_values_compare_by_value
+    assert_equal sailing, sailing
+    assert_equal sailing.hash, sailing.hash
+    assert sailing.eql?(sailing)
+    refute_equal sailing, sailing(aboard: 1)
+  end
+
+  def test_values_of_two_classes_are_never_equal
+    other = Class.new(Pinky::Internal::Value) do
+      field :name, String
+      field :capacity, Integer, min: 1, max: 400
+      field :aboard, Integer
+    end
+
+    refute_equal sailing, other.new(name: "Morning", capacity: 40, aboard: 0)
+  end
+
+  def test_with_makes_a_changed_copy
+    boarded = sailing.with(aboard: 3)
+
+    assert_equal 3, boarded.aboard
+    assert_equal 0, sailing.aboard
+    assert_equal sailing(aboard: 3), boarded
+  end
+
+  def test_with_keeps_the_limits
+    error = assert_raises(ArgumentError) { sailing.with(capacity: 0) }
+    assert_match(/capacity/, error.message)
+  end
+
+  def test_every_field_is_required
+    assert_raises(ArgumentError) { Sailing.new(name: "Morning", capacity: 40) }
+  end
+
+  def test_the_fields_are_plain_data_in_declared_order
+    fields = Sailing.fields
+
+    assert_equal %i[name capacity aboard], fields.map(&:name)
+    assert_equal [String, Integer, Integer], fields.map(&:type)
+    assert_equal [nil, 1, nil], fields.map(&:min)
+    assert_equal [nil, 400, nil], fields.map(&:max)
+    assert fields.all?(&:frozen?)
+  end
+
+  def test_a_field_is_declared_once
+    assert_raises(ArgumentError) { Class.new(Pinky::Internal::Value) { field :x, Integer; field :x, String } }
+  end
+
+  def test_a_field_does_not_hide_a_method_every_value_has
+    %i[with to_h hash].each do |name|
+      assert_raises(ArgumentError) { Class.new(Pinky::Internal::Value) { field name, Integer } }
+    end
+  end
+end
