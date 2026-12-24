@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    # What an operation or a listing answers with: a name, and the field that types it when a method computes it.
+    type answers = Hash[Symbol, Field?]
+
+    module Answers : ::Class
+      @answers: answers?
+
+      def answers: (*Symbol names, **field_type computed) -> answers
+      def self.check: (Class reader, kind aggregate, answers answers) -> void
+      # escape: as for Answer#value.
+      def self.read: (Class reader, Aggregate state, answers answers) -> Hash[Symbol, untyped]
+    end
+  end
+end

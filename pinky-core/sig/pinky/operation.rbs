@@ -1,6 +1,7 @@
 module Pinky
   class Operation
     extend Internal::Inputs
+    extend Internal::Answers
 
     type verb = :creates | :changes | :reads
 
@@ -9,7 +10,6 @@ module Pinky
     self.@emits: Array[Internal::event_class]?
     self.@guards: Array[Internal::Guard]?
     self.@postconditions: Array[Internal::Rule]?
-    self.@answers: Internal::answers?
 
     attr_reader self.verb: verb?
     def self.aggregate: () -> Internal::kind
@@ -22,7 +22,6 @@ module Pinky
     def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (*untyped) -> bool } -> void
     # escape: as for requires.
     def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Internal::level?, ?because: String?) { (*untyped) -> bool } -> void
-    def self.answers: (*Symbol names, **Internal::field_type computed) -> Internal::answers
     def self.guards: () -> Array[Internal::Guard]
     def self.postconditions: () -> Array[Internal::Rule]
     def self.id_name: () -> Symbol
