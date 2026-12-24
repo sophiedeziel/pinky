@@ -1,0 +1,17 @@
+module Pinky
+  module Internal
+    module Prover
+      interface _Stopping
+        def no_translation: (Symbol name) -> bot
+      end
+
+      module Untranslated : BasicObject, _Stopping
+        SAFE: Array[Symbol]
+
+        # escape: whatever the unknown call was given, it stops the walk.
+        def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> bot
+        def respond_to_missing?: (Symbol name, bool include_all) -> bool
+      end
+    end
+  end
+end

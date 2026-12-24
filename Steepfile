@@ -7,10 +7,8 @@ Dir["*/*.gemspec"].sort.each do |gemspec|
   target name.to_sym do
     signature "#{name}/sig"
     check "#{name}/lib"
-    # The prover (#24) gets its signatures in a pull request of its own. `rake types` says that these files wait.
-    ignore "pinky-core/lib/pinky/internal/prover.rb", "pinky-core/lib/pinky/internal/prover/"
 
-    library "did_you_mean", "securerandom"
+    library "did_you_mean", "securerandom", "timeout"
     # The strictest preset only informs about code that Steep couldn't read or crashed on, which would look like a pass.
     ruby = Steep::Diagnostic::Ruby
     unread = [ruby::UnexpectedError, ruby::SyntaxError, ruby::UnsupportedSyntax].to_h { |problem| [problem, :error] }

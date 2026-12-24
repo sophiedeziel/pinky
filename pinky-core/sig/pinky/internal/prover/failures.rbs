@@ -1,0 +1,30 @@
+module Pinky
+  module Internal
+    module Prover
+      ACCEPT: String
+
+      class NoTranslation < Data
+        attr_reader reason: String
+        attr_reader location: String
+
+        def self.new: (reason: String, location: String) -> instance
+        def message: () -> String
+      end
+
+      class Unsettled < Data
+        attr_reader reason: String
+
+        def self.new: (String reason) -> instance
+        def message: () -> String
+      end
+
+      class SolverMissing < StandardError
+        def initialize: (String command) -> void
+      end
+
+      class SolverFault < StandardError
+        def initialize: (String answer) -> void
+      end
+    end
+  end
+end

@@ -11,11 +11,13 @@ module Pinky
       # unknown value, and an app that redefines Integer's own `+` gets the translation of Ruby's.
       module IntegerMeetsSymbolic
         def eql?(other) = SymbolicInteger === other ? other == self : super
-        def equal?(other) = SymbolicInteger === other ? other.no_translation(:equal?) : super
+        # escape: every object has an equal?, but Ruby's own signatures give it to BasicObject alone.
+        def equal?(other) = SymbolicInteger === other ? other.no_translation(:equal?) : super # steep:ignore UnexpectedSuper
 
         # `Integer === x`, which `case` and pattern matching use.
         module Type
-          def ===(other) = super || SymbolicInteger === other
+          # escape: every class has a ===, but Ruby's own signatures don't show it to a module that is prepended.
+          def ===(other) = super || SymbolicInteger === other # steep:ignore UnexpectedSuper
         end
       end
 

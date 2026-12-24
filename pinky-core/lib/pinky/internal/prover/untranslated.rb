@@ -13,13 +13,18 @@ module Pinky
         ].freeze
 
         (Integer.public_instance_methods - SAFE).each do |name|
-          define_method(name) { |*, **| no_translation(name) }
+          define_method(name) do |*, **|
+            # escape: Ruby's own signature doesn't say that self is the unknown value.
+            # @type self: Untranslated
+            no_translation(name)
+          end
         end
 
         # A method that integers don't have, or that was added to them after the prover was loaded.
         def method_missing(name, ...) = no_translation(name)
 
-        def respond_to_missing?(name, include_all) = Integer.method_defined?(name) || super
+        # escape: every object has a respond_to_missing?, but Ruby's own signatures leave it out.
+        def respond_to_missing?(name, include_all) = Integer.method_defined?(name) || super # steep:ignore UnexpectedSuper
       end
     end
   end

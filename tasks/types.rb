@@ -15,7 +15,7 @@ class Types
     abort "#{problems.join("\n")}\nNext: correct the signatures in #{@library}/sig, or write # escape: and the reason." if problems.any?
 
     puts "#{@library}: #{escapes.size} escapes, each with a reason (#{by_place})."
-    puts "#{@library}: #{waiting.size} files of the prover have no signatures yet." if waiting.any?
+    puts "This is a floor: what a dynamic call such as send returns is unchecked too, and isn't counted."
   end
 
   private
@@ -23,7 +23,7 @@ class Types
   # Each escape as [file, line number, whether a reason is beside it]. The reason is in the comment right above.
   def escapes
     @escapes ||= ESCAPES.flat_map do |files, escape|
-      (Dir["#{@library}/#{files}"].sort - waiting).flat_map { |file| escapes_in(file, escape) }
+      Dir["#{@library}/#{files}"].sort.flat_map { |file| escapes_in(file, escape) }
     end
   end
 
@@ -46,8 +46,6 @@ class Types
 
   def unexplained = escapes.reject(&:last).map { |file, line, _| "#{file}:#{line}: an escape with no reason" }
 
-  def waiting = Dir["#{@library}/lib/pinky/internal/prover{.rb,/**/*.rb}"]
-
   # Ruby's own classes, whose methods don't count as Pinky's.
   RUBY = [BasicObject, Kernel, Object, Module, Class].freeze
 
@@ -55,6 +53,8 @@ class Types
     require "rbs"
     $LOAD_PATH.unshift File.expand_path("#{@library}/lib")
     require @library
+    # Also what the library doesn't load by itself, such as the prover.
+    Dir[File.expand_path("#{@library}/lib/**/*.rb")].sort.each { |file| require file }
 
     declared.flat_map do |name, methods|
       next ["#{name} has a signature, and no longer exists"] unless Object.const_defined?(name)

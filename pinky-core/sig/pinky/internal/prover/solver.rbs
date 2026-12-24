@@ -1,0 +1,43 @@
+module Pinky
+  module Internal
+    module Prover
+      class Satisfiable < Data
+        attr_reader model: Hash[Symbol, Integer]
+
+        def self.new: (Hash[Symbol, Integer] model) -> instance
+      end
+
+      class Unsatisfiable < Data
+        def self.new: () -> instance
+      end
+
+      class Solver
+        type answer = Satisfiable | Unsatisfiable | Unsettled
+
+        MAX_WORK: Integer
+        TIMEOUT: Integer
+        CHECK: String
+        OUT_OF_WORK: Regexp
+
+        @command: String
+        @max_work: Integer
+        @timeout: Numeric
+        @z3: IO?
+
+        def self.open: [T] (?command: String, ?max_work: Integer, ?timeout: Numeric) { (Solver) -> T } -> T
+        def initialize: (?command: String, ?max_work: Integer, ?timeout: Numeric) -> void
+        def ask: (Array[term] conditions, Array[Symbol] unknowns) -> answer
+        def close: () -> void
+
+        private
+
+        def answer_to: (Array[term] conditions, Array[Symbol] unknowns) -> answer
+        def question: (Array[term] conditions, Array[Symbol] unknowns) -> String
+        def why_unknown: () -> String
+        def value_of: (Symbol name) -> Integer
+        def put: (String text) -> String
+        def z3: () -> IO
+      end
+    end
+  end
+end
