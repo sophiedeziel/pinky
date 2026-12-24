@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#36
 - **Amends:** RFC 0001, RFC 0005, RFC 0007 and RFC 0008 (the cross-app gate is removed)
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24)
 
 ## Summary
 
@@ -42,17 +43,25 @@ the word "gate", because they record what was said at the time.
 
 **Catching a weakened guarantee** takes three steps, none of which reads an app's repository:
 
-1. **Pinky's CI** compares the contracts of its example apps and test domains between `main` and the PR. A weakening that
-   no accepted RFC lists refuses the PR.
+1. **Pinky's CI** runs its example apps and test domains, as they are on `main`, with the libraries of `main` and with
+   those of the PR, and compares the contracts. A weakening that no accepted RFC lists refuses the PR. A PR that changes
+   a library can't change an existing example, so it can't hide its own weakening.
 2. **The changelog** lists every weakening under Breaking.
-3. **The app** updates Pinky, runs `pnk check`, then runs `pnk diff` against the contract files it kept from before.
+3. **The app** reads the Upgrading section, updates Pinky, runs its own tests, runs `pnk check`, then runs `pnk diff`
+   against the contract files it kept from before.
 
-**A gap to name:** a weakening that no example app shows can reach a release unlisted. An app that runs `pnk diff` on
-upgrade then finds it before shipping the new version, and can stay on its pin. An unlisted weakening is a bug in Pinky,
-and the case that showed it joins Pinky's examples or tests.
+**Three gaps to name:**
 
-**A second gap:** the contract file's format is provisional (RFC 0008). If a release changes it, `pnk diff` may be
-unable to read the old file. It then says so and exits with code 2, and the changelog is what the app has left.
+- **A weakening that no example app shows** can reach a release unlisted. An app that runs `pnk diff` on upgrade then
+  finds it before shipping the new version, and can stay on its pin. An unlisted weakening is a bug in Pinky, and the
+  case that showed it joins Pinky's examples or tests.
+- **What Pinky does at runtime** is mostly not in a contract: the store's promises, deciding a call again, and how a call
+  is judged, beyond the order of its refusal codes. Pinky's own tests cover these, and `pnk diff` can't. So a weaker
+  promise or a change there is listed under Breaking, even when no contract changes. Behaviour that Pinky doesn't promise
+  is caught only by the app's own tests.
+- **An upgrade that skips a minor release** may cross a change of the contract file's format. `pnk diff` reads the
+  formats used since the previous minor release, and may not read an older one. It then exits with code 2, and the app
+  can upgrade one minor release at a time.
 
 **An app that tracks `main` is protected the same way.** Bundler's lockfile records a commit, so the app moves only when
 it updates.
@@ -61,6 +70,8 @@ it updates.
 
 - `pnk diff`: exit code 2 also covers a contract file it can't read — an unread file must not look like "no difference".
   *Compatible*: the command isn't built yet.
+- `pnk diff`: reads every contract file format used since the previous minor release — it has to work across an upgrade.
+  *Compatible*.
 
 ## Rule changes
 
@@ -101,4 +112,30 @@ None.
 
 ## Discussion
 
-No comments yet.
+### First round
+
+All four leads accept the decision, at `a6b65a3`. chirp, tickoff and storefront approve, with nothing blocking. printfarm
+approves with one change, which it marks as a blocker.
+
+**printfarm (lead):**
+- **Blocker:** a PR could hide its own weakening by editing the example that shows it. Taken: CI runs the examples of `main`
+  against the PR's libraries, and a change to an existing example goes in its own PR. A PR may still add one, because a new
+  example hides nothing.
+- `pnk diff` can't see the store's promises, or how a call is judged. Taken as a named gap and a changelog rule.
+- Keep an example that races threads and runs a flow. Taken.
+
+**chirp (lead):**
+- Behaviour outside the promise is caught only by the app's own tests. Taken.
+- Report how long each example's check takes. Taken: it is where a slowdown would show before a release.
+
+**tickoff (lead):**
+- A release that changes the contract format should read the previous one, or say so and list the weakenings by hand. Taken
+  as the first, which storefront asked for too. It also lets Pinky's CI compare across that change.
+- Put the upgrade steps in one page of the docs. Agreed, as documentation and not in this RFC. Their order is in RFC 0008.
+- Examples should cover more than one shape of app. Taken: they come from more than one domain.
+
+**storefront (lead):**
+- Name the app's own tests in the upgrade steps. Taken.
+
+**chirp and storefront** each offered a small example app. Both are welcome after v0.1.0, each through its own issue,
+written fresh for Pinky.

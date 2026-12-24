@@ -63,11 +63,15 @@ v0.1.0 opens with this block, ready to copy, and the `require` beside it.
 ### Pinky's CI
 
 For every framework PR, Pinky's CI runs each library's own checks, then the checks of Pinky's own example apps, proofs
-included. If anything fails, the PR can't merge. It never runs an app from another repository. Two principles hold however
-it is built:
+included, and reports how long each took. If anything fails, the PR can't merge. It never runs an app from another
+repository. The examples come from more than one domain, and at least one runs a flow and has threads racing for one
+aggregate. Three principles hold however CI is built:
 
 - **A check confirms which code it loaded.** Before CI counts an example app's pass, it confirms that the example loaded
   the PR's code and not a released version. Otherwise, testing the wrong code would look like success.
+- **A PR can't hide a weakening by editing an example.** CI runs the example apps and test domains as they are on `main`
+  against the PR's libraries, and compares their contracts (RFC 0008). A PR that changes a library may add an example or
+  a test domain, but a change to an existing one goes in a PR of its own.
 - **A failure is never erased.** A re-run is recorded on the PR beside the run that failed, and the failure is explained
   there before the PR merges. A check that fails now and then may have found a real race.
 

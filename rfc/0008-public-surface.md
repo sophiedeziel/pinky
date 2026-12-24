@@ -204,7 +204,8 @@ store. Every other thread keeps its own, so tests can run in parallel.
 
 **Provisional in v0.1.0: the format of the contract file, and `--json` output.** Both may change in any release, outside
 RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the format is provisional: a
-weakened guarantee is breaking from the first release.
+weakened guarantee is breaking from the first release. `pnk diff` reads every format of the contract file used
+since the previous minor release, so that it works across an upgrade from one minor release to the next.
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
@@ -254,14 +255,15 @@ and only a reviewer can catch it. Changes to events are shown but not judged unt
 **Across a change of Pinky's version.** When an app's code is the same on both sides and only Pinky differs, Pinky caused
 every difference between the two contracts. `pnk diff` shows them in two places:
 
-- **In an app,** on upgrade: update Pinky, run `pnk check`, then `pnk diff` against the commit before the upgrade. The app
-  can run it in its own CI.
-- **In Pinky's CI,** for its own example apps, between `main` and a framework PR. A breaking or weakening difference
-  refuses the PR, unless an RFC lists it under Contract changes or Rule changes. That RFC has to be accepted first: a PR
-  can't bring its own permission.
+- **In an app,** on upgrade: read the Upgrading section, update Pinky, run the app's own tests, run `pnk check`, then
+  `pnk diff` against the commit before the upgrade. The app can run it in its own CI. `diff` shows what is promised.
+  Only the app's tests can catch a change in behaviour that no contract records.
+- **In Pinky's CI,** for its own example apps and test domains: the code they have on `main`, run with the libraries of
+  `main` and with those of the framework PR. A breaking or weakening difference refuses the PR, unless an RFC lists it
+  under Contract changes or Rule changes. That RFC has to be accepted first: a PR can't bring its own permission.
 
-A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read, such as one in an
-older format: that is exit code 2, never "no difference".
+A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
+code 2, never "no difference".
 
 **In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
 

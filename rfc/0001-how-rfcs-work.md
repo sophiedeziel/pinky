@@ -160,8 +160,9 @@ RFC and passes the same CI as every other framework PR.
 - **A release is a tag on a green `main`**: every library's checks pass, and so do the checks and proofs of Pinky's own
   example apps. The maintainer tags when there is something worth releasing; there is no fixed cadence.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
-  Every weakened guarantee is listed under Breaking. A release with a breaking change has an **Upgrading** section: the
-  steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old
+  Every weakened guarantee is listed under Breaking. So is a weaker promise of the store, or a change to how a call is
+  judged or decided again, even when no contract changes. A release with a breaking change has an **Upgrading** section:
+  the steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old
   form, so upgrading across several releases at once is one page to read.
 - **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
   built on Pinky, with the Upgrading section for a breaking release.
@@ -183,7 +184,7 @@ makes the level of each rule's guarantee (proved, searched, or checked only at r
 places:
 
 - **On Pinky's side,** CI checks Pinky's own example apps and test domains on every framework PR, and compares their
-  levels with those on `main`.
+  levels with those on `main`. The PR can't change those apps to hide a weakening (RFC 0005).
 - **On the app's side,** `pnk diff` compares the app's contract files after an upgrade with the ones it kept from before
   (RFC 0008).
 
