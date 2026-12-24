@@ -17,18 +17,21 @@ module Pinky
         id, input = judge_input(values)
         return Answer.new(refusal: input) if input.is_a?(Refusal)
 
-        @store.transaction do
-          before = id && load(id)
-          next Answer.new(refusal: not_found) if id && before.nil?
-
-          outcome = Transition.new(@operation).run(before, input)
-          next Answer.new(refusal: outcome) if outcome.is_a?(Refusal)
-
-          Answer.new(value: { **keep(id, outcome.events), **outcome.value })
-        end
+        Current.transaction(@store) { |transaction| answer(transaction, id, input) }
       end
 
       private
+
+      # A store may run this again (RFC 0006), so it changes nothing outside the transaction.
+      def answer(transaction, id, input)
+        before = id && load(transaction, id)
+        return Answer.new(refusal: not_found) if id && before.nil?
+
+        outcome = Transition.new(@operation).run(before, input)
+        return Answer.new(refusal: outcome) if outcome.is_a?(Refusal)
+
+        Answer.new(value: { **keep(transaction, id, outcome.events), **outcome.value })
+      end
 
       def kind = @operation.aggregate
 
@@ -42,14 +45,14 @@ module Pinky
         [values[id.name], problem ? Input.refusal(problem) : declared.new(**values.except(id.name))]
       end
 
-      def load(id) = @store.load(kind, id)&.then { |events| kind.evolve.fold(events) }
+      def load(transaction, id) = transaction.load(id)&.then { |events| kind.evolve.fold(events) }
 
-      # Stores the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
-      def keep(id, events)
+      # Appends the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
+      def keep(transaction, id, events)
         case @operation.verb
         when :reads then return {}
-        when :creates then id = @store.create(kind, events)
-        when :changes then @store.append(kind, id, events)
+        when :creates then id = transaction.create(kind, events)
+        when :changes then transaction.append(id, events)
         end
         { @operation.id_name => id }
       end

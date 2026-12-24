@@ -11,7 +11,7 @@ module Pinky
     def self.misdeclared(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
 
     # Runs an operation and returns its answer. An app calls it through its module, once #19 adds modules.
-    def self.call(operation, values, store: STORE) = Call.new(operation, store).run(values)
+    def self.call(operation, values, store: Current.store) = Call.new(operation, store).run(values)
   end
 end
 
@@ -27,8 +27,9 @@ require_relative "internal/guard"
 require_relative "internal/answer"
 require_relative "internal/declaration"
 require_relative "internal/transition"
-require_relative "internal/stand_in"
+require_relative "internal/memory_store"
+require_relative "internal/current"
 require_relative "internal/call"
 
-# Where calls keep their events until #20.
-Pinky::Internal::STORE = Pinky::Internal::StandIn.new
+# The app's one store (RFC 0006, "One transaction, one store").
+Pinky::Internal::STORE = Pinky::Internal::MemoryStore.new
