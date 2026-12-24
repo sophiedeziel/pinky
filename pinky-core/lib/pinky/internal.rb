@@ -4,15 +4,15 @@ module Pinky
   # Pinky's own constants outside the public surface (RFC 0008, "Everything else is internal").
   module Internal
     # Makes the id that `key` names among the aggregates of `kind`. Only Pinky calls this, since the form of an id is
-    # internal.
-    def self.id(kind, key) = Id.send(:new, kind, -key.to_s)
+    # internal. `store` is the token of the store that makes it; without one, the id is of no store.
+    def self.id(kind, key, store: nil) = Id.send(:new, kind, -key.to_s, store)
 
     # Raises for a declaration that can't be right. Every such message ends with what to do next.
     def self.misdeclared(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
 
     # Runs an operation and returns its answer. An app calls it through its module. `unnamed` holds the values given
     # without a name, which no operation takes.
-    def self.call(operation, values, unnamed: [], store: STORE) = Call.new(operation, store).run(values, unnamed)
+    def self.call(operation, values, unnamed: [], store: Current.store) = Call.new(operation, store).run(values, unnamed)
   end
 end
 
@@ -29,8 +29,9 @@ require_relative "internal/guard"
 require_relative "internal/answer"
 require_relative "internal/declaration"
 require_relative "internal/transition"
-require_relative "internal/stand_in"
+require_relative "internal/memory_store"
+require_relative "internal/current"
 require_relative "internal/call"
 
-# Where calls keep their events until #20.
-Pinky::Internal::STORE = Pinky::Internal::StandIn.new
+# The app's one store (RFC 0006, "One transaction, one store").
+Pinky::Internal::STORE = Pinky::Internal::MemoryStore.new

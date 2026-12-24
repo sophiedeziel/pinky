@@ -13,10 +13,10 @@ module Pinky
     # escape: a caller may give anything, under any key, until the input is judged.
     type given = Hash[untyped, untyped]
 
-    STORE: StandIn
+    STORE: _Store
 
-    def self.id: (kind kind, _ToS key) -> Id
+    def self.id: (kind kind, _ToS key, ?store: String?) -> Id
     def self.misdeclared: (String problem, String next_step) -> bot
-    def self.call: (singleton(Operation) operation, given values, ?unnamed: Array[top], ?store: StandIn) -> Answer
+    def self.call: (singleton(Operation) operation, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
   end
 end

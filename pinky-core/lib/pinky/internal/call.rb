@@ -6,6 +6,7 @@ module Pinky
     # guards. The first "no" is the answer. Its events are stored only once every rule has been checked.
     class Call
       NOT_FOUND_NEXT = "Check the id, or create one first."
+      OTHER_STORE_NEXT = "Use an id made in this store. In a test, make it inside the same Pinky.from_empty block."
 
       def initialize(operation, store)
         Declaration.check(operation)
@@ -19,18 +20,21 @@ module Pinky
         id, input = judge_input(values)
         return Answer.new(refusal: input) if input.is_a?(Refusal)
 
-        @store.transaction do
-          before = id && load(id)
-          next Answer.new(refusal: not_found) if id && before.nil?
-
-          outcome = Transition.new(@operation).run(before, input)
-          next Answer.new(refusal: outcome) if outcome.is_a?(Refusal)
-
-          Answer.new(value: { **keep(id, outcome.events), **outcome.value })
-        end
+        Current.transaction(@store) { |transaction| answer(transaction, id, input) }
       end
 
       private
+
+      # A store may run this again (RFC 0006), so it changes nothing outside the transaction.
+      def answer(transaction, id, input)
+        before = id && load(transaction, id)
+        return Answer.new(refusal: not_found(transaction.made?(id))) if id && before.nil?
+
+        outcome = Transition.new(@operation).run(before, input)
+        return Answer.new(refusal: outcome) if outcome.is_a?(Refusal)
+
+        Answer.new(value: { **keep(transaction, id, outcome.events), **outcome.value })
+      end
 
       def kind = @operation.aggregate
 
@@ -50,22 +54,24 @@ module Pinky
         [values[id.name], problem ? Input.refusal(problem) : declared.new(**values.except(id.name))]
       end
 
-      def load(id) = @store.load(kind, id)&.then { |events| kind.evolve.fold(events) }
+      def load(transaction, id) = transaction.load(id)&.then { |events| kind.evolve.fold(events) }
 
-      # Stores the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
-      def keep(id, events)
+      # Appends the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
+      def keep(transaction, id, events)
         return {} if @operation.verb == :reads
 
         if id
-          @store.append(kind, id, events)
+          transaction.append(id, events)
         else
-          id = @store.create(kind, events)
+          id = transaction.create(kind, events)
         end
         { @operation.id_name => id }
       end
 
-      def not_found
-        Refusal.new(code: :not_found, message: "there is no such #{Names.words(kind)}", next: NOT_FOUND_NEXT)
+      def not_found(made_here)
+        return Refusal.new(code: :not_found, message: "there is no such #{Names.words(kind)}", next: NOT_FOUND_NEXT) if made_here
+
+        Refusal.new(code: :not_found, message: "this #{@operation.id_name} comes from another store", next: OTHER_STORE_NEXT)
       end
     end
   end
