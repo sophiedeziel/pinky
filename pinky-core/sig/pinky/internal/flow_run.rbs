@@ -1,0 +1,43 @@
+module Pinky
+  module Internal
+    class FlowRun
+      class Accepted < Data
+        attr_reader before: Hash[Symbol, Aggregate?]
+        attr_reader after: Hash[Symbol, Aggregate]
+        # escape: as for Answer#value.
+        attr_reader value: Hash[Symbol, untyped]
+
+        # escape: as for Answer#value.
+        def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], value: Hash[Symbol, untyped]) -> instance
+      end
+
+      class Refused < Data
+        attr_reader part: singleton(Operation)
+        attr_reader refusal: Refusal
+
+        def self.new: (part: singleton(Operation), refusal: Refusal) -> instance
+      end
+
+      @flow: singleton(Flow)
+      @plan: FlowDeclaration::Plan
+
+      def initialize: (singleton(Flow) flow) -> void
+      def run: (_Transaction transaction, Input input) -> (Accepted | Refused)
+
+      private
+
+      # escape: as for Answer#value.
+      def attempt: (_Transaction transaction, Part part, Hash[Symbol, untyped] values) -> (Attempt::Done | Refusal)
+      def check_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> void
+      def seen: (Hash[Symbol, Aggregate?] states) -> Seen
+    end
+
+    class Seen < BasicObject
+      @states: Hash[Symbol, Object?]
+      @hidden: Array[Symbol]
+
+      def initialize: (Hash[Symbol, Object?] states, Array[Symbol] hidden) -> void
+      def method_missing: (Symbol name, *top args) -> Object?
+    end
+  end
+end

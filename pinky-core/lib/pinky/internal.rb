@@ -14,6 +14,9 @@ module Pinky
     # without a name, which no operation takes.
     def self.call(operation, values, unnamed: [], store: Current.store) = Call.new(operation, store).run(values, unnamed)
 
+    # Runs a flow and returns its answer. An app calls it through its module.
+    def self.run_flow(flow, values, unnamed: [], store: Current.store) = FlowCall.new(flow, store).run(values, unnamed)
+
     # Runs a listing and returns its answer, whose value is a list of rows. An app calls it through its module.
     def self.list(listing, values, unnamed: [], store: Current.store) = ListingCall.new(listing, store).run(values, unnamed)
   end
@@ -36,7 +39,12 @@ require_relative "internal/declaration"
 require_relative "internal/transition"
 require_relative "internal/memory_store"
 require_relative "internal/current"
+require_relative "internal/attempt"
 require_relative "internal/call"
+require_relative "internal/part"
+require_relative "internal/flow_declaration"
+require_relative "internal/flow_run"
+require_relative "internal/flow_call"
 require_relative "internal/listing_declaration"
 require_relative "internal/listing_call"
 require_relative "internal/run"

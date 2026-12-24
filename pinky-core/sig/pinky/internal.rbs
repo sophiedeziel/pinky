@@ -15,6 +15,7 @@ module Pinky
     def self.id: (kind kind, _ToS key, ?store: String?) -> Id
     def self.misdeclared: (String problem, String next_step) -> bot
     def self.call: (singleton(Operation) operation, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
+    def self.run_flow: (singleton(Flow) flow, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
     def self.list: (singleton(Listing) listing, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
   end
 end
