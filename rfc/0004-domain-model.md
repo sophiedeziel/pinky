@@ -4,7 +4,8 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#7
-- **History:** draft 2026-12-24 · discussion 2026-12-24 (cut to concepts and boundaries, 2026-12-24)
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (cut to concepts and boundaries, 2026-12-24;
+  revised after the first round of comments, 2026-12-24)
 
 ## Summary
 
@@ -32,7 +33,7 @@ where it is enforced and can be checked.
 |---|---|
 | **module** | A bounded context: one model, one vocabulary, and the only boundary between parts of an app. |
 | **aggregate** | A thing with an identity whose rules hold as a whole. An operation acts on exactly one. |
-| **state** | The values of one aggregate at one moment. Immutable, and always the result of folding its events. |
+| **state** | The values of one aggregate at one moment. Immutable, and always what replaying its events in order gives. |
 | **event** | Something that happened to one aggregate. Named in the past tense, and never changed. |
 | **operation** | The only way to act on an aggregate: it creates, changes or reads one. |
 | **input** | The values a caller passes to an operation. |
@@ -45,9 +46,9 @@ where it is enforced and can be checked.
 | **postcondition** | A rule about one operation or flow, comparing the state after with the state before and the input. |
 | **read** | An operation that answers about one aggregate and changes nothing. |
 | **flow** | Several operations run in order as one transaction: all of them happen, or none does. |
-| **refusal** | The normal answer "no": a code and a sentence. Nothing changed. |
+| **refusal** | The normal answer "no": a code for programs, and a sentence for the person that may say what to do next. Nothing changed. |
 | **violation** | A call that passed its guards and would break a rule. A bug in the app, never an answer. Nothing is stored. |
-| **step** | One move of the system from one state to the next. An accepted operation is one kind of step. |
+| **step** | One move of the system from one state to the next. A call to an operation or a flow is one kind of step. A refused call is a step that leaves the state unchanged. |
 | **run** | A sequence of steps from the empty system. |
 
 ### An example
@@ -111,9 +112,19 @@ anyone call it alone: `Passes` offers `UseRides` that way, so a ride is only eve
 only place where one module names another, so the flows show every dependency between modules. Of another module's
 aggregates, a flow's rules see only what that module's exposed reads answer.
 
+**Between the steps of a flow.** A step's input comes from the flow's own input or from what an earlier step answered.
+An operation that creates or changes an aggregate answers with its id and any values of its events that it names, so the
+events themselves stay inside their module. The flow passes values on and never computes them: choices belong to
+`decide`.
+
 **Between aggregates.** An aggregate refers to another by its id and never holds it. No guard, `decide`, `evolve` or
 invariant can load a second aggregate. A relation between two is stated by the flow that changes both, as a postcondition
 of that flow. It says nothing about the system as a whole.
+
+**Between calls.** Calls and flows take effect as if they ran one at a time. If an aggregate that a call or a flow read
+has changed before its events are stored, that decision is dropped and made again on the new state. Two calls that both
+saw the last place on a ferry can't both take it: the second is decided again, and refused because the ferry is full. A
+conflict is never a refusal by itself. How a store does this is the store's business, but no store may do without it.
 
 **Between deciding and changing.** `decide` makes the choices, and its events record them. `evolve` makes none, because it
 runs again on every replay. Each operation names the events it may emit, and `evolve` has one line for each event.
@@ -161,17 +172,27 @@ checks or proves them yet: until that is built, every one is only checked at run
 | Every guard can refuse, and every move of a machine can happen | searched | It takes a run to show it |
 | An input has its declared type and limits | checked at runtime | It comes from outside |
 
-All of this assumes that the code above is pure, that a call or a flow is stored whole or not at all, as if it ran alone,
-and that the app wrote the rules it means. A rule nobody wrote is invisible at every level.
+"Can reach proved" depends on code and arithmetic the prover can settle. Where it can't, the rule isn't called proved.
+
+All of this rests on one promise of Pinky's own: a call or a flow is stored whole or not at all, and as if it ran alone
+("Between calls"). Every store must keep it. That is tested and not proved, and every proof relies on it. The rest is up
+to the app: that the code above is pure, and that it wrote the rules it means. A rule nobody wrote is invisible at every
+level.
 
 ### Left to later RFCs
 
-Two constraints on this model, so that nothing here has to be undone:
+Constraints on this model, so that nothing here has to be undone:
 
 - **It doesn't rule out a state kept equal to a collection.** A field that Pinky maintains can be added beside the fields
   `evolve` writes, and rules can read it like any other.
-- **It doesn't rule out effects that leave the system.** They start from a stored event, after the transaction, and what
-  comes back is another operation.
+- **It doesn't rule out effects after the transaction,** whether they leave the system or run other operations in it. They
+  start from a stored event, and what comes back from outside is another operation.
+- **It doesn't rule out recognising a repeated call.** A call may carry an identity beside its input, so that a retry can
+  get the first answer without any operation changing.
+- **It doesn't rule out a step that runs once per element of a list** whose length its type bounds, each time on a
+  different aggregate, all in the flow's one transaction.
+- **It doesn't rule out an id that comes from the input,** such as a pair of other ids. "At most once per pair" is then a
+  matter of identity, and needs no rule over a collection.
 
 Everything else that is specific waits, with the reason:
 
@@ -180,7 +201,7 @@ Everything else that is specific waits, with the reason:
 | Exact DSL syntax | The concepts have to be agreed before their spelling. It needs its own decision before the first tag. |
 | Ids, stored events, adding fields over time | They depend on how events are kept. |
 | Types, limits, defaults, money, dates, lists of records | They depend on what the checker and the prover can follow. |
-| Rules over collections, and reads that list many aggregates | They need more than one aggregate at a time. |
+| Rules over many aggregates ("unique", "in sequence", "exactly one per person"), and reads that list them | They need more than one aggregate at a time. Until then, the model can't state such a rule. |
 | Outside systems, jobs, concurrency, time passing | Each adds a kind of step, and the first kind has to exist. |
 | Who may call an operation, the web layer, MCP | They sit on top of what a module exposes. |
 
@@ -190,7 +211,8 @@ None yet. This RFC adds vocabulary. The RFC that settles the syntax lists each k
 
 ## Rule changes
 
-Added: the guarantees above, each checked at runtime until a later RFC builds more. None is removed or weakened.
+Added: the guarantees in the table above, each checked at runtime until a later RFC builds more, and the promise that
+calls and flows take effect as if they ran one at a time, which every store must keep. None is removed or weakened.
 
 ## Migration path
 
@@ -209,7 +231,7 @@ None: there is no code and no app yet.
   - **Status guards** were written by hand: 16 of the shop's 45 guards test only the status, which the machine already
     governs. Now derived.
   - **An event could lead to several statuses.** 2 of 26 machine lines used it, and it needed a rule for who picks the
-    status and a check that was skipped on replay. Now one.
+    status and a check that was skipped on replay. Now one (see Discussion).
   - **Emitted events** were read from an operation's compiled code (`vendor/pinky/lib/pinky/machine.rb`), because nothing
     declared them. Now named.
   - **Refusal codes** had an app-wide ranking that every module had to agree on (`domain.rb`, `refusal_order`). Now the
@@ -250,11 +272,58 @@ proofs, storage or speed.
 
 ## Unresolved questions
 
-1. **One status per event and starting status:** is there a domain where splitting the event gives a name nobody would
-   say? One convincing example brings several back.
+None that block acceptance. What is left out is listed under "Left to later RFCs".
 
 ## Discussion
+
+### Before this RFC opened
 
 App leads asked on issue #6, before this RFC opened, that it leave room for counts kept equal to a collection, and that a
 run be a sequence of steps rather than only of calls. Both are taken. Lists of records, ids and adding fields over time
 are left to later RFCs, as listed above.
+
+### First round
+
+All four leads approve the concepts, at `d33901c`. printfarm marked one change as a blocker.
+
+**Decided: one status per event.** The draft asked for a domain where splitting an event gives a name nobody would say.
+None of the four leads has one, and three brought cases that support the split. A shop already says "partially paid" and
+"paid" (storefront). Finishing a repeating task and finishing a one-off task are different facts in its history (tickoff).
+Operators do say "seen printing" and "seen idle" (printfarm). chirp has no event with two outcomes. One status is also the
+choice that is easier to change: allowing several later would break no app, and taking them away would. The same holds for
+the starting status, which the creation event gives.
+
+**printfarm (lead):**
+- **Blocker:** "as if it ran alone" was an assumption, and two calls that both saw an idle printer could both be stored.
+  Taken: it is now a rule of the model ("Between calls"), and every store must keep it. storefront made it a blocker
+  too, and tickoff and chirp support it. printfarm accepted either a refusal or a new decision for the call that lost.
+  The rule takes the new decision, as chirp asked: a refusal is an answer that a rule of the domain gives, and a
+  conflict isn't one. It names the outcome and leaves the means, such as comparing versions or locking, to the store.
+- Room for a call that arrives twice. Taken as a constraint. The other three leads support it.
+
+**storefront (lead):**
+- Room for a step that runs once per line of a bounded list. Taken as a constraint, not designed here.
+- Asked on the store's pull request (#9), first as a blocker and then as a wish: a later step of a flow may use a value
+  an earlier step decided, so that a counter can number orders without gaps. This RFC didn't say. Taken ("Between the
+  steps of a flow"), with one difference: the step names the values it answers with, because a flow that read another
+  module's events directly would break the module boundary.
+- Also on #9: one line for everything unique or sequential across aggregates. Taken in the table of later RFCs. An id from
+  the input and a repeated call keep their own constraints, because each is a promise about this model.
+- "Can reach proved" assumes arithmetic the prover can decide. Taken as one sentence.
+- The same answer for "not yours" and "doesn't exist". Left to the RFC on who may call. Nothing here rules it out.
+
+**chirp (lead):**
+- Reactions inside the system, not only outside it. Taken: the constraint now covers both.
+- An id may come from the input. Taken as something the model doesn't rule out. Requiring it here would decide how ids
+  work before the RFC that owns them.
+- Is replaying events the meaning of a state, or its cost? The meaning. A store may keep copies to save time.
+
+**tickoff (lead):**
+- Plain words for "folding". Taken.
+- Where does "every person has exactly one Inbox" go? Taken: such rules are named under "Left to later RFCs", and the
+  table says that the model can't state them yet.
+- A refusal's sentence may say what to do next. Taken.
+- Is moving a task into an archived project a flow? Yes. The module that owns projects offers flows a step that is refused
+  when the project is archived. The whole flow is then refused, and the project can't be archived halfway through.
+
+**The maintainer:** a refused call is now listed as a step that leaves the state unchanged, as Grounding already said.
