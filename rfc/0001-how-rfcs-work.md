@@ -161,8 +161,8 @@ RFC and passes the same CI as every other framework PR.
   example apps. The maintainer tags when there is something worth releasing; there is no fixed cadence.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
   Every weakened guarantee is listed under Breaking. A release with a breaking change has an **Upgrading** section: the
-  steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old form, so upgrading across several releases
-  at once is one page to read.
+  steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old
+  form, so upgrading across several releases at once is one page to read.
 - **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
   built on Pinky, with the Upgrading section for a breaking release.
 

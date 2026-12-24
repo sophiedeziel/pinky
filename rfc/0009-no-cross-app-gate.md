@@ -47,9 +47,9 @@ the word "gate", because they record what was said at the time.
 2. **The changelog** lists every weakening under Breaking.
 3. **The app** updates Pinky, runs `pnk check`, then runs `pnk diff` against the contract files it kept from before.
 
-**A gap to name:** a weakening that no example app shows can reach a release unlisted. An app that runs `pnk
-diff` on upgrade then finds it before shipping the new version, and can stay on its pin. An unlisted weakening is a bug in Pinky, and the case that
-showed it joins Pinky's examples or tests.
+**A gap to name:** a weakening that no example app shows can reach a release unlisted. An app that runs `pnk diff` on
+upgrade then finds it before shipping the new version, and can stay on its pin. An unlisted weakening is a bug in Pinky,
+and the case that showed it joins Pinky's examples or tests.
 
 **A second gap:** the contract file's format is provisional (RFC 0008). If a release changes it, `pnk diff` may be
 unable to read the old file. It then says so and exits with code 2, and the changelog is what the app has left.
