@@ -1,0 +1,56 @@
+# RFC NNNN: Title
+
+- **Status:** draft
+- **Author:**
+- **Decider:** Sophie Déziel
+- **Pull request:** sophiedeziel/pinky#
+- **Amends / supersedes:** (if any)
+- **History:** draft YYYY-MM-DD
+
+<!-- The process, the states and what each section is for: RFC 0001. -->
+
+## Summary
+
+## Motivation
+
+<!-- The apps that need it, in their own words or code. -->
+
+## Design
+
+<!-- Precise enough to implement. List every new name with its meaning. -->
+
+## Contract changes
+
+<!-- One line each: `<subject>`: <change> — <why>. Mark each breaking or compatible. "None" if none. -->
+
+## Rule changes
+
+<!-- Any guarantee of Pinky's removed, weakened or added. "None" if none. -->
+
+## Migration path
+
+<!-- What each app does, and what a codemod (a script that edits the app's code for it) does for it. -->
+
+## Trial
+
+<!-- Optional: an app tried this RFC on a branch. Link it, and say what broke or was awkward. Delete if none. -->
+
+## Prior art
+
+<!-- App extensions, the prototype (file and commit, never copied code), other systems. Evidence a reader can
+     check: code at a commit, a reproducible measurement with its scale, which rules are proved, searched or
+     runtime-only. -->
+
+## Grounding
+
+<!-- The canon it draws on (author, chapter or pattern), and where it departs and why. -->
+
+## Alternatives
+
+<!-- At least one, including doing nothing. -->
+
+## Unresolved questions
+
+## Discussion
+
+<!-- The maintainer's summary of the PR comments: each point, who raised it, how the RFC answered. -->
