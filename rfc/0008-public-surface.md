@@ -1,11 +1,11 @@
 # RFC 0008: The public surface
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#12
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #12)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
