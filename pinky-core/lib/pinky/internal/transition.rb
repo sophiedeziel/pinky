@@ -7,6 +7,10 @@ module Pinky
     class Transition
       # An accepted call: the events that happen, the state after them, and the values that the call answers with.
       Accepted = Data.define(:events, :after, :value)
+      
+      # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
+      # refusal that the rule names, or nil.
+      Broken = Data.define(:rule, :code, :problem, :next_step)
 
       def initialize(operation)
         @operation = operation
@@ -18,19 +22,18 @@ module Pinky
         refused = wrong_status(before)
         return refused if refused
 
-        given = [before, input].compact
-        guard = @operation.guards.find { |g| !g.holds?(*given) }
+        guard = @operation.guards.find { |g| !g.holds?(*[before, input].compact) }
         return refusal(guard) if guard
-        return Accepted.new(events: [], after: before, value: read(before)) if before && @operation.verb == :reads
 
-        events = decide(given)
-        after = events.reduce(before) { |state, event| step(state, event) } or
-          violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard."
-        broken = broken_rule(before, after, input)
-        violated "broke the rule #{broken.sentence.inspect}", "add a guard that refuses this call, or correct decide or evolve." if broken
-
-        Accepted.new(events:, after:, value: values_of(events))
+        outcome = play(before, input)
+        violated(outcome.problem, outcome.next_step) if outcome.is_a?(Broken)
+        outcome
       end
+
+      # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
+      # Accepted, or Broken at the first rule it breaks, which it doesn't raise. Nothing is stored. The status guard is
+      # still judged, as in `run`, because Pinky derives it from the machine and the app doesn't write it (RFC 0004).
+      def unguarded(before, input) = wrong_status(before) || play(before, input)
 
       # The first rule that this step breaks, or nil: the invariants of the state after, then the postconditions.
       def broken_rule(before, after, input)
@@ -66,13 +69,36 @@ module Pinky
 
       def words(status) = status.name.tr("_", " ")
 
-      # One event of an accepted call. Only here is a move the machine doesn't allow a violation: a replay never is.
-      def step(state, event)
-        if (machine = self.machine) && !machine.allows?(machine.status_of(state), event.class)
-          violated "decided #{event.class} while the #{status_words(machine.status_of(state))}, which its machine doesn't allow",
-                   "add a guard that refuses this call, or a line to the machine."
+      # What a call that got past its guards does: Accepted, or Broken at the first rule it breaks. Only here is a move the
+      # machine doesn't allow broken: a replay never is.
+      def play(before, input)
+        return Accepted.new(events: [], after: before, value: read(before)) if before && @operation.verb == :reads
+
+        events = decide([before, input].compact)
+        after = before
+        events.each do |event|
+          machine = self.machine
+          return wrong_move(machine, after, event) if machine && !machine.allows?(machine.status_of(after), event.class)
+
+          after = @operation.aggregate.evolve.apply(after, event)
         end
-        @operation.aggregate.evolve.apply(state, event)
+        violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard." unless after
+        rule = broken_rule(before, after, input)
+        return broken(rule) if rule
+
+        Accepted.new(events:, after:, value: values_of(events))
+      end
+
+      def broken(rule)
+        Broken.new(rule:, code: rule.refusal, problem: "broke the rule #{rule.sentence.inspect}",
+                   next_step: "add a guard that refuses this call, or correct decide or evolve.")
+      end
+
+      # The code is the one the status guard gives for this event.
+      def wrong_move(machine, state, event)
+        Broken.new(rule: machine, code: machine.refusal_for(event.class).first,
+                   problem: "decided #{event.class} while the #{status_words(machine.status_of(state))}, which its machine doesn't allow",
+                   next_step: "add a guard that refuses this call, or a line to the machine.")
       end
 
       # A guard with no next step of its own takes the one of a rule, or a machine's line, with its code (RFC 0008, "The

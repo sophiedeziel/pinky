@@ -11,10 +11,20 @@ module Pinky
         def self.new: (events: Array[Event], after: Aggregate, value: Hash[Symbol, untyped]) -> instance
       end
 
+      class Broken < Data
+        attr_reader rule: Rule | Machine
+        attr_reader code: Symbol?
+        attr_reader problem: String
+        attr_reader next_step: String
+
+        def self.new: (rule: Rule | Machine, code: Symbol?, problem: String, next_step: String) -> instance
+      end
+
       @operation: singleton(Operation)
 
       def initialize: (singleton(Operation) operation) -> void
       def run: (Aggregate? before, Input input) -> (Accepted | Refusal)
+      def unguarded: (Aggregate? before, Input input) -> (Accepted | Broken | Refusal)
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
 
       private
@@ -24,7 +34,9 @@ module Pinky
       def needs: (String sentence) -> String
       def status_words: (Symbol? status) -> String
       def words: (Symbol status) -> String
-      def step: (Aggregate? state, Event event) -> Aggregate
+      def play: (Aggregate? before, Input input) -> (Accepted | Broken)
+      def broken: (Rule rule) -> Broken
+      def wrong_move: (Machine machine, Aggregate? state, Event event) -> Broken
       def refusal: (Guard guard) -> Refusal
       def decide: (Array[Aggregate | Input] given) -> Array[Event]
       # escape: as for Answer#value.

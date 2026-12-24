@@ -1,0 +1,63 @@
+module Pinky
+  module Internal
+    class Search
+      # A system state: every aggregate, by its id.
+      type system = Hash[Id, Aggregate]
+
+      class Bounds < Data
+        attr_reader steps: Integer
+        attr_reader per_kind: Integer
+        attr_reader integers: Array[Integer]
+        attr_reader strings: Array[String]
+        attr_reader states: Integer
+
+        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer) -> instance
+        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer) -> instance
+      end
+
+      BOUNDS: Bounds
+
+      class Result < Data
+        attr_reader findings: Array[Finding]
+        attr_reader bounds: Bounds
+        attr_reader states: Integer
+        attr_reader exhausted: bool
+
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool) -> instance
+      end
+
+      class Finding < Data
+        attr_reader kind: :violation | :unjustified_refusal | :fault
+        attr_reader run: Run
+        attr_reader message: String
+
+        def self.new: (kind: :violation | :unjustified_refusal | :fault, run: Run, message: String) -> instance
+      end
+
+      @operations: Array[singleton(Operation)]
+      @bounds: Bounds
+      @kinds: Array[kind]
+      @found: Hash[Array[top], Finding]
+
+      def self.run: (*Pinky::Module modules, ?bounds: Bounds) -> Result
+
+      def initialize: (Array[singleton(Operation)] operations, Bounds bounds) -> void
+      def run: () -> Result
+
+      private
+
+      def start: () -> Array[[system, Array[Run::Step]]]
+      def no_values: () -> Hash[Symbol, field_value]
+      def result: (Integer states, bool exhausted) -> Result
+      def explore: (system system, Array[Run::Step] steps) -> Array[[system, Array[Run::Step]]]
+      def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
+      def choices: (Field field, system system) -> Array[field_value]
+      def within: (Field field, Integer number) -> Integer
+      def play: (system system, Run::Step step, Array[Run::Step] steps) -> system?
+      def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps) -> nil
+      def found: (:violation | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last) -> nil
+      def message: (:violation | :unjustified_refusal kind, Run::Outcome last) -> String
+      def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
+    end
+  end
+end

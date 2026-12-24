@@ -1,0 +1,39 @@
+module Pinky
+  module Internal
+    class Run < Data
+      KINDS: Array[Symbol]
+
+      class Step < Data
+        attr_reader kind: Symbol
+        attr_reader operation: singleton(Operation)
+        attr_reader values: Hash[Symbol, field_value]
+
+        def self.new: (kind: Symbol, operation: singleton(Operation), values: Hash[Symbol, field_value]) -> instance
+      end
+
+      class Outcome < Data
+        attr_reader verdict: :accepted | :refused | :violation
+        attr_reader code: Symbol?
+        attr_reader message: String?
+
+        def self.new: (verdict: :accepted | :refused | :violation, code: Symbol?, message: String?) -> instance
+      end
+
+      attr_reader steps: Array[Step]
+
+      def self.new: (steps: Array[Step]) -> instance
+      def self.made: (kind kind, Integer number) -> Id
+      def self.missing: (kind kind) -> Id
+
+      def size: () -> Integer
+      def replay: () -> Array[Outcome]
+
+      private
+
+      def play: (Step step, Hash[Id, Id] made) -> Outcome
+      def accepted: () -> Outcome
+      def refused: (Refusal? refusal) -> Outcome
+      def known: () -> Run
+    end
+  end
+end
