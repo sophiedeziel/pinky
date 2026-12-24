@@ -72,6 +72,12 @@ never a silent pattern of file names. None is built now.
 can't tell that loading reached for the outside when that succeeds. On a machine without it, loading fails, and says
 so.
 
+### Left to later RFCs
+
+| Topic | Why it waits |
+|---|---|
+| Hooks for libraries: commands, loading, configuration | It takes a library that needs them to judge them by (Alternatives 5). |
+
 ## Contract changes
 
 - Exit code 2: also when the app ends the program before the command is done — otherwise a check that never finished
@@ -120,10 +126,16 @@ None: nothing is released. `pnk new` already creates `app.rb`.
 3. **Load every file under `app/`.** Nobody could forget one. But the order would be implicit, and it matters.
 4. **Look in the folders above too,** as Bundler does for a Gemfile. Convenient, and compatible to add later. Until
    someone asks, the current folder is the easier rule to explain.
+5. **A registry for libraries, like Rails' Railties.** A library in the app's bundle would add its own `pnk` commands,
+   hooks around loading, and configuration, and the app would write no code for it. Not now: `pinky-cli` is the only
+   library, so the shape of the hooks would be a guess, and a public hook is the costliest surface to change (Hyrum's
+   Law). RFC 0008 keeps the store's interface internal until a second store exists, for the same reason. It is
+   compatible to add later: `app.rb` stays the place where the app's own code loads, and libraries hook around it. It
+   gets its own RFC with the first adapter library, for the web or MCP.
 
 ## Unresolved questions
 
-None that block acceptance.
+None that block acceptance. What is left out is listed under "Left to later RFCs".
 
 ## Discussion
 
@@ -157,3 +169,6 @@ another file that requires it.
 
 **chirp (lead):**
 - A deliberate exception to the finding should look like `accept:`. Taken as a constraint on later work.
+
+**Sophie (decider):**
+- Asked whether something similar to Railties was considered. Answered in Alternatives 5.
