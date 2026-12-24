@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#10
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #10)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #10) ·
+  amended 2026-12-24 by RFC 0009 (no cross-app gate)
 
 ## Summary
 
@@ -23,7 +24,7 @@ The words module, aggregate, operation, guard, rule, violation, step and run are
 A guard and a rule are written separately so that they can be compared. Something has to compare them. A unit test does
 so only for the cases its author thought of, and the runtime check does so only once a user has made the call.
 
-RFC 0001 also needs an answer from this layer. It says that a weakened guarantee must be caught by the gate rather than
+RFC 0001 also needs an answer from this layer. It says that a weakened guarantee must be caught by a program rather than
 by a reviewer, so a program has to be able to read how strongly each rule is guaranteed.
 
 Apps have asked for crashes, passing time and large collections to be explored later. If a run were defined as a list of
@@ -126,7 +127,7 @@ its own against Ruby.
 ### Guarantee levels
 
 Every rule has a level, and a program can read it, along with the bounds of the search and the reason a rule isn't
-proved. This is what the gate compares with Pinky's `main`.
+proved. This is what a comparison of two versions reads (RFC 0008).
 
 - **A rule is as strong as its weakest step.** An invariant is proved only if it is proved for every operation that can
   change the aggregate.

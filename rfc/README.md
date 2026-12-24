@@ -14,3 +14,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0006](0006-the-store.md) | The store | accepted |
 | [0007](0007-verification.md) | Verification | accepted |
 | [0008](0008-public-surface.md) | The public surface | accepted |
+| [0009](0009-no-cross-app-gate.md) | Releases protect apps: no cross-app gate | accepted |

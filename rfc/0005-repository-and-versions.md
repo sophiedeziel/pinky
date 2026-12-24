@@ -5,18 +5,19 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#8
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged in e140702, PR #8)
+  2026-12-24) · accepted 2026-12-24 (merged in e140702, PR #8) ·
+  amended 2026-12-24 by RFC 0009 (no cross-app gate)
 
 ## Summary
 
 Pinky is one repository with one gem per library, and dependencies point inward to a core that depends on no other gem.
 All libraries share one version. Apps pin a release tag or track `main`. Before a framework PR can merge, every
-library's checks and every registered app's checks must pass against its code.
+library's checks and the checks of Pinky's own example apps must pass against its code.
 
 ## Motivation
 
 There is no code yet, and the first implementing PR needs somewhere to go. RFC 0001 also relies on two things that
-don't exist: a tag that covers every library, and a gate that runs each app's `main` against a PR.
+don't exist: a tag that covers every library, and CI that checks every framework PR.
 
 This RFC settles only the shape of these. An app writes the repository's address and the gem names in its Gemfile, so
 they are hard to change later. The rest can wait for code.
@@ -29,8 +30,8 @@ they are hard to change later. The rest can wait for code.
 |---|---|
 | **library** | One gem, in a top-level folder that has the gem's name. |
 | **the core** | The library `pinky-core`, loaded with `require "pinky"` or `require "pinky-core"`. The gem name `pinky` belongs to an unrelated gem on rubygems.org. |
-| **the gate** | The CI run that decides whether a framework PR may merge. |
-| **registered app** | An app on the list of apps whose checks the gate runs. |
+| **Pinky's CI** | The run that decides whether a framework PR may merge. |
+| **example app** | A small app kept in this repository, whose checks Pinky's CI runs. |
 
 ### Libraries
 
@@ -45,7 +46,7 @@ This RFC creates only `pinky-core`. Each other library arrives with the RFC that
 ### One version
 
 Every library has the same version, and depends on the others at exactly that version. A release is one tag, `vX.Y.Z`,
-on a commit of `main` that passed the gate. A tag is never moved: a bad release is followed by a new one.
+on a commit of `main` that passed Pinky's CI. A tag is never moved: a bad release is followed by a new one.
 
 ### How an app depends on Pinky
 
@@ -59,34 +60,29 @@ An app that tracks `main` writes `branch: "main"` instead of the tag. To try unr
 points Bundler at a local checkout with `bundle config local.pinky-core <path>`. The getting-started guide that ships with
 v0.1.0 opens with this block, ready to copy, and the `require` beside it.
 
-### The gate
+### Pinky's CI
 
-For every framework PR, the gate runs:
+For every framework PR, Pinky's CI runs each library's own checks, then the checks of Pinky's own example apps, proofs
+included, and reports how long each took. If anything fails, the PR can't merge. It never runs an app from another
+repository. The examples come from more than one domain, and at least one runs a flow and has threads racing for one
+aggregate. Three principles hold however CI is built:
 
-1. each library's own checks;
-2. each registered app's checks, proofs included, on the app's `main`, with its Pinky dependency replaced by the PR's
-   code.
-
-If anything fails, the PR can't merge. Four principles hold however it is built:
-
-- **It proves what it tested.** The gate confirms that an app really loaded the PR's code before it counts a pass, and
-  it reports which apps ran and how long each took. A replacement that silently failed would otherwise look like success.
+- **A check confirms which code it loaded.** Before CI counts an example app's pass, it confirms that the example loaded
+  the PR's code and not a released version. Otherwise, testing the wrong code would look like success.
+- **A PR can't hide a weakening by editing an example.** CI runs the example apps and test domains as they are on `main`
+  against the PR's libraries, and compares their contracts (RFC 0008). A PR that changes a library may add an example or
+  a test domain, but a change to an existing one goes in a PR of its own.
 - **A failure is never erased.** A re-run is recorded on the PR beside the run that failed, and the failure is explained
   there before the PR merges. A check that fails now and then may have found a real race.
-- **Joining is one small PR.** An app registers its repository and the command that runs its checks. It can join as soon
-  as that command loads Pinky. A PR can't remove an app from the list to get itself through.
-- **It only reads.** Apps may be private, so the gate has read-only access to the registered repositories and writes
-  nothing back.
 
 ### Left to a later RFC
 
 | Topic | Why not now |
 |---|---|
 | Which Ruby and Z3 versions are supported | It is a promise to apps, best made when there is code to test on each version. |
-| How the gate runs: runners, credentials, cost | It depends on how long real checks take, and nothing can be measured yet. |
+| How Pinky's CI runs: runners, cost | It depends on how long real checks take, and nothing can be measured yet. |
 | Strict mode and types: which tool, which rules | It should be tried on real core code. It comes early, because types are cheapest from the first commits. |
-| How the gate reads each rule's guarantee level (RFC 0001) | It needs a report that a program can read. The aim is to get it from the command an app already registers. |
-| Checks on the maintainer's machine before a PR | They repeat the gate's checks, so the gate comes first. |
+| Checks on the maintainer's machine before a PR | They repeat the checks of Pinky's CI, so CI comes first. |
 
 ## Contract changes
 
@@ -112,7 +108,7 @@ None: there is no code yet.
 - **Bundler, tried for this RFC** (2.7.2, a scratch repository with two gems). The Gemfile block works with a tag and
   with `main`, and Bundler refuses two libraries at different versions. A local override works with both too, but with a
   tag it also needs `disable_local_branch_check`. An override for a gem the Gemfile doesn't list is ignored without an
-  error, and the pinned release is loaded. That is why the gate must prove what it tested.
+  error, and the pinned release is loaded. That is why a check must confirm which code it loaded.
 - **Tried again for the first revision** (same version). Bundler finds gemspecs in top-level folders by itself, so the
   block needs no `glob`. A wrong gem name, or a missing `git` line, stops `bundle install` with an error that names the
   gem. But if `pinky-core` could only be loaded as `pinky`, `Bundler.require` would load nothing and say nothing. With a
@@ -123,12 +119,13 @@ None: there is no code yet.
 - **Martin, *Clean Architecture*: the dependency rule and the component principles.** Dependencies point toward the
   domain and have no cycles. Every library leans on the core, so the core must be the most stable. **Departure:** his
   common reuse principle says not to make users take releases they don't need. With one shared version, a fix in one
-  library bumps them all. We accept that, because the gate tests one combination and can only vouch for that one.
+  library bumps them all. We accept that, because Pinky's CI tests one combination and can only vouch for that one.
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 21 (dependency management).** A version number
-  only claims compatibility, while running the dependants' tests gives evidence of it. One version also rules out two
-  Pinky libraries that need different cores (the diamond dependency).
-- **Evans, *Domain-Driven Design*, customer/supplier teams.** The customers' acceptance tests run in the supplier's
-  build.
+  only claims compatibility, while running the dependants' tests gives evidence of it. Pinky runs those of its own example
+  apps, and each app runs its own when it upgrades (RFC 0009). One version also rules out two Pinky libraries that
+  need different cores (the diamond dependency).
+- **Evans, *Domain-Driven Design*, customer/supplier teams.** **Departure:** the customers' acceptance tests run in their
+  own build and not in the supplier's (RFC 0009).
 
 ## Alternatives
 
@@ -136,7 +133,8 @@ None: there is no code yet.
 2. **A version per library.** Smaller upgrades, but many combinations that nobody tests.
 3. **Publish to a gem server.** Shorter Gemfiles, but more to run. It can be added later without breaking the git
    source.
-4. **Apps inside this repository.** The simplest gate, but apps would lose their own history, releases and privacy.
+4. **Apps inside this repository.** One CI run could check them all, but apps would lose their own history, releases and
+   privacy.
 
 ## Unresolved questions
 
