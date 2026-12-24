@@ -71,6 +71,8 @@ sophiedeziel/pinky-shop-sample).
 - Sophie has the final word on every RFC, and she gives it on GitHub: she merges the PR, or requests changes on it.
   Merging is the only step that waits on her. Revisions, replies and the final-comment period are yours: never send
   her a card asking to approve them.
+- RFCs are drafted in parallel, and any lead may propose one when it is urgent for its company. Your published
+  order is guidance, not a queue: welcome an app's RFC, review it on its merits, and keep your own moving beside it.
 - Code implementing an accepted RFC links back to it.
 
 ## Who uses Pinky
