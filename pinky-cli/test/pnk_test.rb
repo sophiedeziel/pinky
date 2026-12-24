@@ -145,6 +145,41 @@ class PnkTest < Minitest::Test
     assert_equal 0, pnk("console").last
   end
 
+  # It would end a long check with a code of its own (printfarm, on #57).
+  def test_a_thread_of_the_app_can_not_decide_the_exit_code
+    ["exit 0", "exit 1", "abort"].each do |ending|
+      write("app.rb", "Thread.new { sleep 0.3; #{ending} }")
+      _, err, status = Open3.capture3({ "HOME" => @folder }, *RUBY, "-e", <<~'RUBY', "#{ROOT}/pinky-cli/exe/pnk", chdir: @folder)
+        require "pinky-cli"
+        # Stands for a command that takes longer than the thread, such as a check.
+        Pinky::Internal::CLI::Console.define_singleton_method(:run) { |_| Pinky::Internal::CLI::App.load; sleep 5 }
+        pnk = ARGV.shift
+        ARGV.replace(["console"])
+        load pnk
+      RUBY
+
+      assert_equal 2, status.exitstatus, ending
+      assert_match(/The program was ended before pnk was done\.\nNext: take exit and abort out of the app/, err)
+    end
+  end
+
+  # Bundler can install Pinky inside the app's folder, under vendor/bundle (tickoff, on #57).
+  def test_an_error_names_the_app_s_own_line_first
+    gems = File.join(@folder, "vendor/bundle")
+    %w[pinky-core pinky-cli].each do |library|
+      FileUtils.mkdir_p("#{gems}/#{library}")
+      FileUtils.cp_r(["#{ROOT}/#{library}/lib", *Dir["#{ROOT}/#{library}/exe"]], "#{gems}/#{library}")
+    end
+    Dir.mkdir(File.join(@folder, "app"))
+    write("app.rb", "require 'pinky'\nrequire_relative 'app/passes'")
+    write("app/passes.rb", "class Pass < Pinky::Aggregate\n  field :rides, Float\nend")
+    _, err, status = Open3.capture3({ "GEM_PATH" => gems }, RbConfig.ruby, "-I#{gems}/pinky-core/lib", "-I#{gems}/pinky-cli/lib",
+                                    "#{gems}/pinky-cli/exe/pnk", "console", chdir: @folder)
+
+    assert_equal 2, status.exitstatus
+    assert_match(%r{\(ArgumentError, at \S+/app/passes\.rb:2\)}, err)
+  end
+
   def test_help_is_an_answer
     out, err, code = pnk("--help")
 

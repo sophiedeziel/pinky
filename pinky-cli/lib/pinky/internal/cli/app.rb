@@ -31,9 +31,11 @@ module Pinky
           end
         end
 
-        # Where the error comes from. A SyntaxError says so in its message.
+        # The app's own line that the error comes from, and not one of Pinky's or of another gem, which Bundler may have
+        # installed inside the app's folder. A SyntaxError says so in its message.
         def self.place(error)
-          line = error.backtrace&.find { |frame| frame.start_with?(Dir.pwd) }
+          gems = Gem.path.select { |path| File.directory?(path) }.map { |path| "#{File.realpath(path)}/" }
+          line = error.backtrace&.find { |frame| frame.start_with?("#{Dir.pwd}/") && !frame.start_with?(*gems) }
           ", at #{line[/\A.+?:\d+/]}" if line
         end
         private_class_method :place
