@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # What each event does to an aggregate's state: one line per event (RFC 0004). It is pure, and the only place where
+    # a state changes. Production, the checker and the prover all go through `apply`.
+    class Evolve
+      # One line of the table. A line with no `change` leaves the fields as they are.
+      Line = Data.define(:event, :creation, :change)
+
+      def initialize(aggregate)
+        @aggregate = aggregate
+        @lines = {}
+      end
+
+      # The event an aggregate starts with. The block makes the first state from it.
+      def creates(event, &change)
+        raise ArgumentError, "creates(#{event}) needs a block that makes the first state" unless change
+
+        add Line.new(event:, creation: true, change:)
+      end
+
+      # An event of an aggregate that exists. The block makes the next state from the state and the event.
+      def on(event, &change) = add(Line.new(event:, creation: false, change:))
+
+      # The lines as declared, in order.
+      def lines = @lines.values
+
+      # The state after `event`. The state before is nil when the aggregate doesn't exist yet.
+      def apply(state, event)
+        line = @lines[event.class] or
+          fail_with "#{@aggregate} has no line for #{event.class}", "add creates(#{event.class}) or on(#{event.class}) to its evolve."
+        if line.creation && state
+          fail_with "#{event.class} creates #{@aggregate}, which exists already", "use it as the first event only."
+        elsif !line.creation && state.nil?
+          fail_with "#{event.class} happened before #{@aggregate} was created", "start with an event that evolve creates it from."
+        end
+
+        change(line, state, event)
+      end
+
+      # The state that `events` lead to, in order, or nil when there are none.
+      def fold(events, from: nil) = events.reduce(from) { |state, event| apply(state, event) }
+
+      private
+
+      def add(line)
+        event = line.event
+        unless event.is_a?(Class) && event < Event
+          raise ArgumentError, "evolve has a line for a class under Pinky::Event, got #{event.inspect}"
+        end
+        raise ArgumentError, "#{event} has two lines in evolve: an event does one thing" if @lines.key?(event)
+
+        @lines[event] = line
+      end
+
+      # A block runs with the aggregate's class as self, so that `new` makes a state.
+      def change(line, state, event)
+        return state unless line.change
+
+        after = @aggregate.class_exec(*[state, event].compact, &line.change)
+        return after if after.instance_of?(@aggregate)
+
+        fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
+      end
+
+      def fail_with(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
+    end
+  end
+end
