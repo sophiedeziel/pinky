@@ -15,6 +15,10 @@ they pin a version, choose when to upgrade, and migrate their own code. Pinky's 
 example apps. A weakened guarantee is caught there, listed in the changelog, and shown to each app by `pnk diff` when it
 upgrades.
 
+**The principle: dependencies point one way, from apps to Pinky.** The gate made Pinky's merges wait on apps that
+themselves depend on Pinky: a cycle, which Sophie called "an example of circular dependency we want to avoid at all
+costs." Nothing in Pinky's merges, releases or CI may wait on an app.
+
 ## Motivation
 
 RFC 0001 made every framework PR run each app's `main`, and made a removal wait until every app had moved off the old
@@ -89,6 +93,10 @@ two were in conflict from the start.
 
 ## Grounding
 
+- **Martin, *Clean Architecture*, the acyclic dependencies principle and the dependency rule.** RFC 0005 already
+  makes dependencies point inward between Pinky's libraries. This RFC applies the same rule between Pinky and its users:
+  apps depend on Pinky, and Pinky depends on no app, not even through CI. A cycle there would make every release wait on
+  the slowest app to migrate.
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 21 (dependency management).** The ways it
   compares to manage dependencies differ in who pays for an upgrade. Living at head asks the provider to test its changes
   against its users before they ship. Pinning lets each user pay when it chooses, and the price is version skew. RFC 0001
