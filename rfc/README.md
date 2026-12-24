@@ -16,3 +16,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0008](0008-public-surface.md) | The public surface | accepted |
 | [0009](0009-no-cross-app-gate.md) | Releases protect apps: no cross-app gate | accepted |
 | [0010](0010-types.md) | Types | accepted |
+| [0011](0011-how-pnk-finds-an-app.md) | How `pnk` finds an app | discussion |
