@@ -21,14 +21,19 @@ module Pinky
           Internal.misdeclared "#{sentence.inspect} has a next: but no refusal: to go with it",
                                "add refusal: :your_code beside it, or remove next:."
         end
-        return if accept.nil? || Rule::LEVELS.include?(accept)
-
-        Internal.misdeclared "accept: is one of #{Rule::LEVELS.map(&:inspect).join(", ")}, got #{accept.inspect}",
-                             "write one of these levels, or remove accept:."
+        Rule.check_level(accept)
       end
     end
 
     # The levels of guarantee, strongest first (RFC 0008).
     Rule::LEVELS = %i[proved searched runtime].freeze
+
+    # Raises unless an app may accept `level`, or nil for none.
+    def Rule.check_level(level)
+      return if level.nil? || Rule::LEVELS.include?(level)
+
+      Internal.misdeclared "accept: is one of #{Rule::LEVELS.map(&:inspect).join(", ")}, got #{level.inspect}",
+                           "write one of these levels, or remove accept:."
+    end
   end
 end

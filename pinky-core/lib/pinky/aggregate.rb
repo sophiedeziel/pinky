@@ -26,6 +26,24 @@ module Pinky
         @invariants = [*invariants, rule].freeze
       end
 
+      # With a block, declares which events may happen in which status, and where each one leads. The state then reads
+      # its status by `name`, and only the machine writes it. Without one, returns the machine, or nil.
+      def machine(name = nil, **options, &moves)
+        return @machine unless name || moves
+        Internal.misdeclared "#{self} has two machines", "keep one: an aggregate has one status." if @machine
+
+        machine = Internal::Machine.new(name, **options)
+        Internal.misdeclared "the machine #{name} needs a block", "add do … end, with its on lines." unless moves
+        if method_defined?(name)
+          Internal.misdeclared "#{self} has a method #{name} already",
+                               "remove the field or the method: the machine alone writes the status."
+        end
+
+        machine.instance_eval(&moves)
+        attr_reader name
+        @machine = machine
+      end
+
       # The invariants as declared, in order.
       def invariants = @invariants || [].freeze
 
@@ -40,5 +58,10 @@ module Pinky
                              "write class Name < Pinky::Aggregate, and declare its own fields and rules."
       end
     end
+
+    # The status goes along: only an event moves it.
+    def with(**) = (machine = self.class.machine) ? machine.put(super, machine.status_of(self)) : super
+
+    def to_h = (machine = self.class.machine) ? { **super, machine.name => machine.status_of(self) } : super
   end
 end
