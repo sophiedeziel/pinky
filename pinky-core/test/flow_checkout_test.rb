@@ -143,13 +143,32 @@ class FlowCheckoutTest < Minitest::Test
     run = Pinky::Internal::FlowRun.new(Shop::Checkout)
     input = ->(items) { Shop::Checkout.plan.input.new(counter_id: counter, items:) }
 
-    refused = store.transaction { |transaction| break run.run(transaction, input.(0)) } # a break keeps nothing
+    refused = nil
+    Pinky::Internal::Current.transaction(store) do |transaction|
+      refused = run.run(transaction, input.(0))
+      Pinky::Internal::Answer.new(refusal: refused.refusal) # a refused answer keeps nothing
+    end
     assert_equal [Shop::Checkout.parts.last.operation, :empty_cart], [refused.part, refused.refusal.code]
 
-    store.transaction do |transaction|
+    Pinky::Internal::Current.transaction(store) do |transaction|
       accepted = run.run(transaction, input.(1))
       assert_equal [0, 1], [accepted.before.fetch(:counter).last, accepted.after.fetch(:counter).last]
       assert_equal 1, accepted.after.fetch(:order).number
+      Pinky::Internal::Answer.new(value: accepted.value)
     end
+  end
+
+  # Only Current.transaction drops what earlier parts appended before a refusal, so nothing else may run a flow.
+  def test_the_core_refuses_to_run_outside_current_transaction_and_keeps_nothing
+    store = Pinky::Internal::MemoryStore.new
+    counter = Pinky::Internal.call(Shop::StartCounter, {}, store:).value.fetch(:counter_id)
+    run = Pinky::Internal::FlowRun.new(Shop::Checkout)
+    input = Shop::Checkout.plan.input.new(counter_id: counter, items: 0)
+
+    error = assert_raises(Pinky::Violation) { store.transaction { |transaction| run.run(transaction, input) } }
+
+    assert_match(/Checkout was run outside Current\.transaction, .*\nNext: run it inside Pinky::Internal::Current\.transaction/, error.message)
+    shown = Pinky::Internal.call(Shop::ShowCounter, { counter_id: counter }, store:)
+    assert_equal 0, shown.value.fetch(:last), "no number was taken"
   end
 end

@@ -11,34 +11,34 @@ module Pinky
       Accepted = Data.define(:before, :after, :value)
       # A refused flow: the part that refused, and its refusal.
       Refused = Data.define(:part, :refusal)
+      # One accepted part, and what it answered.
+      Step = Data.define(:part, :done)
 
       def initialize(flow)
         @flow = flow
         @plan = flow.plan
       end
 
-      # Raises Pinky::Violation when a part, or the flow, would break a rule. On a refusal, what the earlier parts
-      # appended is still in the transaction: whoever opened it drops it, as Current.transaction does.
+      # Raises Pinky::Violation when a part, or the flow, would break a rule, and when no Current.transaction is open: on
+      # a refusal, what the earlier parts appended is still in the transaction, and only Current.transaction drops it.
       def run(transaction, input)
-        # escape: the input's values are the app's, as for Answer#value.
-        values = input.to_h #: Hash[Symbol, untyped]
-        # escape: an empty hash doesn't say what it will hold. The values are what parts answer, as for Answer#value.
-        answered = {} #: Hash[Symbol, untyped]
-        # escape: as for answered.
-        before = {} #: Hash[Symbol, Aggregate?]
-        # escape: as for answered.
-        after = {} #: Hash[Symbol, Aggregate]
-        @flow.parts.each do |part|
+        unless Current.in_transaction?
+          raise Violation, "#{@flow} was run outside Current.transaction, which would keep what a part appended before a refusal.\n" \
+                           "Next: run it inside Pinky::Internal::Current.transaction, which keeps nothing of a refused flow."
+        end
+
+        values = input.to_h
+        steps = @flow.parts.map do |part|
           done = attempt(transaction, part, values)
           return Refused.new(part: part.operation, refusal: done) if done.is_a?(Refusal)
 
-          name = part.aggregate_name
-          before[name] = done.before unless before.key?(name)
-          after[name] = done.after
-          done.value.each { |theirs, value| values[part.ours(theirs)] = answered[part.ours(theirs)] = value }
+          done.value.each { |theirs, value| values[part.ours(theirs)] = value }
+          Step.new(part:, done:)
         end
+        before = steps.uniq { |step| step.part.aggregate_name }.to_h { |step| [step.part.aggregate_name, step.done.before] }
+        after = steps.to_h { |step| [step.part.aggregate_name, step.done.after] }
         check_rules(before, after, input)
-        Accepted.new(before:, after:, value: answered)
+        Accepted.new(before:, after:, value: steps.flat_map { |step| step.done.value.map { |theirs, value| [step.part.ours(theirs), value] } }.to_h)
       end
 
       private

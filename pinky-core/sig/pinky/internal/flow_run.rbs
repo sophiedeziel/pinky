@@ -11,6 +11,13 @@ module Pinky
         def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], value: Hash[Symbol, untyped]) -> instance
       end
 
+      class Step < Data
+        attr_reader part: Part
+        attr_reader done: Attempt::Done
+
+        def self.new: (part: Part, done: Attempt::Done) -> instance
+      end
+
       class Refused < Data
         attr_reader part: singleton(Operation)
         attr_reader refusal: Refusal
@@ -26,8 +33,7 @@ module Pinky
 
       private
 
-      # escape: as for Answer#value.
-      def attempt: (_Transaction transaction, Part part, Hash[Symbol, untyped] values) -> (Attempt::Done | Refusal)
+      def attempt: (_Transaction transaction, Part part, given values) -> (Attempt::Done | Refusal)
       def check_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> void
       def seen: (Hash[Symbol, Aggregate?] states) -> Seen
     end

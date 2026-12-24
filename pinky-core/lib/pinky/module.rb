@@ -31,11 +31,10 @@ module Pinky
           # @type var values: Internal::given
           called = operation(name)
           next Internal.list(called, values, unnamed:) if called < Listing
-          # escape: Steep doesn't narrow the union by the comparisons here.
-          next Internal.run_flow(_ = called, values, unnamed:) if called < Flow
 
-          # escape: as above.
-          Internal.call(_ = called, values, unnamed:)
+          # escape: Steep doesn't narrow the union by the comparisons here.
+          runs = _ = called
+          called < Flow ? Internal.run_flow(runs, values, unnamed:) : Internal.call(runs, values, unnamed:)
         end
       end
       shown

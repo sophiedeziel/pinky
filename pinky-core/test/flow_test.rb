@@ -158,6 +158,18 @@ class FlowTest < Minitest::Test
     end
   end
 
+  # The code and next: are the part's own, and the message names the part before its own words.
+  def test_a_refusal_names_the_part_that_refused_in_its_message
+    Pinky.from_empty do
+      pass, sailing = ids(rides: 1, capacity: 3)
+
+      assert_equal "in UseRides: needs: the pass has enough rides",
+                   Crossings.board_with_pass(sailing_id: sailing, pass_id: pass, passengers: 2).refusal.message
+      assert_equal :full, Crossings.board_twice(sailing_id: sailing, first: 2, second: 2).refusal.code
+      assert_match(/\Ain Board: /, Crossings.board_twice(sailing_id: sailing, first: 2, second: 2).refusal.message)
+    end
+  end
+
   def test_a_later_part_sees_the_events_of_an_earlier_one_on_the_same_aggregate
     Pinky.from_empty do
       _, sailing = ids(capacity: 5)

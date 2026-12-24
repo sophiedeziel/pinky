@@ -29,8 +29,7 @@ module Pinky
       def check_part: (Part part) -> void
       def check_rule: (Rule rule, Plan plan) -> void
       def called_in: (Proc block) -> Array[Symbol]
-      # escape: Ruby's own signature doesn't say what the instructions hold.
-      def collect_calls: (Array[untyped] code, Array[Symbol] names) -> void
+      def calls_in: (Array[Object] code) -> Array[Symbol]
       def input_fields: () -> Array[Field]
       def check_new_id: (Part part, Array[Symbol] answered, Hash[Symbol, Field] fields) -> void
       def take: (Hash[Symbol, Field] fields, Field field, Part part) -> void

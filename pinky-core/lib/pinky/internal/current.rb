@@ -35,6 +35,9 @@ module Pinky
         end
       end
 
+      # Whether a Current.transaction is open here: one a refusal leaves nothing of.
+      def self.in_transaction? = Fiber[:pinky_in_call] ? true : false
+
       def self.with(key, value)
         before = Fiber[key]
         begin

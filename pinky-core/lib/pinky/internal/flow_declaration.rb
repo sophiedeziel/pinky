@@ -26,9 +26,7 @@ module Pinky
           shape = self.shape
           return state if reads.nil? || shape.nil? || state.nil?
 
-          # escape: the values are the app's, as for Answer#value.
-          answered = {} #: Hash[Symbol, untyped]
-          reads.each { |read| answered.merge!(Answers.read(read, state, read.answers)) }
+          answered = reads.map { |read| Answers.read(read, state, read.answers) }.reduce { |all, one| all.merge(one) }
           shape.new(**answered)
         end
       end
@@ -82,24 +80,21 @@ module Pinky
                   "expose a read of it in its module: a flow's rules see another module's aggregates only through what its exposed reads answer."
       end
 
-      # The names of the methods a block calls, in CRuby, where its instructions can be read.
+      # The names of the methods a block calls. Only CRuby lets its instructions be read, so only CRuby refuses such a
+      # rule here: elsewhere this finds no name, and the rule raises when it asks for the aggregate (Seen, in FlowRun).
       def called_in(block)
         return [] unless defined?(RubyVM::InstructionSequence)
 
-        # escape: as for answered in input_fields.
-        names = [] #: Array[Symbol]
-        collect_calls(RubyVM::InstructionSequence.of(block).to_a, names)
-        names
+        calls_in(RubyVM::InstructionSequence.of(block).to_a)
       end
 
-      # escape: Ruby's own signature doesn't say what the instructions hold. A call is a Hash with its method's name.
-      def collect_calls(code, names)
-        code.each do |item|
-          if item.is_a?(Array)
-            collect_calls(item, names)
-          elsif item.is_a?(Hash) && item[:mid].is_a?(Symbol)
-            names << item[:mid]
-          end
+      # In a block's instructions, a call is a Hash with its method's name.
+      def calls_in(code)
+        code.flat_map do |item|
+          next calls_in(item) if item.is_a?(Array)
+
+          name = item[:mid] if item.is_a?(Hash)
+          name.is_a?(Symbol) ? [name] : []
         end
       end
 

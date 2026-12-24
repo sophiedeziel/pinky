@@ -36,6 +36,10 @@ module Pinky
       # Declares a postcondition of the whole flow, checked after the last part and before anything is kept. Its block is
       # given the aggregates before the first part and after the last, each under its id's name without `_id`, and the
       # flow's input.
+      #
+      # Pinky can't prove a flow's postconditions yet, so their level is "searched" and the reason is Pinky's gap, not
+      # the app's choice (RFC 0007; RFC 0008, "A gap in Pinky is not the app's choice"). So `accept:` is never required
+      # here, nor given a default: one written here is the app's own, which the check (#26) tells apart from the gap.
       def ensures(sentence, refusal: nil, next: nil, accept: nil, because: nil, &condition)
         rule = Internal::Rule.new(sentence:, condition:, refusal:, next:, accept:, because:)
         if postconditions.any? { |other| other.sentence == sentence }
