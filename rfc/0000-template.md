@@ -4,7 +4,6 @@
 - **Author:**
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#
-- **Apps affected:**
 - **Amends / supersedes:** (if any)
 - **History:** draft YYYY-MM-DD
 
@@ -30,11 +29,17 @@
 
 ## Migration path
 
-<!-- What each app does, and what a codemod does for it. -->
+<!-- What each app does, and what a codemod (a script that edits the app's code for it) does for it. -->
+
+## Trial
+
+<!-- Optional: an app tried this RFC on a branch. Link it, and say what broke or was awkward. Delete if none. -->
 
 ## Prior art
 
-<!-- App extensions, the prototype (file and commit, never copied code), other systems. -->
+<!-- App extensions, the prototype (file and commit, never copied code), other systems. Evidence a reader can
+     check: code at a commit, a reproducible measurement with its scale, which rules are proved, searched or
+     runtime-only. -->
 
 ## Grounding
 
