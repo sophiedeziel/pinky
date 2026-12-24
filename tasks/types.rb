@@ -15,6 +15,7 @@ class Types
     abort "#{problems.join("\n")}\nNext: correct the signatures in #{@library}/sig, or write # escape: and the reason." if problems.any?
 
     puts "#{@library}: #{escapes.size} escapes, each with a reason (#{by_place})."
+    puts "This is a floor: what a dynamic call such as send returns is unchecked too, and isn't counted."
   end
 
   private
