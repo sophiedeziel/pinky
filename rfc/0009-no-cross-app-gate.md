@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#NN
+- **Pull request:** sophiedeziel/pinky#36
 - **Amends:** RFC 0001, RFC 0005, RFC 0007 and RFC 0008 (the cross-app gate is removed)
 - **History:** draft 2026-12-24 · discussion 2026-12-24
 
