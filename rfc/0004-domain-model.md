@@ -392,8 +392,8 @@ A read answers about one aggregate, by id. Reading many is outside this RFC (que
 | **checked at runtime** | Tested while the app runs. A call that fails the test stores nothing. |
 
 The first two never replace the third: every invariant, machine and postcondition is also checked at runtime, on every
-call that passes its guards. These are the levels each rule is **designed** to reach. No checker or prover exists yet. Later RFCs build
-them, and until they do every rule here is only checked at runtime.
+call that passes its guards. These are the levels each rule is **designed** to reach. No checker or prover exists yet.
+Later RFCs build them, and until they do every rule here is only checked at runtime.
 
 | Guarantee | Level | Why |
 |---|---|---|
