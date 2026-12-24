@@ -113,7 +113,7 @@ all of them that still keeps Pinky's promise.
 
 ## Standing decisions (card 1404)
 
-- The framework's CI runs every app's checks and proofs, and no framework PR merges if one breaks.
+- ~~The framework's CI runs every app's checks and proofs~~ Reversed by Sophie on 2026-12-24: Pinky's CI never runs app repositories. Apps pin versions, and they own their upgrades and migrations.
 - Apps pin released versions.
 - Each lead runs on a different model with its own priorities.
 - You report weekly measures to Sophie: time from RFC to merge, extensions migrated, breaking changes, and how each
