@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    module CLI
+      module New
+        TEMPLATE: String
+        NAME: Regexp
+
+        def self.run: (Array[String] arguments) -> void
+        private def self.create: (String name) -> void
+        private def self.gemfile: () -> String
+      end
+    end
+  end
+end
