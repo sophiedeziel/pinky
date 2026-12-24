@@ -31,6 +31,7 @@ class PnkTest < Minitest::Test
     assert_match(words, err)
     assert_match(/\nNext: .+\.\n\z/, err)
     assert_equal 1, err.scan("Next: ").size
+    err
   end
 
   def test_a_new_app_passes_its_tests
@@ -143,6 +144,66 @@ class PnkTest < Minitest::Test
 
     write("app.rb", "at_exit { exit 1 }")
     assert_equal 0, pnk("console").last
+  end
+
+  # It would end a long check with a code of its own (printfarm, on #57).
+  def test_a_thread_of_the_app_can_not_decide_the_exit_code
+    ["exit 0", "exit 1", "abort"].each do |ending|
+      write("app.rb", "Thread.new { sleep 0.3; #{ending} }")
+      _, err, status = Open3.capture3({ "HOME" => @folder }, *RUBY, "-e", <<~'RUBY', "#{ROOT}/pinky-cli/exe/pnk", chdir: @folder)
+        require "pinky-cli"
+        # Stands for a command that takes longer than the thread, such as a check.
+        Pinky::Internal::CLI::Console.define_singleton_method(:run) { |_| Pinky::Internal::CLI::App.load; sleep 5 }
+        pnk = ARGV.shift
+        ARGV.replace(["console"])
+        load pnk
+      RUBY
+
+      assert_equal 2, status.exitstatus, ending
+      assert_match(/The program was ended while pnk was running\.\nNext: take exit and abort out of the app/, err)
+    end
+  end
+
+  # Bundler can install Pinky inside the app's folder, under vendor/bundle (tickoff, on #57).
+  def test_an_error_names_the_app_s_own_line_first
+    gems = File.join(@folder, "vendor/bundle")
+    %w[pinky-core pinky-cli].each do |library|
+      FileUtils.mkdir_p("#{gems}/#{library}")
+      FileUtils.cp_r(["#{ROOT}/#{library}/lib", *Dir["#{ROOT}/#{library}/exe"]], "#{gems}/#{library}")
+    end
+    Dir.mkdir(File.join(@folder, "app"))
+    write("app.rb", "require 'pinky'\nrequire_relative 'app/passes'")
+    write("app/passes.rb", "class Pass < Pinky::Aggregate\n  field :rides, Float\nend")
+    _, err, status = Open3.capture3({ "GEM_PATH" => gems }, RbConfig.ruby, "-I#{gems}/pinky-core/lib", "-I#{gems}/pinky-cli/lib",
+                                    "#{gems}/pinky-cli/exe/pnk", "console", chdir: @folder)
+
+    assert_equal 2, status.exitstatus
+    assert_match(%r{\(ArgumentError, at app/passes\.rb:2\)}, err)
+  end
+
+  # tickoff's typos, on #58.
+  def test_a_typo_shows_ruby_s_own_suggestion_and_a_short_path
+    pnk("new", "todo")
+    good = read("todo/app/passes.rb")
+    { ["creates Pass", "creats Pass"] => [/undefined method .creats. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "creates"],
+      ["exposes :issue", "expses :issue"] => [/undefined method .expses. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "exposes"],
+      ["rides, Integer", "rides, Integr"] => [/uninitialized constant .*Integr \(NameError, at app\/passes\.rb:\d+\)$/, "Integer"] }
+      .each do |(right, wrong), (words, suggestion)|
+      write("todo/app/passes.rb", good.sub(right, wrong))
+      err = assert_no_answer(words, "console", inside: "todo")
+
+      assert_match(/\nDid you mean\?  #{suggestion}\nNext: /, err)
+      refute_includes err, @folder
+    end
+  end
+
+  def test_a_syntax_error_has_one_place_and_a_short_path
+    pnk("new", "todo")
+    write("todo/app/passes.rb", read("todo/app/passes.rb").sub("class ShowPass", "clas ShowPass"))
+    err = assert_no_answer(/doesn't load: app\/passes\.rb:\d+: .*\(SyntaxError\)$/, "console", inside: "todo")
+
+    refute_match(/, at /, err)
+    refute_includes err, @folder
   end
 
   def test_help_is_an_answer

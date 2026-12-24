@@ -3,8 +3,16 @@
 
 require "pinky-cli"
 
-# Registered before the app loads, so it runs last: an at_exit of the app can't change the exit code of a command that
-# has given one.
+# The app never decides the exit code, in any thread, while it loads or later (RFC 0008, "Exit codes"). This is
+# registered before the app loads, so it runs after any at_exit of the app. A signal still ends pnk as it ends any
+# program. `exit!` and `exec` can't be caught.
 code = nil
-at_exit { exit code if code }
+at_exit do
+  next if $!.is_a?(SignalException)
+
+  if code.nil? && $!.is_a?(SystemExit)
+    warn "The program was ended while pnk was running.\nNext: take exit and abort out of the app and its threads. To leave the console, type exit."
+  end
+  exit(code || Pinky::Internal::CLI::NO_ANSWER)
+end
 code = Pinky::Internal::CLI.run(ARGV)
