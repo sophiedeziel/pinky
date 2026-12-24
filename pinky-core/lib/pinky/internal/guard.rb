@@ -2,8 +2,8 @@
 
 module Pinky
   module Internal
-    # A condition on the state and the input under which a call may go ahead, as declared (RFC 0004). The sentence is
-    # the message of its refusal.
+    # A condition on the state and the input under which a call may go ahead, as declared (RFC 0004). Its refusal
+    # says that it needs the sentence.
     Guard = Data.define(:sentence, :condition, :refusal, :next) do
       # @implements Guard
       include Condition

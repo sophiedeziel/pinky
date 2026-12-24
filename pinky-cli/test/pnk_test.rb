@@ -94,7 +94,7 @@ class PnkTest < Minitest::Test
     RUBY
 
     assert_match(/^ok \{.*rides_left.*3\}$/, out)
-    assert_match(/^refused :not_enough_rides: the pass has enough rides \(Next: Buy more rides\.\)$/, out)
+    assert_match(/^refused :not_enough_rides: needs: the pass has enough rides \(Next: Buy more rides\.\)$/, out)
     refute_match(/Internal|inspect mode/, out + err)
   end
 

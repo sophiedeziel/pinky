@@ -68,6 +68,9 @@ module Pinky
       # Every status, in the order the lines name them.
       def statuses = @moves.flat_map { |move| [move.from, move.to] }.compact.uniq
 
+      # The statuses in which at least one of these events may happen, in the order of the lines.
+      def statuses_for(events) = @moves.select { |move| events.include?(move.event) }.filter_map(&:from).uniq
+
       # Whether the event may happen in this status, which is nil before the aggregate exists.
       def allows?(status, event) = !move(status, event).nil?
 

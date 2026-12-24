@@ -22,6 +22,7 @@ module Pinky
       def on: (event_class event, ?from: Symbol?, ?to: Symbol?, ?refusal: Symbol?, ?next: String?) -> void
       def refusal_for: (event_class event) -> [Symbol, String?]
       def statuses: () -> Array[Symbol]
+      def statuses_for: (Array[event_class] events) -> Array[Symbol]
       def allows?: (Symbol? status, event_class event) -> bool
       def after: (Symbol? status, event_class event) -> Symbol?
       def status_of: (Aggregate? state) -> Symbol?
