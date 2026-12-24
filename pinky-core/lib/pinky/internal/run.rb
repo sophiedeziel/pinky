@@ -12,8 +12,9 @@ module Pinky
       # that no run makes (Run.missing).
       Step = Data.define(:kind, :operation, :values)
 
-      # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message, or
-      # :violation with the message of the Pinky::Violation.
+      # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
+      # :violation with the message of a broken rule, or :error with the message of another bug in the app's code: any
+      # other Pinky::Violation, or a StandardError that it raised.
       Outcome = Data.define(:verdict, :code, :message)
 
       # The id of the aggregate that the run creates `number`th, counting every kind, from 1.
@@ -21,6 +22,9 @@ module Pinky
 
       # An id of `kind` that no run makes.
       def self.missing(kind) = Internal.id(kind, 0)
+
+      # What a step came to when the app's code raised `error`, a StandardError.
+      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
 
       # The number of steps. A run with a step of a kind this version doesn't know isn't counted (RFC 0007).
       def size = known.steps.size
@@ -47,7 +51,9 @@ module Pinky
         end
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
-        Outcome.new(verdict: :violation, code: nil, message: e.message)
+        Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
+      rescue StandardError => e
+        Run.error(e)
       end
 
       def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)

@@ -119,6 +119,17 @@ class SearchTest < Minitest::Test
     assert_match(/broke the rule "no more passengers are aboard than the ferry carries".\nNext: /, finding.message)
   end
 
+  # Board's guard refuses with the invariant's code, so it is the guard that keeps the rule, and the one to tighten.
+  def test_a_violation_past_a_guard_with_the_rules_code_says_to_tighten_that_guard
+    finding = search(TOO_WEAK).findings.first
+
+    assert_match(/\nNext: the guard "everyone boarding has a place" let this call through: tighten it\.\z/, finding.message)
+  end
+
+  def test_a_violation_with_no_guard_for_its_rule_says_to_add_one
+    assert_match(/\nNext: add a guard that refuses this call, or correct decide or evolve\.\z/, search(Counting).findings.first.message)
+  end
+
   def test_a_guard_too_strict_is_an_unjustified_refusal
     finding, *others = search(TOO_STRICT).findings
 
@@ -126,6 +137,8 @@ class SearchTest < Minitest::Test
     assert_equal :unjustified_refusal, finding.kind
     assert_equal [[:schedule, 1], [:board, 1]], steps(finding)
     assert_match(/refused with :full \(needs: everyone boarding has a place\), but .*\nNext: /, finding.message)
+    assert_match(/\nNext: if this guard protects a rule, give that rule the same refusal code \(:full\), or loosen the guard\.\z/,
+                 finding.message)
   end
 
   # Its last step is the one that goes wrong, and the replay through the app's own calls shows it.
@@ -259,6 +272,172 @@ class SearchTest < Minitest::Test
     assert_equal :violation, finding.kind
     assert_equal [[:create], [:rename]], steps(finding)
     assert_match(/Renamed while the project is archived, which its machine doesn't allow.\nNext: /, finding.message)
+  end
+
+  # Boarding a sailing that has departed is refused by the status guard, which Pinky derives from the machine: the
+  # machine is the rule, so that refusal is never over-strict (RFC 0004).
+  def test_a_call_the_machine_refuses_is_never_an_unjustified_refusal
+    result = search(AS_WRITTEN)
+    schedule, board, depart = %i[Schedule Board Depart].map { |name| AS_WRITTEN.const_get(name) }
+    sailing = Pinky::Internal::Run.made(board.aggregate, 1)
+    run = Pinky::Internal::Run.new(steps: [
+      Pinky::Internal::Run::Step.new(kind: :call, operation: schedule, values: { capacity: 2 }),
+      Pinky::Internal::Run::Step.new(kind: :call, operation: depart, values: { sailing_id: sailing }),
+      Pinky::Internal::Run::Step.new(kind: :call, operation: board, values: { sailing_id: sailing, passengers: 1 })
+    ])
+
+    assert_equal [:accepted, :accepted, [:refused, :not_boarding]], run.replay.map { |o| o.code ? [o.verdict, o.code] : o.verdict }
+    assert result.exhausted
+    assert_empty result.findings
+  end
+
+  # A meter that fails on its own code: Read raises for a reading of 2, Reset gives an event that isn't in a list, and
+  # Guarded would raise but a guard keeps every call out.
+  module Metering
+    extend Pinky::Module
+    exposes :install, :read, :reset, :guarded
+
+    class Installed < Pinky::Event; end
+
+    class Reading < Pinky::Event
+      field :value, Integer
+    end
+
+    class Meter < Pinky::Aggregate
+      field :value, Integer
+
+      evolve do
+        creates(Installed) { |_| new(value: 0) }
+        on(Reading) { |meter, event| meter.with(value: event.value) }
+      end
+    end
+
+    class Install < Pinky::Operation
+      creates Meter
+      emits Installed
+
+      def decide(_input) = [Installed.new]
+    end
+
+    class Read < Pinky::Operation
+      changes Meter
+      emits Reading
+      input { field :value, Integer, min: 1, max: 2 }
+
+      def decide(_meter, input)
+        raise "the meter can't read #{input.value}" if input.value == 2
+
+        [Reading.new(value: input.value)]
+      end
+    end
+
+    class Reset < Pinky::Operation
+      changes Meter
+      emits Reading
+
+      def decide(_meter, _input) = Reading.new(value: 0)
+    end
+
+    class Guarded < Pinky::Operation
+      changes Meter
+      emits Reading
+
+      requires("never", refusal: :closed) { |_meter| false }
+
+      def decide(_meter, _input) = nil.value
+    end
+  end
+
+  def test_a_decide_that_raises_is_an_error_with_the_shortest_run
+    errors = search(Metering).findings.select { |finding| finding.kind == :error }
+    read = errors.find { |finding| finding.run.steps.last.operation == Metering::Read }
+
+    assert_equal [[:install], [:read, 2]], steps(read)
+    assert_equal "#{Metering::Read} raised RuntimeError: the meter can't read 2.\n" \
+                 "Next: correct decide or evolve, or refuse this call with a guard.", read.message
+    assert_equal %i[accepted error], read.run.replay.map(&:verdict)
+  end
+
+  # A Pinky::Violation that isn't a broken rule, here decide giving something that isn't a list, is an error too.
+  def test_a_decide_that_gives_no_list_is_an_error_and_not_a_violation
+    reset = search(Metering).findings.find { |finding| finding.run.steps.last.operation == Metering::Reset }
+
+    assert_equal [:error, [[:install], [:reset]]], [reset.kind, steps(reset)]
+    assert_match(/decided #<.*Reading.*>.\nNext: give a list of events, even for one.\z/, reset.message)
+  end
+
+  # Guarded's guard keeps its failing decide out: that is neither an error nor an unjustified refusal.
+  def test_an_error_is_never_an_unjustified_refusal
+    findings = search(Metering).findings
+
+    assert_equal %i[error error], findings.map(&:kind)
+    assert_empty findings.select { |finding| finding.run.steps.last.operation == Metering::Guarded }
+  end
+
+  # A module may expose a listing beside its operations. It decides nothing, so the search doesn't call it.
+  module Listed
+    extend Pinky::Module
+    exposes :install, :meters
+
+    class Installed < Pinky::Event; end
+
+    class Meter < Pinky::Aggregate
+      field :value, Integer
+      evolve { creates(Installed) { |_| new(value: 0) } }
+    end
+
+    class Install < Pinky::Operation
+      creates Meter
+      emits Installed
+
+      def decide(_input) = [Installed.new]
+    end
+
+    class Meters < Pinky::Listing
+      reads Meter
+      answers :value
+    end
+  end
+
+  def test_an_exposed_listing_is_not_a_step
+    result = search(Listed)
+
+    assert_empty result.findings
+    assert result.exhausted
+    assert_equal 3, result.states
+  end
+
+  # Each call makes a new tally from four counts, so the first level alone has hundreds of states.
+  module Tallies
+    extend Pinky::Module
+    exposes :count
+
+    class Counted < Pinky::Event
+      %i[a b c d].each { |name| field name, Integer }
+    end
+
+    class Tally < Pinky::Aggregate
+      %i[a b c d].each { |name| field name, Integer }
+
+      evolve { creates(Counted) { |event| new(a: event.a, b: event.b, c: event.c, d: event.d) } }
+    end
+
+    class Count < Pinky::Operation
+      creates Tally
+      emits Counted
+      input { %i[a b c d].each { |name| field name, Integer, min: 0, max: 9 } }
+
+      def decide(input) = [Counted.new(a: input.a, b: input.b, c: input.c, d: input.d)]
+    end
+  end
+
+  def test_the_bound_on_states_holds_inside_a_level
+    bounds = Pinky::Internal::Search::BOUNDS.with(states: 50)
+    result = search(Tallies, bounds:)
+
+    refute result.exhausted
+    assert_equal 50, result.states
+    assert_equal bounds, result.bounds
   end
 
   def test_the_bounds_stop_the_search

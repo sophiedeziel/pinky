@@ -7,10 +7,14 @@ module Pinky
     class Transition
       # An accepted call: the events that happen, the state after them, and the values that the call answers with.
       Accepted = Data.define(:events, :after, :value)
-      
+
       # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
       # refusal that the rule names, or nil.
       Broken = Data.define(:rule, :code, :problem, :next_step)
+
+      # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
+      # is a Pinky::Violation like the others, so an app sees nothing new.
+      class BrokenRule < Violation; end
 
       def initialize(operation)
         @operation = operation
@@ -19,15 +23,21 @@ module Pinky
       # The refusal of the status, or else of the first guard that says no in the order they are written, or else what
       # the call does. Raises Pinky::Violation when that would break a rule.
       def run(before, input)
+        outcome = judge(before, input)
+        violated(outcome.problem, outcome.next_step, BrokenRule) if outcome.is_a?(Broken)
+        outcome
+      end
+
+      # What `run` comes to, with a broken rule given as Broken instead of raised, so that the search can tell it from
+      # the other bugs that raise Pinky::Violation (RFC 0007).
+      def judge(before, input)
         refused = wrong_status(before)
         return refused if refused
 
         guard = @operation.guards.find { |g| !g.holds?(*[before, input].compact) }
         return refusal(guard) if guard
 
-        outcome = play(before, input)
-        violated(outcome.problem, outcome.next_step) if outcome.is_a?(Broken)
-        outcome
+        play(before, input)
       end
 
       # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
@@ -91,14 +101,21 @@ module Pinky
 
       def broken(rule)
         Broken.new(rule:, code: rule.refusal, problem: "broke the rule #{rule.sentence.inspect}",
-                   next_step: "add a guard that refuses this call, or correct decide or evolve.")
+                   next_step: let_through(rule.refusal) || "add a guard that refuses this call, or correct decide or evolve.")
       end
 
       # The code is the one the status guard gives for this event.
       def wrong_move(machine, state, event)
-        Broken.new(rule: machine, code: machine.refusal_for(event.class).first,
+        code = machine.refusal_for(event.class).first
+        Broken.new(rule: machine, code:,
                    problem: "decided #{event.class} while the #{status_words(machine.status_of(state))}, which its machine doesn't allow",
-                   next_step: "add a guard that refuses this call, or a line to the machine.")
+                   next_step: let_through(code) || "add a guard that refuses this call, or a line to the machine.")
+      end
+
+      # A guard that refuses with the broken rule's code was written to keep it, and said yes: it is the one to change.
+      def let_through(code)
+        guard = code && @operation.guards.find { |g| g.refusal == code }
+        "the guard #{guard.sentence.inspect} let this call through: tighten it." if guard
       end
 
       # A guard with no next step of its own takes the one of a rule, or a machine's line, with its code (RFC 0008, "The
@@ -131,7 +148,7 @@ module Pinky
         end
       end
 
-      def violated(problem, next_step) = raise(Violation, "#{@operation} #{problem}.\nNext: #{next_step}")
+      def violated(problem, next_step, kind = Violation) = raise(kind, "#{@operation} #{problem}.\nNext: #{next_step}")
     end
   end
 end
