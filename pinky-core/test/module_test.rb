@@ -10,7 +10,7 @@ class ModuleTest < Minitest::Test
 
   module Passes
     extend Pinky::Module
-    exposes :issue, :show_pass
+    exposes :issue, :give, :show_pass
     offers :use_rides
 
     MOST_RIDES = 100
@@ -38,6 +38,13 @@ class ModuleTest < Minitest::Test
       input { field :rides, Integer, min: 1, max: MOST_RIDES }
 
       def decide(input) = [PassIssued.new(rides: input.rides)]
+    end
+
+    class Give < Pinky::Operation
+      creates Pass
+      emits PassIssued
+
+      def decide(_input) = [PassIssued.new(rides: 1)]
     end
 
     class UseRides < Pinky::Operation
@@ -93,8 +100,10 @@ class ModuleTest < Minitest::Test
   def test_an_input_without_a_name_is_refused
     [Passes.issue(3), Passes.issue({ rides: 3 }), Passes.issue(3, rides: 3)].each do |answer|
       assert_equal :invalid_input, answer.refusal.code
-      assert_match(/by name/, answer.refusal.message)
+      assert_equal "every input is given by name, such as rides: …", answer.refusal.message
     end
+    assert_equal "every input is given by name, such as pass_id: …", Passes.show_pass(3).refusal.message
+    assert_equal "this takes no input", Passes.give(3).refusal.message
   end
 
   def test_an_offered_operation_is_never_called_alone
@@ -118,12 +127,12 @@ class ModuleTest < Minitest::Test
   end
 
   def test_another_module_can_name_what_is_shown
-    assert_equal %w[Issue ShowPass UseRides], Passes.constants(false).map(&:name).sort
+    assert_equal %w[Give Issue ShowPass UseRides], Passes.constants(false).map(&:name).sort
     assert_operator Crossings.see("UseRides"), :<, Pinky::Operation
   end
 
   def test_what_a_module_shows_is_plain_data
-    assert_equal [%i[issue show_pass], [:use_rides]], [Passes.exposes, Passes.offers]
+    assert_equal [%i[issue give show_pass], [:use_rides]], [Passes.exposes, Passes.offers]
     assert_equal [[], []], [Crossings.exposes, Crossings.offers]
   end
 

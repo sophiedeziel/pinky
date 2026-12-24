@@ -12,11 +12,7 @@ module Pinky
 
     # Runs an operation and returns its answer. An app calls it through its module. `unnamed` holds the values given
     # without a name, which no operation takes.
-    def self.call(operation, values, unnamed: [], store: STORE)
-      return Answer.new(refusal: Input.refusal("every input is given by name, such as rides: 2")) if unnamed.any?
-
-      Call.new(operation, store).run(values)
-    end
+    def self.call(operation, values, unnamed: [], store: STORE) = Call.new(operation, store).run(values, unnamed)
   end
 end
 
