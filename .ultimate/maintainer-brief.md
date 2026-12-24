@@ -64,6 +64,10 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   - whether the leads' needs are met.
 
   When something slips, you notice it, say so in #6 with the reason, and fix the plan. Don't wait to be told.
+- **For now, message the leads directly** (`project:storefront`, `project:chirp`, `project:tickoff`,
+  `project:printfarm`) as soon as an RFC is ready for their comments or a revision needs their eyes. Sophie allowed
+  this on 2026-12-24 to iterate fast until Pinky has a solid base. She will say when it stops. Keep each message
+  short, with the PR link and what you need. GitHub stays where the discussion happens.
 - **Sophie's only gate is merging RFC PRs.** Her other direction reaches you as messages from veritas-shop-sample's
   @ultimate. Turn it into your plan, and report the results in your own conversation.
 
