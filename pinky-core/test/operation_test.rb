@@ -134,7 +134,7 @@ class OperationTest < Minitest::Test
 
   # RFC 0004: its input, whether the aggregate exists, (its status, #18), then its guards as written.
   def test_a_call_wrong_in_several_ways_gets_the_first_no
-    nowhere = Pinky::Internal.id("nowhere")
+    nowhere = Pinky::Internal.id(Sailing, "nowhere")
 
     assert_equal [false, :invalid_input], refused(Board, sailing_id: nowhere, passengers: 0)
     assert_equal [false, :not_found], refused(Board, sailing_id: nowhere, passengers: 99)
@@ -148,9 +148,39 @@ class OperationTest < Minitest::Test
     assert_equal :invalid_input, call(Schedule, capacity: 3, sailing_id: scheduled(2)).refusal.code
   end
 
+  class Pass < Pinky::Aggregate
+    evolve { creates(SailingRenamed) { |_| new } }
+  end
+
+  def test_an_id_of_another_kind_is_invalid_input
+    id = scheduled(2)
+    key = id.send(:key)
+
+    refusal = call(Board, sailing_id: Pinky::Internal.id(Pass, key), passengers: 1).refusal
+    assert_equal :invalid_input, refusal.code
+    assert_match(/sailing_id must be an id of .*Sailing, got .*Pass/, refusal.message)
+    assert_equal 2, places_left(id)
+  end
+
+  def test_a_misspelled_id_suggests_the_right_name
+    assert_equal "sailng_id is not known here. Did you mean sailing_id?",
+                 call(Board, sailng_id: scheduled(2), passengers: 1).refusal.message
+  end
+
+  def test_a_bare_rescue_does_not_swallow_a_violation
+    overload = self.class.operation(:changes, PassengersBoarded) { |_, _| [PassengersBoarded.new(passengers: 3)] }
+    id = scheduled(2)
+
+    assert_raises(Pinky::Violation) do
+      call(overload, sailing_id: id)
+    rescue => e
+      flunk "swallowed #{e.class}"
+    end
+  end
+
   def test_pinkys_own_refusals_say_what_to_do_next
     assert_equal "Correct the input, and call again.", call(Board).refusal.next
-    missing = call(ShowSailing, sailing_id: Pinky::Internal.id("nowhere")).refusal
+    missing = call(ShowSailing, sailing_id: Pinky::Internal.id(Sailing, "nowhere")).refusal
     assert_equal ["there is no such sailing", "Check the id, or create one first."], [missing.message, missing.next]
   end
 
@@ -193,7 +223,26 @@ class OperationTest < Minitest::Test
     in_evolve = self.class.operation(:creates, SailingScheduled) { |_| [SailingScheduled.new(capacity: 401, number: 1)] }
     error = assert_raises(Pinky::Violation) { call(in_evolve) }
     assert_match(/capacity must be at most 400/, error.message)
-    assert_kind_of ArgumentError, error.cause
+  end
+
+  def test_a_bare_rescue_in_decide_does_not_hide_a_bad_value
+    hiding = self.class.operation(:changes, PassengersBoarded) do |_, _|
+      [PassengersBoarded.new(passengers: 1.5)]
+    rescue
+      []
+    end
+
+    assert_match(/passengers must be an integer/, violation(hiding, scheduled(2)))
+  end
+
+  def test_a_guard_or_a_postcondition_that_gives_no_verdict_is_a_violation
+    %i[requires ensures].each do |keyword|
+      operation = self.class.operation(:changes, PassengersBoarded) { |_, _| [PassengersBoarded.new(passengers: 1)] }
+      options = keyword == :requires ? { refusal: :full } : {}
+      operation.public_send(keyword, "there is room", **options) { |sailing, *| sailing.places_left - 9 }
+
+      assert_match(/"there is room" gave -7/, violation(operation, scheduled(2)))
+    end
   end
 
   def test_any_other_error_stays_what_it_is_and_stores_nothing

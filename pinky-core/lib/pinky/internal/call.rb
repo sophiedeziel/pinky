@@ -34,11 +34,12 @@ module Pinky
 
       # The id, or nil when the operation creates, and the declared input or its refusal. The id is judged first.
       def judge_input(values)
-        return [nil, @operation.input.judge(values)] if @operation.verb == :creates
+        declared = @operation.input
+        return [nil, declared.judge(values)] if @operation.verb == :creates
 
-        name = @operation.id_name
-        problem = values.key?(name) ? Field.declare(name, Id).problem(values[name]) : "#{name} is missing"
-        [values[name], problem ? Input.refusal(problem) : @operation.input.judge(values.except(name))]
+        id = Field.own_id(kind)
+        problem = declared.problem(values, [id, *declared.fields])
+        [values[id.name], problem ? Input.refusal(problem) : declared.new(**values.except(id.name))]
       end
 
       def load(id) = @store.load(kind, id)&.then { |events| kind.evolve.fold(events) }

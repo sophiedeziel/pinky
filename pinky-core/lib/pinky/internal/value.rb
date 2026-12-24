@@ -8,8 +8,14 @@ module Pinky
       class << self
         def field(name, type, min: nil, max: nil)
           declared = Field.declare(name, type, min:, max:)
-          raise ArgumentError, "#{name} is declared twice" if fields.any? { |f| f.name == name }
-          raise ArgumentError, "#{name} can't be a field: it is already a method of every value" if method_defined?(name)
+          if fields.any? { |f| f.name == name }
+            Internal.misdeclared "#{name} is declared twice",
+                                 "remove one of the two, or rename it."
+          end
+          if method_defined?(name)
+            Internal.misdeclared "#{name} can't be a field: it is already a method of every value",
+                                 "give the field another name."
+          end
 
           own_fields << declared
           attr_reader name
@@ -20,15 +26,19 @@ module Pinky
 
         # What is wrong with `values` for these fields, as a sentence, or nil when nothing is. The first field that is
         # wrong, in declared order, gives the answer, so the same values always get the same one.
-        def problem(values)
+        def problem(values, fields = self.fields)
+          names = fields.map(&:name)
+          unknown = (values.keys - names).sort_by(&:to_s)
           fields.each do |f|
-            return "#{f.name} is missing" unless values.key?(f.name)
+            unless values.key?(f.name)
+              typo = unknown.find { |name| Names.closest(name, names - values.keys) == f.name }
+              return typo ? Names.unknown(typo, f.name) : "#{f.name} is missing"
+            end
 
             found = f.problem(values[f.name])
             return found if found
           end
-          unknown = values.keys - fields.map(&:name)
-          "#{unknown.map(&:inspect).join(", ")} #{unknown.one? ? "is" : "are"} not known here" if unknown.any?
+          Names.unknown(unknown.first, Names.closest(unknown.first, names)) if unknown.any?
         end
 
         private
@@ -36,11 +46,14 @@ module Pinky
         def own_fields = (@own_fields ||= [])
       end
 
-      # Raises Misuse, an ArgumentError, for values that don't fit the fields. A caller's input is judged by Input.judge instead,
-      # which refuses.
+      # Values that don't fit the fields are a bug in the code that builds them, so they raise Pinky::Violation, which a
+      # bare `rescue` in that code can't swallow. A caller's input is judged by Input.judge instead, which refuses.
       def initialize(**values)
         found = self.class.problem(values)
-        raise Misuse, found if found
+        if found
+          raise Violation, "#{self.class.name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
+                           "Next: correct the code that builds it."
+        end
 
         values.each { |name, value| instance_variable_set(:"@#{name}", value.is_a?(String) ? -value : value) }
         freeze

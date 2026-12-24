@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "did_you_mean/spell_checker"
+
 module Pinky
   module Internal
     # What an app may call its inputs, its refusals and its rules.
@@ -15,15 +17,29 @@ module Pinky
       def self.check_input(name)
         return unless RESERVED_FOR_INPUTS.include?(name)
 
-        raise ArgumentError, "no input may be called #{name}: Pinky keeps that name for call options"
+        Internal.misdeclared "no input may be called #{name}: Pinky keeps that name for call options",
+                             "give the input another name."
       end
 
       # Raises if an app's guard, rule or machine may not refuse with `code`.
       def self.check_refusal(code)
-        raise ArgumentError, "refusal: is a Symbol, got #{code.inspect}" unless code.is_a?(Symbol)
+        unless code.is_a?(Symbol)
+          Internal.misdeclared "refusal: is a Symbol, got #{code.inspect}",
+                               "write the code as a Symbol, such as refusal: :full."
+        end
         return unless PINKY_REFUSALS.include?(code)
 
-        raise ArgumentError, "refusal: #{code.inspect} is Pinky's own code: name the reason in the words of the domain"
+        Internal.misdeclared "refusal: #{code.inspect} is Pinky's own code",
+                             "name the reason in the words of the domain, such as refusal: :full."
+      end
+
+      # The one of `known` that `name` most likely misspells, or nil.
+      def self.closest(name, known) = DidYouMean::SpellChecker.new(dictionary: known).correct(name).first
+
+      # Says that `name` isn't a field, and which one was probably meant.
+      def self.unknown(name, meant)
+        written = name.is_a?(Symbol) ? name.name : name.inspect
+        "#{written} is not known here#{". Did you mean #{meant}?" if meant}"
       end
 
       # The name of an aggregate's id: `:pass_id` for `Passes::Pass` (RFC 0008, "The DSL").
@@ -31,7 +47,10 @@ module Pinky
 
       # A class's own name in words: "order line" for `Orders::OrderLine`.
       def self.words(kind)
-        raise ArgumentError, "#{kind} needs a name: write it as class Name < …" unless kind.name
+        unless kind.name
+          Internal.misdeclared "#{kind} needs a name",
+                               "write it as class Name < Pinky::Aggregate."
+        end
 
         kind.name.split("::").last.gsub(/([A-Z]+)([A-Z][a-z])|([a-z\d])([A-Z])/, '\1\3 \2\4').tr("_", " ").downcase
       end
@@ -40,7 +59,8 @@ module Pinky
       def self.check_sentence(sentence)
         return if sentence.is_a?(String) && !sentence.strip.empty?
 
-        raise ArgumentError, "a guard or a rule starts with a sentence that says it, got #{sentence.inspect}"
+        Internal.misdeclared "a guard or a rule starts with a sentence that says it, got #{sentence.inspect}",
+                             "write the sentence first, as a String."
       end
     end
   end

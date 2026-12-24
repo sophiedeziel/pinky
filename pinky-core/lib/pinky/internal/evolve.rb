@@ -15,7 +15,10 @@ module Pinky
 
       # The event an aggregate starts with. The block makes the first state from it.
       def creates(event, &change)
-        raise ArgumentError, "creates(#{event}) needs a block that makes the first state" unless change
+        unless change
+          Internal.misdeclared "creates(#{event}) needs a block that makes the first state",
+                               "add { |event| new(…) }."
+        end
 
         add Line.new(event:, creation: true, change:)
       end
@@ -26,7 +29,8 @@ module Pinky
       # The lines as declared, in order.
       def lines = @lines.values
 
-      # The state after `event`. The state before is nil when the aggregate doesn't exist yet.
+      # The state after `event`. Raises Pinky::Violation when the table can't follow it: a bug in the app, whether a call
+      # is running or a history is replayed. The state before is nil when the aggregate doesn't exist yet.
       def apply(state, event)
         line = @lines[event.class] or
           fail_with "#{@aggregate} has no line for #{event.class}", "add creates(#{event.class}) or on(#{event.class}) to its evolve."
@@ -47,9 +51,13 @@ module Pinky
       def add(line)
         event = line.event
         unless event.is_a?(Class) && event < Event
-          raise ArgumentError, "evolve has a line for a class under Pinky::Event, got #{event.inspect}"
+          Internal.misdeclared "evolve has a line for a class under Pinky::Event, got #{event.inspect}",
+                               "name an event's class."
         end
-        raise ArgumentError, "#{event} has two lines in evolve: an event does one thing" if @lines.key?(event)
+        if @lines.key?(event)
+          Internal.misdeclared "#{event} has two lines in evolve",
+                               "keep one: an event does one thing. If it does two, make two events."
+        end
 
         @lines[event] = line
       end
@@ -64,7 +72,7 @@ module Pinky
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
       end
 
-      def fail_with(problem, next_step) = raise(Misuse, "#{problem}.\nNext: #{next_step}")
+      def fail_with(problem, next_step) = raise(Violation, "#{problem}.\nNext: #{next_step}")
     end
   end
 end

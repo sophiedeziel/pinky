@@ -2,25 +2,33 @@
 
 module Pinky
   # The id of an aggregate. Its form is internal: it can be stored, passed and compared, and nothing more
-  # (RFC 0008, "What is public"). Pinky makes ids; an app never builds one.
+  # (RFC 0008, "What is public"). Pinky makes ids; an app never builds one. An id is unique within its kind, the
+  # aggregate's class (RFC 0006), so it carries that kind, and two kinds never share an id.
+  #
+  # A field of type `Pinky::Id` takes an id of any kind, and stays that way: narrowing it would break apps. An id of one
+  # kind only would be a new type, with an RFC of its own.
   class Id
     private_class_method :new
 
-    def initialize(key)
+    def initialize(kind, key)
+      @kind = kind
       @key = key
       freeze
     end
 
-    def ==(other) = other.is_a?(Id) && key == other.key
+    def ==(other) = other.is_a?(Id) && kind == other.kind && key == other.key
     alias eql? ==
 
-    def hash = [Id, @key].hash
+    def hash = [Id, @kind, @key].hash
 
-    def inspect = "#<Pinky::Id #{@key}>"
+    def inspect = "#<Pinky::Id #{@kind} #{@key}>"
     alias to_s inspect
+
+    # Whether this is the id of an aggregate of `kind`. Internal, like the rest of its form.
+    def of?(kind) = @kind == kind
 
     protected
 
-    attr_reader :key
+    attr_reader :kind, :key
   end
 end

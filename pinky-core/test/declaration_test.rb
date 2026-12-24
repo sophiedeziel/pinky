@@ -2,9 +2,12 @@
 
 require "minitest/autorun"
 require "pinky"
+require_relative "support/misdeclared"
 
 # An operation that isn't declared whole raises, when it is declared or at its first call.
 class DeclarationTest < Minitest::Test
+  include Misdeclared
+
   class LineAdded < Pinky::Event
     field :quantity, Integer
   end
@@ -32,7 +35,7 @@ class DeclarationTest < Minitest::Test
   end
 
   def refused(words, &)
-    error = assert_raises(ArgumentError) { Pinky::Internal.call(Class.new(Pinky::Operation, &), {}) }
+    error = assert_misdeclared { Pinky::Internal.call(Class.new(Pinky::Operation, &), {}) }
     assert_match(words, error.message)
   end
 
@@ -74,7 +77,7 @@ class DeclarationTest < Minitest::Test
   end
 
   def test_a_guard_is_a_sentence_a_code_and_a_block
-    refused(/missing keyword: :refusal/) { requires("no code") { true } }
+    refused(/has no refusal:/) { requires("no code") { true } }
     refused(/needs a block/) { requires("no block", refusal: :no) }
     refused(/Pinky's own code/) { requires("taken", refusal: :not_found) { true } }
     refused(/twice/) { 2.times { requires("the same", refusal: :no) { true } } }
@@ -92,7 +95,7 @@ class DeclarationTest < Minitest::Test
 
   def test_an_operation_does_not_inherit_from_another
     parent = Class.new(Pinky::Operation)
-    assert_raises(ArgumentError) { Class.new(parent) }
+    assert_misdeclared { Class.new(parent) }
   end
 
   def test_an_id_is_named_after_its_aggregate

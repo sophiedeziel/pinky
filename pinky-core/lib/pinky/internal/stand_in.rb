@@ -15,7 +15,7 @@ module Pinky
 
       # Keeps the first events of a new aggregate, and returns its id.
       def create(kind, events)
-        id = Internal.id(@histories.size + 1)
+        id = Internal.id(kind, @histories.size + 1)
         @histories[[kind, id]] = events.dup
         id
       end

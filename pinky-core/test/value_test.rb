@@ -2,8 +2,11 @@
 
 require "minitest/autorun"
 require "pinky"
+require_relative "support/misdeclared"
 
 class ValueTest < Minitest::Test
+  include Misdeclared
+
   class Sailing < Pinky::Internal::Value
     field :name, String
     field :capacity, Integer, min: 1, max: 400
@@ -56,12 +59,13 @@ class ValueTest < Minitest::Test
   end
 
   def test_with_keeps_the_limits
-    error = assert_raises(ArgumentError) { sailing.with(capacity: 0) }
+    error = assert_raises(Pinky::Violation) { sailing.with(capacity: 0) }
     assert_match(/capacity/, error.message)
   end
 
   def test_every_field_is_required
-    assert_raises(ArgumentError) { Sailing.new(name: "Morning", capacity: 40) }
+    assert_raises(Pinky::Violation) { Sailing.new(name: "Morning", capacity: 40) }
+
   end
 
   def test_the_fields_are_plain_data_in_declared_order
@@ -75,12 +79,12 @@ class ValueTest < Minitest::Test
   end
 
   def test_a_field_is_declared_once
-    assert_raises(ArgumentError) { Class.new(Pinky::Internal::Value) { field :x, Integer; field :x, String } }
+    assert_misdeclared { Class.new(Pinky::Internal::Value) { field :x, Integer; field :x, String } }
   end
 
   def test_a_field_does_not_hide_a_method_every_value_has
     %i[with to_h hash].each do |name|
-      assert_raises(ArgumentError) { Class.new(Pinky::Internal::Value) { field name, Integer } }
+      assert_misdeclared { Class.new(Pinky::Internal::Value) { field name, Integer } }
     end
   end
 end

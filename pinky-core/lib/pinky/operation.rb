@@ -18,12 +18,16 @@ module Pinky
       # Declares the events that `decide` may give. Without any, returns those declared.
       def emits(*events)
         return @emits || [].freeze if events.empty?
-        raise ArgumentError, "#{self} has two emits lines: name every event in one" if @emits
+        if @emits
+          Internal.misdeclared "#{self} has two emits lines",
+                               "name every event in one."
+        end
 
         events.each do |event|
           next if event.is_a?(Class) && event < Event
 
-          raise ArgumentError, "#{self} emits classes under Pinky::Event, got #{event.inspect}"
+          Internal.misdeclared "#{self} emits classes under Pinky::Event, got #{event.inspect}",
+                               "name the events' classes."
         end
         @emits = events.uniq.freeze
       end
@@ -47,10 +51,14 @@ module Pinky
       # names to a typed Internal::Field, or nil for a name alone.
       def answers(*names, **computed)
         return @answers || {}.freeze if names.empty? && computed.empty?
-        raise ArgumentError, "#{self} has two answers lines: name every value in one" if @answers
+        if @answers
+          Internal.misdeclared "#{self} has two answers lines",
+                               "name every value in one."
+        end
 
         unless names.all?(Symbol) && (names + computed.keys).uniq!.nil?
-          raise ArgumentError, "#{self} answers with names, each a Symbol given once"
+          Internal.misdeclared "#{self} answers with names, each a Symbol given once",
+                               "write answers :one, two: Integer."
         end
         typed = computed.to_h { |name, type| [name, Internal::Field.declare(name, type)] }
         @answers = names.to_h { |name| [name, nil] }.merge(typed).freeze
@@ -66,9 +74,13 @@ module Pinky
       private
 
       def act(verb, aggregate)
-        raise ArgumentError, "#{self} #{@verb} #{@aggregate} already: an operation acts on one aggregate" if @verb
+        if @verb
+          Internal.misdeclared "#{self} #{@verb} #{@aggregate} already",
+                               "keep one: an operation acts on one aggregate, and a flow on several."
+        end
         unless aggregate.is_a?(Class) && aggregate < Aggregate
-          raise ArgumentError, "#{self} #{verb} a class under Pinky::Aggregate, got #{aggregate.inspect}"
+          Internal.misdeclared "#{self} #{verb} a class under Pinky::Aggregate, got #{aggregate.inspect}",
+                               "name the aggregate's class."
         end
 
         @verb = verb
@@ -78,7 +90,8 @@ module Pinky
       def check_new(sentence, declared)
         return if declared.none? { |other| other.sentence == sentence }
 
-        raise ArgumentError, "#{self} says #{sentence.inspect} twice"
+        Internal.misdeclared "#{self} says #{sentence.inspect} twice",
+                             "remove one, or say how they differ: a sentence names its condition."
       end
 
       # A subclass would have `decide` without the guards, so there is none.
@@ -86,7 +99,8 @@ module Pinky
         super
         return if equal?(Operation)
 
-        raise ArgumentError, "an operation can't inherit from another: #{name || "this one"} is already one"
+        Internal.misdeclared "an operation can't inherit from another: #{name || "this one"} is already one",
+                             "write class Name < Pinky::Operation, and declare everything it needs."
       end
     end
   end

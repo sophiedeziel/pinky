@@ -6,19 +6,26 @@ module Pinky
     # code of the guards that keep the rule, and `next` what they tell the caller to do. `accept` and `because` record
     # that the app settles for a lower level of guarantee; the check judges them (RFC 0008, "Accepting a lower level").
     Rule = Data.define(:sentence, :condition, :refusal, :next, :accept, :because) do
+      include Condition
+
       def initialize(sentence:, condition:, refusal: nil, next: nil, accept: nil, because: nil)
         super
         Names.check_sentence(sentence)
-        raise ArgumentError, "#{sentence.inspect} needs a block that says when it holds" unless condition
+        unless condition
+          Internal.misdeclared "#{sentence.inspect} needs a block that says when it holds",
+                               "add { |…| … } with the condition."
+        end
 
         Names.check_refusal(refusal) if refusal
-        raise ArgumentError, "#{sentence.inspect} has a next: but no refusal: to go with it" if self.next && !refusal
+        if self.next && !refusal
+          Internal.misdeclared "#{sentence.inspect} has a next: but no refusal: to go with it",
+                               "add refusal: :your_code beside it, or remove next:."
+        end
         return if accept.nil? || Rule::LEVELS.include?(accept)
 
-        raise ArgumentError, "accept: is one of #{Rule::LEVELS.map(&:inspect).join(", ")}, got #{accept.inspect}"
+        Internal.misdeclared "accept: is one of #{Rule::LEVELS.map(&:inspect).join(", ")}, got #{accept.inspect}",
+                             "write one of these levels, or remove accept:."
       end
-
-      def holds?(...) = condition.call(...) ? true : false
     end
 
     # The levels of guarantee, strongest first (RFC 0008).

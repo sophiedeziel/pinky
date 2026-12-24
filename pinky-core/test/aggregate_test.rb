@@ -2,9 +2,12 @@
 
 require "minitest/autorun"
 require "pinky"
+require_relative "support/misdeclared"
 
 # The passes of RFC 0008's ferry company.
 class AggregateTest < Minitest::Test
+  include Misdeclared
+
   class PassIssued < Pinky::Event
     field :rides, Integer
   end
@@ -61,20 +64,20 @@ class AggregateTest < Minitest::Test
 
   def test_an_event_the_table_does_not_name_raises
     [nil, Pass.new(rides_left: 1)].each do |state|
-      error = assert_raises(ArgumentError) { Pass.evolve.apply(state, PassLost.new) }
+      error = assert_raises(Pinky::Violation) { Pass.evolve.apply(state, PassLost.new) }
       assert_match(/no line for .*PassLost.*^Next: /m, error.message)
     end
   end
 
   def test_any_event_before_the_creation_raises
     [used(1), PassFramed.new].each do |event|
-      error = assert_raises(ArgumentError) { Pass.evolve.fold([event, issued(10)]) }
+      error = assert_raises(Pinky::Violation) { Pass.evolve.fold([event, issued(10)]) }
       assert_match(/before .*Pass was created/, error.message)
     end
   end
 
   def test_an_aggregate_is_created_once
-    error = assert_raises(ArgumentError) { Pass.evolve.fold([issued(10), issued(10)]) }
+    error = assert_raises(Pinky::Violation) { Pass.evolve.fold([issued(10), issued(10)]) }
     assert_match(/exists already/, error.message)
   end
 
@@ -90,25 +93,32 @@ class AggregateTest < Minitest::Test
   end
 
   def test_an_event_has_one_line
-    assert_raises(ArgumentError) { aggregate { evolve { on RidesUsed; on RidesUsed } } }
-    assert_raises(ArgumentError) { aggregate { evolve { creates(PassIssued) { nil }; on PassIssued } } }
+    assert_misdeclared { aggregate { evolve { on RidesUsed; on RidesUsed } } }
+    assert_misdeclared { aggregate { evolve { creates(PassIssued) { nil }; on PassIssued } } }
   end
 
   def test_a_line_is_for_an_event
     [Pass, Pinky::Event, :rides_used, "RidesUsed"].each do |event|
-      assert_raises(ArgumentError) { aggregate { evolve { on event } } }
+      assert_misdeclared { aggregate { evolve { on event } } }
     end
   end
 
   def test_a_creation_makes_the_first_state
-    assert_raises(ArgumentError) { aggregate { evolve { creates PassIssued } } }
+    assert_misdeclared { aggregate { evolve { creates PassIssued } } }
   end
 
   def test_evolve_gives_a_state_of_the_aggregate
     kind = aggregate { evolve { creates(PassIssued) { |event| event.rides } } }
 
-    error = assert_raises(ArgumentError) { kind.evolve.fold([issued(3)]) }
+    error = assert_raises(Pinky::Violation) { kind.evolve.fold([issued(3)]) }
     assert_match(/got 3/, error.message)
+  end
+
+  def test_a_fold_that_builds_a_bad_value_is_a_violation
+    kind = aggregate { evolve { creates(PassIssued) { |event| new(rides_left: event.rides.to_s) } } }
+
+    error = assert_raises(Pinky::Violation) { kind.evolve.fold([issued(3)]) }
+    assert_match(/rides_left must be an integer.*^Next: /m, error.message)
   end
 
   def test_the_table_is_plain_data_in_declared_order
@@ -131,33 +141,42 @@ class AggregateTest < Minitest::Test
     refute rule.holds?(Pass.new(rides_left: -1))
   end
 
+  def test_a_rule_answers_true_or_false_and_nothing_else
+    [-1, 0, nil, "yes"].each do |result|
+      rule = aggregate { invariant("jobs are few") { |_| result } }.invariants.first
+
+      error = assert_raises(Pinky::Violation) { rule.holds?(Pass.new(rides_left: 0)) }
+      assert_match(/"jobs are few" gave #{Regexp.escape(result.inspect)}/, error.message)
+    end
+  end
+
   def test_a_state_that_breaks_an_invariant_can_be_folded
     # The operation that emits the event checks the rules. A fold never refuses history.
     assert_equal(-1, Pass.evolve.fold([issued(1), used(2)]).rides_left)
   end
 
   def test_an_invariant_is_a_sentence_and_a_block
-    assert_raises(ArgumentError) { aggregate { invariant("no block") } }
-    assert_raises(ArgumentError) { aggregate { invariant(" ") { true } } }
-    assert_raises(ArgumentError) { aggregate { invariant(:rides) { true } } }
-    assert_raises(ArgumentError) { aggregate { 2.times { invariant("the same") { true } } } }
+    assert_misdeclared { aggregate { invariant("no block") } }
+    assert_misdeclared { aggregate { invariant(" ") { true } } }
+    assert_misdeclared { aggregate { invariant(:rides) { true } } }
+    assert_misdeclared { aggregate { 2.times { invariant("the same") { true } } } }
   end
 
   def test_a_refusal_code_belongs_to_the_app
     [:invalid_input, :not_found, "full"].each do |refusal|
-      assert_raises(ArgumentError) { aggregate { invariant("a rule", refusal:) { true } } }
+      assert_misdeclared { aggregate { invariant("a rule", refusal:) { true } } }
     end
   end
 
   def test_a_next_step_goes_with_a_refusal
-    assert_raises(ArgumentError) { aggregate { invariant("a rule", next: "Buy more rides.") { true } } }
+    assert_misdeclared { aggregate { invariant("a rule", next: "Buy more rides.") { true } } }
   end
 
   def test_an_accepted_level_is_one_pinky_knows
-    assert_raises(ArgumentError) { aggregate { invariant("a rule", accept: :hoped, because: "…") { true } } }
+    assert_misdeclared { aggregate { invariant("a rule", accept: :hoped, because: "…") { true } } }
   end
 
   def test_an_aggregate_does_not_inherit_from_another
-    assert_raises(ArgumentError) { Class.new(Pass) }
+    assert_misdeclared { Class.new(Pass) }
   end
 end

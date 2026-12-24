@@ -103,7 +103,7 @@ module Pinky
 
       def decides? = @operation.method_defined?(:decide) || @operation.private_method_defined?(:decide)
 
-      def fail_with(problem, next_step) = raise(ArgumentError, "#{@operation} #{problem}.\nNext: #{next_step}")
+      def fail_with(problem, next_step) = Internal.misdeclared("#{@operation} #{problem}", next_step)
     end
   end
 end

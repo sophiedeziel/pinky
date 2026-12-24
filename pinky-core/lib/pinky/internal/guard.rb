@@ -5,15 +5,19 @@ module Pinky
     # A condition on the state and the input under which a call may go ahead, as declared (RFC 0004). The sentence is
     # the message of its refusal.
     Guard = Data.define(:sentence, :condition, :refusal, :next) do
-      def initialize(sentence:, condition:, refusal:, next: nil)
+      include Condition
+
+      def initialize(sentence:, condition:, refusal: nil, next: nil)
         super
         Names.check_sentence(sentence)
-        raise ArgumentError, "#{sentence.inspect} needs a block that says when a call may go ahead" unless condition
+        unless condition
+          Internal.misdeclared "#{sentence.inspect} needs a block that says when a call may go ahead",
+                               "add { |…| … } with the condition."
+        end
 
+        Internal.misdeclared "#{sentence.inspect} has no refusal:", "add refusal: :your_code, for the caller's program." unless refusal
         Names.check_refusal(refusal)
       end
-
-      def allows?(...) = condition.call(...) ? true : false
     end
   end
 end

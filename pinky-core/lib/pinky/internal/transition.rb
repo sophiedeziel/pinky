@@ -16,7 +16,7 @@ module Pinky
       # Pinky::Violation when that would break a rule.
       def run(before, input)
         given = [before, input].compact
-        guard = @operation.guards.find { |g| !g.allows?(*given) }
+        guard = @operation.guards.find { |g| !g.holds?(*given) }
         return refusal(guard) if guard
         return Accepted.new(events: [], after: before, value: read(before)) if @operation.verb == :reads
 
@@ -26,9 +26,6 @@ module Pinky
         violated "broke the rule #{broken.sentence.inspect}", "add a guard that refuses this call, or correct decide or evolve." if broken
 
         Accepted.new(events:, after:, value: values_of(events))
-      rescue Misuse => e
-        problem, next_step = e.message.split(/\.\nNext: /, 2)
-        violated problem, next_step || "correct the guard, decide or evolve that built this value."
       end
 
       # The first rule that this step breaks, or nil: the invariants of the state after, then the postconditions.

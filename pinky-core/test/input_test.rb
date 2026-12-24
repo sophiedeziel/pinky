@@ -2,8 +2,11 @@
 
 require "minitest/autorun"
 require "pinky"
+require_relative "support/misdeclared"
 
 class InputTest < Minitest::Test
+  include Misdeclared
+
   class Board
     extend Pinky::Internal::Inputs
 
@@ -43,7 +46,19 @@ class InputTest < Minitest::Test
   end
 
   def test_an_unknown_input_is_refused
-    assert_equal ":rides is not known here", refusal(passengers: 2, name: "Ana", rides: 1).message
+    assert_equal "rides is not known here", refusal(passengers: 2, name: "Ana", rides: 1).message
+  end
+
+  def test_a_misspelled_input_suggests_the_right_name
+    suggestion = "nmae is not known here. Did you mean name?"
+
+    assert_equal suggestion, refusal(passengers: 2, nmae: "Ana").message
+    assert_equal suggestion, refusal(passengers: 2, name: "Ana", nmae: "Ana").message
+  end
+
+  def test_an_input_that_resembles_nothing_gets_no_suggestion
+    assert_equal "name is missing", refusal(passengers: 2, colour: "red").message
+    assert_equal "colour is not known here", refusal(passengers: 2, name: "Ana", colour: "red").message
   end
 
   def test_the_first_field_wrong_in_declared_order_gives_the_answer
@@ -55,7 +70,7 @@ class InputTest < Minitest::Test
   end
 
   def test_the_input_is_declared_as_plain_data
-    assert_equal [[:passengers, Integer, 1, 12], [:name, String, nil, nil]], Board.input.fields.map(&:deconstruct)
+    assert_equal [[:passengers, Integer, 1, 12, nil], [:name, String, nil, nil, nil]], Board.input.fields.map(&:deconstruct)
   end
 
   def test_an_input_with_no_field_takes_nothing
@@ -66,12 +81,12 @@ class InputTest < Minitest::Test
   end
 
   def test_no_input_may_be_called_pinky
-    error = assert_raises(ArgumentError) { Class.new { extend Pinky::Internal::Inputs }.input { field :pinky, String } }
+    error = assert_misdeclared { Class.new { extend Pinky::Internal::Inputs }.input { field :pinky, String } }
     assert_match(/pinky/, error.message)
   end
 
   def test_the_check_on_names_is_there_for_a_flow_s_renames
     assert_nil Pinky::Internal::Names.check_input(:passengers)
-    assert_raises(ArgumentError) { Pinky::Internal::Names.check_input(:pinky) }
+    assert_misdeclared { Pinky::Internal::Names.check_input(:pinky) }
   end
 end
