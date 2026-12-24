@@ -1,11 +1,12 @@
 # RFC 0011: How `pnk` finds an app
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#57
 - **Amends:** RFC 0008 (`app.rb` joins the public surface)
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24) · accepted 2026-12-24 (merged as PR #57)
 
 ## Summary
 
@@ -54,16 +55,18 @@ The list is explicit because its order matters: a flow names another module's op
 | Case | What `pnk` does |
 |---|---|
 | There is no `app.rb` in the current folder | Exit code 2, with a `Next:` line: go to the app's folder, or create an app |
-| Loading raises, or runs out of memory or stack | Exit code 2, with the error, its place and a `Next:` line |
-| Loading ends the program, with `exit` or `abort` | Exit code 2, whatever code the app gave |
+| Loading raises, or runs out of memory or stack | Exit code 2, with the error, the app's own file and line before any of Pinky's, and a `Next:` line |
+| The app ends the program with `exit` or `abort`, while it loads or later, from any thread | Exit code 2, whatever code the app gave |
 | A Ruby file under `app/` wasn't loaded | `pnk check` reports a finding, exit code 1, with a `Next:` line: require the file, or remove it |
 
-**The app never decides `pnk`'s exit code.** An `exit` left in `app.rb` would otherwise end `pnk check` with 0 before
-it had checked anything, and a script would read that as a pass.
+**The app never decides `pnk`'s exit code,** during the whole command and in every thread. `pnk` does its work, then
+exits with its own code. An `exit` left in `app.rb`, or in a thread that it started, would otherwise end `pnk check`
+with 0 in the middle of its work, and a script would read that as a pass.
 
 **The last case is a check that checks nothing** (RFC 0007). The forgotten module may have tests that pass, because
 they load it themselves. `app/` is where `pnk new` puts modules. An app may keep its files elsewhere, but this finding
-only looks there.
+only looks there. If an app ever needs a deliberate exception, it must look like `accept:`: one line with a reason,
+never a silent pattern of file names. None is built now.
 
 **Two gaps to name.** `exit!` and `exec` end or replace the process at once, and Ruby lets nobody catch them. And `pnk`
 can't tell that loading reached for the outside when that succeeds. On a machine without it, loading fails, and says
@@ -71,6 +74,8 @@ so.
 
 ## Contract changes
 
+- Exit code 2: also when the app ends the program before the command is done — otherwise a check that never finished
+  could read as a pass. *Compatible.*
 - `app.rb`: new, public — every command that works on an app starts from it. *Compatible.* Renaming it later, or
   looking elsewhere first, would be breaking.
 - `pnk check`: a Ruby file under `app/` that wasn't loaded is a finding — a forgotten module must not look checked.
@@ -132,3 +137,23 @@ The leads answered on #55, where `pnk console` first loaded `app.rb`.
 - **chirp:** a forgotten line would hide a module from the check, so warn about a file under `app/` that wasn't loaded.
   Taken as a finding, which fails the check: a warning that exits with 0 is what a script would miss.
 - **printfarm:** an `app.rb` that ends the program must not decide `pnk`'s exit code. Taken, and fixed in #55.
+
+### First round
+
+All four leads approve, at `3463b65`, name no blocker, and mark their comments as final.
+
+**Both questions of the pull request** have the same answer from all four. A file under `app/` that wasn't loaded is a
+finding, and `app.rb` needs nothing from outside. storefront, chirp and printfarm will each start their servers from
+another file that requires it.
+
+**printfarm (lead):**
+- A thread that `app.rb` starts can call `exit` after loading, in the middle of a check. Taken: the rule covers the
+  whole command and every thread. It was tried, and it can be guaranteed for `exit` and `abort`. `exit!` and `exec`
+  stay the gap.
+- Its stronger form, a finding for a thread that outlives loading, isn't taken: the exit code is safe without it.
+
+**tickoff (lead):**
+- Show the app's own file and line before any of Pinky's. Taken.
+
+**chirp (lead):**
+- A deliberate exception to the finding should look like `accept:`. Taken as a constraint on later work.
