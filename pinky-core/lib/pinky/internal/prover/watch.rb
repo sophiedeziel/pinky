@@ -1,0 +1,83 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module Prover
+      # Watches the app's code during a walk, for what would give a wrong answer without asking the unknown value.
+      #
+      # - Some of Ruby's own methods want a real Integer, and raise a TypeError for what stands for one. The code could
+      #   rescue it and go on, so the walk is told as it is raised. A TypeError that the code raises itself is its own.
+      # - What runs in another thread, process or Ractor is out of the walk's sight, so starting one stops the walk.
+      class Watch
+        STARTS = {
+          new: [Thread.singleton_class],
+          start: [Thread.singleton_class],
+          fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class]
+        }.freeze
+        RAISES = %i[raise fail].freeze
+        KERNEL = [Kernel, Kernel.singleton_class].freeze
+        EXCEPTION = [Exception, Exception.singleton_class].freeze
+        private_constant :STARTS, :RAISES, :KERNEL, :EXCEPTION
+
+        def initialize
+          @walk = nil
+          @thread = Thread.current
+          @raising_at = nil
+        end
+
+        # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
+        def open(&walks)
+          calls = TracePoint.new(:c_call) { |event| called(event) }
+          ractors = TracePoint.new(:call) { @walk&.stop("it starts a Ractor") }
+          # In every thread: the code can hand a value to one that was already running.
+          errors = TracePoint.new(:raise) { |event| raised(event.raised_exception) }
+
+          errors.enable(target_thread: nil) do
+            ractors.enable(target: Ractor.method(:new)) { calls.enable(&walks) }
+          end
+        end
+
+        # Runs the code of one walk.
+        def over(walk)
+          @walk = walk
+          @raising_at = nil
+          yield
+        ensure
+          @walk = nil
+        end
+
+        private
+
+        def called(event)
+          return unless @walk
+
+          name = event.method_id
+          owner = event.defined_class
+          @walk.stop("it starts a thread or a process") if STARTS[name]&.include?(owner)
+
+          if RAISES.include?(name) && KERNEL.include?(owner)
+            @raising_at = depth
+          elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
+            @raising_at = nil
+          end
+        end
+
+        def raised(error)
+          return unless @walk
+
+          here = Thread.current.equal?(@thread)
+          by_the_code = here && @raising_at == depth
+          @raising_at = nil if here
+
+          @walk.note_stopped(error) if here && error.instance_of?(Walk::Stopped)
+          return if by_the_code || !error.instance_of?(TypeError)
+
+          @walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
+        end
+
+        # Tells `raise` in the code from an error inside the exception that it makes.
+        def depth = caller_locations.size
+      end
+    end
+  end
+end

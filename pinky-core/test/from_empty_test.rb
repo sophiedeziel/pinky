@@ -7,45 +7,50 @@ require "support/misdeclared"
 class FromEmptyTest < Minitest::Test
   include Misdeclared
 
-  class PassIssued < Pinky::Event
-    field :rides, Integer
-  end
+  module Passes
+    extend Pinky::Module
+    exposes :issue, :show_pass
 
-  class RidesUsed < Pinky::Event
-    field :rides, Integer
-  end
+    class PassIssued < Pinky::Event
+      field :rides, Integer
+    end
 
-  class Pass < Pinky::Aggregate
-    field :rides_left, Integer
-    evolve do
-      creates(PassIssued) { |event| new(rides_left: event.rides) }
-      on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+    class RidesUsed < Pinky::Event
+      field :rides, Integer
+    end
+
+    class Pass < Pinky::Aggregate
+      field :rides_left, Integer
+      evolve do
+        creates(PassIssued) { |event| new(rides_left: event.rides) }
+        on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+      end
+    end
+
+    class Issue < Pinky::Operation
+      creates Pass
+      emits PassIssued
+      input { field :rides, Integer }
+      def decide(input) = [PassIssued.new(rides: input.rides)]
+    end
+
+    class ShowPass < Pinky::Operation
+      reads Pass
+      answers :rides_left
     end
   end
 
-  class Issue < Pinky::Operation
-    creates Pass
-    emits PassIssued
-    input { field :rides, Integer }
-    def decide(input) = [PassIssued.new(rides: input.rides)]
-  end
-
-  class ShowPass < Pinky::Operation
-    reads Pass
-    answers :rides_left
-  end
-
-  def issue = Pinky::Internal.call(Issue, { rides: 10 }).value.fetch(:pass_id)
-  def exists?(id) = Pinky::Internal.call(ShowPass, { pass_id: id }).ok?
+  def issue = Passes.issue(rides: 10).value.fetch(:pass_id)
+  def exists?(id) = Passes.show_pass(pass_id: id).ok?
+  def count = Pinky::Internal::Current.store.transaction { |t| t.list(Passes.const_get(:Pass)).size }
 
   def test_the_block_starts_empty_and_leaves_the_store_around_it_alone
     outside = issue
     # An id names a pass in one store only, so the passes are counted and not looked up.
-    count = -> { Pinky::Internal::Current.store.transaction { |t| t.list(Pass).size } }
-    before = count.call
+    before = count
 
-    assert_equal([0, 1], Pinky.from_empty { [count.call, (issue; count.call)] })
-    assert_equal before, count.call
+    assert_equal([0, 1], Pinky.from_empty { [count, (issue; count)] })
+    assert_equal before, count
     assert exists?(outside)
   end
 
@@ -85,7 +90,7 @@ class FromEmptyTest < Minitest::Test
       Thread.new do
         Pinky.from_empty do
           5.times { issue; sleep 0.0001 }
-          Pinky::Internal::Current.store.transaction { |t| t.list(Pass).size }
+          count
         end
       end
     end.map(&:value)

@@ -13,7 +13,9 @@ module Pinky
         @store = store
       end
 
-      def run(values)
+      def run(values, unnamed = [])
+        return Answer.new(refusal: Input.refusal(name_inputs)) if unnamed.any?
+
         id, input = judge_input(values)
         return Answer.new(refusal: input) if input.is_a?(Refusal)
 
@@ -34,6 +36,12 @@ module Pinky
       end
 
       def kind = @operation.aggregate
+
+      # What to say to a call that gave a value without its name, in the operation's own words.
+      def name_inputs
+        first = @operation.verb == :creates ? @operation.input.fields.first&.name : @operation.id_name
+        first ? "every input is given by name, such as #{first}: …" : "this takes no input"
+      end
 
       # The id, or nil when the operation creates, and the declared input or its refusal. The id is judged first.
       def judge_input(values)
