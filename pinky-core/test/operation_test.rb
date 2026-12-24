@@ -80,6 +80,7 @@ class OperationTest < Minitest::Test
 
   def call(operation, **values) = Pinky::Internal.call(operation, values, store: @store)
   def history(id) = @store.transaction { |transaction| transaction.load(id) }
+  def nowhere = @store.transaction { |transaction| break transaction.create(Sailing, []) }
   def scheduled(capacity) = call(Schedule, capacity:).value.fetch(:sailing_id)
   def places_left(id) = call(ShowSailing, sailing_id: id).value.fetch(:places_left)
   def refused(operation, **values) = call(operation, **values).then { |answer| [answer.ok?, answer.refusal.code] }
@@ -135,7 +136,7 @@ class OperationTest < Minitest::Test
 
   # RFC 0004: its input, whether the aggregate exists, (its status, #18), then its guards as written.
   def test_a_call_wrong_in_several_ways_gets_the_first_no
-    nowhere = Pinky::Internal.id(Sailing, "nowhere")
+    nowhere = self.nowhere
 
     assert_equal [false, :invalid_input], refused(Board, sailing_id: nowhere, passengers: 0)
     assert_equal [false, :not_found], refused(Board, sailing_id: nowhere, passengers: 99)
@@ -181,7 +182,7 @@ class OperationTest < Minitest::Test
 
   def test_pinkys_own_refusals_say_what_to_do_next
     assert_equal "Correct the input, and call again.", call(Board).refusal.next
-    missing = call(ShowSailing, sailing_id: Pinky::Internal.id(Sailing, "nowhere")).refusal
+    missing = call(ShowSailing, sailing_id: nowhere).refusal
     assert_equal ["there is no such sailing", "Check the id, or create one first."], [missing.message, missing.next]
   end
 

@@ -28,7 +28,9 @@ module StorePromises
   def create(*numbers, kind: Counter) = transaction { |t| t.create(kind, counted(*numbers)) }
   def numbers(id) = transaction { |t| t.load(id) }&.map(&:by)
   def total(transaction, id) = transaction.load(id).sum(&:by)
-  def nowhere = Pinky::Internal.id(Counter, "nowhere")
+
+  # An id of this store with no aggregate, since the transaction that made it is taken back.
+  def nowhere = transaction { |t| break t.create(Counter, counted(1)) }
 
   # Runs the block in threads that start together, several times each, and returns every result. A deadlock fails.
   def race(turns: TURNS)
@@ -64,9 +66,10 @@ module StorePromises
   def test_an_aggregate_that_does_not_exist_has_no_history
     create(1)
 
-    assert_nil numbers(nowhere)
-    assert_raises(KeyError) { transaction { |t| t.append(nowhere, counted(1)) } }
-    assert_nil numbers(nowhere)
+    missing = nowhere
+    assert_nil numbers(missing)
+    assert_raises(KeyError) { transaction { |t| t.append(missing, counted(1)) } }
+    assert_nil numbers(missing)
   end
 
   def test_a_list_has_every_aggregate_of_one_kind
@@ -84,7 +87,7 @@ module StorePromises
     given.clear
 
     assert_raises(FrozenError) { transaction { |t| t.load(id).clear } }
-    transaction { |t| t.list(Counter).clear }
+    assert_raises(FrozenError) { transaction { |t| t.list(Counter).clear } }
     assert_equal [1], numbers(id)
   end
 
@@ -130,6 +133,24 @@ module StorePromises
   def assert_unchanged(id)
     assert_equal({ id => counted(1) }, transaction { |t| t.list(Counter) })
     assert_empty transaction { |t| t.list(Gauge) }
+  end
+
+  # One that is kept past its block would read what may have changed, and lose what it appends.
+  def test_a_transaction_ends_with_its_block
+    id = create(1)
+    ended = transaction { |t| t }
+    left = transaction { |t| break t }
+    failed = nil
+    assert_raises(RuntimeError) { transaction { |t| failed = t; raise "stop" } }
+
+    [ended, left, failed].each do |t|
+      [-> { t.load(id) }, -> { t.list(Counter) }, -> { t.made?(id) }, -> { t.append(id, counted(2)) },
+       -> { t.create(Counter, counted(3)) }].each do |use|
+        error = assert_raises(Pinky::Violation, &use)
+        assert_match(/after its block ended\.\nNext: ./, error.message)
+      end
+    end
+    assert_unchanged id
   end
 
   # 2. A transaction runs as if alone
@@ -216,5 +237,21 @@ module StorePromises
 
     assert_equal ids.size, ids.uniq.size
     assert_equal ids.size, transaction { |t| t.list(Counter) }.size
+  end
+
+  def test_an_id_finds_nothing_in_another_store
+    here = create(1)
+    other = new_store
+    there = other.transaction { |t| t.create(Counter, counted(2)) }
+
+    refute_equal here, there
+    { @store => [here, there], other => [there, here] }.each do |store, (own, foreign)|
+      store.transaction do |t|
+        assert_equal [true, false], [t.made?(own), t.made?(foreign)]
+        assert_nil t.load(foreign)
+        assert_raises(KeyError) { t.append(foreign, counted(3)) }
+      end
+    end
+    assert_equal [1], numbers(here)
   end
 end

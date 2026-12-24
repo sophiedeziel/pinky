@@ -14,6 +14,10 @@ module Pinky
       # Runs one call, of an operation or of a whole flow, as one transaction, and returns the block's answer. A refusal
       # keeps nothing, not even what was appended before it. Only the outermost caller opens a transaction: a flow gives
       # its own to each part.
+      #
+      # A call inside another is found in the same thread, and in the threads and fibers it starts. A gap: a call handed
+      # to a thread that already existed, through a Queue for example, isn't found. If the outer call waits for it, both
+      # wait for ever.
       def self.transaction(store)
         if Fiber[:pinky_in_call]
           raise Violation, "a call was made inside another call.\n" \

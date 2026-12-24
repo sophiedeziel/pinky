@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "securerandom"
+
 module Pinky
   module Internal
     # Keeps the history of every aggregate in this process, and forgets it all when the process ends. It is the reference
@@ -13,6 +15,7 @@ module Pinky
       def initialize
         @histories = {} # kind => { id => events }
         @last_key = 0
+        @token = SecureRandom.uuid.freeze # in every id it makes; random, so that no store of another process has it
         @turn = Mutex.new
       end
 
@@ -20,9 +23,13 @@ module Pinky
       # appended is kept once it ends. A block left early, by an error, a `break` or a `throw`, keeps nothing.
       def transaction
         @turn.synchronize do
-          transaction = Transaction.new(@histories) { @last_key += 1 }
-          result = yield transaction
-          keep(transaction.changed)
+          transaction = Transaction.new(@histories, @token) { @last_key += 1 }
+          begin
+            result = yield transaction
+          ensure
+            changed = transaction.close
+          end
+          keep(changed)
           result
         end
       end

@@ -46,7 +46,6 @@ class FromEmptyTest < Minitest::Test
 
   def test_the_block_starts_empty_and_leaves_the_store_around_it_alone
     outside = issue
-    # An id names a pass in one store only, so the passes are counted and not looked up.
     before = count
 
     assert_equal([0, 1], Pinky.from_empty { [count, (issue; count)] })
@@ -59,6 +58,33 @@ class FromEmptyTest < Minitest::Test
     assert_raises(RuntimeError) { Pinky.from_empty { raise "stop" } }
 
     assert_same around, Pinky::Internal::Current.store
+  end
+
+  # Both stores hold one pass, and each may have given it the same number.
+  def test_an_id_from_outside_is_not_found_inside
+    Pinky.from_empty do
+      outside = issue
+      Pinky.from_empty do
+        inside = issue
+        assert_from_another_store outside
+        assert exists?(inside)
+      end
+    end
+  end
+
+  def test_an_id_from_inside_is_not_found_outside
+    Pinky.from_empty do
+      outside = issue
+      inside = Pinky.from_empty { issue }
+      assert_from_another_store inside
+      assert exists?(outside)
+    end
+  end
+
+  def assert_from_another_store(id)
+    refusal = Passes.show_pass(pass_id: id).refusal
+    assert_equal [:not_found, "this pass_id comes from another store"], [refusal&.code, refusal&.message]
+    assert_match(/inside the same Pinky\.from_empty block/, refusal.next)
   end
 
   def test_blocks_nest

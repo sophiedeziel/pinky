@@ -4,8 +4,8 @@ module Pinky
   # Pinky's own constants outside the public surface (RFC 0008, "Everything else is internal").
   module Internal
     # Makes the id that `key` names among the aggregates of `kind`. Only Pinky calls this, since the form of an id is
-    # internal.
-    def self.id(kind, key) = Id.send(:new, kind, -key.to_s)
+    # internal. `store` is the token of the store that makes it; without one, the id is of no store.
+    def self.id(kind, key, store: nil) = Id.send(:new, kind, -key.to_s, store)
 
     # Raises for a declaration that can't be right. Every such message ends with what to do next.
     def self.misdeclared(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
