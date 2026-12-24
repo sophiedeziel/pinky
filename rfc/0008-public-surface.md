@@ -203,10 +203,11 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
 
-**Provisional in v0.1.0: the format of the contract file, `--json` output, and signatures (RFC 0010).** They may change in any release, outside
-RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the format is provisional: a
-weakened guarantee is breaking from the first release. `pnk diff` reads every format of the contract file used
-since the previous minor release, so that it works across an upgrade from one minor release to the next.
+**Provisional in v0.1.0: the format of the contract file, `--json` output, and signatures (RFC 0010).** They may change
+in any release, outside RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the
+format is provisional: a weakened guarantee is breaking from the first release. `pnk diff` reads every format of the
+contract file used since the previous minor release, so that it works across an upgrade from one minor release to the
+next.
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
