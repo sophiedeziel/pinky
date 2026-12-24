@@ -33,9 +33,15 @@ module Pinky
             next if aggregate.method_defined?(name)
 
             Internal.misdeclared "#{reader} answers #{name}, which #{aggregate} has no method for", "define it on the aggregate."
-          elsif aggregate.fields.none? { |field| field.name == name } && aggregate.machine&.name != name
+          else
+            known = aggregate.fields.map(&:name) + [aggregate.machine&.name].compact
+            next if known.include?(name)
+
+            # The same suggestion as for a misspelled input (RFC 0008, "Calling an app").
+            meant = Names.closest(name, known)
+            computed = "a method computes it, write its type: #{name}: Integer."
             Internal.misdeclared "#{reader} answers #{name}, which is not a field of #{aggregate}",
-                                 "if a method computes it, write its type: #{name}: Integer."
+                                 meant ? "did you mean #{meant}? If #{computed}" : "if #{computed}"
           end
         end
       end

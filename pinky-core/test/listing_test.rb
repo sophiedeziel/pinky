@@ -162,7 +162,8 @@ class ListingTest < Minitest::Test
         schedule(5)
         error = assert_raises(Pinky::Violation) { list(vague) }
         assert_match(/"the where of #{Regexp.escape(vague.inspect)}" gave #{Regexp.escape(result.inspect)}/, error.message)
-        assert_match(/\nNext: ./, error.message)
+        assert_match(/\nNext: end its block with a comparison, such as >= or ==, which gives true or false\.\z/,
+                     error.message)
       end
     end
   end
@@ -267,6 +268,9 @@ class ListingDeclarationTest < Minitest::Test
   def test_a_listing_answers_as_a_read_does
     refused(/reads and answers nothing/) { reads Sailing }
     refused(/answers total, which is not a field of .*Sailing\.\nNext: .*total: Integer/) { reads Sailing; answers :total }
+    refused(/answers capasity, which is not a field of .*Sailing\.\nNext: did you mean capacity\? If a method .*capasity: Integer/) do
+      reads Sailing; answers :capasity
+    end
     refused(/answers full, which .*Sailing has no method for/) { reads Sailing; answers full: Integer }
     refused(/two answers lines/) { reads Sailing; answers :capacity; answers :status }
     refused(/each a Symbol given once/) { reads Sailing; answers :capacity, :capacity }
