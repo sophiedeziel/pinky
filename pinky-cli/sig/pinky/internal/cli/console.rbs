@@ -1,0 +1,9 @@
+module Pinky
+  module Internal
+    module CLI
+      module Console
+        def self.run: (Array[String] arguments) -> void
+      end
+    end
+  end
+end

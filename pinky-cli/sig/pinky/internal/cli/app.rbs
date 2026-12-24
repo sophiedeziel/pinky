@@ -1,0 +1,12 @@
+module Pinky
+  module Internal
+    module CLI
+      module App
+        FILE: String
+
+        def self.load: () -> void
+        private def self.place: (Exception error) -> String?
+      end
+    end
+  end
+end
