@@ -1,6 +1,8 @@
 {
   "modelFamilies": {
-    "default": { "model": "claude-code/claude-opus-5-6", "thinking": "high" }
+    "families": {
+      "default": { "model": "claude-code/claude-opus-5-6", "thinking": "high" }
+    }
   },
   "capacity": { "maxBranches": 2 }
 }
