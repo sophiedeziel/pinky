@@ -3,3 +3,5 @@
 require_relative "pinky/version"
 require_relative "pinky/id"
 require_relative "pinky/internal"
+require_relative "pinky/event"
+require_relative "pinky/aggregate"

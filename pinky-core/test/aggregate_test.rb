@@ -1,0 +1,163 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+
+# The passes of RFC 0008's ferry company.
+class AggregateTest < Minitest::Test
+  class PassIssued < Pinky::Event
+    field :rides, Integer
+  end
+
+  class RidesUsed < Pinky::Event
+    field :rides, Integer
+  end
+
+  class PassFramed < Pinky::Event
+  end
+
+  class PassLost < Pinky::Event
+  end
+
+  class Pass < Pinky::Aggregate
+    field :rides_left, Integer
+
+    invariant("a pass never has fewer than zero rides left", refusal: :not_enough_rides, next: "Buy more rides.") do |pass|
+      pass.rides_left >= 0
+    end
+    invariant("rides are few", accept: :searched, because: "an example") { |pass| pass.rides_left < 100 }
+
+    evolve do
+      creates(PassIssued) { |event| new(rides_left: event.rides) }
+      on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+      on PassFramed
+    end
+  end
+
+  def issued(rides) = PassIssued.new(rides:)
+  def used(rides) = RidesUsed.new(rides:)
+
+  def aggregate(&) = Class.new(Pinky::Aggregate) { field :rides_left, Integer }.tap { |kind| kind.class_eval(&) }
+
+  def test_a_state_is_the_fold_of_its_events
+    assert_equal Pass.new(rides_left: 6), Pass.evolve.fold([issued(10), used(3), used(1)])
+    assert_nil Pass.evolve.fold([])
+  end
+
+  def test_an_event_leaves_the_state_before_it_as_it_was
+    before = Pass.new(rides_left: 10)
+
+    assert_equal 7, Pass.evolve.apply(before, used(3)).rides_left
+    assert_equal 10, before.rides_left
+  end
+
+  def test_a_fold_can_go_on_from_a_state
+    assert_equal 4, Pass.evolve.fold([used(3)], from: Pass.new(rides_left: 7)).rides_left
+  end
+
+  def test_a_line_with_no_block_leaves_the_fields_as_they_are
+    assert_equal Pass.new(rides_left: 10), Pass.evolve.fold([issued(10), PassFramed.new])
+  end
+
+  def test_an_event_the_table_does_not_name_raises
+    [nil, Pass.new(rides_left: 1)].each do |state|
+      error = assert_raises(ArgumentError) { Pass.evolve.apply(state, PassLost.new) }
+      assert_match(/no line for .*PassLost.*^Next: /m, error.message)
+    end
+  end
+
+  def test_any_event_before_the_creation_raises
+    [used(1), PassFramed.new].each do |event|
+      error = assert_raises(ArgumentError) { Pass.evolve.fold([event, issued(10)]) }
+      assert_match(/before .*Pass was created/, error.message)
+    end
+  end
+
+  def test_an_aggregate_is_created_once
+    error = assert_raises(ArgumentError) { Pass.evolve.fold([issued(10), issued(10)]) }
+    assert_match(/exists already/, error.message)
+  end
+
+  def test_an_aggregate_may_start_with_one_of_several_events
+    kind = aggregate do
+      evolve do
+        creates(PassIssued) { |event| new(rides_left: event.rides) }
+        creates(PassFramed) { |_event| new(rides_left: 0) }
+      end
+    end
+
+    assert_equal [5, 0], [issued(5), PassFramed.new].map { |event| kind.evolve.fold([event]).rides_left }
+  end
+
+  def test_an_event_has_one_line
+    assert_raises(ArgumentError) { aggregate { evolve { on RidesUsed; on RidesUsed } } }
+    assert_raises(ArgumentError) { aggregate { evolve { creates(PassIssued) { nil }; on PassIssued } } }
+  end
+
+  def test_a_line_is_for_an_event
+    [Pass, Pinky::Event, :rides_used, "RidesUsed"].each do |event|
+      assert_raises(ArgumentError) { aggregate { evolve { on event } } }
+    end
+  end
+
+  def test_a_creation_makes_the_first_state
+    assert_raises(ArgumentError) { aggregate { evolve { creates PassIssued } } }
+  end
+
+  def test_evolve_gives_a_state_of_the_aggregate
+    kind = aggregate { evolve { creates(PassIssued) { |event| event.rides } } }
+
+    error = assert_raises(ArgumentError) { kind.evolve.fold([issued(3)]) }
+    assert_match(/got 3/, error.message)
+  end
+
+  def test_the_table_is_plain_data_in_declared_order
+    assert_equal [[PassIssued, true], [RidesUsed, false], [PassFramed, false]],
+                 Pass.evolve.lines.map { |line| [line.event, line.creation] }
+  end
+
+  def test_the_invariants_are_plain_data_in_declared_order
+    first, second = Pass.invariants
+
+    assert_equal "a pass never has fewer than zero rides left", first.sentence
+    assert_equal [:not_enough_rides, "Buy more rides.", nil, nil], [first.refusal, first.next, first.accept, first.because]
+    assert_equal [nil, nil, :searched, "an example"], [second.refusal, second.next, second.accept, second.because]
+  end
+
+  def test_an_invariant_is_judged_on_a_state
+    rule = Pass.invariants.first
+
+    assert rule.holds?(Pass.new(rides_left: 0))
+    refute rule.holds?(Pass.new(rides_left: -1))
+  end
+
+  def test_a_state_that_breaks_an_invariant_can_be_folded
+    # The operation that emits the event checks the rules. A fold never refuses history.
+    assert_equal(-1, Pass.evolve.fold([issued(1), used(2)]).rides_left)
+  end
+
+  def test_an_invariant_is_a_sentence_and_a_block
+    assert_raises(ArgumentError) { aggregate { invariant("no block") } }
+    assert_raises(ArgumentError) { aggregate { invariant(" ") { true } } }
+    assert_raises(ArgumentError) { aggregate { invariant(:rides) { true } } }
+    assert_raises(ArgumentError) { aggregate { 2.times { invariant("the same") { true } } } }
+  end
+
+  def test_a_refusal_code_belongs_to_the_app
+    [:invalid_input, :not_found, "full"].each do |refusal|
+      assert_raises(ArgumentError) { aggregate { invariant("a rule", refusal:) { true } } }
+    end
+  end
+
+  def test_a_next_step_goes_with_a_refusal
+    assert_raises(ArgumentError) { aggregate { invariant("a rule", next: "Buy more rides.") { true } } }
+  end
+
+  def test_an_accepted_level_is_one_pinky_knows
+    assert_raises(ArgumentError) { aggregate { invariant("a rule", accept: :hoped, because: "…") { true } } }
+  end
+
+  def test_an_aggregate_does_not_inherit_from_another
+    assert_raises(ArgumentError) { Class.new(Pass) }
+  end
+end
