@@ -10,8 +10,9 @@ module Pinky
     # Raises for a declaration that can't be right. Every such message ends with what to do next.
     def self.misdeclared(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
 
-    # Runs an operation and returns its answer. An app calls it through its module, once #19 adds modules.
-    def self.call(operation, values, store: STORE) = Call.new(operation, store).run(values)
+    # Runs an operation and returns its answer. An app calls it through its module. `unnamed` holds the values given
+    # without a name, which no operation takes.
+    def self.call(operation, values, unnamed: [], store: STORE) = Call.new(operation, store).run(values, unnamed)
   end
 end
 
