@@ -10,6 +10,18 @@
   "capacity": {
     "maxBranches": 2
   },
+  "lander": {
+    "checks": [
+      "bundle exec rake test"
+    ]
+  },
+  "isolates": {
+    "worktree": {
+      "setup": [
+        "bundle install"
+      ]
+    }
+  },
   "app": {
     "name": "Ultimate - pinky",
     "icon": "assets/logo.png"

@@ -1,0 +1,22 @@
+# frozen_string_literal: true
+
+require "rake/testtask"
+
+# A library is a top-level folder with a gemspec of the same name (RFC 0005).
+libraries = Dir["*/*.gemspec"].map { |gemspec| File.dirname(gemspec) }.sort
+
+namespace :test do
+  libraries.each do |library|
+    Rake::TestTask.new(library) do |t|
+      t.description = "Run the tests of #{library}"
+      t.libs = ["#{library}/lib", "#{library}/test"]
+      t.pattern = "#{library}/test/**/*_test.rb"
+      t.warning = true
+    end
+  end
+end
+
+desc "Run the tests of every library"
+task test: libraries.map { |library| "test:#{library}" }
+
+task default: :test
