@@ -1,0 +1,172 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    class Proof
+      # One step of the induction: one operation, from any state in one status, against one rule.
+      #
+      # Each rule has a walk of its own. So one that the prover can't follow takes no other down with it, and a step that
+      # breaks two rules is found for both.
+      class Induction
+        # How many states are compared in one question.
+        BATCH = 500
+
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, solver:)
+          @operation = operation
+          @rule = rule
+          @status = status
+          @assumed = assumed
+          @reached = reached
+          @exposed = exposed
+          @solver = solver
+          @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
+          @input = Unknowns.new("input", operation.input.fields)
+          @questions = 0
+        end
+
+        def judge
+          paths = Prover::Exploration.paths(*@state.names, *@input.names) { |*integers| Current.judging { step(integers) } }
+          # escape: an empty list doesn't say what it will hold.
+          findings = [] #: Array[Finding]
+          # escape: as for findings.
+          gaps = [] #: Array[gap]
+          paths.each do |path|
+            found = conclude(path)
+            found.is_a?(Finding) ? findings << found : gaps.concat([found].compact)
+          end
+          Step.new(operation: @operation, findings: findings.sort_by { |f| f.run ? f.run.size : Float::INFINITY }.uniq(&:kind),
+                   gaps: gaps.uniq, paths: paths.size, questions: @questions)
+        end
+
+        private
+
+        def creates? = @operation.verb == :creates
+
+        # Whether the step keeps the rule. A state or an input that can't exist breaks nothing.
+        def step(integers)
+          before = Proof.state(@operation.aggregate, @state.symbolic(integers.first(@state.names.size)), @status) unless creates?
+          return true unless creates? || (before && @assumed.allow?(before))
+
+          values = @input.symbolic(integers.drop(@state.names.size)) or return true
+          outcome = Transition.new(@operation).judge(before, @operation.input.new(**values), only: @rule)
+          # A step that the machine stops goes no further, so it breaks the machine and no other rule.
+          !(outcome.is_a?(Transition::Broken) && outcome.rule.equal?(@rule))
+        end
+
+        # What one path shows: a finding, the reason why the prover can't say, or nil when nothing goes wrong on it.
+        def conclude(path)
+          outcome = path.outcome
+          return if outcome.is_a?(Prover::Returned) && outcome.value == true
+
+          answer = ask(path)
+          return if answer.is_a?(Prover::Unsatisfiable)
+          return outcome if outcome.is_a?(Prover::NoTranslation)
+          return answer if answer.is_a?(Prover::Unsettled)
+
+          counterexample(path) || unconfirmed(path)
+        end
+
+        def ask(path, *more)
+          @questions += 1
+          @solver.ask(path.conditions + more, path.unknowns)
+        end
+
+        # The step from a state that the search reached, if one goes wrong on this path. Its input may be one that the
+        # search doesn't try.
+        def counterexample(path)
+          return unless @exposed
+          return from_nothing(path) if creates?
+
+          @reached.of(@operation.aggregate, @status).chunk_while { |a, b| a.steps.size == b.steps.size }.each do |places|
+            places.each_slice(BATCH) do |batch|
+              same = batch.to_h { |place| [@state.same_as(place.state, place.ids), place] }
+              answer = ask(path, *short, Prover::Term.apply(:or, *same.keys))
+              next unless answer.is_a?(Prover::Satisfiable)
+
+              place = same.find { |term, _| holds?(term, answer.model) }&.last
+              return play(path, answer.model, place) if place
+            end
+          end
+          nil
+        end
+
+        def from_nothing(path)
+          answer = ask(path, *short)
+          play(path, answer.model, Reached::Place.new(id: nil, state: nil, ids: [], steps: [])) if answer.is_a?(Prover::Satisfiable)
+        end
+
+        # `same_as` is a list of equalities between an unknown and a number.
+        def holds?(term, model)
+          term.arguments.drop(1).all? { |equality| model.fetch(equality.arguments[0].name) == equality.arguments[1].value }
+        end
+
+        def short = @state.short + @input.short
+
+        def play(path, model, place)
+          input = @input.plain(model, place.ids)
+          problem = Plain.problem(@operation, @rule, place.state, input)
+          return disagreement(path, place.state, input) unless problem
+
+          values = place.id ? { @operation.id_name => place.id, **input } : input
+          run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
+          return fault(place.state, input, run) unless goes_wrong?(run)
+
+          Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem)
+        end
+
+        # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
+        def goes_wrong?(run)
+          verdicts = Plain.attempt(@operation) { run.replay.map(&:verdict) }
+          return true if verdicts.is_a?(String) # it ended the program, or raised what no call rescues
+
+          verdicts[...-1].to_a.all?(:accepted) && %i[violation error].include?(verdicts.last)
+        end
+
+        def unconfirmed(path)
+          answer = ask(path, *short)
+          unless answer.is_a?(Prover::Satisfiable)
+            return Prover::Unsettled.new("it goes wrong only with a text of more than #{Unknowns::LONGEST} characters, too long to play again")
+          end
+
+          before = Proof.state(@operation.aggregate, @state.plain(answer.model, []), @status) unless creates?
+          input = @input.plain(answer.model, [])
+          excluded = @assumed.excluded(before) if before
+          return excluded if excluded
+          return fault(before, input, nil) if before && !@assumed.allow?(before)
+
+          problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
+          Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message: unconfirmed_message(problem, before, input))
+        end
+
+        def unconfirmed_message(problem, before, input)
+          bounds = Search::BOUNDS
+          <<~TEXT.chomp
+            #{problem.split("\nNext: ").first}
+            This happens from #{before ? before.inspect : "nothing"} with #{input.inspect}. #{why_unconfirmed}
+            Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
+            Next: if a run can, correct the operation, or search further than #{bounds.steps} steps to see that run.
+          TEXT
+        end
+
+        def why_unconfirmed
+          return "The search didn't reach that state, so it may be impossible." if @exposed
+
+          "#{@operation} isn't exposed, so no run calls it alone."
+        end
+
+        # Plain Ruby doesn't go wrong where the prover did. When a value was lost in words on the way, that may be why.
+        def disagreement(path, before, input)
+          outcome = path.outcome
+          (outcome.written if outcome.is_a?(Prover::Raised)) || fault(before, input, nil)
+        end
+
+        def fault(state, input, run)
+          Finding.new(kind: :fault, state:, input:, run:,
+                      message: "Pinky's prover says that #{@operation} goes wrong from #{state.inspect} with #{input.inspect}, but playing " \
+                               "it again as plain Ruby shows nothing wrong.\n" \
+                               "Next: report this to Pinky: it is a bug in Pinky, not in the app. The rule isn't proved.")
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,86 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module Prover
+      # Stands for a String nobody knows yet. Only its length is followed, as an unknown integer that is never negative.
+      # Whatever depends on the characters stops the walk.
+      class SymbolicText
+        include Comparable
+        include Untranslated.methods_of(String)
+
+        CANNOT = "use only the text's length, size or empty?"
+        private_constant :CANNOT
+
+        attr_reader :length
+        alias size length
+
+        def initialize(length)
+          @length = length
+          freeze
+        end
+
+        def empty? = @length == 0
+        # Every value that an app declares keeps its texts this way. The characters stay the same.
+        def -@ = self
+
+        # A text is equal to itself, and never to something that isn't a text.
+        def ==(other)
+          return true if itself?(other)
+
+          other.respond_to?(:to_str) ? no_translation(:==) : false
+        end
+        alias === ==
+
+        def eql?(other)
+          return true if itself?(other)
+
+          String === other ? no_translation(:eql?) : false
+        end
+
+        # To the code, it is a String.
+        def class = String
+        def is_a?(type) = String <= type ? true : false
+        alias kind_of? is_a?
+        def instance_of?(type) = String.equal?(type)
+
+        def respond_to?(name, include_all = false)
+          no_translation(name) if Untranslated::COPIES.include?(name)
+          String.method_defined?(name) || (include_all && String.private_method_defined?(name))
+        end
+
+        # Ruby wants a real String here, so the text is lost, and the walk notes it.
+        def to_s = write(:to_s)
+        def inspect = write(:inspect)
+
+        def no_translation(name) = @length.stop("String", name, {}, CANNOT)
+
+        private
+
+        # `equal?` has no translation, since Ruby may or may not use one object for two equal texts.
+        def itself?(other) = SymbolicText === other && BasicObject.instance_method(:equal?).bind_call(self, other)
+
+        def write(name)
+          @length.note_written("String", name, CANNOT)
+          "an unknown text"
+        end
+      end
+
+      # String's own methods that answer "no" for what stands for a text, without asking it. See IntegerMeetsSymbolic.
+      module StringMeetsSymbolic
+        def eql?(other) = SymbolicText === other ? other.eql?(self) : super
+        # escape: as in IntegerMeetsSymbolic.
+        def equal?(other) = SymbolicText === other ? other.no_translation(:equal?) : super # steep:ignore UnexpectedSuper
+
+        # `String === x`, which `case` and pattern matching use.
+        module Type
+          # escape: as in IntegerMeetsSymbolic.
+          def ===(other) = super || SymbolicText === other # steep:ignore UnexpectedSuper
+        end
+      end
+
+      String.prepend(StringMeetsSymbolic)
+      String.singleton_class.prepend(StringMeetsSymbolic::Type)
+    end
+  end
+end

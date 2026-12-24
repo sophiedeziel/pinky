@@ -10,7 +10,12 @@ module Pinky
 
       # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
       # refusal that the rule names, or nil.
-      Broken = Data.define(:rule, :code, :problem, :next_step)
+      Broken = Data.define(:rule, :code, :problem, :next_step) do
+        # @implements Broken
+
+        # What production raises.
+        def message(operation) = "#{operation} #{problem}.\nNext: #{next_step}"
+      end
 
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
@@ -29,15 +34,16 @@ module Pinky
       end
 
       # What `run` comes to, with a broken rule given as Broken instead of raised, so that the search can tell it from
-      # the other bugs that raise Pinky::Violation (RFC 0007).
-      def judge(before, input)
+      # the other bugs that raise Pinky::Violation (RFC 0007). With `only`, no other rule is checked after the step, so that
+      # the prover can judge each one by itself. The machine is always judged: it decides whether there is a state after.
+      def judge(before, input, only: nil)
         refused = wrong_status(before)
         return refused if refused
 
         guard = @operation.guards.find { |g| !g.holds?(*[before, input].compact) }
         return refusal(guard) if guard
 
-        play(before, input)
+        play(before, input, only)
       end
 
       # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
@@ -46,12 +52,14 @@ module Pinky
       def unguarded(before, input) = wrong_status(before) || play(before, input)
 
       # The first rule that this step breaks, or nil: the invariants of the state after, then the postconditions.
-      def broken_rule(before, after, input)
-        @operation.aggregate.invariants.find { |rule| !rule.holds?(after) } ||
-          @operation.postconditions.find { |rule| !rule.holds?(*[before, after, input].compact) }
+      def broken_rule(before, after, input, only = nil)
+        @operation.aggregate.invariants.find { |rule| judged?(rule, only) && !rule.holds?(after) } ||
+          @operation.postconditions.find { |rule| judged?(rule, only) && !rule.holds?(*[before, after, input].compact) }
       end
 
       private
+
+      def judged?(rule, only) = only.nil? || rule.equal?(only)
 
       def machine = @operation.aggregate.machine
 
@@ -81,7 +89,7 @@ module Pinky
 
       # What a call that got past its guards does: Accepted, or Broken at the first rule it breaks. Only here is a move the
       # machine doesn't allow broken: a replay never is.
-      def play(before, input)
+      def play(before, input, only = nil)
         return Accepted.new(events: [], after: before, value: read(before)) if before && @operation.verb == :reads
 
         events = decide([before, input].compact)
@@ -93,7 +101,7 @@ module Pinky
           after = @operation.aggregate.evolve.apply(after, event)
         end
         violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard." unless after
-        rule = broken_rule(before, after, input)
+        rule = broken_rule(before, after, input, only)
         return broken(rule) if rule
 
         Accepted.new(events:, after:, value: values_of(events))

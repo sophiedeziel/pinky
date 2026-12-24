@@ -21,10 +21,14 @@ module Pinky
         KEPT = "it keeps an unknown value after its path has ended"
         # Frames of the prover itself and of Ruby's own library say nothing about the app's code.
         OWN_FRAMES = [__dir__, "<internal:"].freeze
-        private_constant :CHANGING, :KEPT, :OWN_FRAMES
+        PURE = "make it give the same answer for the same values, and keep nothing between calls"
+        private_constant :CHANGING, :KEPT, :OWN_FRAMES, :PURE
 
         # Why the walk stopped, or nil.
         attr_reader :failure
+        # Why nothing can be concluded from this path if it ends well: the code put an unknown value into words. An error
+        # message that names the value is the usual case, so the code goes on, and an error stays an error.
+        attr_reader :written
         # The answers to give to later walks, one list for each "no" that this walk didn't follow.
         attr_reader :turns_not_taken
 
@@ -34,41 +38,58 @@ module Pinky
           @answers = {}
           @turns_not_taken = []
           @finished = false
+          @impure = false
         end
 
         # Yes or no to a condition. The same question gets the same answer all along a path.
         def yes?(condition)
-          stop(KEPT) if finished?
+          kept if finished?
           raise Stopped, failure if failure
 
           @answers.fetch(condition) { @answers[condition] = answer(condition) }
         end
 
-        def stop(reason)
-          note(reason)
+        def stop(reason, **remedy)
+          note(reason, **remedy)
           raise Stopped, failure
         end
 
+        # Stops for a value of another walk: the code kept it.
+        def kept
+          @impure = true
+          stop(KEPT, next_step: PURE)
+        end
+
         # Settles how this path ends, and lets the code run on until its next question.
-        def note(reason)
-          @failure ||= NoTranslation.new(reason:, location: app_location)
+        def note(reason, **remedy)
+          @failure ||= NoTranslation.new(reason:, location: app_location, **remedy)
+        end
+
+        def write(reason, **remedy)
+          @written ||= NoTranslation.new(reason:, location: app_location, **remedy)
         end
 
         # The same, for a value that belongs to another walk.
         def note_stopped(stopped)
-          @failure ||= stopped.failure
+          return if @failure
+
+          @impure = true
+          @failure = stopped.failure
         end
 
         def finish
           @finished = true
           return if failure || @answers.size >= @given_answers.size
 
-          @failure = NoTranslation.new(reason: CHANGING, location: "the end of a path")
+          @impure = true
+          @failure = NoTranslation.new(reason: CHANGING, next_step: PURE, location: "the end of a path")
         end
 
         def finished? = @finished
 
-        def conditions = Walk.conditions(@answers)
+        # What must hold of the unknowns to take this path. When the code isn't pure, the answers say nothing about the next
+        # time it runs, so the path may happen whatever the values.
+        def conditions = @impure ? [] : Walk.conditions(@answers)
 
         def self.conditions(answers)
           answers.map { |condition, answer| answer ? condition : Term.apply(:not, condition) }
@@ -81,7 +102,10 @@ module Pinky
           given = @given_answers[position]
           return repeat(condition, given[0], given[1]) if given
 
-          stop("it branches more than #{@max_questions} times on unknown values") if position >= @max_questions
+          if position >= @max_questions
+            stop("it branches more than #{@max_questions} times on unknown values",
+                 next_step: "write it without a loop that an unknown value controls")
+          end
           # escape: Steep reads a list of two things where this is a pair.
           no = [condition, false] #: [term, bool]
           @turns_not_taken << [*@answers.to_a, no]
@@ -89,7 +113,10 @@ module Pinky
         end
 
         def repeat(condition, expected, answer)
-          condition == expected ? answer : stop(CHANGING)
+          return answer if condition == expected
+
+          @impure = true
+          stop(CHANGING, next_step: PURE)
         end
 
         def app_location

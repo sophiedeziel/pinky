@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "set"
+
 module Pinky
   module Internal
     module Prover
@@ -7,6 +9,8 @@ module Pinky
       #
       # - Some of Ruby's own methods want a real Integer, and raise a TypeError for what stands for one. The code could
       #   rescue it and go on, so the walk is told as it is raised. A TypeError that the code raises itself is its own.
+      # - A Hash with `compare_by_identity` looks for the object itself. It never finds what stands for a value, where it
+      #   might find the value, and asks nothing. So using one stops the walk.
       # - What runs in another thread, process or Ractor is out of the walk's sight, so starting one stops the walk.
       class Watch
         STARTS = {
@@ -17,7 +21,8 @@ module Pinky
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
-        private_constant :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        PURE = "take it out: decide, evolve, guards and rules are pure"
+        private_constant :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         def initialize
           @walk = nil
@@ -28,7 +33,7 @@ module Pinky
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
           calls = TracePoint.new(:c_call) { |event| called(event) }
-          ractors = TracePoint.new(:call) { @walk&.stop("it starts a Ractor") }
+          ractors = TracePoint.new(:call) { @walk&.stop("it starts a Ractor", next_step: PURE) }
           # In every thread: the code can hand a value to one that was already running.
           errors = TracePoint.new(:raise) { |event| raised(event.raised_exception) }
 
@@ -53,12 +58,21 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
-          walk.stop("it starts a thread or a process") if STARTS[name]&.include?(owner)
+          walk.stop("it starts a thread or a process", next_step: PURE) if STARTS[name]&.include?(owner)
+          walk.stop("it looks something up by identity", next_step: "use a Hash without compare_by_identity") if by_identity?(event.self)
 
           if RAISES.include?(name) && KERNEL.include?(owner)
             @raising_at = depth
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
+          end
+        end
+
+        def by_identity?(object)
+          case object
+          when Hash, Set then object.compare_by_identity?
+          when ObjectSpace::WeakMap then true
+          else false
           end
         end
 
@@ -78,6 +92,14 @@ module Pinky
         # Tells `raise` in the code from an error inside the exception that it makes.
         def depth = caller_locations.size
       end
+
+      # Ruby's `dig` goes from one collection into the next without a call that could be watched, unless there is another
+      # `dig` to call. This one does what Ruby's does.
+      module WatchedDig
+        def dig(...) = super
+      end
+
+      Hash.prepend(WatchedDig)
     end
   end
 end

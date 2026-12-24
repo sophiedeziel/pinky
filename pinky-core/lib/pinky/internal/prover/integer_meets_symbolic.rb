@@ -7,8 +7,8 @@ module Pinky
       # the walk. These three would answer "no" instead. Without an unknown value they do what Ruby does.
       # Only a check loads this, never an app in production.
       #
-      # Two wrong answers remain, because nothing here is asked: a Hash with `compare_by_identity` never finds an
-      # unknown value, and an app that redefines Integer's own `+` gets the translation of Ruby's.
+      # Two more wrong answers can't be caught here, because nothing here is asked. Watch stops at a Hash with
+      # `compare_by_identity`, and RubysOwn refuses an app that redefines Integer's own `+`.
       module IntegerMeetsSymbolic
         def eql?(other) = SymbolicInteger === other ? other == self : super
         # escape: every object has an equal?, but Ruby's own signatures give it to BasicObject alone.

@@ -2,7 +2,7 @@
 
 module Pinky
   module Internal
-    # Follows plain Ruby with unknown integers and asks Z3 about what it finds (RFC 0007).
+    # Follows plain Ruby with unknown values and asks Z3 about what it finds (RFC 0007).
     #
     #   paths = Exploration.paths(:rides, :used) { |rides, used| rides - used >= 0 }
     #   Solver.open do |solver|
@@ -21,6 +21,9 @@ require_relative "prover/walk"
 require_relative "prover/untranslated"
 require_relative "prover/symbolic_integer"
 require_relative "prover/integer_meets_symbolic"
+require_relative "prover/symbolic_text"
+require_relative "prover/symbolic_id"
+require_relative "prover/rubys_own"
 require_relative "prover/watch"
 require_relative "prover/exploration"
 require_relative "prover/solver"

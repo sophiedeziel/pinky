@@ -19,16 +19,19 @@ module Pinky
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
       # events or evolve raising; :unjustified_refusal, when a guard refuses a call that would break no rule with its
       # code; or :fault, when the replay doesn't give what the search saw. That is a bug in Pinky.
-      Finding = Data.define(:kind, :run, :message)
+      # `rule` is the rule that a violation breaks, or nil.
+      Finding = Data.define(:kind, :run, :message, :rule)
 
       # Searches the operations that the modules expose. Offered ones are only called by flows (RFC 0004, "Boundaries"),
       # and a module's other constants are private. A listing is exposed too, but it decides nothing and changes no
       # state (RFC 0006), so it isn't a step.
-      def self.run(*modules, bounds: BOUNDS)
+      #
+      # The block, if any, is given each state that is reached, with the steps that lead to it, the shortest runs first.
+      def self.run(*modules, bounds: BOUNDS, &reached)
         operations = modules.flat_map do |mod|
           mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }.map { |constant| mod.const_get(constant) }
         end
-        new(operations.select { |shown| shown < Operation }, bounds).run
+        new(operations.select { |shown| shown < Operation }, bounds).run(&reached)
       end
 
       def initialize(operations, bounds)
@@ -59,6 +62,7 @@ module Pinky
               return result(seen.size, false) if seen.size >= @bounds.states
 
               seen << after
+              yield after, run if block_given?
               reached << [after, run]
             end
           end
@@ -137,8 +141,8 @@ module Pinky
 
       # The message is the one `run` raises, so that the replay gives it too.
       def broke(broken, operation, steps)
-        message = "#{operation} #{broken.problem}.\nNext: #{broken.next_step}"
-        found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:))
+        message = broken.message(operation)
+        found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:), broken.rule)
       end
 
       # A refusal is justified when the call would have broken a rule that names the same code (RFC 0004, "Guards and
@@ -157,7 +161,7 @@ module Pinky
       end
 
       # Keeps the first run that goes wrong in this way, which is the shortest, once its replay gives the same outcomes.
-      def found(kind, steps, last)
+      def found(kind, steps, last, rule = nil)
         run = Run.new(steps:)
         key = [kind, steps.last.operation, last.code, last.message]
         return if @found.key?(key)
@@ -165,9 +169,9 @@ module Pinky
         expected = [*Array.new(steps.size - 1) { Run::Outcome.new(verdict: :accepted, code: nil, message: nil) }, last]
         replayed = run.replay
         @found[key] = if replayed == expected
-                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last))
+                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last), rule:)
                       else
-                        Finding.new(kind: :fault, run:, message: fault(last, replayed.last))
+                        Finding.new(kind: :fault, run:, message: fault(last, replayed.last), rule:)
                       end
         nil
       end
