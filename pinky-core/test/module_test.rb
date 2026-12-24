@@ -184,9 +184,9 @@ class ModuleTest < Minitest::Test
     assert_misdeclared { pinky_module { offers :passes_left; const_set(:PassesLeft, listing) } }
   end
 
-  def test_only_an_operation_or_a_listing_is_shown
+  def test_only_an_operation_a_flow_or_a_listing_is_shown
     error = assert_misdeclared { pinky_module { exposes :sailing; const_set(:Sailing, Class.new(Pinky::Aggregate)) } }
-    assert_match(/Sailing is not an operation or a listing/, error.message)
+    assert_match(/Sailing is not an operation, a flow or a listing/, error.message)
   end
 
   def test_a_missing_operation_is_named_when_it_is_called

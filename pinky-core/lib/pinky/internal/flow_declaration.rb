@@ -1,0 +1,189 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # Whether a flow is declared whole, and what follows from its parts: the input it asks for, and how its rules see each
+    # aggregate. Its lines, and the modules of its parts, may come in any order, so this runs once the flow is used.
+    class FlowDeclaration
+      # What a flow is once its parts fit together. `input` is the class of the flow's own input. `sights` says, for each
+      # aggregate under its id's name without `_id`, what the flow's rules see of it.
+      Plan = Data.define(:input, :sights)
+
+      # What a flow's rules see of one aggregate (RFC 0004, "Between modules"): the whole state of one of the flow's own
+      # module, or else what the exposed reads of its module answer, given by `shape`. With no such read, `reads` is
+      # empty and the rules see nothing of it.
+      Sight = Data.define(:reads, :shape) do
+        # @implements Sight
+
+        def own? = reads.nil?
+
+        # Whether the rules see nothing of it.
+        def hidden? = !own? && shape.nil?
+
+        # The aggregate as the rules see it, or nil when it doesn't exist.
+        def of(state)
+          reads = self.reads
+          shape = self.shape
+          return state if reads.nil? || shape.nil? || state.nil?
+
+          answered = reads.map { |read| Answers.read(read, state, read.answers) }.reduce { |all, one| all.merge(one) }
+          shape.new(**answered)
+        end
+      end
+
+      def self.check(flow) = new(flow).check
+
+      def initialize(flow)
+        @flow = flow
+      end
+
+      # Raises ArgumentError at the first thing that is missing or doesn't fit.
+      def check
+        fail_with "has no part", "add part, with each operation it runs in order." if @flow.parts.empty?
+
+        @flow.parts.each { |part| check_part(part) }
+        plan = Plan.new(input: Input.of(input_fields), sights: sights.freeze)
+        @flow.postconditions.each { |rule| check_rule(rule, plan) }
+        plan
+      end
+
+      private
+
+      # A part is an operation of the flow's own module, or one that its own module offers (RFC 0004, "Between modules").
+      def check_part(part)
+        operation = part.operation
+        Declaration.check(operation)
+        return if home_of(operation).equal?(home_of(@flow))
+
+        home = pinky_module(operation) or
+          fail_with "has a part #{operation}, of #{home_of(operation)}, which is not a Pinky module",
+                    "put #{operation} in a module with extend Pinky::Module, and offer it."
+        return if home.offers.include?(Names.snake(short(operation)))
+
+        shown = home.exposes.include?(Names.snake(short(operation))) ? "only exposes" : "doesn't offer"
+        fail_with "has a part #{operation}, which #{home} #{shown}",
+                  "write offers :#{Names.snake(short(operation))} in #{home}: only an offered operation may be part of another module's flow."
+      end
+
+      # A rule is given the aggregates before, after, and the input. One that names an aggregate it may not see is
+      # refused here, as far as Ruby shows the names its block calls; the rule raises if it gets there anyway.
+      def check_rule(rule, plan)
+        if rule.condition.parameters.count { |kind, _| %i[req opt].include?(kind) } > 3
+          fail_with "gives 3 values to the block of #{rule.sentence.inspect}, which asks for more",
+                    "write ensures(\"…\") { |before, after, input| … }."
+        end
+
+        hidden = plan.sights.select { |_, sight| sight.hidden? }.keys & called_in(rule.condition)
+        return if hidden.empty?
+
+        fail_with "says #{rule.sentence.inspect} about #{hidden.first}, of another module that exposes no read of it",
+                  "expose a read of it in its module: a flow's rules see another module's aggregates only through what its exposed reads answer."
+      end
+
+      # The names of the methods a block calls. Only CRuby lets its instructions be read, so only CRuby refuses such a
+      # rule here: elsewhere this finds no name, and the rule raises when it asks for the aggregate (Seen, in FlowRun).
+      def called_in(block)
+        return [] unless defined?(RubyVM::InstructionSequence)
+
+        calls_in(RubyVM::InstructionSequence.of(block).to_a)
+      end
+
+      # In a block's instructions, a call is a Hash with its method's name.
+      def calls_in(code)
+        code.flat_map do |item|
+          next calls_in(item) if item.is_a?(Array)
+
+          name = item[:mid] if item.is_a?(Hash)
+          name.is_a?(Symbol) ? [name] : []
+        end
+      end
+
+      # What no earlier part answered, in the order the parts need it. Two parts that ask for the same name get the same
+      # value, so they must agree on what it is.
+      def input_fields
+        # escape: an empty list doesn't say what it will hold.
+        answered = [] #: Array[Symbol]
+        # escape: as for answered.
+        fields = {} #: Hash[Symbol, Field]
+        @flow.parts.each do |part|
+          check_new_id(part, answered, fields)
+          part.needs.each do |field|
+            ours = part.ours(field.name)
+            next if answered.include?(ours)
+
+            take(fields, field.with(name: ours), part)
+          end
+          answered.concat(answers_of(part))
+        end
+        fields.values
+      end
+
+      # Two parts that each create an aggregate under the same name would leave one of them unnamed in the answer.
+      def check_new_id(part, answered, fields)
+        name = part.id_name
+        return unless part.operation.verb == :creates && (answered.include?(name) || fields.key?(name))
+
+        fail_with "has two parts that answer #{name}", "rename one with #{part.operation.id_name}: :another_name."
+      end
+
+      def take(fields, field, part)
+        known = fields[field.name]
+        return fields[field.name] = field unless known
+        return if known == field
+
+        fail_with "asks for #{field.name} twice, of two kinds: #{part.operation} takes it otherwise than an earlier part",
+                  "rename one of them, such as #{part.renames.key(field.name) || field.name}: :another_name."
+      end
+
+      # The flow's names for what a part answers: the id of its aggregate, unless it reads, then its own answers.
+      def answers_of(part)
+        operation = part.operation
+        names = operation.answers.keys
+        (operation.verb == :reads ? names : [operation.id_name, *names]).map { |name| part.ours(name) }
+      end
+
+      def sights
+        @flow.parts.to_h do |part|
+          [part.aggregate_name, sight(part.operation.aggregate)]
+        end
+      end
+
+      def sight(kind)
+        home = home_of(kind)
+        return Sight.new(reads: nil, shape: nil) if home.equal?(home_of(@flow))
+
+        reads = exposed_reads(pinky_module(kind), kind)
+        names = reads.flat_map { |read| read.answers.keys }.uniq
+        Sight.new(reads:, shape: (Data.define(*names) if names.any?))
+      end
+
+      def exposed_reads(home, kind)
+        return [] unless home
+
+        home.exposes.filter_map do |name|
+          # escape: the module finds what a name stands for in a private method, as its calls do.
+          found = home.__send__(:operation, name) #: singleton(Operation) | singleton(Listing) | singleton(Flow)
+          found if found < Operation && found.verb == :reads && found.aggregate == kind
+        end
+      end
+
+      # The Pinky module that a class is defined in, or nil.
+      def pinky_module(named)
+        home = home_of(named)
+        # escape: Steep doesn't narrow a Ruby module by the module it extends.
+        home.is_a?(Pinky::Module) ? (_ = home) : nil
+      end
+
+      # The Ruby module that a class is defined in, by its name.
+      def home_of(named) = Object.const_get(named_of(named).rpartition("::").first.then { |home| home.empty? ? "Object" : home })
+
+      def short(named) = named_of(named).split("::").last.to_s
+
+      def named_of(named)
+        named.name or fail_with "has a part with no name", "give each class a name: its module is known by it."
+      end
+
+      def fail_with(problem, next_step) = Internal.misdeclared("#{@flow} #{problem}", next_step)
+    end
+  end
+end

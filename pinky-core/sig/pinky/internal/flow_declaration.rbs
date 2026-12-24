@@ -1,0 +1,47 @@
+module Pinky
+  module Internal
+    class FlowDeclaration
+      class Plan < Data
+        attr_reader input: singleton(Input)
+        attr_reader sights: Hash[Symbol, Sight]
+
+        def self.new: (input: singleton(Input), sights: Hash[Symbol, Sight]) -> instance
+      end
+
+      class Sight < Data
+        attr_reader reads: Array[singleton(Operation)]?
+        attr_reader shape: singleton(Data)?
+
+        def self.new: (reads: Array[singleton(Operation)]?, shape: singleton(Data)?) -> instance
+        def own?: () -> bool
+        def hidden?: () -> bool
+        def of: (Aggregate? state) -> (Aggregate | Data | nil)
+      end
+
+      @flow: singleton(Flow)
+
+      def self.check: (singleton(Flow) flow) -> Plan
+      def initialize: (singleton(Flow) flow) -> void
+      def check: () -> Plan
+
+      private
+
+      def check_part: (Part part) -> void
+      def check_rule: (Rule rule, Plan plan) -> void
+      def called_in: (Proc block) -> Array[Symbol]
+      def calls_in: (Array[Object] code) -> Array[Symbol]
+      def input_fields: () -> Array[Field]
+      def check_new_id: (Part part, Array[Symbol] answered, Hash[Symbol, Field] fields) -> void
+      def take: (Hash[Symbol, Field] fields, Field field, Part part) -> void
+      def answers_of: (Part part) -> Array[Symbol]
+      def sights: () -> Hash[Symbol, Sight]
+      def sight: (kind kind) -> Sight
+      def exposed_reads: ((::Module & Pinky::Module)? home, kind kind) -> Array[singleton(Operation)]
+      def pinky_module: (::Module named) -> (::Module & Pinky::Module)?
+      def home_of: (::Module named) -> ::Module
+      def short: (::Module named) -> String
+      def named_of: (::Module named) -> String
+      def fail_with: (String problem, String next_step) -> bot
+    end
+  end
+end
