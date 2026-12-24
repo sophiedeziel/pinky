@@ -86,7 +86,7 @@ class MachineTest < Minitest::Test
     answers :status, :aboard
   end
 
-  def setup = @store = Pinky::Internal::StandIn.new
+  def setup = @store = Pinky::Internal::MemoryStore.new
 
   def call(operation, **values) = Pinky::Internal.call(operation, values, store: @store)
   def scheduled(capacity = 20) = call(Schedule, capacity:).value.fetch(:sailing_id)

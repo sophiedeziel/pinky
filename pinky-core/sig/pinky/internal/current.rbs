@@ -1,0 +1,10 @@
+module Pinky
+  module Internal
+    module Current
+      def self.store: () -> _Store
+      def self.on: [T] (_Store store) { () -> T } -> T
+      def self.transaction: (_Store store) { (_Transaction transaction) -> Answer } -> Answer
+      private def self.with: [T] (Symbol key, top value) { () -> T } -> T
+    end
+  end
+end
