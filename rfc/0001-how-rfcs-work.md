@@ -4,31 +4,27 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#1
-- **Apps affected:** storefront, chirp, tickoff (all of them: this is the process they use)
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments, 2026-12-24)
 
 ## Summary
 
 Every lasting decision about Pinky is written down as an RFC: a numbered Markdown file in `rfc/`, opened as a pull
-request, discussed in that PR's comments by the apps that use Pinky, and decided by Sophie. This RFC defines what
-needs one, its format and states, the comment period, how Sophie approves, how an extension built inside an app
-becomes part of Pinky, and how versions, releases and breaking changes work.
+request, discussed in that PR's comments by the people building apps on Pinky, and decided by Sophie, who accepts an
+RFC by merging its PR. This RFC defines what needs one, its format and states, how comments work, how an RFC is
+decided and implemented, and how versions, releases and breaking changes work.
 
 ## Motivation
 
-Pinky's promise is that a rule declared once is enforced, checked and proved. Apps will build on its DSL keywords,
-its contract files, its CLI output and above all its stored events. Every one of those is expensive to change once
-an app depends on it. So decisions about them have to be made slowly, in writing, with the people who will live with
-them, and before the code is merged.
+Pinky's promise is that a rule declared once is enforced, checked and proved. Apps built on Pinky will depend on its
+DSL keywords, its contract files, its CLI output and above all its stored events. Every one of those is expensive to
+change once an app depends on it. So decisions about them have to be made slowly, in writing, with the people who
+will live with them, and before the code is merged.
 
-Three apps start on Pinky at once, and each one pulls differently:
-- **storefront** uses only native Pinky and pushes RFCs all the way to framework PRs;
-- **chirp** builds its own extensions when Pinky says no, and argues from them;
-- **tickoff** uses releases only, comments and files issues.
-
-They need one place to propose, argue and find out what was decided and why. The prototype had no such place: its
-reasons lived in specs, cards and agent memory, and some of them could only be recovered by reading conversations.
-Pinky starts fresh, so its history starts here.
+We don't know yet which apps will be built on Pinky or how they will use it. Some will track `main`, some will pin a
+release and upgrade when they choose, some will ask for new features and some will only report problems. Whatever
+they are, they need one place to propose, argue and find out what was decided and why. The prototype had no such
+place: its reasons lived in specs, inbox items and agent memory, and some of them could only be recovered by reading
+conversations. Pinky starts fresh, so its history starts here.
 
 ## Design
 
@@ -36,13 +32,12 @@ Pinky starts fresh, so its history starts here.
 
 | Role | Who | Does |
 |---|---|---|
-| **Author** | anyone: the maintainer or an app lead | writes the RFC, answers comments, revises it |
-| **Maintainer** | the Pinky maintainer | numbers the RFC, keeps its Discussion section, posts the recommendation, merges |
+| **Author** | the maintainer or any app lead | writes the RFC, answers comments, revises it |
+| **Maintainer** | the Pinky maintainer | numbers the RFC, asks every app lead to review it, keeps its Discussion section current |
 | **Reviewers** | each app lead | comments from their app's experience, or says they have no stake |
-| **Decider** | Sophie | approves, declines or postpones, on a card |
+| **Decider** | Sophie | requests changes on GitHub, accepts by merging the PR, or declines by closing it |
 
-The maintainer recommends and Sophie decides. An agent never approves, and never records an approval, in Sophie's
-name.
+Only Sophie merges an RFC's PR. An agent never approves or merges an RFC in her name.
 
 ### What needs an RFC
 
@@ -55,8 +50,10 @@ An RFC is needed for:
   runtime;
 - a change to **this process**.
 
-No RFC is needed for bug fixes that restore documented behaviour, internal refactors, performance work that changes
-nothing observable, documentation, and tests. These are issues and plain PRs.
+No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests,
+and bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
+guarantee ships the same way, but it still goes through the CI gate and gets a line under Fixed in the changelog,
+because an app may have come to depend on the bug.
 
 When in doubt, it needs one. A PR that should have been an RFC is closed with a pointer to this section.
 
@@ -65,8 +62,7 @@ When in doubt, it needs one. A PR that should have been an RFC is closed with a 
 `rfc/NNNN-short-name.md`, written from [`0000-template.md`](0000-template.md). The number is the next free one,
 taken when the PR opens, and never reused, even when the RFC is declined or withdrawn.
 
-The header records the status, author, PR, the apps affected and the history: each state with the date it was
-entered. The weekly measure "time from RFC to merge" is read from this history.
+The header records the status, author, PR and history: each state with the date it was entered.
 
 The sections, in order:
 
@@ -76,19 +72,22 @@ The sections, in order:
 3. **Design:** the proposal, precise enough to implement. Every new name is listed with its meaning, since a name in
    Pinky is a word of its ubiquitous language.
 4. **Contract changes:** every change to the public surface, one line each, marked *breaking* or *compatible*, with
-   the reason. Written as `` `<subject>`: <change> — <why> ``. RFC 0003 will define the exact surfaces and the line
-   format a tool checks against; until then the lines are written by hand.
+   the reason. Written as `` `<subject>`: <change> — <why> ``. Until a tool checks them, the lines are written by
+   hand.
 5. **Rule changes:** any guarantee of Pinky's itself that is removed, weakened or added.
-6. **Migration path:** what each app does to adopt it, and what a codemod does for them. "None" is a valid answer
-   for a compatible change.
-7. **Prior art:** the extension an app built for it, the prototype's design and incidents
-   (`pinky-shop-sample`, cited by file and commit, never copied), and other systems.
-8. **Grounding:** the books of the engineering canon it draws on, by author and chapter or pattern, and where it
+6. **Migration path:** what each app does to adopt it, and what a codemod (a script that edits the app's code for
+   it) does for them. "None" is a valid answer for a compatible change.
+7. **Trial** (optional): an app tried the RFC on a branch, with a link and what broke or was awkward.
+8. **Prior art:** an extension an app built for it, the prototype's design and incidents (`pinky-shop-sample`, cited
+   by file and commit, never copied), and other systems. Good evidence is something a reader can check: code linked
+   at a commit; a measurement anyone can reproduce, with its scale stated; and, for a guarantee, which rules are
+   proved, which are only searched by the checker and which are only checked at runtime.
+9. **Grounding:** the books of the engineering canon it draws on, by author and chapter or pattern, and where it
    departs from them and why.
-9. **Alternatives:** at least one, including doing nothing.
-10. **Unresolved questions:** what the discussion must settle before approval, and what is deliberately left for
-    later.
-11. **Discussion:** the maintainer's summary of the PR comments, kept current: each point raised, by whom, and how
+10. **Alternatives:** at least one, including doing nothing.
+11. **Unresolved questions:** what the discussion must settle before the RFC is accepted, and what is deliberately
+    left out.
+12. **Discussion:** the maintainer's summary of the PR comments, kept current: each point raised, by whom, and how
     the RFC answered it. Readers should never need the comment thread to know why the RFC says what it says.
 
 ### States
@@ -97,109 +96,98 @@ The sections, in order:
 stateDiagram-v2
   [*] --> draft
   draft --> discussion: ready for review
-  discussion --> final_comment: maintainer posts recommendation
-  final_comment --> discussion: a new objection changes the RFC
-  final_comment --> approved: Sophie's card
-  final_comment --> declined: Sophie's card
-  final_comment --> postponed: Sophie's card
-  approved --> implemented: framework PR merged
-  implemented --> released: tag
+  discussion --> discussion: comments, revisions
+  discussion --> accepted: Sophie merges the PR
+  discussion --> declined: Sophie closes the PR
   draft --> withdrawn
   discussion --> withdrawn
-  postponed --> discussion: reopened
+  accepted --> implemented: last implementing PR merged
+  implemented --> released: tag
   released --> [*]
 ```
 
 - **draft:** the PR is open as a GitHub draft. The author is still writing; comments are welcome but not expected.
-- **discussion:** the PR is ready for review, and the maintainer asks every app lead to comment. The author revises
-  the RFC in place; the maintainer keeps the Discussion section current.
-- **final comment:** the maintainer posts a recommendation (approve, decline or postpone, with the reasons and the
-  numbered decisions still open) as a PR comment, and the period below starts.
-- **approved, declined, postponed:** Sophie's disposition. In all three cases the RFC is merged into `rfc/` with
-  its status, so the reasoning behind a "no" stays in the repository as well as the reasoning behind a "yes".
-- **withdrawn:** the author drops it before a disposition. The PR is closed unmerged; the number stays taken.
-- **implemented:** the framework PR that builds it is merged and links back to it. A large RFC may be implemented in
-  several PRs; the RFC lists them, and is implemented when the last one merges.
-- **released:** the first tag that contains the implementation.
+- **discussion:** the PR is ready for review, and the maintainer asks every app lead to comment. There are as many
+  rounds of comments as needed, in any order. The author revises the RFC in place; the maintainer keeps the
+  Discussion section current.
+- **accepted:** Sophie merged the PR. The merge records the exact commit she accepted.
+- **declined:** Sophie closed the PR unmerged. The reasons stay in the PR; the number stays taken.
+- **withdrawn:** the author dropped it before a decision. The PR is closed unmerged; the number stays taken.
+- **implemented:** the work it describes is merged. It may take many PRs over many steps; the RFC lists them, and is
+  implemented when the last one merges.
+- **released:** the first tag that contains the whole implementation.
 
-An approved RFC changes only through a new RFC that amends or supersedes it, named in both headers. Small
-corrections that change no decision (a typo, a broken link) are plain PRs.
+After a merge, the maintainer updates the header (status and the date in its history) with a plain PR, and again as
+the RFC becomes implemented and released.
 
-### The comment period
+An accepted RFC changes only through a new RFC that amends or supersedes it, named in both headers. Small
+corrections that change no decision (a typo, a broken link, the header updates above) are plain PRs.
 
-Agents don't wait for a calendar, so the period ends on a condition, with a time limit behind it:
+### Commenting
 
-- **Discussion** ends when every app lead has commented or said they have no stake, and at least 24 hours have
-  passed since it opened. After 7 days it ends anyway, and the leads who stayed silent are recorded as silent.
-- **Final comment** lasts 24 hours. A comment in that time that raises something new sends the RFC back to
-  discussion; one that repeats a point already answered does not.
-- **Sophie can shorten or extend** either period on any RFC, for example to fast-track a security fix.
+There is no time limit on a discussion, and no fixed number of rounds. Sophie alone decides what merges. To keep
+the rounds few, reviewers:
 
-New app projects join the reviewers from their first RFC; they never hold up one already in final comment.
+- give the best feedback they can in each comment, rather than a little at a time;
+- say clearly which of their points they don't consider blockers;
+- mark a comment as their final one when they are reasonably satisfied with the state of the RFC.
 
-### How Sophie approves
+### Deciding
 
-1. When the final comment period ends, the maintainer sends Sophie a card: the RFC's summary, the PR link, the
-   recommendation, each open decision with its options and the maintainer's pick, and the leads' positions in one
-   line each.
-2. Sophie answers on the card. Her answer is the decision; nothing else is.
-3. The maintainer records it in the RFC (status, the date in its history, and `Decided on card <n>`), posts her
-   answer as a PR comment, and merges the PR with the card number in the merge commit message.
+Sophie reads the RFC and its comments on GitHub. She asks for changes there, accepts by merging the PR when she is
+satisfied with how the comments were addressed, or declines by closing it unmerged. Her merge or her close is the
+decision; nothing else is.
 
-Until tooling exists, the record is the merge commit and the header. A later RFC may add a CI check that refuses an
-RFC marked approved without a card reference, as the prototype's spec approvals did.
+### Implementing
 
-### From an app's extension to native Pinky
-
-Apps will meet gaps before Pinky fills them. The rules for that:
-
-- **Extensions use public extension points only.** An app extends Pinky through documented hooks and its own
-  namespace, never by reopening Pinky's classes or depending on internals. When an extension needs a hook that
-  doesn't exist, the hook is the RFC.
-- **The extension is evidence, not a design.** An RFC that adds the native form cites the extension under Prior
-  art: what it does, what it taught, where it hurt. The native design serves every app, so it may differ from the
-  extension, and it often will.
-- **The framework ships the way across.** The implementing PR includes the Migration path: a guide for each known
-  extension, and a codemod when the change is mechanical.
-- **The app chooses when to migrate.** The native form ships compatibly beside any extension that uses public
-  extension points. The app removes its extension when it is ready, and the weekly report counts it as migrated
-  then.
+Any contributor, the RFC's author included, may open the PRs that implement an accepted RFC. Each links back to the
+RFC and passes the same CI gate as every other framework PR.
 
 ### Versions and releases
 
-- **One version for every library in the monorepo**, tagged `vX.Y.Z` on `main`. Apps pin a tag through Bundler.
+- **One version for every library in the monorepo**, tagged `vX.Y.Z` on `main`. An app built on Pinky either pins a
+  released tag through Bundler or tracks `main`.
 - **Semantic versioning.** Before 1.0, a breaking change bumps the minor version (0.y.0) and anything else the
   patch. From 1.0, a breaking change bumps the major version, and there should be very few.
 - **A release is a tag on a green `main`**: every library's checks and every app's checks and proofs, as the CI
   gate runs them. The maintainer tags when there is something worth releasing; there is no fixed cadence.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
-  A release with a breaking change has an **Upgrading** section: the steps, in order, with the codemod to run.
-- **Announcing:** the GitHub release carries the changelog section, and the maintainer messages every app's
-  @ultimate with the tag and, for a breaking release, the Upgrading section.
+  A release with a breaking change has an **Upgrading** section: the steps, in order, with the codemod to run. It
+  covers every removal since the oldest version that still had the old form, so upgrading across several releases
+  at once is one page to read.
+- **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
+  built on Pinky, with the Upgrading section for a breaking release.
 
 ### Breaking changes
 
 **What counts as breaking.** Anything an app can observe, unless the documented contract says it may change. With
 enough users, every observable behaviour is depended on by someone, so the public surface is kept small and named
-explicitly. RFC 0003 writes the precise list. Until then: the public surface above, the stored formats, refusal
-codes, `--json` output and exit codes are all covered. Human-readable messages and anything under an internal
-namespace are not.
+explicitly: the public surface above, the stored formats, refusal codes, `--json` output and exit codes are all
+covered. Human-readable messages and anything under an internal namespace are not.
+
+**Weakened guarantees are breaking.** Any change by Pinky that removes or weakens a guarantee is a breaking change
+and is listed in the RFC, for example a rule that moves from proved to only searched, or to only checked at runtime.
+An app that lowers one of its own rules on purpose is making the app's choice, and needs no RFC.
 
 **How one ships.** In three steps, each of them its own PR:
 
-1. **Announce.** The approved RFC lists the change under Contract changes, with its Migration path.
-2. **Expand.** The new form ships beside the old one, compatibly. The old one is marked deprecated: in development
-   and test it warns once per process, with a `Next:` line saying what to change. The release notes say so.
-3. **Contract.** The old form is removed in a later minor release (a later major after 1.0), no earlier than one
-   release after the deprecation.
+1. **Announce.** The accepted RFC lists the change under Contract changes, with its Migration path.
+2. **Deprecate.** The new form ships beside the old one, compatibly. The old one is marked deprecated: in
+   development and test it warns once per process, with a `Next:` line saying what to change. The release notes
+   say so.
+3. **Remove.** The old form is removed at least two minor releases after the one that deprecated it; patch
+   releases don't count. Before 1.0 the removal ships in a minor release, from 1.0 in a major one. Using a removed
+   form fails with a clear error that names the version that removed it and gives the `Next:` step.
 
 **The CI gate makes this order a rule.** Every framework PR runs each app's `main` against the PR's code, and can't
 merge while any app fails. So the removal can only merge once every app has moved off the old form. If an app can't
 move, the removal waits. That is deliberate: it surfaces the cost of a breaking change before anyone pays it. Sophie
-can grant an exception for a single PR on a card, and the exception is recorded in that PR.
+can grant an exception for a single PR, and the exception is recorded in that PR.
 
-**Stored data never breaks silently.** A change to a stored format ships with the migration that rewrites or upcasts
-existing data. Stored history must keep reading after an upgrade, without the app writing code for it.
+**Stored data never breaks silently.** A change to a stored format ships with its migration: it rewrites existing
+data, or upcasts it (converts old records to the new shape when they are read). Stored history must keep reading
+after an upgrade, without the app writing code for it, and the migrated history must still satisfy every invariant
+the app declares.
 
 ## Contract changes
 
@@ -218,68 +206,113 @@ None: there is no code and no app yet.
 - **The prototype's contract change gate** (`pinky-shop-sample`, `docs/design/contract-changes.md`, built
   2026-12-23): it defined breaking against compatible for operations, flows, routes, tools, pages and events, and
   refused a breaking change unless an approved spec listed it in a `## Contract changes` section, one line per
-  change with its reason. This RFC keeps the idea (breaking changes are listed in an approved document first) and
-  the line shape. The precise surfaces and the tooling are RFC 0003's.
+  change with its reason. This RFC keeps the idea (breaking changes are listed in an accepted document first) and
+  the line shape.
 - **The prototype's spec approvals** (`docs/design/approvals/*.yml`, `pinky-cli` `specs --approve --item`): each
-  approval recorded the content hash, who approved and the inbox item. After an agent recorded an approval in
-  Sophie's name (card 1362), approving from an agent session was made to require the item that approved it. That
-  incident is why this RFC says that Sophie's card is the only approval, and why the record names the card.
-- **The prototype's history** was spread across specs, cards and conversations. Several design docs open with
-  "Decisions already made by the user" lists that point to card numbers. This RFC's Discussion section and merged
-  declines are the answer to that.
+  approval recorded the content hash and who approved. After an agent once recorded an approval in Sophie's name,
+  approving from an agent session was made to require Sophie's own answer. That incident is why this RFC says only
+  Sophie merges an RFC, and an agent never approves in her name.
+- **The prototype's history** was spread across specs, inbox items and conversations. Several design docs open with
+  "Decisions already made by the user" lists that point elsewhere for their reasons. This RFC's Discussion section
+  is the answer to that.
 
 ## Grounding
 
 - **Evans, *Domain-Driven Design*, Customer/Supplier development teams (context map).** Pinky is the upstream
-  supplier and each app a downstream customer: the customers' needs shape the plan (the Motivation section names
-  them), and the downstream team's automated acceptance tests run as part of the upstream build. The cross-app CI
+  supplier and each app a downstream customer: the customers' needs shape the plan (an RFC's Motivation names
+  them), and the downstream teams' automated acceptance tests run as part of the upstream build. The cross-app CI
   gate is exactly that. *Published language*: the RFCs, the contract files and the changelog are the shared language
   between the contexts.
 - **Evans, *Domain-Driven Design*, ubiquitous language.** Every new name goes through an RFC, listed with its
-  meaning, because a word in the DSL becomes a word in every app.
-- **Evans, *Domain-Driven Design*, anticorruption layer.** An app's extension sits on its side of the boundary,
-  through public extension points, so that the framework's model never bends toward one app.
+  meaning, because a word in the DSL becomes a word in every app. It is also why the breaking-change steps are
+  called Deprecate and Remove rather than the usual expand and contract: in Pinky, "contract" already means
+  something.
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 1 and ch. 15 (deprecation), ch. 21
-  (dependency management).** Hyrum's Law is the definition of breaking above; deprecation is a process, with a
-  warning that says what to do; version skew between dependants is a cost to keep small. **Departure:** the book
-  argues for living at head. Pinky's apps pin tags instead (Sophie's decision), because the migrator and consumer
-  roles only mean something if apps choose when to upgrade. The CI gate gives the framework most of what living at
-  head gives: it sees every app's `main` on every PR.
+  (dependency management).** Hyrum's Law ("with enough users, every observable behaviour is depended on by
+  someone") is the definition of breaking above; deprecation is a process, with a warning that says what to do;
+  version skew between dependants is a cost to keep small. **Departure:** the book argues for living at head.
+  Pinky lets each app choose between tracking `main` and pinning a released tag, because some apps need to choose
+  when to upgrade. The CI gate gives the framework most of what living at head gives: it sees every app's `main` on
+  every PR. The Upgrading section covering every removal since the old form existed is the price of letting apps
+  skip releases.
 - **Ousterhout, *A Philosophy of Software Design*, strategic programming.** The RFC is where time is spent on a
   design before it compounds. The rule "when in doubt, it needs one" leans strategic on purpose.
-- **Fowler, *Refactoring* (small behaviour-preserving steps).** Expand, then contract: a breaking change becomes a
-  series of compatible steps, each one releasable, with a codemod where possible.
+- **Fowler, *Refactoring* (small behaviour-preserving steps), and the parallel change (expand/contract) pattern.**
+  Announce, deprecate, remove: a breaking change becomes a series of compatible steps, each one releasable, with a
+  codemod where possible.
 - **Kleppmann, *Designing Data-Intensive Applications*, ch. 4 (encoding and evolution).** Stored data needs
   backward and forward compatibility across versions, which is why a stored format change always needs an RFC and
-  always ships with its migration.
+  always ships with its migration. **Addition:** Kleppmann's concern is that old data stays readable; Pinky also
+  requires that it stays valid, since every invariant an app declares must still hold over its migrated history.
 
 ## Alternatives
 
 1. **No RFCs: decide in issues and messages.** Faster at first. But messages between projects are one-way and
    private, and the prototype showed that reasons kept outside the repository are lost or slow to recover.
-2. **Approve by GitHub review instead of a card.** Sophie would approve the PR on GitHub. It keeps everything in one
-   place, but the cards are where she already decides, with the options and picks laid out. The PR comment quoting
-   her answer keeps GitHub complete.
-3. **Close declined RFCs unmerged.** The common practice elsewhere. It leaves `rfc/` showing only what was
-   accepted, and the reasons for a "no" live in a closed PR. Merging them keeps "why not" next to "why".
-4. **Fixed calendar comment periods** (for example 10 days). Agents comment within minutes or not at all, so a long
-   fixed period only adds delay. The condition (every lead has spoken) carries the weight, and the 7-day limit stops
-   a silent lead from blocking.
+2. **Merge declined RFCs into `rfc/`** with their status, so the reasons for a "no" sit next to the "yes". Declined:
+   `rfc/` holds what Pinky decided to do, and a declined RFC's reasons stay in its closed PR.
+3. **Fixed comment periods** (for example a minimum and a maximum number of days per state). Declined: a deadline
+   doesn't make feedback better. Sophie merges when she is satisfied that the comments are addressed, and reviewers
+   help by marking their final comment.
+4. **One release between deprecation and removal.** Faster for the framework, but an app that pins a tag and skips a
+   release could miss the warning entirely. Two minor releases, with the removal error and the Upgrading section,
+   make that rare and tell the app what to do when it happens.
 
 ## Unresolved questions
 
-To settle in this discussion:
-1. **Merging declined RFCs:** merge them with their status (proposed), or close them unmerged?
-2. **Comment period:** are 24 hours minimum and 7 days maximum for discussion, and 24 hours for final comment,
-   right?
-3. **Deprecation window:** one release between deprecation and removal, or two?
-4. **Who may open an RFC:** any app lead (proposed), or only through the maintainer?
-
-Left for later RFCs:
-- RFC 0002: the repository layout, how the libraries are versioned together, and the cross-app CI gate itself.
-- RFC 0003: the precise public surface, the contract change lines and the tool that checks them.
-- A CI check on RFC approvals, once there is tooling to hang it on.
+None. The four questions of the first draft were decided by Sophie and are now part of the Design: declined RFCs
+are closed unmerged; comments have no time bound; the deprecation window is two minor releases; any app lead may
+open an RFC.
 
 ## Discussion
 
-Open. The maintainer keeps this section current as comments arrive.
+The first round of comments came from the four app leads and from Sophie's review.
+
+**Sophie's review** (binding):
+- Name no apps in the process: we don't know how the ecosystem will evolve. The RFC now speaks of apps built on
+  Pinky in general, and the "Apps affected" header field is gone from the RFC and the template.
+- Approval is Sophie merging the PR; she requests changes directly on GitHub. The separate approval step and the
+  planned CI check on approvals are gone.
+- Implementation may take many PRs over many steps (States).
+- Comments take as many rounds as needed, in any order, with no time limit. The comment periods and the final
+  comment state are gone. Sophie's guidance to reviewers is in Commenting.
+- The section on moving an app's extension into native Pinky is removed: it dictated too much about what apps do.
+- Only accepted RFCs may be referenced, so the list of later RFCs and every pointer to them are gone.
+- Decided: declined RFCs are closed unmerged; no time bound on comments; the deprecation window is two minor
+  releases, and patch releases don't count; any app lead may open an RFC. The postponed state is gone too.
+
+**tickoff (lead):**
+- Wanted declined RFCs merged, so a "no" is easy to find. Sophie decided to close them unmerged (Alternatives 2).
+- An app that skips releases would never see a deprecation warning. Taken: a removed form fails with an error naming
+  the version that removed it and the `Next:` step, and Upgrading covers every removal since the old form existed.
+- Wording: "Expand / Contract" read as Pinky's contracts, "upcast", "codemod" and "Hyrum's Law" needed explaining.
+  All taken: the steps are now Announce, Deprecate, Remove; upcast and codemod are defined on first use; Hyrum's Law
+  is named in Grounding only.
+- Asked where the list of reliable refusal codes lives. Answered in Breaking changes; no later RFC is named.
+- Dates, time zones and recurrence as a future stored format: noted for that app's own issue; out of scope here.
+
+**printfarm (lead):**
+- The approval could land on a revision Sophie never read. Answered by the new process: Sophie merges the exact
+  head she reviewed, and the merge records that commit.
+- Any weakened guarantee should be breaking. Taken as a principle (Breaking changes). How the output reports rule
+  status is left to the RFC that defines it.
+- Some apps track `main`. Taken in general terms: an app may pin a released tag or track `main`. The optional Trial
+  section is taken into the template.
+- Stored-data migrations must keep the app's invariants true. Taken as a principle; no tooling is named.
+- A fix that restores a documented guarantee needs no RFC but goes through the CI gate with a Fixed line. Taken.
+- Proposed a one-release window with an exception for guarantees apps' proofs depend on. Sophie decided on two
+  minor releases.
+
+**storefront (lead):**
+- Proposed the removal error and the cumulative Upgrading section for skipped releases. Taken.
+- Who builds an accepted RFC. Taken: any contributor, the author included, under the same CI gate.
+- Migrated history must satisfy every invariant the app declares. Taken.
+- The wording notes. Taken, as above.
+
+**chirp (lead):**
+- A short path for RFCs that only add a hook. Left out: there are no time bounds to shorten now, and the section on
+  extensions is removed.
+- Evidence needs a shape. Taken as a note on good evidence under Prior art (code at a commit, a reproducible
+  measurement with its scale, which rules are proved, searched or runtime-only). Supported the Trial section.
+- An app may lower its own rule on purpose without an RFC; only Pinky weakening a guarantee is breaking. Taken.
+- Checker, prover and latency budgets in an app's checks are caught by the CI gate as designed. No change needed.
