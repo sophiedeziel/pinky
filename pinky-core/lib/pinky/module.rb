@@ -18,8 +18,8 @@ module Pinky
       Internal.misdeclared "#{mod} includes Pinky::Module", "write extend Pinky::Module."
     end
 
-    # Names the operations that anyone may call: `exposes :board` makes `Crossings.board(…)` run `Board`. Without any,
-    # returns those declared.
+    # Names the operations and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run `Board`.
+    # Without any, returns those declared.
     def exposes(*names)
       return (@exposes || []).freeze if names.empty?
 
@@ -29,18 +29,29 @@ module Pinky
           # escape: Ruby's own signature forgets that self is still this module, and what the block is given.
           # @type self: ::Module & Module
           # @type var values: Internal::given
-          Internal.call(operation(name), values, unnamed:)
+          called = operation(name)
+          next Internal.list(called, values, unnamed:) if called < Listing
+
+          # escape: Steep doesn't narrow the union by the comparison above.
+          Internal.call(_ = called, values, unnamed:)
         end
       end
       shown
     end
 
     # Names the operations that other modules' flows may use, and that nobody can call alone. Without any, returns
-    # those declared.
+    # those declared. A listing is never offered, since nothing is decided from it (RFC 0006).
     def offers(*names)
       return (@offers || []).freeze if names.empty?
 
-      @offers = show("offers", names, @offers)
+      @offers = shown = show("offers", names, @offers)
+      inside.each do |constant|
+        next if !shown.include?(Internal::Names.snake(constant)) || autoload?(constant, false)
+
+        found = const_get(constant, false)
+        offered_listing(found) if found.is_a?(::Class) && found < Listing
+      end
+      shown
     end
 
     private
@@ -83,15 +94,22 @@ module Pinky
       operation(name) unless autoload?(constant, false)
     end
 
-    # The operation that a call's name stands for.
+    # The operation or the listing that a call's name stands for.
     def operation(name)
       constant = inside.find { |c| Internal::Names.snake(c) == name }
       found = const_get(constant, false) if constant
-      return found if found.is_a?(::Class) && found < Operation
+      return offered_listing(found) if found.is_a?(::Class) && found < Listing && offers.include?(name)
+      return found if found.is_a?(::Class) && (found < Operation || found < Listing)
 
       wanted = name.name.split("_").map(&:capitalize).join
-      Internal.misdeclared "#{self} shows #{name}, but #{constant ? "#{constant} is not an operation" : "has no #{wanted}"}",
-                           "define class #{wanted} < Pinky::Operation in it, or correct the name."
+      Internal.misdeclared "#{self} shows #{name}, but #{constant ? "#{constant} is not an operation or a listing" : "has no #{wanted}"}",
+                           "define class #{wanted} < Pinky::Operation or Pinky::Listing in it, or correct the name."
+    end
+
+    # Nothing is decided from a listing, so no flow may use one (RFC 0006, "Listing many aggregates").
+    def offered_listing(listing)
+      Internal.misdeclared "#{self} offers #{listing}, which is a listing",
+                           "write it in exposes: a listing is never a part of a flow, since nothing is decided from it."
     end
 
     def method_missing(name, ...)

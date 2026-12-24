@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    class ListingDeclaration
+      @listing: singleton(Listing)
+
+      def self.check: (singleton(Listing) listing) -> void
+      def initialize: (singleton(Listing) listing) -> void
+      def check: () -> void
+
+      private
+
+      def check_where: () -> void
+      def fail_with: (String problem, String next_step) -> bot
+    end
+  end
+end

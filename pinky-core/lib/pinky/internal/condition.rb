@@ -11,7 +11,7 @@ module Pinky
         return result if result == true || result == false
 
         raise Violation, "#{sentence.inspect} gave #{result.inspect}, which is neither true nor false.\n" \
-                         "Next: end its block with a comparison, such as pass.rides_left >= 0."
+                         "Next: end its block with a comparison, such as >= or ==, which gives true or false."
       end
     end
   end

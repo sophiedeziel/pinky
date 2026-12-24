@@ -94,15 +94,7 @@ module Pinky
         events
       end
 
-      def read(state)
-        @operation.answers.to_h do |name, typed|
-          value = state.public_send(name)
-          problem = typed&.problem(value)
-          violated "answered wrongly: #{problem}", "correct the method or the type in answers." if problem
-
-          [name, value]
-        end
-      end
+      def read(state) = Answers.read(@operation, state, @operation.answers)
 
       # When several events have the value, the last one gives it.
       def values_of(events)

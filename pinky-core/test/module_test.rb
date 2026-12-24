@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "set"
 require "pinky"
 require_relative "support/misdeclared"
 
@@ -10,7 +11,7 @@ class ModuleTest < Minitest::Test
 
   module Passes
     extend Pinky::Module
-    exposes :issue, :give, :show_pass
+    exposes :issue, :give, :show_pass, :passes_left
     offers :use_rides
 
     MOST_RIDES = 100
@@ -61,6 +62,11 @@ class ModuleTest < Minitest::Test
     end
 
     class Void < Pinky::Operation
+      reads Pass
+      answers :rides_left
+    end
+
+    class PassesLeft < Pinky::Listing
       reads Pass
       answers :rides_left
     end
@@ -127,12 +133,12 @@ class ModuleTest < Minitest::Test
   end
 
   def test_another_module_can_name_what_is_shown
-    assert_equal %w[Give Issue ShowPass UseRides], Passes.constants(false).map(&:name).sort
+    assert_equal %w[Give Issue PassesLeft ShowPass UseRides], Passes.constants(false).map(&:name).sort
     assert_operator Crossings.see("UseRides"), :<, Pinky::Operation
   end
 
   def test_what_a_module_shows_is_plain_data
-    assert_equal [%i[issue give show_pass], [:use_rides]], [Passes.exposes, Passes.offers]
+    assert_equal [%i[issue give show_pass passes_left], [:use_rides]], [Passes.exposes, Passes.offers]
     assert_equal [[], []], [Crossings.exposes, Crossings.offers]
   end
 
@@ -162,9 +168,25 @@ class ModuleTest < Minitest::Test
     assert_equal [:ShowAPIKey], mod.constants(false)
   end
 
-  def test_only_an_operation_is_shown
+  def test_an_exposed_listing_is_called_by_its_name
+    Pinky.from_empty do
+      ids = [Passes.issue(rides: 3), Passes.issue(rides: 5)].map { |answer| answer.value.fetch(:pass_id) }
+
+      assert_equal ids.zip([3, 5]).to_set { |id, rides| { pass_id: id, rides_left: rides } }, Passes.passes_left.value.to_set
+    end
+  end
+
+  def test_a_listing_is_never_offered
+    listing = Class.new(Pinky::Listing)
+    error = assert_misdeclared { pinky_module { const_set(:PassesLeft, listing); offers :passes_left } }
+    assert_match(/offers .*PassesLeft, which is a listing\.\nNext: write it in exposes/, error.message)
+
+    assert_misdeclared { pinky_module { offers :passes_left; const_set(:PassesLeft, listing) } }
+  end
+
+  def test_only_an_operation_or_a_listing_is_shown
     error = assert_misdeclared { pinky_module { exposes :sailing; const_set(:Sailing, Class.new(Pinky::Aggregate)) } }
-    assert_match(/Sailing is not an operation/, error.message)
+    assert_match(/Sailing is not an operation or a listing/, error.message)
   end
 
   def test_a_missing_operation_is_named_when_it_is_called

@@ -1,0 +1,18 @@
+module Pinky
+  class Listing
+    extend Internal::Inputs
+    extend Internal::Answers
+
+    self.@aggregate: Internal::kind?
+    self.@where: Internal::Where?
+
+    def self.aggregate: () -> Internal::kind
+    def self.reads: (Internal::kind aggregate) -> void
+    # escape: the block gets the app's own state and input, which only the app's generated signatures can name (#49).
+    def self.where: () { (*untyped) -> bool } -> Internal::Where
+                  | () -> Internal::Where?
+    def self.id_name: () -> Symbol
+
+    private def self.inherited: (Class kind) -> void
+  end
+end

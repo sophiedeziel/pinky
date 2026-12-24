@@ -6,6 +6,7 @@ module Pinky
   # guards and the postconditions are then given everything but the state before.
   class Operation
     extend Internal::Inputs
+    extend Internal::Answers
 
     class << self
       # What the operation does, `:creates`, `:changes` or `:reads`, and the aggregate it does it to.
@@ -45,24 +46,6 @@ module Pinky
         rule = Internal::Rule.new(sentence:, condition:, refusal:, next:, accept:, because:)
         check_new(sentence, postconditions)
         @postconditions = [*postconditions, rule].freeze
-      end
-
-      # Declares what the call answers. A name alone is a field: of the aggregate for a read, of an emitted event
-      # otherwise. A name with a type is a method of the aggregate. Without any, returns those declared, as a hash of
-      # names to a typed Internal::Field, or nil for a name alone.
-      def answers(*names, **computed)
-        return (@answers || {}).freeze if names.empty? && computed.empty?
-        if @answers
-          Internal.misdeclared "#{self} has two answers lines",
-                               "name every value in one."
-        end
-
-        unless names.all?(Symbol) && (names + computed.keys).uniq!.nil?
-          Internal.misdeclared "#{self} answers with names, each a Symbol given once",
-                               "write answers :one, two: Integer."
-        end
-        typed = computed.to_h { |name, type| [name, Internal::Field.declare(name, type)] }
-        @answers = names.to_h { |name| [name, nil] }.merge(typed).freeze
       end
 
       # The guards and the postconditions as declared, in order.
