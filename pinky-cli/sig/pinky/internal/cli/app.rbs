@@ -5,7 +5,8 @@ module Pinky
         FILE: String
 
         def self.load: () -> void
-        private def self.place: (Exception error) -> String?
+        private def self.problem: (String message, Exception error, String folder) -> String
+        private def self.place: (Exception error, String folder) -> String?
       end
     end
   end

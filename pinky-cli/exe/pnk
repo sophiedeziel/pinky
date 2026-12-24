@@ -11,7 +11,7 @@ at_exit do
   next if $!.is_a?(SignalException)
 
   if code.nil? && $!.is_a?(SystemExit)
-    warn "The program was ended before pnk was done.\nNext: take exit and abort out of the app and its threads. To leave the console, type exit."
+    warn "The program was ended while pnk was running.\nNext: take exit and abort out of the app and its threads. To leave the console, type exit."
   end
   exit(code || Pinky::Internal::CLI::NO_ANSWER)
 end

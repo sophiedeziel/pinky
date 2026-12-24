@@ -31,6 +31,7 @@ class PnkTest < Minitest::Test
     assert_match(words, err)
     assert_match(/\nNext: .+\.\n\z/, err)
     assert_equal 1, err.scan("Next: ").size
+    err
   end
 
   def test_a_new_app_passes_its_tests
@@ -159,7 +160,7 @@ class PnkTest < Minitest::Test
       RUBY
 
       assert_equal 2, status.exitstatus, ending
-      assert_match(/The program was ended before pnk was done\.\nNext: take exit and abort out of the app/, err)
+      assert_match(/The program was ended while pnk was running\.\nNext: take exit and abort out of the app/, err)
     end
   end
 
@@ -177,7 +178,32 @@ class PnkTest < Minitest::Test
                                     "#{gems}/pinky-cli/exe/pnk", "console", chdir: @folder)
 
     assert_equal 2, status.exitstatus
-    assert_match(%r{\(ArgumentError, at \S+/app/passes\.rb:2\)}, err)
+    assert_match(%r{\(ArgumentError, at app/passes\.rb:2\)}, err)
+  end
+
+  # tickoff's typos, on #58.
+  def test_a_typo_shows_ruby_s_own_suggestion_and_a_short_path
+    pnk("new", "todo")
+    good = read("todo/app/passes.rb")
+    { ["creates Pass", "creats Pass"] => [/undefined method .creats. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "creates"],
+      ["exposes :issue", "expses :issue"] => [/undefined method .expses. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "exposes"],
+      ["rides, Integer", "rides, Integr"] => [/uninitialized constant .*Integr \(NameError, at app\/passes\.rb:\d+\)$/, "Integer"] }
+      .each do |(right, wrong), (words, suggestion)|
+      write("todo/app/passes.rb", good.sub(right, wrong))
+      err = assert_no_answer(words, "console", inside: "todo")
+
+      assert_match(/\nDid you mean\?  #{suggestion}\nNext: /, err)
+      refute_includes err, @folder
+    end
+  end
+
+  def test_a_syntax_error_has_one_place_and_a_short_path
+    pnk("new", "todo")
+    write("todo/app/passes.rb", read("todo/app/passes.rb").sub("class ShowPass", "clas ShowPass"))
+    err = assert_no_answer(/doesn't load: app\/passes\.rb:\d+: .*\(SyntaxError\)$/, "console", inside: "todo")
+
+    refute_match(/, at /, err)
+    refute_includes err, @folder
   end
 
   def test_help_is_an_answer
