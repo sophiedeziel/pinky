@@ -6,7 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#12
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #12) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -200,12 +200,14 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
+| **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
 
-**Provisional in v0.1.0: the format of the contract file, and `--json` output.** Both may change in any release, outside
-RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the format is provisional: a
-weakened guarantee is breaking from the first release. `pnk diff` reads every format of the contract file used
-since the previous minor release, so that it works across an upgrade from one minor release to the next.
+**Provisional in v0.1.0: the format of the contract file, `--json` output, and signatures (RFC 0010).** They may change
+in any release, outside RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the
+format is provisional: a weakened guarantee is breaking from the first release. `pnk diff` reads every format of the
+contract file used since the previous minor release, so that it works across an upgrade from one minor release to the
+next.
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
@@ -275,7 +277,7 @@ checks nor the solver.
 | Command | What it does |
 |---|---|
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
-| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file when all is well. |
+| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
 | `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
