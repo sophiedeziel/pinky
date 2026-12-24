@@ -1,0 +1,26 @@
+module Pinky
+  module Internal
+    module Prover
+      class Watch
+        STARTS: Hash[Symbol, Array[::Module]]
+        RAISES: Array[Symbol]
+        KERNEL: Array[::Module]
+        EXCEPTION: Array[::Module]
+
+        @walk: Walk?
+        @thread: Thread
+        @raising_at: Integer?
+
+        def initialize: () -> void
+        def open: [T] () { () -> T } -> T
+        def over: [T] (Walk walk) { () -> T } -> T
+
+        private
+
+        def called: (TracePoint event) -> void
+        def raised: (Exception error) -> void
+        def depth: () -> Integer
+      end
+    end
+  end
+end

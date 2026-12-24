@@ -78,10 +78,13 @@ module Pinky
 
         def answer(condition)
           position = @answers.size
-          return repeat(condition, *@given_answers[position]) if position < @given_answers.size
+          given = @given_answers[position]
+          return repeat(condition, given[0], given[1]) if given
 
           stop("it branches more than #{@max_questions} times on unknown values") if position >= @max_questions
-          @turns_not_taken << [*@answers, [condition, false]]
+          # escape: Steep reads a list of two things where this is a pair.
+          no = [condition, false] #: [term, bool]
+          @turns_not_taken << [*@answers.to_a, no]
           true
         end
 
@@ -90,8 +93,8 @@ module Pinky
         end
 
         def app_location
-          frame = caller_locations.find { |location| !location.path.start_with?(*OWN_FRAMES) }
-          "#{frame.path}:#{frame.lineno}"
+          frame = caller_locations.find { |location| OWN_FRAMES.none? { |own| location.path.to_s.start_with?(own) } }
+          frame ? "#{frame.path}:#{frame.lineno}" : "an unknown place"
         end
       end
     end

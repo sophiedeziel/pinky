@@ -1,0 +1,59 @@
+module Pinky
+  module Internal
+    module Prover
+      class SymbolicInteger < Numeric
+        include Untranslated
+
+        ZERO: Term::Constant
+
+        @walk: Walk
+
+        attr_reader term: term
+
+        def initialize: (term term, Walk walk) -> void
+
+        # Like Integer's own, these take anything: what isn't a number raises, as it does in Ruby.
+        def +: (Object other) -> SymbolicInteger
+        def -: (Object other) -> SymbolicInteger
+        def *: (Object other) -> SymbolicInteger
+        def /: (Object other) -> SymbolicInteger
+        def %: (Object other) -> SymbolicInteger
+        alias modulo %
+        def -@: () -> SymbolicInteger
+        def +@: () -> SymbolicInteger
+        def <: (Object other) -> bool
+        def >: (Object other) -> bool
+        def <=: (Object other) -> bool
+        def >=: (Object other) -> bool
+        def <=>: (Object other) -> Integer?
+        def ==: (Object other) -> bool
+        alias === ==
+        def eql?: (Object other) -> bool
+        def zero?: () -> bool
+        def positive?: () -> bool
+        def negative?: () -> bool
+        def integer?: () -> bool
+        def coerce: (Object other) -> [SymbolicInteger, SymbolicInteger]
+        def class: () -> singleton(Integer)
+        def is_a?: (::Module `type`) -> bool
+        alias kind_of? is_a?
+        def instance_of?: (::Module `type`) -> bool
+        def respond_to?: (interned name, ?bool include_all) -> bool
+        def inspect: () -> String
+        def no_translation: (Symbol name) -> bot
+
+        private
+
+        def with: (term term) -> SymbolicInteger
+        def integer_like?: (Object other) -> bool
+        def number?: (Object other) -> bool
+        def compare: [T] (Symbol operator, Object other) { (term) -> T } -> T
+        def calculate: (Symbol operator, Object other) { (term) -> term } -> SymbolicInteger
+        def term_of: (Symbol operator, Object other) -> term
+        def divide: (term divisor) { (term, term) -> term } -> term
+        def less?: (term left, term right) -> bool
+        def same?: (term left, term right) -> bool
+      end
+    end
+  end
+end

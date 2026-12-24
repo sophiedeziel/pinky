@@ -38,8 +38,10 @@ module Pinky
         private
 
         def follow_all
-          followed = []
-          turns = [[]]
+          # escape: an empty list doesn't say what it will hold.
+          followed = [] #: Array[Path]
+          # escape: as for followed.
+          turns = [[]] #: Array[answers]
           while (turn = turns.pop)
             return followed + [turn, *turns].map { |left| not_followed(left) } if followed.size == @max_paths
 
@@ -59,15 +61,15 @@ module Pinky
         def run(walk)
           integers = @unknowns.map { |name| SymbolicInteger.new(Term::Unknown.new(name), walk) }
           Returned.new(@watch.over(walk) { @code.call(*integers) })
-        rescue Walk::Stopped
-          nil # the walk knows why
+        rescue Walk::Stopped => e
+          e.failure
         rescue StandardError => e
           Raised.new(e)
         end
 
         def not_followed(turn)
           reason = "it has more than #{@max_paths} paths"
-          path(Walk.conditions(turn), NoTranslation.new(reason:, location: @code.source_location.join(":")))
+          path(Walk.conditions(turn), NoTranslation.new(reason:, location: @code.source_location&.join(":") || "a block with no source"))
         end
 
         def path(conditions, outcome) = Path.new(unknowns: @unknowns, conditions:, outcome:)

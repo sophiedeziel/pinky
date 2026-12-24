@@ -120,19 +120,17 @@ module Pinky
         # Two constants, or the same term twice, need no question.
         def less?(left, right)
           return false if left == right
-          return left.value < right.value if constants?(left, right)
+          return left.value < right.value if left.is_a?(Term::Constant) && right.is_a?(Term::Constant)
 
           @walk.yes?(Term.apply(:<, left, right))
         end
 
         def same?(left, right)
           return true if left == right
-          return false if constants?(left, right)
+          return false if left.is_a?(Term::Constant) && right.is_a?(Term::Constant)
 
           @walk.yes?(Term.apply(:"=", left, right))
         end
-
-        def constants?(*terms) = terms.all?(Term::Constant)
       end
     end
   end

@@ -49,11 +49,11 @@ module Pinky
         private
 
         def called(event)
-          return unless @walk
+          walk = @walk or return
 
           name = event.method_id
           owner = event.defined_class
-          @walk.stop("it starts a thread or a process") if STARTS[name]&.include?(owner)
+          walk.stop("it starts a thread or a process") if STARTS[name]&.include?(owner)
 
           if RAISES.include?(name) && KERNEL.include?(owner)
             @raising_at = depth
@@ -63,16 +63,16 @@ module Pinky
         end
 
         def raised(error)
-          return unless @walk
+          walk = @walk or return
 
           here = Thread.current.equal?(@thread)
           by_the_code = here && @raising_at == depth
           @raising_at = nil if here
 
-          @walk.note_stopped(error) if here && error.instance_of?(Walk::Stopped)
+          walk.note_stopped(error) if here && error.instance_of?(Walk::Stopped)
           return if by_the_code || !error.instance_of?(TypeError)
 
-          @walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
+          walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
         end
 
         # Tells `raise` in the code from an error inside the exception that it makes.

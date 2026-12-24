@@ -1,0 +1,51 @@
+module Pinky
+  module Internal
+    module Prover
+      type outcome = Returned | Raised | NoTranslation
+
+      class Path < Data
+        attr_reader unknowns: Array[Symbol]
+        attr_reader conditions: Array[term]
+        attr_reader outcome: outcome
+
+        def self.new: (unknowns: Array[Symbol], conditions: Array[term], outcome: outcome) -> instance
+      end
+
+      class Returned < Data
+        attr_reader value: top
+
+        def self.new: (top value) -> instance
+      end
+
+      class Raised < Data
+        attr_reader error: StandardError
+
+        def self.new: (StandardError error) -> instance
+      end
+
+      class Exploration
+        MAX_PATHS: Integer
+        MAX_QUESTIONS: Integer
+
+        @unknowns: Array[Symbol]
+        @code: Proc
+        @max_paths: Integer
+        @max_questions: Integer
+        @watch: Watch
+
+        # escape: the block is the app's code, with one value for each unknown.
+        def self.paths: (*Symbol unknowns, ?max_paths: Integer, ?max_questions: Integer) { (*untyped) -> top } -> Array[Path]
+        def initialize: (Array[Symbol] unknowns, Proc code, max_paths: Integer, max_questions: Integer) -> void
+        def paths: () -> Array[Path]
+
+        private
+
+        def follow_all: () -> Array[Path]
+        def follow: (Walk walk) -> Path
+        def run: (Walk walk) -> outcome
+        def not_followed: (answers turn) -> Path
+        def path: (Array[term] conditions, outcome outcome) -> Path
+      end
+    end
+  end
+end
