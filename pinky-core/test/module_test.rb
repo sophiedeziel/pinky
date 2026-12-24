@@ -1,0 +1,183 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+require_relative "support/misdeclared"
+
+# Two modules of RFC 0008's ferry company, and what one can see of the other.
+class ModuleTest < Minitest::Test
+  include Misdeclared
+
+  module Passes
+    extend Pinky::Module
+    exposes :issue, :show_pass
+    offers :use_rides
+
+    MOST_RIDES = 100
+
+    class PassIssued < Pinky::Event
+      field :rides, Integer
+    end
+
+    class RidesUsed < Pinky::Event
+      field :rides, Integer
+    end
+
+    class Pass < Pinky::Aggregate
+      field :rides_left, Integer
+
+      evolve do
+        creates(PassIssued) { |event| new(rides_left: event.rides) }
+        on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+      end
+    end
+
+    class Issue < Pinky::Operation
+      creates Pass
+      emits PassIssued
+      input { field :rides, Integer, min: 1, max: MOST_RIDES }
+
+      def decide(input) = [PassIssued.new(rides: input.rides)]
+    end
+
+    class UseRides < Pinky::Operation
+      changes Pass
+      emits RidesUsed
+      input { field :rides, Integer, min: 1 }
+
+      def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+    end
+
+    class ShowPass < Pinky::Operation
+      reads Pass
+      answers :rides_left
+    end
+
+    class Void < Pinky::Operation
+      reads Pass
+      answers :rides_left
+    end
+  end
+
+  # What code of another module gets when it names something of Passes.
+  module Crossings
+    extend Pinky::Module
+
+    def self.see(name) = eval("Passes::#{name}", binding, __FILE__, __LINE__)
+  end
+
+  # A module whose files are loaded when they are first needed.
+  module Loading
+    extend Pinky::Module
+    autoload :Late, File.expand_path("support/autoloaded/late.rb", __dir__)
+
+    def self.load_it = Late.new
+  end
+
+  def pinky_module(&) = Module.new { extend Pinky::Module }.tap { |mod| mod.module_eval(&) }
+
+  def operation = Class.new(Pinky::Operation)
+
+  def test_an_exposed_operation_is_called_by_its_name
+    id = Passes.issue(rides: 10).value.fetch(:pass_id)
+
+    assert_equal({ rides_left: 10 }, Passes.show_pass(pass_id: id).value)
+  end
+
+  def test_a_call_answers_as_the_operation_does
+    assert_equal :invalid_input, Passes.issue(rides: 0).refusal.code
+    assert_equal "rids is not known here. Did you mean rides?", Passes.issue(rids: 1).refusal.message
+    assert_equal :invalid_input, Passes.issue(pinky: {}, rides: 1).refusal.code
+  end
+
+  def test_an_input_without_a_name_is_refused
+    [Passes.issue(3), Passes.issue({ rides: 3 }), Passes.issue(3, rides: 3)].each do |answer|
+      assert_equal :invalid_input, answer.refusal.code
+      assert_match(/by name/, answer.refusal.message)
+    end
+  end
+
+  def test_an_offered_operation_is_never_called_alone
+    error = assert_raises(NoMethodError) { Passes.use_rides(rides: 1) }
+
+    assert_match(/offers use_rides to flows only.*^Next: /m, error.message)
+    refute_respond_to Passes, :use_rides
+  end
+
+  def test_an_operation_that_is_not_shown_can_not_be_called
+    error = assert_raises(NoMethodError) { Passes.void }
+
+    assert_match(/undefined method/, error.message)
+  end
+
+  def test_nothing_else_crosses_the_boundary
+    %w[Pass PassIssued RidesUsed Void MOST_RIDES].each do |name|
+      error = assert_raises(NameError, name) { Crossings.see(name) }
+      assert_match(/private constant/, error.message)
+    end
+  end
+
+  def test_another_module_can_name_what_is_shown
+    assert_equal %w[Issue ShowPass UseRides], Passes.constants(false).map(&:name).sort
+    assert_operator Crossings.see("UseRides"), :<, Pinky::Operation
+  end
+
+  def test_what_a_module_shows_is_plain_data
+    assert_equal [%i[issue show_pass], [:use_rides]], [Passes.exposes, Passes.offers]
+    assert_equal [[], []], [Crossings.exposes, Crossings.offers]
+  end
+
+  def test_a_constant_loaded_later_is_private_too
+    2.times { assert_raises(NameError) { Loading::Late } }
+    assert_kind_of Pinky::Event, Loading.load_it
+    assert_raises(NameError) { Loading::Late }
+  end
+
+  def test_the_lines_may_come_after_the_classes
+    shown = operation
+    mod = Module.new do
+      const_set(:EarlyConstant, 1)
+      extend Pinky::Module
+      const_set(:Board, shown)
+      const_set(:Hidden, 1)
+      exposes :board
+    end
+
+    assert_equal [:Board], mod.constants(false)
+  end
+
+  def test_a_name_with_capitals_together_is_found
+    shown = operation
+    mod = pinky_module { exposes :show_api_key; const_set(:ShowAPIKey, shown) }
+
+    assert_equal [:ShowAPIKey], mod.constants(false)
+  end
+
+  def test_only_an_operation_is_shown
+    error = assert_misdeclared { pinky_module { exposes :sailing; const_set(:Sailing, Class.new(Pinky::Aggregate)) } }
+    assert_match(/Sailing is not an operation/, error.message)
+  end
+
+  def test_a_missing_operation_is_named_when_it_is_called
+    mod = pinky_module { exposes :board_with_pass }
+
+    assert_match(/has no BoardWithPass/, assert_misdeclared { mod.board_with_pass }.message)
+  end
+
+  def test_what_is_shown_is_named_once_and_as_a_call
+    assert_misdeclared { pinky_module { exposes :board, :board } }
+    assert_misdeclared { pinky_module { exposes :board; exposes :depart } }
+    assert_misdeclared { pinky_module { offers :board; offers :depart } }
+    assert_misdeclared { pinky_module { exposes :board; offers :board } }
+    [:Board, "board", :board?, :"board now"].each { |name| assert_misdeclared { pinky_module { exposes name } } }
+  end
+
+  def test_a_call_does_not_hide_a_method_of_every_module
+    %i[name hash freeze exposes offers].each { |name| assert_misdeclared { pinky_module { exposes name } } }
+  end
+
+  def test_only_a_ruby_module_becomes_one
+    assert_misdeclared { Class.new { extend Pinky::Module } }
+    assert_misdeclared { Module.new { include Pinky::Module } }
+  end
+end
