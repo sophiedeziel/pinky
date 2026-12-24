@@ -158,7 +158,7 @@ class OperationTest < Minitest::Test
 
     refusal = call(Board, sailing_id: Pinky::Internal.id(Pass, key), passengers: 1).refusal
     assert_equal :invalid_input, refusal.code
-    assert_match(/sailing_id must be an id of .*Sailing, got .*Pass/, refusal.message)
+    assert_match(/sailing_id must be an id of .*Sailing, got an id of .*Pass\z/, refusal.message)
     assert_equal 2, places_left(id)
   end
 

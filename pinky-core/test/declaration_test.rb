@@ -55,6 +55,15 @@ class DeclarationTest < Minitest::Test
     refused(/no decide/) { changes OrderLine; emits LineChanged }
   end
 
+  def test_decide_takes_the_state_and_the_input
+    changing = /can't take \(order_line, input\)\.\nNext: write def decide\(order_line, input\)/
+    refused(changing) { changes OrderLine; emits LineChanged; def decide(_line) = [] }
+    refused(changing) { changes OrderLine; emits LineChanged; def decide(_line, _input, _more) = [] }
+    refused(changing) { changes OrderLine; emits LineChanged; def decide(_line, input:) = [input] }
+    refused(/can't take \(input\)/) { creates OrderLine; emits LineAdded; def decide = [] }
+    refused(/can't take \(input\)/) { creates OrderLine; emits LineAdded; def decide(_line, _input) = [] }
+  end
+
   def test_a_read_changes_nothing
     refused(/emits nothing/) { reads OrderLine; answers :quantity; emits LineChanged }
     refused(/decides nothing/) { reads OrderLine; answers :quantity; def decide(*) = [] }

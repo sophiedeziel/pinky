@@ -24,11 +24,11 @@ module Pinky
     def inspect = "#<Pinky::Id #{@kind} #{@key}>"
     alias to_s inspect
 
-    # Whether this is the id of an aggregate of `kind`. Internal, like the rest of its form.
-    def of?(kind) = @kind == kind
+    # The aggregate's class. Internal, like the rest of its form.
+    attr_reader :kind
 
     protected
 
-    attr_reader :kind, :key
+    attr_reader :key
   end
 end

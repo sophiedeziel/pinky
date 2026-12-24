@@ -42,8 +42,8 @@ module Pinky
 
       # What is wrong with `value` for this field, as a sentence, or nil when nothing is.
       def problem(value)
-        return "#{name} must be #{article} #{type_name}, got #{value.inspect}" unless value.is_a?(type)
-        return "#{name} must be an id of #{kind}, got #{value.inspect}" if kind && !value.of?(kind)
+        return "#{name} must be #{article} #{type_name}, got #{written(value)}" unless value.is_a?(type)
+        return "#{name} must be an id of #{kind}, got #{written(value)}" if kind && value.kind != kind
         return "#{name} must be at least #{min}, got #{value}" if min && value < min
         return "#{name} must be at most #{max}, got #{value}" if max && value > max
 
@@ -51,6 +51,9 @@ module Pinky
       end
 
       private
+
+      # An id is written by its kind, since the rest of its form is internal.
+      def written(value) = value.is_a?(Id) ? "an id of #{value.kind}" : value.inspect
 
       def type_name = type == Id ? "id" : type.name.downcase
 

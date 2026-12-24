@@ -57,6 +57,7 @@ module Pinky
             fail_with "emits #{event}, which #{aggregate} has no line for", "add one to its evolve."
         end
         check_creation(lines)
+        check_decide
         check_event_answers
       end
 
@@ -67,6 +68,18 @@ module Pinky
         elsif @operation.verb == :changes && creation
           fail_with "changes #{aggregate}, but #{creation.event} creates one", "use creates, or emit another event."
         end
+      end
+
+      # `decide` always gets the same values, even when there is no input to read.
+      def check_decide
+        given = @operation.verb == :creates ? %w[input] : [Names.words(aggregate).tr(" ", "_"), "input"]
+        kinds = @operation.instance_method(:decide).parameters.map(&:first)
+        required = kinds.count(:req)
+        most = kinds.include?(:rest) ? given.size : required + kinds.count(:opt)
+        return if given.size.between?(required, most) && !kinds.include?(:keyreq)
+
+        fail_with "has a decide that can't take (#{given.join(", ")})",
+                  "write def decide(#{given.join(", ")}), even when it uses only some of them."
       end
 
       def check_event_answers
