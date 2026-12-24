@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PRNUM
+- **Pull request:** sophiedeziel/pinky#43
 - **Amends:** RFC 0008 (`pnk check` also writes signatures, and signatures join the public surface)
 - **History:** draft 2026-12-24 · discussion 2026-12-24
 
