@@ -173,7 +173,7 @@ version-number rules RFC 0001 and 0005 rely on.
 
 ## Running the project
 
-**Karl Fogel, *Producing Open Source Software* (2nd ed., revised 2026); the full text is in `books/`.**
+**Karl Fogel, *Producing Open Source Software* (2nd ed., version 2.3300, February 2023); the full text is in `books/`.**
 Maintainership in practice: governance, how decisions are made in public, handling contributors and their patches,
 saying no, releases and communication. Read it when a process question comes up: a lead's contribution, a
 disagreement, a release.
