@@ -143,6 +143,32 @@ class FlowDeclarationTest < Minitest::Test
     end
   end
 
+  # Its gift holds a voucher of its own: a reader named like the Vouchers aggregate it can't see.
+  module Gifts
+    extend Pinky::Module
+    exposes :wrap
+
+    class GiftWrapped < Pinky::Event
+      field :voucher, Integer
+    end
+
+    class Gift < Pinky::Aggregate
+      field :voucher, Integer
+
+      evolve do
+        creates(GiftWrapped) { |event| new(voucher: event.voucher) }
+      end
+    end
+
+    class Wrap < Pinky::Operation
+      creates Gift
+      emits GiftWrapped
+      input { field :value, Integer, min: 1 }
+
+      def decide(input) = [GiftWrapped.new(voucher: input.value)]
+    end
+  end
+
   module Trips
     extend Pinky::Module
     exposes :two_passes, :with_card
@@ -216,6 +242,54 @@ class FlowDeclarationTest < Minitest::Test
     Pinky.from_empty do
       voucher = Vouchers.hand_out.value.fetch(:voucher_id)
       assert_predicate Pinky::Internal.run_flow(silent, { voucher_id: voucher }), :ok?, "a rule that doesn't name it is fine"
+    end
+  end
+
+  def test_a_reader_of_the_flows_own_aggregate_may_share_a_hidden_aggregates_name
+    made = flow(Gifts) do
+      part Gifts::Wrap
+      part Vouchers::Redeem
+      ensures("the gift holds its value") { |_before, after, input| after.gift.voucher == input.value }
+    end
+
+    Pinky.from_empty do
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      assert_predicate Pinky::Internal.run_flow(made, { value: 5, voucher_id: voucher }), :ok?
+    end
+  end
+
+  def test_a_hidden_aggregate_is_refused_on_before_and_after_however_they_are_named
+    rules = [
+      proc { |before, _after, _input| before.voucher.used.zero? },
+      proc { |_before, after, _input| after.voucher.used == 1 },
+      proc { _2.voucher.used == 1 },
+      proc { it.voucher.used.zero? }
+    ]
+    rules.each do |rule|
+      made = flow do
+        part Vouchers::Redeem
+        ensures("the voucher is used", &rule)
+      end
+
+      error = assert_misdeclared { made.plan }
+      assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    end
+  end
+
+  def test_a_hidden_aggregate_read_through_another_value_raises_when_the_rule_asks_for_it
+    made = flow do
+      part Vouchers::Redeem
+      ensures("the voucher is used") do |_before, after, _input|
+        seen = after
+        seen.voucher.used == 1
+      end
+    end
+
+    made.plan
+    Pinky.from_empty do
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      error = assert_raises(Pinky::Violation) { Pinky::Internal.run_flow(made, { voucher_id: voucher }) }
+      assert_match(/asked for voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
     end
   end
 
