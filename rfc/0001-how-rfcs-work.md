@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#1
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1)
+  2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1) ·
+  amended 2026-12-24 by RFC 0009 (no cross-app gate)
 
 ## Summary
 
@@ -53,7 +54,7 @@ An RFC is needed for:
 
 No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests,
 and bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
-guarantee ships the same way, but it still goes through the CI gate and gets a line under Fixed in the changelog,
+guarantee ships the same way, but it still goes through Pinky's CI and gets a line under Fixed in the changelog,
 because an app may have come to depend on the bug.
 
 When in doubt, it needs one. A PR that should have been an RFC is closed with a pointer to this section.
@@ -148,7 +149,7 @@ decision; nothing else is.
 ### Implementing
 
 Any contributor, the RFC's author included, may open the PRs that implement an accepted RFC. Each links back to the
-RFC and passes the same CI gate as every other framework PR.
+RFC and passes the same CI as every other framework PR.
 
 ### Versions and releases
 
@@ -156,11 +157,11 @@ RFC and passes the same CI gate as every other framework PR.
   released tag through Bundler or tracks `main`.
 - **Semantic versioning.** Before 1.0, a breaking change bumps the minor version (0.y.0) and anything else the
   patch. From 1.0, a breaking change bumps the major version, and there should be very few.
-- **A release is a tag on a green `main`**: every library's checks and every app's checks and proofs, as the CI
-  gate runs them. The maintainer tags when there is something worth releasing; there is no fixed cadence.
+- **A release is a tag on a green `main`**: every library's checks pass, and so do the checks and proofs of Pinky's own
+  example apps. The maintainer tags when there is something worth releasing; there is no fixed cadence.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
-  A release with a breaking change has an **Upgrading** section: the steps, in order, with the codemod to run. It
-  covers every removal since the oldest version that still had the old form, so upgrading across several releases
+  Every weakened guarantee is listed under Breaking. A release with a breaking change has an **Upgrading** section: the
+  steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old form, so upgrading across several releases
   at once is one page to read.
 - **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
   built on Pinky, with the Upgrading section for a breaking release.
@@ -171,17 +172,22 @@ RFC and passes the same CI gate as every other framework PR.
 enough users, every observable behaviour is depended on by someone, so the public surface is kept small and named
 explicitly: the public surface above, the stored formats, refusal codes, `--json` output and exit codes are all
 covered. Human-readable messages and anything under an internal namespace are not. An app that depends on Pinky's
-internals, or reopens its classes, gets no compatibility promise: a change may break it or the gate may stop on it, and
-that risk is the app's.
+internals, or reopens its classes, gets no compatibility promise: a change may break it, and that risk is the app's.
 
 **Weakened guarantees are breaking.** Any change by Pinky that removes or weakens a guarantee is a breaking change
 and is listed in the RFC, for example a rule that moves from proved to only searched, or to only checked at runtime.
 An app that lowers one of its own rules on purpose is making the app's choice, and needs no RFC.
 
-**A weakened guarantee must be detectable by the gate, not depend on a reviewer noticing it.** Pinky makes the level of
-each rule's guarantee (proved, searched, or checked only at runtime) observable to the app, and the gate compares it with
-the level on Pinky's `main`. An app that lowers its own rule records that choice in its own code, where the gate can tell
-it apart from a lowering Pinky caused.
+**A program must be able to detect a weakened guarantee, so that it doesn't depend on a reviewer noticing it.** Pinky
+makes the level of each rule's guarantee (proved, searched, or checked only at runtime) observable. It is compared in two
+places:
+
+- **On Pinky's side,** CI checks Pinky's own example apps and test domains on every framework PR, and compares their
+  levels with those on `main`.
+- **On the app's side,** `pnk diff` compares the app's contract files after an upgrade with the ones it kept from before
+  (RFC 0008).
+
+An app that lowers its own rule records that choice in its own code, which tells it apart from a lowering Pinky caused.
 
 **How one ships.** In three steps, each of them its own PR:
 
@@ -193,12 +199,9 @@ it apart from a lowering Pinky caused.
    releases don't count. Before 1.0 the removal ships in a minor release, from 1.0 in a major one. Using a removed
    form fails with a clear error that names the version that removed it and gives the `Next:` step.
 
-**The CI gate makes this order a rule.** Every framework PR runs each app's `main` against the PR's code, and can't
-merge while any app fails. For an app that pins a tag, the gate runs the app's `main` with its Pinky dependency resolved
-to the PR's code in place of the pin. So the removal can only merge once every app's `main` has moved off the old form,
-including the apps that pin. If an app can't move, the removal waits. That is deliberate: it surfaces the cost of a
-breaking change before anyone pays it. Sophie can grant an exception for a single PR, and the exception is recorded in
-that PR.
+**Each app chooses when to upgrade.** A removal waits for its two minor releases, and not for any app. Until an app
+upgrades, its pinned version keeps working as it did. When it does upgrade, the Upgrading section and the error of the
+removed form carry it across. Migrating its code is the app's work, and making that work small and clear is Pinky's.
 
 **Stored data never breaks silently.** A change to a stored format ships with its migration: it rewrites existing
 data, or upcasts it (converts old records to the new shape when they are read). Stored history must keep reading
@@ -237,9 +240,9 @@ None: there is no code and no app yet.
 
 - **Evans, *Domain-Driven Design*, Customer/Supplier development teams (context map).** Pinky is the upstream
   supplier and each app a downstream customer: the customers' needs shape the plan (an RFC's Motivation names
-  them), and the downstream teams' automated acceptance tests run as part of the upstream build. The cross-app CI
-  gate is exactly that. *Published language*: the RFCs, the contract files and the changelog are the shared language
-  between the contexts.
+  them). **Departure:** in Evans's pattern, the downstream teams' acceptance tests run in the upstream build. Here each
+  app runs its own, when it upgrades (RFC 0009). *Published language*: the RFCs, the contract files and the changelog are
+  the shared language between the contexts.
 - **Evans, *Domain-Driven Design*, ubiquitous language.** Every new name goes through an RFC, listed with its
   meaning, because a word in the DSL becomes a word in every app. It is also why the breaking-change steps are
   called Deprecate and Remove rather than the usual expand and contract: in Pinky, "contract" already means
@@ -249,9 +252,8 @@ None: there is no code and no app yet.
   someone") is the definition of breaking above; deprecation is a process, with a warning that says what to do;
   version skew between dependants is a cost to keep small. **Departure:** the book argues for living at head.
   Pinky lets each app choose between tracking `main` and pinning a released tag, because some apps need to choose
-  when to upgrade. The CI gate gives the framework most of what living at head gives: it sees every app's `main` on
-  every PR. The Upgrading section covering every removal since the old form existed is the price of letting apps
-  skip releases.
+  when to upgrade. So Pinky doesn't see what a change does to an app before it is released (RFC 0009). The Upgrading
+  section covering every removal since the old form existed is the price of letting apps skip releases.
 - **Ousterhout, *A Philosophy of Software Design*, strategic programming.** The RFC is where time is spent on a
   design before it compounds. The rule "when in doubt, it needs one" leans strategic on purpose.
 - **Fowler, *Refactoring* (small behaviour-preserving steps), and the parallel change (expand/contract) pattern.**
@@ -262,8 +264,8 @@ None: there is no code and no app yet.
   always ships with its migration. **Addition:** Kleppmann's concern is that old data stays readable; Pinky also
   requires that it stays valid, since every invariant an app declares must still hold over its migrated history.
 - **The maintainer's first value, integrity of the promise.** What Pinky says it proves, it proves: a guarantee is never
-  weakened quietly, and a gap is always named. That is why the gate, and not a reviewer's attention, has to catch a
-  weakened guarantee, and why an RFC says so when a migration isn't yet shown to keep an app's invariants.
+  weakened quietly, and a gap is always named. That is why a program, and not a reviewer's attention, has to catch
+  a weakened guarantee, and why an RFC says so when a migration isn't yet shown to keep an app's invariants.
 
 ## Alternatives
 

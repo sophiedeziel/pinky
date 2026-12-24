@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#12
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #12)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #12) ·
+  amended 2026-12-24 by RFC 0009 (no cross-app gate)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -23,7 +24,7 @@ RFC 0007 (verification), both in discussion. If a name changes in the last two, 
 
 The other foundation RFCs say what the words mean, but nobody can write an app until the words have a spelling. RFC
 0001 makes any change to the public surface expensive, so the surface has to be small and written down before the
-first tag. RFC 0001 also asks for a gate that catches a weakened guarantee, and the gate needs something to compare.
+first tag. RFC 0001 also asks that a program catch a weakened guarantee, and that program needs something to compare.
 
 ## Design
 
@@ -250,10 +251,17 @@ rules that name its code, since they may have lost their protection. Rules and g
 reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
 and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk.
 
-**The gate, in principle.** For a framework PR, each registered app's code is the same on both sides, and only Pinky
-differs. So every difference between the two contracts was caused by Pinky. If one is breaking or weakening, the gate
-refuses the PR, unless an RFC lists it under Contract changes or Rule changes. That RFC has to be accepted first: a PR
-can't bring its own permission. A level the gate doesn't know is not a pass (RFC 0007).
+**Across a change of Pinky's version.** When an app's code is the same on both sides and only Pinky differs, Pinky caused
+every difference between the two contracts. `pnk diff` shows them in two places:
+
+- **In an app,** on upgrade: update Pinky, run `pnk check`, then `pnk diff` against the commit before the upgrade. The app
+  can run it in its own CI.
+- **In Pinky's CI,** for its own example apps, between `main` and a framework PR. A breaking or weakening difference
+  refuses the PR, unless an RFC lists it under Contract changes or Rule changes. That RFC has to be accepted first: a PR
+  can't bring its own permission.
+
+A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read, such as one in an
+older format: that is exit code 2, never "no difference".
 
 **In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
 
@@ -270,9 +278,9 @@ checks nor the solver.
 | `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 
-`diff` is here because the gate is built on it. `console` is here because the in-memory store forgets everything when
-the process ends, so trying an app takes several calls in one process. It needs no language of its own: a call is
-typed as it is written in Ruby.
+`diff` is here because it shows an app what an upgrade changed. `console` is here because the in-memory store
+forgets everything when the process ends, so trying an app takes several calls in one process. It needs no language of
+its own: a call is typed as it is written in Ruby.
 
 **Exit codes:**
 
@@ -300,7 +308,7 @@ typed as it is written in Ruby.
 | Generators beyond `new` | We need to see what people write by hand again and again. |
 | How `check` is given its bounds | They need real domains to measure (RFC 0007). |
 | REST, MCP, pages, and who may call | They sit on top of what a module exposes, and each adds to the contract. |
-| How the gate finds the RFC that allows a change | It is tooling, and the principle comes first. |
+| How Pinky's CI finds the RFC that allows a change | It is tooling, and the principle comes first. |
 
 ## Contract changes
 
@@ -316,7 +324,7 @@ All are new, so all are *compatible*.
 - `accept:`, `because:`: new — an app records a lower level on purpose.
 - `pinky:` in a call: reserved — call options can come later without clashing with an app's inputs.
 - Answers, `Pinky::Violation`, `Pinky.from_empty`, `:invalid_input`, `:not_found`: new — how an app is called.
-- The contract file: new, its format provisional — what the gate compares.
+- The contract file: new, its format provisional — what `pnk diff` compares.
 - `pinky-cli`, `pnk` with its five commands, `--json` (its output provisional) and exit codes: new — the command line.
 
 ## Rule changes
