@@ -59,9 +59,9 @@ module Pinky
         freeze
       end
 
-      def with(**changes) = self.class.new(**to_h, **changes)
+      def with(**changes) = self.class.new(**field_values, **changes)
 
-      def to_h = self.class.fields.to_h { |f| [f.name, public_send(f.name)] }
+      def to_h = field_values
 
       def ==(other) = other.instance_of?(self.class) && other.to_h == to_h
       alias eql? ==
@@ -70,6 +70,10 @@ module Pinky
 
       def inspect = "#<#{self.class.name || "value"} #{to_h.map { |name, value| "#{name}: #{value.inspect}" }.join(", ")}>"
       alias to_s inspect
+
+      private
+
+      def field_values = self.class.fields.to_h { |f| [f.name, public_send(f.name)] }
     end
   end
 end

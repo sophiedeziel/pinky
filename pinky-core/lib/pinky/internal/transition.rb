@@ -12,16 +12,19 @@ module Pinky
         @operation = operation
       end
 
-      # The refusal of the first guard that says no, in the order they are written, or else what the call does. Raises
+      # The refusal of the status, or else of the first guard that says no in the order they are written, or else what
+      # the call does. Raises
       # Pinky::Violation when that would break a rule.
       def run(before, input)
+        return wrong_status(before) if wrong_status?(before)
+
         given = [before, input].compact
         guard = @operation.guards.find { |g| !g.holds?(*given) }
         return refusal(guard) if guard
         return Accepted.new(events: [], after: before, value: read(before)) if @operation.verb == :reads
 
         events = decide(given)
-        after = @operation.aggregate.evolve.fold(events, from: before)
+        after = events.reduce(before) { |state, event| step(state, event) }
         broken = broken_rule(before, after, input)
         violated "broke the rule #{broken.sentence.inspect}", "add a guard that refuses this call, or correct decide or evolve." if broken
 
@@ -36,9 +39,34 @@ module Pinky
 
       private
 
+      def machine = @operation.aggregate.machine
+
+      # The status guard, derived from the machine: whether no event the operation emits may happen in this status
+      # (RFC 0004). An operation that creates has no status before, and one that reads emits nothing.
+      def wrong_status?(before)
+        return false unless machine && @operation.verb == :changes
+
+        @operation.emits.none? { |event| machine.allows?(machine.status_of(before), event) }
+      end
+
+      def wrong_status(before)
+        Refusal.new(code: machine.refusal, message: "the #{status_words(before)}", next: machine.next)
+      end
+
+      def status_words(state) = "#{Names.words(@operation.aggregate)} is #{machine.status_of(state).name.tr("_", " ")}"
+
+      # One event of an accepted call. Only here is a move the machine doesn't allow a violation: a replay never is.
+      def step(state, event)
+        if machine && !machine.allows?(machine.status_of(state), event.class)
+          violated "decided #{event.class} while the #{status_words(state)}, which its machine doesn't allow",
+                   "add a guard that refuses this call, or a line to the machine."
+        end
+        @operation.aggregate.evolve.apply(state, event)
+      end
+
       # A guard with no next step of its own takes the one of a rule with its code (RFC 0008, "The DSL").
       def refusal(guard)
-        rules = @operation.aggregate.invariants + @operation.postconditions
+        rules = [*@operation.aggregate.invariants, *@operation.postconditions, *machine]
         next_step = guard.next || rules.find { |rule| rule.refusal == guard.refusal && rule.next }&.next
         Refusal.new(code: guard.refusal, message: guard.sentence, next: next_step)
       end

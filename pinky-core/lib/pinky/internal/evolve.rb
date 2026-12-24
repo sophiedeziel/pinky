@@ -40,7 +40,7 @@ module Pinky
           fail_with "#{event.class} happened before #{@aggregate} was created", "start with an event that evolve creates it from."
         end
 
-        change(line, state, event)
+        move(state, change(line, state, event), event)
       end
 
       # The state that `events` lead to, in order, or nil when there are none.
@@ -70,6 +70,13 @@ module Pinky
         return after if after.instance_of?(@aggregate)
 
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
+      end
+
+      # The machine alone writes the status, whatever the block did.
+      def move(before, after, event)
+        machine = @aggregate.machine or return after
+
+        machine.put(after, machine.after(machine.status_of(before), event.class))
       end
 
       def fail_with(problem, next_step) = raise(Violation, "#{problem}.\nNext: #{next_step}")

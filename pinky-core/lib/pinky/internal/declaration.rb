@@ -15,6 +15,7 @@ module Pinky
       def check
         fail_with "doesn't say what it acts on", "add creates, changes or reads, with the aggregate." unless @operation.verb
 
+        check_machine if aggregate.machine
         check_input
         @operation.verb == :reads ? check_read : check_events
         check_blocks
@@ -23,6 +24,31 @@ module Pinky
       private
 
       def aggregate = @operation.aggregate
+
+      # The machine and evolve name the same events, and agree on which ones create.
+      def check_machine
+        machine = aggregate.machine
+        creating = aggregate.evolve.lines.to_h { |line| [line.event, line.creation] }
+        (creating.keys - machine.moves.map(&:event)).each do |event|
+          misfit "evolves on #{event}, which its machine has no line for", "add on #{event} to the machine."
+        end
+        machine.moves.each { |move| check_move(machine, move, creating) }
+      end
+
+      def check_move(machine, move, creating)
+        event = move.event
+        if !creating.key?(event)
+          misfit "has a machine with #{event}, which its evolve has no line for", "add one, even with no block."
+        elsif creating[event] && move.from
+          misfit "is created by #{event}, which its machine takes from #{move.from}", "remove from:."
+        elsif !creating[event] && move.from.nil?
+          misfit "exists before #{event}, which has no from: in its machine", "add from:, with the status it happens in."
+        elsif move.from && machine.moves.none? { |other| other.to == move.from }
+          misfit "is never #{move.from}: no event leads there", "correct the status, or add to: #{move.from.inspect} to an event."
+        end
+      end
+
+      def misfit(problem, next_step) = Internal.misdeclared("#{aggregate} #{problem}", next_step)
 
       def check_input
         id = @operation.id_name
@@ -42,7 +68,7 @@ module Pinky
             next if aggregate.method_defined?(name)
 
             fail_with "answers #{name}, which #{aggregate} has no method for", "define it on the aggregate."
-          elsif aggregate.fields.none? { |field| field.name == name }
+          elsif aggregate.fields.none? { |field| field.name == name } && aggregate.machine&.name != name
             fail_with "answers #{name}, which is not a field of #{aggregate}", "if a method computes it, write its type: #{name}: Integer."
           end
         end
