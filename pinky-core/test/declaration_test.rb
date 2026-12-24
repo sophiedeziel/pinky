@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+
+# An operation that isn't declared whole raises, when it is declared or at its first call.
+class DeclarationTest < Minitest::Test
+  class LineAdded < Pinky::Event
+    field :quantity, Integer
+  end
+
+  class LineChanged < Pinky::Event
+    field :quantity, Integer
+    field :note, String
+  end
+
+  class LineNoted < Pinky::Event
+    field :note, Integer
+  end
+
+  class LineLost < Pinky::Event
+  end
+
+  class OrderLine < Pinky::Aggregate
+    field :quantity, Integer
+
+    evolve do
+      creates(LineAdded) { |event| new(quantity: event.quantity) }
+      on(LineChanged) { |line, event| line.with(quantity: event.quantity) }
+      on LineNoted
+    end
+  end
+
+  def refused(words, &)
+    error = assert_raises(ArgumentError) { Pinky::Internal.call(Class.new(Pinky::Operation, &), {}) }
+    assert_match(words, error.message)
+  end
+
+  def test_an_operation_acts_on_one_aggregate
+    refused(/what it acts on/) { nil }
+    refused(/already/) { changes OrderLine; reads OrderLine }
+    refused(/under Pinky::Aggregate/) { changes LineAdded }
+  end
+
+  def test_an_operation_names_events_its_aggregate_knows
+    refused(/names no event/) { changes OrderLine; def decide(*) = [] }
+    refused(/under Pinky::Event/) { changes OrderLine; emits OrderLine }
+    refused(/two emits/) { changes OrderLine; emits LineChanged; emits LineNoted }
+    refused(/no line for/) { changes OrderLine; emits LineLost; def decide(*) = [] }
+    refused(/emits no event that does/) { creates OrderLine; emits LineChanged; def decide(*) = [] }
+    refused(/creates one/) { changes OrderLine; emits LineAdded; def decide(*) = [] }
+    refused(/no decide/) { changes OrderLine; emits LineChanged }
+  end
+
+  def test_a_read_changes_nothing
+    refused(/emits nothing/) { reads OrderLine; answers :quantity; emits LineChanged }
+    refused(/decides nothing/) { reads OrderLine; answers :quantity; def decide(*) = [] }
+    refused(/nothing differs/) { reads OrderLine; answers :quantity; ensures("same") { true } }
+    refused(/answers nothing/) { reads OrderLine }
+  end
+
+  def test_an_answer_names_something_there_is
+    refused(/not a field of .*OrderLine/) { reads OrderLine; answers :total }
+    refused(/no method/) { reads OrderLine; answers total: Integer }
+    refused(/type must be one of/) { reads OrderLine; answers total: Float }
+    refused(/given once/) { reads OrderLine; answers :quantity, quantity: Integer }
+    refused(/any event/) { changes OrderLine; emits LineChanged; answers :total; def decide(*) = [] }
+    refused(/several types/) { changes OrderLine; emits LineChanged, LineNoted; answers :note; def decide(*) = [] }
+    refused(/with a type/) { changes OrderLine; emits LineChanged; answers note: String; def decide(*) = [] }
+  end
+
+  def test_nobody_declares_the_id
+    refused(/order_line_id/) { reads OrderLine; answers :quantity; input { field :order_line_id, Pinky::Id } }
+  end
+
+  def test_a_guard_is_a_sentence_a_code_and_a_block
+    refused(/missing keyword: :refusal/) { requires("no code") { true } }
+    refused(/needs a block/) { requires("no block", refusal: :no) }
+    refused(/Pinky's own code/) { requires("taken", refusal: :not_found) { true } }
+    refused(/twice/) { 2.times { requires("the same", refusal: :no) { true } } }
+    refused(/twice/) { 2.times { ensures("the same") { true } } }
+  end
+
+  def test_a_block_does_not_ask_for_a_state_before_a_creation
+    refused(/asks for more/) do
+      creates OrderLine
+      emits LineAdded
+      ensures("grows") { |before, after, input| before && after && input }
+      def decide(*) = []
+    end
+  end
+
+  def test_an_operation_does_not_inherit_from_another
+    parent = Class.new(Pinky::Operation)
+    assert_raises(ArgumentError) { Class.new(parent) }
+  end
+
+  def test_an_id_is_named_after_its_aggregate
+    names = { "Passes::Pass" => :pass_id, "OrderLine" => :order_line_id, "APIKey" => :api_key_id, "Mp3" => :mp3_id }
+
+    names.each { |name, id| assert_equal id, Pinky::Internal::Names.id_of(Struct.new(:name).new(name)) }
+  end
+end

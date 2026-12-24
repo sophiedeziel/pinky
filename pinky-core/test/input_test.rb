@@ -50,8 +50,8 @@ class InputTest < Minitest::Test
     assert_equal "passengers is missing", refusal(name: 7).message
   end
 
-  def test_a_refusal_says_no_next_step_of_its_own
-    assert_nil refusal({}).next
+  def test_a_refusal_says_what_to_do_next
+    assert_equal "Correct the input, and call again.", refusal({}).next
   end
 
   def test_the_input_is_declared_as_plain_data

@@ -64,7 +64,7 @@ module Pinky
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
       end
 
-      def fail_with(problem, next_step) = raise(ArgumentError, "#{problem}.\nNext: #{next_step}")
+      def fail_with(problem, next_step) = raise(Misuse, "#{problem}.\nNext: #{next_step}")
     end
   end
 end

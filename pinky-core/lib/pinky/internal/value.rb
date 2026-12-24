@@ -36,11 +36,11 @@ module Pinky
         def own_fields = (@own_fields ||= [])
       end
 
-      # Raises ArgumentError for values that don't fit the fields. A caller's input is judged by Input.judge instead,
+      # Raises Misuse, an ArgumentError, for values that don't fit the fields. A caller's input is judged by Input.judge instead,
       # which refuses.
       def initialize(**values)
         found = self.class.problem(values)
-        raise ArgumentError, found if found
+        raise Misuse, found if found
 
         values.each { |name, value| instance_variable_set(:"@#{name}", value.is_a?(String) ? -value : value) }
         freeze

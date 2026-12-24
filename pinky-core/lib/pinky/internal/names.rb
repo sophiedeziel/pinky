@@ -26,6 +26,16 @@ module Pinky
         raise ArgumentError, "refusal: #{code.inspect} is Pinky's own code: name the reason in the words of the domain"
       end
 
+      # The name of an aggregate's id: `:pass_id` for `Passes::Pass` (RFC 0008, "The DSL").
+      def self.id_of(aggregate) = :"#{words(aggregate).tr(" ", "_")}_id"
+
+      # A class's own name in words: "order line" for `Orders::OrderLine`.
+      def self.words(kind)
+        raise ArgumentError, "#{kind} needs a name: write it as class Name < …" unless kind.name
+
+        kind.name.split("::").last.gsub(/([A-Z]+)([A-Z][a-z])|([a-z\d])([A-Z])/, '\1\3 \2\4').tr("_", " ").downcase
+      end
+
       # Raises unless `sentence` can name a guard or a rule, which are known by their sentences (RFC 0008).
       def self.check_sentence(sentence)
         return if sentence.is_a?(String) && !sentence.strip.empty?
