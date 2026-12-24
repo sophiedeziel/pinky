@@ -21,6 +21,7 @@ module Pinky
         case name
         when "new" then New.run(rest)
         when "console" then Console.run(rest)
+        when "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
         end
         DONE

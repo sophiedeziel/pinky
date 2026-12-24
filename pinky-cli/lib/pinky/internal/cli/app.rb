@@ -7,6 +7,9 @@ module Pinky
       module App
         FILE = "app.rb"
 
+        # Loads the app, or raises Failure. An app that ends the program while it loads must not decide the exit code: with
+        # `exit 0`, a check of nothing would look like a pass. An Interrupt goes through, since it comes from the person.
+        # `exit!` can't be caught.
         def self.load
           file = File.expand_path(FILE)
           unless File.file?(file)
@@ -15,6 +18,12 @@ module Pinky
 
           begin
             require file
+          rescue SystemExit => e
+            raise Failure.new("The app doesn't load: it ends the program with exit code #{e.status} (#{e.class}#{place(e)})",
+                              "take exit and abort out of #{FILE} and the files it loads, then run this again.")
+          rescue NoMemoryError, SystemStackError => e
+            raise Failure.new("The app doesn't load: #{e.message} (#{e.class}#{place(e)})",
+                              "correct what #{FILE} runs while it loads, then run this again.")
           rescue StandardError, ScriptError, Violation => e
             # Pinky's own messages end with a next step already.
             problem, next_step = e.message.split("\nNext: ", 2)

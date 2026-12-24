@@ -3,4 +3,8 @@
 
 require "pinky-cli"
 
-exit Pinky::Internal::CLI.run(ARGV)
+# Registered before the app loads, so it runs last: an at_exit of the app can't change the exit code of a command that
+# has given one.
+code = nil
+at_exit { exit code if code }
+code = Pinky::Internal::CLI.run(ARGV)

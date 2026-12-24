@@ -84,6 +84,19 @@ class PnkTest < Minitest::Test
     assert_match(/^Buy more rides\.$/, out)
   end
 
+  def test_console_shows_answers_and_not_pinky_s_or_irb_s_internals
+    pnk("new", "ferry")
+    out, err, = pnk("console", inside: "ferry", typed: <<~'RUBY')
+      id = Passes.issue(rides: 3).value[:pass_id]
+      Passes.show_pass(pass_id: id)
+      Passes.use_rides(pass_id: id, rides: 9)
+    RUBY
+
+    assert_match(/^ok \{.*rides_left.*3\}$/, out)
+    assert_match(/^refused :not_enough_rides: the pass has enough rides \(Next: Buy more rides\.\)$/, out)
+    refute_match(/Internal|inspect mode/, out + err)
+  end
+
   def test_console_starts_on_an_empty_store
     pnk("new", "ferry")
     write("ferry/app.rb", "#{read("ferry/app.rb")}\nFIRST = Passes.issue(rides: 1).value[:pass_id]\n")
@@ -103,6 +116,40 @@ class PnkTest < Minitest::Test
     write("app.rb", "require 'pinky'\nclass Pass < Pinky::Aggregate\n  field :rides, Float\nend")
     assert_no_answer(/the type must be one of.*app\.rb:3\)\nNext: use one of these types\./, "console")
     assert_no_answer(/takes nothing/, "console", "ferry")
+  end
+
+  # A check of nothing must never look like a pass (printfarm, on #55).
+  def test_an_app_that_ends_the_program_gives_no_answer
+    { "exit" => /SystemExit/, "exit 0" => /SystemExit/, "exit 1" => /SystemExit/, "abort" => /SystemExit/,
+      "abort 'no database'" => /no database\n.*SystemExit/, "at_exit { exit 0 }\nexit 0" => /SystemExit/ }.each do |code, words|
+      write("app.rb", code)
+      assert_no_answer(words, "console")
+      assert_no_answer(/, at .*app\.rb:\d\)\nNext: take exit and abort out of app\.rb/, "console")
+    end
+  end
+
+  def test_an_app_that_runs_out_of_memory_or_stack_gives_no_answer
+    { "raise NoMemoryError, 'failed to allocate memory'" => /failed to allocate memory \(NoMemoryError, at .*app\.rb:1\)/,
+      "def again = again\nagain" => /stack level too deep \(SystemStackError, at .*app\.rb:1\)/ }.each do |code, words|
+      write("app.rb", code)
+      assert_no_answer(words, "console")
+      assert_no_answer(/\nNext: correct what app\.rb runs/, "console")
+    end
+  end
+
+  def test_an_app_can_not_change_the_exit_code_as_pnk_ends
+    write("app.rb", "at_exit { exit 0 }\nraise 'no'")
+    assert_no_answer(/doesn't load: no/, "console")
+
+    write("app.rb", "at_exit { exit 1 }")
+    assert_equal 0, pnk("console").last
+  end
+
+  def test_help_is_an_answer
+    out, err, code = pnk("--help")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(/^pnk new NAME .*^pnk console /m, out)
   end
 
   def test_a_command_that_does_not_exist
