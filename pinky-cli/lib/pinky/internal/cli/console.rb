@@ -14,7 +14,7 @@ module Pinky
           require "irb"
           # escape: irb has no signatures.
           irb = _ = IRB # steep:ignore UnknownConstant
-          irb.setup(nil, argv: [])
+          irb.setup(nil, argv: arguments)
           # Otherwise irb talks about itself when its input isn't a terminal. Someone's own setting is kept.
           irb.conf[:VERBOSE] = false if irb.conf[:VERBOSE].nil?
           # escape: irb adds this method to Binding, and Ruby's own signatures leave it out.
