@@ -40,8 +40,10 @@ module Pinky
       def play(step, made)
         operation = step.operation
         answer = Internal.call(operation, step.values.transform_values { |value| made.fetch(value, value) })
-        if answer.ok? && operation.verb == :creates
-          made[Run.made(operation.aggregate, made.size + 1)] = answer.value&.fetch(operation.id_name)
+        # An operation answers with a hash; only a listing answers with rows.
+        value = answer.value
+        if value.is_a?(Hash) && operation.verb == :creates
+          made[Run.made(operation.aggregate, made.size + 1)] = value.fetch(operation.id_name)
         end
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e

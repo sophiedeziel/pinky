@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    class Where < Data
+      include Condition
+
+      attr_reader listing: singleton(Listing)
+      attr_reader condition: Proc
+
+      def self.new: (listing: singleton(Listing), condition: Proc) -> instance
+      def initialize: (listing: singleton(Listing), condition: Proc) -> void
+      def sentence: () -> String
+    end
+  end
+end

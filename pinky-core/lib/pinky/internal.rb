@@ -13,6 +13,9 @@ module Pinky
     # Runs an operation and returns its answer. An app calls it through its module. `unnamed` holds the values given
     # without a name, which no operation takes.
     def self.call(operation, values, unnamed: [], store: Current.store) = Call.new(operation, store).run(values, unnamed)
+
+    # Runs a listing and returns its answer, whose value is a list of rows. An app calls it through its module.
+    def self.list(listing, values, unnamed: [], store: Current.store) = ListingCall.new(listing, store).run(values, unnamed)
   end
 end
 
@@ -21,17 +24,21 @@ require_relative "internal/names"
 require_relative "internal/field"
 require_relative "internal/value"
 require_relative "internal/input"
+require_relative "internal/answers"
 require_relative "internal/condition"
 require_relative "internal/rule"
 require_relative "internal/machine"
 require_relative "internal/evolve"
 require_relative "internal/guard"
+require_relative "internal/where"
 require_relative "internal/answer"
 require_relative "internal/declaration"
 require_relative "internal/transition"
 require_relative "internal/memory_store"
 require_relative "internal/current"
 require_relative "internal/call"
+require_relative "internal/listing_declaration"
+require_relative "internal/listing_call"
 require_relative "internal/run"
 require_relative "internal/search"
 

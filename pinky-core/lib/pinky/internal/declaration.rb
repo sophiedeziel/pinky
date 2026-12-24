@@ -61,17 +61,7 @@ module Pinky
         fail_with "reads, so it emits nothing", "remove emits, or use changes." if @operation.emits.any?
         fail_with "reads, so it decides nothing", "remove decide, or use changes." if decides?
         fail_with "reads, so nothing differs after it", "remove ensures, or use changes." if @operation.postconditions.any?
-        fail_with "reads and answers nothing", "add answers, with the fields to show." if @operation.answers.empty?
-
-        @operation.answers.each do |name, typed|
-          if typed
-            next if aggregate.method_defined?(name)
-
-            fail_with "answers #{name}, which #{aggregate} has no method for", "define it on the aggregate."
-          elsif aggregate.fields.none? { |field| field.name == name } && aggregate.machine&.name != name
-            fail_with "answers #{name}, which is not a field of #{aggregate}", "if a method computes it, write its type: #{name}: Integer."
-          end
-        end
+        Answers.check(@operation, aggregate, @operation.answers)
       end
 
       def check_events
