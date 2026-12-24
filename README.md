@@ -29,3 +29,9 @@ Starting fresh. Pinky began as a prototype inside a sample shop
 ([sophiedeziel/pinky-shop-sample](https://github.com/sophiedeziel/pinky-shop-sample), private), which stays as the
 reference and archive of what that prototype learned. No code is copied from it: this framework is written from
 scratch, with the prototype's lessons carried in its RFCs and its maintainers' instructions.
+
+## Licence and conduct
+
+Licence: Pinky is released under the [MIT Licence](LICENSE).
+
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).

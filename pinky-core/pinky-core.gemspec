@@ -8,8 +8,9 @@ Gem::Specification.new do |spec|
   spec.authors = ["Sophie Déziel"]
   spec.summary = "The core of Pinky, a framework where every operation is a contract."
   spec.homepage = "https://github.com/sophiedeziel/pinky"
+  spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"
-  spec.files = Dir["lib/**/*.rb", base: __dir__]
+  spec.files = Dir["lib/**/*.rb", "LICENSE", base: __dir__]
 
   # The core has no runtime dependency (RFC 0005).
 end
