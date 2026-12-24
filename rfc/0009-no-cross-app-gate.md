@@ -1,12 +1,12 @@
 # RFC 0009: Releases protect apps: no cross-app gate
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#36
 - **Amends:** RFC 0001, RFC 0005, RFC 0007 and RFC 0008 (the cross-app gate is removed)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #36)
 
 ## Summary
 
