@@ -1,0 +1,32 @@
+module Pinky
+  module Internal
+    class Evolve
+      class Line < Data
+        attr_reader event: event_class
+        attr_reader creation: bool
+        attr_reader change: Proc?
+
+        def self.new: (event: event_class, creation: bool, change: Proc?) -> instance
+      end
+
+      @aggregate: kind
+      @lines: Hash[event_class, Line]
+
+      def initialize: (kind aggregate) -> void
+      # escape: the block gets the app's own event and gives its own state (#49).
+      def creates: (event_class event) { (untyped) [self: kind] -> untyped } -> void
+      # escape: as for creates.
+      def on: (event_class event) ?{ (untyped, untyped) [self: kind] -> untyped } -> void
+      def lines: () -> Array[Line]
+      def apply: (Aggregate? state, Event event) -> Aggregate
+      def fold: (Array[Event] events, ?from: Aggregate?) -> Aggregate?
+
+      private
+
+      def add: (Line line) -> void
+      def change: (Line line, Aggregate? state, Event event) -> Aggregate
+      def move: (Aggregate? before, Aggregate after, Event event) -> Aggregate
+      def fail_with: (String problem, String next_step) -> bot
+    end
+  end
+end

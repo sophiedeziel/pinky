@@ -54,10 +54,12 @@ module Pinky
 
       # Stores the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
       def keep(id, events)
-        case @operation.verb
-        when :reads then return {}
-        when :creates then id = @store.create(kind, events)
-        when :changes then @store.append(kind, id, events)
+        return {} if @operation.verb == :reads
+
+        if id
+          @store.append(kind, id, events)
+        else
+          id = @store.create(kind, events)
         end
         { @operation.id_name => id }
       end

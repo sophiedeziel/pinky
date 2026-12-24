@@ -22,7 +22,11 @@ module Pinky
         end
 
         # The fields as declared, in order.
-        def fields = (superclass.respond_to?(:fields) ? superclass.fields : []) + own_fields
+        def fields
+          # escape: Ruby's own signature says only that a superclass is some class.
+          parent = superclass #: untyped
+          parent.respond_to?(:fields) ? parent.fields + own_fields : own_fields.dup
+        end
 
         # What is wrong with `values` for these fields, as a sentence, or nil when nothing is. The first field that is
         # wrong, in declared order, gives the answer, so the same values always get the same one.

@@ -64,9 +64,11 @@ module Pinky
 
       # A block runs with the aggregate's class as self, so that `new` makes a state.
       def change(line, state, event)
-        return state unless line.change
+        block = line.change
+        return state if state && !block
 
-        after = @aggregate.class_exec(*[state, event].compact, &line.change)
+        # escape: Ruby's own signature of class_exec wants a block written for this self, and this one comes from the app.
+        after = @aggregate.class_exec(*[state, event].compact, &(_ = block))
         return after if after.instance_of?(@aggregate)
 
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."

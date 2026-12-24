@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rake/testtask"
+require_relative "tasks/types"
 
 # A library is a top-level folder with a gemspec of the same name (RFC 0005).
 libraries = Dir["*/*.gemspec"].map { |gemspec| File.dirname(gemspec) }.sort
@@ -19,5 +20,11 @@ end
 
 desc "Run the tests of every library"
 task test: libraries.map { |library| "test:#{library}" }
+
+desc "Check the types of every library (RFC 0010)"
+task :types do
+  sh "bundle", "exec", "steep", "check", "--no-daemon", "--log-level=fatal"
+  libraries.each { |library| Types.new(library).check }
+end
 
 task default: :test

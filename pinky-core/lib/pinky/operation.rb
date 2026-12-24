@@ -17,7 +17,7 @@ module Pinky
 
       # Declares the events that `decide` may give. Without any, returns those declared.
       def emits(*events)
-        return @emits || [].freeze if events.empty?
+        return (@emits || []).freeze if events.empty?
         if @emits
           Internal.misdeclared "#{self} has two emits lines",
                                "name every event in one."
@@ -33,15 +33,16 @@ module Pinky
       end
 
       # Declares a guard: the call is refused with the code `refusal` unless the block holds.
-      def requires(sentence, **options, &condition)
-        guard = Internal::Guard.new(sentence:, condition:, **options)
+      # escape: refusal: is required, and has a default only so that leaving it out gets a message with a next step.
+      def requires(sentence, refusal: nil, next: nil, &condition) # steep:ignore DifferentMethodParameterKind, IncompatibleAssignment
+        guard = Internal::Guard.new(sentence:, condition:, refusal:, next:)
         check_new(sentence, guards)
         @guards = [*guards, guard].freeze
       end
 
       # Declares a postcondition: a rule comparing the state after with the state before and the input.
-      def ensures(sentence, **options, &condition)
-        rule = Internal::Rule.new(sentence:, condition:, **options)
+      def ensures(sentence, refusal: nil, next: nil, accept: nil, because: nil, &condition)
+        rule = Internal::Rule.new(sentence:, condition:, refusal:, next:, accept:, because:)
         check_new(sentence, postconditions)
         @postconditions = [*postconditions, rule].freeze
       end
@@ -50,7 +51,7 @@ module Pinky
       # otherwise. A name with a type is a method of the aggregate. Without any, returns those declared, as a hash of
       # names to a typed Internal::Field, or nil for a name alone.
       def answers(*names, **computed)
-        return @answers || {}.freeze if names.empty? && computed.empty?
+        return (@answers || {}).freeze if names.empty? && computed.empty?
         if @answers
           Internal.misdeclared "#{self} has two answers lines",
                                "name every value in one."
@@ -65,8 +66,8 @@ module Pinky
       end
 
       # The guards and the postconditions as declared, in order.
-      def guards = @guards || [].freeze
-      def postconditions = @postconditions || [].freeze
+      def guards = (@guards || []).freeze
+      def postconditions = (@postconditions || []).freeze
 
       # The name of the aggregate's id in the input and in the answer. Nobody declares it (RFC 0008, "The DSL").
       def id_name = Internal::Names.id_of(aggregate)

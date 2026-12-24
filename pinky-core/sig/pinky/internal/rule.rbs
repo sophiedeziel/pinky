@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    class Rule < Data
+      include Condition
+
+      LEVELS: Array[Symbol]
+
+      attr_reader sentence: String
+      attr_reader condition: Proc
+      attr_reader refusal: Symbol?
+      attr_reader next: String?
+      attr_reader accept: level?
+      attr_reader because: String?
+
+      def self.new: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> instance
+      def self.check_level: (level? level) -> void
+      def initialize: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> void
+    end
+  end
+end

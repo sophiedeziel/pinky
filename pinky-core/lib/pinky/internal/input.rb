@@ -25,9 +25,10 @@ module Pinky
       # With a block, declares the input's fields. Without one, returns the input class, which has no field until
       # some are declared.
       def input(&fields)
-        @input ||= Class.new(Input)
-        @input.class_eval(&fields) if fields
-        @input
+        # escape: Ruby's own signature of Class.new doesn't say that the class is under Input.
+        declared = @input ||= (_ = Class.new(Input))
+        declared.class_eval(&fields) if fields
+        declared
       end
     end
   end

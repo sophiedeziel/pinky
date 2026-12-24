@@ -1,0 +1,36 @@
+module Pinky
+  module Internal
+    class Machine
+      class Move < Data
+        attr_reader event: event_class
+        attr_reader from: Symbol?
+        attr_reader to: Symbol?
+        attr_reader refusal: Symbol?
+        attr_reader next: String?
+
+        def self.new: (event: event_class, from: Symbol?, to: Symbol?, refusal: Symbol?, next: String?) -> instance
+      end
+
+      attr_reader name: Symbol
+      attr_reader refusal: Symbol
+      attr_reader next: String?
+      attr_reader accept: level?
+      attr_reader because: String?
+      attr_reader moves: Array[Move]
+
+      def initialize: (Symbol? name, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> void
+      def on: (event_class event, ?from: Symbol?, ?to: Symbol?, ?refusal: Symbol?, ?next: String?) -> void
+      def refusal_for: (event_class event) -> [Symbol, String?]
+      def statuses: () -> Array[Symbol]
+      def allows?: (Symbol? status, event_class event) -> bool
+      def after: (Symbol? status, event_class event) -> Symbol?
+      def status_of: (Aggregate? state) -> Symbol?
+      def put: [S < Aggregate] (S state, Symbol? status) -> S
+
+      private
+
+      def check_refusal: (Move move) -> void
+      def move: (Symbol? status, event_class event) -> Move?
+    end
+  end
+end

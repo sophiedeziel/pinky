@@ -34,7 +34,7 @@ module Pinky
       end
 
       # The one of `known` that `name` most likely misspells, or nil.
-      def self.closest(name, known) = DidYouMean::SpellChecker.new(dictionary: known).correct(name).first
+      def self.closest(name, known) = DidYouMean::SpellChecker.new(dictionary: known).correct(name.to_s).first&.to_sym
 
       # Says that `name` isn't a field, and which one was probably meant.
       def self.unknown(name, meant)
