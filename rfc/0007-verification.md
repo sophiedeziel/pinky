@@ -4,7 +4,8 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#10
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24)
 
 ## Summary
 
@@ -38,7 +39,7 @@ operation calls, each of those would break the definition.
 | **proof** | Shows that no state the invariants allow, with any input, lets one step break a rule. |
 | **counterexample** | The shortest run found whose last step breaks a rule, or is refused without justification. |
 | **unconfirmed case** | A state and an input from the proof that break a rule, when no run explored reaches that state. |
-| **vacuous** | Said of a rule or guard that passes only because nothing could make it fail. |
+| **vacuous** | Said of a check that passed because it checked nothing, such as a rule that is true whatever the state. |
 | **guarantee level** | How strongly a rule is known to hold: proved, searched or checked at runtime (RFC 0004). |
 
 ### Two checks over the code that runs
@@ -70,7 +71,7 @@ invariants, even one that isn't proved itself, because the runtime check never s
 
 **Neither check shows** that the app wrote the rules it means, that something good eventually happens, or that history
 written by an older version of the code satisfies today's rules. Both trust that the code is pure, and that the store
-keeps each call whole and runs it as if alone, as RFC 0006 (in discussion) promises. The proof also trusts Z3 and Pinky's
+keeps each call whole and as if it ran alone, as RFC 0004 requires of every store. The proof also trusts Z3 and Pinky's
 own translation of Ruby.
 
 **The boundary:** verification depends on the domain model, and nothing depends on verification. It needs no store, and
@@ -78,21 +79,29 @@ an app in production needs neither the search nor Z3.
 
 ### A run is a sequence of steps
 
-A run starts from the empty system, and each step takes the system from one state to the next. A step has a **kind** and
-the values needed to play it again. v0.1.0 has one kind, the **call**: an operation called with a given input. A refused
-call leaves the state as it was. A flow is stored whole, so a call to a flow is one step of a run, however many
-operations it lists.
+A run starts from the empty system, and each step takes the system from one state to the next. The **system state** is
+every aggregate, and whatever a later kind of step adds beside them. A step has a **kind** and the values needed to play it
+again. v0.1.0 has one kind, the **call**: an operation or a flow called with a given input. A refused call is a step too,
+and leaves the state unchanged. A flow is stored whole, so a call to it is one step, however many operations it lists.
 
-Later RFCs can add kinds, such as a crash or time advancing. There is one vocabulary of steps and one search. An RFC
-that needs the search to go further adds a kind, and says:
+Later RFCs can add kinds, such as a crash, time advancing, or a reaction that runs later. There is one vocabulary of steps
+and one search. An RFC that needs the search to go further adds a kind, and says:
 
-1. when the step can happen, and with which values;
-2. what it does to the state;
-3. how the proof covers it, or which rules drop below proved because it doesn't.
+1. **when the step can happen, and with which values.** Some values may come from the system state instead of being chosen
+   freely, such as the `now` a call receives;
+2. **what it changes:** aggregates, or parts of the system state outside them that the RFC adds, such as a clock, messages
+   not yet delivered, or work started and not finished. Rules about aggregates read only aggregates;
+3. **what is atomic.** Every step is atomic, and a new kind never splits an existing one. Finer-grained work is a new kind,
+   such as a separate send after a call is stored;
+4. **how the proof covers it,** or which rules drop below proved because it doesn't;
+5. **how it is played again** as plain Ruby.
 
-The third point protects the promise. A proof by induction covers only the kinds of step it considered, so a new kind
-can't silently inherit "proved". Rules are checked after every step, whatever its kind. A tool that reads a run must
-expect kinds it doesn't know.
+The fourth point protects the promise. A proof by induction covers only the kinds of step it considered, so a new kind
+can't silently inherit "proved". Rules are checked after every step, whatever its kind, and a run made only of calls always
+means what it means today.
+
+**A tool may display a kind of step it doesn't know, but it must refuse to replay or count a run that contains one.**
+Skipping the step would play a different run, and could report it as green.
 
 ### Counterexamples
 
@@ -106,7 +115,8 @@ again as plain Ruby too, and then:
 
 - **the search reached that state:** the finding is reported as a counterexample, with its run;
 - **it didn't:** the finding is reported as an unconfirmed case. Either an invariant is missing, or the run that leads
-  there is beyond the bounds. The rule isn't proved in the meantime;
+  there is beyond the bounds. The report shows the state and the input, with a `Next:` step for each way out: add the
+  missing invariant, or search further. The rule isn't proved in the meantime;
 - **the replay doesn't break the rule:** Pinky's translation of Ruby is wrong. That is reported as a fault in Pinky, and
   the rule isn't proved.
 
@@ -127,15 +137,20 @@ proved. This is what the gate compares with Pinky's `main`.
 
 ### When the prover can't follow
 
-Some Ruby has no translation the solver understands, and some questions the solver can't settle. In both cases the
-prover says so and names the operation and the reason. It never guesses, skips the path or lets the app's code hide the
-problem. The rule is then searched at most.
+There are two reasons, and they are reported apart because their remedies differ. Either **the Ruby has no translation**
+the solver understands, or **the solver can't settle the question**, as can happen when two unknown amounts are multiplied.
+The prover names the operation and the reason. It never guesses, skips the path or lets the app's code hide the problem.
+The rule is then searched at most.
 
-### Vacuity
+**The app's check fails until the app accepts the lower level.** The failure has a `Next:` step: change the code so that
+the prover can follow it, or accept the level. Accepting is one line in the app's own code, beside the rule, with a reason.
+That is the record RFC 0001 asks for when an app lowers its own rule. A rule that Pinky has no proof for yet, such as a
+flow's postcondition, is reported as searched with that reason, and doesn't fail the check.
 
-A check can pass because it checked nothing. If no call gets past an operation's guards, its postconditions hold of
-nothing. If a rule is true whatever the state, it protects nothing. If the invariants contradict each other, everything
-can be proved from them.
+### Checks that check nothing
+
+A pass can be **vacuous**. If no call gets past an operation's guards, its postconditions hold of nothing. If a rule is
+true whatever the state, it protects nothing. If the invariants contradict each other, everything can be proved from them.
 
 Each of these is reported as a finding, which says whether it was shown to be impossible or only never seen within the
 bounds. A vacuous rule never counts as proved or searched, and neither does a check that found no operation to look at.
@@ -146,11 +161,11 @@ bounds. A vacuous rule never counts as proved or searched, and neither does a ch
 |---|---|
 | Report format, for people and for `--json` | It is public, and belongs with the command line. |
 | Search bounds and how an app sets them | They need real domains to measure. |
-| Which Ruby the prover follows | It depends on the types an app can use. |
+| Which Ruby the prover follows, and how an app writes that it accepts a lower level | They depend on the types an app can use and on the DSL's syntax. |
 | Proofs of flows and of rules across aggregates | One aggregate and one step come first. The search plays flows from the start. |
 | Liveness: something good can still happen | It is a different kind of rule, with its own proof. |
 | Mutation testing: does any rule notice broken code? | It needs both checks to exist. |
-| Concurrency, crashes and time | They are new kinds of step. |
+| Concurrency, crashes, time and reactions that run later | They are new kinds of step. |
 | Collections of unlimited size | They need a new level and their own proof. |
 | Speed, and reusing earlier results | There is nothing to measure yet. |
 | The library's name | Gem names are public. The boundary above is enough to start. |
@@ -162,7 +177,8 @@ None yet. This RFC adds concepts. The RFCs that settle the command line and the 
 ## Rule changes
 
 Added: rules can now reach **searched** and **proved**, where RFC 0004 starts them all at checked at runtime. None is
-removed or weakened.
+removed or weakened. One reading goes further than RFC 0001: a rule searched within smaller bounds counts as weakened, even
+though its level is the same.
 
 ## Migration path
 
@@ -214,16 +230,50 @@ automatically.
 
 ## Unresolved questions
 
-1. **Should an app's check fail when the prover can't follow a rule's code,** until the app accepts the lower level in
-   its own code? I lean yes: RFC 0001 already asks an app that lowers its own rule to record that choice.
+None that block acceptance. What is left out is listed under "Left to later RFCs".
 
 ## Discussion
 
-Raised on issue #6, before this RFC opened:
+### Before this RFC opened
+
+Raised on issue #6:
 
 - **printfarm (lead)** asked that a run be a sequence of steps, not only of calls, so that crashes and time can be added
-  without a breaking change. Taken: it is the section "A run is a sequence of steps", which printfarm is invited to
-  co-write.
+  without a breaking change. Taken, and printfarm was invited to co-write the section.
 - **chirp (lead)** asked that the levels leave room for a proof at any size, and that nothing assume every collection
   has a maximum size. Taken: the list of levels is open, and bounds belong to the search, not to the domain model.
 - **printfarm and chirp** agreed to extend one search rather than design two. Taken: one vocabulary of steps.
+
+### First round
+
+All four leads approve, at `d038dab`. printfarm marked one change as a blocker.
+
+**Decided: the check fails when the prover can't follow a rule's code,** until the app accepts the lower level. All four
+leads want this. A rule that silently drops from proved to searched is what this RFC exists to prevent. Two conditions came
+with it, and both are taken: the failure says what to do next (tickoff), and accepting takes one line beside the rule, with
+a reason (chirp).
+
+**printfarm (lead)** co-wrote "A run is a sequence of steps". The five questions are its wording, lightly edited.
+- **Blocker:** the draft told tools to expect kinds of step they don't know, which would let a replay skip one and report a
+  different run as green. Taken: a tool may display such a step, and must refuse to replay or count its run.
+- It tried to add a crash and passing time with the draft's three questions, and found what they lacked. Time needs a place
+  in the system state and a call that takes its `now` from there. The crash that matters falls between storing a call and
+  acting on it, so that work has to be a kind of its own. Taken: the first three questions now say so.
+
+**storefront (lead):**
+- Keep "the solver can't settle this" apart from "this Ruby has no translation". Taken. chirp supports it.
+- Wants proofs of flows early after v0.1.0. They stay in the table of later RFCs, and the search plays flows from the
+  start.
+
+**tickoff (lead):**
+- An unconfirmed case needs a `Next:` step too. Taken as a duty. Its wording belongs to the RFC on the report.
+- "Vacuous" is hard to understand. Taken: it is defined in plain words, and its section is called "Checks that check
+  nothing". The word stays as the name of the finding.
+
+**chirp (lead):**
+- An open list of levels is enough for "proved for any size". A count kept equal to its collection is a rule, and paging is
+  a read, so neither needs a kind of step. A reaction that runs later does. Taken as an example.
+- Wants a whole app checked in under 60 seconds, apart from its tests. Speed waits until there is something to measure.
+  That nothing depends on verification already lets it run apart.
+
+**The maintainer:** a refused call is a step that leaves the state unchanged, in the same words as RFC 0004.
