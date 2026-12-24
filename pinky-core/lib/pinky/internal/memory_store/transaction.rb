@@ -50,7 +50,7 @@ module Pinky
         # The history of every aggregate of a kind, by id, in a frozen hash. Their order means nothing (RFC 0006).
         def list(kind)
           check_open
-          @kept.fetch(kind, {}).merge(@changed.fetch(kind, {})).freeze
+          (@kept[kind] || {}).merge(@changed[kind] || {}).freeze
         end
 
         private

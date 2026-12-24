@@ -24,12 +24,13 @@ module Pinky
       def transaction
         @turn.synchronize do
           transaction = Transaction.new(@histories, @token) { @last_key += 1 }
-          begin
-            result = yield transaction
-          ensure
-            changed = transaction.close
-          end
-          keep(changed)
+          result =
+            begin
+              yield transaction
+            ensure
+              transaction.close
+            end
+          keep(transaction.close)
           result
         end
       end

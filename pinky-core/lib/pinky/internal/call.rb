@@ -58,10 +58,12 @@ module Pinky
 
       # Appends the events. An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
       def keep(transaction, id, events)
-        case @operation.verb
-        when :reads then return {}
-        when :creates then id = transaction.create(kind, events)
-        when :changes then transaction.append(id, events)
+        return {} if @operation.verb == :reads
+
+        if id
+          transaction.append(id, events)
+        else
+          id = transaction.create(kind, events)
         end
         { @operation.id_name => id }
       end

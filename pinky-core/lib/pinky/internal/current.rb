@@ -37,10 +37,12 @@ module Pinky
 
       def self.with(key, value)
         before = Fiber[key]
-        Fiber[key] = value
-        yield
-      ensure
-        Fiber[key] = before
+        begin
+          Fiber[key] = value
+          yield
+        ensure
+          Fiber[key] = before
+        end
       end
       private_class_method :with
     end
