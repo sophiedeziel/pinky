@@ -1,0 +1,108 @@
+# frozen_string_literal: true
+
+require "timeout"
+
+module Pinky
+  module Internal
+    module Prover
+      # The conditions can all hold, for example with these values: a hash from each unknown's name to an Integer.
+      Satisfiable = Data.define(:model)
+      # No values make all the conditions hold.
+      Unsatisfiable = Data.define
+
+      # Asks Z3, an outside program that reads SMT-LIB2. One process answers many questions, each from a clean start.
+      class Solver
+        # Z3 counts its own work and gives up at this limit, so an answer doesn't depend on how busy the machine is.
+        MAX_WORK = 5_000_000
+        # In seconds, for one question. Only for a Z3 that stops responding. IO#timeout would do, but it can crash
+        # Ruby 3.3 ("[BUG] rb_sys_fail_path_in").
+        TIMEOUT = 120
+        # Replaces what an equality defines before solving. In the prototype, two questions about a refund went from
+        # unfinished after 20 seconds to settled at once (docs/design/proofs.md, "A deterministic limit").
+        CHECK = "(check-sat-using (then simplify solve-eqs smt))"
+        OUT_OF_WORK = /canceled|resource limit/
+        private_constant :CHECK, :OUT_OF_WORK
+
+        def self.open(**)
+          solver = new(**)
+          yield solver
+        ensure
+          solver&.close
+        end
+
+        def initialize(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
+          @command = command
+          @max_work = max_work
+          @timeout = timeout
+        end
+
+        # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
+        def ask(conditions, unknowns)
+          answer = Timeout.timeout(@timeout) { answer_to(conditions, unknowns) }
+          answered = true
+          answer
+        rescue Timeout::Error
+          Unsettled.new("Z3 took more than #{@timeout} seconds")
+        ensure
+          # What Z3 still has to say must never be read as the answer to the next question.
+          close unless answered
+        end
+
+        def close
+          return unless @z3
+
+          Process.kill(:KILL, @z3.pid)
+          @z3.close
+          @z3 = nil
+        end
+
+        private
+
+        def answer_to(conditions, unknowns)
+          case answer = put(question(conditions, unknowns))
+          when "sat" then Satisfiable.new(unknowns.to_h { |name| [name, value_of(name)] })
+          when "unsat" then Unsatisfiable.new
+          when "unknown" then Unsettled.new(why_unknown)
+          else raise SolverFault, answer
+          end
+        end
+
+        def question(conditions, unknowns)
+          [
+            "(reset)",
+            "(set-option :rlimit #{@max_work})",
+            *unknowns.map { |name| "(declare-const #{Term::Unknown.new(name).to_smt} Int)" },
+            *conditions.map { |condition| "(assert #{condition.to_smt})" },
+            CHECK
+          ].join("\n")
+        end
+
+        def why_unknown
+          reason = put("(get-info :reason-unknown)")
+          reason.match?(OUT_OF_WORK) ? "Z3 reached its limit of #{@max_work} units of work" : "Z3 answered #{reason}"
+        end
+
+        def value_of(name)
+          case answer = put("(eval #{Term::Unknown.new(name).to_smt} :completion true)")
+          when /\A\d+\z/ then Integer(answer, 10)
+          when /\A\(- (\d+)\)\z/ then -Integer($1, 10)
+          else raise SolverFault, answer
+          end
+        end
+
+        def put(text)
+          z3.puts(text)
+          z3.gets&.chomp or raise SolverFault, "it stopped"
+        rescue Errno::EPIPE
+          raise SolverFault, "it stopped"
+        end
+
+        def z3
+          @z3 ||= IO.popen([@command, "-in", "-smt2"], "r+", err: %i[child out]).tap { |io| io.sync = true }
+        rescue Errno::ENOENT
+          raise SolverMissing, @command
+        end
+      end
+    end
+  end
+end
