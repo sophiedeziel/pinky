@@ -1,0 +1,17 @@
+module Pinky
+  class Flow
+    self.@parts: Array[Internal::Part]?
+    self.@postconditions: Array[Internal::Rule]?
+    self.@plan: Internal::FlowDeclaration::Plan?
+
+    def self.part: (singleton(Operation) operation, **Symbol renames) -> void
+    # escape: the block gets the app's own aggregates and input, which only the app's generated signatures can name (#49).
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Internal::level?, ?because: String?) { (*untyped) -> bool } -> void
+    def self.parts: () -> Array[Internal::Part]
+    def self.postconditions: () -> Array[Internal::Rule]
+    def self.plan: () -> Internal::FlowDeclaration::Plan
+
+    private def self.forget: () -> void
+    private def self.inherited: (Class kind) -> void
+  end
+end

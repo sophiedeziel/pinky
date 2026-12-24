@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    class Part < Data
+      attr_reader operation: singleton(Operation)
+      attr_reader renames: Hash[Symbol, Symbol]
+
+      def self.new: (operation: singleton(Operation), renames: Hash[Symbol, Symbol]) -> instance
+      def ours: (Symbol theirs) -> Symbol
+      def needs: () -> Array[Field]
+      def id_name: () -> Symbol
+      def aggregate_name: () -> Symbol
+    end
+  end
+end

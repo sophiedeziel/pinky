@@ -18,8 +18,8 @@ module Pinky
       Internal.misdeclared "#{mod} includes Pinky::Module", "write extend Pinky::Module."
     end
 
-    # Names the operations and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run `Board`.
-    # Without any, returns those declared.
+    # Names the operations, flows and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run
+    # `Board`. Without any, returns those declared.
     def exposes(*names)
       return (@exposes || []).freeze if names.empty?
 
@@ -32,8 +32,9 @@ module Pinky
           called = operation(name)
           next Internal.list(called, values, unnamed:) if called < Listing
 
-          # escape: Steep doesn't narrow the union by the comparison above.
-          Internal.call(_ = called, values, unnamed:)
+          # escape: Steep doesn't narrow the union by the comparisons here.
+          runs = _ = called
+          called < Flow ? Internal.run_flow(runs, values, unnamed:) : Internal.call(runs, values, unnamed:)
         end
       end
       shown
@@ -50,6 +51,7 @@ module Pinky
 
         found = const_get(constant, false)
         offered_listing(found) if found.is_a?(::Class) && found < Listing
+        offered_flow(found) if found.is_a?(::Class) && found < Flow
       end
       shown
     end
@@ -94,22 +96,29 @@ module Pinky
       operation(name) unless autoload?(constant, false)
     end
 
-    # The operation or the listing that a call's name stands for.
+    # The operation, the flow or the listing that a call's name stands for.
     def operation(name)
       constant = inside.find { |c| Internal::Names.snake(c) == name }
       found = const_get(constant, false) if constant
       return offered_listing(found) if found.is_a?(::Class) && found < Listing && offers.include?(name)
-      return found if found.is_a?(::Class) && (found < Operation || found < Listing)
+      return offered_flow(found) if found.is_a?(::Class) && found < Flow && offers.include?(name)
+      return found if found.is_a?(::Class) && (found < Operation || found < Flow || found < Listing)
 
       wanted = name.name.split("_").map(&:capitalize).join
-      Internal.misdeclared "#{self} shows #{name}, but #{constant ? "#{constant} is not an operation or a listing" : "has no #{wanted}"}",
-                           "define class #{wanted} < Pinky::Operation or Pinky::Listing in it, or correct the name."
+      Internal.misdeclared "#{self} shows #{name}, but #{constant ? "#{constant} is not an operation, a flow or a listing" : "has no #{wanted}"}",
+                           "define class #{wanted} < Pinky::Operation, Pinky::Flow or Pinky::Listing in it, or correct the name."
     end
 
     # Nothing is decided from a listing, so no flow may use one (RFC 0006, "Listing many aggregates").
     def offered_listing(listing)
       Internal.misdeclared "#{self} offers #{listing}, which is a listing",
                            "write it in exposes: a listing is never a part of a flow, since nothing is decided from it."
+    end
+
+    # A part of a flow is one operation, so a flow is never one (RFC 0008, "part").
+    def offered_flow(flow)
+      Internal.misdeclared "#{self} offers #{flow}, which is a flow",
+                           "write it in exposes, or offer the operations it runs: a part of a flow is one operation."
     end
 
     def method_missing(name, ...)

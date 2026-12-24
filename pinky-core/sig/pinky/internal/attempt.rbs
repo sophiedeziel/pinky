@@ -1,0 +1,31 @@
+module Pinky
+  module Internal
+    class Attempt
+      class Done < Data
+        attr_reader before: Aggregate?
+        attr_reader after: Aggregate
+        # escape: as for Answer#value.
+        attr_reader value: Hash[Symbol, untyped]
+
+        # escape: as for Answer#value.
+        def self.new: (before: Aggregate?, after: Aggregate, value: Hash[Symbol, untyped]) -> instance
+      end
+
+      NOT_FOUND_NEXT: String
+      OTHER_STORE_NEXT: String
+
+      @operation: singleton(Operation)
+
+      def initialize: (singleton(Operation) operation) -> void
+      def judge: (given values) -> ([Id?, Input] | Refusal)
+      def run: (_Transaction transaction, Id? id, Input input) -> (Done | Refusal)
+
+      private
+
+      def kind: () -> kind
+      def load: (_Transaction transaction, Id id) -> Aggregate?
+      def keep: (_Transaction transaction, Id? id, Array[Event] events) -> Id
+      def not_found: (bool made_here) -> Refusal
+    end
+  end
+end

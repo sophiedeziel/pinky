@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "objspace"
 require "set"
 
 module Pinky
@@ -23,6 +24,25 @@ module Pinky
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         PURE = "take it out: decide, evolve, guards and rules are pure"
         private_constant :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+
+        # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
+        # saying so, and it may have been made before the walk, so every proc is looked at.
+        def self.hidden_lookup
+          found = ObjectSpace.each_object(Proc).any? do |code|
+            code.lambda? && code.source_location.nil? && kept_by(code).any? { |kept| Hash === kept && kept.compare_by_identity? }
+          end
+          return unless found
+
+          NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
+                            next_step: "use a Hash without compare_by_identity", location: "an unknown place")
+        end
+
+        # What Ruby's own part of the proc refers to.
+        def self.kept_by(code)
+          inside = ObjectSpace.reachable_objects_from(code) || []
+          inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] }
+        end
+        private_class_method :kept_by
 
         def initialize
           @walk = nil

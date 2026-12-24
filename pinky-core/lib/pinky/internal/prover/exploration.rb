@@ -40,8 +40,8 @@ module Pinky
         private
 
         def follow_all
-          changed = RubysOwn.changed
-          return [path([], changed)] if changed
+          refused = RubysOwn.changed || Watch.hidden_lookup
+          return [path([], refused)] if refused
 
           # escape: an empty list doesn't say what it will hold.
           followed = [] #: Array[Path]

@@ -38,6 +38,9 @@ module Pinky
       # Runs a step that no call makes, for the proof. A call made inside it is refused as in production.
       def self.judging(&) = with(:pinky_in_call, true, &)
 
+      # Whether a Current.transaction is open here: one a refusal leaves nothing of.
+      def self.in_transaction? = Fiber[:pinky_in_call] ? true : false
+
       def self.with(key, value)
         before = Fiber[key]
         begin

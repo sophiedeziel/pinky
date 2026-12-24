@@ -19,8 +19,8 @@ module Pinky
 
         CHANGING = "it doesn't do the same thing each time it runs"
         KEPT = "it keeps an unknown value after its path has ended"
-        # Frames of the prover itself and of Ruby's own library say nothing about the app's code.
-        OWN_FRAMES = [__dir__, "<internal:"].freeze
+        # Frames of Pinky itself and of Ruby's own library say nothing about the app's code.
+        OWN_FRAMES = ["#{File.expand_path("../..", __dir__)}/", "<internal:"].freeze
         PURE = "make it give the same answer for the same values, and keep nothing between calls"
         private_constant :CHANGING, :KEPT, :OWN_FRAMES, :PURE
 

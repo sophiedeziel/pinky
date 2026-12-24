@@ -18,6 +18,20 @@ module Pinky
       end
 
       def self.refusal(problem) = Refusal.new(code: :invalid_input, message: problem, next: REFUSED_NEXT)
+
+      # An input made of fields declared elsewhere, such as a flow's, which are its parts' (RFC 0008, "The DSL").
+      def self.of(fields)
+        # escape: Ruby's own signature of Class.new doesn't say that the class is under Input.
+        input = (_ = Class.new(Input)) #: singleton(Input)
+        fields.each { |field| input.adopt(field) }
+        input
+      end
+
+      # Adds a field that was judged fit where it was declared.
+      def self.adopt(field)
+        own_fields << field
+        attr_reader field.name
+      end
     end
 
     # `input { field … }`, for a class that takes input, such as an operation.

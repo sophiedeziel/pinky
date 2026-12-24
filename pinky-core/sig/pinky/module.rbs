@@ -17,8 +17,9 @@ module Pinky
     def check_shown: (String line, Symbol name) -> void
     def inside: () -> Array[Symbol]
     def const_added: (Symbol constant) -> void
-    def operation: (Symbol name) -> (singleton(Operation) | singleton(Listing))
+    def operation: (Symbol name) -> (singleton(Operation) | singleton(Flow) | singleton(Listing))
     def offered_listing: (singleton(Listing) listing) -> bot
+    def offered_flow: (singleton(Flow) flow) -> bot
     # escape: Ruby hands over whatever the unknown call was given.
     def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
   end

@@ -26,11 +26,12 @@ module Pinky
       end
 
       # One operation against one rule. `findings` are the ways it goes wrong, and `gaps` the reasons why the prover can't
-      # say: each a NoTranslation, an Unsettled or a NoCreation. `paths` and `questions` say what it cost.
+      # say: each a NoTranslation, an Unsettled or a PinkyGap, or a NoCreation. `paths` and `questions` say what it cost.
       Step = Data.define(:operation, :findings, :gaps, :paths, :questions) do
         # @implements Step
 
-        def proved? = findings.empty? && gaps.empty?
+        # A step on which nothing was followed proves nothing.
+        def proved? = paths.positive? && findings.empty? && gaps.empty?
       end
 
       # A step that goes wrong when it is played again as plain Ruby, or that should have. `state` is the state before, nil
@@ -48,6 +49,10 @@ module Pinky
                       "Next: add an operation that creates it."
       end
 
+      # A rule that Pinky can't prove yet, whatever the app does (RFC 0007, "When the prover can't follow").
+      PinkyGap = Data.define(:message)
+      FLOWS = PinkyGap.new("Pinky can't prove the postcondition of a flow yet. This is a gap in Pinky, so the app has nothing to change.")
+
       def self.run(*modules, bounds: Search::BOUNDS)
         reached = Reached.new
         search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
@@ -64,6 +69,7 @@ module Pinky
         @aggregates = (defined.select { |c| c < Aggregate } + all.select { |o| defined.include?(o) }.map(&:aggregate)).uniq
         @operations = all.select { |operation| @aggregates.include?(operation.aggregate) }
         @operations.each { |operation| Declaration.check(operation) }
+        @flows = defined.select { |c| c < Flow }
         @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.send(:operation, name) } }
       end
 
@@ -74,7 +80,7 @@ module Pinky
           about_state = [*aggregate.invariants, *aggregate.machine].map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
-        Result.new(claims:, search: @search)
+        Result.new(claims: claims + @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }, search: @search)
       end
 
       private
@@ -82,18 +88,27 @@ module Pinky
       def on_state(aggregate, rule, operations)
         steps = operations.map { |operation| step(operation, rule) }
         if operations.none? { |operation| operation.verb == :creates }
-          steps.unshift(Step.new(operation: nil, findings: [], gaps: [NoCreation.new(aggregate)], paths: 0, questions: 0))
+          steps.unshift(unproved(NoCreation.new(aggregate)))
         end
         Claim.new(on: aggregate, rule:, steps:)
       end
 
+      # Its parts are operations, so an invariant that is proved holds in a flow too. Its own rules aren't proved.
+      def of_flow(flow, rule) = Claim.new(on: flow, rule:, steps: [unproved(FLOWS)])
+
+      def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
+
       def step(operation, rule)
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
-                                                 exposed: @exposed.include?(operation), solver: @solver).judge
+                                                 exposed: @exposed.include?(operation), solver: @solver,
+                                                 bounds: @search.bounds).judge
         end
         findings = cases.flat_map(&:findings).uniq(&:kind)
-        findings = [missed(operation, rule)] if cases.all?(&:proved?) && violation(operation, rule)
+        found = violation(operation, rule)
+        if found && findings.none? { |finding| finding.kind == :counterexample }
+          findings.unshift(cases.all?(&:proved?) ? missed(operation, found.run) : searched(found))
+        end
         Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths), questions: cases.sum(&:questions))
       end
 
@@ -114,11 +129,18 @@ module Pinky
       end
 
       # The search and the proof run the same code, so they can't disagree unless the prover missed something.
-      def missed(operation, rule)
-        run = violation(operation, rule)&.run
+      def missed(operation, run)
         Finding.new(kind: :fault, state: nil, input: nil, run:,
                     message: "Pinky's prover says that #{operation} can't break this rule, and the search found a run that does.\n" \
                              "Next: report this run to Pinky: it is a bug in Pinky, not in the app.")
+      end
+
+      # What the search found, for a rule that the prover can't follow.
+      def searched(found)
+        *before, last = found.run.steps
+        id = last.values[last.operation.id_name]
+        Finding.new(kind: :counterexample, state: @reached.after(before, id), input: last.values.except(last.operation.id_name),
+                    run: found.run, message: found.message)
       end
     end
   end

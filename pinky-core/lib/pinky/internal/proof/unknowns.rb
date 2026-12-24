@@ -28,8 +28,8 @@ module Pinky
           end
         end
 
-        # Real values for what the solver found. The ids are those of a run's aggregates, counted from 1. Any other number
-        # is an id that no run makes.
+        # Real values for what the solver found. A number from 1 is the place of an id in `ids`. Any other
+        # number is an id that no run makes.
         def plain(model, ids)
           @fields.zip(@names).to_h do |field, name|
             integer = model.fetch(name)
@@ -40,12 +40,12 @@ module Pinky
           end
         end
 
-        # Says that each field has the value it has in `state`.
+        # Says that each field has the value it has in `state`, whose ids are all in `ids`.
         def same_as(state, ids)
           terms = @fields.zip(@names).map do |field, name|
             value = state.public_send(field.name)
             integer = if value.is_a?(String) then value.length
-                      elsif value.is_a?(Id) then number(value, ids)
+                      elsif value.is_a?(Id) then ids.index(value).to_i + 1
                       else value
                       end
             Prover::Term.apply(:"=", Prover::Term::Unknown.new(name), Prover::Term::Constant.new(integer))
@@ -72,12 +72,6 @@ module Pinky
         end
 
         def id(integer, ids) = integer.between?(1, ids.size) ? ids.fetch(integer - 1) : Internal.id(Aggregate, "no. #{integer}")
-
-        # An id that isn't one of the run's gets a number of its own, below those.
-        def number(id, ids)
-          index = ids.index(id)
-          index ? index + 1 : -id.hash.abs
-        end
       end
     end
   end

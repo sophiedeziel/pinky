@@ -5,21 +5,28 @@ module Pinky
     class Proof
       # Every state that the search reached, with the run that leads to it, the shortest runs first.
       class Reached
-        # An aggregate's state, its id, every id in the system then, and the steps that lead there.
+        # An aggregate's state, its id, every id known then, and the steps that lead there.
         Place = Data.define(:id, :state, :ids, :steps)
 
         def initialize
           @places = {}
+          @systems = {}
         end
 
         def add(system, steps)
+          @systems[steps] = system
           system.each do |id, state|
-            place = Place.new(id:, state:, ids: system.keys, steps:)
+            # Also those that no run makes, which a field can hold.
+            ids = system.keys | state.to_h.values.grep(Id)
+            place = Place.new(id:, state:, ids:, steps:)
             (@places[[id.kind, status(state)]] ||= []) << place
           end
         end
 
         def of(aggregate, status) = @places.fetch([aggregate, status], [])
+
+        # The state of the aggregate `id` after these steps, or nil.
+        def after(steps, id) = @systems.dig(steps, id)
 
         private
 

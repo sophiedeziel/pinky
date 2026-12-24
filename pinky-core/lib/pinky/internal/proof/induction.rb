@@ -11,7 +11,7 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, solver:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, solver:, bounds:)
           @operation = operation
           @rule = rule
           @status = status
@@ -19,6 +19,7 @@ module Pinky
           @reached = reached
           @exposed = exposed
           @solver = solver
+          @bounds = bounds
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
           @input = Unknowns.new("input", operation.input.fields)
           @questions = 0
@@ -139,19 +140,18 @@ module Pinky
         end
 
         def unconfirmed_message(problem, before, input)
-          bounds = Search::BOUNDS
           <<~TEXT.chomp
             #{problem.split("\nNext: ").first}
             This happens from #{before ? before.inspect : "nothing"} with #{input.inspect}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, correct the operation, or search further than #{bounds.steps} steps to see that run.
+            Next: if a run can, correct the operation or its guards#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
           TEXT
         end
 
         def why_unconfirmed
           return "The search didn't reach that state, so it may be impossible." if @exposed
 
-          "#{@operation} isn't exposed, so no run calls it alone."
+          "#{@operation} isn't exposed, so the search doesn't call it."
         end
 
         # Plain Ruby doesn't go wrong where the prover did. When a value was lost in words on the way, that may be why.
