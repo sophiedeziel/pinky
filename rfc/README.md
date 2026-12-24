@@ -1,4 +1,9 @@
 # RFCs
 
-One file per proposal, `NNNN-short-name.md`, opened as a pull request. RFC 0001 defines the process itself and is
-the first one to be written.
+Every lasting decision about Pinky is an RFC: one file per proposal, `NNNN-short-name.md`, opened as a pull request,
+discussed in its comments and decided by the product owner. [RFC 0001](0001-how-rfcs-work.md) defines the process.
+Start a new one from [`0000-template.md`](0000-template.md).
+
+| RFC | Title | Status |
+|---|---|---|
+| [0001](0001-how-rfcs-work.md) | How RFCs work | discussion |
