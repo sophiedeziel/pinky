@@ -10,14 +10,14 @@ module Pinky
     class << self
       # With a block, declares what each event does to the state. Without one, returns the table of those lines.
       def evolve(&lines)
-        @evolve ||= Internal::Evolve.new(self)
-        @evolve.instance_eval(&lines) if lines
-        @evolve
+        table = @evolve ||= Internal::Evolve.new(self)
+        table.instance_eval(&lines) if lines
+        table
       end
 
       # Declares a rule about one state, which must hold after every step.
-      def invariant(sentence, **options, &condition)
-        rule = Internal::Rule.new(sentence:, condition:, **options)
+      def invariant(sentence, refusal: nil, next: nil, accept: nil, because: nil, &condition)
+        rule = Internal::Rule.new(sentence:, condition:, refusal:, next:, accept:, because:)
         if invariants.any? { |r| r.sentence == sentence }
           Internal.misdeclared "the invariant #{sentence.inspect} is declared twice",
                                "remove one, or say how they differ: a sentence names its rule."
@@ -28,24 +28,24 @@ module Pinky
 
       # With a block, declares which events may happen in which status, and where each one leads. The state then reads
       # its status by `name`, and only the machine writes it. Without one, returns the machine, or nil.
-      def machine(name = nil, **options, &moves)
+      def machine(name = nil, refusal: nil, next: nil, accept: nil, because: nil, &moves)
         return @machine unless name || moves
         Internal.misdeclared "#{self} has two machines", "keep one: an aggregate has one status." if @machine
 
-        machine = Internal::Machine.new(name, **options)
-        Internal.misdeclared "the machine #{name} needs a block", "add do … end, with its on lines." unless moves
-        if method_defined?(name)
-          Internal.misdeclared "#{self} has a method #{name} already",
+        machine = Internal::Machine.new(name, refusal:, next:, accept:, because:)
+        Internal.misdeclared "the machine #{machine.name} needs a block", "add do … end, with its on lines." unless moves
+        if method_defined?(machine.name)
+          Internal.misdeclared "#{self} has a method #{machine.name} already",
                                "remove the field or the method: the machine alone writes the status."
         end
 
         machine.instance_eval(&moves)
-        attr_reader name
+        attr_reader machine.name
         @machine = machine
       end
 
       # The invariants as declared, in order.
-      def invariants = @invariants || [].freeze
+      def invariants = (@invariants || []).freeze
 
       private
 

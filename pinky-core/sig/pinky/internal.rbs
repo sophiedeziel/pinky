@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    # An aggregate's class, an event's class, and the types a field may have.
+    type kind = singleton(Aggregate)
+    type event_class = singleton(Event)
+    type field_type = singleton(Integer) | singleton(String) | singleton(Id)
+    type field_value = Integer | String | Id
+    type level = :proved | :searched | :runtime
+
+    # What an operation answers with: a name, and the field that types it when a method computes it.
+    type answers = Hash[Symbol, Field?]
+
+    # escape: a caller may give anything, under any key, until the input is judged.
+    type given = Hash[untyped, untyped]
+
+    STORE: StandIn
+
+    def self.id: (kind kind, _ToS key) -> Id
+    def self.misdeclared: (String problem, String next_step) -> bot
+    def self.call: (singleton(Operation) operation, given values, ?unnamed: Array[top], ?store: StandIn) -> Answer
+  end
+end

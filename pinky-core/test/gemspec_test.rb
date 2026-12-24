@@ -9,6 +9,11 @@ class GemspecTest < Minitest::Test
     assert_empty GEMSPEC.runtime_dependencies
   end
 
+  def test_the_gem_ships_its_signatures
+    assert_includes GEMSPEC.files, "sig/pinky/operation.rbs"
+    assert_includes GEMSPEC.files, "sig/manifest.yaml"
+  end
+
   # A gem can only package files of its own folder, so it holds a copy.
   def test_the_gem_ships_the_licence_of_the_repository
     assert_equal "MIT", GEMSPEC.license

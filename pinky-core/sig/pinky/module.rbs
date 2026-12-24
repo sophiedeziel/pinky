@@ -1,0 +1,24 @@
+module Pinky
+  # What `extend Pinky::Module` gives a Ruby module.
+  module Module : ::Module
+    @exposes: Array[Symbol]?
+    @offers: Array[Symbol]?
+    @inside: Array[Symbol]?
+
+    def self.extended: (::Module mod) -> void
+    def self.included: (::Module mod) -> void
+
+    def exposes: (*Symbol names) -> Array[Symbol]
+    def offers: (*Symbol names) -> Array[Symbol]
+
+    private
+
+    def show: (String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
+    def check_shown: (String line, Symbol name) -> void
+    def inside: () -> Array[Symbol]
+    def const_added: (Symbol constant) -> void
+    def operation: (Symbol name) -> singleton(Operation)
+    # escape: Ruby hands over whatever the unknown call was given.
+    def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+  end
+end

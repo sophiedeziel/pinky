@@ -15,7 +15,8 @@ module Pinky
       def check
         fail_with "doesn't say what it acts on", "add creates, changes or reads, with the aggregate." unless @operation.verb
 
-        check_machine if aggregate.machine
+        machine = aggregate.machine
+        check_machine(machine) if machine
         check_input
         @operation.verb == :reads ? check_read : check_events
         check_blocks
@@ -26,8 +27,7 @@ module Pinky
       def aggregate = @operation.aggregate
 
       # The machine and evolve name the same events, and agree on which ones create.
-      def check_machine
-        machine = aggregate.machine
+      def check_machine(machine)
         creating = aggregate.evolve.lines.to_h { |line| [line.event, line.creation] }
         (creating.keys - machine.moves.map(&:event)).each do |event|
           misfit "evolves on #{event}, which its machine has no line for", "add on #{event} to the machine."

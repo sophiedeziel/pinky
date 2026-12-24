@@ -6,6 +6,7 @@ module Pinky
     # code of the guards that keep the rule, and `next` what they tell the caller to do. `accept` and `because` record
     # that the app settles for a lower level of guarantee; the check judges them (RFC 0008, "Accepting a lower level").
     Rule = Data.define(:sentence, :condition, :refusal, :next, :accept, :because) do
+      # @implements Rule
       include Condition
 
       def initialize(sentence:, condition:, refusal: nil, next: nil, accept: nil, because: nil)

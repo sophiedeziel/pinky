@@ -1,0 +1,18 @@
+module Pinky
+  class Id
+    @kind: Internal::kind
+    @key: String
+
+    attr_reader kind: Internal::kind
+
+    def initialize: (Internal::kind kind, String key) -> void
+    def ==: (Object other) -> bool
+    alias eql? ==
+    def hash: () -> Integer
+    def inspect: () -> String
+    alias to_s inspect
+
+    # Protected in Ruby. RBS has no word for that.
+    attr_reader key: String
+  end
+end

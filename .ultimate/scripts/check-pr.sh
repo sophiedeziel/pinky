@@ -17,11 +17,14 @@ unset GH_TOKEN
 bundle install --quiet
 profile="(version 1)(allow default)(deny network*)(allow network* (local unix))
 (deny file-read* (subpath \"$HOME/.ultimate/bots\") (subpath \"$HOME/.ssh\") (subpath \"$HOME/.config/gh\"))"
-set +e
-sandbox-exec -p "$profile" bundle exec rake test > "$dir/check.log" 2>&1
-code=$?
-set -e
-tail -n 25 "$dir/check.log"
-echo
-echo "PR #$n at $head, merged with main at $base: bundle exec rake test exited $code (sandboxed, no network). Log: $dir/check.log"
+code=0
+summary=""
+for task in test types; do
+  log="$dir/check-$task.log"
+  if sandbox-exec -p "$profile" bundle exec rake "$task" > "$log" 2>&1; then result=0; else result=$?; code=1; fi
+  tail -n 25 "$log"
+  echo
+  summary="$summary${summary:+; }bundle exec rake $task exited $result"
+done
+echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network). Logs: $dir/check-*.log"
 exit $code

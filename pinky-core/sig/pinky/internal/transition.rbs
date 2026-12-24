@@ -1,0 +1,35 @@
+module Pinky
+  module Internal
+    class Transition
+      class Accepted < Data
+        attr_reader events: Array[Event]
+        attr_reader after: Aggregate
+        # escape: as for Answer#value.
+        attr_reader value: Hash[Symbol, untyped]
+
+        # escape: as for Answer#value.
+        def self.new: (events: Array[Event], after: Aggregate, value: Hash[Symbol, untyped]) -> instance
+      end
+
+      @operation: singleton(Operation)
+
+      def initialize: (singleton(Operation) operation) -> void
+      def run: (Aggregate? before, Input input) -> (Accepted | Refusal)
+      def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
+
+      private
+
+      def machine: () -> Machine?
+      def wrong_status: (Aggregate? before) -> Refusal?
+      def status_words: (Symbol? status) -> String
+      def step: (Aggregate? state, Event event) -> Aggregate
+      def refusal: (Guard guard) -> Refusal
+      def decide: (Array[Aggregate | Input] given) -> Array[Event]
+      # escape: as for Answer#value.
+      def read: (Aggregate state) -> Hash[Symbol, untyped]
+      # escape: as for Answer#value.
+      def values_of: (Array[Event] events) -> Hash[Symbol, untyped]
+      def violated: (String problem, String next_step) -> bot
+    end
+  end
+end
