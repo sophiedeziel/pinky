@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "pp"
 require "pinky"
 
 # Calls to the ferry company of RFCs 0004 and 0008.
@@ -127,6 +128,20 @@ class OperationTest < Minitest::Test
     assert_nil answer.value
     assert_equal [:too_many, "a group boards together", "Split the group."], answer.refusal.deconstruct
     assert_equal 2, places_left(id)
+  end
+
+  # What the console shows. PP is what irb prints with.
+  def test_an_answer_is_shown_in_plain_words
+    id = scheduled(2)
+    shown = {
+      call(ShowSailing, sailing_id: id) => "ok #{{ capacity: 2, places_left: 2 }.inspect}",
+      call(Board, sailing_id: id, passengers: 11) => "refused :too_many: a group boards together (Next: Split the group.)",
+      call(Schedule, capacity: 1) => "refused :too_small: a ferry is not a raft"
+    }
+
+    shown.each { |answer, text| assert_equal [text, text, "#{text}\n"], [answer.inspect, answer.to_s, answer.pretty_inspect] }
+    refusal = call(Schedule, capacity: 1).refusal
+    assert_equal ["refused :too_small: a ferry is not a raft"] * 2, [refusal.inspect, refusal.pretty_inspect.chomp]
   end
 
   def test_a_guard_takes_the_next_step_of_a_rule_with_its_code

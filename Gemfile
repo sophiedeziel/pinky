@@ -3,6 +3,7 @@
 source "https://rubygems.org"
 
 gem "pinky-core", path: "pinky-core"
+gem "pinky-cli", path: "pinky-cli"
 
 gem "minitest"
 gem "rake"
