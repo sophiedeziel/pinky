@@ -9,29 +9,32 @@
   2026-12-24) · accepted 2026-12-24 (merged as PR #43)
 
 ## Summary
-Steepisatoolthatfindsmistakessuchasamistypednamebeforethecoderuns.RBSisthefileformatitreads.Nobodyneedseithertouse
-Pinky.
+Steep is a tool that finds mistakes such as a mistyped name before the code runs. RBS is the file format it reads.
+Nobody needs either to use Pinky.
 
-Pinky'sowncodeistype-checkedbySteep,againstRBSsignatureskeptin`sig/`.Foranapp,Pinkywritesthesignaturesofeverythingthe
-app declares: its states, events, inputs, guards, rules and `decide`. An app that wants its code type-checked runs
-Steep on them, and an app that doesn't loses nothing. No type tool is ever loaded in production.
+Pinky's own code is type-checked by Steep, against RBS signatures kept in `sig/`. For an app, Pinky writes the
+signatures of everything the app declares: its states, events, inputs, guards, rules and `decide`. An app that wants
+its code type-checked runs Steep on them, and an app that doesn't loses nothing. No type tool is ever loaded in
+production.
 
-**Theprinciple:"typed"isneveraguaranteelevel.**Atypesayswhatavalueis.Arulesayswhatmuststaytrue,andonlythelevelsofRFC
-0004 say how strongly it holds.
+**The principle: "typed" is never a guarantee level.** A type says what a value is. A rule says what must stay true,
+and only the levels of RFC 0004 say how strongly it holds.
 
 ## Motivation
 
-SophieaskedforRBSandSteep,"fortypesafety,andpotentiallybenefitfromthetoolsforstaticanalysis".RFC0005leftthechoiceopen
-until it could be tried on real core code. That code now exists, and types are cheapest while it is small.
+Sophie asked for RBS and Steep, "for type safety, and potentially benefit from the tools for static analysis". RFC 0005
+left the choice open until it could be tried on real core code. That code now exists, and types are cheapest while it
+is small.
 
-Anappgainsmorethanthecoredoes.TaketheferryofRFC0004,withatypingerrorinaguard:
+An app gains more than the core does. Take the ferry of RFC 0004, with a typing error in a guard:
 
 ```ruby
 requires("everyone boarding has a place", refusal: :full) { |sailing, input| input.pasengers <= sailing.places_left }
 ```
 
-Todaythisfailsatthefirstcallthatreachestheguard.Rubycan'tseeitearlier,andaneditorcan'teither,becausenolineoftheapp
-defines the method `passengers`: `field` does, when the app loads. Pinky knows what was declared, so Pinky can say.
+Today this fails at the first call that reaches the guard. Ruby can't see it earlier, and an editor can't either,
+because no line of the app defines the method `passengers`: `field` does, when the app loads. Pinky knows what was
+declared, so Pinky can say.
 
 ## Design
 
@@ -45,25 +48,28 @@ defines the method `passengers`: `field` does, when the app loads. Pinky knows w
 
 ### The core
 
-- **Steepchecksit,atitsstrictestpreset,**fromthefirstpullrequest.Alibrary'ssignaturesareinitsown`sig/`.
-- **Everyescapehasawrittenreason**besideit.Somearehonest:acaller'sinputcanbeanythinguntilitisjudged.
-- **`raketypes`runsthecheck,**andPinky'schecksonapullrequestrunit.Atypeerrorrefusesthepullrequest,asafailingtestdoes.It
-  also prints how many escapes the core has, so that a review sees the number grow.
-- **SteepandRBSaredevelopmenttools.**Thecorekeepsnoruntimedependency(RFC0005).Theirexactversionsarepinned,becauseanew
-  version can find new errors in unchanged code.
+- **Steep checks it, at its strictest preset,** from the first pull request. A library's signatures are in its own
+  `sig/`.
+- **Every escape has a written reason** beside it. Some are honest: a caller's input can be anything until it is
+  judged.
+- **`rake types` runs the check,** and Pinky's checks on a pull request run it. A type error refuses the pull request,
+  as a failing test does. It also prints how many escapes the core has, so that a review sees the number grow.
+- **Steep and RBS are development tools.** The core keeps no runtime dependency (RFC 0005). Their exact versions are
+  pinned, because a new version can find new errors in unchanged code.
 
 ### An app
 
-**Apassing`pnkcheck`writesthegeneratedsignatures,**asitwritesthecontractfiles(RFC0008):onefilepermodule,intheapp's
-`sig/pinky/`. Nobody edits them, and the same code gives the same file. `pinky-cli` holds the generator. It only writes
-text, so it doesn't need the rbs gem. Each file starts with a line that says what wrote it and that it isn't edited by
-hand. A file whose content hasn't changed isn't written again.
+**A passing `pnk check` writes the generated signatures,** as it writes the contract files (RFC 0008): one file per
+module, in the app's `sig/pinky/`. Nobody edits them, and the same code gives the same file. `pinky-cli` holds the
+generator. It only writes text, so it doesn't need the rbs gem. Each file starts with a line that says what wrote it
+and that it isn't edited by hand. A file whose content hasn't changed isn't written again.
 
-**Acheckthatpassesmeansthesignaturesmatchthecode.**Supposeafieldisremovedandaguardstillreadsit.Againstyesterday'sfile,
-Steep would find nothing wrong. So when every rule passes but a file on disk differs from what Pinky would write, `pnk
-check` writes the new one and fails that run, as a lockfile check does. Its `Next:` line says to review the change and
-run it again. A file left by a module that is gone counts as different too, and is removed. A file that is missing is
-written, and fails nothing. An app runs Steep after `pnk check`, so that Steep never reads an old picture of the app.
+**A check that passes means the signatures match the code.** Suppose a field is removed and a guard still reads it.
+Against yesterday's file, Steep would find nothing wrong. So when every rule passes but a file on disk differs from
+what Pinky would write, `pnk check` writes the new one and fails that run, as a lockfile check does. Its `Next:` line
+says to review the change and run it again. A file left by a module that is gone counts as different too, and is
+removed. A file that is missing is written, and fails nothing. An app runs Steep after `pnk check`, so that Steep never
+reads an old picture of the app.
 
 | Declared | Generated |
 |---|---|
@@ -73,35 +79,35 @@ written, and fails nothing. An app runs Steep after `pnk check`, so that Steep n
 | `requires`, `ensures`, `invariant` | what the block receives, and that it returns `true` or `false` |
 | `emits` | what `decide` takes, and that it returns a list of those events |
 
-**Amethodtheappwritesitselfisleftout,**suchas`places_left`.Pinkycan'tknowwhatitreturns,anddeclaringamethodtwiceisan
-error in RBS. The app writes its signature in a file of its own, beside the generated one. Steep names each method that
-lacks one.
+**A method the app writes itself is left out,** such as `places_left`. Pinky can't know what it returns, and declaring
+a method twice is an error in RBS. The app writes its signature in a file of its own, beside the generated one. Steep
+names each method that lacks one.
 
-**Typesareoptionalforanapp.**`pnkcheck`doesn'trunSteepandneverfailsonatypeerror.Amissingsignaturemattersonlytoanappthat
-runs Steep. An app that wants the check adds Steep to its own development tools, and decides when it runs. The
-generated files are written either way, so that an editor can use them.
+**Types are optional for an app.** `pnk check` doesn't run Steep and never fails on a type error. A missing signature
+matters only to an app that runs Steep. An app that wants the check adds Steep to its own development tools, and
+decides when it runs. The generated files are written either way, so that an editor can use them.
 
 ### What types don't say
 
-- **Theyarenotaguaranteelevel.**Neitheracontractfilenorareportcountsatypedruleasproved,searchedorchecked.`accept:`can't
-  name types.
-- **Theyreplacenocheckatruntime.**Inputisstilljudgedoneverycall,andablockthatreturnsneither`true`nor`false`isstilla
-  violation. An app without Steep is protected as before.
-- **Theydon'tseelimits.**`min:1`isnotpartofatype,so`Integer`isallthatSteepknowsof`passengers`.Limitsarecheckedat
-  runtime, and searched or proved by verification. A passing type check says nothing about them.
+- **They are not a guarantee level.** Neither a contract file nor a report counts a typed rule as proved, searched or
+  checked. `accept:` can't name types.
+- **They replace no check at runtime.** Input is still judged on every call, and a block that returns neither `true`
+  nor `false` is still a violation. An app without Steep is protected as before.
+- **They don't see limits.** `min: 1` is not part of a type, so `Integer` is all that Steep knows of `passengers`.
+  Limits are checked at runtime, and searched or proved by verification. A passing type check says nothing about them.
 
 ### Public surface
 
-TwoentriesjoinRFC0008'slist,bothprovisionalinv0.1.0likeitsotherformats:
+Two entries join RFC 0008's list, both provisional in v0.1.0 like its other formats:
 
-- **thesignaturesofthepublicDSL,**whichthegemshipsin`sig/`.Thoseunder`Pinky::Internal`shiptoo,becausetheothersreferto
-  them, and they stay internal;
-- **wherethegeneratedsignaturesarewritten,andthattheyareRBS.**Theircontentfollowstheapp'sowncode.
+- **the signatures of the public DSL,** which the gem ships in `sig/`. Those under `Pinky::Internal` ship too, because
+  the others refer to them, and they stay internal;
+- **where the generated signatures are written, and that they are RBS.** Their content follows the app's own code.
 
 ### Order of work
 
-Coresignaturescomefirst,inonepullrequest.Generatedsignaturesareasecondissue,alsoforv0.1.0,anditwaitsfor`pnkcheck`.Code
-written before this RFC is accepted gets its signatures afterwards.
+Core signatures come first, in one pull request. Generated signatures are a second issue, also for v0.1.0, and it waits
+for `pnk check`. Code written before this RFC is accepted gets its signatures afterwards.
 
 ### Left to later RFCs
 
@@ -114,32 +120,36 @@ written before this RFC is accepted gets its signatures afterwards.
 
 ## Contract changes
 
-- `pnkcheck`:alsowrites`sig/pinky/`,onefilepermodule—anapp'sdeclarationsareinvisibletoatypecheckerotherwise.
-  *Compatible*: the command isn't built yet.
-- `pnkcheck`:exitcode1whenasignaturefileondiskwasoutofdate—anoldfilecouldhideatypeerror.*Compatible*,forthesamereason.
-- `sig/`ineachgem:new,provisional—anapp'ssignaturesrefertoPinky's.*Compatible.*
+- `pnk check`: also writes `sig/pinky/`, one file per module — an app's declarations are invisible to a type checker
+  otherwise. *Compatible*: the command isn't built yet.
+- `pnk check`: exit code 1 when a signature file on disk was out of date — an old file could hide a type error.
+  *Compatible*, for the same reason.
+- `sig/` in each gem: new, provisional — an app's signatures refer to Pinky's. *Compatible.*
 
 ## Rule changes
 
-None.Typesaddnoguaranteelevelandlowernone.
+None. Types add no guarantee level and lower none.
 
 ## Migration path
 
-Noneisneeded.AnappthatwantstypesaddsSteep,pointsitatits`sig/`,andwritesthesignaturesofitsownmethods.
+None is needed. An app that wants types adds Steep, points it at its `sig/`, and writes the signatures of its own
+methods.
 
 ## Prior art
 
-**Theprototype**(`pinky-shop-sample`at`125f690`,`docs/design/types.md`;readforreasons,nocodetaken)choseSorbet,withRBS
-written in comments.
+**The prototype** (`pinky-shop-sample` at `125f690`, `docs/design/types.md`; read for reasons, no code taken) chose
+Sorbet, with RBS written in comments.
 
-- **Kept:**typesaregeneratedfromdeclarations,committed,andneverloadedinproduction.
+- **Kept:** types are generated from declarations, committed, and never loaded in production.
 - **Changed:**
-  - **Thetool.**ItsRBSmodeneededtwoflagsmarkedexperimental(F1),andhadnotypeforasymbolliteralsuchas`:draft`(F3).
-  - **Wherefieldtypescomefrom.**Itinferredthemfromthestatesitscheckerhadreached(§7),becausefieldsdeclarednotype.Pinky's
-    do (RFC 0008), so they are simply read.
-- **Betterthere:**speed.Itchecked11,300linesin0.14s(F13).
+  - **The tool.** Its RBS mode needed two flags marked experimental (F1), and had no type for a symbol literal such as
+    `:draft` (F3).
+  - **Where field types come from.** It inferred them from the states its checker had reached (§7), because fields
+    declared no type. Pinky's do (RFC 0008), so they are simply read.
+- **Better there:** speed. It checked 11,300 lines in 0.14 s (F13).
 
-**Athrowawayspike**(Steep2.2.0,RBS4.4.0,Ruby3.4.4,oneMac)covered8ofthecore'sfiles,396ofits959lines,andasmallferryapp.
+**A throwaway spike** (Steep 2.2.0, RBS 4.4.0, Ruby 3.4.4, one Mac) covered 8 of the core's files, 396 of its 959
+lines, and a small ferry app.
 
 | Question | Result |
 |---|---|
@@ -149,59 +159,61 @@ written in comments.
 | How long does generating take? | About 1 ms for the ferry app's module, and 3 to 4 ms for 50 copies of it, with a throwaway generator |
 | Does it run without a network? | Yes, in the sandbox that Pinky's checks use |
 
-Itshowsthattheapproachholds,onpartofthecore.Theotherfileshaven'tbeentried.
+It shows that the approach holds, on part of the core. The other files haven't been tried.
 
 ## Grounding
 
-- **Martin,*CleanArchitecture*,thedependencyrule.**Signaturesandtheirtoolssitoutsidethecore,andthecore'scodedoesn'tknow
-  them. That is why they are not a runtime dependency.
-- **Ousterhout,*APhilosophyofSoftwareDesign*,ch.4(deepmodules).**Anappgetsitstypesfromdeclarationsithasalreadywritten.
-  **Departure:** he would want comments and interfaces beside the code, and `sig/` is a second place to edit. Steep's
-  inline form rejected `class << self` and classes built on `Data.define`, which the core uses throughout.
-- **Winters,ManshreckandWright,*SoftwareEngineeringatGoogle*,ch.20(staticanalysis).**Ananalysisisusedwhenitisquick,runs
-  in the normal workflow and is rarely wrong. That is the case for running it on every pull request here, and for
-  leaving each app to decide.
+- **Martin, *Clean Architecture*, the dependency rule.** Signatures and their tools sit outside the core, and the
+  core's code doesn't know them. That is why they are not a runtime dependency.
+- **Ousterhout, *A Philosophy of Software Design*, ch. 4 (deep modules).** An app gets its types from declarations it
+  has already written. **Departure:** he would want comments and interfaces beside the code, and `sig/` is a second
+  place to edit. Steep's inline form rejected `class << self` and classes built on `Data.define`, which the core uses
+  throughout.
+- **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 20 (static analysis).** An analysis is used
+  when it is quick, runs in the normal workflow and is rarely wrong. That is the case for running it on every pull
+  request here, and for leaving each app to decide.
 
 ## Alternatives
 
-1. **Donothing.**Testsandruntimechecksalreadycatchthesemistakes,butonlywhenalineruns.
-2. **SorbetwithRBScomments.**Muchfaster,andsignaturessitbesidethecode.Itreliesontheexperimentalflagsabove,andwouldtype
-   the DSL through files in a second format, RBI.
-3. **ShipsignaturesfortheDSLandnevercheckthem.**Farlesswork,andeditorsstillcompletenames.Butnothingwouldstopthe
-   signatures from drifting away from the code.
-4. **Letappswritetheirownsignatures.**Everyfieldwouldthenbedeclaredtwice,andthetwocoulddisagree.
+1. **Do nothing.** Tests and runtime checks already catch these mistakes, but only when a line runs.
+2. **Sorbet with RBS comments.** Much faster, and signatures sit beside the code. It relies on the experimental flags
+   above, and would type the DSL through files in a second format, RBI.
+3. **Ship signatures for the DSL and never check them.** Far less work, and editors still complete names. But nothing
+   would stop the signatures from drifting away from the code.
+4. **Let apps write their own signatures.** Every field would then be declared twice, and the two could disagree.
 
 ## Unresolved questions
 
-Nonethatblockacceptance.Whatisleftoutislistedunder"LefttolaterRFCs".
+None that block acceptance. What is left out is listed under "Left to later RFCs".
 
 ## Discussion
 
 ### First round
 
-Allfourleadsapprove,at`22fc6bb`,andnamenoblocker.tickoffmarkeditscommentasfinal.
+All four leads approve, at `22fc6bb`, and name no blocker. tickoff marked its comment as final.
 
-**Allfour**acceptgeneratedfilesintheirreviewsandwritingthesignaturesoftheirownmethods.Nonewants`pnkcheck`tofailonatype
-error: it stays about rules. storefront, chirp and printfarm will run Steep in their own checks.
+**All four** accept generated files in their reviews and writing the signatures of their own methods. None wants `pnk
+check` to fail on a type error: it stays about rules. storefront, chirp and printfarm will run Steep in their own
+checks.
 
-**printfarm(lead):**
-- Aremovedfieldcouldleaveaguardtype-checkingagainstanoldfile.Taken:`pnkcheck`failswhenafileondiskdiffersfromwhatitwould
-  write.
-- Countthecore'sescapesintheoutputof`raketypes`.Taken.
+**printfarm (lead):**
+- A removed field could leave a guard type-checking against an old file. Taken: `pnk check` fails when a file on disk
+  differs from what it would write.
+- Count the core's escapes in the output of `rake types`. Taken.
 
-**storefront(lead):**
-- Writeafileonlywhenitchanges.Taken,andchirpsupportsit.
-- Saythatlimitsarecheckedatruntime,searchedorproved,andnevertyped.Taken,andchirpsupportsit.
-- Whenmoneyarrives,giveitarealsignature,never`untyped`or`Float`.NotedfortheRFConmoney.
+**storefront (lead):**
+- Write a file only when it changes. Taken, and chirp supports it.
+- Say that limits are checked at runtime, searched or proved, and never typed. Taken, and chirp supports it.
+- When money arrives, give it a real signature, never `untyped` or `Float`. Noted for the RFC on money.
 
-**tickoff(lead):**
-- Starteachgeneratedfilewithalinethatsayswhatitis.Taken.
-- Saythatamissingsignatureisharmlesstoanappthatdoesn'trunSteep.Taken,andtheguidewillrepeatit.
-- SaywhatSteepandRBSarebeforeusingthewords.Taken,atthetopoftheSummary.
+**tickoff (lead):**
+- Start each generated file with a line that says what it is. Taken.
+- Say that a missing signature is harmless to an app that doesn't run Steep. Taken, and the guide will repeat it.
+- Say what Steep and RBS are before using the words. Taken, at the top of the Summary.
 
-**chirp(lead):**
-- Sayhowlonggeneratingtakes.Taken:measured,inPriorart.
-- Giveeachrowofalistingitsidanditsnamedfields.Notedwith"Typesforflowsandlistings".
+**chirp (lead):**
+- Say how long generating takes. Taken: measured, in Prior art.
+- Give each row of a listing its id and its named fields. Noted with "Types for flows and listings".
 
-**Themaintainer:**failingonastalefileandwritingitonlywhenthecheckpasseswouldleaveanappstuck,withnowaytogetanewfile.So
-the run that finds the difference writes the file and fails, and the next one passes.
+**The maintainer:** failing on a stale file and writing it only when the check passes would leave an app stuck, with no
+way to get a new file. So the run that finds the difference writes the file and fails, and the next one passes.
