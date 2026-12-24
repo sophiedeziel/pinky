@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#12
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #12) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types) ·
+  amended 2026-12-24 by RFC 0011 (how `pnk` finds an app)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -199,6 +200,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
+| **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
@@ -292,7 +294,7 @@ its own: a call is typed as it is written in Ruby.
 |---|---|
 | 0 | The answer is yes: the check passed, or nothing is breaking or weakened. |
 | 1 | The answer is no: the check has a finding, or a change is breaking or weakening. |
-| 2 | There is no answer: a wrong argument, an app that doesn't load, a missing solver, or nothing to check. |
+| 2 | There is no answer: a wrong argument, an app that doesn't load, a missing solver, or nothing to check. An app never decides this code (RFC 0011). |
 
 - **Every failure ends with a `Next:` line** that says what to do. That includes a finding with two ways out, such as
   an unconfirmed case (RFC 0007). The line is always there. Its wording may change.
