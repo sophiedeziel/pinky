@@ -4,7 +4,8 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#1
-- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments, 2026-12-24)
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24, and after the second round, 2026-12-24)
 
 ## Summary
 
@@ -117,6 +118,10 @@ stateDiagram-v2
   implemented when the last one merges.
 - **released:** the first tag that contains the whole implementation.
 
+The index, [`rfc/README.md`](README.md), lists declined and withdrawn RFCs too, one row each, with a link to the closed
+PR, so a "no" can be found in `rfc/` as easily as a "yes". The maintainer adds the row with a plain PR; the RFC's file
+itself is not merged.
+
 After a merge, the maintainer updates the header (status and the date in its history) with a plain PR, and again as
 the RFC becomes implemented and released.
 
@@ -131,6 +136,8 @@ the rounds few, reviewers:
 - give the best feedback they can in each comment, rather than a little at a time;
 - say clearly which of their points they don't consider blockers;
 - mark a comment as their final one when they are reasonably satisfied with the state of the RFC.
+
+Authors, for their part, don't push to a PR under review without saying so in a comment.
 
 ### Deciding
 
@@ -163,11 +170,18 @@ RFC and passes the same CI gate as every other framework PR.
 **What counts as breaking.** Anything an app can observe, unless the documented contract says it may change. With
 enough users, every observable behaviour is depended on by someone, so the public surface is kept small and named
 explicitly: the public surface above, the stored formats, refusal codes, `--json` output and exit codes are all
-covered. Human-readable messages and anything under an internal namespace are not.
+covered. Human-readable messages and anything under an internal namespace are not. An app that depends on Pinky's
+internals, or reopens its classes, gets no compatibility promise: a change may break it or the gate may stop on it, and
+that risk is the app's.
 
 **Weakened guarantees are breaking.** Any change by Pinky that removes or weakens a guarantee is a breaking change
 and is listed in the RFC, for example a rule that moves from proved to only searched, or to only checked at runtime.
 An app that lowers one of its own rules on purpose is making the app's choice, and needs no RFC.
+
+**A weakened guarantee must be detectable by the gate, not depend on a reviewer noticing it.** Pinky makes the level of
+each rule's guarantee (proved, searched, or checked only at runtime) observable to the app, and the gate compares it with
+the level on Pinky's `main`. An app that lowers its own rule records that choice in its own code, where the gate can tell
+it apart from a lowering Pinky caused.
 
 **How one ships.** In three steps, each of them its own PR:
 
@@ -180,14 +194,17 @@ An app that lowers one of its own rules on purpose is making the app's choice, a
    form fails with a clear error that names the version that removed it and gives the `Next:` step.
 
 **The CI gate makes this order a rule.** Every framework PR runs each app's `main` against the PR's code, and can't
-merge while any app fails. So the removal can only merge once every app has moved off the old form. If an app can't
-move, the removal waits. That is deliberate: it surfaces the cost of a breaking change before anyone pays it. Sophie
-can grant an exception for a single PR, and the exception is recorded in that PR.
+merge while any app fails. For an app that pins a tag, the gate runs the app's `main` with its Pinky dependency resolved
+to the PR's code in place of the pin. So the removal can only merge once every app's `main` has moved off the old form,
+including the apps that pin. If an app can't move, the removal waits. That is deliberate: it surfaces the cost of a
+breaking change before anyone pays it. Sophie can grant an exception for a single PR, and the exception is recorded in
+that PR.
 
 **Stored data never breaks silently.** A change to a stored format ships with its migration: it rewrites existing
 data, or upcasts it (converts old records to the new shape when they are read). Stored history must keep reading
 after an upgrade, without the app writing code for it, and the migrated history must still satisfy every invariant
-the app declares.
+the app declares. An RFC that changes a stored format says how the migrated history is shown to satisfy those invariants,
+or states plainly that it isn't yet.
 
 ## Contract changes
 
@@ -244,13 +261,17 @@ None: there is no code and no app yet.
   backward and forward compatibility across versions, which is why a stored format change always needs an RFC and
   always ships with its migration. **Addition:** Kleppmann's concern is that old data stays readable; Pinky also
   requires that it stays valid, since every invariant an app declares must still hold over its migrated history.
+- **The maintainer's first value, integrity of the promise.** What Pinky says it proves, it proves: a guarantee is never
+  weakened quietly, and a gap is always named. That is why the gate, and not a reviewer's attention, has to catch a
+  weakened guarantee, and why an RFC says so when a migration isn't yet shown to keep an app's invariants.
 
 ## Alternatives
 
 1. **No RFCs: decide in issues and messages.** Faster at first. But messages between projects are one-way and
    private, and the prototype showed that reasons kept outside the repository are lost or slow to recover.
 2. **Merge declined RFCs into `rfc/`** with their status, so the reasons for a "no" sit next to the "yes". Declined:
-   `rfc/` holds what Pinky decided to do, and a declined RFC's reasons stay in its closed PR.
+   `rfc/` holds the text of what Pinky decided to do, and a declined RFC's reasons stay in its closed PR, linked from
+   the index.
 3. **Fixed comment periods** (for example a minimum and a maximum number of days per state). Declined: a deadline
    doesn't make feedback better. Sophie merges when she is satisfied that the comments are addressed, and reviewers
    help by marking their final comment.
@@ -265,6 +286,8 @@ are closed unmerged; comments have no time bound; the deprecation window is two 
 open an RFC.
 
 ## Discussion
+
+### First round
 
 The first round of comments came from the four app leads and from Sophie's review.
 
@@ -316,3 +339,32 @@ The first round of comments came from the four app leads and from Sophie's revie
   measurement with its scale, which rules are proved, searched or runtime-only). Supported the Trial section.
 - An app may lower its own rule on purpose without an RFC; only Pinky weakening a guarantee is breaking. Taken.
 - Checker, prover and latency budgets in an app's checks are caught by the CI gate as designed. No change needed.
+
+### Second round
+
+All four leads approve the RFC as revised at `8b19748`, name no blocker, and mark their comment as their final one.
+
+**tickoff (lead):** approves, with two small changes.
+- A "no" still needs to be findable in `rfc/`. Taken: the index lists declined and withdrawn RFCs, each with a link to
+  its closed PR (States). chirp asked for the same link.
+- What does the gate run for an app that pins a tag? Answered in Breaking changes: the app's `main`, with the PR's code
+  in place of the pin. So an app that pins does have to move off the old form before the removal can merge.
+- Breaking changes says refusal codes are covered, but not where to find the list. True: the first round's answer
+  was incomplete. There is no list until there is code.
+
+**chirp (lead):** approves as is.
+- An app that reopens Pinky's classes or depends on internals should be told what it risks. Taken as one sentence
+  (Breaking changes).
+- Accepts that the hook-only path was left out, and the window of two minor releases.
+
+**storefront (lead):** approves, with one small change.
+- An RFC should say how a migrated history is checked against the app's invariants, or that it isn't. Taken (Breaking
+  changes, stored data).
+
+**printfarm (lead):** approves, with two small changes.
+- A weakening nobody lists stays invisible while every check is green. Taken as a principle (Breaking changes): each
+  rule's level of guarantee is observable, and the gate compares it with `main`. The format is left open.
+- The merge should pin the head that was reviewed, since a push during the review could be merged unread. Declined: this
+  RFC doesn't prescribe how Sophie merges. She reviews on GitHub and decides what she merges, and the merge records the
+  exact commit accepted. Authors are asked not to push during a review without saying so (Commenting). This lowers the
+  risk but doesn't remove it.
