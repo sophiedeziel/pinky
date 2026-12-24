@@ -1,11 +1,11 @@
 # RFC 0004: The domain model
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#7
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (cut to concepts and boundaries, 2026-12-24;
-  revised after the first round of comments, 2026-12-24)
+  revised after the first round of comments, 2026-12-24) · accepted 2026-12-24 (merged in 9705513, PR #7)
 
 ## Summary
 
