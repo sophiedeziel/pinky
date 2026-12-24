@@ -1,0 +1,30 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # The values a caller passes to an operation (RFC 0004). Input that doesn't fit is refused, never raised.
+    class Input < Value
+      def self.field(name, ...)
+        Names.check_input(name)
+        super
+      end
+
+      # The input made of `values`, or the refusal `:invalid_input` that says what is wrong with them (RFC 0008).
+      def self.judge(values)
+        found = problem(values)
+        found ? Refusal.new(code: :invalid_input, message: found, next: nil) : new(**values)
+      end
+    end
+
+    # `input { field … }`, for a class that takes input, such as an operation.
+    module Inputs
+      # With a block, declares the input's fields. Without one, returns the input class, which has no field until
+      # some are declared.
+      def input(&fields)
+        @input ||= Class.new(Input)
+        @input.class_eval(&fields) if fields
+        @input
+      end
+    end
+  end
+end
