@@ -117,7 +117,7 @@ class MachineTest < Minitest::Test
     call(Delay, sailing_id: id)
     refusal = call(Board, sailing_id: id, passengers: 1).refusal
 
-    assert_equal [:not_boarding, "the sailing is held up", "Take the next ferry."], refusal.deconstruct
+    assert_equal [:not_boarding, "needs: the sailing is boarding (it is held up)", "Take the next ferry."], refusal.deconstruct
     assert_equal 0, show(id)[:aboard]
   end
 
@@ -132,7 +132,7 @@ class MachineTest < Minitest::Test
   end
 
   def test_a_guard_with_the_machine_s_code_takes_its_next_step
-    assert_equal ["no crowds", "Take the next ferry."],
+    assert_equal ["needs: no crowds", "Take the next ferry."],
                  call(Board, sailing_id: scheduled, passengers: 12).refusal.then { |r| [r.message, r.next] }
   end
 
@@ -147,6 +147,14 @@ class MachineTest < Minitest::Test
 
     assert_predicate call(either, sailing_id: id), :ok?
     refute_predicate call(either, sailing_id: id), :ok?
+  end
+
+  def test_the_message_names_every_status_that_would_do
+    id = scheduled
+    call(Delay, sailing_id: id)
+    call(Depart, sailing_id: id)
+
+    assert_equal "needs: the sailing is boarding or held up (it is departed late)", call(Depart, sailing_id: id).refusal.message
   end
 
   def test_a_move_the_machine_does_not_allow_is_a_violation
@@ -248,16 +256,16 @@ class MachineTest < Minitest::Test
   def refusal(operation, id) = call(operation, project_id: id).refusal&.deconstruct
 
   def test_renaming_an_archived_project_gets_the_machine_s_refusal
-    assert_equal [:archived, "the project is archived", "Unarchive the project first, or pick another one."],
+    assert_equal [:archived, "needs: the project is active (it is archived)", "Unarchive the project first, or pick another one."],
                  refusal(Rename, archived)
   end
 
   def test_archiving_twice_gets_the_next_step_of_its_line
-    assert_equal [:archived, "the project is archived", "Nothing to do: it is in the archive."], refusal(Archive, archived)
+    assert_equal [:archived, "needs: the project is active (it is archived)", "Nothing to do: it is in the archive."], refusal(Archive, archived)
   end
 
   def test_unarchiving_an_active_project_gets_the_refusal_of_its_line
-    assert_equal [:not_archived, "the project is active", "The project is already active."], refusal(Unarchive, created)
+    assert_equal [:not_archived, "needs: the project is archived (it is active)", "The project is already active."], refusal(Unarchive, created)
     assert_nil refusal(Unarchive, archived)
   end
 
@@ -287,7 +295,7 @@ class MachineTest < Minitest::Test
   def test_a_guard_with_a_line_s_code_takes_its_next_step
     guarded = self.class.project(:changes, ProjectRenamed) { requires("never", refusal: :not_archived) { |_, _| false } }
 
-    assert_equal [:not_archived, "never", "The project is already active."], refusal(guarded, created)
+    assert_equal [:not_archived, "needs: never", "The project is already active."], refusal(guarded, created)
   end
 
   def test_a_line_s_refusal_that_can_not_be_right_is_refused

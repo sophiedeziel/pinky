@@ -21,7 +21,9 @@ module Pinky
 
       def machine: () -> Machine?
       def wrong_status: (Aggregate? before) -> Refusal?
+      def needs: (String sentence) -> String
       def status_words: (Symbol? status) -> String
+      def words: (Symbol status) -> String
       def step: (Aggregate? state, Event event) -> Aggregate
       def refusal: (Guard guard) -> Refusal
       def decide: (Array[Aggregate | Input] given) -> Array[Event]

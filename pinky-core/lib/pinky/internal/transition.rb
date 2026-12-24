@@ -52,12 +52,19 @@ module Pinky
         return if @operation.emits.any? { |event| machine.allows?(status, event) }
 
         code, next_step = machine.refusal_for(@operation.emits.fetch(0))
-        Refusal.new(code:, message: "the #{status_words(status)}", next: next_step)
+        wanted = machine.statuses_for(@operation.emits).map { |name| words(name) }.join(" or ")
+        message = needs("the #{Names.words(@operation.aggregate)} is #{wanted}")
+        Refusal.new(code:, message: status ? "#{message} (it is #{words(status)})" : message, next: next_step)
       end
 
+      # A sentence says what must hold. On its own, a refusal would read as if it did.
+      def needs(sentence) = "needs: #{sentence}"
+
       def status_words(status)
-        "#{Names.words(@operation.aggregate)} #{status ? "is #{status.name.tr("_", " ")}" : "doesn't exist yet"}"
+        "#{Names.words(@operation.aggregate)} #{status ? "is #{words(status)}" : "doesn't exist yet"}"
       end
+
+      def words(status) = status.name.tr("_", " ")
 
       # One event of an accepted call. Only here is a move the machine doesn't allow a violation: a replay never is.
       def step(state, event)
@@ -75,7 +82,7 @@ module Pinky
         rules = [*@operation.aggregate.invariants, *@operation.postconditions]
         rules += [machine, *machine.moves] if machine
         next_step = guard.next || rules.find { |rule| rule.refusal == guard.refusal && rule.next }&.next
-        Refusal.new(code: guard.refusal, message: guard.sentence, next: next_step)
+        Refusal.new(code: guard.refusal, message: needs(guard.sentence), next: next_step)
       end
 
       def decide(given)
