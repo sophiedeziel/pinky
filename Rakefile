@@ -4,6 +4,7 @@ require "rake/testtask"
 
 # A library is a top-level folder with a gemspec of the same name (RFC 0005).
 libraries = Dir["*/*.gemspec"].map { |gemspec| File.dirname(gemspec) }.sort
+abort "No library found: expected a top-level folder with a gemspec." if libraries.empty?
 
 namespace :test do
   libraries.each do |library|
