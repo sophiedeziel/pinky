@@ -11,6 +11,7 @@ module Pinky
       def initialize(aggregate)
         @aggregate = aggregate
         @lines = {}
+        @blank = ::Class.instance_method(:allocate).bind(aggregate) # Ruby's own, whatever the app defines
       end
 
       # The event an aggregate starts with. The block makes the first state from it.
@@ -40,7 +41,7 @@ module Pinky
           fail_with "#{event.class} happened before #{@aggregate} was created", "start with an event that evolve creates it from."
         end
 
-        move(state, change(line, state, event), event)
+        whole(move(state, change(line, state, event), event), event)
       end
 
       # The state that `events` lead to, in order, or nil when there are none.
@@ -72,6 +73,33 @@ module Pinky
         return after if after.instance_of?(@aggregate)
 
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
+      end
+
+      # A state has its fields and its status, and nothing else. A changed copy could have more, or a value that doesn't
+      # fit, which no rule and no proof would know of.
+      def whole(state, event)
+        fields = @aggregate.fields
+        known = [*fields.map(&:name), @aggregate.machine&.name]
+        extra = state.instance_variables.map { |name| name.name.delete_prefix("@").to_sym } - known
+        problem = "#{extra.first} isn't a field" if extra.any?
+        problem ||= "it has methods of its own" if state.singleton_methods.any?
+        problem ||= fields.filter_map { |field| field.problem(state.instance_variable_get(:"@#{field.name}")) }.first
+        return copy(state, known.compact) unless problem
+
+        fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}",
+                  "end the block with new(…) or with(…), and declare every value as a field."
+      end
+
+      # The same values in a new object, which leaves behind what else was put on the old one, such as a module it was
+      # extended with. `dup` would run the app's own code after the values were checked. A text is made plain again, since a
+      # changed copy can have been given another.
+      def copy(state, names)
+        copied = @blank.call
+        names.each do |name|
+          value = state.instance_variable_get(:"@#{name}")
+          copied.instance_variable_set(:"@#{name}", value.is_a?(String) ? Value.plain(value) : value)
+        end
+        copied.freeze
       end
 
       # The machine alone writes the status, whatever the block did.

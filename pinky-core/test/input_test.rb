@@ -89,4 +89,20 @@ class InputTest < Minitest::Test
     assert_nil Pinky::Internal::Names.check_input(:passengers)
     assert_misdeclared { Pinky::Internal::Names.check_input(:pinky) }
   end
+
+  module Tasks
+    class AddTask < Pinky::Operation
+      input { field :title, String }
+    end
+    Added = AddTask.input.new(title: "a")
+  end
+
+  # What Ruby says of a misspelled field, in a guard or in decide.
+  def test_an_input_is_named_after_its_operation
+    error = assert_raises(NoMethodError) { Tasks::Added.titel }
+
+    assert_includes error.message, "the input of InputTest::Tasks::AddTask"
+    refute_includes error.message, "#<Class:"
+    assert_nil Class.new(Pinky::Operation) { input { field :title, String } }.input.name
+  end
 end

@@ -179,4 +179,59 @@ class AggregateTest < Minitest::Test
   def test_an_aggregate_does_not_inherit_from_another
     assert_misdeclared { Class.new(Pass) }
   end
+  def test_a_state_does_not_keep_a_module_it_was_extended_with
+    opened = Class.new(Pinky::Event)
+    marked = Module.new
+    kind = Class.new(Pinky::Aggregate) do
+      field :size, Integer
+      evolve { creates(opened) { |_| new(size: 1).dup.extend(marked) } }
+    end
+    state = kind.evolve.fold([opened.new])
+
+    refute_kind_of marked, state
+    assert_predicate state, :frozen?
+  end
+
+  def test_a_text_given_to_a_changed_copy_is_plain_too
+    opened = Class.new(Pinky::Event)
+    loud = Class.new(String) { def empty? = true }
+    kind = Class.new(Pinky::Aggregate) do
+      attr_writer :text
+      field :text, String
+      evolve { creates(opened) { |_| new(text: "a").dup.tap { |copy| copy.text = loud.new("abc") } } }
+    end
+    text = kind.evolve.fold([opened.new]).text
+
+    assert_equal [String, "abc", false, true], [text.class, text, text.empty?, text.frozen?]
+  end
+
+  # A copy made by `dup` would run it after the limits were checked.
+  def test_a_state_is_kept_as_it_was_checked
+    opened = Class.new(Pinky::Event)
+    kind = Class.new(Pinky::Aggregate) do
+      field :size, Integer, min: 0
+      evolve { creates(opened) { |_| new(size: 1) } }
+      define_method(:initialize_copy) { |_| @size = -7 }
+      define_singleton_method(:allocate) { super().tap { |blank| blank.instance_variable_set(:@note, 1) } }
+    end
+    state = kind.evolve.fold([opened.new])
+
+    assert_equal [1, [:@size]], [state.size, state.instance_variables]
+  end
+
+  def test_evolve_gives_only_the_fields_and_each_one_fits
+    opened = Class.new(Pinky::Event)
+    [[->(copy) { copy.size = -1 }, /size must be at least 0, got -1/], [->(copy) { copy.size = nil }, /size must be an integer, got nil/],
+     [->(copy) { copy.note = 1 }, /note isn't a field/], [->(copy) { copy.extend(Module.new { def vip? = true }) }, /methods of its own/]].each do |change, problem|
+      kind = Class.new(Pinky::Aggregate) do
+        attr_accessor :note
+        field :size, Integer, min: 0
+        attr_writer :size
+        evolve { creates(opened) { |_| new(size: 1).dup.tap(&change) } }
+      end
+      error = assert_raises(Pinky::Violation) { kind.evolve.fold([opened.new]) }
+      assert_match problem, error.message
+      assert_match(/\nNext: end the block with new/, error.message)
+    end
+  end
 end

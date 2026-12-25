@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    module Prover
+      module StandIn
+        @walk: Walk
+
+        def self.stop: (Walk walk, String `type`, Symbol name, Hash[Symbol, String] instead, String otherwise) -> bot
+        def self.write: (Walk walk, String `type`, Symbol name, String otherwise) -> String
+
+        # Protected in Ruby, as are `term`, `number` and `no_translation`. RBS has no word for that.
+        def pinky_walk: () -> Walk
+      end
+    end
+  end
+end

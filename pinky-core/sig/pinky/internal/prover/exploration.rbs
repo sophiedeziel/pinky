@@ -18,9 +18,10 @@ module Pinky
       end
 
       class Raised < Data
-        attr_reader error: StandardError
+        attr_reader error: Exception
+        attr_reader written: NoTranslation?
 
-        def self.new: (StandardError error) -> instance
+        def self.new: (Exception error, NoTranslation? written) -> instance
       end
 
       class Exploration
@@ -43,6 +44,7 @@ module Pinky
         def follow_all: () -> Array[Path]
         def follow: (Walk walk) -> Path
         def run: (Walk walk) -> outcome
+        def outcome_of: (Walk walk) -> outcome
         def not_followed: (answers turn) -> Path
         def path: (Array[term] conditions, outcome outcome) -> Path
       end

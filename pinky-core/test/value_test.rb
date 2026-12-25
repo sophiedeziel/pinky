@@ -87,4 +87,16 @@ class ValueTest < Minitest::Test
       assert_misdeclared { Class.new(Pinky::Internal::Value) { field name, Integer } }
     end
   end
+
+  # Otherwise a subclass could answer something else than what was checked.
+  def test_a_text_is_kept_as_a_plain_string
+    loud = Class.new(String) { def empty? = true }
+    kept = Class.new(Pinky::Event) { field :text, String }.new(text: loud.new("hello")).text
+
+    assert_equal [String, "hello", false], [kept.class, kept, kept.empty?]
+
+    odd = +"hello"
+    def odd.empty? = true
+    refute_empty Class.new(Pinky::Event) { field :text, String }.new(text: odd.freeze).text
+  end
 end

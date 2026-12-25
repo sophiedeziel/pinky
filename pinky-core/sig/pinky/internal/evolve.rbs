@@ -11,6 +11,7 @@ module Pinky
 
       @aggregate: kind
       @lines: Hash[event_class, Line]
+      @blank: Method
 
       def initialize: (kind aggregate) -> void
       # escape: the block gets the app's own event and gives its own state (#49).
@@ -25,6 +26,8 @@ module Pinky
 
       def add: (Line line) -> void
       def change: (Line line, Aggregate? state, Event event) -> Aggregate
+      def whole: (Aggregate state, Event event) -> Aggregate
+      def copy: (Aggregate state, Array[Symbol] names) -> Aggregate
       def move: (Aggregate? before, Aggregate after, Event event) -> Aggregate
       def fail_with: (String problem, String next_step) -> bot
     end

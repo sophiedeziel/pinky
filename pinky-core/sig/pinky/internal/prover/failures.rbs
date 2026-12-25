@@ -2,12 +2,16 @@ module Pinky
   module Internal
     module Prover
       ACCEPT: String
+      REWRITE: String
 
       class NoTranslation < Data
+        attr_reader kind: :not_yet | :cannot
         attr_reader reason: String
+        attr_reader next_step: String
         attr_reader location: String
 
-        def self.new: (reason: String, location: String) -> instance
+        def self.new: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String) -> instance
+        def initialize: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String) -> void
         def message: () -> String
       end
 

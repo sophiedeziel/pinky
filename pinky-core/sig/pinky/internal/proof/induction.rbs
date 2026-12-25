@@ -1,0 +1,42 @@
+module Pinky
+  module Internal
+    class Proof
+      class Induction
+        BATCH: Integer
+
+        @operation: singleton(Operation)
+        @rule: rule
+        @status: Symbol?
+        @assumed: Assumed
+        @reached: Reached
+        @exposed: bool
+        @solver: Prover::Solver
+        @bounds: Search::Bounds
+        @state: Unknowns
+        @input: Unknowns
+        @questions: Integer
+
+        def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, solver: Prover::Solver, bounds: Search::Bounds) -> void
+        def judge: () -> Step
+
+        private
+
+        def creates?: () -> bool
+        def step: (Array[Prover::SymbolicInteger] integers) -> bool
+        def conclude: (Prover::Path path) -> (Finding | gap | nil)
+        def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
+        def counterexample: (Prover::Path path) -> (Finding | gap | nil)
+        def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
+        def short: () -> Array[Prover::term]
+        def play: (Prover::Path path, Hash[Symbol, Integer] model, Reached::Place place) -> (Finding | gap)
+        def goes_wrong?: (Run run) -> bool
+        def unconfirmed: (Prover::Path path) -> (Finding | gap)
+        def unconfirmed_message: (String problem, Aggregate? before, values input) -> String
+        def unconfirmed_creation: (String problem, values input) -> String
+        def why_unconfirmed: () -> String
+        def disagreement: (Prover::Path path, Aggregate? before, values input) -> (Finding | gap)
+        def fault: (Aggregate? state, values input, Run? run) -> Finding
+      end
+    end
+  end
+end

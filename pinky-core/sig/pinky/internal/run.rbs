@@ -3,6 +3,12 @@ module Pinky
     class Run < Data
       KINDS: Array[Symbol]
 
+      class Failure < Exception
+        OTHERS: Array[singleton(Exception)]
+
+        def self.===: (top error) -> bool
+      end
+
       class Step < Data
         attr_reader kind: Symbol
         attr_reader operation: singleton(Operation) | singleton(Flow)
@@ -25,7 +31,7 @@ module Pinky
       def self.made: (kind kind, Integer number) -> Id
       def self.missing: (kind kind) -> Id
 
-      def self.error: (StandardError error) -> Outcome
+      def self.error: (Exception error) -> Outcome
 
       def size: () -> Integer
       def replay: () -> Array[Outcome]
