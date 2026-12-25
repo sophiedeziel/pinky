@@ -37,7 +37,8 @@ module Pinky
           pinkys = gaps.any?(PinkyGap)
           empty = @vacuous.select { |found| about?(found, claim) && found.evidence == :shown_impossible }
           wrong = findings.select { |found| %i[counterexample fault].include?(found.kind) }
-          unseen = unsearched(claim) || broken_in_search(claim) || failed_in_search(claim)
+          broken = broken_in_search(claim)
+          unseen = unsearched(claim) || broken || failed_in_search(claim)
           level = if claim.proved? && empty.empty? then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
@@ -50,7 +51,7 @@ module Pinky
           because = rule.because
           Levels::Guarantee.new(on: claim.on, rule:, level:, expected:, reason: (reasons.uniq.join("\n") unless level == :proved),
                                 pinkys:, accept:, because:, search: @bounds,
-                                problems: problems(rule, level, expected, wrong, reasons),
+                                problems: problems(rule, level, expected, [*wrong.map(&:message), *broken], reasons),
                                 notes: notes(level, expected, accept, pinkys))
         end
 
@@ -63,7 +64,8 @@ module Pinky
         def broken_in_search(claim)
           return unless @coverage.broken.any? { |rule| rule.equal?(claim.rule) }
 
-          "A run of the search broke this rule, beside an earlier one that its finding names, #{@bounds.words}."
+          "A run of the search broke this rule, beside an earlier one that its finding names, #{@bounds.words}.\n" \
+            "Next: correct the guards that let this run through: the finding for the earlier rule shows the run."
         end
 
         # Why the rule isn't searched: a run ended in an error, or in a fault of Pinky's, in a call that could break it, so
@@ -74,12 +76,14 @@ module Pinky
           "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{@bounds.words}." if called
         end
 
-        # Whether a call to an operation or a flow can break a rule declared on `on`.
+        # Whether a call to an operation or a flow can break a rule declared on `on`. A read changes nothing, so it breaks
+        # no rule, and a flow's own postconditions are broken only by the flow.
         def could_break?(called, on)
           return true if called == on
-          return on < Aggregate && called.aggregate == on if called < Operation
+          return on < Aggregate && called.verb != :reads && called.aggregate == on if called < Operation
+          return false if on < Flow
 
-          parts = @flow_parts.fetch(called, [])
+          parts = @flow_parts.fetch(called, []).reject { |part| part.verb == :reads }
           parts.include?(on) || parts.any? { |part| part.aggregate == on }
         end
 
@@ -126,9 +130,9 @@ module Pinky
         end
 
         # Why the rule fails the check, each with what to do next. A broken rule and a fault in Pinky fail whatever the app
-        # accepted.
+        # accepted: `wrong` says why.
         def problems(rule, level, expected, wrong, reasons)
-          problems = wrong.map(&:message)
+          problems = wrong.dup
           accept = rule.accept
           if accept && rule.because.to_s.strip.empty?
             problems << "accept: #{accept.inspect} needs a reason, and because: is #{rule.because ? "empty" : "missing"}.\n" \

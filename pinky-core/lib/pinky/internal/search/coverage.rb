@@ -20,7 +20,8 @@ module Pinky
           @accepted = Set.new
           @refused = Set.new
           @moves = Set.new
-          @broken = Set.new
+          # Two rules with the same sentence and block are equal values, and each must be known as itself.
+          @broken = Set.new.compare_by_identity
         end
 
         # The rules that one step broke.

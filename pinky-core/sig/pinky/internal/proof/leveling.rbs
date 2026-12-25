@@ -28,7 +28,7 @@ module Pinky
         def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
         def unborn?: (Vacuous found, Claim claim) -> bool
         def about?: (Vacuous found, Claim claim) -> bool
-        def problems: (rule rule, Symbol level, Symbol expected, Array[Finding] wrong, Array[String] reasons) -> Array[String]
+        def problems: (rule rule, Symbol level, Symbol expected, Array[String] wrong, Array[String] reasons) -> Array[String]
         def notes: (Symbol level, Symbol expected, Symbol? accept, bool pinkys) -> Array[String]
         def written: (Symbol level) -> String
         def article: (kind aggregate) -> String

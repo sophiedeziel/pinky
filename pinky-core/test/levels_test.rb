@@ -254,6 +254,40 @@ class LevelsTest < Minitest::Test
     assert_match(/broke this rule, beside an earlier one/, rules.last.reason)
   end
 
+  # Two rules made from one block are equal values, and the second was missed.
+  def test_rules_from_one_block_are_each_known_broken
+    small = proc { |_b, after, _i| after.box.items < 2 }
+    tiny = proc { |_b, after, _i| after.box.items < 1 }
+    both = proc { ensures("the box is tiny", &tiny); ensures("the box is small", &small) }
+    rules = levels(Boxes.with(again: both, &both)).rules
+
+    assert_equal %i[runtime runtime runtime runtime], rules.map(&:level)
+  end
+
+  # Broken is broken, whatever the app accepts.
+  def test_a_rule_broken_beside_an_earlier_one_fails_even_at_runtime
+    rule = levels(Boxes.with { ensures("the box is tiny") { |_b, after, _i| after.box.items < 1 }
+                               ensures("the box is small", accept: :runtime, because: "a reason") { |_b, after, _i| after.box.items < 2 } }).rules.last
+
+    refute rule.pass?
+    assert_match(/broke this rule/, rule.problems.join)
+  end
+
+  # A read changes nothing, so its error says nothing about the aggregate's rules.
+  def test_an_error_in_a_read_leaves_the_rules_searched
+    mod = bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "the label is compared with a literal" }, exposes: %i[open deposit withdraw look])
+    account = mod.const_get(:Account)
+    mod.const_set(:Look, Class.new(Pinky::Operation) {
+      reads account
+      answers :balance
+      requires("it can be read", refusal: :hidden) { |_a, _i| raise "boom" }
+    })
+    found = Pinky::Internal::Proof.run(mod)
+
+    assert(found.search.findings.any? { |f| f.kind == :error })
+    assert_equal [:searched, true], [found.levels.rules.first.level, found.levels.rules.first.pass?]
+  end
+
   def test_a_flows_rule_that_raises_is_not_searched
     rule = levels(Boxes.with { ensures("the box is small") { |_b, after, _i| raise "boom" if after.box.items == 2; after.box.items < 3 } }).rules.first
 
@@ -270,11 +304,11 @@ class LevelsTest < Minitest::Test
 
   # Boxes of 0 to 2 items, opened only by a flow, whose rules the block writes.
   module Boxes
-    def self.with(&rules)
+    def self.with(again: nil, &rules)
       @count = (@count || 0) + 1
       LevelsTest.const_set(:"Boxes#{@count}", Module.new do
         extend Pinky::Module
-        exposes :open_two
+        exposes :open_two, *(:open_again if again)
         opened = const_set(:Opened, Class.new(Pinky::Event) { field :items, Integer })
         box = const_set(:Box, Class.new(Pinky::Aggregate) {
           field :items, Integer
@@ -287,6 +321,7 @@ class LevelsTest < Minitest::Test
           define_method(:decide) { |i| [opened.new(items: i.items)] }
         })
         const_set(:OpenTwo, Class.new(Pinky::Flow) { part open; class_exec(&rules) })
+        const_set(:OpenAgain, Class.new(Pinky::Flow) { part open; class_exec(&again) }) if again
       end)
     end
   end
