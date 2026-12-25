@@ -1,13 +1,13 @@
 # RFC 0013: How an app's files are laid out
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#87
 - **Amends:** RFC 0011 (Pinky loads the files under `app/`, not a list in `app.rb`), RFC 0008 (`Pinky.load_app` and the
   layout join the public surface)
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
-  2026-12-25)
+  2026-12-25) · accepted 2026-12-25 (merged as PR #87)
 
 ## Summary
 
