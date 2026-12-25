@@ -62,6 +62,18 @@ module Pinky
         end
       end
 
+      # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
+      # it, or never have some values, and the prover wouldn't know.
+      def self.own_making(aggregate)
+        ways = { initialize: Value, freeze: Kernel, initialize_copy: Kernel, initialize_dup: Kernel, initialize_clone: Kernel }
+        own = ways.find { |name, home| aggregate.instance_method(name).owner != home }&.first
+        own ||= %i[new allocate].find { |name| aggregate.method(name).owner != Class }
+        return unless own
+
+        Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",
+                                  next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
+      end
+
       def initialize(modules, search, reached, solver)
         @search = search
         @reached = reached
@@ -153,7 +165,7 @@ module Pinky
       def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
 
       def step(operation, rule)
-        gap = own_making(operation.aggregate) if operation.verb != :creates
+        gap = Proof.own_making(operation.aggregate) if operation.verb != :creates
         return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
 
         cases = statuses(operation).map do |status|
@@ -167,18 +179,6 @@ module Pinky
           findings.unshift(cases.all?(&:proved?) ? missed(operation, found) : searched(found))
         end
         Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths), questions: cases.sum(&:questions))
-      end
-
-      # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
-      # it, or never have some values, and the prover wouldn't know.
-      def own_making(aggregate)
-        ways = { initialize: Value, freeze: Kernel, initialize_copy: Kernel, initialize_dup: Kernel, initialize_clone: Kernel }
-        own = ways.find { |name, home| aggregate.instance_method(name).owner != home }&.first
-        own ||= %i[new allocate].find { |name| aggregate.method(name).owner != Class }
-        return unless own
-
-        Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",
-                                  next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
       # The machine enumerates what a status can be. Without a machine, or before a creation, there is one case: nil.

@@ -154,8 +154,7 @@ module Pinky
 
         # The states of an aggregate with its own way of making one aren't known, so nothing is shown about them. The
         # proof says which those are, and needs nothing of its own to do so.
-        # escape: own_making is private to Proof. It reads nothing of a proof, so an empty one answers.
-        def own_making?(aggregate) = Proof.allocate.__send__(:own_making, aggregate) ? true : false
+        def own_making?(aggregate) = Proof.own_making(aggregate) ? true : false
 
         def true_of(on, rule, whatever)
           finding(:always_true, on, rule, "the rule #{rule.sentence.inspect} of #{on} is true #{whatever}, so it protects nothing.",
