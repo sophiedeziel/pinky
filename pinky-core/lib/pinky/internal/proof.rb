@@ -277,7 +277,9 @@ module Pinky
         return finding unless found.kind == :error && called < Operation
 
         past = Plain.past_limit(called, state, input) or return finding
-        finding.with(kind: :past_limit, field: past.field, message: Words.past_limit(called, past.message, past.field, state, input))
+        # escape: a PastLimit of a state always names its field.
+        field = past.field #: Symbol
+        finding.with(kind: :past_limit, field:, message: Words.past_limit(called, past.message, field, state, input))
       end
     end
   end

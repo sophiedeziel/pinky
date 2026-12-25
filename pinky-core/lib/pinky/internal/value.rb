@@ -2,24 +2,26 @@
 
 module Pinky
   module Internal
-    # A value that can't be built because a field passes its `min:` or its `max:`. It is a Pinky::Violation like the
-    # others, so an app sees nothing new. The proof reports one of a state once, about the operation (RFC 0007).
+    # A value that can't be built because a field passes its `min:` or its `max:`. Only a check raises it (the prover's
+    # ValueMeetsSymbolic): an app in production gets a plain Pinky::Violation. The proof reports one of a state once,
+    # about the operation (RFC 0007).
     class PastLimit < Violation
       # What was being built, and the name of the field.
       attr_reader :of, :field
 
-      # The block gives the message, and only when it is read. The message says the number, so writing it during a proof
-      # would look like the app putting an unknown value into words.
-      def initialize(of:, field:, &words)
-        super()
+      def initialize(message = nil, of: nil, field: nil)
+        super(message)
         @of = of
         @field = field
-        @words = words
+        @of_state = false
       end
 
-      def message = to_s
+      # Whether it is the state after a step that couldn't be built (Transition), and not another value.
+      def of_state? = @of_state
 
-      def to_s = @message ||= @words.call
+      def of_state!
+        @of_state = true
+      end
     end
 
     # A set of named values, declared with `field :name, Type`. A value is immutable, compares by value, and makes a
@@ -65,15 +67,15 @@ module Pinky
           Names.unknown(unknown.first, Names.closest(unknown.first, names)) if unknown.any?
         end
 
-        # The name of the field whose limit these values pass, when that is what `problem` says of them, or nil. It puts
-        # no value into words.
-        def past_limit(values)
-          fields.each do |f|
-            return unless values.key?(f.name)
-            return f.name if f.past_limit?(values[f.name])
-            return if f.problem(values[f.name])
-          end
-          nil
+        # What `new` raises for these values, or nil when they fit.
+        def unfit(values)
+          found = problem(values)
+          Violation.new(unbuildable(found)) if found
+        end
+
+        def unbuildable(found)
+          "#{name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
+            "Next: correct the code that builds it."
         end
 
         # A copy that has only what every String has. Ruby notes on a text whether it is valid and all ASCII, and the note can
@@ -99,11 +101,8 @@ module Pinky
       # Values that don't fit the fields are a bug in the code that builds them, so they raise Pinky::Violation, which a
       # bare `rescue` in that code can't swallow. A caller's input is judged by Input.judge instead, which refuses.
       def initialize(**values)
-        past = self.class.past_limit(values)
-        raise PastLimit.new(of: self.class, field: past) { unbuildable(self.class.problem(values).to_s) } if past
-
-        found = self.class.problem(values)
-        raise Violation, unbuildable(found) if found
+        unfit = self.class.unfit(values)
+        raise unfit if unfit
 
         # A text is kept as a plain String, whatever subclass of it was given, so that production and the prover agree on
         # what it does.
@@ -124,11 +123,6 @@ module Pinky
       alias to_s inspect
 
       private
-
-      def unbuildable(found)
-        "#{self.class.name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
-          "Next: correct the code that builds it."
-      end
 
       def field_values = self.class.fields.to_h { |f| [f.name, public_send(f.name)] }
     end

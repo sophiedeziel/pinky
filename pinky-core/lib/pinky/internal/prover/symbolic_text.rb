@@ -155,6 +155,17 @@ module Pinky
         end
       end
 
+      # A value that unknown values put past a limit. Its message is written only when it is read, since it says the number:
+      # writing it here would look like the app putting an unknown value into words (Walk#written).
+      class UnknownPastLimit < PastLimit
+        def initialize(of:, field:, &words)
+          super(of:, field:)
+          @words = words
+        end
+
+        def to_s = @words.call
+      end
+
       # What stands for a text is plain already, and stands only for one that Ruby can read.
       module ValueMeetsSymbolic
         # escape: as for plain, below.
@@ -163,6 +174,42 @@ module Pinky
         # escape: every value copies its texts, and what stands for one can't be copied, so the proof needs it kept as it is.
         # To the app's code it is a String.
         def plain(text) = SymbolicText === text ? (_ = text) : super # steep:ignore UnexpectedSuper
+
+        # In a check, a value that a limit refuses says which field's, so that the proof can tell it from the other ways a
+        # state can't be built.
+        # escape: as for plain.
+        def unfit(values)
+          field = past_limit(values) or return super # steep:ignore UnexpectedSuper
+          words = -> { unbuildable(problem(values).to_s) }
+          of = _ = self # escape: only Value's classes are given this module, which Steep doesn't follow.
+          return UnknownPastLimit.new(of:, field:, &words) if values.each_value.any? { |value| StandIn === value }
+
+          PastLimit.new(words.call, of:, field:)
+        end
+
+        private
+
+        # The name of the field whose limit these values pass, when that is what `problem` says of them, or nil. It puts
+        # no value into words.
+        def past_limit(values)
+          fields.each do |field|
+            return unless values.key?(field.name)
+
+            value = values[field.name]
+            return field.name if field.type == Integer && Integer === value && outside?(field, value)
+            return if field.problem(value)
+          end
+          nil
+        end
+
+        # One limit after the other, as Field#problem asks, so that the prover is asked nothing new.
+        def outside?(field, value)
+          min = field.min
+          max = field.max
+          return true if min && value < min
+
+          max ? value > max : false
+        end
       end
 
       Value.singleton_class.prepend(ValueMeetsSymbolic)

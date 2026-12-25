@@ -20,8 +20,8 @@ module Pinky
         def self.past_limit(operation, before, input)
           Current.judging { Transition.new(operation).judge(before, operation.input.new(**input)) }
           nil
-        rescue Transition::StatePastLimit => e
-          e
+        rescue PastLimit => e
+          e if e.of_state?
         rescue Violation, Run::Failure
           nil
         end

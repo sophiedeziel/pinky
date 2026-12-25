@@ -82,7 +82,7 @@ module Pinky
           return unless outcome.is_a?(Prover::Raised) && !outcome.written
 
           error = outcome.error
-          error.field if error.is_a?(Transition::StatePastLimit)
+          error.field if error.is_a?(PastLimit) && error.of_state?
         end
 
         def ask(path, *more)

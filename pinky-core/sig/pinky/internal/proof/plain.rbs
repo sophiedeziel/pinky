@@ -3,7 +3,7 @@ module Pinky
     class Proof
       module Plain
         def self.failure: (singleton(Operation) operation, values input) -> String?
-        def self.past_limit: (singleton(Operation) operation, Aggregate? before, values input) -> Transition::StatePastLimit?
+        def self.past_limit: (singleton(Operation) operation, Aggregate? before, values input) -> PastLimit?
         def self.problem: (singleton(Operation) operation, rule rule, Aggregate? before, values input) -> String?
       end
     end

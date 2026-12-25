@@ -29,9 +29,6 @@ module Pinky
         def initialize: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow)) -> void
       end
 
-      class StatePastLimit < PastLimit
-      end
-
       @operation: singleton(Operation)
 
       def initialize: (singleton(Operation) operation) -> void

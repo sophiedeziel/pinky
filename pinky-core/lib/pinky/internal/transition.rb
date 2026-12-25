@@ -18,11 +18,6 @@ module Pinky
         def message(operation) = "#{operation} #{problem}.\nNext: #{next_step}"
       end
 
-      # What `judge` raises when the state after an event passes a field's limit, so that the proof can tell it from a
-      # rule that fails. A PastLimit of anything else, or one that a guard or a rule raises, stays as it is.
-      class StatePastLimit < PastLimit
-      end
-
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
       class BrokenRule < Violation
@@ -138,11 +133,8 @@ module Pinky
       def state_after(state, event)
         @operation.aggregate.evolve.apply(state, event)
       rescue PastLimit => e
-        raise e unless e.of == @operation.aggregate
-
-        past = StatePastLimit.new(of: e.of, field: e.field) { e.message }
-        past.set_backtrace(e.backtrace.to_a) # where evolve built it
-        raise past
+        e.of_state! if e.of == @operation.aggregate
+        raise
       end
 
       # Broken at the first rule, which `run` names, with the codes of all of them.
