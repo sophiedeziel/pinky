@@ -7,7 +7,8 @@
 - **Amends:** RFC 0011 (Pinky loads the files under `app/`, not a list in `app.rb`), RFC 0008 (`Pinky.load_app` and the
   layout join the public surface)
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
-  2026-12-25) · accepted 2026-12-25 (merged as PR #87)
+  2026-12-25) · accepted 2026-12-25 (merged as PR #87) ·
+  amended 2026-12-25 (a Pinky module outside `app/` is refused, #90)
 
 ## Summary
 
@@ -186,6 +187,13 @@ mismatch raises, and every message ends with a `Next:` line:
 | `class Passes::Issue`, which doesn't find `Pass` | The same | Open the module, then the class |
 | A file that doesn't define what its name says, such as an empty one | The class it should define | Define it, or remove the file |
 | `exposes` or `offers` a name that no file defines | The name | Define the class, or correct the name |
+| A Pinky module that has no page, such as `Shipping` in `lib/shipping.rb` | The module, and the file that makes it one | Give it a page, `app/shipping.rb`, and a folder, `app/shipping/` |
+
+**The last case holds after `load_app` too.** A Pinky module made later, such as in a file that `app.rb` requires next, is
+refused the same way. Plain Ruby outside `app/` that only calls the modules is still allowed.
+
+**A test may make a module of its own,** for example to bring the search to a state in one call. So a Pinky module in a
+file under the app's `test/` is left alone. No other folder has this exception.
 
 **Hidden files are ignored,** those whose name starts with a dot. Otherwise the `.DS_Store` that macOS leaves in a folder
 would stop the app.
@@ -235,7 +243,7 @@ ignore it. `load_app` takes a folder for that reason. Reloading code while a ser
 | Typed ids | They come after v0.1.0, and need names that are found after loading (see "Loading"). |
 | Modules inside modules, such as `Harbour::Crossings` | Nobody has asked for them. `load_app` takes only modules at the top of `app/`. |
 | An `events/` folder for a module with very many | Nobody has asked for it. It can be added beside `events.rb`. |
-| Where tests go | Pinky doesn't load them, so nothing depends on it. The guide can suggest `test/<module>/`. |
+| Where tests go inside `test/` | Pinky doesn't load them. Only the name `test/` counts, for a test's own modules (see "A file in the wrong place"). The guide can suggest `test/<module>/`. |
 | Reloading, and a library for Rails | It takes a first Rails app to judge them by. |
 
 ## Contract changes
@@ -383,3 +391,11 @@ names one. tickoff, chirp and printfarm want one `events.rb` per module, and sto
 - It supports printfarm's blocker, since its own pages already hold shared Ruby, and adds a boundary: the page holds what
   the kinds share, not code that needs them. Taken.
 - The guide could link a script that splits a module. Taken, as an option.
+
+### Amendment: a Pinky module outside `app/`
+
+On #90, after the RFC was accepted. A whole module in `lib/` loaded and could be called, and nothing checked its layout.
+
+- **chirp and printfarm (leads):** refuse it. `lib/` is where a beginner first puts shared code, and the module's rules would
+  escape the check unnoticed. Taken.
+- **printfarm:** a test that makes its own module must keep working. Taken, for files under `test/`.
