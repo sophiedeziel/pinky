@@ -12,7 +12,7 @@ module Pinky
         SILENT = %i[eql? equal?].freeze
         WORDS = %i[to_s inspect].freeze
         # What the prover asks a known text, to compare an unknown one with it.
-        ASKED = { SymbolicText => %i[encoding valid_encoding? ascii_only? b unpack1 to_i] }.freeze
+        ASKED = { SymbolicText => %i[encoding valid_encoding? ascii_only? b unpack1 to_i force_encoding] }.freeze
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
 

@@ -149,7 +149,7 @@ class TranslationTest < Minitest::Test
   end
 
   def test_a_text_compared_with_a_known_one_answers_as_ruby_does
-    broken = ["\xFF", "inbox\xFF", "inbox".dup.force_encoding("UTF-7"), "".dup.force_encoding("UTF-16")]
+    broken = ["\xFF", "inbox\xFF", "inbox".dup.force_encoding("UTF-7"), "".dup.force_encoding("UTF-16"), "é".encode("Big5-HKSCS")]
     (TEXTS + broken + [Loud.new("inbox"), Loud.new(""), +"inbox"]).each do |known|
       assert_texts_as_ruby { |text| [text == known, text != known, text === known] }
       assert_texts_as_ruby { |text| [known == text, known != text, known === text] } unless known.is_a?(Loud)

@@ -52,7 +52,8 @@ module Pinky
         # isn't valid in its encoding, and for an encoding that Ruby only has a name for, such as UTF-7.
         def readable?(text)
           copy = String.new(text) # Ruby's own answers, whatever a subclass says.
-          copy.valid_encoding? && !copy.encoding.dummy?
+          # The bytes are judged afresh. `encode` can note that a text is valid when it isn't: "é" in Big5-HKSCS is one.
+          !copy.encoding.dummy? && copy.b.force_encoding(copy.encoding).valid_encoding?
         end
 
         private

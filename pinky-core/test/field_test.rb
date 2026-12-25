@@ -52,6 +52,7 @@ class FieldTest < Minitest::Test
 
     ["é", "é".encode("UTF-16LE"), "é".encode("ISO-8859-1"), "\xFF".b].each { |text| assert_nil name.problem(text) }
     assert_equal "name must be text that Ruby can read, and this isn't valid UTF-8", name.problem("ab\xFF")
+    assert_match(/isn't valid Big5-HKSCS/, name.problem("é".encode("Big5-HKSCS"))) # Ruby itself says that it is.
     assert_equal "name must be text that Ruby can read, and it can't read UTF-7", name.problem("ab".dup.force_encoding("UTF-7"))
   end
 
