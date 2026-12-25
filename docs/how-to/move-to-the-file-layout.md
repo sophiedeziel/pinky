@@ -43,8 +43,9 @@ end
 
 A rule moves with the class it is written in. So does plain Ruby that only this class uses.
 
-**What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::Module`, `exposes`, `offers`,
-and the plain Ruby that several of the module's classes share:
+**What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::Module`, `exposes` (what
+anyone may call), `offers` (what only other modules' flows may use), and the plain Ruby that several of the module's
+classes share:
 
 ```ruby
 # The same company boards passengers on sailings.
