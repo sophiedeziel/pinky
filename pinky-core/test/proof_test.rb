@@ -544,7 +544,10 @@ class ProofTest < Minitest::Test
       claim.steps.find { |step| step.operation.name.end_with?("::Open") }.paths
     end
     # With a reader of its own, the app says which status a state has, so the proof asks in every one.
-    own = self.class.gate(more: proc { define_method(:status) { instance_variable_get(:@status) } })
+    own = self.class.gate(more: proc {
+      remove_method(:status)
+      define_method(:status) { instance_variable_get(:@status) }
+    })
 
     assert_operator walked.call(self.class.gate), :<, walked.call(own)
   end

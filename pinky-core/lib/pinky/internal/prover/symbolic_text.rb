@@ -177,11 +177,12 @@ module Pinky
 
         # In a check, a value that a limit refuses says which field's, so that the proof can tell it from the other ways a
         # state can't be built.
-        # escape: as for plain.
         def unfit(values)
+          # escape: as for plain.
           field = past_limit(values) or return super # steep:ignore UnexpectedSuper
           words = -> { unbuildable(problem(values).to_s) }
-          of = _ = self # escape: only Value's classes are given this module, which Steep doesn't follow.
+          # escape: only Value's classes are given this module, which Steep doesn't follow.
+          of = _ = self
           return UnknownPastLimit.new(of:, field:, &words) if values.each_value.any? { |value| StandIn === value }
 
           PastLimit.new(words.call, of:, field:)
