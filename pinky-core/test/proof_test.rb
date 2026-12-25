@@ -713,6 +713,41 @@ class ProofTest < Minitest::Test
     end
   end
 
+  # Join is only a part of a flow, and the run has the text that the solver found.
+  module Members
+    extend Pinky::Module
+    exposes :sign_up
+    offers :join
+
+    class Joined < Pinky::Event
+      field :name, String
+    end
+
+    class Member < Pinky::Aggregate
+      field :name, String
+      invariant("nobody is called admin") { |member| member.name != "admin" }
+      evolve { creates(Joined) { |event| new(name: event.name) } }
+    end
+
+    class Join < Pinky::Operation
+      creates Member
+      emits Joined
+      input { field :name, String }
+      def decide(input) = [Joined.new(name: input.name)]
+    end
+
+    class SignUp < Pinky::Flow
+      part Join
+    end
+  end
+
+  def test_a_known_text_that_breaks_a_rule_through_a_flow_is_a_counterexample
+    finding = findings(claim(Members, "nobody is called admin")).first
+
+    assert_equal [:counterexample, { name: "admin" }], [finding.kind, finding.input]
+    assert_equal :violation, finding.run.replay.last.verdict
+  end
+
   # The solver leaves the text open, and the one that is made must take the same path.
   def test_a_finding_with_a_text_that_the_code_does_not_know_is_played_with_one
     known = %w[a b c]

@@ -110,7 +110,7 @@ module Pinky
           answer = ask(path, *short)
           return unless answer.is_a?(Prover::Satisfiable)
 
-          found = @input.plain(answer.model, [])
+          found = @input.plain(answer.model, [], path.conditions)
           flow_runs(found).take(@bounds.states).each do |part, run|
             finding = play_flow(part, run, found) and return finding
           end
