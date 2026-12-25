@@ -13,6 +13,10 @@ A Pinky module that has no page under `app/`, such as one in `lib/shipping.rb`, 
 reason and what to do. This holds before and after `Pinky.load_app`. Only a test may make a module of its own, in a file
 under the app's `test/`.
 
+A module's **page** is the file `app/<module>.rb`, beside the module's folder: `app/passes.rb` for `Passes`. It makes
+`Passes` a Pinky module and says what it shows to others
+([RFC 0013](0013-how-an-apps-files-are-laid-out.md), "New names").
+
 ## Motivation
 
 RFC 0013 checks every file under `app/`, and every class of a module that has a page. A whole module defined elsewhere
