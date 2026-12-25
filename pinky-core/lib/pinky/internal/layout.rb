@@ -27,6 +27,10 @@ module Pinky
         @folder = File.expand_path(folder)
       end
 
+      # The modules of the apps loaded so far, each one with a page under app/, in the order they were loaded. pnk reads
+      # them, to know which modules an app has (RFC 0012).
+      def self.modules = @modules ||= []
+
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
       # refused, and so is an autoload, which would add one at its first use.
       def self.refuse_later(mod, constant, folder)
@@ -66,6 +70,7 @@ module Pinky
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
         modules = check(sources)
         folder = File.realpath(@folder)
+        Layout.modules.concat(modules - Layout.modules)
         modules.each { |mod| mod.__send__(:loaded_from, folder) }
       end
 

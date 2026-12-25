@@ -31,6 +31,10 @@ module Pinky
           end
         end
 
+        # The app's settings, from the `pinky.yml` beside `app.rb`, once the app is loaded. It looks nowhere else, and no
+        # option or environment variable changes a bound, so every machine reads the same ones (RFC 0012).
+        def self.settings = Settings.read(Dir.pwd, Layout.modules)
+
         # What went wrong, with paths from the app's folder. Ruby's own suggestion is only in detailed_message, beside an
         # excerpt of the code, which may be Pinky's and is left out.
         def self.problem(message, error, folder)
