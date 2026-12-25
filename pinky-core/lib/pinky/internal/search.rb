@@ -4,8 +4,9 @@ module Pinky
   module Internal
     # Plays runs from the empty system, within bounds, and checks every rule after every step (RFC 0007). It calls the
     # app's own guards, `decide`, `evolve` and rules through Transition, and holds the system state itself, so it needs no
-    # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62). It
-    # goes breadth-first, as TLC does, so the first run found that goes wrong is one of the shortest.
+    # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62), which
+    # each state seeds once (#77). It goes breadth-first, as TLC does, so the first run found that goes wrong is one of
+    # the shortest.
     class Search
       # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
       # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
@@ -142,8 +143,11 @@ module Pinky
       end
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
-      # that an accepted call leads to, with its histories and its run, as soon as it is reached.
+      # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
+      # `system` is played on one store, seeded with the histories once, when the first flow step needs it (#77). It is
+      # seeded inside play_flow, so that seeding which raises is a finding of that step, as it was before.
       def explore(system, histories, steps)
+        scratch = unseeded
         @operations.each do |operation|
           calls(operation, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation:, values:)]
@@ -154,7 +158,7 @@ module Pinky
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
-            reached = play_flow(flow, system, histories, values, run)
+            reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
             yield reached, run if reached
           end
         end
@@ -238,17 +242,18 @@ module Pinky
       end
 
       # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
-      # through FlowRun inside Current.transaction, on a store that only this step sees, made from the histories: the
-      # search shares no store, and never touches Current.store (#62). A refused flow keeps nothing, so the state is
-      # unchanged, and a refusal is judged against the part that gave it, with the state the flow had reached, and
-      # against the flow's own rules.
-      def play_flow(flow, system, histories, values, steps)
-        store = MemoryStore.new
-        ids = seed(store, histories)
+      # through FlowRun inside Current.transaction, on the state's own scratch store, which the block gives: the
+      # search shares no store, and never touches Current.store (#62). The scratch store keeps nothing of any
+      # transaction, so every flow step from the state starts from its histories, and what it reached is read inside
+      # the transaction (#77). A refused flow leaves the state unchanged, and a refusal is judged against the part that
+      # gave it, with the state the flow had reached, and against the flow's own rules.
+      def play_flow(flow, values, steps)
+        scratch = yield
+        ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         reached = unreached
         refused = unjudged
-        Current.transaction(store) do |transaction|
+        Current.transaction(scratch) do |transaction|
           outcome = FlowRun.new(flow).run(transaction, input)
           if outcome.is_a?(FlowRun::Refused)
             refused = refusal(outcome, transaction)
@@ -264,7 +269,7 @@ module Pinky
         # flow's own rules can make it justified (#74).
         if refused
           named, part, before, judged, at = refused
-          return judge(named, part, before, judged, steps, kept: kept(flow, histories, values, at, named.code))
+          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, values, at, named.code))
         end
 
         reached
@@ -278,22 +283,21 @@ module Pinky
 
       # The codes of every rule of the flow that it breaks with the part at `at` unguarded, if one names `code`: all of
       # them, so that the order rules are written in never changes a finding (#68). It is played as play_flow plays it, on
-      # a store of its own. If a part then refuses, the call is refused either way, so the guard isn't too strict: `code` is
-      # kept and the refusal isn't judged, as `judge` doesn't judge an operation that would be refused unguarded. If the
-      # flow raises, its rules justify nothing.
-      def kept(flow, histories, values, at, code)
+      # the state's scratch store, which keeps nothing of it. If a part then refuses, the call is refused either way, so
+      # the guard isn't too strict: `code` is kept and the refusal isn't judged, as `judge` doesn't judge an operation that
+      # would be refused unguarded. If the flow raises, its rules justify nothing.
+      def kept(flow, scratch, values, at, code)
         return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
 
-        store = MemoryStore.new
-        ids = seed(store, histories)
+        ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         codes = no_codes
-        Current.transaction(store) do |transaction|
+        Current.transaction(scratch) do |transaction|
           run = FlowRun.new(flow)
           outcome = run.play(transaction, input, unguarded: at)
           codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
           codes = [code] if outcome.is_a?(FlowRun::Refused)
-          # The store is this call's alone, and nothing of it is kept.
+          # The scratch store keeps nothing of it.
           Answer.new(value: {})
         end
         codes
@@ -303,15 +307,13 @@ module Pinky
 
       def no_codes = Array.new
 
-      # Writes the histories in the store, in the order they were created, and gives the store's id for each of the
-      # search's. Every event in the store names the store's ids, as the ones it appends will.
-      def seed(store, histories)
+      # Writes the histories in a scratch store's seeding transaction, in the order they were created, and gives the
+      # store's id for each of the search's. Every event in the store names the store's ids, as the ones it appends will.
+      def seed(transaction, histories)
         ids = Hash.new
-        store.transaction do |transaction|
-          histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
-          histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
-        end
-        ids
+        histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
+        histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
+        ids.freeze
       end
 
       # What a refusal inside a flow is judged with: the part's refusal, named, the part, the state of its aggregate at
@@ -331,6 +333,7 @@ module Pinky
       # so that the variable it starts has its type.
       def unreached = nil
       def unjudged = nil
+      def unseeded = nil
 
       # The system and its histories as the flow left them, by the search's ids. The aggregates that its parts created
       # are counted in the order of the parts, as a replay counts them.
