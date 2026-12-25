@@ -162,7 +162,7 @@ would stop with 4 of its 5 steps covered. A small app never gets near the cap, s
 
 - **a call with many fields.** Six integer fields with five values each make 15,625 calls on one aggregate. In a sketch, a
   search of 3 steps played 890,681 calls and found 165 states;
-- **a flow.** Each call to one copies the histories of the whole state, so its cost grows with the events in it.
+- **a flow.** Each call to one copies the event streams of the whole state, so its cost grows with the events in it.
 
 **So an app can be far below its cap and still wait too long.** A social network heavy on flows took 14 ms per state (see
 Prior art). At that speed, the default cap would take over 45 minutes. Such an app has two choices, and both are honest:
