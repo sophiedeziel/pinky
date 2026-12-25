@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#7
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (cut to concepts and boundaries, 2026-12-24;
-  revised after the first round of comments, 2026-12-24) · accepted 2026-12-24 (merged in 9705513, PR #7)
+  revised after the first round of comments, 2026-12-24) · accepted 2026-12-24 (merged in 9705513, PR #7) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -31,25 +32,25 @@ where it is enforced and can be checked.
 
 | Name | Meaning |
 |---|---|
-| **module** | A bounded context: one model, one vocabulary, and the only boundary between parts of an app. |
+| **module** | A bounded context (Evans): one model, one vocabulary, and the only boundary between parts of an app. Not Evans's own "module", which is a grouping inside a context. |
 | **aggregate** | A thing with an identity whose rules hold as a whole. An operation acts on exactly one. |
 | **state** | The values of one aggregate at one moment. Immutable, and always what replaying its events in order gives. |
 | **event** | Something that happened to one aggregate. Named in the past tense, and never changed. |
-| **operation** | The only way to act on an aggregate: it creates, changes or reads one. |
+| **operation** | The only way to act on an aggregate: it creates, changes or reads one. One that creates or changes is a command, in the terms of CQRS. |
 | **input** | The values a caller passes to an operation. |
-| **guard** | A condition on the state and the input under which a call may go ahead. |
+| **guard** | A condition on the state and the input under which a call may go ahead. Like a precondition in Design by Contract, except that failing it is a normal answer and not a bug. |
 | **`decide`** | From the state and the input to the events that happen. |
 | **`evolve`** | From the state and one event to the next state. |
 | **rule** | What must stay true, whatever the code does: an invariant, a machine or a postcondition. |
 | **invariant** | A rule about one state of one aggregate. It holds after every step. |
 | **machine** | A rule about an aggregate's status: which events may happen in which status, and where each one leads. |
 | **postcondition** | A rule about one operation or flow, comparing the state after with the state before and the input. |
-| **read** | An operation that answers about one aggregate and changes nothing. |
+| **read** | An operation that answers about one aggregate and changes nothing: a query, in the terms of CQRS. |
 | **flow** | Several operations run in order as one transaction: all of them happen, or none does. |
 | **refusal** | The normal answer "no": a code for programs, and a sentence for the person that may say what to do next. Nothing changed. |
 | **violation** | A call that passed its guards and would break a rule. A bug in the app, never an answer. Nothing is stored. |
 | **step** | One move of the system from one state to the next. A call to an operation or a flow is one kind of step. A refused call is a step that leaves the state unchanged. |
-| **run** | A sequence of steps from the empty system. |
+| **run** | A sequence of steps from the empty system. Model checkers also call it a trace. |
 
 ### An example
 
@@ -107,9 +108,9 @@ the flow is one transaction.
 ### Boundaries
 
 **Between modules.** A module shows the operations and flows it chooses to expose, and nothing else. Its states, its
-events and its other operations stay inside. It may also offer an operation to other modules' flows without letting
-anyone call it alone: `Passes` offers `UseRides` that way, so a ride is only ever used by boarding. A flow's step is the
-only place where one module names another, so the flows show every dependency between modules. Of another module's
+events and its other operations stay inside. It may also expose an operation to other modules' flows only, so that
+nobody can call it alone: `Passes` exposes `UseRides` that way, and a ride is only ever used by boarding. A flow's step
+is the only place where one module names another, so the flows show every dependency between modules. Of another module's
 aggregates, a flow's rules see only what that module's exposed reads answer.
 
 **Between the steps of a flow.** A step's input comes from the flow's own input or from what an earlier step answered.

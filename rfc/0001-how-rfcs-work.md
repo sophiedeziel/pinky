@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#1
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -44,7 +45,7 @@ Only Sophie merges an RFC's PR. An agent never approves or merges an RFC in her 
 ### What needs an RFC
 
 An RFC is needed for:
-- a new **public surface**: a DSL keyword, a public class or method apps call or extend, a CLI command or flag, a
+- a new part of the **public API**: a DSL keyword, a public class or method apps call or extend, a CLI command or flag, a
   file format apps write (contract files, configuration), a new library;
 - any change to a **stored format**: events, ledgers, anything persisted that a later version must still read;
 - any **breaking change** (below);
@@ -72,8 +73,9 @@ The sections, in order:
 2. **Motivation:** the problem, named in the apps where it hurts, with their own words or code where possible. An
    RFC with no app that needs it is premature.
 3. **Design:** the proposal, precise enough to implement. Every new name is listed with its meaning, since a name in
-   Pinky is a word of its ubiquitous language.
-4. **Contract changes:** every change to the public surface, one line each, marked *breaking* or *compatible*, with
+   Pinky is a word of its ubiquitous language. The author checks for an established term first, and cites it. A word is
+   coined only when none fits, and the RFC says why (RFC 0015).
+4. **Contract changes:** every change to the public API, one line each, marked *breaking* or *compatible*, with
    the reason. Written as `` `<subject>`: <change> — <why> ``. Until a tool checks them, the lines are written by
    hand.
 5. **Rule changes:** any guarantee of Pinky's itself that is removed, weakened or added.
@@ -170,8 +172,8 @@ RFC and passes the same CI as every other framework PR.
 ### Breaking changes
 
 **What counts as breaking.** Anything an app can observe, unless the documented contract says it may change. With
-enough users, every observable behaviour is depended on by someone, so the public surface is kept small and named
-explicitly: the public surface above, the stored formats, refusal codes, `--json` output and exit codes are all
+enough users, every observable behaviour is depended on by someone, so the public API is kept small and named
+explicitly: the public API above, the stored formats, refusal codes, `--json` output and exit codes are all
 covered. Human-readable messages and anything under an internal namespace are not. An app that depends on Pinky's
 internals, or reopens its classes, gets no compatibility promise: a change may break it, and that risk is the app's.
 
