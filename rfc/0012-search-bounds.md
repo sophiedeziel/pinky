@@ -7,7 +7,8 @@
 - **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`pinky.yml`
   joins the public surface, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24)
+  2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
+  how to choose them, 2026-12-24)
 
 ## Summary
 
@@ -173,6 +174,39 @@ Neither one is a limit on time. That is a gap, listed under "Left to later RFCs"
 
 So the report gives the calls played and the time, for each operation and each flow. The time is never written in the
 contract file, since it differs between machines.
+
+### Choosing the bounds
+
+**Most apps never set a number, and those that do rarely change it.** The defaults search the to-do app and the shop below to
+the end, with no file at all.
+
+1. **Start with nothing.** Don't create `pinky.yml` until a check gives a reason to.
+2. **When `pnk check` says "stopped early", read two things:** which module, and how many steps it covered.
+3. **Raise `states:` first,** for that module. It costs time, not meaning: the search plays the same runs, and gets
+   further. If the time is too long, choose between the two ways out under "The defaults".
+4. **Raise `steps:` or `per_kind:` only for a bug you can describe,** such as "it needs 3 orders". Either one multiplies the
+   states, so `states:` may have to go up too. Otherwise the search can cover fewer steps than before.
+5. **Write the reason beside the number,** as a comment:
+
+   ```yaml
+   search:
+     modules:
+       Deliveries:
+         per_kind: 3 # needs 3 orders: two fill the van, and the third overloads it
+         states: 600_000 # with 3 per kind, the search stopped early at the default
+   ```
+
+6. **Look at it again only when a module gains operations, flows or input fields.** `pnk check` says when it matters: a
+   search that used to finish now stops early.
+
+**What makes the numbers move.** The two kinds of bound follow different things:
+
+- **`states:` follows the shape of the domain.** Every input field, operation and flow adds calls to try at each step,
+  and they multiply. It doesn't follow the amount of data. A shop with a million orders is searched with at most 2,
+  because `per_kind:` caps them. So a shop that adds payments may pass the cap, and one that sells more products won't.
+- **`steps:` and `per_kind:` follow the shortest run that shows a bug,** not the size of the app. Two orders that
+  compete for the last unit need 2 orders and a few steps, in a small shop or a large one. Raising them is a decision
+  about the domain, and a rare one.
 
 ### A search that stops
 
@@ -382,3 +416,16 @@ than a check configuration outside the code. It did, and it wasn't better.
 
 **Decided:** one optional file, `pinky.yml`, beside `app.rb`. The keyword and `Pinky.search_bounds` are gone. Which
 bounds there are, their defaults, the values tried, and how a stopped search reads don't change.
+
+**All four leads** approve that revision, name no blocker, and mark their comments as final. storefront measured the same
+158,178 states, and confirmed the default of 200,000.
+
+### How to choose the numbers
+
+**Sophie (decider)** said that how to set the right numbers is essential to document, and asked whether they will need to
+change often as an app evolves.
+
+**The maintainer:** not often. Most apps never set one. The states grow with the shape of the domain, not with its data,
+so an app looks at its cap again when a module gains operations, flows or input fields, and `pnk check` says when. The
+steps and the aggregates per kind follow the shortest run that shows a bug, so they change only for a bug someone can
+describe. Taken: the section "Choosing the bounds".
