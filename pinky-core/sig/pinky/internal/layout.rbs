@@ -12,10 +12,10 @@ module Pinky
 
       class Source
         attr_reader path: String
-        attr_reader kind: (:limits | :page | Kind)
+        attr_reader kind: (:limits | :module | Kind)
         attr_reader home: String
 
-        def self.new: (path: String, kind: (:limits | :page | Kind), home: String) -> instance
+        def self.new: (path: String, kind: (:limits | :module | Kind), home: String) -> instance
       end
 
       KINDS: Array[Kind]
@@ -41,7 +41,7 @@ module Pinky
 
       def files: (String inside) -> Array[String]
       def source: (String path) -> Source
-      def check_page: (String path, String home) -> void
+      def check_module_file: (String path, String home) -> void
       def kind_at: (String path, String home) -> Kind
       def cant_place: (String path, String why, String next_step) -> bot
       def run: (Source source, Array[Source] before) -> void
@@ -51,7 +51,7 @@ module Pinky
       def check: (Array[Source] sources, String folder) -> Array[::Module & Pinky::Module]
       def check_autoloads: (::Module & Pinky::Module mod) -> void
       def check_limits: () -> void
-      def page_module: (Source source) -> (::Module & Pinky::Module)
+      def module_in: (Source source) -> (::Module & Pinky::Module)
       def check_classes: (Array[Source] sources, Array[String] modules) -> Array[String]
       def check_place: (Kind kind, Array[String] parts, String path, loaded: bool) -> void
       def classes: (Class base) -> Array[[String, String]]

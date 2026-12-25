@@ -19,8 +19,8 @@ module Pinky
         Kind.new(Listing, "a listing", "listings", "listings/")
       ].freeze
 
-      # The order of loading: app/limits.rb, the modules' pages, then each kind.
-      ORDER = [:limits, :page, *KINDS].freeze
+      # The order of loading: app/limits.rb, each module's file, then each kind.
+      ORDER = [:limits, :module, *KINDS].freeze
       private_constant :Kind, :Source, :KINDS, :ORDER
 
       # The Pinky modules that no load_app has checked yet, each with the files that say it is one.
@@ -44,7 +44,7 @@ module Pinky
         folder ? check_module(mod, [file], folder) : (unchecked[mod] ||= []) << file
       end
 
-      # Raises for a module made outside its page, where nothing would check its layout. A test may make its own.
+      # Raises for a module made outside its file under app/, where nothing would check its layout. A test may make its own.
       def self.check_module(mod, files, folder)
         name = mod.name
         return if name && files.any? { |file| File.identical?(file, "#{folder}/app/#{Names.snake(name)}.rb") }
@@ -59,20 +59,20 @@ module Pinky
         file = (files.find { |each_file| !each_file.start_with?(tests_own) } || defined).delete_prefix("#{folder}/")
         tests = "A module that only tests use goes in a file under test/."
         unless name
-          Internal.misdeclared "#{file} makes a module without a name a Pinky module, and its page is found by its name",
-                               "write it as module Name, in its page, app/<name>.rb. #{tests}"
+          Internal.misdeclared "#{file} makes a module without a name a Pinky module, and Pinky finds a module's file by its name",
+                               "write it as module Name, in app/<name>.rb. #{tests}"
         end
 
         own = name.split("::").last.to_s
         home = Names.snake(own)
         if own != name
           Internal.misdeclared "#{file} makes #{name} a Pinky module, and Pinky modules can't be nested in another module yet",
-                               "make it a module of its own: module #{own} at the top level, with its page, app/#{home}.rb, " \
-                               "and a folder, app/#{home}/, for its classes. #{tests}"
+                               "make it a module of its own: module #{own} at the top level, in app/#{home}.rb, " \
+                               "with its classes in app/#{home}/. #{tests}"
         end
-        Internal.misdeclared "#{file} makes #{name} a Pinky module, and that file isn't its page under app/",
-                             "give it a page, app/#{home}.rb, that says extend Pinky::Module, and a folder, app/#{home}/, " \
-                             "for its classes. #{tests}"
+        Internal.misdeclared "#{file} makes #{name} a Pinky module, and #{name}'s file is app/#{home}.rb",
+                             "write module #{name} in app/#{home}.rb, with extend Pinky::Module, " \
+                             "and put its classes in app/#{home}/. #{tests}"
       end
 
       # The file where the constant of a class or a module was last assigned. None when no constant leads to it.
@@ -111,7 +111,7 @@ module Pinky
         "app/#{home == "<module>" ? home : Names.snake(home).name}/#{file}"
       end
 
-      # Returns the app's modules, in the order of their pages.
+      # Returns the app's modules, in the order of their files under app/.
       def load
         unless File.directory?("#{@folder}/app")
           Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
@@ -146,17 +146,17 @@ module Pinky
 
         parts = path.delete_suffix(".rb").split("/").drop(1)
         home = parts.fetch(0)
-        return Source.new(path:, kind: home == "limits" ? :limits : :page, home:) if parts.size == 1
+        return Source.new(path:, kind: home == "limits" ? :limits : :module, home:) if parts.size == 1
 
-        check_page(path, home)
+        check_module_file(path, home)
         Source.new(path:, kind: kind_at(path, home), home:)
       end
 
-      def check_page(path, home)
+      def check_module_file(path, home)
         cant_place path, "no module can be called Limits", "move the file to a module's folder." if home == "limits"
         return if File.file?("#{@folder}/app/#{home}.rb")
 
-        cant_place path, "there is no app/#{home}.rb", "write the page, app/#{home}.rb, or move the file to a module's folder."
+        cant_place path, "there is no app/#{home}.rb", "write the module's file, app/#{home}.rb, or move this one to a module's folder."
       end
 
       def kind_at(path, home)
@@ -195,7 +195,7 @@ module Pinky
         loaded = (before.map(&:kind).uniq - [source.kind]).map do |kind|
           case kind
           when :limits then "the limits"
-          when :page then "the modules' pages"
+          when :module then "each module's file"
           else kind.many
           end
         end
@@ -235,9 +235,9 @@ module Pinky
 
       def check(sources, folder)
         check_limits if sources.any? { |source| source.kind == :limits }
-        modules = sources.filter_map { |source| page_module(source) if source.kind == :page }
-        Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
+        modules = sources.filter_map { |source| module_in(source) if source.kind == :module }
         modules.each { |mod| check_autoloads(mod) }
+        Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
         modules.each { |mod| [*mod.exposes, *mod.offers].each { |name| mod.__send__(:operation, name) } }
@@ -259,20 +259,20 @@ module Pinky
         limits = Object.const_get(:Limits) if Object.const_defined?(:Limits, false)
         if limits.is_a?(Pinky::Module)
           Internal.misdeclared "app/limits.rb makes Limits a Pinky module, and no module can be called Limits",
-                               "make it a plain Ruby module, or give the module another name and a page of its own."
+                               "make it a plain Ruby module, or give the module another name and a file of its own under app/."
         end
         return if limits.instance_of?(::Module)
 
         Internal.misdeclared "app/limits.rb doesn't define the module Limits", "define it, or remove the file."
       end
 
-      def page_module(source)
+      def module_in(source)
         found = module_of(source.home)
         return found if found
 
         small = Names.snake(source.home).name
         if small != source.home && module_of(small)
-          Internal.misdeclared "#{source.path} is a module's page, and a file is named in small letters",
+          Internal.misdeclared "#{source.path} is a module's file, and its name is written in small letters",
                                "name the file #{small}.rb."
         end
         Internal.misdeclared("#{source.path} doesn't define the module #{camel(source.home)}, with extend Pinky::Module",
