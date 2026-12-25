@@ -49,10 +49,14 @@ module Pinky
         name = mod.name
         return if name && files.any? { |file| File.identical?(file, "#{folder}/app/#{Names.snake(name)}.rb") }
 
-        file = files.find { |each_file| !each_file.start_with?("#{folder}/test/") }
-        return unless file
+        # Where the module is defined decides, not where extend is called: a helper in test/ may call it for any module.
+        # A module that no constant leads to has only the second.
+        defined = defining_file(mod) || files.first.to_s
+        defined = File.realpath(defined) if File.exist?(defined)
+        tests_own = "#{folder}/test/"
+        return if defined.start_with?(tests_own)
 
-        file = file.delete_prefix("#{folder}/")
+        file = (files.find { |each_file| !each_file.start_with?(tests_own) } || defined).delete_prefix("#{folder}/")
         tests = "A module that only tests use goes in a file under test/."
         unless name
           Internal.misdeclared "#{file} makes a module without a name a Pinky module, and its page is found by its name",
@@ -69,6 +73,14 @@ module Pinky
         Internal.misdeclared "#{file} makes #{name} a Pinky module, and that file isn't its page under app/",
                              "give it a page, app/#{home}.rb, that says extend Pinky::Module, and a folder, app/#{home}/, " \
                              "for its classes. #{tests}"
+      end
+
+      # The file where the constant of a class or a module was last assigned. None when no constant leads to it.
+      def self.defining_file(found)
+        name = found.name
+        return unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
+
+        Object.const_source_location(name)&.first
       end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
@@ -307,13 +319,10 @@ module Pinky
         base.subclasses.flat_map { |found| [*defined_in(found), *classes(found)] }.sort_by { |name, file| [file, name] }
       end
 
-      # A class is defined where its constant was last assigned. Nothing for a class that no constant leads to.
+      # Nothing for a class that no constant leads to.
       def defined_in(found)
-        name = found.name
-        return [] unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
-
-        file, = Object.const_source_location(name)
-        file ? [[name, file]] : []
+        file = Layout.defining_file(found)
+        file ? [[found.name.to_s, file]] : []
       end
 
       # A file of a kind that no class was found in.

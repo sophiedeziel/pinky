@@ -30,6 +30,7 @@ module Pinky
 
       def self.made: (::Module mod, String file) -> void
       def self.check_module: (::Module mod, Array[String] files, String folder) -> void
+      def self.defining_file: (::Module found) -> String?
       def self.refuse_later: (::Module & Pinky::Module mod, Symbol constant, String folder) -> void
       def self.place: (Kind kind, String home, String name) -> String
 

@@ -438,6 +438,29 @@ class LoadAppTest < Minitest::Test
     run_app("require './test/late'", before: "require_relative \"test/early\"")
   end
 
+  # The module is in lib/, though the line that extends it is in test/.
+  def test_a_helper_under_test_does_not_exempt_a_module_defined_elsewhere
+    ferry
+    write "test/helper.rb", "module Helper\n  def self.pinky(mod) = mod.extend(Pinky::Module)\nend\n"
+    ship = "require_relative \"../test/helper\"\nmodule Ship\n  Helper.pinky(self)\nend\n"
+    _, err, status = run_after(ship)
+    refute_predicate status, :success?
+    assert_match(%r{lib/more\.rb makes Ship a Pinky module}, err)
+
+    write "app/limits.rb", "require_relative \"../lib/more\"\nmodule Limits\nend\n"
+    assert_refused(%r{\Alib/more\.rb makes Ship a Pinky module}, "app/ship.rb")
+  end
+
+  # Ruby gives the file of `ruby test/late.rb` as a relative path.
+  def test_a_test_run_by_its_path_may_make_a_module_of_its_own
+    ferry
+    write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
+    write "test/late.rb", "require_relative \"../app\"\n#{SHIPPING}"
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "test/late.rb", chdir: @folder)
+
+    assert_predicate status, :success?, err
+  end
+
   def test_a_class_evaluated_under_the_name_of_a_file_that_is_not_there
     ferry
     open_module "app/passes/flows/refund.rb", "Passes", <<~RUBY
