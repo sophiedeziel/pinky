@@ -2,6 +2,7 @@
 
 require "pinky"
 require_relative "prover"
+require_relative "levels"
 
 module Pinky
   module Internal
@@ -14,8 +15,8 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
-      # What was found out about every rule, and the search that gave the runs.
-      Result = Data.define(:claims, :search)
+      # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
+      Result = Data.define(:claims, :search, :levels)
 
       # A rule, what declares it (an aggregate, or an operation for a postcondition), and each step that could break it.
       # It is as strong as its weakest step, and no step at all proves nothing.
@@ -88,10 +89,21 @@ module Pinky
           about_state = [*aggregate.invariants, aggregate.machine].compact.map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
-        Result.new(claims: claims + @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }, search: @search)
+        claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
+        Result.new(claims:, search: @search, levels: levels(claims))
       end
 
       private
+
+      # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26).
+      def levels(claims)
+        flows = @flows.select { |flow| @exposed.include?(flow) }
+        operations = @operations.select { |operation| @exposed.include?(operation) }
+        vacuity = Vacuity.new(@solver)
+        vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
+                  @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
+        Leveling.new(claims:, search: @search, aggregates: @aggregates, operations:, flows:, vacuous:).levels
+      end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
       def load_whole
@@ -223,3 +235,4 @@ require_relative "proof/assumed"
 require_relative "proof/reached"
 require_relative "proof/induction"
 require_relative "proof/vacuity"
+require_relative "proof/leveling"

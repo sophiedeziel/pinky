@@ -10,8 +10,9 @@ module Pinky
       class Result < Data
         attr_reader claims: Array[Claim]
         attr_reader search: Search::Result
+        attr_reader levels: Levels
 
-        def self.new: (claims: Array[Claim], search: Search::Result) -> instance
+        def self.new: (claims: Array[Claim], search: Search::Result, levels: Levels) -> instance
       end
 
       class Claim < Data
@@ -76,6 +77,7 @@ module Pinky
 
       private
 
+      def levels: (Array[Claim] claims) -> Levels
       def load_whole: () -> void
       # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
       def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]

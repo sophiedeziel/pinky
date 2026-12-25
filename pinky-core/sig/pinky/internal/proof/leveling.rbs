@@ -1,0 +1,36 @@
+module Pinky
+  module Internal
+    class Proof
+      class Leveling
+        @claims: Array[Claim]
+        @search: Search::Result
+        @coverage: Search::Coverage
+        @aggregates: Array[kind]
+        @exposed: Array[singleton(Operation) | singleton(Flow)]
+        @called: Array[singleton(Operation)]
+        @bounds: Levels::Search
+        @vacuous: Array[Vacuous]
+
+        def initialize: (claims: Array[Claim], search: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
+                         flows: Array[singleton(Flow)], vacuous: Array[Vacuous]) -> void
+        def levels: () -> Levels
+
+        private
+
+        def guarantee: (Claim claim) -> Levels::Guarantee
+        def unsearched: (Claim claim) -> String?
+        def about?: (Vacuous found, Claim claim) -> bool
+        def problems: (rule rule, Symbol level, Symbol expected, Array[Finding] wrong, Array[String] reasons) -> Array[String]
+        def notes: (Symbol level, Symbol expected, Symbol? accept, bool pinkys) -> Array[String]
+        def written: (Symbol level) -> String
+        def article: (kind aggregate) -> String
+        def never_created: () -> Array[Vacuous]
+        def never_reached: () -> Array[Vacuous]
+        def never_accepted: () -> Array[Vacuous]
+        def never_refuses: () -> Array[Vacuous]
+        def never_moves: () -> Array[Vacuous]
+        def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
+      end
+    end
+  end
+end
