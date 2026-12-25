@@ -13,8 +13,8 @@ A Pinky module that has no page under `app/`, such as one in `lib/shipping.rb`, 
 reason and what to do. This holds before and after `Pinky.load_app`. Only a test may make a module of its own, in a file
 under the app's `test/`.
 
-A module's **page** is the file `app/<module>.rb`, beside the module's folder: `app/passes.rb` for `Passes`. It makes
-`Passes` a Pinky module and says what it shows to others
+A module's **page** is the file `app/<module>.rb` beside the module's folder, such as `app/passes.rb` for `Passes`: it
+holds `extend Pinky::Module`, `exposes`, `offers`, and the plain Ruby that the module's kinds share
 ([RFC 0013](0013-how-an-apps-files-are-laid-out.md), "New names").
 
 ## Motivation
@@ -102,8 +102,8 @@ The code is in #94. On copies of the three apps that use `load_app`, every test 
 
 ## Unresolved questions
 
-1. **Is `test/` the right exception, and the only one?** An app that keeps its tests in `spec/`, or makes a module in
-   `bench/`, would be refused. The proposal is `test/` alone, since all four apps use it.
+1. **"Page", or "main file"?** "Page" is Pinky's own word. The maintainer recommends "main file", and Sophie chooses. A
+   rename would also change RFC 0013 and Pinky's messages.
 
 ## Discussion
 
@@ -115,3 +115,21 @@ On #90:
   otherwise escape the check unnoticed. Taken.
 - **printfarm (lead):** refuse it, and name the file in the message. Taken. A test that makes its own module must keep
   working, by its folder or by a mark. Taken, by its folder.
+
+### First round of comments
+
+All four leads approve, name no blocker, and mark their comments as final.
+
+**Decided: `test/` is the only exception.** This RFC opened with that question, and all four leads agree. A module made in
+`spec/` or `bench/` is refused.
+
+- **Sophie (decider)** asked what "page" means here. Answered in the Summary: the word comes from RFC 0013, and this RFC
+  used it without saying so. It is the one page a reviewer reads to see what a module promises.
+- **Sophie** then asked whether it is the conventional name in Ruby. It isn't, and the maintainer knows of no standard name
+  for this file. The layout is common: Zeitwerk, the loader Rails uses, expects `hotel.rb` beside `hotel/`, and calls the
+  module an "explicit namespace". A gem's top file is usually called its "main file". See Unresolved questions.
+- **printfarm (lead):** the exception is for a module that is defined under `test/`, not for one that a helper there
+  extends. That is what the Design says, and the code now follows it.
+- **tickoff and chirp (leads),** on the code: a module inside another one was told to get a page, which it can't have.
+  Taken, as a row of its own in the table.
+- **chirp:** an app that keeps its tests in `spec/` needs a line in the guide. Left to the guide.
