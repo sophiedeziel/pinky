@@ -127,9 +127,11 @@ class TranslationTest < Minitest::Test
     (given + others).uniq { |text| [text.encoding, text.b] }
   end
   TEXTS = texts.freeze
+  # Those that a field can hold, so that an unknown text may be any of them.
+  HELD = TEXTS.select { |text| Pinky::Internal::Value.utf8?(text) }.freeze
 
   # An unknown text, asked with every known one: the path of each real text gives Ruby's answer.
-  def assert_texts_as_ruby(texts = TEXTS, &code)
+  def assert_texts_as_ruby(texts = HELD, &code)
     paths = Exploration.paths(:length, :characters) { |length, characters| code.call(SymbolicText.new(length, characters)) }
     texts.each do |text|
       values = { length: text.length, characters: SymbolicText.number(text) }
@@ -196,8 +198,8 @@ class TranslationTest < Minitest::Test
   end
 
   def test_two_texts_have_one_number_exactly_when_ruby_says_that_they_are_equal
-    TEXTS.product(TEXTS) { |a, b| assert_equal a == b, SymbolicText.number(a) == SymbolicText.number(b), [a, a.encoding, b, b.encoding].inspect }
-    TEXTS.each { |text| assert_equal text, SymbolicText.numbered(SymbolicText.number(text)) }
+    HELD.product(HELD) { |a, b| assert_equal a == b, SymbolicText.number(a) == SymbolicText.number(b), [a, a.encoding, b, b.encoding].inspect }
+    HELD.each { |text| assert_equal text, SymbolicText.numbered(SymbolicText.number(text)) }
     [0, 1, -1, 2, 16, 0x1FF, 0x1FF61, -0x161, 0x120].each { |number| assert_includes [nil, ""], SymbolicText.numbered(number) }
   end
 

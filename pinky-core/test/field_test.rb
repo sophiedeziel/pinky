@@ -46,14 +46,33 @@ class FieldTest < Minitest::Test
     assert_match(/name must be a string/, Field.declare(:name, String).problem(:morning))
   end
 
-  # `strip` and other methods raise for them, inside a guard that means to refuse.
-  def test_a_string_is_text_that_ruby_can_read
+  def test_a_string_is_utf8_or_us_ascii
     name = Field.declare(:name, String)
 
-    ["é", "é".encode("UTF-16LE"), "é".encode("ISO-8859-1"), "\xFF".b].each { |text| assert_nil name.problem(text) }
-    assert_equal "name must be text that Ruby can read, and this isn't valid UTF-8", name.problem("ab\xFF")
-    assert_match(/isn't valid Big5-HKSCS/, name.problem("é".encode("Big5-HKSCS"))) # Ruby itself says that it is.
-    assert_equal "name must be text that Ruby can read, and it can't read UTF-7", name.problem("ab".dup.force_encoding("UTF-7"))
+    ["é", "e".encode("US-ASCII"), "Québec".dup.freeze, "", -"é"].each { |text| assert_nil name.problem(text), text.inspect }
+    ["ISO-8859-1", "Windows-1252", "Shift_JIS", "UTF-16LE"].each do |encoding|
+      assert_equal "name must be UTF-8 text, and this text is #{encoding}", name.problem("Quebec".encode(encoding))
+    end
+    assert_equal "name must be UTF-8 text, and this text is ISO-8859-1", name.problem("".encode("ISO-8859-1"))
+    assert_equal "name must be UTF-8 text, and this text is ASCII-8BIT", name.problem("Ana".b)
+    # `strip` and other methods raise for these, inside a guard that means to refuse.
+    assert_equal "name must be UTF-8 text, and this isn't valid UTF-8", name.problem("ab\xFF")
+    assert_equal "name must be UTF-8 text, and this isn't valid US-ASCII", name.problem("é".dup.force_encoding("US-ASCII"))
+    assert_equal "name must be UTF-8 text, and this text is UTF-7", name.problem("ab".dup.force_encoding("UTF-7"))
+  end
+
+  # The advice is one that works on the text it is given for.
+  def test_the_next_step_for_a_text_says_how_to_make_it_utf8
+    name = Field.declare(:name, String)
+
+    assert_equal "encode name as UTF-8 first, for example with text.encode(\"UTF-8\")", name.next_step("é".encode("ISO-8859-1"))
+    assert_match(/with text\.encode\("UTF-8"\)/, name.next_step("é".encode("UTF-16")))
+    assert_match(/with text\.dup\.force_encoding\("UTF-8"\), as its bytes are UTF-8 already/, name.next_step("é".b))
+    ["\xE9".b, "Qu\xE9bec", "\xE9".dup.force_encoding("US-ASCII"), "ab".dup.force_encoding("UTF-7")].each do |text|
+      assert_match(/for Latin-1, text\.dup\.force_encoding\("ISO-8859-1"\)\.encode\("UTF-8"\)/, name.next_step(text))
+    end
+    assert_nil name.next_step("é")
+    assert_nil name.next_step(:morning)
   end
 
   class Sure < String
