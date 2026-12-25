@@ -1,6 +1,8 @@
 module Pinky
   # What `extend Pinky::Module` gives a Ruby module.
   module Module : ::Module
+    include Internal::Keywords
+
     @exposes: Array[Symbol]?
     @offers: Array[Symbol]?
     @inside: Array[Symbol]?
@@ -14,6 +16,8 @@ module Pinky
 
     private
 
+    def pinky_keywords: () -> Array[Symbol]
+    def pinky_body: () -> String
     def show: (String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
     def check_shown: (String line, Symbol name) -> void
     def loaded_from: (String folder) -> String

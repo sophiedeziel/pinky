@@ -2,6 +2,7 @@ module Pinky
   class Listing
     extend Internal::Inputs
     extend Internal::Answers
+    extend Internal::Keywords
 
     self.@aggregate: Internal::kind?
     self.@where: Internal::Where?
@@ -13,6 +14,7 @@ module Pinky
                   | () -> Internal::Where?
     def self.id_name: () -> Symbol
 
+    private def self.pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end
 end

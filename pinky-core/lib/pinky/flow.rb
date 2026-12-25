@@ -5,6 +5,8 @@ module Pinky
   # A part's input comes from the flow's input or from what an earlier part answered, by name: `part Op, theirs: :ours`
   # renames one. The flow asks for whatever its parts need that no earlier part answered (RFC 0008, "The DSL").
   class Flow
+    extend Internal::Keywords
+
     class << self
       # Adds an operation to the end of the list. `renames` maps the part's names, of what it takes and what it answers,
       # to the flow's.
@@ -60,6 +62,8 @@ module Pinky
       def plan = @plan ||= Internal::FlowDeclaration.check(self)
 
       private
+
+      def pinky_keywords = %i[part ensures]
 
       def forget = @plan = nil
 

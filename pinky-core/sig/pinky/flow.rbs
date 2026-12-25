@@ -1,5 +1,7 @@
 module Pinky
   class Flow
+    extend Internal::Keywords
+
     self.@parts: Array[Internal::Part]?
     self.@postconditions: Array[Internal::Rule]?
     self.@plan: Internal::FlowDeclaration::Plan?
@@ -12,6 +14,7 @@ module Pinky
     def self.plan: () -> Internal::FlowDeclaration::Plan
 
     private def self.forget: () -> void
+    private def self.pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end
 end

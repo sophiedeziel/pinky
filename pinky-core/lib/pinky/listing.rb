@@ -8,6 +8,7 @@ module Pinky
   class Listing
     extend Internal::Inputs
     extend Internal::Answers
+    extend Internal::Keywords
 
     class << self
       # The aggregate it lists.
@@ -40,6 +41,8 @@ module Pinky
       def id_name = Internal::Names.id_of(aggregate)
 
       private
+
+      def pinky_keywords = %i[reads where input answers]
 
       # A subclass would have the condition without being declared whole, so there is none.
       def inherited(kind)

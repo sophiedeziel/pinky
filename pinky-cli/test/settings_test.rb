@@ -21,8 +21,13 @@ class SettingsTest < Minitest::Test
 
     class Pass < Pinky::Aggregate; end
 
+    class RidesUsed < Pinky::Event; end
+
     class UseRides < Pinky::Operation
       changes Pass
+      emits RidesUsed
+
+      def decide(*) = []
     end
   end
 

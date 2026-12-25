@@ -7,6 +7,7 @@ module Pinky
   class Operation
     extend Internal::Inputs
     extend Internal::Answers
+    extend Internal::Keywords
 
     class << self
       # What the operation does, `:creates`, `:changes` or `:reads`, and the aggregate it does it to.
@@ -57,6 +58,8 @@ module Pinky
 
       private
 
+      def pinky_keywords = %i[creates changes reads emits requires ensures input answers]
+
       def act(verb, aggregate)
         if @verb
           Internal.misdeclared "#{self} #{@verb} #{@aggregate} already",
@@ -81,7 +84,8 @@ module Pinky
       # A subclass would have `decide` without the guards, so there is none.
       def inherited(kind)
         super
-        return if equal?(Operation)
+        # escape: Ruby's own signature says only that what inherits is some class.
+        return Internal::AtLoad.watch(_ = kind) if equal?(Operation)
 
         Internal.misdeclared "an operation can't inherit from another: #{name || "this one"} is already one",
                              "write class Name < Pinky::Operation, and declare everything it needs."
