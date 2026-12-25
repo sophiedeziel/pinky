@@ -62,6 +62,9 @@ end
 `PLACES` stays because both `Schedule` and `Board` use it. The module's file loads before the module's classes, so it
 can't name one of them while it loads.
 
+`offers` is renamed to `exposes …, to: :flows` by [RFC 0015](../../rfc/0015-use-the-established-names.md);
+[#110](https://github.com/sophiedeziel/pinky/issues/110) builds it. Until then, write `offers`.
+
 ## 2. Move the code that belongs to no module
 
 - **Limits that several modules share** go in `app/limits.rb`, as constants of a plain Ruby module:
