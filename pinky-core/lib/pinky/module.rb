@@ -83,6 +83,8 @@ module Pinky
                            "give the operation another name."
     end
 
+    def loaded_from(folder) = @loaded_from = folder
+
     # The names of the constants defined here. Ruby doesn't list the private ones.
     def inside = @inside ||= []
 
@@ -90,6 +92,9 @@ module Pinky
     def const_added(constant)
       super
       inside << constant
+      # Set once load_app has checked the app.
+      folder = @loaded_from
+      Internal::Layout.refuse_later(self, constant, folder) if folder
       name = Internal::Names.snake(constant)
       return private_constant(constant) unless [*exposes, *offers].include?(name)
 

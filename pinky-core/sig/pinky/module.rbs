@@ -4,6 +4,7 @@ module Pinky
     @exposes: Array[Symbol]?
     @offers: Array[Symbol]?
     @inside: Array[Symbol]?
+    @loaded_from: String?
 
     def self.extended: (::Module mod) -> void
     def self.included: (::Module mod) -> void
@@ -15,6 +16,7 @@ module Pinky
 
     def show: (String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
     def check_shown: (String line, Symbol name) -> void
+    def loaded_from: (String folder) -> String
     def inside: () -> Array[Symbol]
     def const_added: (Symbol constant) -> void
     def operation: (Symbol name) -> (singleton(Operation) | singleton(Flow) | singleton(Listing))
