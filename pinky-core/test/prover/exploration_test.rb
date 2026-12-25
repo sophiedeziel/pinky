@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "minitest/autorun"
 require "monitor"
 require "timeout"
@@ -402,6 +403,39 @@ class ExplorationTest < Minitest::Test
     assert_equal [Returned, Returned], Exploration.paths(:a) { |a| a < 1 }.map { |path| path.outcome.class }
   end
 
+  # SimpleCov's setup. In a process of its own, since Coverage is one for the whole program.
+  def test_coverage_does_not_stop_a_proof
+    script = <<~RUBY
+      require "coverage"
+      Coverage.start(lines: true, branches: true, methods: true)
+      require "pinky/internal/prover"
+      include Pinky::Internal::Prover
+      ask = -> { Exploration.paths(:a) { |a| a < 1 }.map { |path| path.outcome.class.name[/\\w+$/] } }
+      puts 4.times.map { Thread.new { ask.call } }.flat_map(&:value).tally
+      TracePoint.new(:end) { nil }.enable { puts ask.call }
+      puts Coverage.running?
+    RUBY
+    output, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", script)
+
+    assert_equal [{ "Returned" => 8 }.to_s, "NoTranslation", "true"], output.lines(chomp: true)
+  end
+
+  # The code worked for longer than a walk may wait, and its cleanup waits too.
+  def test_a_cleanup_after_slow_code_is_not_cut
+    lock = Mutex.new
+
+    assert_no_translation do |a|
+      lock.lock
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      nil while Process.clock_gettime(Process::CLOCK_MONOTONIC) - start < 5.2
+      a.gcd(2)
+    ensure
+      sleep(0.001)
+      lock.unlock
+    end
+    refute_predicate lock, :locked?
+  end
+
   def test_two_checks_at_once_do_not_disturb_each_other
     lost = ->(a) { a.bit_length < 3 }
     clean = ->(a) { sleep(0.002); a < 1 }
@@ -592,7 +626,7 @@ class ExplorationTest < Minitest::Test
   def assert_hooked
     outcomes = Exploration.paths(:a) { |a| a < 1 }.map(&:outcome)
 
-    assert_equal ["a TracePoint or set_trace_func is on, and what it does can't be seen"], outcomes.map(&:reason)
+    assert_equal ["a TracePoint, set_trace_func or Ractor is on, and what it does can't be seen"], outcomes.map(&:reason)
   end
 
   def assert_no_translation(&code)

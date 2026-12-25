@@ -17,6 +17,7 @@ module Pinky
         WAITS: Array[Symbol]
         PATIENCE: Integer
         LONGEST_WAIT: Integer
+        COUNTING: Mutex
         PINKY: String
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
@@ -45,6 +46,7 @@ module Pinky
         def hooked: () -> NoTranslation?
         def self.others_hook?: () -> bool
         private def self.hooks_on: () -> Array[TracePoint]
+        private def self.without_coverage: [T] () { () -> T } -> T
 
         private
 

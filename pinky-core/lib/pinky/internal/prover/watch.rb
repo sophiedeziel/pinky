@@ -54,6 +54,7 @@ module Pinky
         WAITS = %i[pass sleep].freeze
         PATIENCE = 1_000
         LONGEST_WAIT = 5
+        COUNTING = Mutex.new
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
         # These end the check itself, and nothing can catch them.
         ENDS = %i[exit! exec].freeze
@@ -63,7 +64,7 @@ module Pinky
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -131,8 +132,8 @@ module Pinky
         def hooked
           return unless @hooked || Watch.others_hook?
 
-          NoTranslation.new(reason: "a TracePoint or set_trace_func is on, and what it does can't be seen",
-                            next_step: "turn it off during the check, or don't load what turns it on, such as a debugger",
+          NoTranslation.new(reason: "a TracePoint, set_trace_func or Ractor is on, and what it does can't be seen",
+                            next_step: "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler",
                             location: "an unknown place")
         end
 
@@ -142,14 +143,29 @@ module Pinky
             hooks = hooks_on
             return true unless hooks.all?(Hook)
 
-            on = TracePoint.stat.values.sum(&:first)
+            on = without_coverage { TracePoint.stat.values.sum(&:first) }
             # When they differ, another check started or ended meanwhile, so the count says nothing.
             return on > hooks.count { |hook| !hook.is_a?(OneMethod) } if hooks == hooks_on
           end
         end
 
         def self.hooks_on = ObjectSpace.each_object(TracePoint).select(&:enabled?)
-        private_class_method :hooks_on
+
+        # Coverage, which SimpleCov uses, is counted too, and runs none of the app's code. One check at a time, so that none
+        # turns it back on while another counts.
+        def self.without_coverage
+          COUNTING.synchronize do
+            next yield unless defined?(::Coverage.running?) && ::Coverage.running?
+
+            begin
+              ::Coverage.suspend
+              yield
+            ensure
+              ::Coverage.resume
+            end
+          end
+        end
+        private_class_method :hooks_on, :without_coverage
 
         # Runs the code of one walk.
         def over(walk)
@@ -289,6 +305,7 @@ module Pinky
           when Walk::Stopped
             return unless here
 
+            @deadline = now + LONGEST_WAIT unless @stopped # The cleanup has its own time.
             @stopped = true
             walk.note_stopped(error)
           when Walk::StoppedElsewhere then walk.note_stopped(error)

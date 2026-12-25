@@ -10,7 +10,7 @@ Dir["*/*.gemspec"].sort.each do |gemspec|
     signature(*[name, *needed].map { |library| "#{library}/sig" })
     check "#{name}/lib"
 
-    library "did_you_mean", "fileutils", "objspace", "securerandom", "timeout"
+    library "coverage", "did_you_mean", "fileutils", "objspace", "securerandom", "timeout"
     # The strictest preset only informs about code that Steep couldn't read or crashed on, which would look like a pass.
     ruby = Steep::Diagnostic::Ruby
     unread = [ruby::UnexpectedError, ruby::SyntaxError, ruby::UnsupportedSyntax].to_h { |problem| [problem, :error] }
