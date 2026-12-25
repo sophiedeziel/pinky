@@ -17,7 +17,8 @@
 
 ## Design
 
-<!-- Precise enough to implement. List every new name with its meaning. -->
+<!-- Precise enough to implement. List every new name with its meaning and its source, in a "New names" table.
+     Check for an established term first, and cite it. Coin a word only when none fits, and say why. -->
 
 ## Contract changes
 

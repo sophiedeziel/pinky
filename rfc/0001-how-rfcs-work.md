@@ -72,7 +72,8 @@ The sections, in order:
 2. **Motivation:** the problem, named in the apps where it hurts, with their own words or code where possible. An
    RFC with no app that needs it is premature.
 3. **Design:** the proposal, precise enough to implement. Every new name is listed with its meaning, since a name in
-   Pinky is a word of its ubiquitous language.
+   Pinky is a word of its ubiquitous language. The author checks for an established term first, and cites it. A word is
+   coined only when none fits, and the RFC says why (RFC 0015).
 4. **Contract changes:** every change to the public surface, one line each, marked *breaking* or *compatible*, with
    the reason. Written as `` `<subject>`: <change> — <why> ``. Until a tool checks them, the lines are written by
    hand.
