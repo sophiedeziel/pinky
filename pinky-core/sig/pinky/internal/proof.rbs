@@ -85,6 +85,7 @@ module Pinky
       def under: (Array[untyped] constants, ::Class `type`) -> Array[untyped]
       def on_state: (kind aggregate, rule rule, Array[singleton(Operation)] operations) -> Claim
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
+      def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
       def unproved: (gap gap) -> Step
       def step: (singleton(Operation) operation, rule rule) -> Step
       def statuses: (singleton(Operation) operation) -> Array[Symbol?]

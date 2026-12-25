@@ -4,7 +4,8 @@ module Pinky
   module Internal
     # Plays runs from the empty system, within bounds, and checks every rule after every step (RFC 0007). It calls the
     # app's own guards, `decide`, `evolve` and rules through Transition, and holds the system state itself, so it needs no
-    # store. It goes breadth-first, as TLC does, so the first run found that goes wrong is one of the shortest.
+    # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62). It
+    # goes breadth-first, as TLC does, so the first run found that goes wrong is one of the shortest.
     class Search
       # How far the search goes: steps in a run, aggregates of each kind, the integers and strings it gives as input, and
       # the states it explores at most. How an app sets them waits for a later RFC, so these are fixed (RFC 0007).
@@ -19,31 +20,34 @@ module Pinky
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
       # events or evolve raising; :unjustified_refusal, when a guard refuses a call that would break no rule with its
       # code; or :fault, when the replay doesn't give what the search saw. That is a bug in Pinky.
-      # `rule` is the rule that a violation breaks, or nil.
-      Finding = Data.define(:kind, :run, :message, :rule)
+      # `rule` is the rule that a violation breaks, and `by` the operation or the flow that breaks it, which may be a part
+      # of the last step. Both are nil for the rest.
+      Finding = Data.define(:kind, :run, :message, :rule, :by)
 
-      # Searches the operations that the modules expose. Offered ones are only called by flows (RFC 0004, "Boundaries"),
-      # and a module's other constants are private. A listing is exposed too, but it decides nothing and changes no
-      # state (RFC 0006), so it isn't a step.
+      # Searches the operations and the flows that the modules expose. Offered operations are only parts of flows (RFC
+      # 0004, "Boundaries"), and a module's other constants are private. A listing is exposed too, but it decides nothing
+      # and changes no state (RFC 0006), so it isn't a step.
       #
       # The block, if any, is given each state that is reached, with the steps that lead to it, the shortest runs first.
       def self.run(*modules, bounds: BOUNDS, &reached)
-        operations = modules.flat_map do |mod|
+        shown = modules.flat_map do |mod|
           mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }.map { |constant| mod.const_get(constant) }
         end
-        new(operations.select { |shown| shown < Operation }, bounds).run(&reached)
+        new(shown.select { |called| called < Operation }, shown.select { |called| called < Flow }, bounds).run(&reached)
       end
 
-      def initialize(operations, bounds)
+      def initialize(operations, flows, bounds)
         operations.each { |operation| Declaration.check(operation) }
+        flows.each(&:plan)
         @operations = operations
+        @flows = flows
         @bounds = bounds
-        @kinds = operations.map(&:aggregate).uniq
+        @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
       end
 
       # A system state is every aggregate by its id, in the order they were created. Each level holds the states that
-      # the shortest runs lead to, beside one of those runs. Every state of a level is explored before the next level, so
-      # the first run found is a shortest one.
+      # the shortest runs lead to, beside one of those runs and the histories it gave them, from which a flow's store is
+      # made. Every state of a level is explored before the next level, so the first run found is a shortest one.
       #
       # States are compared by value, and ids are counted in creation order. A known cost: two runs that create the
       # same aggregates in another order reach states that are equal up to renaming the ids, and they count as two. That
@@ -56,14 +60,14 @@ module Pinky
         level = start
         seen = Set[level.first&.first]
         @bounds.steps.times do
-          level = level.each_with_object(Array.new) do |(system, steps), reached|
-            explore(system, steps) do |after, run|
+          level = level.each_with_object(Array.new) do |(system, histories, steps), reached|
+            explore(system, histories, steps) do |(after, kept), run|
               next if seen.include?(after)
               return result(seen.size, false) if seen.size >= @bounds.states
 
               seen << after
               yield after, run if block_given?
-              reached << [after, run]
+              reached << [after, kept, run]
             end
           end
         end
@@ -72,18 +76,25 @@ module Pinky
 
       private
 
-      def start = [[Hash.new.freeze, Array.new]]
+      def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
 
       def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:)
 
-      # Plays every step from `system`, keeps what goes wrong, and yields each state that an accepted call leads to, with
-      # its run, as soon as it is reached.
-      def explore(system, steps)
+      # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
+      # that an accepted call leads to, with its histories and its run, as soon as it is reached.
+      def explore(system, histories, steps)
         @operations.each do |operation|
           calls(operation, system).each do |values|
-            step = Run::Step.new(kind: :call, operation:, values:)
-            after = play(system, step, [*steps, step])
-            yield after, [*steps, step] if after
+            run = [*steps, Run::Step.new(kind: :call, operation:, values:)]
+            reached = play(operation, system, histories, values, run)
+            yield reached, run if reached
+          end
+        end
+        @flows.each do |flow|
+          flow_calls(flow, system).each do |values|
+            run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
+            reached = play_flow(flow, system, histories, values, run)
+            yield reached, run if reached
           end
         end
       end
@@ -103,14 +114,29 @@ module Pinky
         own.product(inputs).map { |id, input| { **id, **input } }
       end
 
+      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
+      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
+      # bounds allow.
+      def flow_calls(flow, system)
+        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
+        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+
+        flow.plan.input.fields.reduce([no_values]) do |given, field|
+          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        end
+      end
+
       def no_values = {}
 
       # The values one field is given: its limits and the bounds' integers, kept within its limits, the strings, or the
-      # ids of every aggregate there is, with one of each kind that doesn't exist.
+      # ids of every aggregate there is, with one of each kind that doesn't exist. A part's own id, which a flow asks
+      # for, is given the ids of its kind, with one that doesn't exist.
       def choices(field, system)
+        kind = field.kind
         if field.type == Integer then [field.min, *@bounds.integers, field.max].compact.map { |number| within(field, number) }.uniq
         elsif field.type == String then @bounds.strings
-        else [*system.keys, *@kinds.map { |kind| Run.missing(kind) }]
+        elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
+        else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end
       end
 
@@ -120,34 +146,121 @@ module Pinky
         number
       end
 
-      # The system after the step when it is accepted and changes something, or nil.
-      def play(system, step, steps)
-        operation = step.operation
-        id = step.values[operation.id_name]
+      # The system and its histories after the call when it is accepted and changes something, or nil.
+      def play(operation, system, histories, values, steps)
+        id = values[operation.id_name]
         id = nil unless id.is_a?(Id)
         before = id && system.fetch(id)
-        input = operation.input.new(**step.values.except(operation.id_name))
+        input = operation.input.new(**values.except(operation.id_name))
         outcome = Transition.new(operation).judge(before, input)
         return judge(outcome, operation, before, input, steps) if outcome.is_a?(Refusal)
         return broke(outcome, operation, steps) if outcome.is_a?(Transition::Broken)
         return if operation.verb == :reads
 
-        { **system, (id || Run.made(operation.aggregate, system.size + 1)) => outcome.after }.freeze
+        id ||= Run.made(operation.aggregate, system.size + 1)
+        [{ **system, id => outcome.after }.freeze, { **histories, id => [*histories[id], *outcome.events].freeze }.freeze]
       rescue Violation => e
         found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
       rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end
 
+      # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
+      # through FlowRun inside Current.transaction, on a store that only this step sees, made from the histories: the
+      # search shares no store, and never touches Current.store (#62). A refused flow keeps nothing, so the state is
+      # unchanged, and a refusal is judged against the part that gave it, with the state the flow had reached.
+      def play_flow(flow, system, histories, values, steps)
+        store = MemoryStore.new
+        ids = seed(store, histories)
+        input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
+        reached = unreached
+        refused = unjudged
+        Current.transaction(store) do |transaction|
+          outcome = FlowRun.new(flow).run(transaction, input)
+          if outcome.is_a?(FlowRun::Refused)
+            refused = refusal(outcome, transaction)
+            next Answer.new(refusal: outcome.refusal)
+          end
+
+          created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| outcome.value.fetch(part.id_name) }
+          reached = read_back(transaction, ids.invert, created)
+          Answer.new(value: outcome.value)
+        end
+        # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended.
+        if refused
+          named, part, before, judged = refused
+          return judge(named, part, before, judged, steps)
+        end
+
+        reached
+      rescue Transition::BrokenRule => e
+        found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)
+      rescue Violation => e
+        found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
+      rescue Run::Failure => e
+        found(:error, steps, Run.error(e))
+      end
+
+      # Writes the histories in the store, in the order they were created, and gives the store's id for each of the
+      # search's. Every event in the store names the store's ids, as the ones it appends will.
+      def seed(store, histories)
+        ids = Hash.new
+        store.transaction do |transaction|
+          histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
+          histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
+        end
+        ids
+      end
+
+      # What a refusal inside a flow is judged with: the part's refusal, named, the part, the state of its aggregate at
+      # that point of the flow, from what the earlier parts appended, and its input. Nil when the part refused its input or
+      # found no aggregate, which no guard did.
+      def refusal(refused, transaction)
+        part = refused.part
+        judged = Attempt.new(part).judge(refused.given)
+        return if judged.is_a?(Refusal)
+
+        id, input = judged
+        history = id && transaction.load(id)
+        [refused.named, part, history && part.aggregate.evolve.fold(history), input] if history || !id
+      end
+
+      # What a flow step has reached, or judges, before it is played: nothing yet. Each one is a method, as no_values is,
+      # so that the variable it starts has its type.
+      def unreached = nil
+      def unjudged = nil
+
+      # The system and its histories as the flow left them, by the search's ids. The aggregates that its parts created
+      # are counted in the order of the parts, as a replay counts them.
+      def read_back(transaction, ids, created)
+        created.each { |id| ids[id] = Run.made(id.kind, ids.size + 1) }
+        histories = ids.to_h { |theirs, ours| [ours, renamed(transaction.load(theirs) || [], ids).freeze] }.freeze
+        [histories.to_h { |id, events| [id, fold(id, events)] }.freeze, histories]
+      end
+
+      def fold(id, events) = id.kind.evolve.fold(events) || raise(KeyError, "#{id} has no history")
+
+      # The events with every id in them given by `ids`, the others as they are.
+      def renamed(events, ids)
+        events.map do |event|
+          values = event.to_h
+          next event unless values.any? { |_, value| value.is_a?(Id) && ids.key?(value) }
+
+          event.class.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
+        end
+      end
+
       # The message is the one `run` raises, so that the replay gives it too.
       def broke(broken, operation, steps)
         message = broken.message(operation)
-        found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:), broken.rule)
+        found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:), rule: broken.rule, by: operation)
       end
 
       # A refusal is justified when the call would have broken a rule that names the same code (RFC 0004, "Guards and
-      # rules"). The status guard is the machine's own, so `unguarded` refuses with it as `run` does. A call that would
-      # fail in another way isn't reported either: the guard keeps that bug out of every run.
+      # rules"): any rule it breaks, not only the first one written. The order rules are written in never changes a
+      # finding (#68). A refusal inside a flow is judged in the same way, against the part that gave it. The status guard
+      # is the machine's own, so `unguarded` refuses with it as `run` does. A call that would fail in another way isn't
+      # reported either: the guard keeps that bug out of every run.
       def judge(refusal, operation, before, input, steps)
         unguarded = begin
           Transition.new(operation).unguarded(before, input)
@@ -155,13 +268,13 @@ module Pinky
           return
         end
         return if unguarded.is_a?(Refusal)
-        return if unguarded.is_a?(Transition::Broken) && unguarded.code == refusal.code
+        return if unguarded.is_a?(Transition::Broken) && unguarded.codes.include?(refusal.code)
 
         found(:unjustified_refusal, steps, Run::Outcome.new(verdict: :refused, code: refusal.code, message: refusal.message))
       end
 
       # Keeps the first run that goes wrong in this way, which is the shortest, once its replay gives the same outcomes.
-      def found(kind, steps, last, rule = nil)
+      def found(kind, steps, last, rule: nil, by: nil)
         run = Run.new(steps:)
         key = [kind, steps.last.operation, last.code, last.message]
         return if @found.key?(key)
@@ -169,9 +282,9 @@ module Pinky
         expected = [*Array.new(steps.size - 1) { Run::Outcome.new(verdict: :accepted, code: nil, message: nil) }, last]
         replayed = run.replay
         @found[key] = if replayed == expected
-                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last), rule:)
+                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last), rule:, by:)
                       else
-                        Finding.new(kind: :fault, run:, message: fault(last, replayed.last), rule:)
+                        Finding.new(kind: :fault, run:, message: fault(last, replayed.last), rule:, by:)
                       end
         nil
       end

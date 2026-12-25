@@ -35,7 +35,7 @@ module Pinky
       end
 
       # A step that goes wrong when it is played again as plain Ruby, or that should have. `state` is the state before, nil
-      # for a creation, and `run` the whole run, or nil. `kind` is
+      # for a creation and for a step inside a flow, and `run` the whole run, or nil. `kind` is
       # - :counterexample, when the search reached the state, so that there is a run;
       # - :unconfirmed, when it didn't: an invariant is missing, or the run is beyond the bounds;
       # - :fault, when plain Ruby disagrees with the prover. That is a bug in Pinky.
@@ -127,7 +127,12 @@ module Pinky
       end
 
       # Its parts are operations, so an invariant that is proved holds in a flow too. Its own rules aren't proved.
-      def of_flow(flow, rule) = Claim.new(on: flow, rule:, steps: [unproved(FLOWS)])
+      def of_flow(flow, rule) = Claim.new(on: flow, rule:, steps: [unproved(FLOWS).with(findings: broken_flow(flow, rule))])
+
+      # The runs in which the search saw the flow break its own rule.
+      def broken_flow(flow, rule)
+        @search.findings.select { |found| found.by == flow && found.rule.equal?(rule) }.map { |found| searched(found) }
+      end
 
       def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
 
@@ -174,8 +179,8 @@ module Pinky
       # something else. Or nil. Code that fails may be another rule's, which says nothing about this one.
       def violation(operation, rule)
         @search.findings.find do |found|
+          next found.by == operation && found.rule.equal?(rule) if found.rule
           next if found.run.steps.last&.operation != operation || found.kind == :unjustified_refusal
-          next found.rule.equal?(rule) if found.rule
           next true if found.kind == :fault
 
           finding = searched(found)
@@ -196,9 +201,11 @@ module Pinky
       def searched(found)
         before = found.run.steps[0...-1].to_a
         last = found.run.steps.fetch(-1)
-        id_name = last.operation.id_name
-        Finding.new(kind: found.kind == :fault ? :fault : :counterexample, state: @reached.after(before, last.values[id_name]),
-                    input: last.values.except(id_name), run: found.run, message: found.message)
+        called = last.operation
+        id_name = called.id_name if called < Operation
+        state = @reached.after(before, last.values[id_name]) if id_name
+        Finding.new(kind: found.kind == :fault ? :fault : :counterexample, state:, input: last.values.except(id_name), run: found.run,
+                    message: found.message)
       end
     end
   end

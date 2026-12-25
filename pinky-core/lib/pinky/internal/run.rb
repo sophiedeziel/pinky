@@ -5,11 +5,12 @@ module Pinky
     # A sequence of steps from the empty system (RFC 0007, "A run is a sequence of steps"). Each step has a kind and the
     # values needed to play it again. A refused call is a step too, and leaves the state unchanged (RFC 0004).
     class Run < Data.define(:steps)
-      # The kinds of step this version knows. v0.1.0 has one: an operation called with its input. Flows come with #21.
+      # The kinds of step this version knows. v0.1.0 has one: an operation or a flow called with its input. A flow is
+      # stored whole, so a call to it is one step, however many parts it lists (RFC 0007).
       KINDS = %i[call].freeze
 
-      # What the app's code can end with, beside a Pinky::Violation, for `rescue`. Nothing raises it itself. An `exit` in it must not end a check,
-      # which would look like a pass.
+      # What the app's code can end with, beside a Pinky::Violation, for `rescue`. Nothing raises it itself.
+      # An `exit` in it must not end a check, which would look like a pass.
       class Failure < Exception
         # What comes from the person or the machine, and not from the code.
         OTHERS = [SignalException, NoMemoryError].freeze
@@ -17,8 +18,8 @@ module Pinky
         def self.===(error) = Exception === error && OTHERS.none? { |kind| kind === error }
       end
 
-      # `values` are the call's input by name, its own id included. An id is the one the run made (Run.made), or one
-      # that no run makes (Run.missing).
+      # `operation` is what is called, an operation or a flow. `values` are the call's input by name, its own id
+      # included. An id is the one the run made (Run.made), or one that no run makes (Run.missing).
       Step = Data.define(:kind, :operation, :values)
 
       # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
@@ -49,20 +50,31 @@ module Pinky
 
       private
 
-      # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place.
+      # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place. A
+      # flow's parts that create are counted in their order, as the search counts them.
       def play(step, made)
-        operation = step.operation
-        answer = Internal.call(operation, step.values.transform_values { |value| made.fetch(value, value) })
-        # An operation answers with a hash; only a listing answers with rows.
+        values = step.values.transform_values { |value| made.fetch(value, value) }
+        answer, created = call(step.operation, values)
+        # An operation or a flow answers with a hash; only a listing answers with rows.
         value = answer.value
-        if value.is_a?(Hash) && operation.verb == :creates
-          made[Run.made(operation.aggregate, made.size + 1)] = value.fetch(operation.id_name)
-        end
+        created.each { |name, kind| made[Run.made(kind, made.size + 1)] = value.fetch(name) } if value.is_a?(Hash)
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
         Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
       rescue Failure => e
         Run.error(e)
+      end
+
+      # Calls an operation or a flow, as an app does through its module, and gives its answer with the kind of each
+      # aggregate it creates, by the name it answers its id with, in order.
+      def call(called, values)
+        if called < Flow
+          made = called.parts.select { |part| part.operation.verb == :creates }.to_h { |part| [part.id_name, part.operation.aggregate] }
+          return [Internal.run_flow(called, values), made]
+        end
+        raise ArgumentError, "#{called} is neither an operation nor a flow" unless called < Operation
+
+        [Internal.call(called, values), called.verb == :creates ? { called.id_name => called.aggregate } : {}]
       end
 
       def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)

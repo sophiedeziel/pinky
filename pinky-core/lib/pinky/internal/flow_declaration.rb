@@ -89,7 +89,8 @@ module Pinky
 
         code = RubyVM::InstructionSequence.of(block).to_a
         # The block reads a local by its place counted from the end of its locals, past the 3 slots of its frame. Before
-        # and after are its first two values, however it names them (`_1`, `_2` and `it` too).
+        # and after are its first two values, however it names them: `_1`, `_2`, and from Ruby 3.4 `it`. Before 3.4, `it`
+        # is a method call like any other. This layout is known on CRuby 3.3.4, 3.3.6, 3.4.4, 3.4.5, 3.4.12 and 4.0.9.
         locals = code[10].size
         given = block.parameters.count { |kind, _| %i[req opt].include?(kind) }.clamp(0, 2)
         calls_in(code.last, Array.new(given) { |place| locals - place + 2 })

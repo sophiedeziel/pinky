@@ -216,7 +216,7 @@ class ProofTest < Minitest::Test
 
     refute claim(mod).proved?
     assert_equal :unconfirmed, finding.kind
-    assert_match(/isn't exposed, so the search doesn't call it/, finding.message)
+    assert_match(/isn't exposed, so the search only calls it inside a flow/, finding.message)
   end
 
   def test_without_an_operation_that_creates_nothing_is_proved
@@ -575,6 +575,62 @@ class ProofTest < Minitest::Test
       part Open
       ensures("the box is empty") { |_before, after, _input| after.box.items == 0 }
     end
+  end
+
+  # Take is only offered, and takes one box too many. The search reaches it through the flow.
+  module Shelves
+    extend Pinky::Module
+    exposes :stock, :take_two
+    offers :take
+
+    class Stocked < Pinky::Event; end
+    class Taken < Pinky::Event; end
+
+    class Shelf < Pinky::Aggregate
+      field :boxes, Integer
+      invariant("the boxes are never negative") { |shelf| shelf.boxes >= 0 }
+
+      evolve do
+        creates(Stocked) { |_| new(boxes: 3) }
+        on(Taken) { |shelf, _| shelf.with(boxes: shelf.boxes - 1) }
+      end
+    end
+
+    class Stock < Pinky::Operation
+      creates Shelf
+      emits Stocked
+      def decide(_input) = [Stocked.new]
+    end
+
+    class Take < Pinky::Operation
+      changes Shelf
+      emits Taken
+      def decide(_shelf, _input) = [Taken.new]
+    end
+
+    class TakeTwo < Pinky::Flow
+      part Take
+      part Take
+      ensures("a shelf keeps a box") { |_before, after, _input| after.shelf.boxes >= 2 }
+    end
+  end
+
+  def test_a_rule_that_breaks_inside_a_flow_is_a_counterexample_with_its_run
+    broken = findings(claim(Shelves, "a shelf keeps a box"))
+
+    assert_equal [:counterexample], broken.map(&:kind)
+    assert_equal %i[accepted violation], broken.first.run.replay.map(&:verdict)
+    refute claim(Shelves, "a shelf keeps a box").proved?
+  end
+
+  def test_a_part_that_breaks_an_invariant_is_a_counterexample_with_the_flow_that_calls_it
+    finding = findings(claim(FLOWING, "the balance is never negative")).first
+
+    assert_equal [:counterexample, "Twice"], [finding.kind, finding.run.steps.last.operation.name.split("::").last]
+    assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
+  end
+  FLOWING = bank(guard: nil, exposes: %i[open twice]).tap do |mod|
+    mod.const_set(:Twice, Class.new(Pinky::Flow) { part mod.const_get(:Withdraw) })
   end
 
   def test_a_postcondition_of_a_flow_is_a_gap_in_pinky

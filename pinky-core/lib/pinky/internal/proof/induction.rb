@@ -148,7 +148,7 @@ module Pinky
         def why_unconfirmed
           return "The search didn't reach that state, so it may be impossible." if @exposed
 
-          "#{@operation} isn't exposed, so the search doesn't call it."
+          "#{@operation} isn't exposed, so the search only calls it inside a flow."
         end
 
         # Plain Ruby doesn't go wrong where the prover did. When a value was lost in words on the way, that may be why.
