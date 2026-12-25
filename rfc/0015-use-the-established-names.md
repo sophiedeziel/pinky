@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#109
 - **Amends:** RFC 0001 (how an RFC chooses a name), RFC 0008 (`offers` becomes `exposes …, to: :flows`; "public surface"
   becomes "public API"), RFC 0006 ("history" becomes "event stream"), RFC 0013 ("kind" of file becomes plain words).
   RFC 0004, 0007, 0010, 0011, 0012 and 0014 change only in their wording
