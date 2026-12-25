@@ -9,8 +9,9 @@ module Pinky
       Accepted = Data.define(:events, :after, :value)
 
       # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
-      # refusal that the rule names, or nil.
-      Broken = Data.define(:rule, :code, :problem, :next_step)
+      # refusal that the rule names, or nil. `codes` are those of every rule the call breaks, so that the search judges a
+      # refusal against all of them, not only the first one written (RFC 0004, "Guards and rules", #68).
+      Broken = Data.define(:rule, :code, :codes, :problem, :next_step)
 
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
@@ -45,10 +46,14 @@ module Pinky
       # still judged, as in `run`, because Pinky derives it from the machine and the app doesn't write it (RFC 0004).
       def unguarded(before, input) = wrong_status(before) || play(before, input)
 
-      # The first rule that this step breaks, or nil: the invariants of the state after, then the postconditions.
-      def broken_rule(before, after, input)
-        @operation.aggregate.invariants.find { |rule| !rule.holds?(after) } ||
-          @operation.postconditions.find { |rule| !rule.holds?(*[before, after, input].compact) }
+      # The first rule that this step breaks, or nil.
+      def broken_rule(before, after, input) = broken_rules(before, after, input).first
+
+      # Every rule that this step breaks, in the order they are written: the invariants of the state after, then the
+      # postconditions.
+      def broken_rules(before, after, input)
+        @operation.aggregate.invariants.reject { |rule| rule.holds?(after) } +
+          @operation.postconditions.reject { |rule| rule.holds?(*[before, after, input].compact) }
       end
 
       private
@@ -93,21 +98,23 @@ module Pinky
           after = @operation.aggregate.evolve.apply(after, event)
         end
         violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard." unless after
-        rule = broken_rule(before, after, input)
-        return broken(rule) if rule
+        rules = broken_rules(before, after, input)
+        return broken(rules) unless rules.empty?
 
         Accepted.new(events:, after:, value: values_of(events))
       end
 
-      def broken(rule)
-        Broken.new(rule:, code: rule.refusal, problem: "broke the rule #{rule.sentence.inspect}",
+      # Broken at the first rule, which `run` names, with the codes of all of them.
+      def broken(rules)
+        rule = rules.fetch(0)
+        Broken.new(rule:, code: rule.refusal, codes: rules.filter_map(&:refusal).uniq, problem: "broke the rule #{rule.sentence.inspect}",
                    next_step: let_through(rule.refusal) || "add a guard that refuses this call, or correct decide or evolve.")
       end
 
       # The code is the one the status guard gives for this event.
       def wrong_move(machine, state, event)
         code = machine.refusal_for(event.class).first
-        Broken.new(rule: machine, code:,
+        Broken.new(rule: machine, code:, codes: [*code],
                    problem: "decided #{event.class} while the #{status_words(machine.status_of(state))}, which its machine doesn't allow",
                    next_step: let_through(code) || "add a guard that refuses this call, or a line to the machine.")
       end

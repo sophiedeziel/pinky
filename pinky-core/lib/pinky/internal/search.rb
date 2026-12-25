@@ -252,8 +252,10 @@ module Pinky
       end
 
       # A refusal is justified when the call would have broken a rule that names the same code (RFC 0004, "Guards and
-      # rules"). The status guard is the machine's own, so `unguarded` refuses with it as `run` does. A call that would
-      # fail in another way isn't reported either: the guard keeps that bug out of every run.
+      # rules"): any rule it breaks, not only the first one written. The order rules are written in never changes a
+      # finding (#68). A refusal inside a flow is judged in the same way, against the part that gave it. The status guard
+      # is the machine's own, so `unguarded` refuses with it as `run` does. A call that would fail in another way isn't
+      # reported either: the guard keeps that bug out of every run.
       def judge(refusal, operation, before, input, steps)
         unguarded = begin
           Transition.new(operation).unguarded(before, input)
@@ -261,7 +263,7 @@ module Pinky
           return
         end
         return if unguarded.is_a?(Refusal)
-        return if unguarded.is_a?(Transition::Broken) && unguarded.code == refusal.code
+        return if unguarded.is_a?(Transition::Broken) && unguarded.codes.include?(refusal.code)
 
         found(:unjustified_refusal, steps, Run::Outcome.new(verdict: :refused, code: refusal.code, message: refusal.message))
       end
