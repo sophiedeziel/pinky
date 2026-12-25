@@ -1,20 +1,21 @@
 # RFC 0012: Search bounds an app can set
 
-- **Status:** accepted
+- **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#75
-- **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`search_bounds` joins the DSL,
-  and the contract file records how far a search got)
+- **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`pinky.yml`
+  joins the public surface, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #75)
+  2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24)
 
 ## Summary
 
-An app can set three bounds on Pinky's search: the steps in a run, the aggregates of each kind, and the number of states.
-It writes them in a module with `search_bounds`, or once for the whole app in `app.rb`. An app that writes nothing gets
-Pinky's defaults: 5 steps, 2 aggregates per kind, 200,000 states. The search tries the integers it tries today, and the
-ones at each field's own limits. A search that stops at its cap says that it stopped early, and how many steps it covered.
+An app can set three bounds on Pinky's search: the steps in a run, the aggregates of each kind, and the number of
+states. It writes them in one optional file, `pinky.yml`, checked in beside `app.rb`. The app's own code says nothing
+about them. An app without the file gets Pinky's defaults: 5 steps, 2 aggregates per kind, 200,000 states. The search
+tries the integers it tries today, and the ones at each field's own limits. A search that stops at its cap says that it
+stopped early, and how many steps it covered.
 
 ## Motivation
 
@@ -33,7 +34,8 @@ before it can report anything.
 
 | Name | Meaning |
 |---|---|
-| **`search_bounds`** | The line that sets how far the search goes, for one module or for the app. |
+| **settings file** | `pinky.yml`, in the app's top folder. It says how Pinky checks the app. Optional. |
+| **`search:`** | The part of it that sets how far the search goes, for the app and for single modules. |
 | **`steps:`** | The most steps in a run. |
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |
 | **`states:`** | The most system states explored. Also called the **cap**. |
@@ -42,33 +44,51 @@ before it can report anything.
 
 ### Setting them
 
-In `app.rb`, for every module:
+In `pinky.yml`, beside `app.rb`:
 
-```ruby
-require "pinky"
+```yaml
+search:
+  states: 300_000 # every module
 
-Pinky.search_bounds states: 200_000
-
-require_relative "app/passes"
-require_relative "app/crossings"
+  modules:
+    Crossings: # this module only
+      steps: 6
+      per_kind: 3
 ```
 
-In a module, for that module:
-
-```ruby
-module Crossings
-  extend Pinky::Module
-  exposes :schedule, :depart, :board_with_pass
-  search_bounds steps: 6, per_kind: 3
-```
-
+- **The file is optional, and so is every line in it.** Most apps never create it, and `pnk new` doesn't.
 - **Each bound is looked up on its own:** the module's, else the app's, else Pinky's. `Crossings` above is searched with 6
-  steps, 3 per kind and 200,000 states.
-- **Each is a whole number, at least 1.** Anything else, or a second `search_bounds` in the same place, is an error when
-  the app loads, with a `Next:` line.
-- **They are plain data.** The search reads them when it starts, so the order of the lines doesn't matter, and nothing
-  reads them in production.
-- **No option of `pnk check` changes them.** The contract file has to follow from the code alone (RFC 0008).
+  steps, 3 per kind and 300,000 states.
+- **A module goes by its full Ruby name,** such as `Crossings` or `Harbour::Crossings`.
+- **Each bound is a whole number, at least 1.** Anything else stops `pnk check` with exit code 2 and a `Next:` line. So
+  does a key that Pinky doesn't know, a key written twice, or a module that the app doesn't have. A misspelled bound
+  must not quietly leave the default in place.
+- **`pnk check` reads the `pinky.yml` of the current folder,** where it finds `app.rb` (RFC 0011). It looks nowhere else. No
+  option names another file or changes a bound, and no environment variable does. So every machine reads the same bounds.
+- **Only `pnk` reads it.** The core doesn't, and an app in production doesn't need the file.
+
+### Why a file, and not the code
+
+Bounds have to be **in the repository**. They are half of what "searched" claims: "held in every state reachable in 5 steps"
+is weaker with 3. A change to them must show in review, and every `pnk check` must read the same ones.
+
+They don't have to be **in the app's code**. Nothing in the domain reads them: no guard, `decide` or rule depends on "6
+steps". A module says what a ferry does, not how hard Pinky looks at it. The two change at different times and for different
+reasons. So the DSL has no word for the bounds, and RFC 0011's `app.rb` keeps its one job, loading the app. It stays free of
+checking concerns.
+
+**Why `pinky.yml`:**
+
+- **YAML is only data.** `pnk` reads one file of the app's today, `app.rb`, and runs it as Ruby, because it is the app.
+  A Ruby settings file would be run too, so it could read the clock or the environment and give other bounds on another
+  machine. Data can't. `pnk` reads plain values only, and evaluates nothing.
+- **It needs no new dependency.** Ruby comes with a YAML parser. It has none for TOML. It has one for JSON, which has no
+  comments, and a bound often deserves one that says why.
+- **The name says whose file it is,** and `.yml` is what Ruby tools such as RuboCop use. It isn't a hidden file, because
+  it is part of what the app claims.
+
+Its place comes from the Steepfile, which an app that wants types keeps beside its code. Its format doesn't, for the first
+reason above.
 
 ### One search per module
 
@@ -77,7 +97,7 @@ uses `Passes::UseRides`, and it needs a pass that only `Passes` can issue.
 
 **A module is searched together with every module that flows link it to, directly or through others, under its own
 bounds.** Its rules get their level from that search. Linked modules with the same bounds share one search, so an app that
-sets nothing in its modules pays once per linked group. Modules that no flow links don't multiply each other's states.
+sets nothing for single modules pays once per linked group. Modules that no flow links don't multiply each other's states.
 
 **An id field alone is not a link.** Say `Crossings` kept the id of a pass, and no flow joined it to `Passes`. It would be
 searched alone. That is sound, since its rules can't read the pass. But no pass exists in that search, so the field is only
@@ -162,7 +182,7 @@ A search that reaches its cap must never read like one that finished. That gets 
 searched: no rule broke
 stopped early: at 200,000 states, before the search was finished
   Every state reachable in up to 5 steps was checked, with at most 2 aggregates of each kind. Some of 6 steps were too.
-  Next: to look further, raise states: in search_bounds.
+  Next: to look further, raise states: in pinky.yml.
         If 5 steps are enough for this module, set steps: to 5, to claim only what was covered. The search then finishes.
 ```
 
@@ -174,8 +194,9 @@ contract records the smaller claim. If a later change makes the search cover les
 
 ### In the contract
 
-Each module's contract file records the three bounds its search used, wherever they were set, whether it was exhausted, and
-the steps it covered. Two things are a **weakening**:
+Each module's contract file records the three bounds its search used, whether they come from `pinky.yml` or are Pinky's
+defaults, whether it was exhausted, and the steps it covered. So a bound changed in `pinky.yml` shows in the contract
+too. Two things are a **weakening**:
 
 - **a bound is lower.** RFC 0008 already says so;
 - **fewer steps are covered,** even with the same bounds. A new operation can cause it, by using up the states sooner.
@@ -188,17 +209,17 @@ still played. The number of states explored isn't recorded, because it changes w
 | Topic | Why it waits |
 |---|---|
 | Symmetry reduction: states equal up to renamed ids count as one | It makes a search cheaper and changes no claim. |
-| Time budgets | The cap on states doesn't bound time, and an app may need that. But a time limit gives different results on different machines, and the contract has to follow from the code alone (RFC 0008). |
+| Time budgets | The cap on states doesn't bound time, and an app may need that. But a time limit gives different results on different machines, and the contract has to be the same everywhere (RFC 0008). |
 | A cap on calls | It follows time more closely than a cap on states, and gives the same result everywhere. It needs more measurements. |
 | Bounds for one operation | No app has needed them yet. |
 | Values an app adds for one field | The proof covers thresholds first. |
 
 ## Contract changes
 
-- `search_bounds` in a module, `Pinky.search_bounds`, with `steps:`, `per_kind:`, `states:`: new — an app sets how far it is
-  searched. *Compatible.*
-- `search_bounds` as the name of a call: taken — a module can't expose an operation named `SearchBounds`. *Breaking* in
-  principle; nothing is released.
+- `pinky.yml`: new, public — its name, its place, and `search:` with `steps:`, `per_kind:`, `states:` and `modules:`. An app
+  sets how far it is searched. *Compatible.* Renaming it or a key later would be breaking.
+- `pnk check`: exit code 2 when it can't use `pinky.yml` — a mistake in it must not read as the defaults. *Compatible*: the
+  command isn't built yet.
 - The contract file: also records whether the search was exhausted and the steps covered — a search that stopped is a
   smaller claim. *Compatible*: the file isn't built yet.
 - `pnk diff`: fewer steps covered is a weakening — otherwise a search could shrink under unchanged bounds. *Compatible*: the
@@ -254,6 +275,9 @@ several times the time. Giving the flows their store once per state, instead of 
 
 **TLC,** the model checker for TLA+, takes the size of the model from a configuration file kept beside the specification.
 
+**Ruby tools** keep their settings the same way: one checked-in file at the root of the project, such as Steep's `Steepfile`
+or RuboCop's `.rubocop.yml`. The code they check doesn't name them.
+
 ## Grounding
 
 - **Jackson, *Software Abstractions*, the small scope hypothesis.** Most bugs show up in small instances. That is why the
@@ -262,8 +286,11 @@ several times the time. Giving the flows their store once per state, instead of 
 - **Biere, Cimatti, Clarke and Zhu, "Symbolic Model Checking without BDDs".** A bounded check speaks only of runs up to its
   bound. Hence "steps covered", the bound that a stopped search really reached.
 - **Lamport, *Specifying Systems*, ch. 14 (TLC).** Checking a finite model is not checking the specification.
-  **Departure:** TLC's model lives in a file of its own. Here the bounds are in the app's code, because they are part of what
-  a module claims, and a reviewer should see them change.
+  TLC keeps the size of the model in a file apart from the specification, and so does this RFC. **Departure:** the bounds a
+  search used also go in the contract, because they are part of what a module claims.
+- **Martin, *Clean Architecture*, the dependency rule.** What the business does must not know about the details around
+  it. How a tool checks a module is such a detail, so the tool knows the module, and the module doesn't know the tool's
+  settings.
 - **Claessen and Hughes, "QuickCheck".** The choice of test data decides what a test can find, and there the user controls
   it. **Departure:** we choose a few small values and the ones at the limits, not random ones, so that the same
   code gives the same result, and the user controls them only through the field's limits.
@@ -273,12 +300,22 @@ several times the time. Giving the flows their store once per state, instead of 
 ## Alternatives
 
 1. **Do nothing.** The first real shop can't be searched to the end, and can't fix it.
-2. **Call it `search`.** Shorter. But a module's keywords can't be the names of its calls, and `search` is a name many apps
-   will want for a call.
-3. **Only one setting, for the whole app.** Simpler, and there would be no question of whose bounds apply. But one large
-   module would then set the cost of searching all the others.
+2. **A keyword in the module,** `search_bounds steps: 6`, with `Pinky.search_bounds` in `app.rb` for the whole app. This was
+   the first draft. The bounds would sit beside the rules they qualify, and show in review. Rejected, because it puts a
+   question about checking inside the domain. Sophie asked why it wasn't configuration outside the code, and three leads
+   agreed that it should be:
+   - nothing in the domain reads the bounds (printfarm);
+   - how much time to spend on a check and what a post is change for different reasons, at different times, and for
+     different people (chirp);
+   - a keyword makes every reader of every module wonder whether they should write one (tickoff).
+
+   A checked-in file shows in review just as well. It also leaves the name `search_bounds` free for an app's own call.
+3. **Only bounds for the whole app,** with no entries for modules. Simpler, and there would be no question of whose
+   bounds apply. But one large module would then set the cost of searching all the others.
 4. **Options of `pnk check`.** Handy for a quick look. But the contract would depend on how the command was typed.
-5. **Fail the check when a search stops.** Nobody could miss it. But raising `steps:` to look further would then turn a
+5. **A settings file in Ruby,** such as a `Pinkyfile`. It would look like the rest of the app. But it would be run, so it
+   could give other bounds on another machine.
+6. **Fail the check when a search stops.** Nobody could miss it. But raising `steps:` to look further would then turn a
    passing check into a failing one, though it covers no less.
 
 ## Unresolved questions
@@ -306,12 +343,12 @@ None that block acceptance. Both questions this RFC opened with are answered und
 checks.
 
 **printfarm (lead):**
-- Taking integers only from the limits drops 2 for `min: 0`, and hides a real bug. It showed one, and asked for the union with
-  today's values. This was its blocker. Taken, with its case as the example under "The values it tries". Nothing is weaker
-  now. chirp asked for the same.
+- Taking integers only from the limits drops 2 for `min: 0`, and hides a real bug. It showed one, and asked for the
+  union with today's values. This was its blocker. Taken, with its case as the example under "The values it tries".
+  Nothing is weaker now. chirp asked for the same.
 - A module linked to another only by an id field is searched alone, and the RFC should say so. Taken.
-- "Every run was played" says more than the search does, since equal states are visited once. Taken: steps covered is the last
-  level completed, and the report speaks of states reached.
+- "Every run was played" says more than the search does, since equal states are visited once. Taken: steps covered is
+  the last level completed, and the report speaks of states reached.
 
 **tickoff (lead):**
 - "Not exhausted" is hard to understand, and a stopped search needs a line of its own. Taken: "stopped early".
@@ -330,3 +367,18 @@ checks.
 
 **The maintainer:** the cap bounds states, not time. The RFC now says what an app does when the two pull apart, and time
 budgets have their own row in "Left to later RFCs".
+
+### Where the bounds are written
+
+**Sophie (decider)** asked whether this RFC encodes verification concerns into the app itself, and why that would be better
+than a check configuration outside the code. It did, and it wasn't better.
+
+- **tickoff (lead):** `search_bounds` inside `module Crossings` isn't about crossings. A file in the repository is
+  reviewed in the same diff and read the same way on every machine, and most apps never create it.
+- **printfarm (lead):** the bounds must be versioned and reviewed, because changing them changes the claim. Nothing in the
+  domain reads them, so they don't have to be in a module. It proposed a file at the app's root, with optional entries for
+  modules.
+- **chirp (lead):** the same, from the app that will set a bound. It wants the place settled before `pnk new` teaches one.
+
+**Decided:** one optional file, `pinky.yml`, beside `app.rb`. The keyword and `Pinky.search_bounds` are gone. Which
+bounds there are, their defaults, the values tried, and how a stopped search reads don't change.

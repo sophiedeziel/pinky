@@ -135,7 +135,7 @@ proved. This is what a comparison of two versions reads (RFC 0008).
 - **The list of levels is open.** An RFC that adds one, such as a proof for collections of any size, says which existing
   levels it is stronger than. A tool that meets a level it doesn't know must not count it as a pass.
 - **Bounds are part of the claim.** A rule that stays "searched" with smaller bounds is a weaker guarantee, and the
-  reported bounds make it visible. An app sets them with `search_bounds`, and a search that stops at its cap on states
+  reported bounds make it visible. An app sets them in `pinky.yml`, and a search that stops at its cap on states
   says so, with the steps it covered (RFC 0012).
 
 ### When the prover can't follow
