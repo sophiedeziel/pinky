@@ -7,7 +7,9 @@ module Pinky
       # is Returned, Raised, or the NoTranslation that stopped it. A path may be impossible: that is for the solver.
       Path = Data.define(:unknowns, :conditions, :outcome)
       Returned = Data.define(:value)
-      Raised = Data.define(:error)
+      # `written` is a NoTranslation when an unknown value was put into words on the way, or nil. The error may then not be
+      # the one that real values give.
+      Raised = Data.define(:error, :written)
 
       # Runs a block of plain Ruby with unknown integers, once for each path through it.
       #
@@ -33,11 +35,19 @@ module Pinky
           @watch = Watch.new
         end
 
-        def paths = @watch.open { follow_all }
+        def paths
+          refused = RubysOwn.changed || Watch.hidden_lookup
+          return [path([], refused)] if refused
+
+          @watch.open { follow_all }
+        end
 
         private
 
         def follow_all
+          hooked = @watch.hooked
+          return [path([], hooked)] if hooked
+
           # escape: an empty list doesn't say what it will hold.
           followed = [] #: Array[Path]
           # escape: as for followed.
@@ -55,21 +65,32 @@ module Pinky
         def follow(walk)
           outcome = run(walk)
           walk.finish
-          path(walk.conditions, walk.failure || outcome)
+          path(walk.conditions, walk.failure || (outcome.is_a?(Raised) ? outcome : walk.written) || outcome)
         end
 
-        def run(walk)
+        # What another thread raises, such as a time limit around the check, waits for the end of the walk. In the middle of
+        # one, it would pass for an error of the code. A signal, such as Ctrl-C, doesn't wait.
+        def run(walk) = Thread.handle_interrupt(SignalException => :immediate, Object => :never) { outcome_of(walk) }
+
+        def outcome_of(walk)
           integers = @unknowns.map { |name| SymbolicInteger.new(Term::Unknown.new(name), walk) }
           Returned.new(@watch.over(walk) { @code.call(*integers) })
         rescue Walk::Stopped => e
           e.failure
-        rescue StandardError => e
-          Raised.new(e)
+        rescue SystemStackError
+          # Ruby may go round in circles only because the value isn't a real one, and it doesn't tell Watch.
+          NoTranslation.new(reason: "it calls itself too many times, maybe only for an unknown value", location: "an unknown place")
+        rescue SignalException, NoMemoryError
+          raise # From the person or the machine, not from the code.
+        rescue Exception => e # Also a Pinky::Violation, and an `exit`, which must not end the check.
+          Raised.new(e, walk.written)
         end
 
         def not_followed(turn)
           reason = "it has more than #{@max_paths} paths"
-          path(Walk.conditions(turn), NoTranslation.new(reason:, location: @code.source_location&.join(":") || "a block with no source"))
+          path(Walk.conditions(turn),
+               NoTranslation.new(reason:, next_step: "ask fewer questions of unknown values, or split the operation",
+                                 location: @code.source_location&.join(":") || "a block with no source"))
         end
 
         def path(conditions, outcome) = Path.new(unknowns: @unknowns, conditions:, outcome:)

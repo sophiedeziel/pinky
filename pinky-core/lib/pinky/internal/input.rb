@@ -19,10 +19,18 @@ module Pinky
 
       def self.refusal(problem) = Refusal.new(code: :invalid_input, message: problem, next: REFUSED_NEXT)
 
-      # An input made of fields declared elsewhere, such as a flow's, which are its parts' (RFC 0008, "The DSL").
-      def self.of(fields)
+      # A new class for the input of `owner`, such as an operation. Its name is what Ruby writes in an error, such as one
+      # for a misspelled field: "an instance of the input of Tasks::AddTask".
+      def self.for(owner)
         # escape: Ruby's own signature of Class.new doesn't say that the class is under Input.
         input = (_ = Class.new(Input)) #: singleton(Input)
+        input.set_temporary_name("the input of #{owner.name}") if owner.name
+        input
+      end
+
+      # An input made of fields declared elsewhere, such as a flow's, which are its parts' (RFC 0008, "The DSL").
+      def self.of(owner, fields)
+        input = self.for(owner)
         fields.each { |field| input.adopt(field) }
         input
       end
@@ -39,8 +47,7 @@ module Pinky
       # With a block, declares the input's fields. Without one, returns the input class, which has no field until
       # some are declared.
       def input(&fields)
-        # escape: Ruby's own signature of Class.new doesn't say that the class is under Input.
-        declared = @input ||= (_ = Class.new(Input))
+        declared = @input ||= Input.for(self)
         declared.class_eval(&fields) if fields
         declared
       end

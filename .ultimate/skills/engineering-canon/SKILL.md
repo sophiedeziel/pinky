@@ -182,6 +182,12 @@ disagreement, a release.
 (2021).** Understanding the reader, drafting and testing docs, measuring them, and keeping them current. Read it
 before writing a guide. tickoff learns Pinky from the docs alone, so it is the test.
 
+**Daniele Procida, *Diátaxis* (diataxis.fr, free online).** Documentation serves four different needs, and a page that
+mixes them serves none well: **tutorials** (learning by doing, the teacher in charge), **how-to guides** (a task the
+reader already has), **reference** (facts to look up, shaped like the code) and **explanation** (understanding why). Read
+it before planning any doc page: decide which of the four it is first. *Docs for Developers* is how to work on docs;
+Diátaxis is what shape each page takes. The `writing-docs` skill applies both to Pinky.
+
 ## How to use this list
 
 1. **Design an RFC:** read the sections above that apply and fill the RFC's **Grounding** section.

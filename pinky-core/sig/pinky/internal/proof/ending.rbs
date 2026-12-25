@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    class Proof
+      module Ending
+        def self.refused: [T] () { () -> T } -> T
+        def self.watched: [T] () { () -> T } -> T
+
+        module Refused : Object
+          # escape: takes the place of Ruby's own, so that ending the program can't end a check and look like a pass. It passes
+          # on whatever Ruby's own is given.
+          def exit!: (*untyped) -> bot
+          # escape: as above.
+          def exec: (*untyped) -> bot
+        end
+
+        module RefusedInside : Object
+          include Refused
+        end
+      end
+    end
+  end
+end

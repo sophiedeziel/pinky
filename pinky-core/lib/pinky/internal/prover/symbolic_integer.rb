@@ -6,12 +6,19 @@ module Pinky
       # Stands for an integer nobody knows yet. Arithmetic builds a term, and a comparison asks the walk, which follows
       # both answers. Whatever has no exact translation stops the walk: nothing here guesses.
       class SymbolicInteger < Numeric
-        include Untranslated
+        include StandIn
+        include Untranslated.methods_of(Integer)
 
         ZERO = Term::Constant.new(0)
-        private_constant :ZERO
-
-        attr_reader :term
+        # What to write in place of a method that could be translated, and isn't yet.
+        NOT_YET = {
+          succ: "x + 1", next: "x + 1", pred: "x - 1", even?: "x % 2 == 0", odd?: "x % 2 == 1", nonzero?: "x != 0",
+          div: "x / y", divmod: "[x / y, x % y]", "**": "x * x", pow: "x * x", to_i: "x",
+          floor: "x", ceil: "x", round: "x", truncate: "x", times: "a loop over a number that the code knows",
+          upto: "a loop over numbers that the code knows", downto: "a loop over numbers that the code knows"
+        }.freeze
+        CANNOT = "write it with +, -, *, /, %, abs and comparisons"
+        private_constant :ZERO, :CANNOT
 
         def initialize(term, walk)
           super()
@@ -25,6 +32,8 @@ module Pinky
         def *(other) = calculate(:*, other) { |term| Term.apply(:*, @term, term) }
         def -@ = with(Term.apply(:-, @term))
         def +@ = self
+        def abs = self < 0 ? -self : self
+        alias magnitude abs
 
         # Ruby rounds down. SMT-LIB2 does too, but only when the divisor is positive, so the signs of both are turned.
         def /(other)
@@ -75,16 +84,24 @@ module Pinky
         def class = Integer
         def is_a?(type) = Integer <= type ? true : false
         alias kind_of? is_a?
-        def instance_of?(type) = Integer.equal?(type)
+        def instance_of?(type) = is_a?(type) && Integer.equal?(type)
 
         def respond_to?(name, include_all = false)
+          copying = Untranslated::COPIES.find { |copy| copy == name }
+          no_translation(copying) if copying
           Integer.method_defined?(name) || (include_all && Integer.private_method_defined?(name))
         end
 
-        # For the people who work on the prover. The app's code can't read it.
-        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : no_translation(:inspect)
+        def to_s(*) = StandIn.write(@walk, "Integer", :to_s, CANNOT)
 
-        def no_translation(name) = @walk.stop("Integer##{name} has no translation for an unknown value")
+        # Also for the people who work on the prover, once the walk is over.
+        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : StandIn.write(@walk, "Integer", :inspect, CANNOT)
+
+        protected
+
+        attr_reader :term
+
+        def no_translation(name) = StandIn.stop(@walk, "Integer", name, NOT_YET, CANNOT)
 
         private
 
@@ -104,9 +121,12 @@ module Pinky
 
         def term_of(operator, other)
           case other
-          when SymbolicInteger then other.term
+          when SymbolicInteger
+            @walk.kept unless @walk.equal?(other.pinky_walk)
+            other.term
           when Integer then Term::Constant.new(other)
-          else @walk.stop("Integer##{operator} has no translation for an unknown value and a #{other.class}")
+          else @walk.stop("Integer##{operator} can't be translated for an unknown value and a #{other.class}",
+                          next_step: "use whole numbers only")
           end
         end
 

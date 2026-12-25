@@ -1,0 +1,19 @@
+module Pinky
+  module Internal
+    class Proof
+      class Assumed < Data
+        NOTHING: Assumed
+
+        attr_reader rules: Array[Rule]
+        attr_reader left_out: Hash[Rule, Prover::NoTranslation]
+
+        def self.new: (rules: Array[Rule], left_out: Hash[Rule, Prover::NoTranslation]) -> instance
+        def self.of: (kind aggregate, Symbol? status, Prover::Solver solver) -> Assumed
+        private def self.gap: (kind aggregate, Unknowns unknowns, Rule rule, Symbol? status, Prover::Solver solver) -> Prover::NoTranslation?
+        def allow?: (Aggregate state) -> bool
+        def really_allow?: (Aggregate state) -> bool
+        def excluded: (Aggregate state) -> Prover::NoTranslation?
+      end
+    end
+  end
+end

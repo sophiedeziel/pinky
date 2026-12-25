@@ -42,7 +42,7 @@ module Pinky
         fail_with "has no part", "add part, with each operation it runs in order." if @flow.parts.empty?
 
         @flow.parts.each { |part| check_part(part) }
-        plan = Plan.new(input: Input.of(input_fields), sights: sights.freeze)
+        plan = Plan.new(input: Input.of(@flow, input_fields), sights: sights.freeze)
         @flow.postconditions.each { |rule| check_rule(rule, plan) }
         plan
       end

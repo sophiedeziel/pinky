@@ -5,15 +5,20 @@ module Pinky
     module Prover
       ACCEPT = "accept the lower level beside the rule, with accept: :searched and because: \"your reason\""
 
+      REWRITE = "change the code so that the prover can follow it"
+
       # The two reasons the prover can't follow. They are reported apart, because their remedies differ (RFC 0007).
 
-      # The Ruby has no translation the solver understands.
-      NoTranslation = Data.define(:reason, :location) do
+      # The Ruby has no translation the solver understands. `kind` says which remedy fits: `:not_yet`, for a method that
+      # a later version could translate, or `:cannot`, for code that has to be written in another way.
+      NoTranslation = Data.define(:kind, :reason, :next_step, :location) do
         # @implements NoTranslation
+
+        def initialize(reason:, location:, kind: :cannot, next_step: REWRITE) = super
 
         def message = <<~TEXT.chomp
           The prover can't follow this code: #{reason}, at #{location}.
-          Next: change the code so that the prover can follow it, or #{ACCEPT}.
+          Next: #{next_step}, or #{ACCEPT}#{", until it is translated" if kind == :not_yet}.
         TEXT
       end
 

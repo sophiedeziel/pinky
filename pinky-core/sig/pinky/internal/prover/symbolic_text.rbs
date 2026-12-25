@@ -1,0 +1,47 @@
+module Pinky
+  module Internal
+    module Prover
+      class SymbolicText
+        include Comparable
+        include StandIn
+
+        CANNOT: String
+
+        attr_reader length: SymbolicInteger
+        alias size length
+
+        def initialize: (SymbolicInteger length) -> void
+        def empty?: () -> bool
+        def -@: () -> self
+        def ==: (Object other) -> bool
+        alias === ==
+        def eql?: (Object other) -> bool
+        def class: () -> singleton(String)
+        def is_a?: (::Module `type`) -> bool
+        alias kind_of? is_a?
+        def instance_of?: (::Module `type`) -> bool
+        def respond_to?: (interned name, ?bool include_all) -> bool
+        def to_s: () -> String
+        def inspect: () -> String
+        def no_translation: (Symbol name) -> bot
+
+        private
+
+        def itself?: (Object other) -> bool
+      end
+
+      module ValueMeetsSymbolic : ::Class
+        def plain: (String text) -> String
+      end
+
+      module StringMeetsSymbolic : Object
+        def eql?: (Object other) -> bool
+        def equal?: (Object other) -> bool
+
+        module Type : ::Class
+          def ===: (Object other) -> bool
+        end
+      end
+    end
+  end
+end

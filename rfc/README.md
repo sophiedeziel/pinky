@@ -19,3 +19,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0011](0011-how-pnk-finds-an-app.md) | How `pnk` finds an app | accepted |
 | [0012](0012-search-bounds.md) | Search bounds an app can set | accepted |
 | [0013](0013-how-an-apps-files-are-laid-out.md) | How an app's files are laid out | accepted |
+| [0014](0014-a-pinky-module-outside-app.md) | A Pinky module outside `app/` | accepted |
