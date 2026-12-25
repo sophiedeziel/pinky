@@ -11,6 +11,7 @@ module Pinky
       def initialize(aggregate)
         @aggregate = aggregate
         @lines = {}
+        @blank = ::Class.instance_method(:allocate).bind(aggregate) # Ruby's own, whatever the app defines
       end
 
       # The event an aggregate starts with. The block makes the first state from it.
@@ -83,11 +84,18 @@ module Pinky
         problem = "#{extra.first} isn't a field" if extra.any?
         problem ||= "it has methods of its own" if state.singleton_methods.any?
         problem ||= fields.filter_map { |field| field.problem(state.instance_variable_get(:"@#{field.name}")) }.first
-        # A copy leaves behind what else was put on the object itself, such as a module it was extended with.
-        return state.dup.freeze unless problem
+        return copy(state, known.compact) unless problem
 
         fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}",
                   "end the block with new(…) or with(…), and declare every value as a field."
+      end
+
+      # The same values in a new object, which leaves behind what else was put on the old one, such as a module it was
+      # extended with. `dup` would run the app's own code after the values were checked.
+      def copy(state, names)
+        copied = @blank.call
+        names.each { |name| copied.instance_variable_set(:"@#{name}", state.instance_variable_get(:"@#{name}")) }
+        copied.freeze
       end
 
       # The machine alone writes the status, whatever the block did.

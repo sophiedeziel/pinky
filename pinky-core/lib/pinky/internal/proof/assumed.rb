@@ -58,9 +58,9 @@ module Pinky
       def self.state(aggregate, values, status)
         state = aggregate.allocate
         values.each { |name, value| state.instance_variable_set(:"@#{name}", value) }
-        state.freeze
         machine = aggregate.machine
-        machine ? machine.put(state, status) : state
+        state.instance_variable_set(:"@#{machine.name}", status) if machine
+        state.freeze
       end
     end
   end

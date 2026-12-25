@@ -11,14 +11,22 @@ module Pinky
         def initialize(state, input)
           @state = state
           @input = input
-          values = [state&.to_h, input].compact.flat_map(&:values)
+          values = [held, input].flat_map(&:values)
           @unknown = values.filter_map { |value| value if value.is_a?(Id) && value.kind == Aggregate }.uniq
         end
 
-        def state = (state = @state) ? "#<#{state.class} #{written(state.to_h)}>" : "nothing"
+        def state = (state = @state) ? "#<#{state.class} #{written(held)}>" : "nothing"
         def input = "{#{written(@input)}}"
 
         private
+
+        # What the state holds, whatever the app's own to_h or readers say.
+        def held
+          state = @state or return {}
+
+          names = [*state.class.fields.map(&:name), state.class.machine&.name].compact
+          names.to_h { |name| [name, state.instance_variable_get(:"@#{name}")] }
+        end
 
         def written(values) = values.map { |name, value| "#{name}: #{word(value)}" }.join(", ")
 
@@ -31,7 +39,7 @@ module Pinky
         end
 
         def text(value)
-          value.length > LONGEST ? "#{"#{value[0, LONGEST]}…".inspect} (#{value.length} characters)" : value.inspect
+          value.length > LONGEST ? "#{value[0, LONGEST].inspect}… (#{value.length} characters)" : value.inspect
         end
 
         # An id that the prover made up names nothing. A rule can depend on whether two are the same, so then each has a

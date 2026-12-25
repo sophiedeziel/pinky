@@ -14,6 +14,7 @@ module Pinky
 
         private
 
+        def held: () -> Hash[Symbol, field_value | Symbol | nil]
         def written: (Hash[Symbol, field_value | Symbol | nil] values) -> String
         def word: (field_value | Symbol | nil value) -> String
         def text: (String value) -> String

@@ -192,6 +192,20 @@ class AggregateTest < Minitest::Test
     assert_predicate state, :frozen?
   end
 
+  # A copy made by `dup` would run it after the limits were checked.
+  def test_a_state_is_kept_as_it_was_checked
+    opened = Class.new(Pinky::Event)
+    kind = Class.new(Pinky::Aggregate) do
+      field :size, Integer, min: 0
+      evolve { creates(opened) { |_| new(size: 1) } }
+      define_method(:initialize_copy) { |_| @size = -7 }
+      define_singleton_method(:allocate) { super().tap { |blank| blank.instance_variable_set(:@note, 1) } }
+    end
+    state = kind.evolve.fold([opened.new])
+
+    assert_equal [1, [:@size]], [state.size, state.instance_variables]
+  end
+
   def test_evolve_gives_only_the_fields_and_each_one_fits
     opened = Class.new(Pinky::Event)
     [[->(copy) { copy.size = -1 }, /size must be at least 0, got -1/], [->(copy) { copy.size = nil }, /size must be an integer, got nil/],

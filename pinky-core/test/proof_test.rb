@@ -244,7 +244,7 @@ class ProofTest < Minitest::Test
     assert_equal [:unconfirmed, 281], [finding.kind, finding.input[:text].length]
     assert_match(/^This happens when it creates with .* isn't exposed/, finding.message)
     assert_match(/^Next: correct its decide or evolve, or refuse this input with a guard\./, finding.message)
-    assert_includes finding.message, "with {text: \"#{"a" * 40}…\" (281 characters)}"
+    assert_includes finding.message, "with {text: \"#{"a" * 40}\"… (281 characters)}"
     refute_match(/invariant that is missing|from nothing/, finding.message)
   end
 
@@ -254,9 +254,27 @@ class ProofTest < Minitest::Test
   def test_the_words_of_a_finding_are_for_a_person
     post = Posts.const_get(:Post).new(text: "a" * 41, author: nobody(0), edits: 2)
 
-    assert_equal "#<ProofTest::Posts::Post text: \"#{"a" * 40}…\" (41 characters), author: an id that names no aggregate, edits: 2>",
+    assert_equal "#<ProofTest::Posts::Post text: \"#{"a" * 40}\"… (41 characters), author: an id that names no aggregate, edits: 2>",
                  words(post, {}).state
     assert_equal ["nothing", "{}", "{text: \"#{"a" * 40}\"}"], [words(nil, {}).state, words(nil, {}).input, words(nil, { text: "a" * 40 }).input]
+  end
+
+  def test_the_words_of_a_text_in_any_encoding
+    ["\xFF".b * 41, ("é" * 41).encode("UTF-16LE")].each do |text|
+      assert_match(/… \(41 characters\)}\z/, words(nil, { text: }).input)
+    end
+  end
+
+  # The app's own copy code runs in no state that Pinky makes, so the next step finds no trace of it.
+  def test_an_aggregates_own_dup_changes_no_state
+    mod = bank(guard: nil, exposes: %i[open deposit], more: proc {
+      define_method(:dup) { super().tap { |copy| copy.instance_variable_set(:@copied, true) } }
+    })
+    mod.const_get(:Account).invariant("never copied") { |a| !a.instance_variable_get(:@copied) }
+
+    assert claim(mod, "never copied").proved?
+    mod.open => { value: { account_id: } }
+    assert_predicate mod.deposit(account_id:, amount: 1), :ok?
   end
 
   # A rule such as "nobody follows themself" depends on it.
