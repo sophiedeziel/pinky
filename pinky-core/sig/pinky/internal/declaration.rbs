@@ -4,8 +4,10 @@ module Pinky
       @operation: singleton(Operation)
 
       def self.check: (singleton(Operation) operation) -> void
+      def self.check_emits: (singleton(Operation) operation) -> void
       def initialize: (singleton(Operation) operation) -> void
       def check: () -> void
+      def check_emits: () -> void
 
       private
 

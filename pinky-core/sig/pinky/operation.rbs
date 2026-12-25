@@ -2,6 +2,7 @@ module Pinky
   class Operation
     extend Internal::Inputs
     extend Internal::Answers
+    extend Internal::Keywords
 
     type verb = :creates | :changes | :reads
 
@@ -28,6 +29,7 @@ module Pinky
 
     private def self.act: (verb verb, Internal::kind aggregate) -> void
     private def self.check_new: (String sentence, Array[Internal::Guard] | Array[Internal::Rule] declared) -> void
+    private def self.pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end
 end

@@ -1,12 +1,15 @@
 module Pinky
   module Internal
     class Value
+      extend Keywords
+
       self.@own_fields: Array[Field]?
 
       def self.field: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> void
       def self.fields: () -> Array[Field]
       def self.problem: (given values, ?Array[Field] fields) -> String?
       def self.plain: (String text) -> String
+      private def self.pinky_keywords: () -> Array[Symbol]
       private def self.own_fields: () -> Array[Field]
 
       # escape: each class has its own fields, which only an app's generated signatures can name (#49).

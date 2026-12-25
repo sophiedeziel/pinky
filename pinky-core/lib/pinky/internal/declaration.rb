@@ -7,6 +7,9 @@ module Pinky
     class Declaration
       def self.check(operation) = new(operation).check
 
+      # Raises for an operation that acts and names no event, which shows as soon as it is loaded.
+      def self.check_emits(operation) = new(operation).check_emits
+
       def initialize(operation)
         @operation = operation
       end
@@ -20,6 +23,12 @@ module Pinky
         check_input
         @operation.verb == :reads ? check_read : check_events
         check_blocks
+      end
+
+      def check_emits
+        return unless %i[creates changes].include?(@operation.verb) && @operation.emits.empty?
+
+        fail_with "names no event", "add emits, with every event decide may give."
       end
 
       private
@@ -65,7 +74,7 @@ module Pinky
       end
 
       def check_events
-        fail_with "names no event", "add emits, with every event decide may give." if @operation.emits.empty?
+        check_emits
         fail_with "has no decide", "define decide, which gives the events that happen." unless decides?
 
         lines = @operation.emits.map do |event|

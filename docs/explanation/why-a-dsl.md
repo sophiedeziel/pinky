@@ -93,8 +93,8 @@ Each declaration makes a check possible, and a plain method would hide what that
 
 **When each check happens:**
 
-- **As the app loads:** files in their place.
-- **At the first use** of an operation or a flow: declarations that agree, and what a flow's rule may see.
+- **As the app loads:** files in their place, keywords spelled right, and an `emits` line where an operation needs one.
+- **At the first use** of an operation or a flow: the other declarations that agree, and what a flow's rule may see.
 - **On every call:** the rules, the status and the input.
 - **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
   runs them yet. That is the job of `pnk check`, which is coming
@@ -146,9 +146,22 @@ reviewed them all, and renames one, `offers` ([#110](https://github.com/sophiede
 Next: add refusal: :your_code, for the caller's program.
 ```
 
-Two mistakes look different. A line that is missing altogether, such as `emits`, is reported when the operation is first
-used, because the lines can come in any order. And a misspelled keyword, such as `changs`, gets Ruby's own error, an
-undefined method. `pnk console` adds a `Next:` line to it, and plain `ruby` doesn't.
+**Two other mistakes stop the app from loading too.** A misspelled keyword, such as `changs`:
+
+```text
+Passes::UseRides has no keyword changs, at app/passes/operations/use_rides.rb:3. Did you mean changes?
+Next: write changes.
+```
+
+And an operation that `changes` or `creates` an aggregate, but has no `emits` line:
+
+```text
+Passes::UseRides names no event.
+Next: add emits, with every event decide may give.
+```
+
+What Pinky can't know before `decide` runs is which events it gives. One that isn't in `emits` is reported by the call
+that gives it.
 
 **You learn some rules by meeting them.** For example, an operation that `reads` has to answer something, and `decide`
 takes the aggregate first, then the input. Nothing on the line says so. The message does, when you get it wrong.

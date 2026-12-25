@@ -215,6 +215,18 @@ class LoadAppTest < Minitest::Test
 
   PLACES = "events.rb, aggregates/, operations/, flows/, listings/"
 
+  # #116: refused as it is loaded, not at its first call.
+  def test_an_operation_without_emits_is_refused_as_the_app_loads
+    ferry
+    open_module "app/passes/operations/use_rides.rb", "Passes", <<~RUBY
+      class UseRides < Pinky::Operation
+        changes Pass
+        def decide(_pass, _input) = []
+      end
+    RUBY
+    assert_refused "Passes::UseRides names no event", "add emits, with every event decide may give"
+  end
+
   def test_a_folder_that_is_no_kind
     ferry
     open_module "app/passes/operation/extend.rb", "Passes", ""
