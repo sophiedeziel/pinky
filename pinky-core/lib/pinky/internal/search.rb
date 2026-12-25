@@ -204,7 +204,9 @@ module Pinky
 
       # The codes of every rule of the flow that it breaks with the part at `at` unguarded, if one names `code`: all of
       # them, so that the order rules are written in never changes a finding (#68). It is played as play_flow plays it, on
-      # a store of its own. If a part then refuses, or the flow raises, its rules justify nothing.
+      # a store of its own. If a part then refuses, the call is refused either way, so the guard isn't too strict: `code` is
+      # kept and the refusal isn't judged, as `judge` doesn't judge an operation that would be refused unguarded. If the
+      # flow raises, its rules justify nothing.
       def kept(flow, histories, values, at, code)
         return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
 
@@ -216,6 +218,7 @@ module Pinky
           run = FlowRun.new(flow)
           outcome = run.play(transaction, input, unguarded: at)
           codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
+          codes = [code] if outcome.is_a?(FlowRun::Refused)
           # The store is this call's alone, and nothing of it is kept.
           Answer.new(value: {})
         end
