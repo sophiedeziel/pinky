@@ -7,7 +7,8 @@
 - **Amends:** RFC 0011 (Pinky loads the files under `app/`, not a list in `app.rb`), RFC 0008 (`Pinky.load_app` and the
   layout join the public surface)
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
-  2026-12-25) · accepted 2026-12-25 (merged as PR #87)
+  2026-12-25) · accepted 2026-12-25 (merged as PR #87) ·
+  amended 2026-12-25 by RFC 0014 (a Pinky module outside `app/`)
 
 ## Summary
 
@@ -186,6 +187,7 @@ mismatch raises, and every message ends with a `Next:` line:
 | `class Passes::Issue`, which doesn't find `Pass` | The same | Open the module, then the class |
 | A file that doesn't define what its name says, such as an empty one | The class it should define | Define it, or remove the file |
 | `exposes` or `offers` a name that no file defines | The name | Define the class, or correct the name |
+| A Pinky module outside its file, such as `Shipping` in `lib/shipping.rb` (RFC 0014) | The file that makes it one, and the module's file | Write `module Shipping` in `app/shipping.rb`, and put its classes in `app/shipping/` |
 
 **Hidden files are ignored,** those whose name starts with a dot. Otherwise the `.DS_Store` that macOS leaves in a folder
 would stop the app.
@@ -235,7 +237,7 @@ ignore it. `load_app` takes a folder for that reason. Reloading code while a ser
 | Typed ids | They come after v0.1.0, and need names that are found after loading (see "Loading"). |
 | Modules inside modules, such as `Harbour::Crossings` | Nobody has asked for them. `load_app` takes only modules at the top of `app/`. |
 | An `events/` folder for a module with very many | Nobody has asked for it. It can be added beside `events.rb`. |
-| Where tests go | Pinky doesn't load them, so nothing depends on it. The guide can suggest `test/<module>/`. |
+| Where tests go inside `test/` | Pinky doesn't load them. Only the name `test/` counts, for a test's own modules (RFC 0014). The guide can suggest `test/<module>/`. |
 | Reloading, and a library for Rails | It takes a first Rails app to judge them by. |
 
 ## Contract changes
