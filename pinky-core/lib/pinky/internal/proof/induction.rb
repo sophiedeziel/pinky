@@ -11,13 +11,14 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, solver:, bounds:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, bounds:)
           @operation = operation
           @rule = rule
           @status = status
           @assumed = assumed
           @reached = reached
           @exposed = exposed
+          @flows = flows
           @solver = solver
           @bounds = bounds
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
@@ -75,6 +76,7 @@ module Pinky
         # The step from a state that the search reached, if one goes wrong on this path. Its input may be one that the
         # search doesn't try.
         def counterexample(path)
+          return through_a_flow(path) if creates? && !@exposed
           return unless @exposed
           return from_nothing(path) if creates?
 
@@ -97,6 +99,53 @@ module Pinky
           play(path, answer.model, Reached::Place.new(id: nil, state: nil, ids: [], steps: [])) if answer.is_a?(Prover::Satisfiable)
         end
 
+        # A creation that isn't exposed can only be run through an exposed flow that has it as a part. The part is given
+        # what Z3 found, and the flow's other inputs are those that the search gives, in each state that it reached, the
+        # shortest runs first: an earlier part may need something to exist. No more runs are tried than the search may
+        # explore states.
+        def through_a_flow(path)
+          calling = @flows.select { |flow| flow.parts.any? { |part| part.operation == @operation } }
+          return if calling.empty?
+
+          answer = ask(path, *short)
+          return unless answer.is_a?(Prover::Satisfiable)
+
+          found = @input.plain(answer.model, [])
+          flow_runs(calling, found).take(@bounds.states).each do |part, run|
+            finding = play_flow(part, run, found) and return finding
+          end
+          nil
+        end
+
+        # Each run that ends with a flow given what Z3 found, with the part it is for. An id that Z3 found names nothing,
+        # so the ids are those of the run.
+        def flow_runs(calling, found)
+          search = Search.new([], @flows, @bounds)
+          @reached.systems.lazy.flat_map do |steps, system|
+            calling.flat_map do |flow|
+              calls = search.flow_calls(flow, system)
+              flow.parts.select { |part| part.operation == @operation }.flat_map do |part|
+                given = found.reject { |_, value| value.is_a?(Id) }.transform_keys { |name| part.ours(name) }
+                runs = calls.map { |call| call.merge(given.slice(*call.keys)) }.uniq.map do |values|
+                  Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)])
+                end
+                runs.map { |run| [part, run] }
+              end
+            end
+          end
+        end
+
+        # A counterexample when the part breaks the rule with what the flow gives it, and the run fails as that part does.
+        def play_flow(part, run, found)
+          values = run.steps.fetch(-1).values
+          # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
+          input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
+          problem = Plain.problem(@operation, @rule, nil, input) or return
+          return unless goes_wrong?(run, Plain.failure(@operation, input))
+
+          Finding.new(kind: :counterexample, state: nil, input: values, run:, message: problem)
+        end
+
         def short = @state.short + @input.short
 
         def play(path, model, place)
@@ -112,9 +161,12 @@ module Pinky
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
-        def goes_wrong?(run)
-          verdicts = run.replay.map(&:verdict)
-          verdicts[...-1].to_a.all?(:accepted) && %i[violation error].include?(verdicts.last)
+        # With `message`, the last step must fail with it.
+        def goes_wrong?(run, message = nil)
+          outcomes = run.replay
+          last = outcomes.fetch(-1)
+          outcomes[...-1].to_a.all? { |outcome| outcome.verdict == :accepted } && %i[violation error].include?(last.verdict) &&
+            (message.nil? || last.message == message)
         end
 
         def unconfirmed(path)

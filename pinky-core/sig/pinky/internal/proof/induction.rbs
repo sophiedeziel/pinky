@@ -10,13 +10,14 @@ module Pinky
         @assumed: Assumed
         @reached: Reached
         @exposed: bool
+        @flows: Array[singleton(Flow)]
         @solver: Prover::Solver
         @bounds: Search::Bounds
         @state: Unknowns
         @input: Unknowns
         @questions: Integer
 
-        def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, solver: Prover::Solver, bounds: Search::Bounds) -> void
+        def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], solver: Prover::Solver, bounds: Search::Bounds) -> void
         def judge: () -> Step
 
         private
@@ -27,9 +28,12 @@ module Pinky
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
+        def through_a_flow: (Prover::Path path) -> Finding?
+        def flow_runs: (Array[singleton(Flow)] calling, values found) -> Enumerator::Lazy[[Part, Run]]
+        def play_flow: (Part part, Run run, values found) -> Finding?
         def short: () -> Array[Prover::term]
         def play: (Prover::Path path, Hash[Symbol, Integer] model, Reached::Place place) -> (Finding | gap)
-        def goes_wrong?: (Run run) -> bool
+        def goes_wrong?: (Run run, ?String? message) -> bool
         def unconfirmed: (Prover::Path path) -> (Finding | gap)
         def unconfirmed_message: (String problem, Aggregate? before, values input) -> String
         def unconfirmed_creation: (String problem, values input) -> String

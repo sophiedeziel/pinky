@@ -78,6 +78,7 @@ module Pinky
         @flows = under(inside, Flow).each(&:plan)
         # escape: a module says what a name stands for in a private method, as its calls do.
         @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
+        @exposed_flows = under(@exposed, Flow)
       end
 
       def run
@@ -145,8 +146,8 @@ module Pinky
 
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
-                                                 exposed: @exposed.include?(operation), solver: @solver,
-                                                 bounds: @search.bounds).judge
+                                                 exposed: @exposed.include?(operation), flows: @exposed_flows,
+                                                 solver: @solver, bounds: @search.bounds).judge
         end
         findings = cases.flat_map(&:findings).uniq(&:kind)
         found = violation(operation, rule)

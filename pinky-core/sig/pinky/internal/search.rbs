@@ -56,6 +56,8 @@ module Pinky
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
+
       private
 
       def start: () -> Array[[system, histories, Array[Run::Step]]]
@@ -63,7 +65,6 @@ module Pinky
       def result: (Integer states, bool exhausted) -> Result
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def within: (Field field, Integer number) -> Integer
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?

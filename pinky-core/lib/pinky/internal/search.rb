@@ -75,6 +75,18 @@ module Pinky
         result(seen.size, true)
       end
 
+      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
+      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
+      # bounds allow.
+      def flow_calls(flow, system)
+        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
+        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+
+        flow.plan.input.fields.reduce([no_values]) do |given, field|
+          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        end
+      end
+
       private
 
       def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
@@ -116,18 +128,6 @@ module Pinky
           given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
         end
         own.product(inputs).map { |id, input| { **id, **input } }
-      end
-
-      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
-      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
-      # bounds allow.
-      def flow_calls(flow, system)
-        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
-        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
-
-        flow.plan.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
-        end
       end
 
       def no_values = {}

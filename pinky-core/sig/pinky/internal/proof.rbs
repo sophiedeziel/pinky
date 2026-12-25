@@ -66,6 +66,7 @@ module Pinky
       @operations: Array[singleton(Operation)]
       @flows: Array[singleton(Flow)]
       @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
+      @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
 
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
