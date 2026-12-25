@@ -56,7 +56,7 @@ Order matters, since a flow names another module's operations. Pinky takes care 
 | There is no `app.rb` in the current folder | Exit code 2, with a `Next:` line: go to the app's folder, or create an app |
 | Loading raises, or runs out of memory or stack | Exit code 2, with the error, the app's own file and line before any of Pinky's, and a `Next:` line |
 | The app ends the program with `exit` or `abort`, while it loads or later, from any thread | Exit code 2, whatever code the app gave |
-| `Pinky.load_app` can't place a Ruby file under `app/` (RFC 0013) | Loading raises, so exit code 2, as above |
+| `Pinky.load_app` finds a file in the wrong place under `app/` (RFC 0013) | Loading raises, so exit code 2, as above |
 | A Ruby file under `app/` wasn't loaded, because `app.rb` requires its files itself | `pnk check` reports a finding, exit code 1, with a `Next:` line: require the file, or remove it |
 
 **The app never decides `pnk`'s exit code,** during the whole command and in every thread. `pnk` does its work, then
