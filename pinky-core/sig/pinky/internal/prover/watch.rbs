@@ -3,6 +3,7 @@ module Pinky
     module Prover
       class Watch
         PURE: String
+        ENDS: Array[Symbol]
         BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
         RAISES: Array[Symbol]
@@ -24,6 +25,8 @@ module Pinky
         private
 
         def called: (TracePoint event) -> void
+        def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?
+        def unsized?: (top object) -> bool
         def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void
         def depth: () -> Integer

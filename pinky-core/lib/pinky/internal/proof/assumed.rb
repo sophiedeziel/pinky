@@ -12,7 +12,7 @@ module Pinky
         # it gives false or raises.
         def allow?(state)
           Current.judging { rules.all? { |rule| rule.holds?(state) } }
-        rescue Violation, StandardError
+        rescue Violation, Run::Failure
           false
         end
 
@@ -32,7 +32,8 @@ module Pinky
         def self.gap(aggregate, unknowns, rule, status, solver)
           paths = Prover::Exploration.paths(*unknowns.names) do |*integers|
             values = unknowns.symbolic(integers)
-            values && new(rules: [rule], left_out: {}).allow?(Proof.state(aggregate, values, status))
+            state = values && Proof.state(aggregate, values, status)
+            state && new(rules: [rule], left_out: {}).allow?(state)
           end
           paths.each do |path|
             outcome = path.outcome
@@ -43,11 +44,14 @@ module Pinky
         private_class_method :gap
       end
 
-      # The state with these fields in this status.
+      # The state with these fields in this status, or nil when the aggregate's own code refuses to build it: then it can't
+      # exist.
       def self.state(aggregate, values, status)
         state = aggregate.new(**values)
         machine = aggregate.machine
         machine ? machine.put(state, status) : state
+      rescue Violation, Run::Failure
+        nil
       end
     end
   end

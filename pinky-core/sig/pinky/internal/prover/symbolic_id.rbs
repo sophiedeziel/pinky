@@ -2,6 +2,8 @@ module Pinky
   module Internal
     module Prover
       class SymbolicId < Id
+        include StandIn
+
         CANNOT: String
 
         @number: SymbolicInteger
@@ -21,10 +23,10 @@ module Pinky
         def to_s: () -> String
         def inspect: () -> String
         def no_translation: (Symbol name) -> bot
+      end
 
-        private
-
-        def write: (Symbol name) -> String
+      module IdMeetsSymbolic : Object
+        def equal?: (Object other) -> bool
       end
     end
   end

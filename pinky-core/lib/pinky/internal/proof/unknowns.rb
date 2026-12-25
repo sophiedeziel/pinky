@@ -40,18 +40,16 @@ module Pinky
           end
         end
 
-        # Says that each field has the value it has in `state`, whose ids are all in `ids`.
+        # Says that the unknowns are those of `state`, whose ids are all in `ids`.
         def same_as(state, ids)
-          terms = @named.map do |name, field|
-            value = state.public_send(field.name)
-            integer = if value.is_a?(String) then value.length
-                      elsif value.is_a?(Id) then ids.index(value).to_i + 1
-                      else value
-                      end
+          terms = integers(state, ids).map do |name, integer|
             Prover::Term.apply(:"=", Prover::Term::Unknown.new(name), Prover::Term::Constant.new(integer))
           end
           Prover::Term.apply(:and, ALWAYS, *terms)
         end
+
+        # Whether the unknowns of the model are those of `state`. The characters of a text don't matter: no path asks.
+        def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
 
         # Says that every text is short enough to be made.
         def short
@@ -64,6 +62,17 @@ module Pinky
         private_constant :ALWAYS
 
         private
+
+        # What `state` has for each unknown.
+        def integers(state, ids)
+          @named.transform_values do |field|
+            value = state.public_send(field.name)
+            if value.is_a?(String) then value.length
+            elsif value.is_a?(Id) then ids.index(value).to_i + 1
+            else value
+            end
+          end
+        end
 
         def allowed?(field, integer)
           return integer >= 0 if field.type == String

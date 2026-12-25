@@ -63,6 +63,7 @@ module Pinky
         @search = search
         @reached = reached
         @solver = solver
+        load_whole
         # escape: a module says what is inside it, and what a name stands for, in private methods, as its calls do.
         inside = modules.flat_map { |mod| mod.__send__(:inside).map { |constant| mod.const_get(constant, false) } } #: Array[untyped]
         # Every operation there is on these aggregates, shown by a module or not: one part of a flow can break a rule too.
@@ -72,7 +73,7 @@ module Pinky
         @aggregates = (under(inside, Aggregate) + all.select { |operation| inside.include?(operation) }.map(&:aggregate)).uniq
         @operations = all.select { |operation| @aggregates.include?(operation.aggregate) }
         @operations.each { |operation| Declaration.check(operation) }
-        @flows = under(inside, Flow)
+        @flows = under(inside, Flow).each(&:plan)
         @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
       end
 
@@ -88,6 +89,14 @@ module Pinky
       end
 
       private
+
+      # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
+      def load_whole
+        ObjectSpace.each_object(::Module).select { |mod| mod.is_a?(Pinky::Module) }.each do |mod|
+          # escape: as in initialize.
+          mod.__send__(:inside).each { |constant| mod.const_get(constant, false) }
+        end
+      end
 
       def under(constants, type) = constants.select { |constant| constant.is_a?(Class) && constant < type }
 

@@ -135,7 +135,7 @@ module Pinky
         { **system, (id || Run.made(operation.aggregate, system.size + 1)) => outcome.after }.freeze
       rescue Violation => e
         found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
-      rescue StandardError => e
+      rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end
 
@@ -151,7 +151,7 @@ module Pinky
       def judge(refusal, operation, before, input, steps)
         unguarded = begin
           Transition.new(operation).unguarded(before, input)
-        rescue Violation, StandardError
+        rescue Violation, Run::Failure
           return
         end
         return if unguarded.is_a?(Refusal)

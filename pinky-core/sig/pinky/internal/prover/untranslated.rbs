@@ -10,6 +10,8 @@ module Pinky
         COPIES: Array[Symbol]
 
         def self.methods_of: (::Class `type`) -> ::Module
+        def self.stopping: (::Module mod, Symbol name) -> void
+        def self.catch_up: (singleton(SymbolicInteger) | singleton(SymbolicText) symbolic, ::Class `type`) -> void
       end
     end
   end

@@ -249,6 +249,22 @@ class ProofTest < Minitest::Test
     assert_match(/raised SystemExit/, finding.message)
   end
 
+  def test_an_invariant_that_fails_in_any_way_is_a_finding
+    mod = bank(more: proc { invariant("odd") { |a| a.balance == 77 ? raise(NotImplementedError, "todo") : true } })
+
+    assert claim(mod).proved?
+    assert_includes findings(claim(mod, "odd")).first.message, "raised NotImplementedError: todo"
+  end
+
+  # Its own code refuses such a state, so none can exist.
+  def test_a_state_that_cannot_be_built_is_not_assumed_to_exist
+    mod = bank(more: proc { define_method(:initialize) { |**v| super(**v).tap { raise ArgumentError, "too much" if balance > 1000 } } })
+    deposit = findings(claim(mod)).first
+
+    assert_equal [:counterexample], findings(claim(mod)).map(&:kind)
+    assert_operator deposit.state.balance + deposit.input[:amount], :>, 1000
+  end
+
   # chirp's first rule: a post has at most 280 characters.
   module Posts
     extend Pinky::Module
@@ -307,6 +323,50 @@ class ProofTest < Minitest::Test
     assert_equal :violation, edit.findings.first.run.replay.last.verdict
   end
 
+  # The search reached the state, whatever its text says.
+  module Drafts
+    extend Pinky::Module
+    exposes :start, :count
+
+    class Started < Pinky::Event
+      field :title, String
+    end
+
+    class Counted < Pinky::Event
+      field :words, Integer
+    end
+
+    class Draft < Pinky::Aggregate
+      field :title, String
+      field :words, Integer
+      invariant("never 40 words") { |draft| draft.words != 40 }
+
+      evolve do
+        creates(Started) { |event| new(title: event.title, words: 0) }
+        on(Counted) { |draft, event| draft.with(words: event.words) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Draft
+      emits Started
+      def decide(_input) = [Started.new(title: "Draft")]
+    end
+
+    class Count < Pinky::Operation
+      changes Draft
+      emits Counted
+      input { field :words, Integer }
+      def decide(_draft, input) = [Counted.new(words: input.words)]
+    end
+  end
+
+  def test_a_reached_state_with_any_text_gives_a_counterexample
+    finding = findings(claim(Drafts, "never 40 words")).first
+
+    assert_equal [:counterexample, "Draft", { words: 40 }], [finding.kind, finding.state.title, finding.input]
+  end
+
   def test_an_id_is_followed
     assert claim(Posts, "the author stays").proved?
   end
@@ -358,6 +418,20 @@ class ProofTest < Minitest::Test
     refute_proved claim(bank(guard: proc { |a, i| !table[i.amount] && i.amount <= a.balance })), "it looks something up by identity"
   end
 
+  # `pp` gives every String a method, once something is printed with it. A proof doesn't depend on that.
+  def test_a_method_added_beside_rubys_own_changes_no_proof
+    code = <<~RUBY
+      require "pinky/internal/proof"
+      class Object; def fine? = true; end
+      class Integer; def fine? = self != 7; end
+      include Pinky::Internal::Prover
+      p Exploration.paths(:a) { |a| a + 1 > a }.map { |path| path.outcome.class }
+      p Exploration.paths(:a) { |a| a.fine? }.map { |path| path.outcome.class }
+    RUBY
+    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    assert_equal [%w[Returned Returned], %w[NoTranslation]], out.lines.map { |line| line.scan(/\w+(?=[,\]])/) }
+  end
+
   # In a process of its own, since the change stays.
   def test_an_app_that_changes_ruby_proves_nothing
     {
@@ -366,6 +440,10 @@ class ProofTest < Minitest::Test
       "class String; alias long length; def length = long; end" => "String#length isn't Ruby's own",
       # Ruby calls such a proc without a word, so it is refused wherever it is.
       "HIDDEN = { 3 => 1 }.compare_by_identity.to_proc" => "turned into a proc",
+      "class Integer; undef_method :abs; end" => "Integer#abs isn't Ruby's own",
+      "class Integer; def respond_to_missing?(*) = true; end" => "Integer#respond_to_missing? isn't Ruby's own",
+      # What stands for a value would run the one of Object.
+      "module Costs; refine(Object) { def cost = 0 }; refine(Integer) { def cost = self }; end" => "Integer#cost isn't Ruby's own",
       "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"
     }.each do |change, reason|
       %w[before after].each do |order|

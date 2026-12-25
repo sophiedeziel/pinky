@@ -59,7 +59,9 @@ module Pinky
                            "Next: correct the code that builds it."
         end
 
-        values.each { |name, value| instance_variable_set(:"@#{name}", value.is_a?(String) ? -value : value) }
+        # A text is kept as a plain String, whatever subclass of it was given, so that production and the prover agree on
+        # what it does.
+        values.each { |name, value| instance_variable_set(:"@#{name}", value.is_a?(String) ? plain(value) : value) }
         freeze
       end
 
@@ -76,6 +78,8 @@ module Pinky
       alias to_s inspect
 
       private
+
+      def plain(text) = -(text.instance_of?(String) ? text : String.new(text))
 
       def field_values = self.class.fields.to_h { |f| [f.name, public_send(f.name)] }
     end

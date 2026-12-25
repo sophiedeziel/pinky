@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    module Prover
+      # These are protected in Ruby, as are `term`, `number` and `no_translation`. RBS has no word for that.
+      module StandIn
+        @walk: Walk
+
+        attr_reader walk: Walk
+
+        def stop: (String `type`, Symbol name, Hash[Symbol, String] instead, String otherwise) -> bot
+        def write: (String `type`, Symbol name, String otherwise) -> String
+      end
+    end
+  end
+end

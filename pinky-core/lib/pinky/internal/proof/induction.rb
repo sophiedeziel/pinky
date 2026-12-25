@@ -48,7 +48,7 @@ module Pinky
           unless creates?
             fields = @state.symbolic(integers.first(@state.names.size)) or return true
             before = Proof.state(@operation.aggregate, fields, @status)
-            return true unless @assumed.allow?(before)
+            return true unless before && @assumed.allow?(before)
           end
 
           values = @input.symbolic(integers.drop(@state.names.size)) or return true
@@ -88,7 +88,7 @@ module Pinky
               next unless answer.is_a?(Prover::Satisfiable)
 
               # The model has the integers of one of these states.
-              place = batch.find { |one| one.state == state_in(answer.model, one.ids) }
+              place = batch.find { |one| one.state && @state.in?(answer.model, one.state, one.ids) }
               return play(path, answer.model, place) if place
             end
           end
@@ -99,8 +99,6 @@ module Pinky
           answer = ask(path, *short)
           play(path, answer.model, Reached::Place.new(id: nil, state: nil, ids: [], steps: [])) if answer.is_a?(Prover::Satisfiable)
         end
-
-        def state_in(model, ids) = Proof.state(@operation.aggregate, @state.plain(model, ids), @status)
 
         def short = @state.short + @input.short
 
@@ -118,9 +116,7 @@ module Pinky
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
         def goes_wrong?(run)
-          verdicts = Plain.attempt(@operation) { run.replay.map(&:verdict) }
-          return true if verdicts.is_a?(String) # it ended the program, or raised what no call rescues
-
+          verdicts = run.replay.map(&:verdict)
           verdicts[...-1].to_a.all?(:accepted) && %i[violation error].include?(verdicts.last)
         end
 
@@ -130,11 +126,11 @@ module Pinky
             return Prover::Unsettled.new("it goes wrong only with a text of more than #{Unknowns::LONGEST} characters, too long to play again")
           end
 
-          before = state_in(answer.model, []) unless creates?
+          before = Proof.state(@operation.aggregate, @state.plain(answer.model, []), @status) unless creates?
           input = @input.plain(answer.model, [])
           excluded = @assumed.excluded(before) if before
           return excluded if excluded
-          return fault(before, input, nil) if before && !@assumed.allow?(before)
+          return fault(before, input, nil) unless creates? || (before && @assumed.allow?(before))
 
           problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
           Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message: unconfirmed_message(problem, before, input))

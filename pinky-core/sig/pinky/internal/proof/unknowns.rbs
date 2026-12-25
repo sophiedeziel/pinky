@@ -14,10 +14,12 @@ module Pinky
         def symbolic: (Array[untyped] integers) -> Hash[Symbol, untyped]?
         def plain: (Hash[Symbol, Integer] model, Array[Id] ids) -> values
         def same_as: (Aggregate state, Array[Id] ids) -> Prover::Term::Application
+        def in?: (Hash[Symbol, Integer] model, Aggregate state, Array[Id] ids) -> bool
         def short: () -> Array[Prover::term]
 
         private
 
+        def integers: (Aggregate state, Array[Id] ids) -> Hash[Symbol, Integer]
         # escape: as for symbolic.
         def allowed?: (Field field, untyped integer) -> bool
         def id: (Integer integer, Array[Id] ids) -> Id

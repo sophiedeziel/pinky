@@ -7,6 +7,7 @@ module Pinky
       # Whatever depends on the characters stops the walk.
       class SymbolicText
         include Comparable
+        include StandIn
         include Untranslated.methods_of(String)
 
         CANNOT = "use only the text's length, size or empty?"
@@ -17,6 +18,7 @@ module Pinky
 
         def initialize(length)
           @length = length
+          @walk = length.walk
           freeze
         end
 
@@ -42,7 +44,7 @@ module Pinky
         def class = String
         def is_a?(type) = String <= type ? true : false
         alias kind_of? is_a?
-        def instance_of?(type) = String.equal?(type)
+        def instance_of?(type) = is_a?(type) && String.equal?(type)
 
         def respond_to?(name, include_all = false)
           copying = Untranslated::COPIES.find { |copy| copy == name }
@@ -51,32 +53,30 @@ module Pinky
         end
 
         # Ruby wants a real String here, so the text is lost, and the walk notes it.
-        def to_s = write(:to_s)
-        def inspect = write(:inspect)
+        def to_s = write("String", :to_s, CANNOT)
+        def inspect = write("String", :inspect, CANNOT)
 
-        def no_translation(name) = @length.stop("String", name, {}, CANNOT)
+        protected
+
+        def no_translation(name) = stop("String", name, {}, CANNOT)
 
         private
 
         # `equal?` has no translation, since Ruby may or may not use one object for two equal texts.
         define_method(:itself?, BasicObject.instance_method(:equal?))
-
-        def write(name)
-          @length.note_written("String", name, CANNOT)
-          "an unknown text"
-        end
       end
 
       # String's own methods that answer "no" for what stands for a text, without asking it. See IntegerMeetsSymbolic.
       module StringMeetsSymbolic
         def eql?(other) = SymbolicText === other ? other.eql?(self) : super
         # escape: as in IntegerMeetsSymbolic.
-        def equal?(other) = SymbolicText === other ? other.no_translation(:equal?) : super # steep:ignore UnexpectedSuper
+        def equal?(other) = SymbolicText === other ? other.equal?(self) : super # steep:ignore UnexpectedSuper
 
         # `String === x`, which `case` and pattern matching use.
         module Type
+          # A plain String is no instance of a subclass, and every value is a plain one (Value#initialize).
           # escape: as in IntegerMeetsSymbolic.
-          def ===(other) = super || SymbolicText === other # steep:ignore UnexpectedSuper
+          def ===(other) = super || (equal?(String) && SymbolicText === other) # steep:ignore UnexpectedSuper
         end
       end
 

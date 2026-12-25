@@ -2,6 +2,8 @@ module Pinky
   module Internal
     module Prover
       class SymbolicInteger < Numeric
+        include StandIn
+
         ZERO: Term::Constant
         NOT_YET: Hash[Symbol, String]
         CANNOT: String
@@ -44,13 +46,9 @@ module Pinky
         def to_s: (*Integer) -> String
         def inspect: () -> String
         def no_translation: (Symbol name) -> bot
-        def stop: (String `type`, Symbol name, Hash[Symbol, String] instead, String otherwise) -> bot
-        def note_written: (String `type`, Symbol name, String otherwise) -> void
-        def same_walk?: (Walk walk) -> bool
 
         private
 
-        def write: (Symbol name) -> String
         def with: (term term) -> SymbolicInteger
         def integer_like?: (Object other) -> bool
         def number?: (Object other) -> bool

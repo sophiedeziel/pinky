@@ -18,14 +18,17 @@ module Pinky
         STARTS = {
           new: [Thread.singleton_class],
           start: [Thread.singleton_class],
-          fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class]
+          fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class],
+          _fork: [Process.singleton_class]
         }.freeze
-        BINDS = %i[bind bind_call].freeze
+        # These end the check itself, and nothing can catch them.
+        ENDS = %i[exit! exec].freeze
+        BINDS = %i[bind bind_call super_method].freeze
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :ENDS, :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -62,12 +65,15 @@ module Pinky
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
           calls = TracePoint.new(:c_call) { |event| called(event) }
-          ractors = TracePoint.new(:call) { @walk&.stop("it starts a Ractor", next_step: PURE) }
+          ractors = TracePoint.new(:call) { @walk&.stop("it uses a Ractor", next_step: PURE) }
+          shared = TracePoint.new(:call) { @walk&.stop("it uses a Ractor", next_step: PURE) }
           # In every thread: the code can hand a value to one that was already running.
           errors = TracePoint.new(:raise) { |event| raised(event.raised_exception) }
 
           errors.enable(target_thread: nil) do
-            ractors.enable(target: Ractor.method(:new)) { calls.enable(&walks) }
+            ractors.enable(target: Ractor.method(:new)) do
+              shared.enable(target: Ractor.method(:shareable?)) { calls.enable(&walks) }
+            end
           end
         end
 
@@ -87,14 +93,39 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
-          walk.stop("it starts a thread or a process", next_step: PURE) if STARTS[name]&.include?(owner)
-          walk.stop("it takes a method from a class to call it on something else", next_step: "call the method by its name") if BINDS.include?(name) && owner == UnboundMethod
-          walk.stop("it looks something up by identity", next_step: "use a Hash without compare_by_identity") if by_identity?(event.self)
+          reason, next_step = answers_without_asking(name, owner, event.self)
+          walk.stop(reason, next_step:) if reason && next_step
 
           if RAISES.include?(name) && KERNEL.include?(owner)
             @raising_at = depth
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
+          end
+        end
+
+        # Why this call would give an answer that the walk can't trust, and what to do instead, or nil.
+        def answers_without_asking(name, owner, object)
+          if STARTS[name]&.include?(owner) then ["it starts a thread or a process", PURE]
+          elsif ENDS.include?(name) && [*KERNEL, Process.singleton_class].include?(owner) then ["it ends the program", PURE]
+          elsif name == :throw && KERNEL.include?(owner)
+            ["it uses throw, which looks for the object itself", "use return or break"]
+          elsif BINDS.include?(name) && [Method, UnboundMethod].include?(owner)
+            ["it takes a method from a class to call it on something else", "call the method by its name"]
+          elsif name == :compatible? && owner == Encoding.singleton_class
+            ["it asks for the encoding of a text", "compare the encodings outside the rules"]
+          elsif name == :size && unsized?(object)
+            ["it asks for the size of a range of unknown values, or of an enumerator", "compute it from the first and the last value"]
+          elsif by_identity?(object)
+            ["it looks something up by identity", "use a Hash without compare_by_identity"]
+          end
+        end
+
+        # Ruby answers nil for a range that starts with an unknown value. An enumerator doesn't say what it goes through.
+        def unsized?(object)
+          case object
+          when Range then [object.begin, object.end].any? { |limit| StandIn === limit }
+          when Enumerator then true
+          else false
           end
         end
 

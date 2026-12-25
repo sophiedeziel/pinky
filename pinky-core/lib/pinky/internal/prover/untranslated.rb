@@ -17,23 +17,33 @@ module Pinky
 
         def self.methods_of(type)
           ::Module.new do
-            (type.public_instance_methods - SAFE).each do |name|
-              define_method(name) do |*, **|
-                # escape: Ruby's own signature doesn't say that self stands for a value.
-                # @type self: _Stopping
-                no_translation(name)
-              end
-            end
+            (type.public_instance_methods - SAFE).each { |name| Untranslated.stopping(self, name) }
 
-            # A method that the type doesn't have, or that was added to it after the prover was loaded.
+            # A method that the type doesn't have.
             define_method(:method_missing) do |name, *, **|
-              # escape: as above.
+              # escape: Ruby's own signature doesn't say that self stands for a value.
               # @type self: _Stopping
               no_translation(name)
             end
 
             define_method(:respond_to_missing?) { |name, _include_all| type.method_defined?(name) }
           end
+        end
+
+        def self.stopping(mod, name)
+          mod.define_method(name) do |*, **|
+            # escape: as above.
+            # @type self: _Stopping
+            no_translation(name)
+          end
+        end
+
+        # Stops at the methods that were added since the prover was loaded, such as those of pp and json. Their code may
+        # ask C for something that only a real value has.
+        def self.catch_up(symbolic, type)
+          stops = symbolic.ancestors.fetch(1)
+          known = symbolic.public_instance_methods(false) + stops.public_instance_methods(false) + SAFE
+          (type.public_instance_methods - known).each { |name| stopping(stops, name) }
         end
       end
     end

@@ -21,6 +21,7 @@ module Pinky
 
       private
 
+      def plain: (String text) -> String
       def field_values: () -> Hash[Symbol, field_value]
     end
   end

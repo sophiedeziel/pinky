@@ -12,7 +12,7 @@ module Pinky
       module IntegerMeetsSymbolic
         def eql?(other) = SymbolicInteger === other ? other == self : super
         # escape: every object has an equal?, but Ruby's own signatures give it to BasicObject alone.
-        def equal?(other) = SymbolicInteger === other ? other.no_translation(:equal?) : super # steep:ignore UnexpectedSuper
+        def equal?(other) = SymbolicInteger === other ? other.equal?(self) : super # steep:ignore UnexpectedSuper
 
         # `Integer === x`, which `case` and pattern matching use.
         module Type

@@ -6,6 +6,7 @@ module Pinky
       # Stands for an integer nobody knows yet. Arithmetic builds a term, and a comparison asks the walk, which follows
       # both answers. Whatever has no exact translation stops the walk: nothing here guesses.
       class SymbolicInteger < Numeric
+        include StandIn
         include Untranslated.methods_of(Integer)
 
         ZERO = Term::Constant.new(0)
@@ -18,8 +19,6 @@ module Pinky
         }.freeze
         CANNOT = "write it with +, -, *, /, %, abs and comparisons"
         private_constant :ZERO, :CANNOT
-
-        attr_reader :term
 
         def initialize(term, walk)
           super()
@@ -85,7 +84,7 @@ module Pinky
         def class = Integer
         def is_a?(type) = Integer <= type ? true : false
         alias kind_of? is_a?
-        def instance_of?(type) = Integer.equal?(type)
+        def instance_of?(type) = is_a?(type) && Integer.equal?(type)
 
         def respond_to?(name, include_all = false)
           copying = Untranslated::COPIES.find { |copy| copy == name }
@@ -93,36 +92,18 @@ module Pinky
           Integer.method_defined?(name) || (include_all && Integer.private_method_defined?(name))
         end
 
-        # In words, the value is lost, and the walk notes it.
-        def to_s(*)
-          @walk.kept if @walk.finished?
-          write(:to_s)
-        end
+        def to_s(*) = write("Integer", :to_s, CANNOT)
 
         # Also for the people who work on the prover, once the walk is over.
-        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : write(:inspect)
+        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : write("Integer", :inspect, CANNOT)
+
+        protected
+
+        attr_reader :term
 
         def no_translation(name) = stop("Integer", name, NOT_YET, CANNOT)
 
-        # For what else stands for a value: a text, or an id. `instead` says what to write in place of some methods.
-        def stop(type, name, instead, otherwise)
-          return @walk.stop("#{type}##{name} isn't translated yet", kind: :not_yet, next_step: "write #{instead[name]}") if instead.key?(name)
-
-          @walk.stop("#{type}##{name} can't be translated for an unknown value", next_step: otherwise)
-        end
-
-        def note_written(type, name, otherwise)
-          @walk.write("#{type}##{name} can't be translated for an unknown value", next_step: otherwise)
-        end
-
-        def same_walk?(walk) = @walk.equal?(walk)
-
         private
-
-        def write(name)
-          note_written("Integer", name, CANNOT)
-          "an unknown integer"
-        end
 
         def with(term) = SymbolicInteger.new(term, @walk)
 
@@ -141,7 +122,7 @@ module Pinky
         def term_of(operator, other)
           case other
           when SymbolicInteger
-            @walk.kept unless other.same_walk?(@walk)
+            @walk.kept unless @walk.equal?(other.walk)
             other.term
           when Integer then Term::Constant.new(other)
           else @walk.stop("Integer##{operator} can't be translated for an unknown value and a #{other.class}",

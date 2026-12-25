@@ -28,7 +28,6 @@ module Pinky
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
-        def state_in: (Hash[Symbol, Integer] model, Array[Id] ids) -> Aggregate
         def short: () -> Array[Prover::term]
         def play: (Prover::Path path, Hash[Symbol, Integer] model, Reached::Place place) -> (Finding | gap)
         def goes_wrong?: (Run run) -> bool

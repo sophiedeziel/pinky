@@ -34,7 +34,7 @@ class ExplorationTest < Minitest::Test
     assert_empty others
     assert_empty path.conditions
     assert_equal %i[a b], path.unknowns
-    assert_equal "(+ |unknown a| |unknown b|)", path.outcome.value.term.to_smt
+    assert_equal "(+ |unknown a| |unknown b|)", path.outcome.value.__send__(:term).to_smt
   end
 
   def test_the_same_question_is_asked_once
@@ -126,6 +126,8 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { fork { exit! } }
     assert_no_translation { Process.fork { exit! } }
     assert_no_translation { Kernel.fork { exit! } }
+    assert_no_translation { Process._fork }
+    assert_no_translation { exit!(0) }
     assert_no_translation { |a| Ractor.new(a) { |b| 5.gcd(b) rescue 1 } }
   end
 
@@ -205,6 +207,13 @@ class ExplorationTest < Minitest::Test
     assert_match(/^Next: write it with \+, .*, or accept .*"your reason"\.\z/, message)
   end
 
+  class Code < String; end
+
+  # Every text that an app is given is kept as a plain String.
+  def test_a_text_is_no_instance_of_a_subclass
+    assert_equal [false], Exploration.paths(:a) { |a| Code === SymbolicText.new(a) }.map { |path| path.outcome.value }
+  end
+
   # Each of these answers without asking the unknown value, and would be wrong for some.
   def test_what_never_asks_has_no_translation
     table = { 3 => 1 }.compare_by_identity
@@ -215,6 +224,13 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { |a| Set[3].compare_by_identity.include?(a) }
     assert_no_translation { |a| Kernel.instance_method(:is_a?).bind_call(a, Integer) }
     assert_no_translation { |a| Marshal.load(Marshal.dump([a])) }
+    assert_no_translation { |a| (a..100).size }
+    assert_no_translation { |a| a.instance_of?(3) rescue 0 }
+    assert_no_translation { |a| Ractor.shareable?(a) }
+    assert_no_translation { |a| Encoding.compatible?(SymbolicText.new(a), "a") }
+    assert_no_translation { |a| catch(12) { throw a } rescue 0 }
+    assert_no_translation { |a| 12.method(:eql?).super_method.call(a) }
+    assert_no_translation { |a| Pinky::Internal.id(Sailing, 1).equal?(SymbolicId.new(a)) }
   end
 
   # An error message often names the value. The error stays one, and an answer made from the words doesn't.

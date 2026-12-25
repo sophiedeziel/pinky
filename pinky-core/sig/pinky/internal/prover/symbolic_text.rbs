@@ -3,6 +3,7 @@ module Pinky
     module Prover
       class SymbolicText
         include Comparable
+        include StandIn
 
         CANNOT: String
 
@@ -27,7 +28,6 @@ module Pinky
         private
 
         def itself?: (Object other) -> bool
-        def write: (Symbol name) -> String
       end
 
       module StringMeetsSymbolic : Object
