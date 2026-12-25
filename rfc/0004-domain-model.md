@@ -108,9 +108,9 @@ the flow is one transaction.
 ### Boundaries
 
 **Between modules.** A module shows the operations and flows it chooses to expose, and nothing else. Its states, its
-events and its other operations stay inside. It may also offer an operation to other modules' flows without letting
-anyone call it alone: `Passes` offers `UseRides` that way, so a ride is only ever used by boarding. A flow's step is the
-only place where one module names another, so the flows show every dependency between modules. Of another module's
+events and its other operations stay inside. It may also expose an operation to other modules' flows only, so that
+nobody can call it alone: `Passes` exposes `UseRides` that way, and a ride is only ever used by boarding. A flow's step
+is the only place where one module names another, so the flows show every dependency between modules. Of another module's
 aggregates, a flow's rules see only what that module's exposed reads answer.
 
 **Between the steps of a flow.** A step's input comes from the flow's own input or from what an earlier step answered.

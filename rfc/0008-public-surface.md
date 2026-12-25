@@ -40,7 +40,7 @@ first tag. RFC 0001 also asks that a program catch a weakened guarantee, and tha
 | **contract file** | One file per module, written by Pinky: what the module promises, and how strongly each rule is known to hold. |
 | **answer** | What every call returns: a value or a refusal. |
 | **part** | One operation in a flow's list. RFC 0004 called it a step. A **step** is now only a move of a run, and a whole flow is one step. |
-| **offered** | Said of an operation that other modules' flows may use and nobody can call alone. |
+| **exposed to flows** | Said of an operation that other modules' flows may use and nobody can call alone. |
 
 ### The DSL
 
@@ -52,7 +52,7 @@ is in the pull request.
 module Passes
   extend Pinky::Module
   exposes :issue, :show_pass
-  offers :use_rides
+  exposes :use_rides, to: :flows
 
   class PassIssued < Pinky::Event
     field :rides, Integer
@@ -129,7 +129,7 @@ Each concept has one form. The words are the ones people would use to talk about
 
 | Concept | Spelling | Why this word |
 |---|---|---|
-| module | `extend Pinky::Module`, `exposes`, `offers` | A Ruby module is already a named boundary. The two verbs separate "anyone may call it" from "a flow may use it". |
+| module | `extend Pinky::Module`, `exposes`, `exposes …, to: :flows` | A Ruby module is already a named boundary. `to: :flows` separates "a flow may use it" from "anyone may call it". |
 | aggregate, event | a class under `Pinky::Aggregate` or `Pinky::Event` | They are the nouns of the domain. |
 | state, input | `field :name, Type`, and `input { … }` around an operation's | One word for every named value, wherever it is kept. |
 | operation | a class under `Pinky::Operation`, with `creates`, `changes` or `reads` | The verb says which of the three it is, and names the aggregate. |
@@ -232,8 +232,8 @@ A new entry in this list needs an RFC. The first question of "is it breaking?" i
 
 Each module has one, kept in the app's repository. It records:
 
-- **what the module exposes and offers:** each operation, flow and listing, with its inputs and their limits, what it
-  answers, its guards' sentences, and its refusal codes in the order they are judged;
+- **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
+  limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
@@ -252,7 +252,7 @@ A change to a module's contract is one of three kinds:
 
 | Kind | When |
 |---|---|
-| **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
+| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
@@ -325,7 +325,7 @@ its own: a call is typed as it is written in Ruby.
 
 All are new, so all are *compatible*.
 
-- `Pinky::Module`, `exposes`, `offers`: new — a module says what others may use.
+- `Pinky::Module`, `exposes`, and its `to: :flows`: new — a module says what others may use.
 - `Pinky::Aggregate`, `Pinky::Event`, `Pinky::Id`, `field`, `invariant`, `machine`, `evolve`: new — the state and its rules.
 - `Pinky::Operation`, `creates`, `changes`, `reads`, `emits`, `input`, `requires`, `ensures`, `answers`, `decide`: new
   — what an app can do.
