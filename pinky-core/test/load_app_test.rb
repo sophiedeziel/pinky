@@ -23,13 +23,13 @@ class LoadAppTest < Minitest::Test
   # A file that opens a module and holds `body`.
   def open_module(path, home, body) = write(path, "module #{home}\n#{body}end\n")
 
-  def page(home, lines = "", path: "app/#{home.downcase}.rb")
+  def module_file(home, lines = "", path: "app/#{home.downcase}.rb")
     write(path, "module #{home}\n  extend Pinky::Module\n#{lines}end\n")
   end
 
   # Passes, with one file of each kind that it needs. Crossings uses it, and it uses Crossings.
   def ferry
-    page "Passes", "  exposes :issue, :show_pass\n  offers :use_rides\n"
+    module_file "Passes", "  exposes :issue, :show_pass\n  offers :use_rides\n"
     open_module "app/passes/events.rb", "Passes", <<~RUBY
       class PassIssued < Pinky::Event
         field :rides, Integer
@@ -96,8 +96,8 @@ class LoadAppTest < Minitest::Test
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
     ferry
     # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
-    page "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  offers :count_boarding\n"
-    page "Passes", "  exposes :issue, :show_pass, :ride_free\n  offers :use_rides\n"
+    module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  offers :count_boarding\n"
+    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  offers :use_rides\n"
     open_module "app/crossings/events.rb", "Crossings", <<~RUBY
       class SailingOpened < Pinky::Event
       end
@@ -145,7 +145,7 @@ class LoadAppTest < Minitest::Test
   def test_kinds_load_in_order_across_modules_and_paths_byte_by_byte
     write "app/limits.rb", "LOADED = [\"limits\"]\nmodule Limits\nend\n"
     %w[Beta Alpha].each do |home|
-      page home, "  LOADED << \"page #{home}\"\n"
+      module_file home, "  LOADED << \"module #{home}\"\n"
       %w[zeta goat go_on go1].each do |name|
         open_module "app/#{home.downcase}/operations/#{name}.rb", home,
                     "LOADED << \"#{home}/#{name}\"\nclass #{name.split("_").map(&:capitalize).join} < Pinky::Operation\nend\n"
@@ -154,7 +154,7 @@ class LoadAppTest < Minitest::Test
     end
     %w[Beta Alpha].each { |home| open_module "app/#{home.downcase}/operations/a1.rb", home, "LOADED << \"#{home}/a1\"\nclass A1 < Pinky::Operation\nend\n" }
 
-    expected = ["limits", "page Alpha", "page Beta", "events Alpha", "events Beta",
+    expected = ["limits", "module Alpha", "module Beta", "events Alpha", "events Beta",
                 *%w[Alpha Beta].flat_map { |home| %w[a1 go1 go_on goat zeta].map { |name| "#{home}/#{name}" } }]
     assert_equal expected, run_app("puts LOADED").split("\n")
   end
@@ -188,17 +188,17 @@ class LoadAppTest < Minitest::Test
     assert_equal "1\n", run_app("p $runs", before:)
   end
 
-  def test_a_class_that_a_helper_on_the_page_builds_counts_where_it_is_assigned
+  def test_a_class_that_a_helper_in_the_module_s_file_builds_counts_where_it_is_assigned
     ferry
-    page "Passes", "  exposes :record_offline\n  def self.recording(how) = Class.new(Pinky::Operation) { define_singleton_method(:how) { how } }\n"
+    module_file "Passes", "  exposes :record_offline\n  def self.recording(how) = Class.new(Pinky::Operation) { define_singleton_method(:how) { how } }\n"
     open_module "app/passes/operations/record_offline.rb", "Passes", "RecordOffline = recording(:offline)\n"
 
     assert_equal ":offline\n", run_app("p Passes.const_get(:RecordOffline).how")
   end
 
-  def test_a_class_that_the_page_sets_itself_is_refused
+  def test_a_class_that_the_module_s_file_sets_itself_is_refused
     ferry
-    page "Passes", "  [:RecordOffline].each { |name| const_set(name, Class.new(Pinky::Operation)) }\n"
+    module_file "Passes", "  [:RecordOffline].each { |name| const_set(name, Class.new(Pinky::Operation)) }\n"
 
     assert_refused(%r{Passes::RecordOffline, an operation, is defined in app/passes\.rb\.}, "move it to app/passes/operations/record_offline.rb.")
   end
@@ -217,10 +217,10 @@ class LoadAppTest < Minitest::Test
     assert_refused(%r{can't place app/passes/operations/admin/extend\.rb}, PLACES)
   end
 
-  def test_a_folder_without_its_module_s_page
+  def test_a_folder_without_its_module_s_file
     ferry
     open_module "app/crossings/events.rb", "Crossings", ""
-    assert_refused(%r{can't place app/crossings/events\.rb: there is no app/crossings\.rb}, "write the page, app/crossings.rb, or move the file")
+    assert_refused(%r{can't place app/crossings/events\.rb: there is no app/crossings\.rb}, "write the module's file, app/crossings.rb, or move this one")
   end
 
   def test_a_file_that_is_not_an_rb_file
@@ -259,15 +259,15 @@ class LoadAppTest < Minitest::Test
     assert_refused(/Passes::Refund, an operation/, "move it to app/passes/operations/refund.rb.")
   end
 
-  def test_a_class_on_the_page_itself
+  def test_a_class_in_the_module_s_file_itself
     ferry
-    page "Passes", "  class Void < Pinky::Operation\n  end\n"
+    module_file "Passes", "  class Void < Pinky::Operation\n  end\n"
     assert_refused(%r{Passes::Void, an operation, is defined in app/passes\.rb\.}, "move it to app/passes/operations/void.rb.")
   end
 
   def test_a_class_of_one_module_in_the_folder_of_another
     ferry
-    page "Crossings"
+    module_file "Crossings"
     open_module "app/crossings/operations/void.rb", "Passes", "class Void < Pinky::Operation\nend\n"
     assert_refused(%r{Passes::Void, an operation, is defined in app/crossings/operations/void\.rb},
                    "move it to app/passes/operations/void.rb.")
@@ -278,12 +278,12 @@ class LoadAppTest < Minitest::Test
     open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Operation\n  reads Pass\n  emits Issue\nend\n"
     out = assert_refused(%r{app/passes/aggregates/void\.rb names Passes::.*Issue, which isn't loaded yet\.},
                          "move the class in app/passes/aggregates/void.rb to the folder of its kind. If it is there already, correct the name.")
-    assert_includes out, "Loaded before it: the modules' pages, events."
+    assert_includes out, "Loaded before it: each module's file, events."
   end
 
-  def test_a_page_that_names_a_kind
+  def test_a_module_s_file_that_names_a_kind
     ferry
-    page "Passes", "  KINDS = [Pass]\n"
+    module_file "Passes", "  KINDS = [Pass]\n"
     out = assert_refused(%r{app/passes\.rb names Passes::Pass, which isn't loaded yet\.}, "take what needs it out of app/passes.rb")
     assert_includes out, "Loaded before it: nothing."
   end
@@ -315,9 +315,9 @@ class LoadAppTest < Minitest::Test
 
   def test_a_name_shown_that_no_file_defines
     ferry
-    page "Passes", "  exposes :void\n"
+    module_file "Passes", "  exposes :void\n"
     assert_refused(/Passes shows void, but has no Void/, "define class Void")
-    page "Passes", "  offers :void\n"
+    module_file "Passes", "  offers :void\n"
     assert_refused(/Passes shows void, but has no Void/, "correct the name.")
   end
 
@@ -326,7 +326,7 @@ class LoadAppTest < Minitest::Test
     write "lib/void.rb", "module Passes\n  class Void < Pinky::Operation\n  end\nend\n"
     # Exposed or not, and also a constant that is no class of a kind.
     ["exposes :void\n  autoload :Void", "autoload :Void", "autoload :Helper"].each do |lines|
-      page "Passes", "  #{lines}, File.expand_path(\"../lib/void.rb\", __dir__)\n"
+      module_file "Passes", "  #{lines}, File.expand_path(\"../lib/void.rb\", __dir__)\n"
       assert_refused(/Passes::(Void|Helper) is left to autoload/, "remove the autoload")
     end
   end
@@ -340,8 +340,8 @@ class LoadAppTest < Minitest::Test
 
   def test_a_class_added_after_load_app_is_refused
     ferry
-    # The page has no exposes line, so that the last file may write one.
-    page "Passes"
+    # The module's file has no exposes line, so that the last file may write one.
+    module_file "Passes"
     operation = "  class Void < Pinky::Operation\n  end\n"
     outside = "  ::Outside = Class.new(Pinky::Operation)\n  Void = ::Outside\n"
     [operation, "#{operation}  exposes :void\n", "  Void = Class.new(Pinky::Operation)\n", outside].each do |body|
@@ -386,10 +386,10 @@ class LoadAppTest < Minitest::Test
                    "write app/passes/operations/void.rb")
   end
 
-  def test_a_page_named_with_a_capital
+  def test_a_module_s_file_named_with_a_capital
     ferry
-    page "Zeta", path: "app/Zeta.rb"
-    assert_refused(%r{app/Zeta\.rb is a module's page}, "name the file zeta.rb.")
+    module_file "Zeta", path: "app/Zeta.rb"
+    assert_refused(%r{app/Zeta\.rb is a module's file}, "name the file zeta.rb.")
   end
 
   def test_a_name_error_in_a_file_that_another_requires_names_that_file
