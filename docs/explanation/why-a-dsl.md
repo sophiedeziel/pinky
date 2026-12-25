@@ -75,23 +75,32 @@ Passes::GiveRidesAway broke the rule "a pass never has fewer than zero rides lef
 Next: add a guard that refuses this call, or correct decide or evolve.
 ```
 
-With ordinary methods, someone has to remember the rule in each new method, and test it there. Here, the declarations
-give Pinky the list of what to check:
+With ordinary methods, someone has to remember the rule in each new method, and test it there.
 
-| What you declare | What Pinky can check with it |
-|---|---|
-| What each operation creates or changes, and the rules of each aggregate | Every rule against every operation that could break it, including one added tomorrow. |
-| The input's fields and limits | Which calls to try, without you listing test cases. |
-| The refusal code of each guard and rule | Whether a guard is too strict: it refuses a call that would have broken no rule with its code. |
-| Each event, and what it does to the aggregate | Whether the parts fit: for example, an operation that emits an event the aggregate has no line for. |
-| A `machine`: the statuses, and the events that move between them | Whether an event may happen now. Nobody writes a guard to refuse a second departure of the same sailing. Pinky also reports a status that no event leads to. |
-| What a flow, several operations run as one, `ensures` | What must hold across them, such as "every passenger who boards uses one ride". |
+Each declaration makes a check possible, and a plain method would hide what that check needs:
 
-**When each check happens:** the parts are compared when an operation is first used. The rules and the machine are
-checked on every call. The search and the proof look for trouble before any user calls. They exist inside Pinky, but no
-command runs them yet: that is the job of `pnk check`, which is coming
-([#29](https://github.com/sophiedeziel/pinky/issues/29)). [Every operation is a
-contract](every-operation-is-a-contract.md) says what each one can and can't find.
+| The check | Declared with | A mistake it catches | What plain Ruby would hide |
+|---|---|---|---|
+| **Rules hold after every call** | `invariant`, `ensures`, and `creates` or `changes` | The operation above, which takes 2 rides from a pass with 1. | Which methods can break which rule. The proof needs the full list: it takes them one by one. |
+| **Status** | `machine`: the statuses, and the events that move between them | A sailing that departs twice. Pinky refuses the second call, and nobody wrote a guard for it. | That a status column has allowed moves, and which ones. |
+| **Guards that are too strict** | `refusal:`, on the guard and on the rule | `<` in place of `<=`: a pass with 1 ride can't use it. The search shows the two calls. | Whether a "no" protects something. An exception doesn't say which rule it is for. |
+| **Input** | `field`, with `min:` and `max:` | 0 rides, refused before your code runs. With `max: 100`, the search also tries 100. | Which values are allowed, and so which are worth trying. |
+| **Calls a user can really make** | `exposes` | Nothing by itself. It makes the search's findings real: each is a list of calls to what the modules expose. | Which methods are for callers, and which are only steps inside. |
+| **Rules across modules** | `part` and `ensures` in a **flow**, several operations run as one, and `reads` | A flow's rule that looks at a pass, when `Passes` exposes no way to read one. | That the rule depends on another module's private data. |
+| **Parts that fit** | `emits`, `evolve`, `reads` | An event that the aggregate has no line for, or an operation that `reads` and also emits. | What a method was supposed to do, to compare with what it does. |
+| **Names and types** | every `field` | `input.rids`, found by a type checker, from signatures that Pinky writes. | The type of each value, since Ruby never asks for one. |
+| **Files in their place** | the class that each one inherits from | `ShowPass`, an operation, in the folder `aggregates/`. | What a class is for. |
+
+**When each check happens:**
+
+- **As the app loads:** files in their place.
+- **At the first use** of an operation or a flow: parts that fit, and what a flow's rule may see.
+- **On every call:** the rules, the status and the input.
+- **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
+  runs them yet. That is the job of `pnk check`, which is coming
+  ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+[Every operation is a contract](every-operation-is-a-contract.md) says what each one can and can't find.
 
 ## Written once, read by everything
 
@@ -146,6 +155,9 @@ takes the aggregate first, then the input. Nothing on the line says so. The mess
 
 **A call takes its name from a class.** `exposes :use_rides` runs `UseRides`. So an operation called `Follow` and an
 aggregate called `Follow` can't be in the same module, and one of them needs another name.
+
+**A flow's rule sees little of another module:** only what that module's exposed reads answer. So a module may have to
+expose a read only for that rule. [#83](https://github.com/sophiedeziel/pinky/issues/83) proposes to change this.
 
 **Editors and type checkers can't see what a keyword creates.** No line of your app defines the method `input.rides`:
 `field` does, when the app loads. So a type checker can't tell you that you wrote `input.rids`. Pinky's answer is to
