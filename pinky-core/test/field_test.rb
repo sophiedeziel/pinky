@@ -46,6 +46,23 @@ class FieldTest < Minitest::Test
     assert_match(/name must be a string/, Field.declare(:name, String).problem(:morning))
   end
 
+  # `strip` and other methods raise for them, inside a guard that means to refuse.
+  def test_a_string_is_text_that_ruby_can_read
+    name = Field.declare(:name, String)
+
+    ["é", "é".encode("UTF-16LE"), "é".encode("ISO-8859-1"), "\xFF".b].each { |text| assert_nil name.problem(text) }
+    assert_equal "name must be text that Ruby can read, and this isn't valid UTF-8", name.problem("ab\xFF")
+    assert_equal "name must be text that Ruby can read, and it can't read UTF-7", name.problem("ab".dup.force_encoding("UTF-7"))
+  end
+
+  class Sure < String
+    def valid_encoding? = true
+  end
+
+  def test_a_subclass_of_string_has_no_say_in_it
+    assert_match(/isn't valid UTF-8/, Field.declare(:name, String).problem(Sure.new("\xFF")))
+  end
+
   def test_an_id_is_a_pinky_id
     pass = Field.declare(:pass_id, Pinky::Id)
 

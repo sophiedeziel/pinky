@@ -48,6 +48,13 @@ module Pinky
         # A copy that has only what every String has.
         def plain(text) = -String.new(text)
 
+        # Whether Ruby can work with every character of a text. Many of its methods, such as `strip`, raise for one that
+        # isn't valid in its encoding, and for an encoding that Ruby only has a name for, such as UTF-7.
+        def readable?(text)
+          copy = String.new(text) # Ruby's own answers, whatever a subclass says.
+          copy.valid_encoding? && !copy.encoding.dummy?
+        end
+
         private
 
         def own_fields = (@own_fields ||= [])
