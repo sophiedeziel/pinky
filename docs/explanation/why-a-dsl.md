@@ -45,19 +45,59 @@ In the first version, the lines say so:
 |---|---|---|
 | `changes Pass` | It acts on one pass, which exists already. | Asks the caller for a `pass_id`, loads the pass, and refuses if there is none. The proof checks the rules of `Pass` against this operation. |
 | `emits RidesUsed` | The only **event**, or fact, that it can record. | Stops `decide` if it gives any other. Checks that `Pass` says what the event does to it. |
-| `input { … min: 1 }` | It takes a whole number, from 1. | Refuses 0 before your code runs. The search tries 1 and 2. The proof covers every number from 1. |
+| `input { … min: 1 }` | It takes a whole number, from 1. | Refuses 0 before your code runs. The search tries a few small numbers and the field's own limits: here, 1 and 2. The proof covers every number from 1. |
 | `requires(…)` | When the call may go ahead: a **guard**, close to a precondition in Design by Contract. | Refuses the call otherwise, with the sentence, the code and the next step. The search reports a refusal that protects no rule with the same code. |
 | `def decide` | Nothing in advance. It is plain Ruby. | Runs it, to get the events. |
 
-The search and the proof are Pinky's two ways to look for bugs before your users do. They exist inside Pinky, but no
+The search and the proof are Pinky's two ways to look for bugs before your users do. The search plays many short
+sequences of calls. The proof reasons about every value at once.
+
+## What Pinky can check because of it
+
+Suppose someone adds an operation to `Passes` months later, and forgets the guard:
+
+```ruby
+class GiveRidesAway < Pinky::Operation
+  changes Pass
+  emits RidesUsed
+  input { field :rides, Integer, min: 1 }
+
+  def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+end
+```
+
+Nobody wrote a test for it. But `Pass` declares a rule, an **invariant**: "a pass never has fewer than zero rides left".
+The new operation says `changes Pass`, so Pinky knows that this rule is at stake. The search issues a pass with 1 ride,
+gives 2 away, and reports:
+
+```text
+Passes::GiveRidesAway broke the rule "a pass never has fewer than zero rides left".
+Next: add a guard that refuses this call, or correct decide or evolve.
+```
+
+With ordinary methods, someone has to remember the rule in each new method, and test it there. Here, the declarations
+give Pinky the list of what to check:
+
+| What you declare | What Pinky can check with it |
+|---|---|
+| What each operation creates or changes, and the rules of each aggregate | Every rule against every operation that could break it, including one added tomorrow. |
+| The input's fields and limits | Which calls to try, without you listing test cases. |
+| The refusal code of each guard and rule | Whether a guard is too strict: it refuses a call that would have broken no rule with its code. |
+| Each event, and what it does to the aggregate | Whether the parts fit: for example, an operation that emits an event the aggregate has no line for. |
+| A `machine`: the statuses, and the events that move between them | Whether an event may happen now. Nobody writes a guard to refuse a second departure of the same sailing. Pinky also reports a status that no event leads to. |
+| What a flow, several operations run as one, `ensures` | What must hold across them, such as "every passenger who boards uses one ride". |
+
+**When each check happens:** the parts are compared when an operation is first used. The rules and the machine are
+checked on every call. The search and the proof look for trouble before any user calls. They exist inside Pinky, but no
 command runs them yet: that is the job of `pnk check`, which is coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)). [Every operation is a
-contract](every-operation-is-a-contract.md) explains both.
+contract](every-operation-is-a-contract.md) says what each one can and can't find.
 
 ## Written once, read by everything
 
-**Each line is written once, and every part of Pinky reads the same one:** the runtime, the search and the proof. The
-file that records what a module promises will come from it too, with `pnk check`.
+**Each line is written once, and every part of Pinky reads the same one:** the runtime, the search and the proof.
+Later, `pnk check` will also use these lines to write each module's **contract file**, a record of what the module
+promises, so that you can compare two versions of it ([#27](https://github.com/sophiedeziel/pinky/issues/27)).
 
 There were two other ways to get that information:
 
@@ -98,8 +138,14 @@ Next: add refusal: :your_code, for the caller's program.
 ```
 
 Two mistakes look different. A line that is missing altogether, such as `emits`, is reported when the operation is first
-used, because the lines can come in any order. And a misspelled keyword, such as `changs`, gets Ruby's own error. It
-suggests `changes`, but has no `Next:` line.
+used, because the lines can come in any order. And a misspelled keyword, such as `changs`, gets Ruby's own error, an
+undefined method. `pnk console` adds a `Next:` line to it, and plain `ruby` doesn't.
+
+**You learn some rules by meeting them.** For example, an operation that `reads` has to answer something, and `decide`
+takes the aggregate first, then the input. Nothing on the line says so. The message does, when you get it wrong.
+
+**A call takes its name from a class.** `exposes :use_rides` runs `UseRides`. So an operation called `Follow` and an
+aggregate called `Follow` can't be in the same module, and one of them needs another name.
 
 **Editors and type checkers can't see what a keyword creates.** No line of your app defines the method `input.rides`:
 `field` does, when the app loads. So a type checker can't tell you that you wrote `input.rids`. Pinky's answer is to
@@ -114,7 +160,7 @@ Use a keyword to say what your app promises. For the rest, write Ruby as you alw
 |---|---|
 | A calculation about one aggregate, such as the places left on a sailing | A method of the aggregate |
 | A limit or a condition that several classes of one module share | The module's file, such as `app/passes.rb` |
-| Code that several modules share, or a report that reads several modules and decides nothing | Outside `app/`, for example in `lib/` |
+| Code that several modules share, or a report that reads several modules and decides nothing | Outside `app/`, for example in `lib/`. If it names the modules while it loads, `app.rb` requires it after `Pinky.load_app` |
 
 **The line to watch is a rule.** If it must always hold, declare it. In a plain method in `lib/`, it may still work, but
 Pinky doesn't know that it is a rule, so nothing checks it.
