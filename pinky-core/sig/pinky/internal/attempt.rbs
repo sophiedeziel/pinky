@@ -18,7 +18,7 @@ module Pinky
 
       def initialize: (singleton(Operation) operation) -> void
       def judge: (given values) -> ([Id?, Input] | Refusal)
-      def run: (_Transaction transaction, Id? id, Input input) -> (Done | Refusal)
+      def run: (_Transaction transaction, Id? id, Input input, ?guarded: bool) -> (Done | Refusal)
 
       private
 

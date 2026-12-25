@@ -27,7 +27,7 @@ module Pinky
       @operation: singleton(Operation)
 
       def initialize: (singleton(Operation) operation) -> void
-      def run: (Aggregate? before, Input input) -> (Accepted | Refusal)
+      def run: (Aggregate? before, Input input, ?guarded: bool) -> (Accepted | Refusal)
       def judge: (Aggregate? before, Input input) -> (Accepted | Broken | Refusal)
       def unguarded: (Aggregate? before, Input input) -> (Accepted | Broken | Refusal)
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
