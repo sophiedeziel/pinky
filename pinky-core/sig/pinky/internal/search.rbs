@@ -65,7 +65,7 @@ module Pinky
       def choices: (Field field, system system) -> Array[field_value]
       def within: (Field field, Integer number) -> Integer
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
-      def play_flow: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
+      def play_flow: (singleton(Flow) flow, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> reached?
       def kept: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
       def no_codes: () -> Array[Symbol]
       def seed: (_Transaction transaction, histories histories) -> Hash[Id, Id]

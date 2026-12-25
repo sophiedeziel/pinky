@@ -351,6 +351,62 @@ class SearchFlowTest < Minitest::Test
     assert_equal [%i[refused], %i[error], *[%i[accepted violation]] * 4], findings.map { |finding| finding.run.replay.map(&:verdict).drop(1) }
   end
 
+  # A tag whose event can't be built again from its fields, which the search does when it seeds a flow's store with an
+  # event that names an aggregate (#77). Seeding is part of the flow step, so the step is a finding and the search goes on.
+  module Unseedable
+    extend Pinky::Module
+    exposes :start, :tag, :touch
+
+    class Started < Pinky::Event; end
+
+    class Tagged < Pinky::Event
+      field :other_id, Pinky::Id
+
+      def to_h = super.merge(label: "x")
+    end
+
+    class Counter < Pinky::Aggregate
+      field :tags, Integer
+
+      evolve do
+        creates(Started) { |_| new(tags: 0) }
+        on(Tagged) { |counter, _| counter.with(tags: counter.tags + 1) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Counter
+      emits Started
+
+      def decide(_input) = [Started.new]
+    end
+
+    class Tag < Pinky::Operation
+      changes Counter
+      emits Tagged
+
+      input { field :other_id, Pinky::Id }
+
+      def decide(_counter, input) = [Tagged.new(other_id: input.other_id)]
+    end
+
+    class Look < Pinky::Operation
+      reads Counter
+      answers :tags
+    end
+
+    class Touch < Pinky::Flow
+      part Look
+    end
+  end
+
+  def test_a_store_that_cant_be_seeded_is_a_finding_of_the_flow_step
+    result = Pinky::Internal::Search.run(Unseedable)
+
+    assert result.exhausted
+    assert_includes result.findings.map { |finding| steps(finding).first(3) }, [[:start], [:tag], [:touch]]
+  end
+
   def test_a_flow_step_leaves_current_store_untouched
     Touched.on = true
     Touched.count = 0

@@ -78,7 +78,8 @@ module Pinky
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
-      # `system` is played on one store, seeded with the histories once, when the first flow step needs it (#77).
+      # `system` is played on one store, seeded with the histories once, when the first flow step needs it (#77). It is
+      # seeded inside play_flow, so that seeding which raises is a finding of that step, as it was before.
       def explore(system, histories, steps)
         scratch = unseeded
         @operations.each do |operation|
@@ -91,8 +92,7 @@ module Pinky
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
-            store = scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) }
-            reached = play_flow(flow, store, values, run)
+            reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
             yield reached, run if reached
           end
         end
@@ -168,12 +168,13 @@ module Pinky
       end
 
       # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
-      # through FlowRun inside Current.transaction, on `scratch`, the state's own store, seeded with its histories: the
+      # through FlowRun inside Current.transaction, on the state's own scratch store, which the block gives: the
       # search shares no store, and never touches Current.store (#62). The scratch store keeps nothing of any
       # transaction, so every flow step from the state starts from its histories, and what it reached is read inside
       # the transaction (#77). A refused flow leaves the state unchanged, and a refusal is judged against the part that
       # gave it, with the state the flow had reached, and against the flow's own rules.
-      def play_flow(flow, scratch, values, steps)
+      def play_flow(flow, values, steps)
+        scratch = yield
         ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         reached = unreached

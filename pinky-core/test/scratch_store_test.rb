@@ -48,6 +48,7 @@ class ScratchStoreTest < Minitest::Test
     made = Array.new(2) { @store.transaction { |t| [t.create(Counter, counted(4)), t.list(Counter).keys] } }
 
     assert_equal made.first, made.last
+    refute_equal @id, made.first.first
     assert_equal [@id], @store.transaction { |t| t.list(Counter).keys }
   end
 
