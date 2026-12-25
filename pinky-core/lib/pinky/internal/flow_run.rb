@@ -9,8 +9,16 @@ module Pinky
       # An accepted flow: the state of each aggregate before the first part and after the last, under its id's name
       # without `_id`, and the values it answers with.
       Accepted = Data.define(:before, :after, :value)
-      # A refused flow: the part that refused, and its refusal.
-      Refused = Data.define(:part, :refusal)
+      # A refused flow: the part that refused, its refusal, and what the part was given, by its own names, so that the
+      # search can judge the refusal against the part (#62).
+      Refused = Data.define(:part, :refusal, :given) do
+        # @implements Refused
+
+        # The part's refusal, its message prefixed with the part's name: "in AddTask: needs: the task has a title".
+        def named
+          Refusal.new(code: refusal.code, message: "in #{part.name.to_s.split("::").last}: #{refusal.message}", next: refusal.next)
+        end
+      end
       # One accepted part, and what it answered.
       Step = Data.define(:part, :done)
 
@@ -29,8 +37,9 @@ module Pinky
 
         values = input.to_h
         steps = @flow.parts.map do |part|
-          done = attempt(transaction, part, values)
-          return Refused.new(part: part.operation, refusal: done) if done.is_a?(Refusal)
+          given = part.needs.to_h { |field| [field.name, values[part.ours(field.name)]] }
+          done = attempt(transaction, part, given)
+          return Refused.new(part: part.operation, refusal: done, given:) if done.is_a?(Refusal)
 
           done.value.each { |theirs, value| values[part.ours(theirs)] = value }
           Step.new(part:, done:)
@@ -44,9 +53,8 @@ module Pinky
       private
 
       # One part, judged as a call of it would be: its input, whether its aggregate exists, then its guards.
-      def attempt(transaction, part, values)
+      def attempt(transaction, part, given)
         attempt = Attempt.new(part.operation)
-        given = part.needs.to_h { |field| [field.name, values[part.ours(field.name)]] }
         judged = attempt.judge(given)
         return judged if judged.is_a?(Refusal)
 
@@ -60,8 +68,9 @@ module Pinky
         broken = @flow.postconditions.find { |rule| !rule.holds?(seen_before, seen_after, input) }
         return unless broken
 
-        raise Violation, "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
-                         "Next: add a guard to one of its parts that refuses this call, or correct the rule."
+        # A broken rule, as an operation's is, so that a replay tells it from the app's other bugs (RFC 0007).
+        raise Transition::BrokenRule, "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
+                                      "Next: add a guard to one of its parts that refuses this call, or correct the rule."
       end
 
       # The aggregates as the flow's rules see them, each by its name. One of another module that exposes no read of it

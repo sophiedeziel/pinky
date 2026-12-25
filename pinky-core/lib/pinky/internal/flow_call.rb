@@ -20,17 +20,8 @@ module Pinky
 
         Current.transaction(@store) do |transaction|
           outcome = @run.run(transaction, input)
-          outcome.is_a?(FlowRun::Refused) ? Answer.new(refusal: refusal(outcome)) : Answer.new(value: outcome.value)
+          outcome.is_a?(FlowRun::Refused) ? Answer.new(refusal: outcome.named) : Answer.new(value: outcome.value)
         end
-      end
-
-      private
-
-      # The part's refusal, its message prefixed with the part's name: "in AddTask: needs: the task has a title".
-      def refusal(refused)
-        part = refused.part.name.to_s.split("::").last
-        refusal = refused.refusal
-        Refusal.new(code: refusal.code, message: "in #{part}: #{refusal.message}", next: refusal.next)
       end
     end
   end
