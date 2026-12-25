@@ -1,0 +1,45 @@
+module Pinky
+  module Internal
+    module CLI
+      class Settings
+        # The bounds written for the app or for one module, by name.
+        type set = Hash[Symbol, Integer]
+
+        FILE: String
+        BOUNDS: Array[String]
+
+        class Planned < Data
+          attr_reader modules: Array[Pinky::Module]
+          attr_reader together: Array[Pinky::Module]
+          attr_reader bounds: Search::Bounds
+
+          def self.new: (modules: Array[Pinky::Module], together: Array[Pinky::Module], bounds: Search::Bounds) -> instance
+        end
+
+        @modules: Array[Pinky::Module]
+        @app: set
+        @single: Hash[String, set]
+
+        def self.read: (String folder, Array[Pinky::Module] modules) -> Settings
+
+        def initialize: (String text, Array[Pinky::Module] modules) -> void
+        def bounds: (Pinky::Module mod) -> Search::Bounds
+        def searches: () -> Array[Planned]
+
+        private
+
+        def no_bounds: () -> set
+        def parse: (String text) -> Psych::Nodes::Node?
+        def read_top: (Psych::Nodes::Node document) -> void
+        def read_search: (Psych::Nodes::Node search) -> void
+        def read_modules: (Psych::Nodes::Node modules) -> void
+        def entries: (Psych::Nodes::Node node, String place, String holds) -> Array[[Psych::Nodes::Scalar, Psych::Nodes::Node]]
+        def bound: (Psych::Nodes::Scalar key, Psych::Nodes::Node node) -> Integer
+        def unknown: (Psych::Nodes::Scalar key, Array[String] known, String place) -> bot
+        def written: (Psych::Nodes::Node node) -> String
+        def line: (Psych::Nodes::Node node) -> Integer
+        def wrong: (Psych::Nodes::Node? node, String problem, String next_step) -> bot
+      end
+    end
+  end
+end

@@ -11,15 +11,17 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, solver:, bounds:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:)
           @operation = operation
           @rule = rule
           @status = status
           @assumed = assumed
           @reached = reached
           @exposed = exposed
+          @flows = flows
           @solver = solver
-          @bounds = bounds
+          @search = search
+          @bounds = search.bounds
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
           @input = Unknowns.new("input", operation.input.fields)
           @questions = 0
@@ -75,6 +77,7 @@ module Pinky
         # The step from a state that the search reached, if one goes wrong on this path. Its input may be one that the
         # search doesn't try.
         def counterexample(path)
+          return through_a_flow(path) if creates? && !@exposed
           return unless @exposed
           return from_nothing(path) if creates?
 
@@ -97,6 +100,79 @@ module Pinky
           play(path, answer.model, Reached::Place.new(id: nil, state: nil, ids: [], steps: [])) if answer.is_a?(Prover::Satisfiable)
         end
 
+        # A creation that isn't exposed can only be run through an exposed flow that has it as a part. The part is given
+        # what Z3 found, and the flow's other inputs are those that the search gives, in each state that it reached, the
+        # shortest runs first: an earlier part may need something to exist. No more runs are tried than the search may
+        # explore states.
+        def through_a_flow(path)
+          return if calling_flows.empty?
+
+          answer = ask(path, *short)
+          return unless answer.is_a?(Prover::Satisfiable)
+
+          found = @input.plain(answer.model, [])
+          flow_runs(found).take(@bounds.states).each do |part, run|
+            finding = play_flow(part, run, found) and return finding
+          end
+          nil
+        end
+
+        # Each run that ends with a flow given what Z3 found, with the part it is for. An id that Z3 found names nothing,
+        # so the ids are those of the run.
+        def flow_runs(found)
+          search = Search.new([], @flows, @bounds)
+          @reached.systems.lazy.flat_map do |steps, system|
+            calling_flows.flat_map do |flow|
+              calls = search.flow_calls(flow, system)
+              flow.parts.select { |part| part.operation == @operation }.flat_map do |part|
+                given = found.reject { |_, value| value.is_a?(Id) }.transform_keys { |name| part.ours(name) }
+                runs = calls.map { |call| call.merge(given.slice(*call.keys)) }.uniq.map do |values|
+                  Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)])
+                end
+                runs.map { |run| [part, run] }
+              end
+            end
+          end
+        end
+
+        # A counterexample when the part breaks the rule with what the flow gives it, and the run fails as that part does.
+        def play_flow(part, run, found)
+          values = run.steps.fetch(-1).values
+          # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
+          input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
+          problem = Plain.problem(@operation, @rule, nil, input) or return
+          return unless goes_wrong?(run, Plain.failure(@operation, input))
+
+          Finding.new(kind: :counterexample, state: nil, input: values, run:, message: problem)
+        end
+
+        # The exposed flows that have the operation as a part.
+        def calling_flows = @flows.select { |flow| flow.parts.any? { |part| part.operation == @operation } }
+
+        # When the search accepted no run of any flow that has the creation, the bounds may be too short for one. It names
+        # the flow that needs the fewest steps.
+        def too_short
+          return if @exposed || calling_flows.empty? || calling_flows.any? { |flow| @search.accepted.include?(flow) }
+
+          flow = calling_flows.min_by { |one| steps_needed(one) } or return
+          needed = steps_needed(flow)
+          bound = @search.exhausted ? :steps : :states
+          least = " It needs at least #{needed} steps." if needed > @bounds.steps
+          "#{flow} has it as a part, but the search accepted no run of it within #{@bounds.public_send(bound)} #{bound}.#{least}\n" \
+            "Next: to find a run, raise #{bound}: in pinky.yml. If a part refuses all that the search gives, this won't help."
+        end
+
+        # The fewest steps of a run in which `flow` gets to the creation: one for the flow, after those that create the
+        # kinds of aggregate that the parts before the creation need. One call creates at most as many as the flow that
+        # creates the most.
+        def steps_needed(flow)
+          before = flow.parts.take_while { |part| part.operation != @operation }
+          made, using = before.partition { |part| part.operation.verb == :creates }
+          needed = using.reject { |part| made.any? { |one| one.id_name == part.id_name } }.map { |part| part.operation.aggregate }.uniq
+          per_call = @flows.map { |one| one.parts.count { |part| part.operation.verb == :creates } }.push(1).max.to_i
+          needed.size.fdiv(per_call).ceil + 1
+        end
+
         def short = @state.short + @input.short
 
         def play(path, model, place)
@@ -112,9 +188,12 @@ module Pinky
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
-        def goes_wrong?(run)
-          verdicts = run.replay.map(&:verdict)
-          verdicts[...-1].to_a.all?(:accepted) && %i[violation error].include?(verdicts.last)
+        # With `message`, the last step must fail with it.
+        def goes_wrong?(run, message = nil)
+          outcomes = run.replay
+          last = outcomes.fetch(-1)
+          outcomes[...-1].to_a.all? { |outcome| outcome.verdict == :accepted } && %i[violation error].include?(last.verdict) &&
+            (message.nil? || last.message == message)
         end
 
         def unconfirmed(path)
@@ -147,11 +226,12 @@ module Pinky
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
         def unconfirmed_creation(problem, input)
-          <<~TEXT.chomp
-            #{problem.split("\nNext: ").first}
-            This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}
-            Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it.
-          TEXT
+          [
+            problem.split("\nNext: ").first,
+            "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",
+            too_short,
+            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it."
+          ].compact.join("\n")
         end
 
         def why_unconfirmed

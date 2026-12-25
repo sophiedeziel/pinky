@@ -4,17 +4,51 @@ module Pinky
   module Internal
     # Plays runs from the empty system, within bounds, and checks every rule after every step (RFC 0007). It calls the
     # app's own guards, `decide`, `evolve` and rules through Transition, and holds the system state itself, so it needs no
-    # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62). It
-    # goes breadth-first, as TLC does, so the first run found that goes wrong is one of the shortest.
+    # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62), which
+    # each state seeds once (#77). It goes breadth-first, as TLC does, so the first run found that goes wrong is one of
+    # the shortest.
     class Search
-      # How far the search goes: steps in a run, aggregates of each kind, the integers and strings it gives as input, and
-      # the states it explores at most. How an app sets them waits for a later RFC, so these are fixed (RFC 0007).
+      # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
+      # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
+      # Integer field is given, beside the ones at its own limits, and `strings` the texts: no app sets those.
       Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states)
-      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 10_000)
+      # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
+      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000)
 
-      # What the search found, the bounds it kept to, how many states it explored, and whether it played every run within
-      # those bounds. It is false when it stopped at the most states.
-      Result = Data.define(:findings, :bounds, :states, :exhausted)
+      # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
+      # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
+      # it completed, so every state reachable in that many steps was reached and checked (RFC 0012). `exhausted` is false
+      # when it stopped at the most states; when it is true, the steps covered are the bounds'.
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted) do
+        # @implements Result
+
+        # What a person reads of a search that stopped at its cap, on lines of its own, or nil when it finished. It never
+        # reads like a search that finished (RFC 0012, "A search that stops").
+        def stopped_early
+          return if exhausted
+
+          kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
+          covered = Result.counted(steps_covered, "step")
+          lines = ["stopped early: at #{Result.grouped(states)} states, before the search was finished"]
+          if steps_covered.zero?
+            lines << "  No step was covered: only some of the states reachable in 1 step were checked, #{kinds}."
+            lines << "  Next: to look further, raise states: in pinky.yml."
+          else
+            lines << "  Every state reachable in up to #{covered} was checked, #{kinds}. " \
+                     "Some of #{steps_covered + 1} steps were too."
+            lines << "  Next: to look further, raise states: in pinky.yml."
+            lines << "        If #{covered} #{steps_covered == 1 ? "is" : "are"} enough for this module, set steps: to " \
+                     "#{steps_covered}, to claim only what was covered. The search then finishes."
+          end
+          lines.join("\n")
+        end
+
+        # A number with its noun: "1 step", "2 steps".
+        def self.counted(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"
+
+        # A number as a person writes it: 200,000.
+        def self.grouped(number) = number.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+      end
 
       # A run whose last step goes wrong, played again as plain Ruby. `kind` is :violation, when the step breaks a rule;
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
@@ -30,11 +64,36 @@ module Pinky
       #
       # The block, if any, is given each state that is reached, with the steps that lead to it, the shortest runs first.
       def self.run(*modules, bounds: BOUNDS, &reached)
-        shown = modules.flat_map do |mod|
-          mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }.map { |constant| mod.const_get(constant) }
-        end
-        new(shown.select { |called| called < Operation }, shown.select { |called| called < Flow }, bounds).run(&reached)
+        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds).run(&reached)
       end
+
+      # The modules in groups that are searched together: a module goes with every module that flows link it to, directly
+      # or through others (RFC 0012, "One search per module"). A flow links its own module to the module of each of its
+      # parts. An id field alone is no link. Each group, and the groups, keep the order the modules are given in. A part's
+      # module that isn't among `modules` links nothing.
+      def self.linked(modules)
+        groups = modules.map { |mod| [mod] }
+        modules.each do |mod|
+          shown(mod, Flow).flat_map(&:parts).each do |part|
+            home = modules.find { |other| other.name == part.operation.name.to_s.rpartition("::").first }
+            next unless home
+
+            joined = groups.select { |group| group.include?(mod) || group.include?(home) }
+            next if joined.size < 2
+
+            groups -= joined
+            groups << joined.flatten
+          end
+        end
+        groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
+      end
+
+      # What a module exposes of one kind: its operations, or its flows.
+      def self.shown(mod, kind)
+        mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }
+           .map { |constant| mod.const_get(constant) }.select { |called| called < kind }
+      end
+      private_class_method :shown
 
       def initialize(operations, flows, bounds)
         operations.each { |operation| Declaration.check(operation) }
@@ -57,13 +116,14 @@ module Pinky
       # one before it.
       def run
         @found = {}
+        @accepted = Set[]
         level = start
         seen = Set[level.first&.first]
-        @bounds.steps.times do
+        @bounds.steps.times do |covered|
           level = level.each_with_object(Array.new) do |(system, histories, steps), reached|
             explore(system, histories, steps) do |(after, kept), run|
               next if seen.include?(after)
-              return result(seen.size, false) if seen.size >= @bounds.states
+              return result(seen.size, covered) if seen.size >= @bounds.states
 
               seen << after
               yield after, run if block_given?
@@ -71,18 +131,37 @@ module Pinky
             end
           end
         end
-        result(seen.size, true)
+        result(seen.size, @bounds.steps)
+      end
+
+      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
+      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
+      # bounds allow.
+      def flow_calls(flow, system)
+        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
+        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+
+        flow.plan.input.fields.reduce([no_values]) do |given, field|
+          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        end
       end
 
       private
 
       def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
 
-      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:)
+      # `covered` is the last level completed: fewer than the bounds' steps only for a search that stopped.
+      def result(states, covered)
+        Result.new(findings: @found.values, bounds: @bounds, states:, exhausted: covered == @bounds.steps,
+                   steps_covered: covered, accepted: @accepted)
+      end
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
-      # that an accepted call leads to, with its histories and its run, as soon as it is reached.
+      # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
+      # `system` is played on one store, seeded with the histories once, when the first flow step needs it (#77). It is
+      # seeded inside play_flow, so that seeding which raises is a finding of that step, as it was before.
       def explore(system, histories, steps)
+        scratch = unseeded
         @operations.each do |operation|
           calls(operation, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation:, values:)]
@@ -93,8 +172,11 @@ module Pinky
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
-            reached = play_flow(flow, system, histories, values, run)
-            yield reached, run if reached
+            reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
+            next unless reached
+
+            @accepted << flow
+            yield reached, run
           end
         end
       end
@@ -114,36 +196,32 @@ module Pinky
         own.product(inputs).map { |id, input| { **id, **input } }
       end
 
-      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
-      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
-      # bounds allow.
-      def flow_calls(flow, system)
-        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
-        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
-
-        flow.plan.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
-        end
-      end
-
       def no_values = {}
 
-      # The values one field is given: its limits and the bounds' integers, kept within its limits, the strings, or the
-      # ids of every aggregate there is, with one of each kind that doesn't exist. A part's own id, which a flow asks
-      # for, is given the ids of its kind, with one that doesn't exist.
+      # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
+      # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
+      # doesn't exist.
       def choices(field, system)
         kind = field.kind
-        if field.type == Integer then [field.min, *@bounds.integers, field.max].compact.map { |number| within(field, number) }.uniq
+        if field.type == Integer then integers(field)
         elsif field.type == String then @bounds.strings
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end
       end
 
-      def within(field, number)
-        number = [number, field.min].max if field.min
-        number = [number, field.max].min if field.max
-        number
+      # The integers an Integer field is given, in order: the union of the bounds' own, each of the field's limits, and
+      # the value one inside each limit, all kept within the limits (RFC 0012, "The values it tries"). A value past a
+      # limit isn't tried: the call would be refused as :invalid_input before any guard runs.
+      def integers(field)
+        min = field.min
+        max = field.max
+        tried = [*@bounds.integers]
+        tried.push(min, min + 1) if min
+        tried.push(max - 1, max) if max
+        tried.reject! { |number| number < min } if min
+        tried.reject! { |number| number > max } if max
+        tried.uniq.sort
       end
 
       # The system and its histories after the call when it is accepted and changes something, or nil.
@@ -169,17 +247,18 @@ module Pinky
       end
 
       # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
-      # through FlowRun inside Current.transaction, on a store that only this step sees, made from the histories: the
-      # search shares no store, and never touches Current.store (#62). A refused flow keeps nothing, so the state is
-      # unchanged, and a refusal is judged against the part that gave it, with the state the flow had reached, and
-      # against the flow's own rules.
-      def play_flow(flow, system, histories, values, steps)
-        store = MemoryStore.new
-        ids = seed(store, histories)
+      # through FlowRun inside Current.transaction, on the state's own scratch store, which the block gives: the
+      # search shares no store, and never touches Current.store (#62). The scratch store keeps nothing of any
+      # transaction, so every flow step from the state starts from its histories, and what it reached is read inside
+      # the transaction (#77). A refused flow leaves the state unchanged, and a refusal is judged against the part that
+      # gave it, with the state the flow had reached, and against the flow's own rules.
+      def play_flow(flow, values, steps)
+        scratch = yield
+        ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         reached = unreached
         refused = unjudged
-        Current.transaction(store) do |transaction|
+        Current.transaction(scratch) do |transaction|
           outcome = FlowRun.new(flow).run(transaction, input)
           if outcome.is_a?(FlowRun::Refused)
             refused = refusal(outcome, transaction)
@@ -195,7 +274,7 @@ module Pinky
         # flow's own rules can make it justified (#74).
         if refused
           named, part, before, judged, at = refused
-          return judge(named, part, before, judged, steps, kept: kept(flow, histories, values, at, named.code))
+          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, values, at, named.code))
         end
 
         reached
@@ -209,22 +288,21 @@ module Pinky
 
       # The codes of every rule of the flow that it breaks with the part at `at` unguarded, if one names `code`: all of
       # them, so that the order rules are written in never changes a finding (#68). It is played as play_flow plays it, on
-      # a store of its own. If a part then refuses, the call is refused either way, so the guard isn't too strict: `code` is
-      # kept and the refusal isn't judged, as `judge` doesn't judge an operation that would be refused unguarded. If the
-      # flow raises, its rules justify nothing.
-      def kept(flow, histories, values, at, code)
+      # the state's scratch store, which keeps nothing of it. If a part then refuses, the call is refused either way, so
+      # the guard isn't too strict: `code` is kept and the refusal isn't judged, as `judge` doesn't judge an operation that
+      # would be refused unguarded. If the flow raises, its rules justify nothing.
+      def kept(flow, scratch, values, at, code)
         return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
 
-        store = MemoryStore.new
-        ids = seed(store, histories)
+        ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         codes = no_codes
-        Current.transaction(store) do |transaction|
+        Current.transaction(scratch) do |transaction|
           run = FlowRun.new(flow)
           outcome = run.play(transaction, input, unguarded: at)
           codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
           codes = [code] if outcome.is_a?(FlowRun::Refused)
-          # The store is this call's alone, and nothing of it is kept.
+          # The scratch store keeps nothing of it.
           Answer.new(value: {})
         end
         codes
@@ -234,15 +312,13 @@ module Pinky
 
       def no_codes = Array.new
 
-      # Writes the histories in the store, in the order they were created, and gives the store's id for each of the
-      # search's. Every event in the store names the store's ids, as the ones it appends will.
-      def seed(store, histories)
+      # Writes the histories in a scratch store's seeding transaction, in the order they were created, and gives the
+      # store's id for each of the search's. Every event in the store names the store's ids, as the ones it appends will.
+      def seed(transaction, histories)
         ids = Hash.new
-        store.transaction do |transaction|
-          histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
-          histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
-        end
-        ids
+        histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
+        histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
+        ids.freeze
       end
 
       # What a refusal inside a flow is judged with: the part's refusal, named, the part, the state of its aggregate at
@@ -262,6 +338,7 @@ module Pinky
       # so that the variable it starts has its type.
       def unreached = nil
       def unjudged = nil
+      def unseeded = nil
 
       # The system and its histories as the flow left them, by the search's ids. The aggregates that its parts created
       # are counted in the order of the parts, as a replay counts them.

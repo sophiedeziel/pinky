@@ -14,6 +14,8 @@ module Pinky
         @places: Hash[[kind, Symbol?], Array[Place]]
         @systems: Hash[Array[Run::Step], Search::system]
 
+        attr_reader systems: Hash[Array[Run::Step], Search::system]
+
         def initialize: () -> void
         def add: (Search::system system, Array[Run::Step] steps) -> void
         def of: (kind aggregate, Symbol? status) -> Array[Place]

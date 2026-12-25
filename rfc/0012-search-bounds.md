@@ -5,10 +5,11 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#75
 - **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`pinky.yml`
-  joins the public surface, and the contract file records how far a search got)
+  joins the public API, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
-  how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75)
+  how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -26,8 +27,8 @@ fixed in Pinky today, which include a cap of 10,000 states:
 - a to-do app, with 13 calls in two modules, is searched to the end in 320 states;
 - a shop, with 7 calls in two modules, needs 41,203. Its search stops at the cap, and the app can do nothing about it.
 
-Bounds are part of the claim (RFC 0007), so how an app writes them is public surface. `pnk check` needs that settled
-before it can report anything.
+Bounds are part of the claim (RFC 0007), so how an app writes them is part of the public API. `pnk check` needs that
+settled before it can report anything.
 
 ## Design
 
@@ -41,7 +42,7 @@ before it can report anything.
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |
 | **`states:`** | The most system states explored. Also called the **cap**. |
 | **exhausted** | Said of a search that finished: it reached every state within its bounds. The contract file and `--json` use the word; what a person reads says "stopped early" when it didn't. |
-| **steps covered** | The last level the search completed. It goes breadth-first, one step further at each level, so every state reachable in that many steps was reached and checked. For an exhausted search, it is `steps:`. |
+| **steps covered** | The last level the search completed. It goes breadth-first, one step further at each level, so every state reachable in that many steps was reached and checked. For an exhausted search, it is `steps:`. Model checkers call it the depth of the search, and some count states instead of steps. |
 
 ### Setting them
 
@@ -161,7 +162,7 @@ would stop with 4 of its 5 steps covered. A small app never gets near the cap, s
 
 - **a call with many fields.** Six integer fields with five values each make 15,625 calls on one aggregate. In a sketch, a
   search of 3 steps played 890,681 calls and found 165 states;
-- **a flow.** Each call to one copies the histories of the whole state, so its cost grows with the events in it.
+- **a flow.** Each call to one copies the event streams of the whole state, so its cost grows with the events in it.
 
 **So an app can be far below its cap and still wait too long.** A social network heavy on flows took 14 ms per state (see
 Prior art). At that speed, the default cap would take over 45 minutes. Such an app has two choices, and both are honest:

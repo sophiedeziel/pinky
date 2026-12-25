@@ -248,6 +248,118 @@ class ProofTest < Minitest::Test
     refute_match(/invariant that is missing|from nothing/, finding.message)
   end
 
+  # chirp's Write is only a part of a flow, and another module says whether its author exists.
+  # A flow finds the module of each part by its name, so both modules are given one.
+  def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post], also: [])
+    accounts = Module.new do
+      extend Pinky::Module
+      exposes :open, *also.map { |name| :"open_#{name.downcase}" }
+      offers :check_account, *also.map { |name| :"check_#{name.downcase}" }
+      also.each do |name|
+        made = const_set(:"#{name}Opened", Class.new(Pinky::Event))
+        kind = const_set(name, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(made) { |_| new(n: 0) } } })
+        const_set(:"Open#{name}", Class.new(Pinky::Operation) { creates kind; emits made; define_method(:decide) { |_| [made.new] } })
+        const_set(:"Check#{name}", Class.new(Pinky::Operation) { reads kind; answers :n })
+      end
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |_| new(n: 0) } } })
+      const_set(:Open, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_| [opened.new] } })
+      const_set(:CheckAccount, Class.new(Pinky::Operation) {
+        reads account
+        answers :n
+        input { field :text, String }
+        requires("the text is fine", refusal: :no, &check) if check
+      })
+    end
+    posts = Module.new do
+      extend Pinky::Module
+      offers :write unless shown.include?(:write)
+      exposes(*shown)
+      written = const_set(:Written, Class.new(Pinky::Event) { field :text, String; field :author_id, Pinky::Id })
+      post = const_set(:Post, Class.new(Pinky::Aggregate) {
+        field :text, String
+        invariant("a post is short") { |p| p.text.length <= 280 }
+        evolve { creates(written) { |event| new(text: event.text) } }
+      })
+      write = const_set(:Write, Class.new(Pinky::Operation) {
+        creates post
+        emits written
+        input do
+          field :author_id, Pinky::Id
+          field :text, String
+        end
+        answers :author_id
+        requires("the text is short", refusal: :too_long, &guard)
+        define_method(:decide) { |input| [written.new(text: input.text, author_id: input.author_id)] }
+      })
+      parts = { write: [write, {}], check: [accounts.const_get(:CheckAccount), order.first == :check ? {} : { account_id: :author_id }] }
+      const_set(:WritePost, Class.new(Pinky::Flow) {
+        also.each { |name| part(accounts.const_get(:"Check#{name}")) }
+        order.each { |name| part(parts[name][0], **parts[name][1]) }
+      })
+    end
+    [accounts, posts].each { |mod| const_set("Posting#{mod.object_id}", mod) }
+  end
+
+  def written(steps: 5, **)
+    accounts, posts = self.class.posting(**)
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps:)
+    findings(Proof.run(accounts, posts, bounds:).claims.find { |c| c.on == posts.const_get(:Post) }).first
+  end
+
+  def called(finding) = finding.run.steps.map { |step| step.operation.name.split("::").last }
+
+  def test_a_creation_that_is_only_offered_is_a_counterexample_through_an_exposed_flow
+    finding = written
+
+    assert_equal [:counterexample, 281, ["WritePost"]], [finding.kind, finding.input[:text].length, called(finding)]
+    assert_equal [:violation], finding.run.replay.map(&:verdict)
+    assert_match(/broke the rule "a post is short"/, finding.message)
+  end
+
+  def test_the_run_creates_first_what_an_earlier_part_needs
+    finding = written(order: %i[check write])
+
+    assert_equal [:counterexample, %w[Open WritePost]], [finding.kind, called(finding)]
+    assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
+  end
+
+  def test_a_flow_that_refuses_the_input_before_the_creation_gives_no_run
+    finding = written(order: %i[check write], check: proc { |_account, input| input.text.length <= 280 })
+
+    assert_equal [:unconfirmed, nil], [finding.kind, finding.run]
+    assert_match(/isn't exposed, so the search only calls it inside a flow/, finding.message)
+    refute_match(/pinky\.yml/, finding.message) # the flow ran: the bounds aren't too short
+  end
+
+  # Three aggregates have to exist first, so a run has 4 steps.
+  def test_bounds_too_short_for_any_flow_to_run_are_said_with_the_steps_it_needs
+    short, long = [2, 4].map { |steps| written(steps:, order: %i[check write], also: %w[Topic Place]) }
+
+    assert_equal :unconfirmed, short.kind
+    assert_match(/WritePost has it as a part, but the search accepted no run of it within 2 steps\. It needs at least 4 steps\./, short.message)
+    assert_match(/^Next: to find a run, raise steps: in pinky\.yml\./, short.message)
+    assert_equal [:counterexample, 4], [long.kind, long.run.size]
+  end
+
+  # The broken rule raises at once, so a part that comes later is never asked.
+  def test_a_part_after_the_creation_never_gets_to_refuse
+    finding = written(check: proc { |_account, _input| false })
+
+    assert_equal [:counterexample, ["WritePost"]], [finding.kind, called(finding)]
+    assert_equal [:violation], finding.run.replay.map(&:verdict)
+  end
+
+  def test_a_creation_that_is_exposed_too_has_a_run_that_calls_it
+    finding = written(shown: %i[write write_post])
+
+    assert_equal [:counterexample, ["Write"]], [finding.kind, called(finding)]
+  end
+
+  def test_a_creation_that_no_exposed_flow_reaches_is_unconfirmed
+    assert_equal :unconfirmed, written(shown: []).kind
+  end
+
   def words(state, input) = Proof::Words.new(state, input)
   def nobody(number) = Pinky::Internal.id(Pinky::Aggregate, "no. #{number}")
 

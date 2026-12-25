@@ -7,7 +7,8 @@
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #10) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
-  amended 2026-12-24 by RFC 0012 (search bounds an app can set)
+  amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -37,10 +38,10 @@ operation calls, each of those would break the definition.
 
 | Name | Meaning |
 |---|---|
-| **search** | Plays runs from the empty system, within bounds, and checks every rule after every step. |
+| **search** | Plays runs from the empty system, within bounds, and checks every rule after every step: bounded model checking. |
 | **proof** | Shows that no state the invariants allow, with any input, lets one step break a rule. |
 | **counterexample** | The shortest run found whose last step breaks a rule, or is refused without justification. |
-| **unconfirmed case** | A state and an input from the proof that break a rule, when no run explored reaches that state. |
+| **unconfirmed case** | A state and an input from the proof that break a rule, when no run explored reaches that state. The literature calls any such state a counterexample to induction (CTI), whether a run reaches it or not. |
 | **vacuous** | Said of a check that passed because it checked nothing, such as a rule that is true whatever the state. |
 | **guarantee level** | How strongly a rule is known to hold: proved, searched or checked at runtime (RFC 0004). |
 
@@ -174,7 +175,7 @@ bounds. A vacuous rule never counts as proved or searched, and neither does a ch
 
 ## Contract changes
 
-None yet. This RFC adds concepts. The RFCs that settle the command line and the report list the public surface.
+None yet. This RFC adds concepts. The RFCs that settle the command line and the report list the public API.
 
 ## Rule changes
 
