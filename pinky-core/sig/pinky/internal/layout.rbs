@@ -35,7 +35,7 @@ module Pinky
       def self.place: (Kind kind, String home, String name) -> String
 
       def initialize: (String folder) -> void
-      def load: () -> nil
+      def load: () -> Array[::Module & Pinky::Module]
 
       private
 

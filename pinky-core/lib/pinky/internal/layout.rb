@@ -111,6 +111,7 @@ module Pinky
         "app/#{home == "<module>" ? home : Names.snake(home).name}/#{file}"
       end
 
+      # Returns the app's modules, in the order of their pages.
       def load
         unless File.directory?("#{@folder}/app")
           Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
@@ -123,10 +124,9 @@ module Pinky
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
         folder = File.realpath(@folder)
         modules = check(sources, folder)
-        modules.each { |mod| mod.__send__(:loaded_from, folder) }
         Layout.unchecked.clear
         Layout.loaded = folder
-        nil
+        modules.each { |mod| mod.__send__(:loaded_from, folder) }
       end
 
       private
