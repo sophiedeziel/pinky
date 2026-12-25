@@ -83,7 +83,8 @@ module Pinky
         problem = "#{extra.first} isn't a field" if extra.any?
         problem ||= "it has methods of its own" if state.singleton_methods.any?
         problem ||= fields.filter_map { |field| field.problem(state.instance_variable_get(:"@#{field.name}")) }.first
-        return state.freeze unless problem
+        # A copy leaves behind what else was put on the object itself, such as a module it was extended with.
+        return state.dup.freeze unless problem
 
         fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}",
                   "end the block with new(…) or with(…), and declare every value as a field."

@@ -179,6 +179,19 @@ class AggregateTest < Minitest::Test
   def test_an_aggregate_does_not_inherit_from_another
     assert_misdeclared { Class.new(Pass) }
   end
+  def test_a_state_does_not_keep_a_module_it_was_extended_with
+    opened = Class.new(Pinky::Event)
+    marked = Module.new
+    kind = Class.new(Pinky::Aggregate) do
+      field :size, Integer
+      evolve { creates(opened) { |_| new(size: 1).dup.extend(marked) } }
+    end
+    state = kind.evolve.fold([opened.new])
+
+    refute_kind_of marked, state
+    assert_predicate state, :frozen?
+  end
+
   def test_evolve_gives_only_the_fields_and_each_one_fits
     opened = Class.new(Pinky::Event)
     [[->(copy) { copy.size = -1 }, /size must be at least 0, got -1/], [->(copy) { copy.size = nil }, /size must be an integer, got nil/],
