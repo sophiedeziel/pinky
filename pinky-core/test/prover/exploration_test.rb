@@ -247,9 +247,22 @@ class ExplorationTest < Minitest::Test
     ensure
       sleep(0.001)
       Thread.pass
+      2_000.times { Thread.pass }
       lock.unlock
     end
     refute_predicate lock, :locked?
+  end
+
+  # Ruby's TypeError is noted, and the code goes on. No other thread is involved, so nothing interrupts it.
+  def test_code_that_rescues_a_type_error_still_waits_as_it_likes
+    done = false
+
+    assert_no_translation do |a|
+      10.gcd(a) rescue 0
+      sleep(0.001)
+      done = true
+    end
+    assert done
   end
 
   # Pinky's own `dig` is what calls the lookup, and it is still the app's lookup.

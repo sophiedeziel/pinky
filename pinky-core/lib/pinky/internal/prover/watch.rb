@@ -137,7 +137,7 @@ module Pinky
           owner = event.defined_class
           return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
 
-          tell(walk, name) if walk.failure && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
+          tell(walk, name) if walk.ended_elsewhere? && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
           reason, next_step = answers_without_asking(name, owner, event.self)
           reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
           walk.stop(reason, next_step:) if reason && next_step

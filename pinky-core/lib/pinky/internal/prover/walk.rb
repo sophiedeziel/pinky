@@ -49,6 +49,7 @@ module Pinky
           @answers = {}
           @turns_not_taken = []
           @finished = false
+          @ended_elsewhere = false
           @thread = Thread.current
           @impure = false
         end
@@ -80,8 +81,14 @@ module Pinky
 
         # Settles how this path ends, and lets the code run on until its next question.
         def note(reason, kind: :cannot, next_step: REWRITE)
-          @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
+          @failure ||= begin
+            @ended_elsewhere = !here?
+            NoTranslation.new(reason:, location: app_location, kind:, next_step:)
+          end
         end
+
+        # Whether another thread ended this walk, so that the code may be waiting for an answer that never comes.
+        def ended_elsewhere? = @ended_elsewhere
 
         def write(reason, kind: :cannot, next_step: REWRITE)
           @written ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
@@ -92,6 +99,7 @@ module Pinky
           return if @failure
 
           @impure = true
+          @ended_elsewhere = !here?
           @failure = stopped.failure
         end
 

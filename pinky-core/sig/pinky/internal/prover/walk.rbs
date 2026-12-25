@@ -23,6 +23,7 @@ module Pinky
         @max_questions: Integer
         @answers: Hash[term, bool]
         @finished: bool
+        @ended_elsewhere: bool
         @thread: Thread
         @impure: bool
 
@@ -41,6 +42,7 @@ module Pinky
         def note_stopped: (Stopped | StoppedElsewhere stopped) -> void
         def finish: () -> void
         def finished?: () -> bool
+        def ended_elsewhere?: () -> bool
         def conditions: () -> Array[term]
 
         private
