@@ -194,17 +194,26 @@ class PnkTest < Minitest::Test
   def test_a_typo_shows_ruby_s_own_suggestion_and_a_short_path
     pnk("new", "todo")
     issue = "app/passes/operations/issue.rb"
-    { [issue, "creates Pass", "creats Pass"] => [/undefined method .creats. .*\(NoMethodError, at app\/passes\/operations\/issue\.rb:\d+\)$/, "creates"],
-      ["app/passes.rb", "exposes :issue", "expses :issue"] => [/undefined method .expses. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "exposes"],
-      [issue, "rides, Integer", "rides, Integr"] => [/#{issue} names .*Integr, which isn't loaded yet\./, "Integer"] }
-      .each do |(file, right, wrong), (words, suggestion)|
+    good = read("todo/#{issue}")
+    write("todo/#{issue}", good.sub("rides, Integer", "rides, Integr"))
+    err = assert_no_answer(/#{issue} names .*Integr, which isn't loaded yet\./, "console", inside: "todo")
+
+    assert_match(/\nRuby suggests Integer\.\nNext: /, err)
+    refute_includes err, @folder
+  end
+
+  # #116: a misspelled keyword is Pinky's own message, which names its line once.
+  def test_a_misspelled_keyword_names_the_closest_one
+    pnk("new", "todo")
+    [["app/passes/operations/issue.rb", "creates Pass", "creats Pass", "Passes::Issue", "creats", "creates"],
+     ["app/passes.rb", "exposes :issue", "expses :issue", "Passes", "expses", "exposes"]].each do |file, right, wrong, who, typo, meant|
       good = read("todo/#{file}")
       write("todo/#{file}", good.sub(right, wrong))
-      err = assert_no_answer(words, "console", inside: "todo")
+      err = assert_no_answer(/keyword #{typo}/, "console", inside: "todo")
       write("todo/#{file}", good)
 
-      assert_match(/\n(Did you mean\?  #{suggestion}|Ruby suggests #{suggestion}\.)\nNext: /, err)
-      refute_includes err, @folder
+      assert_match(/\A.*#{who} has no keyword #{typo}, at #{file}:\d+\. Did you mean #{meant}\? \(ArgumentError\)\nNext: write #{meant}\.\n\z/, err)
+      refute_match(/NoMethodError|NameError/, err)
     end
   end
 

@@ -250,7 +250,8 @@ class ProofTest < Minitest::Test
 
   # chirp's Write is only a part of a flow, and another module says whether its author exists.
   # A flow finds the module of each part by its name, so both modules are given one.
-  def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post], also: [])
+  def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post], also: [],
+                   marked: false, fails: false, answered: 0)
     accounts = Module.new do
       extend Pinky::Module
       exposes :open, *also.map { |name| :"open_#{name.downcase}" }
@@ -262,7 +263,7 @@ class ProofTest < Minitest::Test
         const_set(:"Check#{name}", Class.new(Pinky::Operation) { reads kind; answers :n })
       end
       opened = const_set(:Opened, Class.new(Pinky::Event))
-      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |_| new(n: 0) } } })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |_| new(n: answered) } } })
       const_set(:Open, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_| [opened.new] } })
       const_set(:CheckAccount, Class.new(Pinky::Operation) {
         reads account
@@ -278,6 +279,7 @@ class ProofTest < Minitest::Test
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String; field :author_id, Pinky::Id })
       post = const_set(:Post, Class.new(Pinky::Aggregate) {
         field :text, String
+        invariant("a post is marked") { |p| p.text.length <= 280 } if marked
         invariant("a post is short") { |p| p.text.length <= 280 }
         evolve { creates(written) { |event| new(text: event.text) } }
       })
@@ -287,10 +289,15 @@ class ProofTest < Minitest::Test
         input do
           field :author_id, Pinky::Id
           field :text, String
+          field :n, Integer if fails
         end
         answers :author_id
         requires("the text is short", refusal: :too_long, &guard)
-        define_method(:decide) { |input| [written.new(text: input.text, author_id: input.author_id)] }
+        define_method(:decide) do |input|
+          raise "no room for #{input.n}" if fails && input.text.length > 280
+
+          [written.new(text: input.text, author_id: input.author_id)]
+        end
       })
       parts = { write: [write, {}], check: [accounts.const_get(:CheckAccount), order.first == :check ? {} : { account_id: :author_id }] }
       const_set(:WritePost, Class.new(Pinky::Flow) {
@@ -301,10 +308,11 @@ class ProofTest < Minitest::Test
     [accounts, posts].each { |mod| const_set("Posting#{mod.object_id}", mod) }
   end
 
-  def written(steps: 5, **)
+  def written(steps: 5, rule: "a post is short", **)
     accounts, posts = self.class.posting(**)
     bounds = Pinky::Internal::Search::BOUNDS.with(steps:)
-    findings(Proof.run(accounts, posts, bounds:).claims.find { |c| c.on == posts.const_get(:Post) }).first
+    claims = Proof.run(accounts, posts, bounds:).claims
+    findings(claims.find { |c| c.on == posts.const_get(:Post) && c.rule.sentence == rule }).first
   end
 
   def called(finding) = finding.run.steps.map { |step| step.operation.name.split("::").last }
@@ -314,7 +322,25 @@ class ProofTest < Minitest::Test
 
     assert_equal [:counterexample, 281, ["WritePost"]], [finding.kind, finding.input[:text].length, called(finding)]
     assert_equal [:violation], finding.run.replay.map(&:verdict)
-    assert_match(/broke the rule "a post is short"/, finding.message)
+    assert_equal finding.run.replay.last.message, finding.message
+    assert_match(/Write broke the rule "a post is short"/, finding.message)
+  end
+
+  # CheckAccount answers n: 12345, so the run passes it, and Z3, which is free to choose n, has another.
+  def test_the_message_has_what_the_run_passed_for_a_field_that_an_earlier_part_answers
+    finding = written(order: %i[check write], fails: true, answered: 12_345)
+
+    assert_equal [:counterexample, %w[Open WritePost]], [finding.kind, called(finding)]
+    assert_match(/Write raised RuntimeError: no room for 12345\./, finding.message)
+  end
+
+  # Both rules break, and production raises for the first: the run is filed there, and not under the second.
+  def test_a_run_that_breaks_another_rule_first_is_filed_under_that_rule
+    first, second = ["a post is marked", "a post is short"].map { |rule| written(rule:, marked: true) }
+
+    assert_equal :counterexample, first.kind
+    assert_match(/broke the rule "a post is marked"/, first.message)
+    assert_equal [:unconfirmed, nil], [second.kind, second.run]
   end
 
   def test_the_run_creates_first_what_an_earlier_part_needs

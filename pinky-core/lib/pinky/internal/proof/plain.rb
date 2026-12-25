@@ -5,15 +5,36 @@ module Pinky
     class Proof
       # Plays one step as plain Ruby, with real values, to see whether it goes wrong as the prover said.
       module Plain
-        # What a run says when the creation fails with this input, or nil when it doesn't. It names the first rule that
-        # breaks.
-        def self.failure(operation, input)
-          Current.judging { Transition.new(operation).run(nil, operation.input.new(**input)) }
+        # The file that runs the app's code in a step.
+        STEP = File.expand_path("../transition.rb", __dir__.to_s)
+
+        # What the creation raises with this input, judged against this rule alone, or nil when it raises nothing.
+        def self.raised(operation, rule, input)
+          Current.judging { Transition.new(operation).judge(nil, operation.input.new(**input), only: rule) }
           nil
-        rescue Violation => e
-          e.message
-        rescue Run::Failure => e
-          Run.error(e).message
+        rescue Violation, Run::Failure => e
+          e
+        end
+
+        # Whether two errors are one bug: of one class, with the same message, or raised at the same lines of the app, since
+        # a message may name a value. An error that Pinky's own step raises has no line of the app.
+        def self.same?(one, other)
+          return false unless one.class == other.class
+
+          lines = app_lines(one)
+          one.message == other.message || (!lines.empty? && lines == app_lines(other))
+        end
+
+        # Where an error was raised, up to the step that ran the app's code.
+        def self.app_lines(error)
+          error.backtrace_locations.to_a.take_while { |line| line.absolute_path != STEP }.map(&:to_s)
+        end
+
+        # What a finding says of an error that the app's code raised.
+        def self.error(operation, error)
+          return error.message if error.is_a?(Violation)
+
+          "#{operation} raised #{error.class}: #{error.message}.\nNext: correct the code, or refuse this call with a guard."
         end
 
         # The PastLimit of the state after, when this step can't be built for one, or nil.
@@ -30,10 +51,8 @@ module Pinky
         def self.problem(operation, rule, before, input)
           outcome = Current.judging { Transition.new(operation).judge(before, operation.input.new(**input), only: rule) }
           outcome.message(operation) if outcome.is_a?(Transition::Broken) && outcome.rule.equal?(rule)
-        rescue Violation => e
-          e.message
-        rescue Run::Failure => e
-          "#{operation} raised #{e.class}: #{e.message}.\nNext: correct the code, or refuse this call with a guard."
+        rescue Violation, Run::Failure => e
+          error(operation, e)
         end
       end
     end

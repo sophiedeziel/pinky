@@ -27,6 +27,8 @@ module Pinky
     # A set of named values, declared with `field :name, Type`. A value is immutable, compares by value, and makes a
     # changed copy with `with`. Every field is required.
     class Value
+      extend Keywords
+
       class << self
         def field(name, type, min: nil, max: nil)
           declared = Field.declare(name, type, min:, max:)
@@ -94,6 +96,8 @@ module Pinky
         end
 
         private
+
+        def pinky_keywords = %i[field]
 
         def own_fields = (@own_fields ||= [])
       end

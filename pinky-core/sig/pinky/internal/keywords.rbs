@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    module Keywords : Object
+      KEEPS_LOCATIONS: bool
+      OWN: String
+
+      private
+
+      # escape: Ruby hands over whatever the unknown call was given.
+      def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+      def pinky_declaring?: (Thread::Backtrace::Location line) -> bool
+      def pinky_keywords: () -> Array[Symbol]
+      def pinky_body: () -> String
+    end
+  end
+end

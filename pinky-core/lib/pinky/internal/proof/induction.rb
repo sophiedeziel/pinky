@@ -151,16 +151,27 @@ module Pinky
           end
         end
 
-        # A counterexample when the part breaks the rule with what the flow gives it, and the run fails as that part does.
+        # A counterexample when the run, played as plain Ruby, goes wrong at its last step in the way judged here: that step
+        # breaks this rule first, or fails with the error that this rule's step raises. What Z3 found only chose the run, so
+        # the message is what the replay raised.
         def play_flow(path, part, run, found)
           values = run.steps.fetch(-1).values
+          raised = unraised
+          return unless goes_wrong?(run) { |error| raised = error } && raised
+
           # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
           input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
-          problem = Plain.problem(@operation, @rule, nil, input) or return
-          return unless goes_wrong?(run, Plain.failure(@operation, input))
-
-          told(path, Finding.new(kind: :counterexample, state: nil, input: values, run:, message: problem), input, values)
+          message = case raised
+                    when Transition::BrokenRule then raised.message if raised.by == @operation && raised.rule.equal?(@rule)
+                    else
+                      expected = Plain.raised(@operation, @rule, input)
+                      Plain.error(@operation, raised) if expected && Plain.same?(expected, raised)
+                    end
+          told(path, Finding.new(kind: :counterexample, state: nil, input: values, run:, message:), input, values) if message
         end
+
+        # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.
+        def unraised = nil
 
         # The exposed flows that have the operation as a part.
         def calling_flows = @flows.select { |flow| flow.parts.any? { |part| part.operation == @operation } }
@@ -220,12 +231,11 @@ module Pinky
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
-        # With `message`, the last step must fail with it.
-        def goes_wrong?(run, message = nil)
-          outcomes = run.replay
+        # The block, if any, is given what was raised.
+        def goes_wrong?(run, &raised)
+          outcomes = run.replay(&raised)
           last = outcomes.fetch(-1)
-          outcomes[...-1].to_a.all? { |outcome| outcome.verdict == :accepted } && %i[violation error].include?(last.verdict) &&
-            (message.nil? || last.message == message)
+          outcomes[...-1].to_a.all? { |outcome| outcome.verdict == :accepted } && %i[violation error].include?(last.verdict)
         end
 
         def unconfirmed(path)

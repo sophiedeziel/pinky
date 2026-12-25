@@ -50,6 +50,8 @@ module Pinky
 
       private
 
+      def pinky_keywords = [*super, :evolve, :invariant, :machine]
+
       # A subclass would have the fields without the rules, so there is none.
       def inherited(kind)
         super
