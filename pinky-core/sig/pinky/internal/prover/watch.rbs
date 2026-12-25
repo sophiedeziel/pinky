@@ -5,6 +5,7 @@ module Pinky
         PURE: String
         HANDS_OVER: Hash[::Module, Array[Symbol]?]
         IN_RUBY: Array[UnboundMethod]
+        WAITS: Array[Symbol]
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
@@ -13,6 +14,7 @@ module Pinky
         EXCEPTION: Array[::Module]
 
         @walk: Walk?
+        @told: bool
         @thread: Thread
         @raising_at: Integer?
 
@@ -29,6 +31,7 @@ module Pinky
 
         def called: (TracePoint event) -> void
         def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
+        def tell: (Walk walk, Symbol? name) -> void
         def called_elsewhere: (Walk walk, Symbol? name, ::Module? owner, top object) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool
         def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?

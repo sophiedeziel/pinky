@@ -175,6 +175,47 @@ class ExplorationTest < Minitest::Test
     end
   end
 
+  # From the review of the fix: the walk had failed, the worker's next question ended it, and the code waited for ever.
+  def test_a_worker_that_ends_the_walk_goes_on_and_the_code_does_not_wait
+    table = { 7 => true }.compare_by_identity
+    [->(a) { table.key?(a) || a == 13 }, ->(a) { table.key?(a); a.bit_length < 3 }, ->(a) { a.bit_length < 3 }].each do |lookup|
+      asked = answered = nil
+      worker = Thread.new do
+        loop do
+          next Thread.pass unless asked
+
+          value, = asked
+          asked = nil
+          answered = [(lookup.call(value) rescue false)]
+        end
+      end
+      polling = lambda do |a|
+        answered = nil
+        asked = [a]
+        Thread.pass until answered
+        answered.first
+      end
+
+      Timeout.timeout(20) { assert_no_translation(&polling) }
+      assert_predicate worker, :alive?
+      assert_equal false, polling.call(100)
+    ensure
+      worker&.kill
+    end
+  end
+
+  # The worker is gone, and the code would wait for ever.
+  def test_code_that_waits_for_a_thread_that_ended_is_stopped
+    asked = nil
+    Thread.report_on_exception = false
+    worker = Thread.new { Thread.pass until asked; asked.first.bit_length }
+
+    Timeout.timeout(20) { assert_no_translation { |a| asked = [a]; Thread.pass until false } }
+  ensure
+    Thread.report_on_exception = true
+    worker&.kill
+  end
+
   def test_waiting_for_another_thread_has_no_translation
     queue = Queue.new([1])
     done = Thread.new { 1 }.tap(&:join)

@@ -17,6 +17,17 @@ module Pinky
           end
         end
 
+        # The same in another thread than the walk's, where the walk can't stop the code. It is an ordinary error there, so
+        # that a worker of the app goes on after it.
+        class StoppedElsewhere < StandardError
+          attr_reader :failure
+
+          def initialize(failure)
+            super(failure.message)
+            @failure = failure
+          end
+        end
+
         CHANGING = "it doesn't do the same thing each time it runs"
         KEPT = "it keeps an unknown value after its path has ended"
         # Frames of Pinky itself and of Ruby's own library say nothing about the app's code.
@@ -38,20 +49,27 @@ module Pinky
           @answers = {}
           @turns_not_taken = []
           @finished = false
+          @thread = Thread.current
           @impure = false
         end
 
         # Yes or no to a condition. The same question gets the same answer all along a path.
         def yes?(condition)
           kept if finished?
-          raise Stopped, failure if failure
+          if failure
+            return false unless here? # The walk has failed, so no answer matters, and the code may wait for this thread.
+
+            raise Stopped, failure
+          end
 
           @answers.fetch(condition) { @answers[condition] = answer(condition) }
         end
 
         def stop(reason, kind: :cannot, next_step: REWRITE)
-          note(reason, kind:, next_step:)
-          raise Stopped, failure
+          failed = note(reason, kind:, next_step:)
+          raise Stopped, failed if here?
+
+          raise StoppedElsewhere, failed
         end
 
         # Stops for a value of another walk: the code kept it.
@@ -96,6 +114,8 @@ module Pinky
         end
 
         private
+
+        def here? = Thread.current.equal?(@thread)
 
         def answer(condition)
           position = @answers.size

@@ -8,6 +8,12 @@ module Pinky
           def initialize: (NoTranslation failure) -> void
         end
 
+        class StoppedElsewhere < StandardError
+          attr_reader failure: NoTranslation
+
+          def initialize: (NoTranslation failure) -> void
+        end
+
         CHANGING: String
         KEPT: String
         PURE: String
@@ -17,6 +23,7 @@ module Pinky
         @max_questions: Integer
         @answers: Hash[term, bool]
         @finished: bool
+        @thread: Thread
         @impure: bool
 
         attr_reader failure: NoTranslation?
@@ -31,13 +38,14 @@ module Pinky
         def kept: () -> bot
         def note: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
         def write: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
-        def note_stopped: (Stopped stopped) -> void
+        def note_stopped: (Stopped | StoppedElsewhere stopped) -> void
         def finish: () -> void
         def finished?: () -> bool
         def conditions: () -> Array[term]
 
         private
 
+        def here?: () -> bool
         def answer: (term condition) -> bool
         def repeat: (term condition, term expected, bool answer) -> bool
         def app_location: () -> String
