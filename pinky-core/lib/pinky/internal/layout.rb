@@ -119,7 +119,8 @@ module Pinky
                                    *("Ruby suggests #{meant.join(" or ")}." if meant.any?), "Next: #{next_step}"].join("\n"))
         # The line at fault is the file's, not one of load_app's.
         wrong.set_backtrace(error.backtrace || [])
-        raise wrong
+        # Without the cause, which Ruby would print after this message, with a backtrace of its own.
+        raise wrong, cause: nil
       end
 
       # The Pinky module whose folder is `home`, if there is one.

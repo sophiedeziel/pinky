@@ -295,6 +295,18 @@ class LoadAppTest < Minitest::Test
                    "open the module, then the class: module Passes")
   end
 
+  # Ruby prints an error's cause after it, and a beginner reads the second one.
+  def test_a_name_that_is_not_loaded_is_printed_once
+    ferry
+    open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Aggregate\n  field :id, Nope\nend\n"
+    write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+
+    refute_predicate status, :success?
+    assert_match(/^Next: move the class in app\/passes\/aggregates\/void\.rb/, err)
+    refute_includes err, "NameError"
+  end
+
   def test_a_file_that_does_not_define_what_its_name_says
     ferry
     write "app/passes/operations/void.rb", ""
