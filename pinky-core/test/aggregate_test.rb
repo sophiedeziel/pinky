@@ -192,6 +192,19 @@ class AggregateTest < Minitest::Test
     assert_predicate state, :frozen?
   end
 
+  def test_a_text_given_to_a_changed_copy_is_plain_too
+    opened = Class.new(Pinky::Event)
+    loud = Class.new(String) { def empty? = true }
+    kind = Class.new(Pinky::Aggregate) do
+      attr_writer :text
+      field :text, String
+      evolve { creates(opened) { |_| new(text: "a").dup.tap { |copy| copy.text = loud.new("abc") } } }
+    end
+    text = kind.evolve.fold([opened.new]).text
+
+    assert_equal [String, "abc", false, true], [text.class, text, text.empty?, text.frozen?]
+  end
+
   # A copy made by `dup` would run it after the limits were checked.
   def test_a_state_is_kept_as_it_was_checked
     opened = Class.new(Pinky::Event)

@@ -57,7 +57,7 @@ module Pinky
       # built doesn't show that production has none.
       def self.state(aggregate, values, status)
         state = aggregate.allocate
-        values.each { |name, value| state.instance_variable_set(:"@#{name}", value) }
+        values.each { |name, value| state.instance_variable_set(:"@#{name}", String === value ? Value.plain(value) : value) }
         machine = aggregate.machine
         state.instance_variable_set(:"@#{machine.name}", status) if machine
         state.freeze

@@ -91,10 +91,14 @@ module Pinky
       end
 
       # The same values in a new object, which leaves behind what else was put on the old one, such as a module it was
-      # extended with. `dup` would run the app's own code after the values were checked.
+      # extended with. `dup` would run the app's own code after the values were checked. A text is made plain again, since a
+      # changed copy can have been given another.
       def copy(state, names)
         copied = @blank.call
-        names.each { |name| copied.instance_variable_set(:"@#{name}", state.instance_variable_get(:"@#{name}")) }
+        names.each do |name|
+          value = state.instance_variable_get(:"@#{name}")
+          copied.instance_variable_set(:"@#{name}", value.is_a?(String) ? Value.plain(value) : value)
+        end
         copied.freeze
       end
 
