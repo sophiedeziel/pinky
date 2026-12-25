@@ -218,6 +218,7 @@ end
 require_relative "proof/ending"
 require_relative "proof/unknowns"
 require_relative "proof/plain"
+require_relative "proof/words"
 require_relative "proof/assumed"
 require_relative "proof/reached"
 require_relative "proof/induction"

@@ -136,9 +136,10 @@ module Pinky
         def unconfirmed_message(problem, before, input)
           return unconfirmed_creation(problem, input) unless before
 
+          words = Words.new(before, input)
           <<~TEXT.chomp
             #{problem.split("\nNext: ").first}
-            This happens from #{before.inspect} with #{input.inspect}. #{why_unconfirmed}
+            This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
             Next: if a run can, correct the operation or its guards#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
           TEXT
@@ -148,8 +149,8 @@ module Pinky
         def unconfirmed_creation(problem, input)
           <<~TEXT.chomp
             #{problem.split("\nNext: ").first}
-            This happens when it creates with #{input.inspect}. #{why_unconfirmed}
-            Next: refuse this input with a guard of #{@operation}, or correct its decide or evolve. It is judged by itself, whatever a flow gives it.
+            This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}
+            Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it.
           TEXT
         end
 
@@ -166,8 +167,9 @@ module Pinky
         end
 
         def fault(state, input, run)
+          words = Words.new(state, input)
           Finding.new(kind: :fault, state:, input:, run:,
-                      message: "Pinky's prover says that #{@operation} goes wrong from #{state.inspect} with #{input.inspect}, but playing " \
+                      message: "Pinky's prover says that #{@operation} goes wrong from #{words.state} with #{words.input}, but playing " \
                                "it again as plain Ruby shows nothing wrong.\n" \
                                "Next: check that the code gives the same answer each time. If it does, report this to Pinky: it is a bug in Pinky.")
         end

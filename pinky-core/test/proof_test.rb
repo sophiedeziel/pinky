@@ -243,8 +243,26 @@ class ProofTest < Minitest::Test
 
     assert_equal [:unconfirmed, 281], [finding.kind, finding.input[:text].length]
     assert_match(/^This happens when it creates with .* isn't exposed/, finding.message)
-    assert_equal ["Next: refuse this input with a guard of"], finding.message.scan(/^Next: refuse this input with a guard of/)
+    assert_match(/^Next: correct its decide or evolve, or refuse this input with a guard\./, finding.message)
+    assert_includes finding.message, "with {text: \"#{"a" * 40}…\" (281 characters)}"
     refute_match(/invariant that is missing|from nothing/, finding.message)
+  end
+
+  def words(state, input) = Proof::Words.new(state, input)
+  def nobody(number) = Pinky::Internal.id(Pinky::Aggregate, "no. #{number}")
+
+  def test_the_words_of_a_finding_are_for_a_person
+    post = Posts.const_get(:Post).new(text: "a" * 41, author: nobody(0), edits: 2)
+
+    assert_equal "#<ProofTest::Posts::Post text: \"#{"a" * 40}…\" (41 characters), author: an id that names no aggregate, edits: 2>",
+                 words(post, {}).state
+    assert_equal ["nothing", "{}", "{text: \"#{"a" * 40}\"}"], [words(nil, {}).state, words(nil, {}).input, words(nil, { text: "a" * 40 }).input]
+  end
+
+  # A rule such as "nobody follows themself" depends on it.
+  def test_the_words_tell_two_unknown_ids_apart
+    assert_equal "{a: an id that names no aggregate (A), b: an id that names no aggregate (B), c: an id that names no aggregate (A)}",
+                 words(nil, { a: nobody(0), b: nobody(7), c: nobody(0) }).input
   end
 
   def test_without_an_operation_that_creates_nothing_is_proved
