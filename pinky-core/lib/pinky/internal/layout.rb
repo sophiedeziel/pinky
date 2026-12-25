@@ -27,6 +27,34 @@ module Pinky
         @folder = File.expand_path(folder)
       end
 
+      # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
+      # refused, and so is an autoload, which would add one at its first use.
+      def self.refuse_later(mod, constant, folder)
+        if mod.autoload?(constant, false)
+          Internal.misdeclared "#{mod}::#{constant} is left to autoload, and an app is loaded whole",
+                               "remove the autoload, and require the file instead."
+        end
+
+        found = mod.const_get(constant, false)
+        kind = KINDS.find { |each_kind| found < each_kind.base } if found.is_a?(::Class)
+        return unless kind
+
+        # Another name for a class of the app adds nothing.
+        own = found.to_s
+        return if own != "#{mod}::#{constant}" && Object.const_source_location(own)&.first.to_s.start_with?("#{folder}/app/")
+
+        file, = mod.const_source_location(constant, false)
+        Internal.misdeclared "#{file.to_s.delete_prefix("#{folder}/")} adds #{mod}::#{constant}, #{kind.one}, " \
+                             "after the app was loaded, so nothing checks its place",
+                             "move it to #{place(kind, mod.to_s, constant.name)}."
+      end
+
+      # The file that a class of `kind` goes in.
+      def self.place(kind, home, name)
+        file = kind.place.end_with?("/") ? "#{kind.place}#{Names.snake(name)}.rb" : kind.place
+        "app/#{home == "<module>" ? home : Names.snake(home).name}/#{file}"
+      end
+
       def load
         unless File.directory?("#{@folder}/app")
           Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
@@ -35,7 +63,9 @@ module Pinky
         sources = files("app").map { |path| source(path) }
                               .sort_by { |source| [ORDER.index(source.kind) || 0, source.path.b] }
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
-        check(sources)
+        modules = check(sources)
+        folder = File.realpath(@folder)
+        modules.each { |mod| mod.__send__(:loaded_from, folder) }
         nil
       end
 
@@ -94,6 +124,13 @@ module Pinky
         not_loaded(source, missing, before, e)
       end
 
+      # The file that Ruby's line is in, which is another one when `source` required it.
+      def failed_in(source, error)
+        file = error.backtrace&.first.to_s[/\A(.+?):\d+/, 1]
+        root = "#{File.realpath(@folder)}/"
+        file&.start_with?(root) ? file.delete_prefix(root) : source.path
+      end
+
       def not_loaded(source, missing, before, error)
         loaded = (before.map(&:kind).uniq - [source.kind]).map do |kind|
           case kind
@@ -105,16 +142,17 @@ module Pinky
         # `class Passes::Issue` looks for Pass in Passes::Issue, though Passes has it.
         home = module_of(source.home)
         compact = home && missing.start_with?("#{home}::") && home.const_defined?(missing.split("::").last.to_s, false)
+        path = failed_in(source, error)
         next_step = if compact
                       "open the module, then the class: module #{home}, and the class inside it."
                     elsif source.kind.is_a?(Symbol)
-                      "take what needs it out of #{source.path}, which loads before every kind, or correct the name."
+                      "take what needs it out of #{path}, which loads before every kind, or correct the name."
                     else
-                      "move the class in #{source.path} to the folder of its kind. If it is there already, correct the name."
+                      "move the class in #{path} to the folder of its kind. If it is there already, correct the name."
                     end
         # Ruby's own suggestion, in words that pnk won't take for its own and print again.
         meant = error.detailed_message(highlight: false)[/^Did you mean\?(.*)/m, 1].to_s.split
-        wrong = ArgumentError.new(["#{source.path} names #{missing}, which #{compact ? "it doesn't find" : "isn't loaded yet"}.",
+        wrong = ArgumentError.new(["#{path} names #{missing}, which #{compact ? "it doesn't find" : "isn't loaded yet"}.",
                                    "Loaded before it: #{loaded.empty? ? "nothing" : loaded.join(", ")}.",
                                    *("Ruby suggests #{meant.join(" or ")}." if meant.any?), "Next: #{next_step}"].join("\n"))
         # The line at fault is the file's, not one of load_app's.
@@ -138,10 +176,22 @@ module Pinky
       def check(sources)
         check_limits if sources.any? { |source| source.kind == :limits }
         modules = sources.filter_map { |source| page_module(source) if source.kind == :page }
+        modules.each { |mod| check_autoloads(mod) }
+        # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
+        # their places sees every class that a call can reach.
+        modules.each { |mod| [*mod.exposes, *mod.offers].each { |name| mod.__send__(:operation, name) } }
         defining = check_classes(sources, modules.map(&:to_s))
         sources.each { |source| check_defines(source) unless defining.include?(source.path) }
-        # A module's own look-up, which raises for a name that nothing defines.
-        modules.each { |mod| [*mod.exposes, *mod.offers].each { |name| mod.__send__(:operation, name) } }
+        modules
+      end
+
+      # Nothing waits for its first use, since nothing would check it (RFC 0011).
+      def check_autoloads(mod)
+        name = mod.__send__(:inside).find { |constant| mod.autoload?(constant, false) }
+        return unless name
+
+        Internal.misdeclared "#{mod}::#{name} is left to autoload, and an app is loaded whole",
+                             "remove the autoload, and define it in a file under app/ or require it from app.rb."
       end
 
       def check_limits
@@ -156,8 +206,15 @@ module Pinky
       end
 
       def page_module(source)
-        module_of(source.home) ||
-          Internal.misdeclared("#{source.path} doesn't define the module #{camel(source.home)}, with extend Pinky::Module",
+        found = module_of(source.home)
+        return found if found
+
+        small = Names.snake(source.home).name
+        if small != source.home && module_of(small)
+          Internal.misdeclared "#{source.path} is a module's page, and a file is named in small letters",
+                               "name the file #{small}.rb."
+        end
+        Internal.misdeclared("#{source.path} doesn't define the module #{camel(source.home)}, with extend Pinky::Module",
                                "define it, or move the file out of app/, such as to lib/.")
       end
 
@@ -171,26 +228,29 @@ module Pinky
             path = written[File.exist?(file) ? File.realpath(file) : file]
             next unless path || (parts.size > 1 && modules.include?(parts.first))
 
-            check_place(kind, parts, path || file.delete_prefix("#{@folder}/"))
+            check_place(kind, parts, path || file.delete_prefix("#{@folder}/"), loaded: !path.nil?)
             path
           end
         end
       end
 
-      def check_place(kind, parts, path)
-        home = parts.size > 1 && parts.first != "Limits" ? Names.snake(parts.first).name : "<module>"
-        place = kind.place.end_with?("/") ? "#{kind.place}#{Names.snake(parts.last)}.rb" : kind.place
-        expected = "app/#{home}/#{place}"
-        return if parts.size == 2 && path == expected
+      # `loaded` is false for a file that Pinky didn't load, which `module_eval` may name although nothing is there.
+      def check_place(kind, parts, path, loaded:)
+        home = parts.size > 1 && parts.first != "Limits" ? parts.first.to_s : "<module>"
+        expected = Layout.place(kind, home, parts.last.to_s)
+        return if loaded && parts.size == 2 && path == expected
 
         next_step = if parts.size == 1
                       "move it to #{expected}, and open its module around it."
-                    elsif path == expected
+                    elsif path != expected
+                      "move it to #{expected}."
+                    elsif loaded
                       "define it right inside module #{parts.first}, not inside another constant."
                     else
-                      "move it to #{expected}."
+                      "write #{expected}, and define it there."
                     end
-        Internal.misdeclared "#{parts.join("::")}, #{kind.one}, is defined in #{path}", next_step
+        unread = ", which Pinky didn't load" unless loaded
+        Internal.misdeclared "#{parts.join("::")}, #{kind.one}, is defined in #{path}#{unread}", next_step
       end
 
       # The name and the file of every class under `base`, by file.
@@ -198,7 +258,7 @@ module Pinky
         base.subclasses.flat_map { |found| [*defined_in(found), *classes(found)] }.sort_by { |name, file| [file, name] }
       end
 
-      # A class is defined where its constant is first assigned. Nothing for a class that no constant leads to.
+      # A class is defined where its constant was last assigned. Nothing for a class that no constant leads to.
       def defined_in(found)
         name = found.name
         return [] unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)

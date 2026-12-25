@@ -321,6 +321,85 @@ class LoadAppTest < Minitest::Test
     assert_refused(/Passes shows void, but has no Void/, "correct the name.")
   end
 
+  def test_nothing_of_a_module_is_left_to_autoload
+    ferry
+    write "lib/void.rb", "module Passes\n  class Void < Pinky::Operation\n  end\nend\n"
+    # Exposed or not, and also a constant that is no class of a kind.
+    ["exposes :void\n  autoload :Void", "autoload :Void", "autoload :Helper"].each do |lines|
+      page "Passes", "  #{lines}, File.expand_path(\"../lib/void.rb\", __dir__)\n"
+      assert_refused(/Passes::(Void|Helper) is left to autoload/, "remove the autoload")
+    end
+  end
+
+  # Code that app.rb requires after load_app, as RFC 0013 allows.
+  def run_after(code)
+    write "lib/more.rb", code
+    write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\nrequire_relative \"lib/more\"\n"
+    Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+  end
+
+  def test_a_class_added_after_load_app_is_refused
+    ferry
+    # The page has no exposes line, so that the last file may write one.
+    page "Passes"
+    operation = "  class Void < Pinky::Operation\n  end\n"
+    outside = "  ::Outside = Class.new(Pinky::Operation)\n  Void = ::Outside\n"
+    [operation, "#{operation}  exposes :void\n", "  Void = Class.new(Pinky::Operation)\n", outside].each do |body|
+      _, err, status = run_after("module Passes\n#{body}end\n")
+
+      refute_predicate status, :success?, body
+      assert_match(%r{lib/more\.rb adds Passes::Void, an operation, after the app was loaded}, err)
+      assert_match(%r{^Next: move it to app/passes/operations/void\.rb\.$}, err)
+    end
+    _, err, = run_after("module Passes\n  autoload :Void, \"void\"\nend\n")
+    assert_match(/Passes::Void is left to autoload/, err)
+  end
+
+  def test_code_required_after_load_app_may_call_the_modules
+    ferry
+    out, err, status = run_after(<<~RUBY)
+      module Report
+        Row = Data.define(:rides)
+        def self.row = Row.new(rides: Passes.show_pass(pass_id: Passes.issue(rides: 2).value[:pass_id]).value[:rides_left])
+      end
+      module Passes
+        MOST = 3
+        Again = Issue
+      end
+      p Report.row.rides
+    RUBY
+
+    assert_predicate status, :success?, err
+    assert_equal "2\n", out
+  end
+
+  def test_a_class_evaluated_under_the_name_of_a_file_that_is_not_there
+    ferry
+    open_module "app/passes/flows/refund.rb", "Passes", <<~RUBY
+      class Refund < Pinky::Flow
+        part UseRides
+      end
+      module_eval "class Void < Pinky::Operation; end", File.expand_path("../operations/void.rb", __dir__)
+    RUBY
+
+    assert_refused(%r{Passes::Void, an operation, is defined in app/passes/operations/void\.rb, which Pinky didn't load},
+                   "write app/passes/operations/void.rb")
+  end
+
+  def test_a_page_named_with_a_capital
+    ferry
+    page "Zeta", path: "app/Zeta.rb"
+    assert_refused(%r{app/Zeta\.rb is a module's page}, "name the file zeta.rb.")
+  end
+
+  def test_a_name_error_in_a_file_that_another_requires_names_that_file
+    ferry
+    open_module "app/passes/aggregates/void.rb", "Passes", "require_relative \"../flows/refund\"\n"
+    open_module "app/passes/flows/refund.rb", "Passes", "class Refund < Pinky::Flow\n  part Nope\nend\n"
+
+    assert_refused(%r{\Aapp/passes/flows/refund\.rb names Passes::Refund::Nope}, "app/passes/flows/refund.rb")
+  end
+
   def test_limits_are_a_plain_module
     write "app/limits.rb", "module Limits\n  extend Pinky::Module\nend\n"
     assert_refused(/no module can be called Limits/, "make it a plain Ruby module")

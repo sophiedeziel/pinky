@@ -23,6 +23,9 @@ module Pinky
 
       @folder: String
 
+      def self.refuse_later: (::Module & Pinky::Module mod, Symbol constant, String folder) -> void
+      def self.place: (Kind kind, String home, String name) -> String
+
       def initialize: (String folder) -> void
       def load: () -> nil
 
@@ -34,13 +37,15 @@ module Pinky
       def kind_at: (String path, String home) -> Kind
       def cant_place: (String path, String why, String next_step) -> bot
       def run: (Source source, Array[Source] before) -> void
+      def failed_in: (Source source, NameError[top] error) -> String
       def not_loaded: (Source source, String missing, Array[Source] before, NameError[top] error) -> bot
       def module_of: (String home) -> (::Module & Pinky::Module)?
-      def check: (Array[Source] sources) -> void
+      def check: (Array[Source] sources) -> Array[::Module & Pinky::Module]
+      def check_autoloads: (::Module & Pinky::Module mod) -> void
       def check_limits: () -> void
       def page_module: (Source source) -> (::Module & Pinky::Module)
       def check_classes: (Array[Source] sources, Array[String] modules) -> Array[String]
-      def check_place: (Kind kind, Array[String] parts, String path) -> void
+      def check_place: (Kind kind, Array[String] parts, String path, loaded: bool) -> void
       def classes: (Class base) -> Array[[String, String]]
       def defined_in: (Class found) -> Array[[String, String]]
       def check_defines: (Source source) -> void
