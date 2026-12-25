@@ -204,7 +204,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
-| **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order of the kinds (RFC 0013) |
+| **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
 | **The settings file** | `pinky.yml`, optional, beside `app.rb`: its name, its keys and what they mean (RFC 0012) |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
