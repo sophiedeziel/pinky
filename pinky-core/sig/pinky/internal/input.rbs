@@ -5,7 +5,8 @@ module Pinky
 
       def self.judge: (given values) -> (instance | Refusal)
       def self.refusal: (String problem) -> Refusal
-      def self.of: (Array[Field] fields) -> singleton(Input)
+      def self.for: (Class owner) -> singleton(Input)
+      def self.of: (Class owner, Array[Field] fields) -> singleton(Input)
       def self.adopt: (Field field) -> void
     end
 
