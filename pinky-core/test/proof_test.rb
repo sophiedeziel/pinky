@@ -1,0 +1,421 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require "pinky/internal/proof"
+
+# Rules proved by induction over the app's own code, and what happens when they can't be (RFC 0007).
+class ProofTest < Minitest::Test
+  Proof = Pinky::Internal::Proof
+  Prover = Pinky::Internal::Prover
+
+  # One module with an account whose balance is never negative. `parts` replaces what a test is about.
+  def self.bank(rule: proc { |a| a.balance >= 0 }, guard: proc { |a, i| i.amount <= a.balance }, decide: nil, exposes: %i[open deposit withdraw], more: nil)
+    Module.new do
+      extend Pinky::Module
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) {
+        field :balance, Integer
+        invariant("the balance is never negative", refusal: :too_much, &rule)
+        class_exec(&more) if more
+        evolve do
+          creates(opened) { |_| new(balance: 0) }
+          on(moved) { |a, event| a.with(balance: a.balance + event.amount) }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates account
+        emits opened
+        define_method(:decide) { |_input| [opened.new] }
+      })
+      const_set(:Deposit, Class.new(Pinky::Operation) {
+        changes account
+        emits moved
+        input { field :amount, Integer, min: 1 }
+        define_method(:decide) { |_account, input| [moved.new(amount: input.amount)] }
+      })
+      const_set(:Withdraw, Class.new(Pinky::Operation) {
+        changes account
+        emits moved
+        input { field :amount, Integer, min: 1 }
+        requires("the account holds the amount", refusal: :too_much, &guard) if guard
+        define_method(:decide, &(decide || proc { |_account, input| [moved.new(amount: -input.amount)] }))
+      })
+      exposes(*exposes)
+    end
+  end
+
+  def bank(...) = self.class.bank(...)
+  def claims(mod, **) = Proof.run(mod, **).claims
+  def claim(mod, sentence = "the balance is never negative", **) = claims(mod, **).find { |c| c.rule.respond_to?(:sentence) && c.rule.sentence == sentence }
+  def findings(claim) = claim.steps.flat_map(&:findings)
+  def gaps(claim) = claim.steps.flat_map(&:gaps)
+
+  # Replaces a translation. Ruby warns about it unless the old one is taken out first.
+  def translate(name, *right, &)
+    Prover::SymbolicInteger.remove_method(name)
+    Prover::SymbolicInteger.define_method(name, *right, &)
+  end
+
+  def refute_proved(claim, gap = nil)
+    refute claim.proved?
+    assert_includes gaps(claim).map(&:reason).join("\n"), gap if gap
+  end
+
+  def test_a_rule_that_creation_and_every_operation_keep_is_proved
+    claim = claim(BANK)
+
+    assert claim.proved?
+    assert_equal %w[Open Deposit Withdraw], claim.steps.map { |step| step.operation.name.split("::").last }
+  end
+  BANK = bank
+
+  # Another rule that fails says nothing about this one.
+  def test_a_rule_that_fails_leaves_the_others_proved
+    mod = bank(more: proc { invariant("it breaks at 2") { |a| a.balance == 2 ? raise("oh") : true } })
+
+    assert claim(mod).proved?
+    assert_equal [:counterexample], findings(claim(mod, "it breaks at 2")).map(&:kind).uniq
+  end
+
+  # Twelve is past every integer that the search tries, and the proof starts from a state that the search did reach.
+  def test_a_broken_rule_from_a_reached_state_is_a_counterexample_with_its_run
+    claim = claim(ALMOST)
+    finding, *others = findings(claim)
+
+    refute claim.proved?
+    assert_empty others
+    assert_equal [:counterexample, { amount: 12 }], [finding.kind, finding.input]
+    assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
+    assert_match(/broke the rule "the balance is never negative"\.\nNext: the guard/, finding.message)
+  end
+  ALMOST = bank(guard: proc { |a, i| i.amount <= a.balance || i.amount == 12 })
+
+  # A rule is as strong as its weakest step.
+  def test_the_other_steps_of_a_broken_rule_are_still_proved
+    assert_equal [true, true, false], claim(ALMOST).steps.map(&:proved?)
+  end
+
+  # Balances only grow by the hundred, so 50 is never reached, but no invariant says so.
+  module Hundreds
+    extend Pinky::Module
+    exposes :open, :grow, :spend
+
+    class Opened < Pinky::Event; end
+    class Grown < Pinky::Event; end
+    class Spent < Pinky::Event; end
+
+    class Purse < Pinky::Aggregate
+      field :coins, Integer
+      invariant("the coins are never negative") { |purse| purse.coins >= 0 }
+
+      evolve do
+        creates(Opened) { |_| new(coins: 0) }
+        on(Grown) { |purse, _| purse.with(coins: purse.coins + 100) }
+        on(Spent) { |purse, _| purse.with(coins: purse.coins - 100) }
+      end
+    end
+
+    class Open < Pinky::Operation
+      creates Purse
+      emits Opened
+      def decide(_input) = [Opened.new]
+    end
+
+    class Grow < Pinky::Operation
+      changes Purse
+      emits Grown
+      def decide(_purse, _input) = [Grown.new]
+    end
+
+    class Spend < Pinky::Operation
+      changes Purse
+      emits Spent
+      requires("the purse isn't empty", refusal: :empty) { |purse| purse.coins > 0 }
+      def decide(_purse, _input) = [Spent.new]
+    end
+  end
+
+  def test_a_broken_rule_from_a_state_no_run_reached_is_unconfirmed
+    claim = claim(Hundreds, "the coins are never negative")
+    finding, *others = findings(claim)
+
+    refute claim.proved?
+    assert_empty others
+    assert_equal [:unconfirmed, nil], [finding.kind, finding.run]
+    assert_includes 1..99, finding.state.coins
+    assert_equal 2, finding.message.scan(/^Next: /).size
+    assert_match(/^Next: if no run can lead there, add the invariant that is missing/, finding.message)
+    assert_match(/^Next: if a run can, .*search further than 5 steps/, finding.message)
+  end
+
+  # Playing the finding again shows nothing wrong, because the prover took + for -.
+  def test_a_wrong_translation_is_a_fault_in_pinky
+    right = Prover::SymbolicInteger.instance_method(:+)
+    translate(:+) { |other| self - other }
+    claim = claim(BANK)
+
+    refute claim.proved?
+    assert_equal [:fault], findings(claim).map(&:kind).uniq
+    assert_match(/plain Ruby shows nothing wrong\.\nNext: .* it is a bug in Pinky\.\z/, findings(claim).first.message)
+  ensure
+    translate(:+, right)
+  end
+
+  # The other way round: the prover sees nothing, and the search has a run.
+  def test_a_proof_that_the_search_contradicts_is_a_fault_in_pinky
+    right = Prover::SymbolicInteger.instance_method(:<=)
+    translate(:<=) { |_| false }
+    claim = claim(ALL_IN)
+
+    refute claim.proved?
+    assert_equal [:fault], findings(claim).map(&:kind)
+    assert_equal :violation, findings(claim).first.run.replay.last.verdict
+  ensure
+    translate(:<=, right)
+  end
+  ALL_IN = bank(guard: proc { |a, i| i.amount <= a.balance + 1 })
+
+  def test_each_reason_that_the_prover_cannot_follow_is_kept_apart
+    rule = claim(bank(guard: proc { |a, i| i.amount.even? && i.amount <= a.balance }))
+    refute_proved rule, "Integer#even? isn't translated yet"
+    assert_equal [:not_yet], gaps(rule).map(&:kind)
+    assert_match(/\nNext: write x % 2 == 0, or accept .*, until it is translated\.\z/, gaps(rule).first.message)
+
+    rule = claim(bank(guard: proc { |a, i| i.amount.bit_length < 9 && i.amount <= a.balance }))
+    refute_proved rule, "Integer#bit_length can't be translated"
+    assert_equal [:cannot], gaps(rule).map(&:kind)
+  end
+
+  # Too little work for Z3 to settle anything. The Ruby was translated, so the reason isn't the other one.
+  def test_a_question_that_the_solver_cannot_settle_is_not_proved
+    claim = claim(BANK, solver: { max_work: 1 })
+
+    refute claim.proved?
+    assert_equal [Prover::Unsettled], gaps(claim).map(&:class).uniq
+    assert_match(/\AThe solver can't settle the question/, gaps(claim).first.message)
+  end
+
+  # An app's rescue can't turn what the prover can't follow into an answer.
+  def test_code_cannot_hide_that_the_prover_is_lost
+    refute_proved claim(bank(guard: proc { |a, i| (i.amount.gcd(6) == 6 rescue false) && i.amount <= a.balance })), "Integer#gcd"
+  end
+
+  # An invariant that can't be followed is not assumed, and nothing is concluded from states that it excludes.
+  def test_an_invariant_that_cannot_be_followed_is_no_help_and_no_excuse
+    mod = bank(guard: nil, rule: proc { |a| a.balance >= 0 }, more: proc { invariant("even") { |a| a.balance.even? } })
+    refute claim(mod).proved?
+    refute_proved claim(mod, "even"), "Integer#even?"
+  end
+
+  def test_an_operation_that_is_only_offered_can_break_a_rule
+    mod = bank(guard: nil, exposes: %i[open deposit])
+    finding = findings(claim(mod)).first
+
+    refute claim(mod).proved?
+    assert_equal :unconfirmed, finding.kind
+    assert_match(/isn't exposed, so the search doesn't call it/, finding.message)
+  end
+
+  def test_without_an_operation_that_creates_nothing_is_proved
+    mod = Module.new do
+      extend Pinky::Module
+      made = const_set(:Made, Class.new(Pinky::Event))
+      const_set(:Lonely, Class.new(Pinky::Aggregate) {
+        field :size, Integer
+        invariant("it has a size") { |l| l.size >= 0 }
+        evolve { creates(made) { |_| new(size: 0) } }
+      })
+    end
+    claim = claim(mod, "it has a size")
+
+    refute claim.proved?
+    assert_equal [Proof::NoCreation], gaps(claim).map(&:class)
+  end
+
+  def test_code_that_fails_is_a_finding
+    finding = findings(claim(bank(decide: proc { |_a, i| raise "no" if i.amount == 40; [] }))).first
+
+    assert_equal [:unconfirmed, { amount: 40 }], [finding.kind, finding.input]
+    assert_match(/raised RuntimeError: no/, finding.message)
+  end
+
+  # An `exit` in the app's code must neither end the check nor pass for an answer.
+  def test_code_that_ends_the_program_is_a_finding
+    finding = findings(claim(bank(decide: proc { |_a, i| i.amount == 40 ? exit(0) : [] }))).first
+
+    assert_equal [:unconfirmed, { amount: 40 }], [finding.kind, finding.input]
+    assert_match(/raised SystemExit/, finding.message)
+  end
+
+  # chirp's first rule: a post has at most 280 characters.
+  module Posts
+    extend Pinky::Module
+    exposes :write, :edit
+
+    class Written < Pinky::Event
+      field :text, String
+      field :author, Pinky::Id
+    end
+
+    class Edited < Pinky::Event
+      field :text, String
+    end
+
+    class Post < Pinky::Aggregate
+      field :text, String
+      field :author, Pinky::Id
+      field :edits, Integer, min: 0
+      invariant("a post has 1 to 280 characters") { |post| !post.text.empty? && post.text.length <= 280 }
+      invariant("a post is never about spam") { |post| !post.text.include?("spam") }
+
+      evolve do
+        creates(Written) { |event| new(text: event.text, author: event.author, edits: 0) }
+        on(Edited) { |post, event| post.with(text: event.text, edits: post.edits + 1) }
+      end
+    end
+
+    class Write < Pinky::Operation
+      creates Post
+      emits Written
+      input do
+        field :text, String
+        field :author, Pinky::Id
+      end
+      requires("the text fits", refusal: :too_long) { |input| input.text.size.between?(1, 280) }
+      def decide(input) = [Written.new(text: input.text, author: input.author)]
+    end
+
+    class Edit < Pinky::Operation
+      changes Post
+      emits Edited
+      input { field :text, String }
+      requires("the text isn't blank", refusal: :blank) { |_post, input| !input.text.empty? }
+      requires("the text is not too long", refusal: :too_long) { |_post, input| input.text.length <= 281 }
+      ensures("the author stays") { |before, after, _input| before.author == after.author }
+      def decide(_post, input) = [Edited.new(text: input.text)]
+    end
+  end
+
+  def test_the_length_of_a_text_is_followed
+    write, edit = claim(Posts, "a post has 1 to 280 characters").steps
+
+    assert write.proved?
+    assert_equal ["a" * 281], edit.findings.map { |finding| finding.input[:text] }
+    assert_equal [:counterexample], edit.findings.map(&:kind)
+    assert_equal :violation, edit.findings.first.run.replay.last.verdict
+  end
+
+  def test_an_id_is_followed
+    assert claim(Posts, "the author stays").proved?
+  end
+
+  def test_the_characters_of_a_text_are_not
+    refute_proved claim(Posts, "a post is never about spam"), "String#include? can't be translated"
+  end
+
+  # A door that is opened, closed and locked. Locking is only right when it is closed.
+  def self.door(locking)
+    Module.new do
+      extend Pinky::Module
+      exposes :hang, :close, :lock
+      hung, closed, locked = %i[Hung Closed Locked].map { |name| const_set(name, Class.new(Pinky::Event)) }
+      door = const_set(:Door, Class.new(Pinky::Aggregate) {
+        machine :status, refusal: :wrong_status do
+          on hung, to: :open
+          on closed, from: :open, to: :closed
+          on locked, from: :closed, to: :locked
+        end
+        evolve do
+          creates(hung) { |_| new }
+          on closed
+          on locked
+        end
+      })
+      const_set(:Hang, Class.new(Pinky::Operation) { creates door; emits hung; define_method(:decide) { |_| [hung.new] } })
+      const_set(:Close, Class.new(Pinky::Operation) { changes door; emits closed; define_method(:decide) { |_, _| [closed.new] } })
+      const_set(:Lock, Class.new(Pinky::Operation) {
+        changes door
+        emits closed, locked
+        define_method(:decide) { |door, _| locking.call(door).map { |name| { closed:, locked: }.fetch(name).new } }
+      })
+    end
+  end
+  DOOR = door(proc { |door| door.status == :open ? %i[closed locked] : %i[locked] })
+  BAD_DOOR = door(proc { |_door| %i[closed locked] })
+
+  def test_a_machine_is_proved_from_every_status
+    assert claims(DOOR).first.proved?
+
+    finding = findings(claims(BAD_DOOR).first).first
+    assert_equal [:counterexample, :closed], [finding.kind, finding.state.status]
+    assert_match(/while the door is closed, which its machine doesn't allow/, finding.message)
+  end
+
+  def test_a_hash_that_compares_by_identity_proves_nothing
+    table = { 3 => true }.compare_by_identity
+    refute_proved claim(bank(guard: proc { |a, i| !table[i.amount] && i.amount <= a.balance })), "it looks something up by identity"
+  end
+
+  # In a process of its own, since the change stays.
+  def test_an_app_that_changes_ruby_proves_nothing
+    {
+      "class Integer; alias plus +; def +(other) = plus(other); end" => "Integer#+ isn't Ruby's own",
+      "module Off; def <=(other) = super; end; Integer.prepend(Off)" => "Integer#<= isn't Ruby's own",
+      "class String; alias long length; def length = long; end" => "String#length isn't Ruby's own",
+      # Ruby calls such a proc without a word, so it is refused wherever it is.
+      "HIDDEN = { 3 => 1 }.compare_by_identity.to_proc" => "turned into a proc",
+      "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"
+    }.each do |change, reason|
+      %w[before after].each do |order|
+        load = 'require "pinky/internal/proof"'
+        code = [*(order == "before" ? [change, load] : [load, change]), <<~RUBY].join("\n")
+          outcomes = Pinky::Internal::Prover::Exploration.paths(:a) { |a| a + 1 > a }.map(&:outcome)
+          puts outcomes.map { |o| o.respond_to?(:reason) ? o.reason : "PROVED" }
+        RUBY
+        out, status = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+        assert status.success?, out
+        assert_includes out, reason, "#{change} #{order}"
+        refute_includes out, "PROVED"
+      end
+    end
+  end
+
+  # Proving a flow is a later RFC's, so the gap is Pinky's.
+  module Pairs
+    extend Pinky::Module
+    exposes :open_two
+
+    class Opened < Pinky::Event; end
+
+    class Box < Pinky::Aggregate
+      field :items, Integer
+      evolve { creates(Opened) { |_| new(items: 0) } }
+    end
+
+    class Open < Pinky::Operation
+      creates Box
+      emits Opened
+      def decide(_input) = [Opened.new]
+    end
+
+    class OpenTwo < Pinky::Flow
+      part Open
+      ensures("the box is empty") { |_before, after, _input| after.box.items == 0 }
+    end
+  end
+
+  def test_a_postcondition_of_a_flow_is_a_gap_in_pinky
+    claim = claim(Pairs, "the box is empty")
+
+    refute claim.proved?
+    assert_equal [Proof::PinkyGap], gaps(claim).map(&:class)
+  end
+
+  def test_the_prover_is_not_loaded_with_pinky
+    out, = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e",
+                           'require "pinky"; p Pinky::Internal.const_defined?(:Proof), Pinky::Internal.const_defined?(:Prover)')
+    assert_equal "false\nfalse\n", out
+  end
+end

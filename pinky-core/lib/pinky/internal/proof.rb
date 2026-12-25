@@ -53,37 +53,43 @@ module Pinky
       PinkyGap = Data.define(:message)
       FLOWS = PinkyGap.new("Pinky can't prove the postcondition of a flow yet. This is a gap in Pinky, so the app has nothing to change.")
 
-      def self.run(*modules, bounds: Search::BOUNDS)
+      def self.run(*modules, bounds: Search::BOUNDS, solver: {})
         reached = Reached.new
         search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
-        Prover::Solver.open { |solver| new(modules, search, reached, solver).run }
+        Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3).run }
       end
 
       def initialize(modules, search, reached, solver)
         @search = search
         @reached = reached
         @solver = solver
-        defined = modules.flat_map { |mod| mod.send(:inside).map { |constant| mod.const_get(constant, false) } }.grep(Class)
+        # escape: a module says what is inside it, and what a name stands for, in private methods, as its calls do.
+        inside = modules.flat_map { |mod| mod.__send__(:inside).map { |constant| mod.const_get(constant, false) } } #: Array[untyped]
         # Every operation there is on these aggregates, shown by a module or not: one part of a flow can break a rule too.
-        all = Operation.subclasses.reverse.select(&:verb)
-        @aggregates = (defined.select { |c| c < Aggregate } + all.select { |o| defined.include?(o) }.map(&:aggregate)).uniq
+        # escape: Ruby's own signature says only that they are classes.
+        all = (_ = Operation.subclasses.reverse) #: Array[singleton(Operation)]
+        all = all.select(&:verb)
+        @aggregates = (under(inside, Aggregate) + all.select { |operation| inside.include?(operation) }.map(&:aggregate)).uniq
         @operations = all.select { |operation| @aggregates.include?(operation.aggregate) }
         @operations.each { |operation| Declaration.check(operation) }
-        @flows = defined.select { |c| c < Flow }
-        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.send(:operation, name) } }
+        @flows = under(inside, Flow)
+        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
       end
 
       def run
+        @assumed = {}
         claims = @aggregates.flat_map do |aggregate|
           # A read changes nothing, so it can't break a rule.
           writing = @operations.select { |o| o.aggregate == aggregate && o.verb != :reads }
-          about_state = [*aggregate.invariants, *aggregate.machine].map { |rule| on_state(aggregate, rule, writing) }
+          about_state = [*aggregate.invariants, aggregate.machine].compact.map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
         Result.new(claims: claims + @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }, search: @search)
       end
 
       private
+
+      def under(constants, type) = constants.select { |constant| constant.is_a?(Class) && constant < type }
 
       def on_state(aggregate, rule, operations)
         steps = operations.map { |operation| step(operation, rule) }
@@ -107,7 +113,7 @@ module Pinky
         findings = cases.flat_map(&:findings).uniq(&:kind)
         found = violation(operation, rule)
         if found && findings.none? { |finding| finding.kind == :counterexample }
-          findings.unshift(cases.all?(&:proved?) ? missed(operation, found.run) : searched(found))
+          findings.unshift(cases.all?(&:proved?) ? missed(operation, found) : searched(found))
         end
         Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths), questions: cases.sum(&:questions))
       end
@@ -120,27 +126,38 @@ module Pinky
       def assumed(operation, status)
         return Assumed::NOTHING if operation.verb == :creates
 
-        (@assumed ||= {})[[operation.aggregate, status]] ||= Assumed.of(operation.aggregate, status, @solver)
+        @assumed[[operation.aggregate, status]] ||= Assumed.of(operation.aggregate, status, @solver)
       end
 
-      # The search's own run that breaks the rule with this operation, or nil.
+      # The search's own run that shows this step going wrong: it breaks the rule, the code fails, or playing it again gave
+      # something else. Or nil. Code that fails may be another rule's, which says nothing about this one.
       def violation(operation, rule)
-        @search.findings.find { |found| found.kind == :violation && found.run.steps.last&.operation == operation && found.rule.equal?(rule) }
+        @search.findings.find do |found|
+          next if found.run.steps.last&.operation != operation || found.kind == :unjustified_refusal
+          next found.rule.equal?(rule) if found.rule
+          next true if found.kind == :fault
+
+          finding = searched(found)
+          input = finding.input and Plain.problem(operation, rule, finding.state, input)
+        end
       end
 
       # The search and the proof run the same code, so they can't disagree unless the prover missed something.
-      def missed(operation, run)
-        Finding.new(kind: :fault, state: nil, input: nil, run:,
-                    message: "Pinky's prover says that #{operation} can't break this rule, and the search found a run that does.\n" \
+      def missed(operation, found)
+        return searched(found) if found.kind == :fault
+
+        Finding.new(kind: :fault, state: nil, input: nil, run: found.run,
+                    message: "Pinky's prover says that #{operation} keeps this rule, and the search found a run where it goes wrong.\n" \
                              "Next: report this run to Pinky: it is a bug in Pinky, not in the app.")
       end
 
       # What the search found, for a rule that the prover can't follow.
       def searched(found)
-        *before, last = found.run.steps
-        id = last.values[last.operation.id_name]
-        Finding.new(kind: :counterexample, state: @reached.after(before, id), input: last.values.except(last.operation.id_name),
-                    run: found.run, message: found.message)
+        before = found.run.steps[0...-1].to_a
+        last = found.run.steps.fetch(-1)
+        id_name = last.operation.id_name
+        Finding.new(kind: found.kind == :fault ? :fault : :counterexample, state: @reached.after(before, last.values[id_name]),
+                    input: last.values.except(id_name), run: found.run, message: found.message)
       end
     end
   end

@@ -12,6 +12,7 @@ module Pinky
       #   rescue it and go on, so the walk is told as it is raised. A TypeError that the code raises itself is its own.
       # - A Hash with `compare_by_identity` looks for the object itself. It never finds what stands for a value, where it
       #   might find the value, and asks nothing. So using one stops the walk.
+      # - A method taken from Kernel and bound to a value sees what stands for it, so that stops the walk too.
       # - What runs in another thread, process or Ractor is out of the walk's sight, so starting one stops the walk.
       class Watch
         STARTS = {
@@ -19,30 +20,38 @@ module Pinky
           start: [Thread.singleton_class],
           fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class]
         }.freeze
+        BINDS = %i[bind bind_call].freeze
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
         def self.hidden_lookup
-          found = ObjectSpace.each_object(Proc).any? do |code|
-            code.lambda? && code.source_location.nil? && kept_by(code).any? { |kept| Hash === kept && kept.compare_by_identity? }
-          end
-          return unless found
+          return unless lookup_as_proc?
+
+          GC.start # One that nothing refers to any more does no harm.
+          return unless lookup_as_proc?
 
           NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
                             next_step: "use a Hash without compare_by_identity", location: "an unknown place")
         end
 
+        def self.lookup_as_proc?
+          ObjectSpace.each_object(Proc).any? do |code|
+            code.lambda? && code.source_location.nil? && kept_by(code).any? { |kept| Hash === kept && kept.compare_by_identity? }
+          end
+        end
+
         # What Ruby's own part of the proc refers to.
         def self.kept_by(code)
           inside = ObjectSpace.reachable_objects_from(code) || []
-          inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] }
+          # escape: Ruby's own signatures leave the constant out.
+          inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] } # steep:ignore UnknownConstant
         end
-        private_class_method :kept_by
+        private_class_method :lookup_as_proc?, :kept_by
 
         def initialize
           @walk = nil
@@ -79,6 +88,7 @@ module Pinky
           name = event.method_id
           owner = event.defined_class
           walk.stop("it starts a thread or a process", next_step: PURE) if STARTS[name]&.include?(owner)
+          walk.stop("it takes a method from a class to call it on something else", next_step: "call the method by its name") if BINDS.include?(name) && owner == UnboundMethod
           walk.stop("it looks something up by identity", next_step: "use a Hash without compare_by_identity") if by_identity?(event.self)
 
           if RAISES.include?(name) && KERNEL.include?(owner)

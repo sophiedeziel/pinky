@@ -34,7 +34,8 @@ module Pinky
         def instance_of?(type) = Id.equal?(type)
 
         def respond_to?(name, include_all = false)
-          no_translation(name) if Untranslated::COPIES.include?(name)
+          copying = Untranslated::COPIES.find { |copy| copy == name }
+          no_translation(copying) if copying
           Id.method_defined?(name) || (include_all && Id.private_method_defined?(name))
         end
 

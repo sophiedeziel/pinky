@@ -9,12 +9,12 @@ module Pinky
         # The longest text that is made to play a finding again.
         LONGEST = 100_000
 
-        attr_reader :names
-
         def initialize(owner, fields)
           @fields = fields
-          @names = fields.map { |field| :"#{owner} #{field.name}" }
+          @named = fields.to_h { |field| [:"#{owner} #{field.name}", field] }
         end
+
+        def names = @named.keys
 
         # What stands for each field, by name, or nil when these integers aren't values that the fields may have.
         def symbolic(integers)
@@ -31,7 +31,7 @@ module Pinky
         # Real values for what the solver found. A number from 1 is the place of an id in `ids`. Any other
         # number is an id that no run makes.
         def plain(model, ids)
-          @fields.zip(@names).to_h do |field, name|
+          @named.to_h do |name, field|
             integer = model.fetch(name)
             [field.name, if field.type == String then "a" * integer
                          elsif field.type == Id then id(integer, ids)
@@ -42,7 +42,7 @@ module Pinky
 
         # Says that each field has the value it has in `state`, whose ids are all in `ids`.
         def same_as(state, ids)
-          terms = @fields.zip(@names).map do |field, name|
+          terms = @named.map do |name, field|
             value = state.public_send(field.name)
             integer = if value.is_a?(String) then value.length
                       elsif value.is_a?(Id) then ids.index(value).to_i + 1
@@ -55,7 +55,7 @@ module Pinky
 
         # Says that every text is short enough to be made.
         def short
-          @fields.zip(@names).select { |field, _| field.type == String }.map do |_, name|
+          @named.select { |_, field| field.type == String }.keys.map do |name|
             Prover::Term.apply(:<=, Prover::Term::Unknown.new(name), Prover::Term::Constant.new(LONGEST))
           end
         end

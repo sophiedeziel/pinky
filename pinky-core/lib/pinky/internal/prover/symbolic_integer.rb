@@ -17,7 +17,7 @@ module Pinky
           upto: "a loop over numbers that the code knows", downto: "a loop over numbers that the code knows"
         }.freeze
         CANNOT = "write it with +, -, *, /, %, abs and comparisons"
-        private_constant :ZERO, :NOT_YET, :CANNOT
+        private_constant :ZERO, :CANNOT
 
         attr_reader :term
 
@@ -88,7 +88,8 @@ module Pinky
         def instance_of?(type) = Integer.equal?(type)
 
         def respond_to?(name, include_all = false)
-          no_translation(name) if Untranslated::COPIES.include?(name)
+          copying = Untranslated::COPIES.find { |copy| copy == name }
+          no_translation(copying) if copying
           Integer.method_defined?(name) || (include_all && Integer.private_method_defined?(name))
         end
 

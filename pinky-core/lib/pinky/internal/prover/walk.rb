@@ -49,8 +49,8 @@ module Pinky
           @answers.fetch(condition) { @answers[condition] = answer(condition) }
         end
 
-        def stop(reason, **remedy)
-          note(reason, **remedy)
+        def stop(reason, kind: :cannot, next_step: REWRITE)
+          note(reason, kind:, next_step:)
           raise Stopped, failure
         end
 
@@ -61,12 +61,12 @@ module Pinky
         end
 
         # Settles how this path ends, and lets the code run on until its next question.
-        def note(reason, **remedy)
-          @failure ||= NoTranslation.new(reason:, location: app_location, **remedy)
+        def note(reason, kind: :cannot, next_step: REWRITE)
+          @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
         end
 
-        def write(reason, **remedy)
-          @written ||= NoTranslation.new(reason:, location: app_location, **remedy)
+        def write(reason, kind: :cannot, next_step: REWRITE)
+          @written ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
         end
 
         # The same, for a value that belongs to another walk.

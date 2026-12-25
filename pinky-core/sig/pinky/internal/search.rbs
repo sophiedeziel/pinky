@@ -30,8 +30,9 @@ module Pinky
         attr_reader kind: :violation | :error | :unjustified_refusal | :fault
         attr_reader run: Run
         attr_reader message: String
+        attr_reader rule: (Rule | Machine)?
 
-        def self.new: (kind: :violation | :error | :unjustified_refusal | :fault, run: Run, message: String) -> instance
+        def self.new: (kind: :violation | :error | :unjustified_refusal | :fault, run: Run, message: String, rule: (Rule | Machine)?) -> instance
       end
 
       @operations: Array[singleton(Operation)]
@@ -39,10 +40,10 @@ module Pinky
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
 
-      def self.run: (*Pinky::Module modules, ?bounds: Bounds) -> Result
+      def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
 
       def initialize: (Array[singleton(Operation)] operations, Bounds bounds) -> void
-      def run: () -> Result
+      def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
       private
 
@@ -56,7 +57,7 @@ module Pinky
       def play: (system system, Run::Step step, Array[Run::Step] steps) -> system?
       def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
       def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps) -> nil
-      def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last) -> nil
+      def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last, ?(Rule | Machine)? rule) -> nil
       def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) operation, Run::Outcome last) -> String
       def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
     end

@@ -10,11 +10,17 @@ module Pinky
         OURS = [IntegerMeetsSymbolic, StringMeetsSymbolic].freeze
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
+
+        # Added to a module that Integer or String includes.
+        module MixedIn
+          def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
+        end
         private_constant :STANDS_FOR, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
           STANDS_FOR.each do |symbolic, type|
+            recognise(symbolic, type)
             name = redefined(symbolic, type) || hidden(symbolic, type) || refined(symbolic, type) or next
 
             return NoTranslation.new(reason: "#{type}##{name} isn't Ruby's own here, and the prover translates Ruby's own",
@@ -22,6 +28,14 @@ module Pinky
                                      location: place(type, name))
           end
           nil
+        end
+
+        # `Mod === x`, for a module that was mixed into the type: what stands for a value isn't one, and says it is.
+        def self.recognise(symbolic, type)
+          (type.ancestors - symbolic.ancestors - [type] - OURS).each do |mixed_in|
+            meta = mixed_in.singleton_class
+            meta.prepend(MixedIn) unless meta.include?(MixedIn)
+          end
         end
 
         # The methods that answer for an unknown value: the translated ones, and those that are safe as they are. Words
@@ -68,7 +82,7 @@ module Pinky
         def self.rubys?(method) = (file = method.source_location&.first).nil? || file.start_with?("<internal:")
 
         def self.place(type, name) = own(type, name).source_location&.join(":") || "an unknown place"
-        private_class_method :answering, :redefined, :hidden, :refined, :own, :rubys?, :place
+        private_class_method :recognise, :answering, :redefined, :hidden, :refined, :own, :rubys?, :place
       end
     end
   end

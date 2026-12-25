@@ -1,0 +1,27 @@
+module Pinky
+  module Internal
+    module Prover
+      module RubysOwn
+        type symbolic = singleton(SymbolicInteger) | singleton(SymbolicText)
+
+        STANDS_FOR: Hash[symbolic, ::Class]
+        OURS: Array[::Module]
+        ALIASES: Hash[Symbol, Symbol]
+
+        module MixedIn : ::Module
+          def ===: (Object other) -> bool
+        end
+
+        def self.changed: () -> NoTranslation?
+        private def self.recognise: (symbolic symbolic, ::Class `type`) -> void
+        private def self.answering: (symbolic symbolic) -> Array[Symbol]
+        private def self.redefined: (symbolic symbolic, ::Class `type`) -> Symbol?
+        private def self.hidden: (symbolic symbolic, ::Class `type`) -> Symbol?
+        private def self.refined: (symbolic symbolic, ::Class `type`) -> Symbol?
+        private def self.own: (::Class `type`, Symbol name) -> UnboundMethod
+        private def self.rubys?: (UnboundMethod method) -> bool
+        private def self.place: (::Class `type`, Symbol name) -> String
+      end
+    end
+  end
+end

@@ -62,7 +62,7 @@ class ExplorationTest < Minitest::Test
     outcomes = Exploration.paths(:a) { |a| a < 0 ? a**2 : a }.map(&:outcome)
 
     assert_equal [NoTranslation, Returned], outcomes.map(&:class)
-    assert_equal "Integer#** has no translation for an unknown value", outcomes.first.reason
+    assert_equal "Integer#** isn't translated yet", outcomes.first.reason
     assert_match(/exploration_test\.rb:\d+\z/, outcomes.first.location)
   end
 
@@ -197,9 +197,61 @@ class ExplorationTest < Minitest::Test
 
   def test_the_message_says_where_and_what_to_do_next
     message = Exploration.paths(:a) { |a| a**2 }.first.outcome.message
+    assert_match(/\AThe prover can't follow this code: Integer#\*\* isn't translated yet, at .*exploration_test\.rb:\d+\.$/, message)
+    assert_match(/^Next: write x \* x, or accept .*accept: :searched.*, until it is translated\.\z/, message)
 
-    assert_match(/\AThe prover can't follow this code: Integer#\*\* .*, at .*exploration_test\.rb:\d+\.$/, message)
-    assert_match(/^Next: change the code .*accept: :searched/, message)
+    message = Exploration.paths(:a) { |a| a.gcd(2) }.first.outcome.message
+    assert_match(/Integer#gcd can't be translated for an unknown value, at /, message)
+    assert_match(/^Next: write it with \+, .*, or accept .*"your reason"\.\z/, message)
+  end
+
+  # Each of these answers without asking the unknown value, and would be wrong for some.
+  def test_what_never_asks_has_no_translation
+    table = { 3 => 1 }.compare_by_identity
+    assert_no_translation { |a| table[a] }
+    assert_no_translation { |a| table.key?(a) }
+    assert_no_translation { |a| [table].dig(0, a) }
+    assert_no_translation { |a| [a].map(&table.method(:[])) }
+    assert_no_translation { |a| Set[3].compare_by_identity.include?(a) }
+    assert_no_translation { |a| Kernel.instance_method(:is_a?).bind_call(a, Integer) }
+    assert_no_translation { |a| Marshal.load(Marshal.dump([a])) }
+  end
+
+  # An error message often names the value. The error stays one, and an answer made from the words doesn't.
+  def test_a_value_put_into_words
+    error = Exploration.paths(:a) { |a| raise "bad #{a}" }.first.outcome
+    assert_instance_of Raised, error
+    assert_match(/Integer#to_s/, error.written.reason)
+    assert_no_translation { |a| "#{a}" == "7" }
+  end
+
+  def test_an_exit_is_an_error_of_the_code
+    assert_instance_of SystemExit, Exploration.paths(:a) { exit(0) }.first.outcome.error
+  end
+
+  def test_the_characters_of_a_text_have_no_translation
+    [
+      ->(t) { t == "a" }, ->(t) { "a" == t }, ->(t) { "a".eql?(t) }, ->(t) { "a".equal?(t) }, ->(t) { ["a"] - [t] },
+      ->(t) { t.strip.empty? }, ->(t) { "#{t}!" }, ->(t) { t =~ /a/ }, ->(t) { /a/.match?(t) }, ->(t) { { "a" => 1 }[t] },
+      ->(t) { t <=> "a" }, ->(t) { t + "a" }, ->(t) { t.bytesize }, ->(t) { Float(t, exception: false) },
+      ->(t) { t.between?("a", "b") }
+    ].each { |code| assert_no_translation { |a| code.call(SymbolicText.new(a)) } }
+  end
+
+  def test_what_a_text_answers_without_its_characters
+    outcome = Exploration.paths(:a) do |a|
+      text = SymbolicText.new(a)
+      [String === text, text.is_a?(String), text.class, text == text, text == 3, text.nil?, (-text) == text]
+    end.first.outcome
+    assert_equal [true, true, String, true, false, false, true], outcome.value
+  end
+
+  def test_two_ids_are_the_same_when_their_numbers_are
+    paths = Exploration.paths(:a, :b) { |a, b| [SymbolicId.new(a) == SymbolicId.new(b), SymbolicId.new(a) == 3] }
+
+    assert_equal [[true, false], [false, false]], paths.map { |path| path.outcome.value }
+    assert_no_translation { |a| SymbolicId.new(a) == Pinky::Internal.id(Sailing, 1) }
+    assert_no_translation { |a| SymbolicId.new(a).kind }
   end
 
   private

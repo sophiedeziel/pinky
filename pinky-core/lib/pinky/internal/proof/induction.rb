@@ -45,8 +45,11 @@ module Pinky
 
         # Whether the step keeps the rule. A state or an input that can't exist breaks nothing.
         def step(integers)
-          before = Proof.state(@operation.aggregate, @state.symbolic(integers.first(@state.names.size)), @status) unless creates?
-          return true unless creates? || (before && @assumed.allow?(before))
+          unless creates?
+            fields = @state.symbolic(integers.first(@state.names.size)) or return true
+            before = Proof.state(@operation.aggregate, fields, @status)
+            return true unless @assumed.allow?(before)
+          end
 
           values = @input.symbolic(integers.drop(@state.names.size)) or return true
           outcome = Transition.new(@operation).judge(before, @operation.input.new(**values), only: @rule)
@@ -57,7 +60,7 @@ module Pinky
         # What one path shows: a finding, the reason why the prover can't say, or nil when nothing goes wrong on it.
         def conclude(path)
           outcome = path.outcome
-          return if outcome.is_a?(Prover::Returned) && outcome.value == true
+          return if outcome.is_a?(Prover::Returned) && true.equal?(outcome.value)
 
           answer = ask(path)
           return if answer.is_a?(Prover::Unsatisfiable)
@@ -80,11 +83,12 @@ module Pinky
 
           @reached.of(@operation.aggregate, @status).chunk_while { |a, b| a.steps.size == b.steps.size }.each do |places|
             places.each_slice(BATCH) do |batch|
-              same = batch.to_h { |place| [@state.same_as(place.state, place.ids), place] }
-              answer = ask(path, *short, Prover::Term.apply(:or, *same.keys))
+              same = batch.filter_map { |place| place.state&.then { |state| @state.same_as(state, place.ids) } }
+              answer = ask(path, *short, Prover::Term.apply(:or, *same))
               next unless answer.is_a?(Prover::Satisfiable)
 
-              place = same.find { |term, _| holds?(term, answer.model) }&.last
+              # The model has the integers of one of these states.
+              place = batch.find { |one| one.state == state_in(answer.model, one.ids) }
               return play(path, answer.model, place) if place
             end
           end
@@ -96,10 +100,7 @@ module Pinky
           play(path, answer.model, Reached::Place.new(id: nil, state: nil, ids: [], steps: [])) if answer.is_a?(Prover::Satisfiable)
         end
 
-        # `same_as` is a list of equalities between an unknown and a number.
-        def holds?(term, model)
-          term.arguments.drop(1).all? { |equality| model.fetch(equality.arguments[0].name) == equality.arguments[1].value }
-        end
+        def state_in(model, ids) = Proof.state(@operation.aggregate, @state.plain(model, ids), @status)
 
         def short = @state.short + @input.short
 
@@ -129,7 +130,7 @@ module Pinky
             return Prover::Unsettled.new("it goes wrong only with a text of more than #{Unknowns::LONGEST} characters, too long to play again")
           end
 
-          before = Proof.state(@operation.aggregate, @state.plain(answer.model, []), @status) unless creates?
+          before = state_in(answer.model, []) unless creates?
           input = @input.plain(answer.model, [])
           excluded = @assumed.excluded(before) if before
           return excluded if excluded
@@ -164,7 +165,7 @@ module Pinky
           Finding.new(kind: :fault, state:, input:, run:,
                       message: "Pinky's prover says that #{@operation} goes wrong from #{state.inspect} with #{input.inspect}, but playing " \
                                "it again as plain Ruby shows nothing wrong.\n" \
-                               "Next: report this to Pinky: it is a bug in Pinky, not in the app. The rule isn't proved.")
+                               "Next: check that the code gives the same answer each time. If it does, report this to Pinky: it is a bug in Pinky.")
         end
       end
     end

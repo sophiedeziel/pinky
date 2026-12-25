@@ -29,6 +29,8 @@ class TranslationTest < Minitest::Test
     :coerce => ->(a, b) { 7 - (a + b) }, # Ruby calls it when the known value comes first
     :-@ => ->(a, _) { -a },
     :+@ => ->(a, _) { +a },
+    :abs => ->(a, _) { a.abs },
+    :magnitude => ->(a, _) { a.magnitude },
     :zero? => ->(a, _) { a.zero? },
     :positive? => ->(a, _) { a.positive? },
     :negative? => ->(a, _) { a.negative? },
@@ -40,7 +42,8 @@ class TranslationTest < Minitest::Test
     :respond_to? => ->(a, _) { %i[+ abs upcase puts].map { |name| a.respond_to?(name) } }
   }.freeze
 
-  NOT_OPERATIONS = %i[term inspect no_translation].freeze
+  # The words of a value aren't an answer (Walk#write), and the rest is Pinky's own.
+  NOT_OPERATIONS = %i[term to_s inspect no_translation stop note_written same_walk?].freeze
 
   SMALL = (-4..4).to_a
   BOUNDARIES = [*-2..2, 5, -7, 2**31, -(2**62) - 1, 2**62, 2**64, -(10**30)].freeze
@@ -66,11 +69,13 @@ class TranslationTest < Minitest::Test
 
   def test_every_other_method_of_an_integer_has_no_translation
     others = Integer.public_instance_methods - SymbolicInteger.public_instance_methods(false) - Untranslated::SAFE
+    not_yet = SymbolicInteger.const_get(:NOT_YET)
+    assert_empty not_yet.keys - others
     assert_includes others, :**
 
     others.each do |name|
       outcomes = Exploration.paths(:x) { |x| x.public_send(name) }.map(&:outcome)
-      assert_equal ["Integer##{name} has no translation for an unknown value"], outcomes.map(&:reason)
+      assert_equal ["Integer##{name} #{not_yet.key?(name) ? "isn't translated yet" : "can't be translated for an unknown value"}"], outcomes.map(&:reason)
     end
   end
 
@@ -88,6 +93,14 @@ class TranslationTest < Minitest::Test
              end
       [kind, size, [1, 2].include?(a), [a, 2].max, [a, 1, -1].sort, [3, a].sum]
     })
+  end
+
+  # Text of a known length, against the length the prover follows.
+  def test_the_length_of_a_text_answers_as_ruby_does
+    code = ->(text) { [text.length, text.size, text.empty?, text.length <= 2] }
+    paths = Exploration.paths(:a) { |a| code.call(SymbolicText.new(a)) }
+    inputs = ["", "a", "é", "héé", "👩‍👩‍👧"]
+    in_z3(paths, inputs.map { |text| { a: text.length } }).zip(inputs) { |answers, text| assert_equal [code.call(text)], answers }
   end
 
   private

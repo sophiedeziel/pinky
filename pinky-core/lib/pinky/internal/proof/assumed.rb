@@ -31,20 +31,20 @@ module Pinky
 
         def self.gap(aggregate, unknowns, rule, status, solver)
           paths = Prover::Exploration.paths(*unknowns.names) do |*integers|
-            state = Proof.state(aggregate, unknowns.symbolic(integers), status)
-            state && new(rules: [rule], left_out: {}).allow?(state)
+            values = unknowns.symbolic(integers)
+            values && new(rules: [rule], left_out: {}).allow?(Proof.state(aggregate, values, status))
           end
-          paths.find do |path|
-            path.outcome.is_a?(Prover::NoTranslation) && !solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
-          end&.outcome
+          paths.each do |path|
+            outcome = path.outcome
+            return outcome if outcome.is_a?(Prover::NoTranslation) && !solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+          end
+          nil
         end
         private_class_method :gap
       end
 
-      # The state with these fields in this status, or nil without fields.
+      # The state with these fields in this status.
       def self.state(aggregate, values, status)
-        return unless values
-
         state = aggregate.new(**values)
         machine = aggregate.machine
         machine ? machine.put(state, status) : state

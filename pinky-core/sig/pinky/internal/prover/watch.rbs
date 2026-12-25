@@ -2,6 +2,8 @@ module Pinky
   module Internal
     module Prover
       class Watch
+        PURE: String
+        BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
         RAISES: Array[Symbol]
         KERNEL: Array[::Module]
@@ -11,6 +13,10 @@ module Pinky
         @thread: Thread
         @raising_at: Integer?
 
+        def self.hidden_lookup: () -> NoTranslation?
+        private def self.lookup_as_proc?: () -> bool
+        private def self.kept_by: (Proc code) -> Array[top]
+
         def initialize: () -> void
         def open: [T] () { () -> T } -> T
         def over: [T] (Walk walk) { () -> T } -> T
@@ -18,8 +24,14 @@ module Pinky
         private
 
         def called: (TracePoint event) -> void
+        def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void
         def depth: () -> Integer
+      end
+
+      module WatchedDig : Hash[top, top]
+        # escape: passes on what Ruby's own gets and gives.
+        def dig: (*untyped) -> untyped
       end
     end
   end

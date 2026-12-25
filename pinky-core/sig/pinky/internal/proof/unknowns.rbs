@@ -1,0 +1,27 @@
+module Pinky
+  module Internal
+    class Proof
+      class Unknowns
+        LONGEST: Integer
+        ALWAYS: Prover::Term::Application
+
+        @fields: Array[Field]
+        @named: Hash[Symbol, Field]
+
+        def initialize: (String owner, Array[Field] fields) -> void
+        def names: () -> Array[Symbol]
+        # escape: what stands for a value has the methods of its type, which Steep can't see.
+        def symbolic: (Array[untyped] integers) -> Hash[Symbol, untyped]?
+        def plain: (Hash[Symbol, Integer] model, Array[Id] ids) -> values
+        def same_as: (Aggregate state, Array[Id] ids) -> Prover::Term::Application
+        def short: () -> Array[Prover::term]
+
+        private
+
+        # escape: as for symbolic.
+        def allowed?: (Field field, untyped integer) -> bool
+        def id: (Integer integer, Array[Id] ids) -> Id
+      end
+    end
+  end
+end

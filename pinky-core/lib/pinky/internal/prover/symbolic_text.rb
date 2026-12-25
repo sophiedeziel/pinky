@@ -45,7 +45,8 @@ module Pinky
         def instance_of?(type) = String.equal?(type)
 
         def respond_to?(name, include_all = false)
-          no_translation(name) if Untranslated::COPIES.include?(name)
+          copying = Untranslated::COPIES.find { |copy| copy == name }
+          no_translation(copying) if copying
           String.method_defined?(name) || (include_all && String.private_method_defined?(name))
         end
 
@@ -58,7 +59,7 @@ module Pinky
         private
 
         # `equal?` has no translation, since Ruby may or may not use one object for two equal texts.
-        def itself?(other) = SymbolicText === other && BasicObject.instance_method(:equal?).bind_call(self, other)
+        define_method(:itself?, BasicObject.instance_method(:equal?))
 
         def write(name)
           @length.note_written("String", name, CANNOT)

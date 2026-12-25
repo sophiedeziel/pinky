@@ -1,0 +1,10 @@
+module Pinky
+  module Internal
+    class Proof
+      module Plain
+        def self.problem: (singleton(Operation) operation, rule rule, Aggregate? before, values input) -> String?
+        def self.attempt: [T] (singleton(Operation) operation) { () -> T } -> (T | String)
+      end
+    end
+  end
+end

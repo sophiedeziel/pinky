@@ -10,22 +10,27 @@ module Pinky
 
         CHANGING: String
         KEPT: String
+        PURE: String
         OWN_FRAMES: Array[String]
 
         @given_answers: answers
         @max_questions: Integer
         @answers: Hash[term, bool]
         @finished: bool
+        @impure: bool
 
         attr_reader failure: NoTranslation?
+        attr_reader written: NoTranslation?
         attr_reader turns_not_taken: Array[answers]
 
         def self.conditions: (answers | Hash[term, bool] answers) -> Array[term]
 
         def initialize: (answers given_answers, max_questions: Integer) -> void
         def yes?: (term condition) -> bool
-        def stop: (String reason) -> bot
-        def note: (String reason) -> NoTranslation
+        def stop: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> bot
+        def kept: () -> bot
+        def note: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
+        def write: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
         def note_stopped: (Stopped stopped) -> void
         def finish: () -> void
         def finished?: () -> bool
