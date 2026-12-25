@@ -3,6 +3,8 @@ module Pinky
     module Prover
       class Watch
         PURE: String
+        HANDS_OVER: Hash[::Module, Array[Symbol]?]
+        IN_RUBY: Array[UnboundMethod]
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
@@ -26,6 +28,9 @@ module Pinky
         private
 
         def called: (TracePoint event) -> void
+        def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
+        def called_elsewhere: (Walk walk, Symbol? name, ::Module? owner, top object) -> void
+        def hands_over?: (Symbol? name, ::Module? owner) -> bool
         def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?
         def unsized?: (top object) -> bool
         def by_identity?: (top object) -> bool

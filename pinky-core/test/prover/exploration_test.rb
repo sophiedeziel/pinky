@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "timeout"
 require "pinky"
 require "pinky/internal/prover"
 
@@ -139,6 +140,73 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { |a| questions << a; answers.pop }
   ensure
     worker.kill
+  end
+
+  # The code and the thread share a variable, and nothing says that a value was handed over.
+  def test_what_answers_without_asking_is_noticed_in_every_thread
+    table = { 7 => true }.compare_by_identity
+    {
+      ->(a) { table.key?(a) } => "it looks something up by identity",
+      ->(a) { (a..7).size } => "it asks for the size of a range",
+      ->(a) { ObjectSpace::WeakMap.new.key?(a) } => "it looks something up by identity",
+      ->(a) { Set[7].compare_by_identity.include?(a) } => "it looks something up by identity",
+      ->(a) { catch(7) { throw a } rescue false } => "it uses throw"
+    }.each do |lookup, reason|
+      asked = answered = nil
+      worker = Thread.new do
+        loop do
+          next Thread.pass unless asked
+
+          value, = asked
+          asked = nil
+          answered = [lookup.call(value)]
+        end
+      end
+      outcomes = Exploration.paths(:a) do |a|
+        answered = nil
+        asked = [a]
+        Thread.pass until answered
+        answered.first
+      end.map(&:outcome)
+      worker.kill
+
+      assert_equal [NoTranslation], outcomes.map(&:class).uniq
+      assert_includes outcomes.first.reason, "another thread does what it can't be trusted with: #{reason}"
+    end
+  end
+
+  def test_waiting_for_another_thread_has_no_translation
+    queue = Queue.new([1])
+    done = Thread.new { 1 }.tap(&:join)
+
+    assert_no_translation { queue.pop }
+    assert_no_translation { |a| queue << a }
+    assert_no_translation { |a| SizedQueue.new(1).push(a) }
+    assert_no_translation { ConditionVariable.new.signal }
+    assert_no_translation { done.value }
+  end
+
+  # A test runner's thread, or a server's, that does what every thread may do.
+  def test_a_thread_beside_the_check_changes_nothing
+    turns = 0
+    beside = Thread.new do
+      queue = Queue.new
+      loop do
+        queue << { 1 => 2 }[1]
+        queue.pop
+        Mutex.new.synchronize { Thread.new { turns += 1 }.join }
+        Timeout.timeout(5) { [3, 1].sort }
+      end
+    end
+    outcomes = Exploration.paths(:a) do |a|
+      before = turns
+      Thread.pass until turns > before + 2
+      a < 1
+    end.map(&:outcome)
+
+    assert_equal [Returned, Returned], outcomes.map(&:class)
+  ensure
+    beside.kill
   end
 
   def test_what_would_need_a_guess_has_no_translation

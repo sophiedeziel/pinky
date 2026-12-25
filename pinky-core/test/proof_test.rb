@@ -626,6 +626,25 @@ class ProofTest < Minitest::Test
     assert_equal [%w[Returned Returned], %w[NoTranslation]], out.lines.map { |line| line.scan(/\w+(?=[,\]])/) }
   end
 
+  # printfarm's, from the review of #79: a lookup service, started before the check. It was proved, and withdrawing 7 broke
+  # the rule. The balance went to -7.
+  def test_a_lookup_in_a_thread_that_was_already_running_is_not_proved
+    vip = { 7 => true }.compare_by_identity
+    ask = Queue.new
+    answer = Queue.new
+    service = Thread.new { loop { answer << vip.key?(ask.pop) } }
+    mod = bank(guard: proc { |a, i|
+      ask << i.amount
+      answer.pop || i.amount <= a.balance
+    })
+
+    refute_proved claim(mod), "it hands something to another thread, or waits for one"
+    mod.open => { value: { account_id: } }
+    assert_raises(Pinky::Violation) { mod.withdraw(account_id:, amount: 7) }
+  ensure
+    service&.kill
+  end
+
   # In a process of its own, since the change stays.
   def test_an_app_that_changes_ruby_proves_nothing
     {

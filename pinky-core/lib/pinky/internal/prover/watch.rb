@@ -13,7 +13,11 @@ module Pinky
       # - A Hash with `compare_by_identity` looks for the object itself. It never finds what stands for a value, where it
       #   might find the value, and asks nothing. So using one stops the walk.
       # - A method taken from Kernel and bound to a value sees what stands for it, so that stops the walk too.
-      # - What runs in another thread, process or Ractor is out of the walk's sight, so starting one stops the walk.
+      # - What runs in another process or Ractor is out of the walk's sight, so starting one, or handing it a value, stops the
+      #   walk.
+      # - A thread that was already running can be handed a value too, through a Queue or any object that both know. So the
+      #   answers above are looked for in every thread. Waiting for another thread stops the walk as well: what it answers
+      #   depends on more than the values.
       class Watch
         STARTS = {
           new: [Thread.singleton_class],
@@ -21,6 +25,17 @@ module Pinky
           fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class],
           _fork: [Process.singleton_class]
         }.freeze
+        # What the walking thread uses to hand something to another one, or to wait for it: any method when there is no list.
+        HANDS_OVER = {
+          Queue => nil, SizedQueue => nil, ConditionVariable => nil, Ractor => nil, Ractor.singleton_class => nil,
+          Thread => %i[run wakeup join value raise kill]
+        }.freeze
+        # Those that Ruby writes in Ruby, and doesn't show as a call to C.
+        IN_RUBY = HANDS_OVER.flat_map do |owner, names|
+          (names || owner.instance_methods(false)).select { |name| owner.method_defined?(name) || owner.private_method_defined?(name) }
+                                                  .map { |name| owner.instance_method(name) }
+                                                  .select { |method| RubyVM::InstructionSequence.of(method) }
+        end.freeze
         # These end the check itself, and nothing can catch them.
         ENDS = %i[exit! exec].freeze
         BINDS = %i[bind bind_call super_method].freeze
@@ -28,7 +43,7 @@ module Pinky
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :ENDS, :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :HANDS_OVER, :IN_RUBY, :ENDS, :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -81,16 +96,10 @@ module Pinky
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
           calls = TracePoint.new(:c_call) { |event| called(event) }
-          ractors = TracePoint.new(:call) { @walk&.stop("it uses a Ractor", next_step: PURE) }
-          shared = TracePoint.new(:call) { @walk&.stop("it uses a Ractor", next_step: PURE) }
           # In every thread: the code can hand a value to one that was already running.
           errors = TracePoint.new(:raise) { |event| raised(event.raised_exception) }
 
-          errors.enable(target_thread: nil) do
-            ractors.enable(target: Ractor.method(:new)) do
-              shared.enable(target: Ractor.method(:shareable?)) { calls.enable(&walks) }
-            end
-          end
+          errors.enable(target_thread: nil) { in_ruby(IN_RUBY) { calls.enable(target_thread: nil, &walks) } }
         end
 
         # Runs the code of one walk.
@@ -104,12 +113,23 @@ module Pinky
 
         private
 
+        # A TracePoint watches one method, so there is one for each.
+        def in_ruby(methods, &walks)
+          method, *others = methods
+          return yield unless method
+
+          TracePoint.new(:call) { |event| called(event) }.enable(target: method) { in_ruby(others, &walks) }
+        end
+
         def called(event)
           walk = @walk or return
 
           name = event.method_id
           owner = event.defined_class
+          return called_elsewhere(walk, name, owner, event.self) unless Thread.current.equal?(@thread)
+
           reason, next_step = answers_without_asking(name, owner, event.self)
+          reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
           walk.stop(reason, next_step:) if reason && next_step
 
           if RAISES.include?(name) && KERNEL.include?(owner)
@@ -117,6 +137,21 @@ module Pinky
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
           end
+        end
+
+        # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
+        # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
+        # for it. A thread that starts another one is no matter, since every thread is watched.
+        def called_elsewhere(walk, name, owner, object)
+          reason, next_step = answers_without_asking(name, owner, object)
+          return if reason.nil? || next_step.nil? || STARTS[name]&.include?(Thread.singleton_class) && owner == Thread.singleton_class
+
+          walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
+                    next_step: "#{next_step}, or don't run that thread during the check")
+        end
+
+        def hands_over?(name, owner)
+          HANDS_OVER.key?(owner) && (HANDS_OVER[owner].nil? || HANDS_OVER[owner]&.include?(name))
         end
 
         # Why this call would give an answer that the walk can't trust, and what to do instead, or nil.
