@@ -134,11 +134,22 @@ module Pinky
         end
 
         def unconfirmed_message(problem, before, input)
+          return unconfirmed_creation(problem, input) unless before
+
           <<~TEXT.chomp
             #{problem.split("\nNext: ").first}
-            This happens from #{before ? before.inspect : "nothing"} with #{input.inspect}. #{why_unconfirmed}
+            This happens from #{before.inspect} with #{input.inspect}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
             Next: if a run can, correct the operation or its guards#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
+          TEXT
+        end
+
+        # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
+        def unconfirmed_creation(problem, input)
+          <<~TEXT.chomp
+            #{problem.split("\nNext: ").first}
+            This happens when it creates with #{input.inspect}. #{why_unconfirmed}
+            Next: refuse this input with a guard of #{@operation}, or correct its decide or evolve. It is judged by itself, whatever a flow gives it.
           TEXT
         end
 

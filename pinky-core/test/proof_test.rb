@@ -220,6 +220,33 @@ class ProofTest < Minitest::Test
     assert_match(/isn't exposed, so the search only calls it inside a flow/, finding.message)
   end
 
+  # chirp's Write is only a part of a flow. There is no state before it, so no invariant can be missing.
+  def test_a_creation_that_is_only_offered_is_told_to_refuse_the_input
+    mod = Module.new do
+      extend Pinky::Module
+      offers :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :text, String })
+      post = const_set(:Post, Class.new(Pinky::Aggregate) {
+        field :text, String
+        invariant("a post is short") { |p| p.text.length <= 280 }
+        evolve { creates(written) { |event| new(text: event.text) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates post
+        emits written
+        input { field :text, String }
+        requires("the text is short", refusal: :too_long) { |input| input.text.length <= 281 }
+        define_method(:decide) { |input| [written.new(text: input.text)] }
+      })
+    end
+    finding = findings(claim(mod, "a post is short")).first
+
+    assert_equal [:unconfirmed, 281], [finding.kind, finding.input[:text].length]
+    assert_match(/^This happens when it creates with .* isn't exposed/, finding.message)
+    assert_equal ["Next: refuse this input with a guard of"], finding.message.scan(/^Next: refuse this input with a guard of/)
+    refute_match(/invariant that is missing|from nothing/, finding.message)
+  end
+
   def test_without_an_operation_that_creates_nothing_is_proved
     mod = Module.new do
       extend Pinky::Module
