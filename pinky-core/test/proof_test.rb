@@ -211,7 +211,7 @@ class ProofTest < Minitest::Test
     refute_proved claim(mod, "even"), "Integer#even?"
   end
 
-  def test_an_operation_that_is_only_offered_can_break_a_rule
+  def test_an_operation_that_is_only_exposed_to_flows_can_break_a_rule
     mod = bank(guard: nil, exposes: %i[open deposit])
     finding = findings(claim(mod)).first
 
@@ -221,10 +221,10 @@ class ProofTest < Minitest::Test
   end
 
   # chirp's Write is only a part of a flow. There is no state before it, so no invariant can be missing.
-  def test_a_creation_that_is_only_offered_is_told_to_refuse_the_input
+  def test_a_creation_that_is_only_exposed_to_flows_is_told_to_refuse_the_input
     mod = Module.new do
       extend Pinky::Module
-      offers :write
+      exposes :write, to: :flows
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String })
       post = const_set(:Post, Class.new(Pinky::Aggregate) {
         field :text, String
@@ -255,7 +255,7 @@ class ProofTest < Minitest::Test
     accounts = Module.new do
       extend Pinky::Module
       exposes :open, *also.map { |name| :"open_#{name.downcase}" }
-      offers :check_account, *also.map { |name| :"check_#{name.downcase}" }
+      exposes :check_account, *also.map { |name| :"check_#{name.downcase}" }, to: :flows
       also.each do |name|
         made = const_set(:"#{name}Opened", Class.new(Pinky::Event))
         kind = const_set(name, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(made) { |_| new(n: 0) } } })
@@ -274,7 +274,7 @@ class ProofTest < Minitest::Test
     end
     posts = Module.new do
       extend Pinky::Module
-      offers :write unless shown.include?(:write)
+      exposes :write, to: :flows unless shown.include?(:write)
       exposes(*shown)
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String; field :author_id, Pinky::Id })
       post = const_set(:Post, Class.new(Pinky::Aggregate) {
@@ -317,7 +317,7 @@ class ProofTest < Minitest::Test
 
   def called(finding) = finding.run.steps.map { |step| step.operation.name.split("::").last }
 
-  def test_a_creation_that_is_only_offered_is_a_counterexample_through_an_exposed_flow
+  def test_a_creation_that_is_only_exposed_to_flows_is_a_counterexample_through_an_exposed_flow
     finding = written
 
     assert_equal [:counterexample, 281, ["WritePost"]], [finding.kind, finding.input[:text].length, called(finding)]
@@ -743,7 +743,7 @@ class ProofTest < Minitest::Test
   module Members
     extend Pinky::Module
     exposes :sign_up
-    offers :join
+    exposes :join, to: :flows
 
     class Joined < Pinky::Event
       field :name, String
@@ -998,11 +998,11 @@ class ProofTest < Minitest::Test
     end
   end
 
-  # Take is only offered, and takes one box too many. The search reaches it through the flow.
+  # Take is only exposed to flows, and takes one box too many. The search reaches it through the flow.
   module Shelves
     extend Pinky::Module
     exposes :stock, :take_two
-    offers :take
+    exposes :take, to: :flows
 
     class Stocked < Pinky::Event; end
     class Taken < Pinky::Event; end

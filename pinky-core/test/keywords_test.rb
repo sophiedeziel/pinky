@@ -28,9 +28,9 @@ class KeywordsTest < Minitest::Test
   end
 
   def test_a_module_names_its_closest_keyword
-    { "expose" => "exposes", "ofers" => "offers" }.each do |typo, meant|
-      error = assert_raises(ArgumentError) { declare("module Typo#{meant}\n  extend Pinky::Module\n  #{typo} :add\nend\n") }
-      assert_match(/Typo#{meant} has no keyword #{typo}, at app\.rb:3\. Did you mean #{meant}\?\nNext: write #{meant}\.\z/,
+    { "expose" => "exposes", "exposs" => "exposes" }.each do |typo, meant|
+      error = assert_raises(ArgumentError) { declare("module Typo#{typo}\n  extend Pinky::Module\n  #{typo} :add\nend\n") }
+      assert_match(/Typo#{typo} has no keyword #{typo}, at app\.rb:3\. Did you mean #{meant}\?\nNext: write #{meant}\.\z/,
                    error.message)
       assert error.backtrace.first.start_with?("app.rb:3:"), error.backtrace.first
       assert_nil error.cause

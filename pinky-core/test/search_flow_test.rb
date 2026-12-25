@@ -21,7 +21,7 @@ class SearchFlowTest < Minitest::Test
   module Passes
     extend Pinky::Module
     exposes :issue, :show_pass
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     class PassIssued < Pinky::Event
       field :rides, Integer
@@ -216,7 +216,7 @@ class SearchFlowTest < Minitest::Test
   module Counting
     extend Pinky::Module
     exposes :start, :count_twice
-    offers :count
+    exposes :count, to: :flows
 
     class Started < Pinky::Event; end
     class Counted < Pinky::Event; end
@@ -270,7 +270,7 @@ class SearchFlowTest < Minitest::Test
   module Leaking
     extend Pinky::Module
     exposes :start
-    offers :count, :refuse, :raise_up
+    exposes :count, :refuse, :raise_up, to: :flows
 
     class Started < Pinky::Event; end
     class Counted < Pinky::Event; end

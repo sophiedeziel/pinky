@@ -184,7 +184,7 @@ module Pinky
         modules.each { |mod| check_autoloads(mod) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
-        modules.each { |mod| [*mod.exposes, *mod.offers].each { |name| mod.__send__(:operation, name) } }
+        modules.each { |mod| mod.__send__(:all_exposed).each { |name| mod.__send__(:operation, name) } }
         defining = check_classes(sources, modules.map(&:to_s))
         sources.each { |source| check_defines(source) unless defining.include?(source.path) }
         modules
