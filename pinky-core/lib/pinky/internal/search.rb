@@ -7,14 +7,47 @@ module Pinky
     # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62). It
     # goes breadth-first, as TLC does, so the first run found that goes wrong is one of the shortest.
     class Search
-      # How far the search goes: steps in a run, aggregates of each kind, the integers and strings it gives as input, and
-      # the states it explores at most. How an app sets them waits for a later RFC, so these are fixed (RFC 0007).
+      # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
+      # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
+      # Integer field is given, beside the ones at its own limits, and `strings` the texts: no app sets those.
       Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states)
-      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 10_000)
+      # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
+      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000)
 
-      # What the search found, the bounds it kept to, how many states it explored, and whether it played every run within
-      # those bounds. It is false when it stopped at the most states.
-      Result = Data.define(:findings, :bounds, :states, :exhausted)
+      # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
+      # those bounds, and the steps it covered: the last level it completed, so every state reachable in that many steps
+      # was reached and checked (RFC 0012). `exhausted` is false when it stopped at the most states; when it is true,
+      # the steps covered are the bounds'.
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered) do
+        # @implements Result
+
+        # What a person reads of a search that stopped at its cap, on lines of its own, or nil when it finished. It never
+        # reads like a search that finished (RFC 0012, "A search that stops").
+        def stopped_early
+          return if exhausted
+
+          kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
+          covered = Result.counted(steps_covered, "step")
+          lines = ["stopped early: at #{Result.grouped(states)} states, before the search was finished"]
+          if steps_covered.zero?
+            lines << "  No step was covered: only some of the states reachable in 1 step were checked, #{kinds}."
+            lines << "  Next: to look further, raise states: in pinky.yml."
+          else
+            lines << "  Every state reachable in up to #{covered} was checked, #{kinds}. " \
+                     "Some of #{steps_covered + 1} steps were too."
+            lines << "  Next: to look further, raise states: in pinky.yml."
+            lines << "        If #{covered} #{steps_covered == 1 ? "is" : "are"} enough for this module, set steps: to " \
+                     "#{steps_covered}, to claim only what was covered. The search then finishes."
+          end
+          lines.join("\n")
+        end
+
+        # A number with its noun: "1 step", "2 steps".
+        def self.counted(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"
+
+        # A number as a person writes it: 200,000.
+        def self.grouped(number) = number.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+      end
 
       # A run whose last step goes wrong, played again as plain Ruby. `kind` is :violation, when the step breaks a rule;
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
@@ -26,11 +59,36 @@ module Pinky
       # 0004, "Boundaries"), and a module's other constants are private. A listing is exposed too, but it decides nothing
       # and changes no state (RFC 0006), so it isn't a step.
       def self.run(*modules, bounds: BOUNDS)
-        shown = modules.flat_map do |mod|
-          mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }.map { |constant| mod.const_get(constant) }
-        end
-        new(shown.select { |called| called < Operation }, shown.select { |called| called < Flow }, bounds).run
+        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds).run
       end
+
+      # The modules in groups that are searched together: a module goes with every module that flows link it to, directly
+      # or through others (RFC 0012, "One search per module"). A flow links its own module to the module of each of its
+      # parts. An id field alone is no link. Each group, and the groups, keep the order the modules are given in. A part's
+      # module that isn't among `modules` links nothing.
+      def self.linked(modules)
+        groups = modules.map { |mod| [mod] }
+        modules.each do |mod|
+          shown(mod, Flow).flat_map(&:parts).each do |part|
+            home = modules.find { |other| other.name == part.operation.name.to_s.rpartition("::").first }
+            next unless home
+
+            joined = groups.select { |group| group.include?(mod) || group.include?(home) }
+            next if joined.size < 2
+
+            groups -= joined
+            groups << joined.flatten
+          end
+        end
+        groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
+      end
+
+      # What a module exposes of one kind: its operations, or its flows.
+      def self.shown(mod, kind)
+        mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }
+           .map { |constant| mod.const_get(constant) }.select { |called| called < kind }
+      end
+      private_class_method :shown
 
       def initialize(operations, flows, bounds)
         operations.each { |operation| Declaration.check(operation) }
@@ -55,25 +113,28 @@ module Pinky
         @found = {}
         level = start
         seen = Set[level.first&.first]
-        @bounds.steps.times do
+        @bounds.steps.times do |covered|
           level = level.each_with_object(Array.new) do |(system, histories, steps), reached|
             explore(system, histories, steps) do |(after, kept), run|
               next if seen.include?(after)
-              return result(seen.size, false) if seen.size >= @bounds.states
+              return result(seen.size, covered) if seen.size >= @bounds.states
 
               seen << after
               reached << [after, kept, run]
             end
           end
         end
-        result(seen.size, true)
+        result(seen.size, @bounds.steps)
       end
 
       private
 
       def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
 
-      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:)
+      # `covered` is the last level completed: fewer than the bounds' steps only for a search that stopped.
+      def result(states, covered)
+        Result.new(findings: @found.values, bounds: @bounds, states:, exhausted: covered == @bounds.steps, steps_covered: covered)
+      end
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its histories and its run, as soon as it is reached.
@@ -123,22 +184,30 @@ module Pinky
 
       def no_values = {}
 
-      # The values one field is given: its limits and the bounds' integers, kept within its limits, the strings, or the
-      # ids of every aggregate there is, with one of each kind that doesn't exist. A part's own id, which a flow asks
-      # for, is given the ids of its kind, with one that doesn't exist.
+      # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
+      # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
+      # doesn't exist.
       def choices(field, system)
         kind = field.kind
-        if field.type == Integer then [field.min, *@bounds.integers, field.max].compact.map { |number| within(field, number) }.uniq
+        if field.type == Integer then integers(field)
         elsif field.type == String then @bounds.strings
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end
       end
 
-      def within(field, number)
-        number = [number, field.min].max if field.min
-        number = [number, field.max].min if field.max
-        number
+      # The integers an Integer field is given, in order: the union of the bounds' own, each of the field's limits, and
+      # the value one inside each limit, all kept within the limits (RFC 0012, "The values it tries"). A value past a
+      # limit isn't tried: the call would be refused as :invalid_input before any guard runs.
+      def integers(field)
+        min = field.min
+        max = field.max
+        tried = [*@bounds.integers]
+        tried.push(min, min + 1) if min
+        tried.push(max - 1, max) if max
+        tried.reject! { |number| number < min } if min
+        tried.reject! { |number| number > max } if max
+        tried.uniq.sort
       end
 
       # The system and its histories after the call when it is accepted and changes something, or nil.

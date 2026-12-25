@@ -1,0 +1,286 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+
+# RFC 0012: the defaults, the integers a field is given, the modules searched together, and a search that stops.
+class SearchBoundsTest < Minitest::Test
+  Search = Pinky::Internal::Search
+
+  # RFC 0012's print farm: a printer has at most one active job, and the guard forgets that `copies` can be more than 1.
+  module PrintFarm
+    extend Pinky::Module
+    exposes :install, :queue
+
+    class PrinterInstalled < Pinky::Event; end
+
+    class JobQueued < Pinky::Event
+      field :copies, Integer
+    end
+
+    class Printer < Pinky::Aggregate
+      field :active, Integer
+
+      invariant("a printer has at most one active job", refusal: :busy) { |printer| printer.active <= 1 }
+
+      evolve do
+        creates(PrinterInstalled) { |_event| new(active: 0) }
+        on(JobQueued) { |printer, event| printer.with(active: printer.active + event.copies) }
+      end
+    end
+
+    class Install < Pinky::Operation
+      creates Printer
+      emits PrinterInstalled
+
+      def decide(_input) = [PrinterInstalled.new]
+    end
+
+    class Queue < Pinky::Operation
+      changes Printer
+      emits JobQueued
+      input { field :copies, Integer, min: 0 }
+
+      requires("the printer is idle", refusal: :busy) { |printer, _input| printer.active.zero? }
+
+      def decide(_printer, input) = [JobQueued.new(copies: input.copies)]
+    end
+  end
+
+  # RFC 0012's ferry company: only the flow in Crossings uses Passes::UseRides. Depot keeps the id of a pass, and no flow
+  # joins it to Passes.
+  module Passes
+    extend Pinky::Module
+    exposes :issue
+    offers :use_rides
+
+    class PassIssued < Pinky::Event
+      field :rides, Integer
+    end
+
+    class RidesUsed < Pinky::Event
+      field :rides, Integer
+    end
+
+    class Pass < Pinky::Aggregate
+      field :rides_left, Integer
+
+      evolve do
+        creates(PassIssued) { |event| new(rides_left: event.rides) }
+        on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+      end
+    end
+
+    class Issue < Pinky::Operation
+      creates Pass
+      emits PassIssued
+      input { field :rides, Integer, min: 1, max: 2 }
+
+      def decide(input) = [PassIssued.new(rides: input.rides)]
+    end
+
+    class UseRides < Pinky::Operation
+      changes Pass
+      emits RidesUsed
+      input { field :rides, Integer, min: 1 }
+
+      requires("the pass has enough rides", refusal: :not_enough_rides) { |pass, input| input.rides <= pass.rides_left }
+
+      def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+    end
+  end
+
+  module Crossings
+    extend Pinky::Module
+    exposes :schedule, :board_with_pass
+    offers :board
+
+    class SailingScheduled < Pinky::Event; end
+    class PassengersBoarded < Pinky::Event; end
+
+    class Sailing < Pinky::Aggregate
+      field :boardings, Integer
+
+      evolve do
+        creates(SailingScheduled) { |_event| new(boardings: 0) }
+        on(PassengersBoarded) { |sailing, _event| sailing.with(boardings: sailing.boardings + 1) }
+      end
+    end
+
+    class Schedule < Pinky::Operation
+      creates Sailing
+      emits SailingScheduled
+
+      def decide(_input) = [SailingScheduled.new]
+    end
+
+    class Board < Pinky::Operation
+      changes Sailing
+      emits PassengersBoarded
+
+      def decide(_sailing, _input) = [PassengersBoarded.new]
+    end
+
+    class BoardWithPass < Pinky::Flow
+      part Passes::UseRides
+      part Board
+    end
+  end
+
+  module Depot
+    extend Pinky::Module
+    exposes :store
+
+    class PassStored < Pinky::Event
+      field :pass_id, Pinky::Id
+    end
+
+    class Shelf < Pinky::Aggregate
+      field :pass_id, Pinky::Id
+
+      evolve { creates(PassStored) { |event| new(pass_id: event.pass_id) } }
+    end
+
+    class Store < Pinky::Operation
+      creates Shelf
+      emits PassStored
+      input { field :pass_id, Pinky::Id }
+
+      def decide(input) = [PassStored.new(pass_id: input.pass_id)]
+    end
+  end
+
+  # A third module, linked to Passes only through Crossings.
+  module Tours
+    extend Pinky::Module
+    exposes :tour
+
+    class Tour < Pinky::Flow
+      part Crossings::Board
+    end
+  end
+
+  def integers(**limits)
+    field = Pinky::Internal::Field.declare(:number, Integer, **limits)
+    Search.new([], [], Search::BOUNDS).__send__(:integers, field)
+  end
+
+  def result(steps:, states:, covered:, per_kind: 2)
+    bounds = Search::BOUNDS.with(steps:, per_kind:, states:)
+    Search::Result.new(findings: [], bounds:, states:, exhausted: covered == steps, steps_covered: covered)
+  end
+
+  def test_the_defaults_are_5_steps_2_per_kind_and_200_000_states
+    bounds = Search::BOUNDS
+
+    assert_equal [5, 2, 200_000], [bounds.steps, bounds.per_kind, bounds.states]
+    assert_equal bounds, Search.run(PrintFarm).bounds
+  end
+
+  # The table of RFC 0012, "The values it tries".
+  def test_the_integers_are_the_small_ones_and_those_at_the_limits_within_the_limits
+    assert_equal [1, 2, 999, 1000], integers(min: 1, max: 1000)
+    assert_equal [0, 1, 2, 99, 100], integers(min: 0, max: 100)
+    assert_equal [-5, -4, -1, 0, 1, 2, 4, 5], integers(min: -5, max: 5)
+    assert_equal [0, 1, 2], integers(min: 0)
+    assert_equal [1, 2], integers(min: 1)
+    assert_equal [-1, 0, 1, 2], integers
+  end
+
+  def test_zero_is_tried_when_it_is_in_range_and_no_value_past_a_limit_is
+    assert_equal [-1000, -999, -1, 0, 1, 2, 999, 1000], integers(min: -1000, max: 1000)
+    assert_equal [-9, -8, -4, -3], integers(min: -9, max: -3)
+    assert_equal [50, 51, 59, 60], integers(min: 50, max: 60)
+    assert_equal [-1, 0, 1, 2, 9, 10], integers(max: 10)
+    assert_equal [7], integers(min: 7, max: 7)
+    assert_equal [1, 2], integers(min: 1, max: 2)
+  end
+
+  # The limit and its neighbour alone, 0 and 1, miss it: two is the first number that a guard written for one gets wrong.
+  def test_the_union_finds_the_print_farm_s_overload
+    overload = Search.run(PrintFarm).findings.find { |finding| finding.kind == :violation }
+
+    assert_equal [nil, 2], overload.run.steps.map { |step| step.values[:copies] }
+    assert_match(/broke the rule "a printer has at most one active job"/, overload.message)
+
+    without_two = Search.run(PrintFarm, bounds: Search::BOUNDS.with(integers: [0, 1]))
+    refute_includes without_two.findings.map(&:kind), :violation
+    assert without_two.exhausted
+  end
+
+  def test_a_module_is_searched_with_the_modules_its_flows_link_it_to
+    assert_equal [[Passes, Crossings], [Depot]], Search.linked([Passes, Crossings, Depot])
+    assert_equal [[Depot], [Crossings, Passes]], Search.linked([Depot, Crossings, Passes])
+  end
+
+  def test_modules_are_linked_through_others
+    assert_equal [[Passes, Tours, Crossings], [Depot]], Search.linked([Passes, Depot, Tours, Crossings])
+  end
+
+  # Depot keeps the id of a pass, and is searched alone.
+  def test_an_id_field_alone_is_not_a_link
+    assert_equal [[Passes], [Depot]], Search.linked([Passes, Depot])
+  end
+
+  def test_a_flow_whose_part_is_of_a_module_not_given_links_nothing
+    assert_equal [[Crossings], [Depot]], Search.linked([Crossings, Depot])
+  end
+
+  def test_an_exhausted_search_covers_its_steps_and_says_nothing_of_stopping
+    result = Search.run(Passes, Crossings, bounds: Search::BOUNDS.with(steps: 3))
+
+    assert result.exhausted
+    assert_equal 3, result.steps_covered
+    assert_nil result.stopped_early
+  end
+
+  # The steps covered are the last level completed: with the cap at the states of 2 steps and one more, the third level is
+  # started and not finished.
+  def test_a_stopped_search_gives_the_steps_it_covered
+    two_steps = Search.run(Passes, Crossings, bounds: Search::BOUNDS.with(steps: 2))
+    assert two_steps.exhausted
+
+    result = Search.run(Passes, Crossings, bounds: Search::BOUNDS.with(states: two_steps.states + 1))
+
+    refute result.exhausted
+    assert_equal two_steps.states + 1, result.states
+    assert_equal 2, result.steps_covered
+    assert_match(/\Astopped early: at #{result.states} states, before the search was finished\n/, result.stopped_early)
+    assert_includes result.stopped_early, "Every state reachable in up to 2 steps was checked"
+  end
+
+  def test_a_search_that_reaches_its_cap_exactly_and_finds_nothing_more_is_exhausted
+    whole = Search.run(Passes, Crossings, bounds: Search::BOUNDS.with(steps: 2))
+    result = Search.run(Passes, Crossings, bounds: Search::BOUNDS.with(steps: 2, states: whole.states))
+
+    assert result.exhausted
+    assert_equal 2, result.steps_covered
+  end
+
+  # The example of RFC 0012, "A search that stops".
+  def test_a_stopped_search_says_so_on_lines_of_its_own
+    assert_equal <<~TEXT.chomp, result(steps: 6, states: 200_000, covered: 5).stopped_early
+      stopped early: at 200,000 states, before the search was finished
+        Every state reachable in up to 5 steps was checked, with at most 2 aggregates of each kind. Some of 6 steps were too.
+        Next: to look further, raise states: in pinky.yml.
+              If 5 steps are enough for this module, set steps: to 5, to claim only what was covered. The search then finishes.
+    TEXT
+  end
+
+  def test_a_stopped_search_never_says_exhausted_and_counts_one_step_as_one
+    text = result(steps: 5, states: 1_234_567, covered: 1, per_kind: 1).stopped_early
+
+    refute_match(/exhausted/, text)
+    assert_includes text, "at 1,234,567 states"
+    assert_includes text, "in up to 1 step was checked, with at most 1 aggregate of each kind. Some of 2 steps were too."
+    assert_includes text, "If 1 step is enough for this module, set steps: to 1,"
+  end
+
+  # steps: is at least 1, so there is nothing lower to claim.
+  def test_a_search_that_stops_within_its_first_step_does_not_say_to_lower_steps
+    text = result(steps: 5, states: 50, covered: 0).stopped_early
+
+    assert_match(/\Astopped early: at 50 states, before the search was finished\n  No step was covered: /, text)
+    assert_match(/\n  Next: to look further, raise states: in pinky.yml\.\z/, text)
+  end
+end

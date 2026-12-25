@@ -93,6 +93,15 @@ class LoadAppTest < Minitest::Test
     out
   end
 
+  # pnk reads them, to know which modules pinky.yml may name (RFC 0012). A Pinky module with no page isn't one of them.
+  def test_the_modules_of_a_loaded_app_are_known_in_the_order_of_their_pages
+    ferry
+    page "Crossings"
+    before = "module Elsewhere\n  extend Pinky::Module\nend\np Pinky::Internal::Layout.modules"
+
+    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:)
+  end
+
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
     ferry
     # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
