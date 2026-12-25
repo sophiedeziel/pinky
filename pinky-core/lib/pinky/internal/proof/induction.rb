@@ -71,16 +71,15 @@ module Pinky
           return outcome if outcome.is_a?(Prover::NoTranslation)
           return answer if answer.is_a?(Prover::Unsettled)
 
-          found = counterexample(path) || unconfirmed(path)
-          return found unless field && found.is_a?(Finding) && found.kind != :fault
-
-          found.with(kind: :past_limit, field:)
+          counterexample(path) || unconfirmed(path)
         end
 
-        # The field that the state after passes its limit for on this path, or nil.
+        # The field that the state after passes its limit for on this path, or nil. Only when the walk followed the code
+        # exactly: once an unknown value was put into words, the code went on with something else, so the path may not pass
+        # the limit for real values, or not for all of them. What it shows then stays with the rule.
         def past_limit(path)
           outcome = path.outcome
-          return unless outcome.is_a?(Prover::Raised)
+          return unless outcome.is_a?(Prover::Raised) && !outcome.written
 
           error = outcome.error
           error.field if error.is_a?(Transition::StatePastLimit)
@@ -160,7 +159,7 @@ module Pinky
           problem = Plain.problem(@operation, @rule, nil, input) or return
           return unless goes_wrong?(run, Plain.failure(@operation, input))
 
-          Finding.new(kind: :counterexample, state: nil, input: values, run:, message: message(path, problem, nil, values))
+          told(path, Finding.new(kind: :counterexample, state: nil, input: values, run:, message: problem), input, values)
         end
 
         # The exposed flows that have the operation as a part.
@@ -192,11 +191,20 @@ module Pinky
 
         def short = @state.short + @input.short
 
-        # The message of a counterexample. One past a limit says from what, since no rule says it.
-        def message(path, problem, state, input)
-          field = past_limit(path) or return problem
+        # The field that this step takes past its limit, when the path says so and plain Ruby agrees with these values. A
+        # finding is moved away from the rule only then.
+        def passed(path, before, input)
+          past_limit(path) && Plain.past_limit(@operation, before, input)&.field
+        end
 
-          Words.past_limit(@operation, problem, field, state, input)
+        # A counterexample, told as one past a limit when it is one: then about the operation, and saying from what, since
+        # no rule says it. `input` is what the operation was given, and `shown` what the run's last step was, which a flow's
+        # differs in.
+        def told(path, finding, input, shown = input)
+          field = passed(path, finding.state, input) or return finding
+
+          message = Words.past_limit(@operation, finding.message, field, finding.state, shown)
+          finding.with(kind: :past_limit, field:, message:)
         end
 
         def play(path, model, place)
@@ -208,7 +216,7 @@ module Pinky
           run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
           return fault(place.state, input, run) unless goes_wrong?(run)
 
-          Finding.new(kind: :counterexample, state: place.state, input:, run:, message: message(path, problem, place.state, input))
+          told(path, Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem), input)
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
@@ -233,8 +241,9 @@ module Pinky
           return fault(before, input, nil) if before && !@assumed.really_allow?(before)
 
           problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
-          message = unconfirmed_message(problem, past_limit(path), before, input)
-          Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message:)
+          field = passed(path, before, input)
+          message = unconfirmed_message(problem, field, before, input)
+          Finding.new(kind: field ? :past_limit : :unconfirmed, state: before, input:, run: nil, message:, field:)
         end
 
         def unconfirmed_message(problem, field, before, input)

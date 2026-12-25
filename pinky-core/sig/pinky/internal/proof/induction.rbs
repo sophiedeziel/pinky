@@ -28,7 +28,8 @@ module Pinky
         def step: (Array[Prover::SymbolicInteger] integers) -> bool
         def conclude: (Prover::Path path) -> (Finding | gap | nil)
         def past_limit: (Prover::Path path) -> Symbol?
-        def message: (Prover::Path path, String problem, Aggregate? state, values input) -> String
+        def passed: (Prover::Path path, Aggregate? before, values input) -> Symbol?
+        def told: (Prover::Path path, Finding finding, values input, ?values shown) -> Finding
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)

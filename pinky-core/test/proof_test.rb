@@ -478,6 +478,40 @@ class ProofTest < Minitest::Test
     assert_match(/^Next: if a run can, refuse this call with a guard, or raise the limit of epoch, or search further/, finding.message)
   end
 
+  # What `evolve` puts into words is lost to the prover, which then takes it for a text of 16 characters. That must not
+  # pass for a limit, and hide the rule that really breaks (#125).
+  def test_a_limit_that_only_a_lost_value_passes_hides_no_rule
+    mod = Module.new do
+      extend Pinky::Module
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      placed = const_set(:Placed, Class.new(Pinky::Event) { field :cents, Integer })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) {
+        field :cents, Integer, min: 0
+        field :width, Integer, min: 0, max: 12
+        field :approved, Integer, min: 0, max: 1
+        evolve do
+          creates(opened) { |_| new(cents: 0, width: 1, approved: 0) }
+          on(placed) { |o, e| o.with(cents: e.cents, width: e.cents.to_s.length) }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) { creates order; emits opened; define_method(:decide) { |_| [opened.new] } })
+      const_set(:Place, Class.new(Pinky::Operation) {
+        changes order
+        emits placed
+        input { field :cents, Integer, min: 1 }
+        requires("a bulk order is large", refusal: :not_bulk) { |_, i| i.cents > 500_000 }
+        ensures("a bulk order is approved") { |_, after, _| after.approved == 1 }
+        define_method(:decide) { |_, input| [placed.new(cents: input.cents)] }
+      })
+      exposes :open, :place
+    end
+    claims = claims(mod)
+    rule = claims.find { |claim| claim.rule.sentence == "a bulk order is approved" }
+
+    refute rule.proved?
+    assert_equal [:counterexample], findings(rule).map(&:kind)
+  end
+
   # A door that only opens when shut. The machine refuses it in the other status, so that one isn't walked (#125).
   def self.gate(more: proc {})
     Module.new do

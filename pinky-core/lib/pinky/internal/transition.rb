@@ -140,7 +140,7 @@ module Pinky
       rescue PastLimit => e
         raise e unless e.of == @operation.aggregate
 
-        past = StatePastLimit.new(e.message, of: e.of, field: e.field)
+        past = StatePastLimit.new(of: e.of, field: e.field) { e.message }
         past.set_backtrace(e.backtrace.to_a) # where evolve built it
         raise past
       end

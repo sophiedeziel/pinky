@@ -4,7 +4,12 @@ module Pinky
       attr_reader of: singleton(Value)
       attr_reader field: Symbol
 
-      def initialize: (String message, of: singleton(Value), field: Symbol) -> void
+      @words: ^() -> String
+      @message: String
+
+      def initialize: (of: singleton(Value), field: Symbol) { () -> String } -> void
+      def message: () -> String
+      def to_s: () -> String
     end
 
     class Value
@@ -31,6 +36,7 @@ module Pinky
 
       private
 
+      def unbuildable: (String found) -> String
       def field_values: () -> Hash[Symbol, field_value]
     end
   end
