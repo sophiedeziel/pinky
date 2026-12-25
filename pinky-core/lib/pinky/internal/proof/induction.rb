@@ -100,7 +100,7 @@ module Pinky
         def short = @state.short + @input.short
 
         def play(path, model, place)
-          input = @input.plain(model, place.ids)
+          input = @input.plain(model, place.ids, path.conditions)
           problem = Plain.problem(@operation, @rule, place.state, input)
           return disagreement(path, place.state, input) unless problem
 
@@ -123,8 +123,8 @@ module Pinky
             return Prover::Unsettled.new("it goes wrong only with a text of more than #{Unknowns::LONGEST} characters, too long to play again")
           end
 
-          before = Proof.state(@operation.aggregate, @state.plain(answer.model, []), @status) unless creates?
-          input = @input.plain(answer.model, [])
+          before = Proof.state(@operation.aggregate, @state.plain(answer.model, [], path.conditions), @status) unless creates?
+          input = @input.plain(answer.model, [], path.conditions)
           excluded = @assumed.excluded(before) if before
           return excluded if excluded
           return fault(before, input, nil) if before && !@assumed.really_allow?(before)

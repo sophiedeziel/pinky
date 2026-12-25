@@ -490,6 +490,129 @@ class ProofTest < Minitest::Test
     assert_equal :violation, edit.findings.first.run.replay.last.verdict
   end
 
+  # tickoff's rules, written as a beginner writes them (#82): 0 of its 6 were proved. `title` and `delete` replace the
+  # guards that a test is about.
+  def self.todo(title: proc { |_task, i| i.title.strip != "" }, delete: proc { |project| project.kind != "inbox" })
+    Module.new do
+      extend Pinky::Module
+      exposes :start_inbox, :create_project, :rename_project, :delete_project, :add_task, :rename_task, :file_task
+      made = const_set(:ProjectMade, Class.new(Pinky::Event) { field :name, String; field :kind, String })
+      renamed = const_set(:ProjectRenamed, Class.new(Pinky::Event) { field :name, String })
+      deleted = const_set(:ProjectDeleted, Class.new(Pinky::Event))
+      added = const_set(:TaskAdded, Class.new(Pinky::Event) { field :title, String })
+      retitled = const_set(:TaskRenamed, Class.new(Pinky::Event) { field :title, String })
+      filed = const_set(:TaskFiled, Class.new(Pinky::Event) { field :list, String })
+
+      project = const_set(:Project, Class.new(Pinky::Aggregate) {
+        field :name, String
+        field :kind, String
+        field :deleted, Integer, min: 0, max: 1
+        invariant("a project has a name") { |p| p.name.strip != "" }
+        invariant("a project is an inbox or a list") { |p| %w[inbox list].include?(p.kind) }
+        invariant("the inbox is never deleted", refusal: :inbox) { |p| !(p.kind == "inbox" && p.deleted == 1) }
+        invariant("the inbox keeps its name") { |p| "inbox" != p.kind || p.name == "Inbox" }
+        evolve do
+          creates(made) { |event| new(name: event.name, kind: event.kind, deleted: 0) }
+          on(renamed) { |p, event| p.with(name: event.name) }
+          on(deleted) { |p, _| p.with(deleted: 1) }
+        end
+      })
+      task = const_set(:Task, Class.new(Pinky::Aggregate) {
+        field :title, String
+        field :list, String
+        invariant("a task has a title", refusal: :blank) { |t| t.title.strip != "" }
+        invariant("a task is in a list that exists") { |t| t.list == "today" || t.list == "later" }
+        evolve do
+          creates(added) { |event| new(title: event.title, list: "today") }
+          on(retitled) { |t, event| t.with(title: event.title) }
+          on(filed) { |t, event| t.with(list: event.list) }
+        end
+      })
+
+      const_set(:StartInbox, Class.new(Pinky::Operation) {
+        creates project
+        emits made
+        define_method(:decide) { |_input| [made.new(name: "Inbox", kind: "inbox")] }
+      })
+      const_set(:CreateProject, Class.new(Pinky::Operation) {
+        creates project
+        emits made
+        input { field :name, String }
+        requires("the project has a name", refusal: :no_name) { |i| !i.name.strip.empty? }
+        define_method(:decide) { |input| [made.new(name: input.name, kind: "list")] }
+      })
+      const_set(:RenameProject, Class.new(Pinky::Operation) {
+        changes project
+        emits renamed
+        input { field :name, String }
+        requires("the project has a name", refusal: :no_name) { |_, i| i.name.strip != "" }
+        requires("it isn't the inbox", refusal: :inbox) { |p, _| p.kind != "inbox" }
+        define_method(:decide) { |_project, input| [renamed.new(name: input.name)] }
+      })
+      const_set(:DeleteProject, Class.new(Pinky::Operation) {
+        changes project
+        emits deleted
+        requires("it isn't the inbox", refusal: :inbox, &delete)
+        define_method(:decide) { |_project, _input| [deleted.new] }
+      })
+      const_set(:AddTask, Class.new(Pinky::Operation) {
+        creates task
+        emits added
+        input { field :title, String }
+        requires("the task has a title", refusal: :blank) { |i| i.title.strip != "" }
+        define_method(:decide) { |input| [added.new(title: input.title)] }
+      })
+      const_set(:RenameTask, Class.new(Pinky::Operation) {
+        changes task
+        emits retitled
+        input { field :title, String }
+        requires("the task has a title", refusal: :blank, &title)
+        define_method(:decide) { |_task, input| [retitled.new(title: input.title)] }
+      })
+      const_set(:FileTask, Class.new(Pinky::Operation) {
+        changes task
+        emits filed
+        input { field :list, String }
+        requires("the list exists", refusal: :no_list) { |_, i| %w[today later].include?(i.list) }
+        define_method(:decide) { |_task, input| [filed.new(list: input.list)] }
+      })
+    end
+  end
+  TODO = todo
+
+  def test_the_rules_of_a_beginner_are_proved_as_written
+    all = claims(TODO)
+
+    assert_equal [6, []], [all.size, all.reject(&:proved?).map { |claim| claim.rule.sentence }]
+  end
+
+  def test_a_text_guard_that_is_too_weak_gives_a_counterexample
+    {
+      { delete: proc { |project| project.kind != "Inbox" } } => ["the inbox is never deleted", {}],
+      { title: proc { |_, i| !i.title.empty? } } => ["a task has a title", { title: " " }],
+      { title: proc { |_, i| i.title.strip != "" || i.title == "\t\t" } } => ["a task has a title", { title: "\t\t" }]
+    }.each do |guards, (sentence, input)|
+      claim = claim(self.class.todo(**guards), sentence)
+      finding = findings(claim).first # The search gives no "later", so from there it is unconfirmed.
+
+      refute claim.proved?
+      assert_equal [:counterexample, input], [finding.kind, finding.input]
+      assert_equal :violation, finding.run.replay.last.verdict
+    end
+  end
+
+  # The solver leaves the text open, and the one that is made must take the same path.
+  def test_a_finding_with_a_text_that_the_code_does_not_know_is_played_with_one
+    known = %w[a b c]
+    guard = proc { |_, i| i.title.strip != "" && !known.include?(i.title) }
+    mod = self.class.todo(title: guard)
+    mod.const_get(:Task).invariant("a title is known") { |t| known.include?(t.title) || t.title.length > 1 }
+    finding = findings(claim(mod, "a title is known")).find { |one| one.input[:title].length == 1 }
+
+    refute_nil finding
+    refute_includes [*known, " "], finding.input[:title]
+  end
+
   # The search reached the state, whatever its text says.
   module Drafts
     extend Pinky::Module
@@ -652,6 +775,9 @@ class ProofTest < Minitest::Test
       "class String; alias long length; def length = long; end" => "String#length isn't Ruby's own",
       # Ruby calls such a proc without a word, so it is refused wherever it is.
       "HIDDEN = { 3 => 1 }.compare_by_identity.to_proc" => "turned into a proc",
+      "class String; def strip = self; end" => "String#strip isn't Ruby's own",
+      "class String; def valid_encoding? = true; end" => "String#valid_encoding? isn't Ruby's own",
+      "module Trims; refine(String) { def strip = self }; end" => "String#strip isn't Ruby's own",
       "class Integer; undef_method :abs; end" => "Integer#abs isn't Ruby's own",
       "class Integer; def respond_to_missing?(name, all) = name == :cents || super; end" => "Integer#respond_to_missing? isn't Ruby's own",
       "class Integer; def self.===(other) = super; end" => "Integer.=== isn't Ruby's own",

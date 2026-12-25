@@ -11,6 +11,8 @@ module Pinky
         # These compare a value with the object itself (IntegerMeetsSymbolic).
         SILENT = %i[eql? equal?].freeze
         WORDS = %i[to_s inspect].freeze
+        # What the prover asks a known text, to compare an unknown one with it.
+        ASKED = { SymbolicText => %i[encoding valid_encoding? ascii_only? b unpack1 to_i] }.freeze
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
 
@@ -18,7 +20,7 @@ module Pinky
         module MixedIn
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
         end
-        private_constant :STANDS_FOR, :SILENT, :WORDS, :OURS, :ALIASES
+        private_constant :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
@@ -56,7 +58,7 @@ module Pinky
           return :respond_to_missing? unless rubys?(type.instance_method(:respond_to_missing?))
           return :pinky_walk if type.method_defined?(:pinky_walk) || type.private_method_defined?(:pinky_walk)
 
-          answering(symbolic).find do |name|
+          (answering(symbolic) + ASKED[symbolic].to_a).find do |name|
             next true unless type.public_method_defined?(name) # The app took it out.
 
             method = own(type, name)

@@ -562,7 +562,7 @@ class ExplorationTest < Minitest::Test
 
   # Every text that an app is given is kept as a plain String.
   def test_a_text_is_no_instance_of_a_subclass
-    assert_equal [false], Exploration.paths(:a) { |a| Code === SymbolicText.new(a) }.map { |path| path.outcome.value }
+    assert_equal [false], Exploration.paths(:a) { |a| Code === SymbolicText.new(a, a) }.map { |path| path.outcome.value }
   end
 
   # Each of these answers without asking the unknown value, and would be wrong for some.
@@ -578,7 +578,7 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { |a| (a..100).size }
     assert_no_translation { |a| a.instance_of?(3) rescue 0 }
     assert_no_translation { |a| Ractor.shareable?(a) }
-    assert_no_translation { |a| Encoding.compatible?(SymbolicText.new(a), "a") }
+    assert_no_translation { |a| Encoding.compatible?(SymbolicText.new(a, a), "a") }
     assert_no_translation { |a| catch(12) { throw a } rescue 0 }
     assert_no_translation { |a| 12.method(:eql?).super_method.call(a) }
     assert_no_translation { |a| Pinky::Internal.id(Sailing, 1).equal?(SymbolicId.new(a)) }
@@ -598,16 +598,17 @@ class ExplorationTest < Minitest::Test
 
   def test_the_characters_of_a_text_have_no_translation
     [
-      ->(t) { t == "a" }, ->(t) { "a" == t }, ->(t) { "a".eql?(t) }, ->(t) { "a".equal?(t) }, ->(t) { ["a"] - [t] },
-      ->(t) { t.strip.empty? }, ->(t) { "#{t}!" }, ->(t) { t =~ /a/ }, ->(t) { /a/.match?(t) }, ->(t) { { "a" => 1 }[t] },
+      ->(t) { t.strip == "a" }, ->(t) { "a" == t.strip }, ->(t) { t.strip.length }, ->(t) { t.strip.frozen? }, ->(t) { t.strip == t }, ->(t) { t.lstrip.empty? },
+      ->(t) { t == +"" << t }, ->(t) { t == Class.new { def to_str = "a" }.new }, ->(t) { "a".eql?(t) }, ->(t) { "a".equal?(t) }, ->(t) { ["a"] - [t] },
+      ->(t) { "#{t}!" }, ->(t) { t =~ /a/ }, ->(t) { /a/.match?(t) }, ->(t) { { "a" => 1 }[t] },
       ->(t) { t <=> "a" }, ->(t) { t + "a" }, ->(t) { t.bytesize }, ->(t) { Float(t, exception: false) },
       ->(t) { t.between?("a", "b") }
-    ].each { |code| assert_no_translation { |a| code.call(SymbolicText.new(a)) } }
+    ].each { |code| assert_no_translation { |a| code.call(SymbolicText.new(a, a)) } }
   end
 
   def test_what_a_text_answers_without_its_characters
     outcome = Exploration.paths(:a) do |a|
-      text = SymbolicText.new(a)
+      text = SymbolicText.new(a, a)
       [String === text, text.is_a?(String), text.class, text == text, text == 3, text.nil?, (-text) == text]
     end.first.outcome
     assert_equal [true, true, String, true, false, false, true], outcome.value
