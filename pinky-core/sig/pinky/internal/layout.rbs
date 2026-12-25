@@ -23,6 +23,9 @@ module Pinky
 
       @folder: String
 
+      self.@modules: Array[Pinky::Module]?
+
+      def self.modules: () -> Array[Pinky::Module]
       def self.refuse_later: (::Module & Pinky::Module mod, Symbol constant, String folder) -> void
       def self.place: (Kind kind, String home, String name) -> String
 

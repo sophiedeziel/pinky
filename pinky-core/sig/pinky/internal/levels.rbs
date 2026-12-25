@@ -18,8 +18,9 @@ module Pinky
         attr_reader per_kind: Integer
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader covered: Integer
 
-        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer) -> instance
         def words: () -> String
       end
 

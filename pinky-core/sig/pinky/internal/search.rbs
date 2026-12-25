@@ -31,9 +31,14 @@ module Pinky
         attr_reader bounds: Bounds
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader steps_covered: Integer
+        attr_reader accepted: Set[singleton(Flow)]
         attr_reader coverage: Coverage
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, coverage: Coverage) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
+        def self.counted: (Integer number, String noun) -> String
+        def self.grouped: (Integer number) -> String
+        def stopped_early: () -> String?
       end
 
       class Finding < Data
@@ -52,23 +57,28 @@ module Pinky
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
       @record: Recorder
+      @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
+      def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
+      private def self.shown: (Pinky::Module mod, singleton(Operation) kind) -> Array[singleton(Operation)]
+                            | (Pinky::Module mod, singleton(Flow) kind) -> Array[singleton(Flow)]
 
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
+
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
 
       private
 
       def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
-      def result: (Integer states, bool exhausted) -> Result
+      def result: (Integer states, Integer covered) -> Result
       def coverage: () -> Coverage
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
-      def within: (Field field, Integer number) -> Integer
+      def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
       def play_flow: (singleton(Flow) flow, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> reached?
       def kept: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]

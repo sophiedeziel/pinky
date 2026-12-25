@@ -142,13 +142,13 @@ class LevelsTest < Minitest::Test
     assert_match(/doesn't know, so it isn't a pass/, rule.words)
   end
 
-  # The whole search has 35 states, and Withdraw is accepted well before 20.
+  # The whole search has more than 20 states, and Withdraw is accepted well before 20.
   def test_a_search_that_stopped_early_never_reads_like_one_that_finished
     rules = levels(bank(rule: UNFOLLOWED), bounds: Pinky::Internal::Search::BOUNDS.with(states: 20))
     rule = rules.rules.first
 
     assert_equal :searched, rule.level
-    assert_equal "searched, stopped early: at 20 states, before every run of up to 5 steps was played, with 2 of each kind " \
+    assert_equal "searched, stopped early: at 20 states, every run of up to 3 steps of 5, with 2 of each kind " \
                  "and a few sample values per field", rule.words
   end
 

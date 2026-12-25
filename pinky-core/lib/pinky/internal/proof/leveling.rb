@@ -19,7 +19,7 @@ module Pinky
           # A flow's parts are called by the search too, inside it.
           @called = (operations + flows.flat_map { |flow| flow.parts.map(&:operation) }).uniq
           @bounds = Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
-                                       exhausted: search.exhausted)
+                                       exhausted: search.exhausted, covered: search.steps_covered)
           @writing = writing
           @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
