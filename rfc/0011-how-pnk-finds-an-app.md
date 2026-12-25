@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#57
 - **Amends:** RFC 0008 (`app.rb` joins the public surface)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #57)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #57) ·
+  amended 2026-12-25 by RFC 0013 (how an app's files are laid out)
 
 ## Summary
 
@@ -30,22 +31,20 @@ All four leads were asked while `console` was in review (#55), and all four want
 **`pnk` loads the `app.rb` of the current folder.** It looks nowhere else, and no option or setting names another file.
 An app's tests and its server can load the same file, so that they all run the same app.
 
-**One entry file doesn't mean one file.** `app.rb` requires the others, usually one per module, and those can require
-more:
+**One entry file doesn't mean one file.** `app.rb` asks Pinky to load the others, which are laid out as RFC 0013 says:
 
 ```ruby
 require "pinky"
 
-require_relative "app/passes"
-require_relative "app/crossings" # after Passes, because its flow names one of Passes' operations
+Pinky.load_app(__dir__)
 ```
 
-The list is explicit because its order matters: a flow names another module's operations, so that module comes first.
+Order matters, since a flow names another module's operations. Pinky takes care of it (RFC 0013).
 
 ### What `app.rb` must do
 
 1. **Load every module.** `pnk` sees only what is loaded. A module left to Ruby's `autoload` isn't there yet, so no
-   command sees it.
+   command sees it. `Pinky.load_app` loads them all.
 2. **Need nothing from outside:** no database, no network, no secret. A check has to give the same result on any
    machine (RFC 0008). Starting a server or opening a connection belongs in another file, which requires `app.rb`.
 3. **Finish.** It doesn't raise, and it doesn't end the program.
@@ -57,7 +56,8 @@ The list is explicit because its order matters: a flow names another module's op
 | There is no `app.rb` in the current folder | Exit code 2, with a `Next:` line: go to the app's folder, or create an app |
 | Loading raises, or runs out of memory or stack | Exit code 2, with the error, the app's own file and line before any of Pinky's, and a `Next:` line |
 | The app ends the program with `exit` or `abort`, while it loads or later, from any thread | Exit code 2, whatever code the app gave |
-| A Ruby file under `app/` wasn't loaded | `pnk check` reports a finding, exit code 1, with a `Next:` line: require the file, or remove it |
+| `Pinky.load_app` finds a file in the wrong place under `app/` (RFC 0013) | Loading raises, so exit code 2, as above |
+| A Ruby file under `app/` wasn't loaded, because `app.rb` requires its files itself | `pnk check` reports a finding, exit code 1, with a `Next:` line: require the file, or remove it |
 
 **The app never decides `pnk`'s exit code,** during the whole command and in every thread. `pnk` does its work, then
 exits with its own code. An `exit` left in `app.rb`, or in a thread that it started, would otherwise end `pnk check`
@@ -124,6 +124,7 @@ None: nothing is released. `pnk new` already creates `app.rb`.
 2. **A path that can be configured,** by an option or a settings file. The setting would then need a fixed name and
    place of its own. It can be added later without breaking an app.
 3. **Load every file under `app/`.** Nobody could forget one. But the order would be implicit, and it matters.
+   RFC 0013 does it, in an order that Pinky knows from the folders.
 4. **Look in the folders above too,** as Bundler does for a Gemfile. Convenient, and compatible to add later. Until
    someone asks, the current folder is the easier rule to explain.
 5. **A registry for libraries, like Rails' Railties.** A library in the app's bundle would add its own `pnk` commands,
