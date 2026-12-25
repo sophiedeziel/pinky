@@ -1,8 +1,8 @@
 # Written by Pinky from what the module declares. Don't edit it: Pinky writes over it.
 module Passes
   extend Pinky::Module
-  def self.issue: (rides: Integer) -> Pinky::Internal::Answer[{ pass_id: Pinky::Id }]
-  def self.show_pass: (pass_id: Pinky::Id) -> Pinky::Internal::Answer[{ rides_left: Integer }]
+  def self.issue: (rides: Integer) -> Pinky::Internal::Answer
+  def self.show_pass: (pass_id: Pinky::Id) -> Pinky::Internal::Answer
 
   class PassIssued < Pinky::Event
     attr_reader rides: Integer

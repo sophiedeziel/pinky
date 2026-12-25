@@ -43,8 +43,8 @@ module Pinky
           @module.exposes.map do |name|
             called = @module.__send__(:operation, name)
             check(called)
-            asked, answered = asked_and_answered(called)
-            "def self.#{name}: (#{fields(asked)}) -> Pinky::Internal::Answer[#{answered}]"
+            # What the answer holds is left untyped (RFC 0010, "Left to later RFCs").
+            "def self.#{name}: (#{fields(asked(called))}) -> Pinky::Internal::Answer"
           end
         end
 
@@ -77,7 +77,7 @@ module Pinky
           foreign = shown.reject { |_, sight| sight.own? }.to_h { |name, sight| [kinds.fetch(name), sight.reads || []] }
 
           lines = input(plan.input.fields)
-          foreign.each { |kind, reads| lines.concat(interface(sight_name(kind), reads.map { |read| answers(read) }.reduce({}, :merge))) }
+          foreign.each { |kind, reads| lines.concat(interface(sight_name(kind), reads.map { |read| seen_through(read) }.reduce({}, :merge))) }
           lines.concat(interface("_Before", types.to_h { |name, type| [name, created.include?(name) ? "#{type}?" : type] }))
           lines.concat(interface("_After", types))
           lines << "def self.ensures: (#{SENTENCE}, #{RULE}) { (_Before, _After, input) -> bool } -> void"
@@ -141,32 +141,25 @@ module Pinky
           block("interface #{name}", readers.map { |reader, type| "def #{reader}: () -> #{type.include?(" | ") ? "(#{type})" : type}" })
         end
 
-        # What a call takes, and what it answers with.
-        def asked_and_answered(called)
+        # What a call takes. It has been checked, so a flow has its plan.
+        def asked(called)
+          return called.input.fields if called < Listing
+
           if called < Operation
             fields = called.input.fields
-            [called.verb == :creates ? fields : [Field.own_id(called.aggregate), *fields], record(answers(called))]
-          elsif called < Listing
-            [called.input.fields, "Array[#{record({ called.id_name => "Pinky::Id", **answers(called) })}]"]
-          else
-            # escape: Steep doesn't narrow what is left of the union.
-            flow = (_ = called) #: singleton(Flow)
-            answered = flow.parts.flat_map { |part| answers(part.operation).map { |name, type| [part.ours(name), type] } }
-            [flow.plan.input.fields, record(answered.to_h)]
+            return called.verb == :creates ? fields : [Field.own_id(called.aggregate), *fields]
           end
+
+          # escape: Steep doesn't narrow what is left of the union.
+          flow = (_ = called) #: singleton(Flow)
+          flow.plan.input.fields
         end
 
-        # The names an operation or a listing answers with, each with its type. Pinky adds the id of what an operation
-        # creates or changes, and its other names are its events' fields.
-        def answers(reader)
-          return answered(reader, state(reader.aggregate)) unless reader < Operation && reader.verb != :reads
-
-          # escape: Steep doesn't narrow the union by the comparison here.
-          decides = (_ = reader) #: singleton(Operation)
-          { reader.id_name => "Pinky::Id", **answered(reader, types(decides.emits.flat_map(&:fields))) }
+        # What a flow's rules see of an aggregate through one of its reads: the names it answers, each with its type.
+        def seen_through(read)
+          known = state(read.aggregate)
+          read.answers.to_h { |name, typed| [name, typed ? typed.type.to_s : known.fetch(name)] }
         end
-
-        def answered(reader, types) = reader.answers.to_h { |name, typed| [name, typed ? typed.type.to_s : types.fetch(name)] }
 
         # What an aggregate's state holds.
         def state(aggregate)

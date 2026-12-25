@@ -3,7 +3,6 @@ module Pinky
     module Signatures
       class ModuleText
         type called = singleton(Operation) | singleton(Flow) | singleton(Listing)
-        type reader = singleton(Operation) | singleton(Listing)
 
         SENTENCE: String
         RULE: String
@@ -28,9 +27,8 @@ module Pinky
         def overloads: (String name, Array[String] types) -> Array[String]
         def input: (Array[Field] fields) -> Array[String]
         def interface: (String name, Hash[Symbol, String] readers) -> Array[String]
-        def asked_and_answered: (called called) -> [Array[Field], String]
-        def answers: (reader reader) -> Hash[Symbol, String]
-        def answered: (reader reader, Hash[Symbol, String] types) -> Hash[Symbol, String]
+        def asked: (called called) -> Array[Field]
+        def seen_through: (singleton(Operation) read) -> Hash[Symbol, String]
         def state: (singleton(Aggregate) aggregate) -> Hash[Symbol, String]
         def types: (Array[Field] fields) -> Hash[Symbol, String]
         def statuses: (Machine machine) -> String

@@ -1,13 +1,13 @@
 # Written by Pinky from what the module declares. Don't edit it: Pinky writes over it.
 module Crossings
   extend Pinky::Module
-  def self.schedule: (name: String, capacity: Integer) -> Pinky::Internal::Answer[{ sailing_id: Pinky::Id, capacity: Integer }]
-  def self.depart: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ sailing_id: Pinky::Id }]
-  def self.board_with_pass: (pass_id: Pinky::Id, passengers: Integer, sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ pass_id: Pinky::Id, sailing_id: Pinky::Id }]
-  def self.open_with_pass: (name: String, places: Integer, pass_id: Pinky::Id, passengers: Integer) -> Pinky::Internal::Answer[{ first_sailing_id: Pinky::Id, places: Integer, pass_id: Pinky::Id }]
-  def self.show_sailing: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ status: :boarding | :departed, places_left: Integer }]
-  def self.sailings: () -> Pinky::Internal::Answer[Array[{ sailing_id: Pinky::Id, name: String, status: :boarding | :departed }]]
-  def self.sailings_with_room: (passengers: Integer) -> Pinky::Internal::Answer[Array[{ sailing_id: Pinky::Id, capacity: Integer, places_left: Integer }]]
+  def self.schedule: (name: String, capacity: Integer) -> Pinky::Internal::Answer
+  def self.depart: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer
+  def self.board_with_pass: (pass_id: Pinky::Id, passengers: Integer, sailing_id: Pinky::Id) -> Pinky::Internal::Answer
+  def self.open_with_pass: (name: String, places: Integer, pass_id: Pinky::Id, passengers: Integer) -> Pinky::Internal::Answer
+  def self.show_sailing: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer
+  def self.sailings: () -> Pinky::Internal::Answer
+  def self.sailings_with_room: (passengers: Integer) -> Pinky::Internal::Answer
 
   class PassengersBoarded < Pinky::Event
     attr_reader passengers: Integer

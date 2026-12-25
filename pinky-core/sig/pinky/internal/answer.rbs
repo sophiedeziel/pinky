@@ -1,14 +1,13 @@
 module Pinky
   module Internal
-    # `V` is what a call answers with when it says yes. Only an app's generated signatures name it (RFC 0010).
-    # escape: without them it is unknown, since it depends on the operation, the flow or the listing.
-    class Answer[out V = untyped] < Data
-      attr_reader value: V?
+    class Answer < Data
+      # escape: what a call answers with depends on the operation or the listing (RFC 0010, "Left to later RFCs").
+      attr_reader value: untyped
       attr_reader refusal: Refusal?
 
-      # escape: as for V.
-      def self.new: (?value: (Hash[Symbol, untyped] | Array[Hash[Symbol, untyped]])?, ?refusal: Refusal?) -> Answer
-      # escape: as for V.
+      # escape: as for value.
+      def self.new: (?value: (Hash[Symbol, untyped] | Array[Hash[Symbol, untyped]])?, ?refusal: Refusal?) -> instance
+      # escape: as for value.
       def initialize: (?value: (Hash[Symbol, untyped] | Array[Hash[Symbol, untyped]])?, ?refusal: Refusal?) -> void
       def ok?: () -> bool
       def inspect: () -> String
