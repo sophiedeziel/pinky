@@ -23,8 +23,39 @@ module Pinky
       ORDER = [:limits, :page, *KINDS].freeze
       private_constant :Kind, :Source, :KINDS, :ORDER
 
+      # The Pinky modules that no load_app has checked yet, each with the files that say it is one.
+      @unchecked = {}
+
+      class << self
+        attr_reader :unchecked
+
+        # The real path of the loaded app's folder. None before load_app ends.
+        attr_accessor :loaded
+      end
+
       def initialize(folder)
         @folder = File.expand_path(folder)
+      end
+
+      # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
+      def self.made(mod, file)
+        folder = loaded
+        folder ? check_module(mod, [file], folder) : (unchecked[mod] ||= []) << file
+      end
+
+      # Raises for a module made outside its page, where nothing would check its layout. A test may make its own.
+      def self.check_module(mod, files, folder)
+        name = mod.name
+        return if name && files.any? { |file| File.identical?(file, "#{folder}/app/#{Names.snake(name)}.rb") }
+
+        file = files.find { |each_file| !each_file.start_with?("#{folder}/test/") }
+        return unless file
+
+        home = name ? Names.snake(name.split("::").last) : "<module>"
+        Internal.misdeclared "#{file.delete_prefix("#{folder}/")} makes #{name || "a module without a name"} a Pinky module, " \
+                             "and that file isn't the module's page",
+                             "give it a page, app/#{home}.rb, that says extend Pinky::Module, and a folder, app/#{home}/, for its classes. " \
+                             "A module that only tests use goes in a file under test/."
       end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
@@ -60,12 +91,16 @@ module Pinky
           Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
         end
 
+        # Until the check at the end, modules are only noted.
+        Layout.loaded = nil
         sources = files("app").map { |path| source(path) }
                               .sort_by { |source| [ORDER.index(source.kind) || 0, source.path.b] }
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
-        modules = check(sources)
         folder = File.realpath(@folder)
+        modules = check(sources, folder)
         modules.each { |mod| mod.__send__(:loaded_from, folder) }
+        Layout.unchecked.clear
+        Layout.loaded = folder
         nil
       end
 
@@ -173,9 +208,10 @@ module Pinky
         nil
       end
 
-      def check(sources)
+      def check(sources, folder)
         check_limits if sources.any? { |source| source.kind == :limits }
         modules = sources.filter_map { |source| page_module(source) if source.kind == :page }
+        Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         modules.each { |mod| check_autoloads(mod) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.

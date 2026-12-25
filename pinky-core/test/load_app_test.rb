@@ -373,6 +373,53 @@ class LoadAppTest < Minitest::Test
     assert_equal "2\n", out
   end
 
+  SHIPPING = "module Shipping\n  extend Pinky::Module\nend\n"
+
+  # Shared code goes in lib/ at first, and a module's rules would go there with it (#90).
+  def test_a_module_outside_app_is_refused
+    ferry
+    write "lib/shipping.rb", SHIPPING
+    ["app/passes.rb", "app/shipping.rb"].each do |path|
+      # Required by a page: Passes, then a page of its own that leaves the module to lib/.
+      write path, "#{File.read("#{@folder}/#{path}") if path == "app/passes.rb"}require_relative \"../lib/shipping\"\n"
+      assert_refused(%r{\Alib/shipping\.rb makes Shipping a Pinky module}, "give it a page, app/shipping.rb, that says extend Pinky::Module, and a folder, app/shipping/")
+    end
+  end
+
+  def test_a_module_inside_another_is_refused
+    page "Passes", "  module Rides\n    extend Pinky::Module\n  end\n"
+    assert_refused(%r{\Aapp/passes\.rb makes Passes::Rides a Pinky module}, "give it a page, app/rides.rb")
+  end
+
+  def test_a_module_required_before_or_after_load_app_is_refused
+    ferry
+    message = %r{lib/more\.rb makes Shipping a Pinky module.*^Next: give it a page, app/shipping\.rb}m
+    _, err, status = run_after(SHIPPING)
+    refute_predicate status, :success?
+    assert_match(message, err)
+
+    write "app.rb", "require \"pinky\"\nrequire_relative \"lib/more\"\nPinky.load_app(__dir__)\n"
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    refute_predicate status, :success?
+    assert_match(message, err)
+  end
+
+  def test_code_outside_app_may_open_a_module_that_has_its_page
+    ferry
+    write "lib/again.rb", "module Passes\n  extend Pinky::Module\nend\n"
+
+    run_app("load './lib/again.rb'", before: "require_relative \"lib/again\"")
+  end
+
+  # Such as one that brings the search to a state quickly.
+  def test_a_test_may_make_a_module_of_its_own
+    ferry
+    write "test/early.rb", SHIPPING
+    write "test/late.rb", "class LateTest\n  module Seeded\n    extend Pinky::Module\n  end\n  Module.new { extend Pinky::Module }\nend\n"
+
+    run_app("require './test/late'", before: "require_relative \"test/early\"")
+  end
+
   def test_a_class_evaluated_under_the_name_of_a_file_that_is_not_there
     ferry
     open_module "app/passes/flows/refund.rb", "Passes", <<~RUBY
