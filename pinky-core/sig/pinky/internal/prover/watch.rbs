@@ -34,7 +34,8 @@ module Pinky
       end
 
       module WatchedDig : Hash[top, top]
-        # escape: passes on what Ruby's own gets and gives.
+        # escape: takes the place of Ruby's own, so that the prover sees a lookup by identity inside a dig, which would give a
+        # false proof. It passes on whatever Ruby's own is given and gives.
         def dig: (*untyped) -> untyped
       end
     end

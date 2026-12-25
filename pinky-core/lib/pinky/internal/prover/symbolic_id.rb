@@ -53,7 +53,7 @@ module Pinky
 
       # An id's own method that answers "no" for what stands for an id, without asking it. See IntegerMeetsSymbolic.
       module IdMeetsSymbolic
-        # escape: as in IntegerMeetsSymbolic.
+        # escape: without this, equal? answers "no" for an unknown id, as in IntegerMeetsSymbolic.
         def equal?(other) = SymbolicId === other ? other.equal?(self) : super # steep:ignore UnexpectedSuper
       end
 

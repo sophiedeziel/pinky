@@ -66,7 +66,8 @@ module Pinky
         # What Ruby's own part of the proc refers to.
         def self.kept_by(code)
           inside = ObjectSpace.reachable_objects_from(code) || []
-          # escape: Ruby's own signatures leave the constant out.
+          # escape: only Ruby's internal objects tell that a proc looks things up by identity, which would give a false
+          # proof. Its signatures leave this constant out.
           inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] } # steep:ignore UnknownConstant
         end
         private_class_method :kept_comparison, :lookup_as_proc?, :kept_by

@@ -22,8 +22,7 @@ module Pinky
         private
 
         def creates?: () -> bool
-        # escape: as for Unknowns#symbolic.
-        def step: (Array[untyped] integers) -> bool
+        def step: (Array[Prover::SymbolicInteger] integers) -> bool
         def conclude: (Prover::Path path) -> (Finding | gap | nil)
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)

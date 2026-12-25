@@ -18,9 +18,10 @@ module Pinky
 
         # What stands for each field, by name, or nil when these integers aren't values that the fields may have.
         def symbolic(integers)
-          return unless @fields.zip(integers).all? { |field, integer| allowed?(field, integer) }
+          return unless @fields.each_with_index.all? { |field, at| allowed?(field, integers.fetch(at)) }
 
-          @fields.zip(integers).to_h do |field, integer|
+          @fields.each_with_index.to_h do |field, at|
+            integer = integers.fetch(at)
             [field.name, if field.type == String then Prover::SymbolicText.new(integer)
                          elsif field.type == Id then Prover::SymbolicId.new(integer)
                          else integer

@@ -29,14 +29,9 @@ module Pinky
           paths = Prover::Exploration.paths(*@state.names, *@input.names) do |*integers|
             Ending.watched { Current.judging { step(integers) } }
           end
-          # escape: an empty list doesn't say what it will hold.
-          findings = [] #: Array[Finding]
-          # escape: as for findings.
-          gaps = [] #: Array[gap]
-          paths.each do |path|
-            found = conclude(path)
-            found.is_a?(Finding) ? findings << found : gaps.concat([found].compact)
-          end
+          found = paths.filter_map { |path| conclude(path) }
+          findings = found.filter_map { |one| one if one.is_a?(Finding) }
+          gaps = found.filter_map { |one| one unless one.is_a?(Finding) }
           Step.new(operation: @operation, findings: findings.sort_by { |f| f.run ? f.run.size : Float::INFINITY }.uniq(&:kind),
                    gaps: gaps.uniq, paths: paths.size, questions: @questions)
         end

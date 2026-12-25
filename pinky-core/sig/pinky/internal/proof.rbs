@@ -68,9 +68,8 @@ module Pinky
       @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
       @assumed: Hash[[kind, Symbol?], Assumed]
 
-      # escape: `solver` holds the options of Solver.open.
-      def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: Hash[Symbol, untyped]) -> Result
-      def self.state: (kind aggregate, values values, Symbol? status) -> Aggregate
+      def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
+      def self.state: (kind aggregate, Hash[Symbol, top] values, Symbol? status) -> Aggregate
 
       def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver) -> void
       def run: () -> Result
@@ -78,10 +77,10 @@ module Pinky
       private
 
       def load_whole: () -> void
-      # escape: what a module holds can be anything.
+      # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
       def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]
       def own_making: (kind aggregate) -> Prover::NoTranslation?
-      # escape: as for constants_of.
+      # escape: as for constants_of. It picks the aggregates and the flows that the proof is about.
       def under: (Array[untyped] constants, ::Class `type`) -> Array[untyped]
       def on_state: (kind aggregate, rule rule, Array[singleton(Operation)] operations) -> Claim
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim

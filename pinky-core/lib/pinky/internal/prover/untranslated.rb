@@ -21,7 +21,8 @@ module Pinky
 
             # A method that the type doesn't have.
             define_method(:method_missing) do |name, *, **|
-              # escape: Ruby's own signature doesn't say that self stands for a value.
+              # escape: every method that isn't translated must stop the walk, so they are defined from a list, and Steep
+              # can't tell that self is what stands for the value.
               # @type self: _Stopping
               no_translation(name)
             end

@@ -11,12 +11,14 @@ module Pinky
       # `compare_by_identity`, and RubysOwn refuses an app that redefines Integer's own `+`.
       module IntegerMeetsSymbolic
         def eql?(other) = SymbolicInteger === other ? other == self : super
-        # escape: every object has an equal?, but Ruby's own signatures give it to BasicObject alone.
+        # escape: without this, equal? answers "no" for an unknown value, and the proof believes it. Every object has one,
+        # but Ruby's own signatures give it to BasicObject alone.
         def equal?(other) = SymbolicInteger === other ? other.equal?(self) : super # steep:ignore UnexpectedSuper
 
         # `Integer === x`, which `case` and pattern matching use.
         module Type
-          # escape: every class has a ===, but Ruby's own signatures don't show it to a module that is prepended.
+          # escape: without this, `case x when Integer` answers "no" for an unknown value. Every class has a ===, but Ruby's
+          # own signatures don't show it to a module that is prepended.
           def ===(other) = super || SymbolicInteger === other # steep:ignore UnexpectedSuper
         end
       end

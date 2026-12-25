@@ -71,20 +71,21 @@ module Pinky
       # String's own methods that answer "no" for what stands for a text, without asking it. See IntegerMeetsSymbolic.
       module StringMeetsSymbolic
         def eql?(other) = SymbolicText === other ? other.eql?(self) : super
-        # escape: as in IntegerMeetsSymbolic.
+        # escape: without this, equal? answers "no" for an unknown text, as in IntegerMeetsSymbolic.
         def equal?(other) = SymbolicText === other ? other.equal?(self) : super # steep:ignore UnexpectedSuper
 
         # `String === x`, which `case` and pattern matching use.
         module Type
           # A plain String is no instance of a subclass, and every value is a plain one (Value#initialize).
-          # escape: as in IntegerMeetsSymbolic.
+          # escape: without this, `case x when String` answers "no" for an unknown text, as in IntegerMeetsSymbolic.
           def ===(other) = super || (equal?(String) && SymbolicText === other) # steep:ignore UnexpectedSuper
         end
       end
 
       # What stands for a text is plain already.
       module ValueMeetsSymbolic
-        # escape: to the app's code, what stands for a text is a String, and the method is the one of Value.
+        # escape: every value copies its texts, and what stands for one can't be copied, so the proof needs it kept as it is.
+        # To the app's code it is a String.
         def plain(text) = SymbolicText === text ? (_ = text) : super # steep:ignore UnexpectedSuper
       end
 

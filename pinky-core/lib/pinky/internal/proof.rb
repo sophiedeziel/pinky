@@ -68,7 +68,8 @@ module Pinky
         load_whole
         inside = modules.flat_map { |mod| constants_of(mod) }
         # Every operation there is on these aggregates, shown by a module or not: one part of a flow can break a rule too.
-        # escape: Ruby's own signature says only that they are classes.
+        # escape: the proof asks Ruby for them all, since a module may not show one. Ruby's signature says only that they are
+        # classes.
         all = (_ = Operation.subclasses.reverse) #: Array[singleton(Operation)]
         all = all.select(&:verb)
         @aggregates = (under(inside, Aggregate) + all.select { |operation| inside.include?(operation) }.map(&:aggregate)).uniq
@@ -94,19 +95,21 @@ module Pinky
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
       def load_whole
-        # escape: an empty list doesn't say what it will hold.
+        # escape: what is loaded already, so that the proof reads every module once. An empty list doesn't say what it will
+        # hold.
         loaded = [] #: Array[::Module]
         # Loading one module can define another.
         while (mod = ObjectSpace.each_object(::Module).find { |one| one.is_a?(Pinky::Module) && !loaded.include?(one) })
           loaded << mod
-          # escape: Steep doesn't narrow a Ruby module by the module it extends.
+          # escape: the proof finds the modules among all of Ruby's, by what they extend, which Steep doesn't follow.
           constants_of(_ = mod)
         end
       end
 
       # What is defined in a module. A constant may have been removed since, as a code reloader does.
       def constants_of(mod)
-        # escape: a module says what is inside it in a private method, as its calls do.
+        # escape: the proof needs the private constants too, since an operation that no one can call may be a flow's part.
+        # Only a private method of the module knows them.
         names = mod.__send__(:inside) #: Array[Symbol]
         names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
           mod.const_get(name, false)
