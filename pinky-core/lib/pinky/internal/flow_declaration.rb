@@ -80,21 +80,33 @@ module Pinky
                   "expose a read of it in its module: a flow's rules see another module's aggregates only through what its exposed reads answer."
       end
 
-      # The names of the methods a block calls. Only CRuby lets its instructions be read, so only CRuby refuses such a
-      # rule here: elsewhere this finds no name, and the rule raises when it asks for the aggregate (Seen, in FlowRun).
+      # The names a block calls on its before or after, as `after.voucher` (RFC 0004, "Between modules"). A call on the
+      # input, on another value or in a nested block may be any method of it, so it isn't counted. Only CRuby lets its
+      # instructions be read, so only CRuby refuses such a rule here: elsewhere this finds no name, and the rule raises
+      # when it asks for the aggregate (Seen, in FlowRun).
       def called_in(block)
         return [] unless defined?(RubyVM::InstructionSequence)
 
-        calls_in(RubyVM::InstructionSequence.of(block).to_a)
+        code = RubyVM::InstructionSequence.of(block).to_a
+        # The block reads a local by its place counted from the end of its locals, past the 3 slots of its frame. Before
+        # and after are its first two values, however it names them (`_1`, `_2` and `it` too).
+        locals = code[10].size
+        given = block.parameters.count { |kind, _| %i[req opt].include?(kind) }.clamp(0, 2)
+        calls_in(code.last, Array.new(given) { |place| locals - place + 2 })
       end
 
-      # In a block's instructions, a call is a Hash with its method's name.
-      def calls_in(code)
-        code.flat_map do |item|
-          next calls_in(item) if item.is_a?(Array)
+      # In a block's own instructions, a call on before or after reads that local, then sends a Hash with the method's
+      # name.
+      def calls_in(code, receivers)
+        code.each_cons(2).filter_map do |read, call|
+          next unless read.is_a?(Array) && call.is_a?(Array)
 
-          name = item[:mid] if item.is_a?(Hash)
-          name.is_a?(Symbol) ? [name] : []
+          op, place, level = read
+          next unless (op == :getlocal_WC_0 || (op == :getlocal && level == 0)) && receivers.include?(place)
+
+          send = call.find { |operand| operand.is_a?(Hash) }
+          name = send[:mid] if send.is_a?(Hash)
+          name if name.is_a?(Symbol)
         end
       end
 
