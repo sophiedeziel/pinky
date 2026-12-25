@@ -37,7 +37,8 @@ module Pinky
           pinkys = gaps.any?(PinkyGap)
           empty = @vacuous.select { |found| about?(found, claim) && found.evidence == :shown_impossible }
           wrong = findings.select { |found| %i[counterexample fault].include?(found.kind) }
-          broken = broken_in_search(claim)
+          # A rule that a finding names was broken alone, or first: no other finding is needed.
+          broken = broken_in_search(claim) if wrong.empty?
           unseen = unsearched(claim) || broken || failed_in_search(claim)
           level = if claim.proved? && empty.empty? then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched

@@ -264,6 +264,13 @@ class LevelsTest < Minitest::Test
     assert_equal %i[runtime runtime runtime runtime], rules.map(&:level)
   end
 
+  def test_a_rule_broken_alone_says_nothing_of_an_earlier_one
+    rule = levels(Boxes.with { ensures("the box is small") { |_b, after, _i| after.box.items < 2 } }).rules.first
+
+    assert_equal :runtime, rule.level
+    refute_match(/beside an earlier one/, [rule.reason, *rule.problems].join)
+  end
+
   # Broken is broken, whatever the app accepts.
   def test_a_rule_broken_beside_an_earlier_one_fails_even_at_runtime
     rule = levels(Boxes.with { ensures("the box is tiny") { |_b, after, _i| after.box.items < 1 }
