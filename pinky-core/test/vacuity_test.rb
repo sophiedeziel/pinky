@@ -83,11 +83,10 @@ class VacuityTest < Minitest::Test
     assert_empty findings
   end
 
-  # The prover doesn't translate String#strip, so it can't show anything.
+  # The prover doesn't translate Integer#bit_length, so it can't show anything, even of rules that are vacuous.
   def test_code_that_the_prover_cannot_follow_has_no_finding
-    named = proc { |a| a.name.strip != "" }
-
-    assert_empty findings(rules: { "the name isn't blank" => named }, guard: proc { |a, _| a.name.strip != "" },
-                          ensure_that: proc { |_, a, _| a.name.strip == a.name.strip })
+    assert_empty findings(rules: { "the balance is short" => proc { |a| a.balance.bit_length >= 0 } },
+                          guard: proc { |a, _| a.balance.bit_length.negative? },
+                          ensure_that: proc { |_, a, _| a.balance.bit_length == a.balance.bit_length })
   end
 end

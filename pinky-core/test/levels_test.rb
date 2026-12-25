@@ -51,8 +51,8 @@ class LevelsTest < Minitest::Test
   def levels(mod, **) = Pinky::Internal::Proof.run(mod, **).levels
   def level(mod, sentence = "the balance is never negative", **) = levels(mod, **).rules.find { |g| g.sentence == sentence }
 
-  # The prover can't compare a text with a literal, so this rule is searched at most.
-  UNFOLLOWED = proc { |a| a.balance >= 0 && a.label != "x" }
+  # The prover can't follow bit_length, so this rule is searched at most.
+  UNFOLLOWED = proc { |a| a.balance >= 0 && a.balance.bit_length < 64 }
 
   def test_a_rule_that_every_step_keeps_is_proved_and_passes
     rule = level(BANK)
@@ -73,7 +73,7 @@ class LevelsTest < Minitest::Test
   end
 
   def test_accepting_the_lower_level_with_a_reason_passes
-    rule = level(bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "the label is compared with a literal" }))
+    rule = level(bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "bit_length has no translation" }))
 
     assert_equal [:searched, true, []], [rule.level, rule.pass?, rule.notes]
   end
@@ -237,7 +237,7 @@ class LevelsTest < Minitest::Test
 
   # An invariant the prover can't follow, written first, hid two that contradict each other.
   def test_contradictory_invariants_are_found_beside_one_the_prover_cant_follow
-    found = levels(bank(more: proc { invariant("the label isn't x") { |a| a.label != "x" } }).tap do |mod|
+    found = levels(bank(more: proc { invariant("the balance is short") { |a| a.balance.bit_length < 64 } }).tap do |mod|
       mod.const_get(:Account).invariant("the balance is below 0") { |a| a.balance.negative? }
     end)
 
@@ -282,7 +282,7 @@ class LevelsTest < Minitest::Test
 
   # A read changes nothing, so its error says nothing about the aggregate's rules.
   def test_an_error_in_a_read_leaves_the_rules_searched
-    mod = bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "the label is compared with a literal" }, exposes: %i[open deposit withdraw look])
+    mod = bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "bit_length has no translation" }, exposes: %i[open deposit withdraw look])
     account = mod.const_get(:Account)
     mod.const_set(:Look, Class.new(Pinky::Operation) {
       reads account
