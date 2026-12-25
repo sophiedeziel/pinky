@@ -1,19 +1,20 @@
 # RFC 0012: Search bounds an app can set
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#75
 - **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`search_bounds` joins the DSL,
   and the contract file records how far a search got)
-- **History:** draft 2026-12-24 · discussion 2026-12-24
+- **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
+  2026-12-24) · accepted 2026-12-24 (merged as PR #75)
 
 ## Summary
 
 An app can set three bounds on Pinky's search: the steps in a run, the aggregates of each kind, and the number of states.
 It writes them in a module with `search_bounds`, or once for the whole app in `app.rb`. An app that writes nothing gets
-Pinky's defaults: 5 steps, 2 aggregates per kind, 100,000 states. The integers the search tries come from each field's own
-limits. A search that stops at its cap says so, and says how many steps it covered.
+Pinky's defaults: 5 steps, 2 aggregates per kind, 200,000 states. The search tries the integers it tries today, and the
+ones at each field's own limits. A search that stops at its cap says that it stopped early, and how many steps it covered.
 
 ## Motivation
 
@@ -36,8 +37,8 @@ before it can report anything.
 | **`steps:`** | The most steps in a run. |
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |
 | **`states:`** | The most system states explored. Also called the **cap**. |
-| **exhausted** | Said of a search that played every run within its bounds. |
-| **steps covered** | The longest length at which every run was played. For an exhausted search, it is `steps:`. |
+| **exhausted** | Said of a search that finished: it reached every state within its bounds. The contract file and `--json` use the word; what a person reads says "stopped early" when it didn't. |
+| **steps covered** | The last level the search completed. It goes breadth-first, one step further at each level, so every state reachable in that many steps was reached and checked. For an exhausted search, it is `steps:`. |
 
 ### Setting them
 
@@ -78,18 +79,37 @@ uses `Passes::UseRides`, and it needs a pass that only `Passes` can issue.
 bounds.** Its rules get their level from that search. Linked modules with the same bounds share one search, so an app that
 sets nothing in its modules pays once per linked group. Modules that no flow links don't multiply each other's states.
 
+**An id field alone is not a link.** Say `Crossings` kept the id of a pass, and no flow joined it to `Passes`. It would be
+searched alone. That is sound, since its rules can't read the pass. But no pass exists in that search, so the field is only
+given ids of the module's own aggregates, and ids of aggregates that don't exist. Nobody should read the result as a search
+of the two modules together.
+
 ### The values it tries
 
-**Integers come from the field's own limits, never from a fixed list.** The search tries each limit, the value one inside
-it, and 0 when it is in range. On a side with no limit, it tries the neighbour of 0, when that is in range.
+**Integers are the union of two sets,** both kept within the field's limits:
+
+- **-1, 0, 1 and 2,** the values the search tries today;
+- **the values at the field's own limits:** each limit, and the value one inside it.
 
 | Field | Values tried |
 |---|---|
 | `min: 1, max: 1000` | 1, 2, 999, 1000 |
-| `min: 0, max: 100` | 0, 1, 99, 100 |
-| `min: -5, max: 5` | -5, -4, 0, 4, 5 |
+| `min: 0, max: 100` | 0, 1, 2, 99, 100 |
+| `min: -5, max: 5` | -5, -4, -1, 0, 1, 2, 4, 5 |
+| `min: 0` | 0, 1, 2 |
 | `min: 1` | 1, 2 |
-| no limits | -1, 0, 1 |
+| no limits | -1, 0, 1, 2 |
+
+**Why both sets.** Limits alone would miss a common bug. A print farm queues `copies, Integer, min: 0` on a printer. The
+invariant is "a printer has at most one active job". The guard checks that the printer is idle, and forgets that `copies`
+can be more than 1.
+
+| Values tried for `copies` | States | The overload |
+|---|---|---|
+| 0, 1: the limit and its neighbour | 7 | missed |
+| 0, 1, 2: the union | 7 | **found**: 2 copies on an idle printer |
+
+Two is the first number that a guard written for one gets wrong. And the fixed values alone would never try 999.
 
 A value past a limit isn't tried: the call would be refused as `:invalid_input` before any guard runs, and change nothing.
 
@@ -106,36 +126,48 @@ tried.
 |---|---|---|
 | `steps:` | 5 | 5 |
 | `per_kind:` | 2 | 2 |
-| `states:` | 100,000 | 10,000 |
+| `states:` | 200,000 | 10,000 |
 
 **The cap is one fixed number, not a function of the number of operations.** The measurements rule that function out: 13
 calls gave 320 states, and 7 calls gave 41,203. What counts is how many values each call takes and how many aggregates it
 combines. A cap that followed the operations would also drop when one is removed, and `pnk diff` would report a weakening
 nobody chose.
 
-**Why 100,000:** the shop needs 72,619 states with the values above, and it should pass without a setting. A small app never
-gets near the cap, so a high one costs it nothing.
+**Why 200,000:** the shop needs 158,178 states with the values above, and it should pass without a setting. At 100,000 it
+would stop with 4 of its 5 steps covered. A small app never gets near the cap, so a high one costs it nothing.
 
 **The cap limits states, not time.** Two costs escape it:
 
-- **a call with many fields.** Six integer fields with four values each make 4,096 calls on one aggregate. In a sketch, a
-  search of 3 steps played 208,946 calls and found 147 states;
+- **a call with many fields.** Six integer fields with five values each make 15,625 calls on one aggregate. In a sketch, a
+  search of 3 steps played 890,681 calls and found 165 states;
 - **a flow.** Each call to one copies the histories of the whole state, so its cost grows with the events in it.
+
+**So an app can be far below its cap and still wait too long.** A social network heavy on flows took 14 ms per state (see
+Prior art). At that speed, the default cap would take over 45 minutes. Such an app has two choices, and both are honest:
+
+- **lower `steps:`.** It claims less, and the search finishes;
+- **set a smaller `states:`** that fits the time it has, and accept "stopped early". The report and the contract say how many
+  steps were covered.
+
+Neither one is a limit on time. That is a gap, listed under "Left to later RFCs".
 
 So the report gives the calls played and the time, for each operation and each flow. The time is never written in the
 contract file, since it differs between machines.
 
 ### A search that stops
 
-A search that reaches its cap must never read like one that finished:
+A search that reaches its cap must never read like one that finished. That gets a line of its own, in plain words:
 
 ```text
-searched, not exhausted: stopped at 100,000 states
-  Every run of up to 4 steps was played, and some of 5, with at most 2 aggregates of each kind.
-  Next: raise states: in search_bounds, or lower steps: to 4 to claim only what was covered.
+searched: no rule broke
+stopped early: at 200,000 states, before the search was finished
+  Every state reachable in up to 5 steps was checked, with at most 2 aggregates of each kind. Some of 6 steps were too.
+  Next: to look further, raise states: in search_bounds.
+        If 5 steps are enough for this module, set steps: to 5, to claim only what was covered. The search then finishes.
 ```
 
-The wording can change. The facts can't be left out: that it stopped, at how many states, and the steps covered.
+The wording can change. The facts can't be left out: that it stopped early, at how many states, the steps covered, and why
+someone would lower `steps:`. The words "not exhausted" don't appear here. With `--json`, `exhausted` is false.
 
 The check doesn't fail for it. The rules did hold in every run explored, which is what "searched" means (RFC 0004), and the
 contract records the smaller claim. If a later change makes the search cover less, `pnk diff` fails.
@@ -156,7 +188,8 @@ still played. The number of states explored isn't recorded, because it changes w
 | Topic | Why it waits |
 |---|---|
 | Symmetry reduction: states equal up to renamed ids count as one | It makes a search cheaper and changes no claim. |
-| Time budgets, or a cap on calls | A time limit gives different results on different machines (RFC 0008). A cap on calls wouldn't, but needs more measurements. |
+| Time budgets | The cap on states doesn't bound time, and an app may need that. But a time limit gives different results on different machines, and the contract has to follow from the code alone (RFC 0008). |
+| A cap on calls | It follows time more closely than a cap on states, and gives the same result everywhere. It needs more measurements. |
 | Bounds for one operation | No app has needed them yet. |
 | Values an app adds for one field | The proof covers thresholds first. |
 
@@ -173,10 +206,11 @@ still played. The number of states explored isn't recorded, because it changes w
 
 ## Rule changes
 
-- **Stronger:** the default cap goes from 10,000 states to 100,000.
-- **Changed, and weaker in one place:** each limit's neighbour is now tried. But -1, 1 and 2 are no longer tried wherever
-  they are in range: a field with no limits, or with `min: 0`, loses 2. A bug that needs exactly 2 in one call can go unseen
-  by the search.
+- **Stronger:** the default cap goes from 10,000 states to 200,000.
+- **Stronger:** the value one inside each limit is now tried. Every value tried today still is, so no field tries fewer.
+
+More values use up the states sooner. With the cap left at 10,000, the shop would cover 3 steps. With the new default, it is
+searched to the end.
 
 From the first release, a change to a default or to the values tried changes what Pinky guarantees, and needs an RFC.
 
@@ -186,29 +220,37 @@ None: nothing is released. An app that runs the internal search in its tests mov
 
 ## Prior art
 
-**Measurements,** on Pinky at `69ce0bd` with 5 steps and 2 per kind. The script is in the pull request.
+**Measurements,** on Pinky at `9d5d6b4` with 5 steps and 2 per kind. The script is in the pull request.
 
-| App | Calls exposed | Values tried | States | Calls played |
-|---|---|---|---|---|
-| to-do | 11 operations, 2 flows | today's | 320 | 3,027 |
-| to-do | the same | this RFC's | 320 | 3,027 |
-| shop | 6 operations, 1 flow | today's | 41,203 | 222,703 |
-| shop | the same | this RFC's | 72,619 | 350,197 |
+| App | Calls exposed | Values tried | States | Calls played | Result |
+|---|---|---|---|---|---|
+| to-do | 11 operations, 2 flows | today's | 320 | 3,027 | exhausted |
+| to-do | the same | this RFC's | 320 | 3,027 | exhausted |
+| shop | 6 operations, 1 flow | today's | 41,203 | 222,703 | exhausted, cap raised |
+| shop | the same | this RFC's | 158,178 | 804,274 | exhausted |
+
+With the limits and their neighbours but without 2, the shop needed 72,619. Trying 2 wherever it is in range costs it about
+twice the states.
 
 The same shop, with this RFC's values:
 
-| Bounds | States | Result |
-|---|---|---|
-| 3 steps, 2 per kind | 1,483 | exhausted |
-| 4 steps, 2 per kind | 9,339 | exhausted |
-| 5 steps, 2 per kind | 72,619 | exhausted |
-| 5 steps, 2 per kind, cap of 10,000 | 10,000 | stopped, 4 steps covered |
-| 6 steps, 2 per kind, cap of 100,000 | 100,000 | stopped, 5 steps covered |
-| 5 steps, 3 per kind, cap of 100,000 | 100,000 | stopped, 4 steps covered |
+| Bounds | States | Result | Time |
+|---|---|---|---|
+| 3 steps, 2 per kind | 3,303 | exhausted | 1 s |
+| 4 steps, 2 per kind | 21,023 | exhausted | 11 s |
+| 5 steps, 2 per kind | 158,178 | exhausted | 116 s and 170 s |
+| 5 steps, 2 per kind, cap of 10,000 | 10,000 | stopped, 3 steps covered | 5 s |
+| 6 steps, 2 per kind, cap of 200,000 | 200,000 | stopped, 5 steps covered | 129 s |
+| 5 steps, 3 per kind, cap of 200,000 | 200,000 | stopped, 4 steps covered | 67 s |
 
-**Time is less certain.** The shop's own developers measured 36 seconds for its 41,203 states. Our runs were on a machine
-busy with other work: 75 seconds for the same search, and 128 and 150 for the 72,619 states. So expect a shop like this one
-to take minutes rather than seconds at the defaults, until the search gets faster.
+**Time is less certain than states.** The machine has 10 cores and was busy with other work. Its load average was about 14
+during the 116 seconds, and fell from 49 to 22 during the 170. So expect a shop like this one to take two to three minutes at
+the defaults.
+
+**Flows cost the most time.** A social network with 5 operations and 2 flows, where every write is a flow, stops at a cap of
+10,000 states. Its developers measured 140 seconds, about 14 ms per state. On our machine, less busy by then, the same cap
+took 41 seconds with this RFC's values, about 4 ms per state. The shop took about 1 ms per state. So the same cap can mean
+several times the time. Giving the flows their store once per state, instead of once per call, is planned (#77).
 
 **TLC,** the model checker for TLA+, takes the size of the model from a configuration file kept beside the specification.
 
@@ -223,8 +265,8 @@ to take minutes rather than seconds at the defaults, until the search gets faste
   **Departure:** TLC's model lives in a file of its own. Here the bounds are in the app's code, because they are part of what
   a module claims, and a reviewer should see them change.
 - **Claessen and Hughes, "QuickCheck".** The choice of test data decides what a test can find, and there the user controls
-  it. **Departure:** we choose values at the limits instead of at random, so that the same code gives the same result, and
-  the user controls them only through the field's limits.
+  it. **Departure:** we choose a few small values and the ones at the limits, not random ones, so that the same
+  code gives the same result, and the user controls them only through the field's limits.
 - **Ousterhout, *A Philosophy of Software Design*, ch. 8.** A setting pushes a decision onto the user. So there are three,
   with defaults meant to be enough for most apps.
 
@@ -241,8 +283,7 @@ to take minutes rather than seconds at the defaults, until the search gets faste
 
 ## Unresolved questions
 
-1. Should a stopped search fail the check (Alternatives 5)?
-2. Is 100,000 the right default, given the time it can take?
+None that block acceptance. Both questions this RFC opened with are answered under "Discussion".
 
 ## Discussion
 
@@ -258,3 +299,34 @@ to take minutes rather than seconds at the defaults, until the search gets faste
   taken for when those limits exist, except the one past the limit, for the reason under "The values it tries".
 - **tickoff (lead)** said that a beginner can't tell whether 5 steps is a lot (#61). Taken: the report says which runs were
   played.
+
+### First round of comments
+
+**All four leads** agree that a stopped search doesn't fail the check. An app that wants it to can decide so in its own
+checks.
+
+**printfarm (lead):**
+- Taking integers only from the limits drops 2 for `min: 0`, and hides a real bug. It showed one, and asked for the union with
+  today's values. This was its blocker. Taken, with its case as the example under "The values it tries". Nothing is weaker
+  now. chirp asked for the same.
+- A module linked to another only by an id field is searched alone, and the RFC should say so. Taken.
+- "Every run was played" says more than the search does, since equal states are visited once. Taken: steps covered is the last
+  level completed, and the report speaks of states reached.
+
+**tickoff (lead):**
+- "Not exhausted" is hard to understand, and a stopped search needs a line of its own. Taken: "stopped early".
+- Why would anyone claim less? Taken: the `Next:` line gives the reason to lower `steps:`.
+- Show progress during a long search. This goes with the output of `pnk check` (#29).
+
+**chirp (lead):**
+- Its app, heavy on flows, takes 14 ms per state, and belongs in the measurements. Taken: it is the social network in Prior
+  art.
+- Give the flows their store once per state. Taken as later work (#77), since it changes the cost and no guarantee.
+
+**storefront (lead):**
+- 100,000 is the right default, at one to two minutes, because the shop then passes without a setting. The reason is kept and
+  the number isn't: with the union, the shop needs 158,178 states, so the default is 200,000, at two to three minutes.
+- Name the slowest operation or flow first. This goes with the output of `pnk check` (#29).
+
+**The maintainer:** the cap bounds states, not time. The RFC now says what an app does when the two pull apart, and time
+budgets have their own row in "Left to later RFCs".
