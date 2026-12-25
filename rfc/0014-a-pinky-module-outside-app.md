@@ -8,7 +8,7 @@
   gets a meaning)
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
   2026-12-25) · accepted 2026-12-25 (merged as PR #91) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names, PR #109)
 
 ## Summary
 
@@ -17,7 +17,7 @@ with the reason and what to do. This holds before and after `Pinky.load_app`. On
 in a file under the app's `test/`.
 
 **The module's file** is `app/<module>.rb`, beside the module's folder, such as `app/passes.rb` for `Passes`: it holds
-`extend Pinky::Module`, `exposes`, and the plain Ruby that the module's kinds share
+`extend Pinky::Module`, `exposes`, and the plain Ruby that the module's classes share
 ([RFC 0013](0013-how-an-apps-files-are-laid-out.md), "New names").
 
 ## Motivation

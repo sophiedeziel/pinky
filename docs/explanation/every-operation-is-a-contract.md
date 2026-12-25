@@ -39,13 +39,15 @@ class Board < Pinky::Operation
 end
 ```
 
-The idea is Bertrand Meyer's **Design by Contract**, and so are the words:
+The idea is Bertrand Meyer's **Design by Contract**, and so are most of the words:
 
 | In Pinky | Design by Contract | What it says |
 |---|---|---|
-| `requires`, a guard | precondition | when a call may go ahead. Otherwise it is refused, with a reason |
+| `requires`, a guard | close to a precondition | when a call may go ahead. Otherwise it is refused, with a reason |
 | `ensures` | postcondition | what is true after the call, compared with before |
 | `invariant` | invariant | what is true of the aggregate after every call |
+
+A guard is like a precondition, except that failing it is a normal answer and not a bug.
 
 `Board` has two more parts. `decide` says what happens, as a list of **events**, which are facts such as "3 passengers
 boarded". `evolve` says what each event does to the sailing.

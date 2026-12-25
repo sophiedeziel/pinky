@@ -1,13 +1,13 @@
 # RFC 0015: Use the established names
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#109
 - **Amends:** RFC 0001 (how an RFC chooses a name), RFC 0008 (`offers` becomes `exposes …, to: :flows`; "public surface"
   becomes "public API"), RFC 0006 ("history" becomes "event stream"), RFC 0013 ("kind" of file becomes plain words).
   RFC 0004, 0007, 0010, 0011, 0012 and 0014 change only in their wording
-- **History:** draft 2026-12-25 · discussion 2026-12-25
+- **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109)
 
 ## Summary
 
@@ -111,9 +111,9 @@ The second is the one that confused a reader. Two messages use it, and they now 
 
 "Kind" also stays as an everyday word, as in "a kind of step" (RFC 0007).
 
-**RFC 0013's text isn't changed yet.** #101 rewrites the same lines, to replace "page" with "the module's file". Once it
-is merged, rows 1, 2 and 4 are applied to RFC 0013 here, before this RFC is accepted. So is row 4 to the one line of RFC
-0014 that says "the module's kinds".
+**RFC 0013's text was changed after this RFC's merge.** #101 rewrote the same lines, to replace "page" with "the
+module's file", so rows 1, 2 and 4 were applied to RFC 0013 in a pull request of their own. So was row 4 to the one line
+of RFC 0014 that said "the module's kinds".
 
 ### What stays, and the usual term to give once
 
