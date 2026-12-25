@@ -18,3 +18,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0010](0010-types.md) | Types | accepted |
 | [0011](0011-how-pnk-finds-an-app.md) | How `pnk` finds an app | accepted |
 | [0012](0012-search-bounds.md) | Search bounds an app can set | accepted |
+| [0013](0013-how-an-apps-files-are-laid-out.md) | How an app's files are laid out | discussion |
