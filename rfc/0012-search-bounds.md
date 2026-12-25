@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#75
 - **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`search_bounds` joins the DSL,
   and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24
@@ -118,8 +118,8 @@ gets near the cap, so a high one costs it nothing.
 
 **The cap limits states, not time.** Two costs escape it:
 
-- **a call with many fields.** Six integer fields with five values each make 15,625 calls from one state. In a sketch, a
-  search played 208,946 calls and found 147 states;
+- **a call with many fields.** Six integer fields with four values each make 4,096 calls on one aggregate. In a sketch, a
+  search of 3 steps played 208,946 calls and found 147 states;
 - **a flow.** Each call to one copies the histories of the whole state, so its cost grows with the events in it.
 
 So the report gives the calls played and the time, for each operation and each flow. The time is never written in the
@@ -174,9 +174,9 @@ still played. The number of states explored isn't recorded, because it changes w
 ## Rule changes
 
 - **Stronger:** the default cap goes from 10,000 states to 100,000.
-- **Changed, and weaker in one place:** a field with limits is now also tried one below its `max:`. But 2 is no longer tried
-  everywhere: a field with no limits, or with `min: 0`, loses it. A bug that needs exactly 2 in one call can go unseen by
-  the search.
+- **Changed, and weaker in one place:** each limit's neighbour is now tried. But -1, 1 and 2 are no longer tried wherever
+  they are in range: a field with no limits, or with `min: 0`, loses 2. A bug that needs exactly 2 in one call can go unseen
+  by the search.
 
 From the first release, a change to a default or to the values tried changes what Pinky guarantees, and needs an RFC.
 

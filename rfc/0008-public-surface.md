@@ -7,7 +7,8 @@
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #12) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types) ·
-  amended 2026-12-24 by RFC 0011 (how `pnk` finds an app)
+  amended 2026-12-24 by RFC 0011 (how `pnk` finds an app) ·
+  amended 2026-12-24 by RFC 0012 (search bounds an app can set)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -137,6 +138,7 @@ Each concept has one form. The words are the ones people would use to talk about
 | flow | a class under `Pinky::Flow`, with one `part` per operation | A part is less than the whole, and only the whole flow happens or doesn't. |
 | listing | a class under `Pinky::Listing`, with `reads`, `where` and `answers` | It is a read over many aggregates, so it shares a read's words. |
 | what a call returns | `answers` | It is the only way a value leaves a module. |
+| how far the search goes | `search_bounds` with `steps:`, `per_kind:` and `states:`, in a module, or as `Pinky.search_bounds` in `app.rb` | They are the bounds the contract file records (RFC 0012). |
 
 A few conventions keep these keywords few:
 
@@ -229,8 +231,8 @@ Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes and offers:** each operation, flow and listing, with its inputs and their limits, what it
   answers, its guards' sentences, and its refusal codes in the order they are judged;
-- **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search, and any
-  lower level the app accepted, with the reason;
+- **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
+  how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
@@ -247,7 +249,7 @@ A change to a module's contract is one of three kinds:
 | Kind | When |
 |---|---|
 | **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
-| **weakening** | A rule is gone, or its level or its search bounds are lower. |
+| **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
@@ -312,7 +314,6 @@ its own: a call is typed as it is written in Ruby.
 | The spelling of a value for a field that older events lack | No event outlives the process yet. It comes with the on-disk format. |
 | The interface for writing a store | It takes a second store to judge it by. |
 | Generators beyond `new` | We need to see what people write by hand again and again. |
-| How `check` is given its bounds | They need real domains to measure (RFC 0007). |
 | REST, MCP, pages, and who may call | They sit on top of what a module exposes, and each adds to the contract. |
 | How Pinky's CI finds the RFC that allows a change | It is tooling, and the principle comes first. |
 
