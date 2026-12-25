@@ -9,6 +9,11 @@ the code that is checked.
 This repository is the framework's home: its libraries, its documentation and its RFCs. Apps built on Pinky live in
 their own repositories, and either pin a released tag or track `main`.
 
+## Documentation
+
+The documentation for people who build apps with Pinky is in [`docs/`](docs/README.md). Its first page lists what is there
+and what is coming.
+
 ## How decisions are made
 
 Every lasting decision starts as an RFC in [`rfc/`](rfc/). The RFC is opened as a pull request, and the apps that use
