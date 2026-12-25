@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+# For Steep, which finds mistakes such as a mistyped name before the code runs. It is optional: Pinky never needs it.
+# To use it, add gem "steep", require: false to the Gemfile, and run bundle exec steep check. Pinky writes the
+# signatures of what the app declares in sig/pinky/. Those of the app's own methods go in sig/, in files of yours.
+target :app do
+  signature "sig"
+  check "app.rb", "app"
+  library "pinky-core"
+  configure_code_diagnostics(Steep::Diagnostic::Ruby.strict)
+end

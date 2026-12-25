@@ -1,0 +1,6 @@
+# What the app writes itself: Pinky can't know what its own methods return.
+module Crossings
+  class Sailing
+    def places_left: () -> Integer
+  end
+end

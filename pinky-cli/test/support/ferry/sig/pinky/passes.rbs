@@ -1,0 +1,60 @@
+# Written by Pinky from what the module declares. Don't edit it: Pinky writes over it.
+module Passes
+  extend Pinky::Module
+  def self.issue: (rides: Integer) -> Pinky::Internal::Answer[{ pass_id: Pinky::Id }]
+  def self.show_pass: (pass_id: Pinky::Id) -> Pinky::Internal::Answer[{ rides_left: Integer }]
+
+  class PassIssued < Pinky::Event
+    attr_reader rides: Integer
+    def initialize: (rides: Integer) -> void
+    def with: (?rides: Integer) -> instance
+    def to_h: () -> { rides: Integer }
+  end
+
+  class RidesUsed < Pinky::Event
+    attr_reader rides: Integer
+    def initialize: (rides: Integer) -> void
+    def with: (?rides: Integer) -> instance
+    def to_h: () -> { rides: Integer }
+  end
+
+  class Pass < Pinky::Aggregate
+    attr_reader rides_left: Integer
+    def initialize: (rides_left: Integer) -> void
+    def with: (?rides_left: Integer) -> instance
+    def to_h: () -> { rides_left: Integer }
+    interface _Evolve
+      def creates: (singleton(PassIssued)) { (PassIssued) [self: singleton(Pass)] -> Pass } -> void
+      def on: (singleton(RidesUsed)) ?{ (Pass, RidesUsed) [self: singleton(Pass)] -> Pass } -> void
+    end
+    def self.evolve: () { (_Evolve) [self: _Evolve] -> void } -> Pinky::Internal::Evolve
+                   | () -> Pinky::Internal::Evolve
+  end
+
+  class Issue < Pinky::Operation
+    interface _Input
+      def rides: () -> Integer
+      def to_h: () -> { rides: Integer }
+    end
+    type input = Pinky::Internal::Input & _Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (input) -> bool } -> void
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (Pass, input) -> bool } -> void
+    def decide: (input) -> Array[PassIssued]
+  end
+
+  class ShowPass < Pinky::Operation
+    type input = Pinky::Internal::Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (Pass, input) -> bool } -> void
+  end
+
+  class UseRides < Pinky::Operation
+    interface _Input
+      def rides: () -> Integer
+      def to_h: () -> { rides: Integer }
+    end
+    type input = Pinky::Internal::Input & _Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (Pass, input) -> bool } -> void
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (Pass, Pass, input) -> bool } -> void
+    def decide: (Pass, input) -> Array[RidesUsed]
+  end
+end

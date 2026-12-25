@@ -1,0 +1,146 @@
+# Written by Pinky from what the module declares. Don't edit it: Pinky writes over it.
+module Crossings
+  extend Pinky::Module
+  def self.schedule: (name: String, capacity: Integer) -> Pinky::Internal::Answer[{ sailing_id: Pinky::Id, capacity: Integer }]
+  def self.depart: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ sailing_id: Pinky::Id }]
+  def self.board_with_pass: (pass_id: Pinky::Id, passengers: Integer, sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ pass_id: Pinky::Id, sailing_id: Pinky::Id }]
+  def self.open_with_pass: (name: String, places: Integer, pass_id: Pinky::Id, passengers: Integer) -> Pinky::Internal::Answer[{ first_sailing_id: Pinky::Id, places: Integer, pass_id: Pinky::Id }]
+  def self.show_sailing: (sailing_id: Pinky::Id) -> Pinky::Internal::Answer[{ status: :boarding | :departed, places_left: Integer }]
+  def self.sailings: () -> Pinky::Internal::Answer[Array[{ sailing_id: Pinky::Id, name: String, status: :boarding | :departed }]]
+  def self.sailings_with_room: (passengers: Integer) -> Pinky::Internal::Answer[Array[{ sailing_id: Pinky::Id, capacity: Integer, places_left: Integer }]]
+
+  class PassengersBoarded < Pinky::Event
+    attr_reader passengers: Integer
+    attr_reader last_pass_id: Pinky::Id
+    def initialize: (passengers: Integer, last_pass_id: Pinky::Id) -> void
+    def with: (?passengers: Integer, ?last_pass_id: Pinky::Id) -> instance
+    def to_h: () -> { passengers: Integer, last_pass_id: Pinky::Id }
+  end
+
+  class SailingDeparted < Pinky::Event
+    def initialize: () -> void
+    def with: () -> instance
+  end
+
+  class SailingScheduled < Pinky::Event
+    attr_reader name: String
+    attr_reader capacity: Integer
+    def initialize: (name: String, capacity: Integer) -> void
+    def with: (?name: String, ?capacity: Integer) -> instance
+    def to_h: () -> { name: String, capacity: Integer }
+  end
+
+  class Sailing < Pinky::Aggregate
+    attr_reader name: String
+    attr_reader capacity: Integer
+    attr_reader aboard: Integer
+    attr_reader status: :boarding | :departed
+    def initialize: (name: String, capacity: Integer, aboard: Integer) -> void
+    def with: (?name: String, ?capacity: Integer, ?aboard: Integer) -> instance
+    def to_h: () -> { name: String, capacity: Integer, aboard: Integer, status: :boarding | :departed }
+    interface _Evolve
+      def creates: (singleton(SailingScheduled)) { (SailingScheduled) [self: singleton(Sailing)] -> Sailing } -> void
+      def on: (singleton(PassengersBoarded)) ?{ (Sailing, PassengersBoarded) [self: singleton(Sailing)] -> Sailing } -> void
+            | (singleton(SailingDeparted)) ?{ (Sailing, SailingDeparted) [self: singleton(Sailing)] -> Sailing } -> void
+    end
+    def self.evolve: () { (_Evolve) [self: _Evolve] -> void } -> Pinky::Internal::Evolve
+                   | () -> Pinky::Internal::Evolve
+  end
+
+  class Board < Pinky::Operation
+    interface _Input
+      def passengers: () -> Integer
+      def pass_id: () -> Pinky::Id
+      def to_h: () -> { passengers: Integer, pass_id: Pinky::Id }
+    end
+    type input = Pinky::Internal::Input & _Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (Sailing, input) -> bool } -> void
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (Sailing, Sailing, input) -> bool } -> void
+    def decide: (Sailing, input) -> Array[PassengersBoarded | SailingDeparted]
+  end
+
+  class Depart < Pinky::Operation
+    type input = Pinky::Internal::Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (Sailing, input) -> bool } -> void
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (Sailing, Sailing, input) -> bool } -> void
+    def decide: (Sailing, input) -> Array[SailingDeparted]
+  end
+
+  class Schedule < Pinky::Operation
+    interface _Input
+      def name: () -> String
+      def capacity: () -> Integer
+      def to_h: () -> { name: String, capacity: Integer }
+    end
+    type input = Pinky::Internal::Input & _Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (input) -> bool } -> void
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (Sailing, input) -> bool } -> void
+    def decide: (input) -> Array[SailingScheduled]
+  end
+
+  class ShowSailing < Pinky::Operation
+    type input = Pinky::Internal::Input
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (Sailing, input) -> bool } -> void
+  end
+
+  class BoardWithPass < Pinky::Flow
+    interface _Input
+      def pass_id: () -> Pinky::Id
+      def passengers: () -> Integer
+      def sailing_id: () -> Pinky::Id
+      def to_h: () -> { pass_id: Pinky::Id, passengers: Integer, sailing_id: Pinky::Id }
+    end
+    type input = Pinky::Internal::Input & _Input
+    interface _Passes_Pass
+      def rides_left: () -> Integer
+    end
+    interface _Before
+      def pass: () -> _Passes_Pass
+      def sailing: () -> Sailing
+    end
+    interface _After
+      def pass: () -> _Passes_Pass
+      def sailing: () -> Sailing
+    end
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (_Before, _After, input) -> bool } -> void
+  end
+
+  class OpenWithPass < Pinky::Flow
+    interface _Input
+      def name: () -> String
+      def places: () -> Integer
+      def pass_id: () -> Pinky::Id
+      def passengers: () -> Integer
+      def to_h: () -> { name: String, places: Integer, pass_id: Pinky::Id, passengers: Integer }
+    end
+    type input = Pinky::Internal::Input & _Input
+    interface _Passes_Pass
+      def rides_left: () -> Integer
+    end
+    interface _Before
+      def first_sailing: () -> Sailing?
+      def pass: () -> _Passes_Pass
+    end
+    interface _After
+      def first_sailing: () -> Sailing
+      def pass: () -> _Passes_Pass
+    end
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Pinky::Internal::level?, ?because: String?) { (_Before, _After, input) -> bool } -> void
+  end
+
+  class Sailings < Pinky::Listing
+    type input = Pinky::Internal::Input
+    def self.where: () { (Sailing) -> bool } -> Pinky::Internal::Where
+                  | () -> Pinky::Internal::Where?
+  end
+
+  class SailingsWithRoom < Pinky::Listing
+    interface _Input
+      def passengers: () -> Integer
+      def to_h: () -> { passengers: Integer }
+    end
+    type input = Pinky::Internal::Input & _Input
+    def self.where: () { (Sailing, input) -> bool } -> Pinky::Internal::Where
+                  | () -> Pinky::Internal::Where?
+  end
+end
