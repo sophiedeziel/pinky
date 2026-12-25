@@ -156,8 +156,9 @@ module Pinky
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
       def own_making(aggregate)
-        own = { initialize: Value, freeze: Kernel }.find { |name, home| aggregate.instance_method(name).owner != home }&.first
-        own ||= :new unless aggregate.method(:new).owner == Class
+        ways = { initialize: Value, freeze: Kernel, initialize_copy: Kernel, initialize_dup: Kernel, initialize_clone: Kernel }
+        own = ways.find { |name, home| aggregate.instance_method(name).owner != home }&.first
+        own ||= %i[new allocate].find { |name| aggregate.method(name).owner != Class }
         return unless own
 
         Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",

@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "open3"
+require "timeout"
 require "tmpdir"
 require "pinky/internal/proof"
 
@@ -262,7 +263,9 @@ class ProofTest < Minitest::Test
     [
       proc { define_method(:initialize) { |cash: 0, balance: cash| super(balance:) } },
       proc { define_method(:initialize) { |raw: false, balance: 0| super(balance: raw ? balance : balance.clamp(0, 9)) } },
-      proc { define_singleton_method(:new) { |**fields| super(**fields) } }
+      proc { define_singleton_method(:new) { |**fields| super(**fields) } },
+      proc { define_singleton_method(:allocate) { super() } },
+      proc { define_method(:initialize_copy) { |other| super(other) } }
     ].each { |own| refute_proved claim(bank(more: own)), "so the prover doesn't know which states it can have" }
   end
 
@@ -289,6 +292,44 @@ class ProofTest < Minitest::Test
     RUBY
     out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
     assert_equal "[false]\n", out
+  end
+
+  # The limit runs out inside an invariant. It once passed for an error of the invariant, which excluded the state.
+  def test_a_time_limit_around_the_check_is_never_taken_for_an_error_of_the_code
+    slow = bank(guard: nil, exposes: %i[open deposit], more: proc { invariant("slow") { |_| sleep(0.02) || true } })
+
+    [0.05, 0.1, 0.15, 0.2, 0.3].each do |limit|
+      proved = begin
+        Timeout.timeout(limit) { claim(slow).proved? }
+      rescue Timeout::Error
+        :out_of_time
+      end
+      refute_equal true, proved, "with a limit of #{limit}"
+    end
+  end
+
+  def test_code_cannot_hide_that_it_ends_the_process
+    refute_proved claim(bank(decide: proc { |_a, i|
+      begin
+        exit!(5) if i.amount == 40
+      rescue Exception
+        nil
+      end
+      []
+    })), "it ends the program"
+  end
+
+  # Whatever makes a state, it has its fields and nothing else, and each one fits. The proof assumes it of every state.
+  def test_a_changed_copy_with_more_than_its_fields_is_a_finding
+    mod = bank(more: proc { attr_accessor :last })
+    account = mod.const_get(:Account)
+    odd = Class.new(Pinky::Event)
+    mod.const_set(:Odd, odd)
+    account.evolve { on(odd) { |a, _| a.dup.tap { |copy| copy.last = 7 } } }
+    mod.const_set(:Mark, Class.new(Pinky::Operation) { changes account; emits odd; define_method(:decide) { |_a, _i| [odd.new] } })
+
+    refute claim(mod).proved?
+    assert_includes findings(claim(mod)).last.message, "last isn't a field"
   end
 
   class Halt < Exception; end

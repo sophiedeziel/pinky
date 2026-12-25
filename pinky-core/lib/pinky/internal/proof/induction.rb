@@ -26,7 +26,9 @@ module Pinky
         end
 
         def judge
-          paths = Prover::Exploration.paths(*@state.names, *@input.names) { |*integers| Current.judging { step(integers) } }
+          paths = Prover::Exploration.paths(*@state.names, *@input.names) do |*integers|
+            Ending.watched { Current.judging { step(integers) } }
+          end
           # escape: an empty list doesn't say what it will hold.
           findings = [] #: Array[Finding]
           # escape: as for findings.

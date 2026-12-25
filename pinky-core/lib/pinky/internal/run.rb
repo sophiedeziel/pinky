@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "timeout"
+
 module Pinky
   module Internal
     # A sequence of steps from the empty system (RFC 0007, "A run is a sequence of steps"). Each step has a kind and the
@@ -13,7 +15,7 @@ module Pinky
       # An `exit` in it must not end a check, which would look like a pass.
       class Failure < Exception
         # What comes from the person or the machine, and not from the code.
-        OTHERS = [SignalException, NoMemoryError].freeze
+        OTHERS = [SignalException, NoMemoryError, Timeout::ExitException].freeze
 
         def self.===(error) = Exception === error && OTHERS.none? { |kind| kind === error }
       end

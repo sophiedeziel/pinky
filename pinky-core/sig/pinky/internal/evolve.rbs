@@ -25,6 +25,7 @@ module Pinky
 
       def add: (Line line) -> void
       def change: (Line line, Aggregate? state, Event event) -> Aggregate
+      def whole: (Aggregate state, Event event) -> Aggregate
       def move: (Aggregate? before, Aggregate after, Event event) -> Aggregate
       def fail_with: (String problem, String next_step) -> bot
     end

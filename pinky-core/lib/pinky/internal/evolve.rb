@@ -40,7 +40,7 @@ module Pinky
           fail_with "#{event.class} happened before #{@aggregate} was created", "start with an event that evolve creates it from."
         end
 
-        move(state, change(line, state, event), event)
+        whole(move(state, change(line, state, event), event), event)
       end
 
       # The state that `events` lead to, in order, or nil when there are none.
@@ -72,6 +72,20 @@ module Pinky
         return after if after.instance_of?(@aggregate)
 
         fail_with "evolve must give a #{@aggregate} for #{line.event}, got #{after.inspect}", "end the block with new(…) or with(…)."
+      end
+
+      # A state has its fields and its status, and nothing else. A changed copy could have more, or a value that doesn't
+      # fit, which no rule and no proof would know of.
+      def whole(state, event)
+        fields = @aggregate.fields
+        known = [*fields.map(&:name), @aggregate.machine&.name]
+        extra = state.instance_variables.map { |name| name.name.delete_prefix("@").to_sym } - known
+        problem = "#{extra.first} isn't a field" if extra.any?
+        problem ||= fields.filter_map { |field| field.problem(state.instance_variable_get(:"@#{field.name}")) }.first
+        return state.freeze unless problem
+
+        fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}",
+                  "end the block with new(…) or with(…), and declare every value as a field."
       end
 
       # The machine alone writes the status, whatever the block did.

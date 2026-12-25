@@ -179,4 +179,19 @@ class AggregateTest < Minitest::Test
   def test_an_aggregate_does_not_inherit_from_another
     assert_misdeclared { Class.new(Pass) }
   end
+  def test_evolve_gives_only_the_fields_and_each_one_fits
+    opened = Class.new(Pinky::Event)
+    [[->(copy) { copy.size = -1 }, /size must be at least 0, got -1/], [->(copy) { copy.size = nil }, /size must be an integer, got nil/],
+     [->(copy) { copy.note = 1 }, /note isn't a field/]].each do |change, problem|
+      kind = Class.new(Pinky::Aggregate) do
+        attr_accessor :note
+        field :size, Integer, min: 0
+        attr_writer :size
+        evolve { creates(opened) { |_| new(size: 1).dup.tap(&change) } }
+      end
+      error = assert_raises(Pinky::Violation) { kind.evolve.fold([opened.new]) }
+      assert_match problem, error.message
+      assert_match(/\nNext: end the block with new/, error.message)
+    end
+  end
 end

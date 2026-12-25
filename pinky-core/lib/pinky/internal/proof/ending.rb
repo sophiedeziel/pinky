@@ -13,6 +13,14 @@ module Pinky
           Fiber[:pinky_ending] = nil
         end
 
+        # During a walk they are called for real, and Watch stops the walk before they do anything. An error could be rescued.
+        def self.watched
+          Fiber[:pinky_ending] = nil
+          yield
+        ensure
+          Fiber[:pinky_ending] = true
+        end
+
         module Refused
           def exit!(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exit!") : super
           def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : super

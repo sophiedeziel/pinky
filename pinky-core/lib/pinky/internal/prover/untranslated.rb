@@ -44,6 +44,9 @@ module Pinky
           stops = symbolic.ancestors.fetch(1)
           known = symbolic.public_instance_methods(false) + stops.public_instance_methods(false) + SAFE
           (type.public_instance_methods - known).each { |name| stopping(stops, name) }
+          # `send` reaches the private ones too. Those that the type has for itself aren't the ones that a stand-in finds.
+          own = type.private_instance_methods - symbolic.private_instance_methods(false) - stops.instance_methods(false)
+          own.each { |name| stopping(stops, name) unless symbolic <= type.instance_method(name).owner || name.start_with?("initialize") }
         end
       end
     end

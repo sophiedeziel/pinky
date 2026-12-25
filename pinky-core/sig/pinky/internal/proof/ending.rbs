@@ -3,6 +3,7 @@ module Pinky
     class Proof
       module Ending
         def self.refused: [T] () { () -> T } -> T
+        def self.watched: [T] () { () -> T } -> T
 
         module Refused : Object
           # escape: passes on what Ruby's own gets.
