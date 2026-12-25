@@ -263,6 +263,94 @@ class SearchFlowTest < Minitest::Test
     assert_equal %i[accepted error], finding.run.replay.map(&:verdict)
   end
 
+  # Every flow step from a state is played on one scratch store (#77). A step that appends and is then refused, raises
+  # or is accepted must leave the store as it was seeded. The search plays the flows in the order it is given them: if
+  # CountThenRefuse or CountThenRaise kept the Counted of its first part, CountOnce would see a total of 1 right after
+  # Start, and break the rule one step early. If CountOnce kept its own, CountOnceMore would.
+  module Leaking
+    extend Pinky::Module
+    exposes :start
+    offers :count, :refuse, :raise_up
+
+    class Started < Pinky::Event; end
+    class Counted < Pinky::Event; end
+
+    class Counter < Pinky::Aggregate
+      field :total, Integer
+
+      invariant("a counter counts to 1 at most") { |counter| counter.total <= 1 }
+
+      evolve do
+        creates(Started) { |_| new(total: 0) }
+        on(Counted) { |counter, _| counter.with(total: counter.total + 1) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Counter
+      emits Started
+
+      def decide(_input) = [Started.new]
+    end
+
+    class Count < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      def decide(_counter, _input) = [Counted.new]
+    end
+
+    class Refuse < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      requires("never", refusal: :closed) { |_counter, _input| false }
+
+      def decide(_counter, _input) = [Counted.new]
+    end
+
+    class RaiseUp < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      def decide(_counter, _input) = raise("up")
+    end
+
+    class CountThenRefuse < Pinky::Flow
+      part Count
+      part Refuse
+    end
+
+    class CountThenRaise < Pinky::Flow
+      part Count
+      part RaiseUp
+    end
+
+    class CountOnce < Pinky::Flow
+      part Count
+    end
+
+    class CountOnceMore < Pinky::Flow
+      part Count
+    end
+  end
+
+  def test_no_flow_step_sees_what_another_from_the_same_state_appended
+    flows = %i[CountThenRefuse CountThenRaise CountOnce CountOnceMore].map { |name| Leaking.const_get(name) }
+    findings = Pinky::Internal::Search.new([Leaking.const_get(:Start)], flows, Pinky::Internal::Search::BOUNDS).run.findings
+    expected = [
+      [:unjustified_refusal, [[:start], [:count_then_refuse]]],
+      [:error, [[:start], [:count_then_raise]]],
+      [:violation, [[:start], [:count_once], [:count_then_refuse]]],
+      [:violation, [[:start], [:count_once], [:count_then_raise]]],
+      [:violation, [[:start], [:count_once], [:count_once]]],
+      [:violation, [[:start], [:count_once], [:count_once_more]]]
+    ]
+
+    assert_equal expected, findings.map { |finding| [finding.kind, steps(finding)] }
+    assert_equal [%i[refused], %i[error], *[%i[accepted violation]] * 4], findings.map { |finding| finding.run.replay.map(&:verdict).drop(1) }
+  end
+
   def test_a_flow_step_leaves_current_store_untouched
     Touched.on = true
     Touched.count = 0

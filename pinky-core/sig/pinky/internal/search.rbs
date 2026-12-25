@@ -10,6 +10,8 @@ module Pinky
       # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input,
       # and the part's place in the flow.
       type judged = [Refusal, singleton(Operation), Aggregate?, Input, Integer]
+      # A state's scratch store, which gives the store's id for each of the search's.
+      type scratch = ScratchStore[Hash[Id, Id]]
 
       class Bounds < Data
         attr_reader steps: Integer
@@ -63,13 +65,14 @@ module Pinky
       def choices: (Field field, system system) -> Array[field_value]
       def within: (Field field, Integer number) -> Integer
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
-      def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
-      def kept: (singleton(Flow) flow, histories histories, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
+      def play_flow: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
+      def kept: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
       def no_codes: () -> Array[Symbol]
-      def seed: (MemoryStore store, histories histories) -> Hash[Id, Id]
+      def seed: (_Transaction transaction, histories histories) -> Hash[Id, Id]
       def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
       def unreached: () -> reached?
       def unjudged: () -> judged?
+      def unseeded: () -> scratch?
       def read_back: (_Transaction transaction, Hash[Id, Id] ids, Array[Id] created) -> reached
       def fold: (Id id, Array[Event] events) -> Aggregate
       def renamed: (Array[Event] events, Hash[Id, Id] ids) -> Array[Event]

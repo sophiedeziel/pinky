@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    class ScratchStore[S]
+      @kept: MemoryStore::histories
+      @token: String
+      @keys: Integer
+
+      attr_reader seeded: S
+
+      def initialize: () { (_Transaction seeding) -> S } -> void
+      def transaction: [T] () { (_Transaction transaction) -> T } -> T
+    end
+  end
+end
