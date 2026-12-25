@@ -12,7 +12,7 @@ class ModuleTest < Minitest::Test
   module Passes
     extend Pinky::Module
     exposes :issue, :give, :show_pass, :passes_left
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     MOST_RIDES = 100
 
@@ -112,10 +112,10 @@ class ModuleTest < Minitest::Test
     assert_equal "this takes no input", Passes.give(3).refusal.message
   end
 
-  def test_an_offered_operation_is_never_called_alone
+  def test_an_operation_exposed_to_flows_is_never_called_alone
     error = assert_raises(NoMethodError) { Passes.use_rides(rides: 1) }
 
-    assert_match(/offers use_rides to flows only.*^Next: /m, error.message)
+    assert_match(/exposes use_rides to flows only.*^Next: call a flow that uses it, or write it in exposes without to:\./m, error.message)
     refute_respond_to Passes, :use_rides
   end
 
@@ -138,8 +138,8 @@ class ModuleTest < Minitest::Test
   end
 
   def test_what_a_module_shows_is_plain_data
-    assert_equal [%i[issue give show_pass passes_left], [:use_rides]], [Passes.exposes, Passes.offers]
-    assert_equal [[], []], [Crossings.exposes, Crossings.offers]
+    assert_equal [%i[issue give show_pass passes_left], [:use_rides]], [Passes.exposes, Passes.exposes(to: :flows)]
+    assert_equal [[], []], [Crossings.exposes, Crossings.exposes(to: :flows)]
   end
 
   def test_a_constant_loaded_later_is_private_too
@@ -176,12 +176,26 @@ class ModuleTest < Minitest::Test
     end
   end
 
-  def test_a_listing_is_never_offered
-    listing = Class.new(Pinky::Listing)
-    error = assert_misdeclared { pinky_module { const_set(:PassesLeft, listing); offers :passes_left } }
-    assert_match(/offers .*PassesLeft, which is a listing\.\nNext: write it in exposes/, error.message)
+  def test_offers_says_what_to_write_instead
+    error = assert_raises(ArgumentError) { pinky_module { offers :use_rides, :top_up } }
 
-    assert_misdeclared { pinky_module { offers :passes_left; const_set(:PassesLeft, listing) } }
+    assert_match(/has no keyword offers, at #{Regexp.escape(__FILE__)}:#{__LINE__ - 2}: it is now exposes …, to: :flows\.\n/, error.message)
+    assert error.message.end_with?("\nNext: write exposes :use_rides, :top_up, to: :flows."), error.message
+    assert error.backtrace.first.start_with?("#{__FILE__}:"), error.backtrace.first
+  end
+
+  def test_to_takes_only_flows
+    error = assert_misdeclared { pinky_module { exposes :board, to: :everyone } }
+
+    assert_match(/exposes to: :everyone, and to: takes only :flows\.\nNext: write to: :flows/, error.message)
+  end
+
+  def test_a_listing_is_never_exposed_to_flows
+    listing = Class.new(Pinky::Listing)
+    error = assert_misdeclared { pinky_module { const_set(:PassesLeft, listing); exposes :passes_left, to: :flows } }
+    assert_match(/exposes .*PassesLeft to flows, and it is a listing\.\nNext: write it in exposes without to:/, error.message)
+
+    assert_misdeclared { pinky_module { exposes :passes_left, to: :flows; const_set(:PassesLeft, listing) } }
   end
 
   def test_only_an_operation_a_flow_or_a_listing_is_shown
@@ -198,13 +212,13 @@ class ModuleTest < Minitest::Test
   def test_what_is_shown_is_named_once_and_as_a_call
     assert_misdeclared { pinky_module { exposes :board, :board } }
     assert_misdeclared { pinky_module { exposes :board; exposes :depart } }
-    assert_misdeclared { pinky_module { offers :board; offers :depart } }
-    assert_misdeclared { pinky_module { exposes :board; offers :board } }
+    assert_misdeclared { pinky_module { exposes :board, to: :flows; exposes :depart, to: :flows } }
+    assert_misdeclared { pinky_module { exposes :board; exposes :board, to: :flows } }
     [:Board, "board", :board?, :"board now"].each { |name| assert_misdeclared { pinky_module { exposes name } } }
   end
 
   def test_a_call_does_not_hide_a_method_of_every_module
-    %i[name hash freeze exposes offers].each { |name| assert_misdeclared { pinky_module { exposes name } } }
+    %i[name hash freeze exposes].each { |name| assert_misdeclared { pinky_module { exposes name } } }
   end
 
   def test_only_a_ruby_module_becomes_one

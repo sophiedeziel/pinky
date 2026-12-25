@@ -46,8 +46,8 @@ uses. If your files start with `# frozen_string_literal: true`, repeat that line
 applies it to one file at a time.
 
 **What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::Module`, `exposes` (what
-anyone may call), `offers` (what only other modules' flows may use), and the plain Ruby that several of the module's
-classes share:
+anyone may call), `exposes …, to: :flows` (what only flows may use), and the plain Ruby that several of the module's
+classes share. Any module's flow may use an operation exposed to flows, and calling it on its own is refused:
 
 ```ruby
 # The same company boards passengers on sailings.
@@ -141,11 +141,11 @@ Written this way, Ruby doesn't look for `Pass` inside `Passes`:
 
 ```text
 The app doesn't load: app/passes/operations/show_pass.rb names Passes::ShowPass::Pass, which it doesn't find. (ArgumentError, at app/passes/operations/show_pass.rb:2)
-Loaded before it: the limits, the modules' pages, events, aggregates.
+Loaded before it: the limits, each module's file, events, aggregates.
 Next: open the module, then the class: module Passes, and the class inside it.
 ```
 
-"The modules' pages" are the modules' files. Write the class as in step 1.
+Write the class as in step 1.
 
 ### The class is in the wrong folder
 
@@ -153,7 +153,7 @@ Here, `Issue`, an operation, was put in `aggregates/`:
 
 ```text
 The app doesn't load: app/passes/aggregates/issue.rb names Passes::Issue::Pass, which isn't loaded yet. (ArgumentError, at app/passes/aggregates/issue.rb:3)
-Loaded before it: the limits, the modules' pages, events.
+Loaded before it: the limits, each module's file, events.
 Next: move the class in app/passes/aggregates/issue.rb to the folder of its kind. If it is there already, correct the name.
 ```
 

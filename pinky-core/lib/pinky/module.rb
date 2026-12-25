@@ -5,7 +5,7 @@ module Pinky
   # module becomes one with `extend Pinky::Module`.
   #
   # Every constant defined in it is private, so code outside can't name its aggregates, its events or anything else.
-  # The operations it exposes or offers stay public, because another module's flow names them.
+  # The operations it exposes, to everyone or to flows, stay public, because another module's flow names them.
   module Module
     include Internal::Keywords
 
@@ -21,11 +21,23 @@ module Pinky
     end
 
     # Names the operations, flows and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run
-    # `Board`. Without any, returns those declared.
-    def exposes(*names)
-      return (@exposes || []).freeze if names.empty?
+    # `Board`. With `to: :flows`, names the operations that a flow of any module may use as a part, and that nobody can
+    # call alone. A listing is never one of those, since nothing is decided from it (RFC 0006). Without any names,
+    # returns those declared.
+    def exposes(*names, to: nil)
+      unless to.nil? || to == :flows
+        Internal.misdeclared "#{self} exposes to: #{to.inspect}, and to: takes only :flows",
+                             "write to: :flows, or leave to: out for what anyone may call."
+      end
+      return ((to ? @to_flows : @exposes) || []).freeze if names.empty?
 
-      @exposes = shown = show("exposes", names, @exposes)
+      to ? expose_to_flows(names) : expose_to_everyone(names)
+    end
+
+    private
+
+    def expose_to_everyone(names)
+      @exposes = shown = show("exposes", "exposes", names, @exposes)
       names.each do |name|
         define_singleton_method(name) do |*unnamed, **values|
           # escape: Ruby's own signature forgets that self is still this module, and what the block is given.
@@ -42,50 +54,56 @@ module Pinky
       shown
     end
 
-    # Names the operations that other modules' flows may use, and that nobody can call alone. Without any, returns
-    # those declared. A listing is never offered, since nothing is decided from it (RFC 0006).
-    def offers(*names)
-      return (@offers || []).freeze if names.empty?
-
-      @offers = shown = show("offers", names, @offers)
+    def expose_to_flows(names)
+      @to_flows = shown = show("exposes to flows", "exposes …, to: :flows", names, @to_flows)
       inside.each do |constant|
         next if !shown.include?(Internal::Names.snake(constant)) || autoload?(constant, false)
 
         found = const_get(constant, false)
-        offered_listing(found) if found.is_a?(::Class) && found < Listing
-        offered_flow(found) if found.is_a?(::Class) && found < Flow
+        refuse_listing_to_flows(found) if found.is_a?(::Class) && found < Listing
+        refuse_flow_to_flows(found) if found.is_a?(::Class) && found < Flow
       end
       shown
     end
 
-    private
+    # What `exposes …, to: :flows` replaces (RFC 0015). No longer a keyword: it only says what to write, from the app's line.
+    def offers(*names)
+      line = caller_locations(1, 1)&.first
+      written = names.any? && names.all?(Symbol) ? names.map(&:inspect).join(", ") : ":x"
+      raise ArgumentError, "#{self} has no keyword offers, at #{line&.path}:#{line&.lineno}: it is now exposes …, to: :flows.\n" \
+                           "Next: write exposes #{written}, to: :flows.", caller(1), cause: nil
+    end
 
-    def pinky_keywords = %i[exposes offers]
+    # Every name it exposes, to everyone or to flows.
+    def all_exposed = [*exposes, *exposes(to: :flows)]
+
+    def pinky_keywords = %i[exposes]
 
     def pinky_body = "<module:"
 
-    def show(line, names, declared)
+    # `says` is what a sentence says the module does, and `line` is what it writes.
+    def show(says, line, names, declared)
       Internal.misdeclared "#{self} has two #{line} lines", "name every operation in one." if declared
 
-      names.each { |name| check_shown(line, name) }
-      Internal.misdeclared "#{self} #{line} an operation twice", "name each one once." if names.uniq!
+      names.each { |name| check_shown(says, name) }
+      Internal.misdeclared "#{self} #{says} an operation twice", "name each one once." if names.uniq!
 
       inside.each { |constant| public_constant(constant) if names.include?(Internal::Names.snake(constant)) }
       names.freeze
     end
 
-    def check_shown(line, name)
+    def check_shown(says, name)
       unless name.is_a?(Symbol) && name.match?(/\A[a-z][a-z\d_]*\z/)
-        Internal.misdeclared "#{self} #{line} #{name.inspect}, which is not the name of a call",
+        Internal.misdeclared "#{self} #{says} #{name.inspect}, which is not the name of a call",
                              "write the operation's class in small letters: :board_with_pass for BoardWithPass."
       end
-      if [*exposes, *offers].include?(name)
-        Internal.misdeclared "#{self} both exposes and offers #{name}",
-                             "keep one: an offered operation is never called alone."
+      if all_exposed.include?(name)
+        Internal.misdeclared "#{self} exposes #{name} both to everyone and to flows",
+                             "keep one: an operation exposed to flows is never called alone."
       end
       return unless ::Module.method_defined?(name) || Module.method_defined?(name)
 
-      Internal.misdeclared "#{self} #{line} #{name}, which is already a method of every module",
+      Internal.misdeclared "#{self} #{says} #{name}, which is already a method of every module",
                            "give the operation another name."
     end
 
@@ -102,7 +120,7 @@ module Pinky
       folder = @loaded_from
       Internal::Layout.refuse_later(self, constant, folder) if folder
       name = Internal::Names.snake(constant)
-      return private_constant(constant) unless [*exposes, *offers].include?(name)
+      return private_constant(constant) unless all_exposed.include?(name)
 
       operation(name) unless autoload?(constant, false)
     end
@@ -111,8 +129,8 @@ module Pinky
     def operation(name)
       constant = inside.find { |c| Internal::Names.snake(c) == name }
       found = const_get(constant, false) if constant
-      return offered_listing(found) if found.is_a?(::Class) && found < Listing && offers.include?(name)
-      return offered_flow(found) if found.is_a?(::Class) && found < Flow && offers.include?(name)
+      return refuse_listing_to_flows(found) if found.is_a?(::Class) && found < Listing && exposes(to: :flows).include?(name)
+      return refuse_flow_to_flows(found) if found.is_a?(::Class) && found < Flow && exposes(to: :flows).include?(name)
       return found if found.is_a?(::Class) && (found < Operation || found < Flow || found < Listing)
 
       wanted = name.name.split("_").map(&:capitalize).join
@@ -121,22 +139,22 @@ module Pinky
     end
 
     # Nothing is decided from a listing, so no flow may use one (RFC 0006, "Listing many aggregates").
-    def offered_listing(listing)
-      Internal.misdeclared "#{self} offers #{listing}, which is a listing",
-                           "write it in exposes: a listing is never a part of a flow, since nothing is decided from it."
+    def refuse_listing_to_flows(listing)
+      Internal.misdeclared "#{self} exposes #{listing} to flows, and it is a listing",
+                           "write it in exposes without to:, since a listing is never a part of a flow: nothing is decided from it."
     end
 
     # A part of a flow is one operation, so a flow is never one (RFC 0008, "part").
-    def offered_flow(flow)
-      Internal.misdeclared "#{self} offers #{flow}, which is a flow",
-                           "write it in exposes, or offer the operations it runs: a part of a flow is one operation."
+    def refuse_flow_to_flows(flow)
+      Internal.misdeclared "#{self} exposes #{flow} to flows, and it is a flow",
+                           "write it in exposes without to:, or expose to flows the operations it runs: a part of a flow is one operation."
     end
 
     def method_missing(name, ...)
-      return super unless offers.include?(name)
+      return super unless exposes(to: :flows).include?(name)
 
-      raise NoMethodError.new("#{self} offers #{name} to flows only, so nobody can call it alone.\n" \
-                              "Next: call a flow that uses it, or add it to exposes instead.", name, receiver: self)
+      raise NoMethodError.new("#{self} exposes #{name} to flows only, so nobody can call it alone.\n" \
+                              "Next: call a flow that uses it, or write it in exposes without to:.", name, receiver: self)
     end
   end
 end
