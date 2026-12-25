@@ -19,6 +19,7 @@ module Pinky
       private
 
       def written: (Object value) -> String
+      def unreadable: (String text) -> String
       def type_name: () -> String
       def article: () -> String
     end

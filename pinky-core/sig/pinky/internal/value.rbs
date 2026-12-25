@@ -9,6 +9,7 @@ module Pinky
       def self.fields: () -> Array[Field]
       def self.problem: (given values, ?Array[Field] fields) -> String?
       def self.plain: (String text) -> String
+      def self.readable?: (String text) -> bool
       private def self.pinky_keywords: () -> Array[Symbol]
       private def self.own_fields: () -> Array[Field]
 

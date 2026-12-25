@@ -47,8 +47,20 @@ module Pinky
           Names.unknown(unknown.first, Names.closest(unknown.first, names)) if unknown.any?
         end
 
-        # A copy that has only what every String has.
-        def plain(text) = -String.new(text)
+        # A copy that has only what every String has. Ruby notes on a text whether it is valid and all ASCII, and the note can
+        # be out of date: after `slice!`, or for "é" encoded in Big5-HKSCS. `strip` and == go by it. So the copy gets another
+        # encoding for a moment, which drops the note. `-text` could give an equal text that has a wrong one.
+        def plain(text)
+          copy = String.new(text)
+          copy.b.force_encoding(Encoding::UTF_8).force_encoding(copy.encoding).freeze
+        end
+
+        # Whether Ruby can work with every character of a text. Many of its methods, such as `strip`, raise for one that
+        # isn't valid in its encoding, and for an encoding that Ruby only has a name for, such as UTF-7.
+        def readable?(text)
+          copy = plain(text)
+          !copy.encoding.dummy? && copy.valid_encoding?
+        end
 
         private
 
