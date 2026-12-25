@@ -181,26 +181,38 @@ class PnkTest < Minitest::Test
     assert_match(%r{\(ArgumentError, at app/passes\.rb:2\)}, err)
   end
 
+  # RFC 0013: a file in the wrong place is an app that doesn't load.
+  def test_an_app_with_a_file_in_the_wrong_place_gives_no_answer
+    pnk("new", "todo")
+    File.rename(File.join(@folder, "todo/app/passes/operations/show_pass.rb"), File.join(@folder, "todo/app/passes/aggregates/show_pass.rb"))
+    err = assert_no_answer(/doesn't load: Passes::ShowPass, an operation, is defined in app\/passes\/aggregates\/show_pass\.rb/, "console", inside: "todo")
+
+    assert_match(%r{\nNext: move it to app/passes/operations/show_pass\.rb\.\n\z}, err)
+  end
+
   # tickoff's typos, on #58.
   def test_a_typo_shows_ruby_s_own_suggestion_and_a_short_path
     pnk("new", "todo")
-    good = read("todo/app/passes.rb")
-    { ["creates Pass", "creats Pass"] => [/undefined method .creats. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "creates"],
-      ["exposes :issue", "expses :issue"] => [/undefined method .expses. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "exposes"],
-      ["rides, Integer", "rides, Integr"] => [/uninitialized constant .*Integr \(NameError, at app\/passes\.rb:\d+\)$/, "Integer"] }
-      .each do |(right, wrong), (words, suggestion)|
-      write("todo/app/passes.rb", good.sub(right, wrong))
+    issue = "app/passes/operations/issue.rb"
+    { [issue, "creates Pass", "creats Pass"] => [/undefined method .creats. .*\(NoMethodError, at app\/passes\/operations\/issue\.rb:\d+\)$/, "creates"],
+      ["app/passes.rb", "exposes :issue", "expses :issue"] => [/undefined method .expses. .*\(NoMethodError, at app\/passes\.rb:\d+\)$/, "exposes"],
+      [issue, "rides, Integer", "rides, Integr"] => [/#{issue} names .*Integr, which isn't loaded yet\./, "Integer"] }
+      .each do |(file, right, wrong), (words, suggestion)|
+      good = read("todo/#{file}")
+      write("todo/#{file}", good.sub(right, wrong))
       err = assert_no_answer(words, "console", inside: "todo")
+      write("todo/#{file}", good)
 
-      assert_match(/\nDid you mean\?  #{suggestion}\nNext: /, err)
+      assert_match(/\n(Did you mean\?  #{suggestion}|Ruby suggests #{suggestion}\.)\nNext: /, err)
       refute_includes err, @folder
     end
   end
 
   def test_a_syntax_error_has_one_place_and_a_short_path
     pnk("new", "todo")
-    write("todo/app/passes.rb", read("todo/app/passes.rb").sub("class ShowPass", "clas ShowPass"))
-    err = assert_no_answer(/doesn't load: app\/passes\.rb:\d+: .*\(SyntaxError\)$/, "console", inside: "todo")
+    file = "todo/app/passes/operations/show_pass.rb"
+    write(file, read(file).sub("class ShowPass", "clas ShowPass"))
+    err = assert_no_answer(/doesn't load: app\/passes\/operations\/show_pass\.rb:\d+: .*\(SyntaxError\)$/, "console", inside: "todo")
 
     refute_match(/, at /, err)
     refute_includes err, @folder
