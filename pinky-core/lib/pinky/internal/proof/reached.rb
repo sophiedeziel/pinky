@@ -17,7 +17,7 @@ module Pinky
           @systems[steps] = system
           system.each do |id, state|
             # Also those that no run makes, which a field can hold.
-            ids = system.keys | state.to_h.values.filter_map { |value| value if value.is_a?(Id) }
+            ids = system.keys | state.instance_variables.map { |name| state.instance_variable_get(name) }.grep(Id)
             place = Place.new(id:, state:, ids:, steps:)
             (@places[[id.kind, status(state)]] ||= []) << place
           end

@@ -48,7 +48,7 @@ module Pinky
           unless creates?
             fields = @state.symbolic(integers.first(@state.names.size)) or return true
             before = Proof.state(@operation.aggregate, fields, @status)
-            return true unless before && @assumed.allow?(before)
+            return true unless @assumed.allow?(before)
           end
 
           values = @input.symbolic(integers.drop(@state.names.size)) or return true
@@ -130,7 +130,7 @@ module Pinky
           input = @input.plain(answer.model, [])
           excluded = @assumed.excluded(before) if before
           return excluded if excluded
-          return fault(before, input, nil) unless creates? || (before && @assumed.allow?(before))
+          return fault(before, input, nil) if before && !@assumed.really_allow?(before)
 
           problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
           Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message: unconfirmed_message(problem, before, input))

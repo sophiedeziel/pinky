@@ -66,7 +66,7 @@ module Pinky
         # What `state` has for each unknown.
         def integers(state, ids)
           @named.transform_values do |field|
-            value = state.public_send(field.name)
+            value = state.instance_variable_get(:"@#{field.name}") # what the field holds, whatever the app's own reader says
             if value.is_a?(String) then value.length
             elsif value.is_a?(Id) then ids.index(value).to_i + 1
             else value

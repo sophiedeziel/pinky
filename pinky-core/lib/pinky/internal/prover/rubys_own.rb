@@ -10,6 +10,7 @@ module Pinky
         OURS = [IntegerMeetsSymbolic, StringMeetsSymbolic].freeze
         # These compare a value with the object itself (IntegerMeetsSymbolic).
         SILENT = %i[eql? equal?].freeze
+        WORDS = %i[to_s inspect].freeze
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
 
@@ -17,21 +18,28 @@ module Pinky
         module MixedIn
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
         end
-        private_constant :STANDS_FOR, :SILENT, :OURS, :ALIASES
+        private_constant :STANDS_FOR, :SILENT, :WORDS, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
           STANDS_FOR.each do |symbolic, type|
             recognise(symbolic, type)
             Untranslated.catch_up(symbolic, type)
-            name = redefined(symbolic, type) || renamed(type) || refined(symbolic, type) or next
+            name = redefined(symbolic, type) || renamed(type)
+            return not_rubys("#{type}##{name}", place(type, name)) if name
+            return not_rubys("#{type}.===", "an unknown place") if recognised_otherwise?(type)
 
-            return NoTranslation.new(reason: "#{type}##{name} isn't Ruby's own here, and the prover translates Ruby's own",
-                                     next_step: "take the app's own #{type}##{name} out, or give it another name",
-                                     location: place(type, name))
+            changed = refined(symbolic, type)
+            return not_rubys(changed, "a refinement") if changed
           end
           nil
         end
+
+        def self.not_rubys(method, location)
+          NoTranslation.new(reason: "#{method} isn't Ruby's own here, and the prover translates Ruby's own",
+                            next_step: "take the app's own #{method} out, or give it another name", location:)
+        end
+
         # `Mod === x`, for a module that was mixed into the type: what stands for a value isn't one, and says it is.
         def self.recognise(symbolic, type)
           (type.ancestors - symbolic.ancestors - [type] - OURS).each do |mixed_in|
@@ -42,10 +50,11 @@ module Pinky
 
         # The methods that answer for an unknown value: the translated ones, and those that are safe as they are. Words
         # don't answer: the walk notes that the value is lost.
-        def self.answering(symbolic) = (symbolic.public_instance_methods(false) | Untranslated::SAFE) - %i[to_s inspect]
+        def self.answering(symbolic) = (symbolic.public_instance_methods(false) | Untranslated::SAFE) - WORDS
 
         def self.redefined(symbolic, type)
           return :respond_to_missing? unless rubys?(type.instance_method(:respond_to_missing?))
+          return :pinky_walk if type.method_defined?(:pinky_walk) || type.private_method_defined?(:pinky_walk)
 
           answering(symbolic).find do |name|
             next true unless type.public_method_defined?(name) # The app took it out.
@@ -63,15 +72,34 @@ module Pinky
           end
         end
 
+        # Whether `case x when Integer` is the app's own, or has a second name that was made before the prover replaced it.
+        def self.recognised_otherwise?(type)
+          meta = type.singleton_class
+          method = meta.instance_method(:===)
+          method = method.super_method || method while [IntegerMeetsSymbolic::Type, StringMeetsSymbolic::Type].include?(method.owner)
+          return true unless method.owner == ::Module && rubys?(method)
+
+          meta.instance_methods.any? { |name| name != :=== && meta.instance_method(name).original_name == :=== }
+        end
+
         # A refinement holds only in the files that use it. An unknown value sees the one of a class or a module that it
-        # shares with the type, such as Object, and never the one of the type itself.
+        # shares with the type, such as Object, and never the one of the type itself. Gives the method's full name, or nil.
         def self.refined(symbolic, type)
-          shared, own = ObjectSpace.each_object(Refinement).select { |one| type <= one.target }.partition { |one| symbolic <= one.target }
+          all = ObjectSpace.each_object(Refinement).select { |one| type <= one.target }
+          shared, own = all.partition { |one| symbolic <= one.target }
           in_shared = shared.flat_map { |one| one.instance_methods(false) }
-          in_own = own.flat_map { |one| one.instance_methods(false) }
           # Any other method of the type itself stops the walk, unless the unknown value finds one of the same name.
           found = answering(symbolic) + in_shared + type.instance_methods.select { |name| symbolic <= type.instance_method(name).owner }
-          (in_own & found).first || (in_shared & (answering(symbolic) + type.instance_methods)).first
+          first_of(own, found - WORDS) || first_of(shared, answering(symbolic) + type.instance_methods - WORDS) ||
+            first_of(ObjectSpace.each_object(Refinement).select { |one| one.target == type.singleton_class }, [:===])
+        end
+
+        def self.first_of(refinements, names)
+          refinements.each do |one|
+            name = (one.instance_methods(false) & names).first
+            return "#{one.target}##{name}" if name
+          end
+          nil
         end
 
         def self.own(type, name)
@@ -87,7 +115,7 @@ module Pinky
 
           own(type, name).source_location&.join(":") || "an unknown place"
         end
-        private_class_method :recognise, :answering, :redefined, :renamed, :refined, :own, :rubys?, :place
+        private_class_method :recognise, :not_rubys, :recognised_otherwise?, :first_of, :answering, :redefined, :renamed, :refined, :own, :rubys?, :place
       end
     end
   end

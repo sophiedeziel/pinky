@@ -11,9 +11,10 @@ module Pinky
       # What the app's code can end with, beside a Pinky::Violation, for `rescue`. Nothing raises it itself. An `exit` in it must not end a check,
       # which would look like a pass.
       class Failure < Exception
-        KINDS = [StandardError, ScriptError, SystemStackError, SystemExit].freeze
+        # What comes from the person or the machine, and not from the code.
+        OTHERS = [SignalException, NoMemoryError].freeze
 
-        def self.===(error) = KINDS.any? { |kind| kind === error }
+        def self.===(error) = Exception === error && OTHERS.none? { |kind| kind === error }
       end
 
       # `values` are the call's input by name, its own id included. An id is the one the run made (Run.made), or one

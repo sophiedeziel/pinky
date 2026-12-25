@@ -55,8 +55,10 @@ module Pinky
 
       def self.run(*modules, bounds: Search::BOUNDS, solver: {})
         reached = Reached.new
-        search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
-        Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3).run }
+        Ending.refused do
+          search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
+          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3).run }
+        end
       end
 
       def initialize(modules, search, reached, solver)
@@ -64,8 +66,7 @@ module Pinky
         @reached = reached
         @solver = solver
         load_whole
-        # escape: a module says what is inside it, and what a name stands for, in private methods, as its calls do.
-        inside = modules.flat_map { |mod| mod.__send__(:inside).map { |constant| mod.const_get(constant, false) } } #: Array[untyped]
+        inside = modules.flat_map { |mod| constants_of(mod) }
         # Every operation there is on these aggregates, shown by a module or not: one part of a flow can break a rule too.
         # escape: Ruby's own signature says only that they are classes.
         all = (_ = Operation.subclasses.reverse) #: Array[singleton(Operation)]
@@ -74,6 +75,7 @@ module Pinky
         @operations = all.select { |operation| @aggregates.include?(operation.aggregate) }
         @operations.each { |operation| Declaration.check(operation) }
         @flows = under(inside, Flow).each(&:plan)
+        # escape: a module says what a name stands for in a private method, as its calls do.
         @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
       end
 
@@ -92,9 +94,25 @@ module Pinky
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
       def load_whole
-        ObjectSpace.each_object(::Module).select { |mod| mod.is_a?(Pinky::Module) }.each do |mod|
-          # escape: as in initialize.
-          mod.__send__(:inside).each { |constant| mod.const_get(constant, false) }
+        # escape: an empty list doesn't say what it will hold.
+        loaded = [] #: Array[::Module]
+        # Loading one module can define another.
+        while (mod = ObjectSpace.each_object(::Module).find { |one| one.is_a?(Pinky::Module) && !loaded.include?(one) })
+          loaded << mod
+          # escape: Steep doesn't narrow a Ruby module by the module it extends.
+          constants_of(_ = mod)
+        end
+      end
+
+      # What is defined in a module. A constant may have been removed since, as a code reloader does.
+      def constants_of(mod)
+        # escape: a module says what is inside it in a private method, as its calls do.
+        names = mod.__send__(:inside) #: Array[Symbol]
+        names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
+          mod.const_get(name, false)
+        rescue ScriptError, StandardError => e
+          Internal.misdeclared "#{mod}::#{name} can't be loaded (#{e.message}), so nobody knows whether it breaks a rule",
+                               "correct the file, or remove its autoload."
         end
       end
 
@@ -114,6 +132,9 @@ module Pinky
       def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
 
       def step(operation, rule)
+        gap = own_making(operation.aggregate) if operation.verb != :creates
+        return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
+
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
                                                  exposed: @exposed.include?(operation), solver: @solver,
@@ -125,6 +146,17 @@ module Pinky
           findings.unshift(cases.all?(&:proved?) ? missed(operation, found) : searched(found))
         end
         Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths), questions: cases.sum(&:questions))
+      end
+
+      # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
+      # it, or never have some values, and the prover wouldn't know.
+      def own_making(aggregate)
+        own = { initialize: Value, freeze: Kernel }.find { |name, home| aggregate.instance_method(name).owner != home }&.first
+        own ||= :new unless aggregate.method(:new).owner == Class
+        return unless own
+
+        Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",
+                                  next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
       # The machine enumerates what a status can be. Without a machine, or before a creation, there is one case: nil.
@@ -172,6 +204,7 @@ module Pinky
   end
 end
 
+require_relative "proof/ending"
 require_relative "proof/unknowns"
 require_relative "proof/plain"
 require_relative "proof/assumed"

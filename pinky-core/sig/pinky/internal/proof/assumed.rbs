@@ -11,6 +11,7 @@ module Pinky
         def self.of: (kind aggregate, Symbol? status, Prover::Solver solver) -> Assumed
         private def self.gap: (kind aggregate, Unknowns unknowns, Rule rule, Symbol? status, Prover::Solver solver) -> Prover::NoTranslation?
         def allow?: (Aggregate state) -> bool
+        def really_allow?: (Aggregate state) -> bool
         def excluded: (Aggregate state) -> Prover::NoTranslation?
       end
     end

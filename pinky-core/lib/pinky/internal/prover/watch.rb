@@ -33,6 +33,8 @@ module Pinky
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
         def self.hidden_lookup
+          kept = kept_comparison
+          return kept if kept
           return unless lookup_as_proc?
 
           GC.start # One that nothing refers to any more does no harm.
@@ -40,6 +42,19 @@ module Pinky
 
           NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
                             next_step: "use a Hash without compare_by_identity", location: "an unknown place")
+        end
+
+        # The same for a Method that compares with the value itself, taken from Ruby before the prover replaced it.
+        def self.kept_comparison
+          kept = ObjectSpace.each_object(Method).find do |method|
+            next if !%i[eql? equal? ===].include?(method.original_name) || method.owner.name.to_s.start_with?("Pinky::")
+
+            [Integer, String, Id].any? { |type| type.equal?(method.receiver) || type === method.receiver }
+          end
+          return unless kept
+
+          NoTranslation.new(reason: "Ruby's own #{kept.name} was kept as a Method, and answers \"no\" for an unknown value",
+                            next_step: "call the method by its name", location: "an unknown place")
         end
 
         def self.lookup_as_proc?
@@ -54,7 +69,7 @@ module Pinky
           # escape: Ruby's own signatures leave the constant out.
           inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] } # steep:ignore UnknownConstant
         end
-        private_class_method :lookup_as_proc?, :kept_by
+        private_class_method :kept_comparison, :lookup_as_proc?, :kept_by
 
         def initialize
           @walk = nil

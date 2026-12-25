@@ -4,7 +4,7 @@ module Pinky
       KINDS: Array[Symbol]
 
       class Failure < Exception
-        KINDS: Array[singleton(Exception)]
+        OTHERS: Array[singleton(Exception)]
 
         def self.===: (top error) -> bool
       end

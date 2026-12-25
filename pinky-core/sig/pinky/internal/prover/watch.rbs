@@ -15,6 +15,7 @@ module Pinky
         @raising_at: Integer?
 
         def self.hidden_lookup: () -> NoTranslation?
+        private def self.kept_comparison: () -> NoTranslation?
         private def self.lookup_as_proc?: () -> bool
         private def self.kept_by: (Proc code) -> Array[top]
 

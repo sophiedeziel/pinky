@@ -70,7 +70,7 @@ module Pinky
 
       # escape: `solver` holds the options of Solver.open.
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: Hash[Symbol, untyped]) -> Result
-      def self.state: (kind aggregate, values values, Symbol? status) -> Aggregate?
+      def self.state: (kind aggregate, values values, Symbol? status) -> Aggregate
 
       def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver) -> void
       def run: () -> Result
@@ -79,6 +79,9 @@ module Pinky
 
       def load_whole: () -> void
       # escape: what a module holds can be anything.
+      def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]
+      def own_making: (kind aggregate) -> Prover::NoTranslation?
+      # escape: as for constants_of.
       def under: (Array[untyped] constants, ::Class `type`) -> Array[untyped]
       def on_state: (kind aggregate, rule rule, Array[singleton(Operation)] operations) -> Claim
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim

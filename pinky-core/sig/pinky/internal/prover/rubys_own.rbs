@@ -7,6 +7,7 @@ module Pinky
         STANDS_FOR: Hash[symbolic, ::Class]
         OURS: Array[::Module]
         SILENT: Array[Symbol]
+        WORDS: Array[Symbol]
         ALIASES: Hash[Symbol, Symbol]
 
         module MixedIn : ::Module
@@ -18,7 +19,10 @@ module Pinky
         private def self.answering: (symbolic symbolic) -> Array[Symbol]
         private def self.redefined: (symbolic symbolic, ::Class `type`) -> Symbol?
         private def self.renamed: (::Class `type`) -> Symbol?
-        private def self.refined: (symbolic symbolic, ::Class `type`) -> Symbol?
+        private def self.refined: (symbolic symbolic, ::Class `type`) -> String?
+        private def self.first_of: (Array[Refinement] refinements, Array[Symbol] names) -> String?
+        private def self.recognised_otherwise?: (::Class `type`) -> bool
+        private def self.not_rubys: (String method, String location) -> NoTranslation
         private def self.own: (::Class `type`, Symbol name) -> UnboundMethod
         private def self.rubys?: (UnboundMethod method) -> bool
         private def self.place: (::Class `type`, Symbol name) -> String

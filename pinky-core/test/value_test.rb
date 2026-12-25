@@ -94,5 +94,9 @@ class ValueTest < Minitest::Test
     kept = Class.new(Pinky::Event) { field :text, String }.new(text: loud.new("hello")).text
 
     assert_equal [String, "hello", false], [kept.class, kept, kept.empty?]
+
+    odd = +"hello"
+    def odd.empty? = true
+    refute_empty Class.new(Pinky::Event) { field :text, String }.new(text: odd.freeze).text
   end
 end

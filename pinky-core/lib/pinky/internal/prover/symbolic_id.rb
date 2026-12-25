@@ -17,7 +17,7 @@ module Pinky
 
         def initialize(number)
           @number = number
-          @walk = number.walk
+          @walk = number.pinky_walk
           freeze
         end
 
@@ -41,14 +41,14 @@ module Pinky
           Id.method_defined?(name) || (include_all && Id.private_method_defined?(name))
         end
 
-        def to_s = write("Pinky::Id", :to_s, CANNOT)
-        def inspect = write("Pinky::Id", :inspect, CANNOT)
+        def to_s = StandIn.write(@walk, "Pinky::Id", :to_s, CANNOT)
+        def inspect = StandIn.write(@walk, "Pinky::Id", :inspect, CANNOT)
 
         protected
 
         attr_reader :number
 
-        def no_translation(name) = stop("Pinky::Id", name, {}, CANNOT)
+        def no_translation(name) = StandIn.stop(@walk, "Pinky::Id", name, {}, CANNOT)
       end
 
       # An id's own method that answers "no" for what stands for an id, without asking it. See IntegerMeetsSymbolic.

@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "open3"
+require "tmpdir"
 require "pinky/internal/proof"
 
 # Rules proved by induction over the app's own code, and what happens when they can't be (RFC 0007).
@@ -256,13 +257,76 @@ class ProofTest < Minitest::Test
     assert_includes findings(claim(mod, "odd")).first.message, "raised NotImplementedError: todo"
   end
 
-  # Its own code refuses such a state, so none can exist.
-  def test_a_state_that_cannot_be_built_is_not_assumed_to_exist
-    mod = bank(more: proc { define_method(:initialize) { |**v| super(**v).tap { raise ArgumentError, "too much" if balance > 1000 } } })
-    deposit = findings(claim(mod)).first
+  # Its constructor takes other names than its fields, or bends them: nothing says which states it can have.
+  def test_an_aggregate_with_a_constructor_of_its_own_is_not_proved
+    [
+      proc { define_method(:initialize) { |cash: 0, balance: cash| super(balance:) } },
+      proc { define_method(:initialize) { |raw: false, balance: 0| super(balance: raw ? balance : balance.clamp(0, 9)) } },
+      proc { define_singleton_method(:new) { |**fields| super(**fields) } }
+    ].each { |own| refute_proved claim(bank(more: own)), "so the prover doesn't know which states it can have" }
+  end
 
-    assert_equal [:counterexample], findings(claim(mod)).map(&:kind)
-    assert_operator deposit.state.balance + deposit.input[:amount], :>, 1000
+  # `exit!` ends a process at once, so in the test the check runs in another one.
+  def test_code_that_ends_the_process_does_not_end_the_check
+    code = <<~RUBY
+      require "pinky/internal/proof"
+      module Shop
+        extend Pinky::Module
+        exposes :open
+        class Opened < Pinky::Event; end
+        class Till < Pinky::Aggregate
+          field :total, Integer
+          invariant("empty") { |till| till.total == 0 }
+          evolve { creates(Opened) { |_| new(total: 0) } }
+        end
+        class Open < Pinky::Operation
+          creates Till
+          emits Opened
+          def decide(_input) = exit!(0)
+        end
+      end
+      puts Pinky::Internal::Proof.run(Shop).claims.map(&:proved?).inspect
+    RUBY
+    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    assert_equal "[false]\n", out
+  end
+
+  class Halt < Exception; end
+
+  def test_any_error_of_the_code_is_a_finding
+    [Halt, SecurityError].each do |error|
+      [1, 40].each do |amount|
+        claim = claim(bank(decide: proc { |_a, i| i.amount == amount ? raise(error, "x") : [] }))
+        assert_includes findings(claim).first.message, "x"
+      end
+    end
+  end
+
+  # An operation of another module can act on this one's aggregate. Ruby loads it only when something names it, and that
+  # can define a further module.
+  def test_what_is_not_loaded_yet_is_loaded
+    Dir.mktmpdir do |folder|
+      File.write("#{folder}/late.rb", "module ProofTest::Late\n  extend Pinky::Module\n  autoload :Drain, '#{folder}/drain.rb'\nend\nclass ProofTest::Early::Extra; end\n")
+      File.write("#{folder}/drain.rb", <<~RUBY)
+        class ProofTest::Late::Drain < Pinky::Operation
+          changes ProofTest::DRAINED.const_get(:Account)
+          emits ProofTest::DRAINED.const_get(:Moved)
+          def decide(_account, _input) = [ProofTest::DRAINED.const_get(:Moved).new(amount: -1)]
+        end
+      RUBY
+      self.class.const_set(:DRAINED, bank)
+      self.class.const_set(:Early, Module.new { extend Pinky::Module; autoload :Extra, "#{folder}/late.rb" })
+
+      refute claim(self.class.const_get(:DRAINED)).proved?
+    end
+  end
+
+  def test_a_constant_that_was_removed_is_not_looked_for
+    mod = bank
+    mod.const_set(:Gone, Class.new(Pinky::Event))
+    mod.__send__(:remove_const, :Gone)
+
+    assert claim(mod).proved?
   end
 
   # chirp's first rule: a post has at most 280 characters.
@@ -418,6 +482,32 @@ class ProofTest < Minitest::Test
     refute_proved claim(bank(guard: proc { |a, i| !table[i.amount] && i.amount <= a.balance })), "it looks something up by identity"
   end
 
+  # Taken before the prover replaced them, they answer "no" for an unknown value.
+  def test_a_comparison_kept_from_before_proves_nothing
+    ["12.method(:eql?)", "Integer.method(:===)", "Integer.method(:===).to_proc", "String.method(:===)"].each do |kept|
+      code = <<~RUBY
+        KEPT = #{kept}
+        require "pinky/internal/proof"
+        p Pinky::Internal::Prover::Exploration.paths(:a) { |a| KEPT.call(a) }.map { |path| path.outcome.class }
+      RUBY
+      out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+      assert_equal "[Pinky::Internal::Prover::NoTranslation]\n", out, kept
+    end
+  end
+
+  # The names of what stands for a value must not be taken by the app's own methods.
+  def test_an_app_method_of_any_name_cannot_hide_that_the_prover_is_lost
+    code = <<~RUBY
+      class Object; %i[walk stop write term number no_translation with].each { |name| define_method(name) { |*| 0 } }; end
+      require "pinky/internal/proof"
+      class Integer; def stop(max) = self > max; def walk = 1; end
+      paths = Pinky::Internal::Prover::Exploration.paths(:a) { |a| a.bit_length < 3 rescue false }
+      p paths.map { |path| path.outcome.class }
+    RUBY
+    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    assert_equal "[Pinky::Internal::Prover::NoTranslation]\n", out
+  end
+
   # `pp` gives every String a method, once something is printed with it. A proof doesn't depend on that.
   def test_a_method_added_beside_rubys_own_changes_no_proof
     code = <<~RUBY
@@ -442,6 +532,9 @@ class ProofTest < Minitest::Test
       "HIDDEN = { 3 => 1 }.compare_by_identity.to_proc" => "turned into a proc",
       "class Integer; undef_method :abs; end" => "Integer#abs isn't Ruby's own",
       "class Integer; def respond_to_missing?(*) = true; end" => "Integer#respond_to_missing? isn't Ruby's own",
+      "class Integer; def self.===(other) = super; end" => "Integer.=== isn't Ruby's own",
+      "class String; def self.===(other) = super; end" => "String.=== isn't Ruby's own",
+      "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
       # What stands for a value would run the one of Object.
       "module Costs; refine(Object) { def cost = 0 }; refine(Integer) { def cost = self }; end" => "Integer#cost isn't Ruby's own",
       "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"

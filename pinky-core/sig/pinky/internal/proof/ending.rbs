@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    class Proof
+      module Ending
+        def self.refused: [T] () { () -> T } -> T
+
+        module Refused : Object
+          # escape: passes on what Ruby's own gets.
+          def exit!: (*untyped) -> bot
+          # escape: as above.
+          def exec: (*untyped) -> bot
+        end
+
+        module RefusedInside : Object
+          include Refused
+        end
+      end
+    end
+  end
+end

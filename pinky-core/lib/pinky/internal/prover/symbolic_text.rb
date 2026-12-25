@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../../../pinky"
+
 module Pinky
   module Internal
     module Prover
@@ -18,7 +20,7 @@ module Pinky
 
         def initialize(length)
           @length = length
-          @walk = length.walk
+          @walk = length.pinky_walk
           freeze
         end
 
@@ -53,12 +55,12 @@ module Pinky
         end
 
         # Ruby wants a real String here, so the text is lost, and the walk notes it.
-        def to_s = write("String", :to_s, CANNOT)
-        def inspect = write("String", :inspect, CANNOT)
+        def to_s = StandIn.write(@walk, "String", :to_s, CANNOT)
+        def inspect = StandIn.write(@walk, "String", :inspect, CANNOT)
 
         protected
 
-        def no_translation(name) = stop("String", name, {}, CANNOT)
+        def no_translation(name) = StandIn.stop(@walk, "String", name, {}, CANNOT)
 
         private
 
@@ -80,6 +82,13 @@ module Pinky
         end
       end
 
+      # What stands for a text is plain already.
+      module ValueMeetsSymbolic
+        # escape: to the app's code, what stands for a text is a String, and the method is the one of Value.
+        def plain(text) = SymbolicText === text ? (_ = text) : super # steep:ignore UnexpectedSuper
+      end
+
+      Value.singleton_class.prepend(ValueMeetsSymbolic)
       String.prepend(StringMeetsSymbolic)
       String.singleton_class.prepend(StringMeetsSymbolic::Type)
     end

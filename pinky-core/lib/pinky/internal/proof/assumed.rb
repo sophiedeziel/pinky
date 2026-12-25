@@ -10,14 +10,24 @@ module Pinky
 
         # Whether a state satisfies the invariants that are assumed. Production stores no state for which one fails, whether
         # it gives false or raises.
+        # A stack that is full may say nothing about real values, so it goes on to the walk.
         def allow?(state)
           Current.judging { rules.all? { |rule| rule.holds?(state) } }
+        rescue SystemStackError
+          raise
         rescue Violation, Run::Failure
           false
         end
 
+        # The same for a real state, whatever its rules do.
+        def really_allow?(state)
+          allow?(state)
+        rescue SystemStackError
+          false
+        end
+
         # Why nothing can be concluded from a state that breaks an invariant left out, or nil.
-        def excluded(state) = left_out.find { |rule, _| !Assumed.new(rules: [rule], left_out: {}).allow?(state) }&.last
+        def excluded(state) = left_out.find { |rule, _| !Assumed.new(rules: [rule], left_out: {}).really_allow?(state) }&.last
       end
 
       class Assumed
@@ -32,8 +42,7 @@ module Pinky
         def self.gap(aggregate, unknowns, rule, status, solver)
           paths = Prover::Exploration.paths(*unknowns.names) do |*integers|
             values = unknowns.symbolic(integers)
-            state = values && Proof.state(aggregate, values, status)
-            state && new(rules: [rule], left_out: {}).allow?(state)
+            values && new(rules: [rule], left_out: {}).allow?(Proof.state(aggregate, values, status))
           end
           paths.each do |path|
             outcome = path.outcome
@@ -44,14 +53,14 @@ module Pinky
         private_class_method :gap
       end
 
-      # The state with these fields in this status, or nil when the aggregate's own code refuses to build it: then it can't
-      # exist.
+      # The state with these fields in this status. It is made without the aggregate's own code: that a state can't be
+      # built doesn't show that production has none.
       def self.state(aggregate, values, status)
-        state = aggregate.new(**values)
+        state = aggregate.allocate
+        values.each { |name, value| state.instance_variable_set(:"@#{name}", value) }
+        state.freeze
         machine = aggregate.machine
         machine ? machine.put(state, status) : state
-      rescue Violation, Run::Failure
-        nil
       end
     end
   end

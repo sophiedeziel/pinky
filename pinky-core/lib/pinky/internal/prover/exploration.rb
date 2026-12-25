@@ -68,6 +68,9 @@ module Pinky
           Returned.new(@watch.over(walk) { @code.call(*integers) })
         rescue Walk::Stopped => e
           e.failure
+        rescue SystemStackError
+          # Ruby may go round in circles only because the value isn't a real one, and it doesn't tell Watch.
+          NoTranslation.new(reason: "it calls itself too many times, maybe only for an unknown value", location: "an unknown place")
         rescue SignalException, NoMemoryError
           raise # From the person or the machine, not from the code.
         rescue Exception => e # Also a Pinky::Violation, and an `exit`, which must not end the check.

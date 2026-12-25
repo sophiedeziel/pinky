@@ -92,16 +92,16 @@ module Pinky
           Integer.method_defined?(name) || (include_all && Integer.private_method_defined?(name))
         end
 
-        def to_s(*) = write("Integer", :to_s, CANNOT)
+        def to_s(*) = StandIn.write(@walk, "Integer", :to_s, CANNOT)
 
         # Also for the people who work on the prover, once the walk is over.
-        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : write("Integer", :inspect, CANNOT)
+        def inspect = @walk.finished? ? "#<unknown integer #{@term.to_smt}>" : StandIn.write(@walk, "Integer", :inspect, CANNOT)
 
         protected
 
         attr_reader :term
 
-        def no_translation(name) = stop("Integer", name, NOT_YET, CANNOT)
+        def no_translation(name) = StandIn.stop(@walk, "Integer", name, NOT_YET, CANNOT)
 
         private
 
@@ -122,7 +122,7 @@ module Pinky
         def term_of(operator, other)
           case other
           when SymbolicInteger
-            @walk.kept unless @walk.equal?(other.walk)
+            @walk.kept unless @walk.equal?(other.pinky_walk)
             other.term
           when Integer then Term::Constant.new(other)
           else @walk.stop("Integer##{operator} can't be translated for an unknown value and a #{other.class}",

@@ -6,6 +6,7 @@ module Pinky
       def self.field: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> void
       def self.fields: () -> Array[Field]
       def self.problem: (given values, ?Array[Field] fields) -> String?
+      def self.plain: (String text) -> String
       private def self.own_fields: () -> Array[Field]
 
       # escape: each class has its own fields, which only an app's generated signatures can name (#49).
@@ -21,7 +22,6 @@ module Pinky
 
       private
 
-      def plain: (String text) -> String
       def field_values: () -> Hash[Symbol, field_value]
     end
   end
