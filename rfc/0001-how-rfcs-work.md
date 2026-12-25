@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#1
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 

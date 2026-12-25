@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#9
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #9)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #9) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -34,10 +35,10 @@ These add to the names in RFC 0004.
 |---|---|
 | **store** | Where an app's events are kept. The only part of Pinky that remembers anything between calls. |
 | **history** | All the events of one aggregate, in the order they happened. The first is its creation event. |
-| **kind** | An aggregate's class, such as `Pass` or `Sailing`. |
+| **kind** | An aggregate's class, such as `Pass` or `Sailing`. Also called the aggregate type. |
 | **id** | What tells one aggregate of a kind from another. The store assigns it. |
 | **transaction** | A group of reads and appends that is kept whole or not at all. |
-| **listing** | A read that answers about every aggregate of one kind, or those that meet a condition. |
+| **listing** | A read that answers about every aggregate of one kind, or those that meet a condition: a query over many aggregates. |
 
 ### Events are the truth
 

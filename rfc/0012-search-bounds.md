@@ -8,7 +8,8 @@
   joins the public surface, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
-  how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75)
+  how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
@@ -41,7 +42,7 @@ before it can report anything.
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |
 | **`states:`** | The most system states explored. Also called the **cap**. |
 | **exhausted** | Said of a search that finished: it reached every state within its bounds. The contract file and `--json` use the word; what a person reads says "stopped early" when it didn't. |
-| **steps covered** | The last level the search completed. It goes breadth-first, one step further at each level, so every state reachable in that many steps was reached and checked. For an exhausted search, it is `steps:`. |
+| **steps covered** | The last level the search completed. It goes breadth-first, one step further at each level, so every state reachable in that many steps was reached and checked. For an exhausted search, it is `steps:`. Model checkers call it the depth of the search, and some count states instead of steps. |
 
 ### Setting them
 

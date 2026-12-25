@@ -9,7 +9,8 @@
   amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types) ·
   amended 2026-12-24 by RFC 0011 (how `pnk` finds an app) ·
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
-  amended 2026-12-25 by RFC 0013 (how an app's files are laid out)
+  amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
