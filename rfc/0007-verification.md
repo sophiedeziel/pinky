@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#10
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #10) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
+  amended 2026-12-24 by RFC 0012 (search bounds an app can set)
 
 ## Summary
 
@@ -134,7 +135,8 @@ proved. This is what a comparison of two versions reads (RFC 0008).
 - **The list of levels is open.** An RFC that adds one, such as a proof for collections of any size, says which existing
   levels it is stronger than. A tool that meets a level it doesn't know must not count it as a pass.
 - **Bounds are part of the claim.** A rule that stays "searched" with smaller bounds is a weaker guarantee, and the
-  reported bounds make it visible.
+  reported bounds make it visible. An app sets them in `pinky.yml`, and a search that stops at its cap on states
+  says so, with the steps it covered (RFC 0012).
 
 ### When the prover can't follow
 
@@ -161,7 +163,6 @@ bounds. A vacuous rule never counts as proved or searched, and neither does a ch
 | Topic | Why it waits |
 |---|---|
 | Report format, for people and for `--json` | It is public, and belongs with the command line. |
-| Search bounds and how an app sets them | They need real domains to measure. |
 | Which Ruby the prover follows, and how an app writes that it accepts a lower level | They depend on the types an app can use and on the DSL's syntax. |
 | Proofs of flows and of rules across aggregates | One aggregate and one step come first. The search plays flows from the start. |
 | Liveness: something good can still happen | It is a different kind of rule, with its own proof. |
