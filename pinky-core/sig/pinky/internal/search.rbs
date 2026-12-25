@@ -31,8 +31,9 @@ module Pinky
         attr_reader bounds: Bounds
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader accepted: Set[singleton(Flow)]
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, accepted: Set[singleton(Flow)]) -> instance
       end
 
       class Finding < Data
@@ -50,6 +51,7 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
 

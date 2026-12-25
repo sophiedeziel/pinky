@@ -147,7 +147,7 @@ module Pinky
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
                                                  exposed: @exposed.include?(operation), flows: @exposed_flows,
-                                                 solver: @solver, bounds: @search.bounds).judge
+                                                 solver: @solver, search: @search).judge
         end
         findings = cases.flat_map(&:findings).uniq(&:kind)
         found = violation(operation, rule)

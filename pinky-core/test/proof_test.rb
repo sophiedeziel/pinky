@@ -250,11 +250,17 @@ class ProofTest < Minitest::Test
 
   # chirp's Write is only a part of a flow, and another module says whether its author exists.
   # A flow finds the module of each part by its name, so both modules are given one.
-  def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post])
+  def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post], also: [])
     accounts = Module.new do
       extend Pinky::Module
-      exposes :open
-      offers :check_account
+      exposes :open, *also.map { |name| :"open_#{name.downcase}" }
+      offers :check_account, *also.map { |name| :"check_#{name.downcase}" }
+      also.each do |name|
+        made = const_set(:"#{name}Opened", Class.new(Pinky::Event))
+        kind = const_set(name, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(made) { |_| new(n: 0) } } })
+        const_set(:"Open#{name}", Class.new(Pinky::Operation) { creates kind; emits made; define_method(:decide) { |_| [made.new] } })
+        const_set(:"Check#{name}", Class.new(Pinky::Operation) { reads kind; answers :n })
+      end
       opened = const_set(:Opened, Class.new(Pinky::Event))
       account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |_| new(n: 0) } } })
       const_set(:Open, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_| [opened.new] } })
@@ -287,14 +293,18 @@ class ProofTest < Minitest::Test
         define_method(:decide) { |input| [written.new(text: input.text, author_id: input.author_id)] }
       })
       parts = { write: [write, {}], check: [accounts.const_get(:CheckAccount), order.first == :check ? {} : { account_id: :author_id }] }
-      const_set(:WritePost, Class.new(Pinky::Flow) { order.each { |name| part(parts[name][0], **parts[name][1]) } })
+      const_set(:WritePost, Class.new(Pinky::Flow) {
+        also.each { |name| part(accounts.const_get(:"Check#{name}")) }
+        order.each { |name| part(parts[name][0], **parts[name][1]) }
+      })
     end
     [accounts, posts].each { |mod| const_set("Posting#{mod.object_id}", mod) }
   end
 
-  def written(**)
+  def written(steps: 5, **)
     accounts, posts = self.class.posting(**)
-    findings(Proof.run(accounts, posts).claims.find { |c| c.on == posts.const_get(:Post) }).first
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps:)
+    findings(Proof.run(accounts, posts, bounds:).claims.find { |c| c.on == posts.const_get(:Post) }).first
   end
 
   def called(finding) = finding.run.steps.map { |step| step.operation.name.split("::").last }
@@ -319,6 +329,17 @@ class ProofTest < Minitest::Test
 
     assert_equal [:unconfirmed, nil], [finding.kind, finding.run]
     assert_match(/isn't exposed, so the search only calls it inside a flow/, finding.message)
+    refute_match(/pinky\.yml/, finding.message) # the flow ran: the bounds aren't too short
+  end
+
+  # Three aggregates have to exist first, so a run has 4 steps.
+  def test_bounds_too_short_for_any_flow_to_run_are_said_with_the_steps_it_needs
+    short, long = [2, 4].map { |steps| written(steps:, order: %i[check write], also: %w[Topic Place]) }
+
+    assert_equal :unconfirmed, short.kind
+    assert_match(/WritePost has it as a part, but the search accepted no run of it within 2 steps\. It needs at least 4 steps\./, short.message)
+    assert_match(/^Next: to find a run, raise steps: in pinky\.yml\./, short.message)
+    assert_equal [:counterexample, 4], [long.kind, long.run.size]
   end
 
   # The broken rule raises at once, so a part that comes later is never asked.
