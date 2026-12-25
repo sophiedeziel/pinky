@@ -5,10 +5,10 @@ module Pinky
 
       class Step < Data
         attr_reader kind: Symbol
-        attr_reader operation: singleton(Operation)
+        attr_reader operation: singleton(Operation) | singleton(Flow)
         attr_reader values: Hash[Symbol, field_value]
 
-        def self.new: (kind: Symbol, operation: singleton(Operation), values: Hash[Symbol, field_value]) -> instance
+        def self.new: (kind: Symbol, operation: singleton(Operation) | singleton(Flow), values: Hash[Symbol, field_value]) -> instance
       end
 
       class Outcome < Data
@@ -33,6 +33,7 @@ module Pinky
       private
 
       def play: (Step step, Hash[Id, Id] made) -> Outcome
+      def call: (singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> [Answer, Hash[Symbol, kind]]
       def accepted: () -> Outcome
       def refused: (Refusal? refusal) -> Outcome
       def known: () -> Run

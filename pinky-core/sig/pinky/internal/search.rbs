@@ -3,6 +3,12 @@ module Pinky
     class Search
       # A system state: every aggregate, by its id.
       type system = Hash[Id, Aggregate]
+      # The history of each aggregate of a system state, by its id, from which a flow's store is made.
+      type histories = Hash[Id, Array[Event]]
+      # What a step is given, and what an accepted one leads to.
+      type reached = [system, histories]
+      # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input.
+      type judged = [Refusal, singleton(Operation), Aggregate?, Input]
 
       class Bounds < Data
         attr_reader steps: Integer
@@ -35,29 +41,39 @@ module Pinky
       end
 
       @operations: Array[singleton(Operation)]
+      @flows: Array[singleton(Flow)]
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) -> Result
 
-      def initialize: (Array[singleton(Operation)] operations, Bounds bounds) -> void
+      def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
       def run: () -> Result
 
       private
 
-      def start: () -> Array[[system, Array[Run::Step]]]
+      def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, bool exhausted) -> Result
-      def explore: (system system, Array[Run::Step] steps) { (system, Array[Run::Step]) -> void } -> void
+      def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def within: (Field field, Integer number) -> Integer
-      def play: (system system, Run::Step step, Array[Run::Step] steps) -> system?
+      def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
+      def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
+      def seed: (MemoryStore store, histories histories) -> Hash[Id, Id]
+      def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
+      def unreached: () -> reached?
+      def unjudged: () -> judged?
+      def read_back: (_Transaction transaction, Hash[Id, Id] ids, Array[Id] created) -> reached
+      def fold: (Id id, Array[Event] events) -> Aggregate
+      def renamed: (Array[Event] events, Hash[Id, Id] ids) -> Array[Event]
       def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
       def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps) -> nil
       def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last) -> nil
-      def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) operation, Run::Outcome last) -> String
+      def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last) -> String
       def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
     end
   end
