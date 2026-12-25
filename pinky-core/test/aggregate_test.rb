@@ -182,7 +182,7 @@ class AggregateTest < Minitest::Test
   def test_evolve_gives_only_the_fields_and_each_one_fits
     opened = Class.new(Pinky::Event)
     [[->(copy) { copy.size = -1 }, /size must be at least 0, got -1/], [->(copy) { copy.size = nil }, /size must be an integer, got nil/],
-     [->(copy) { copy.note = 1 }, /note isn't a field/]].each do |change, problem|
+     [->(copy) { copy.note = 1 }, /note isn't a field/], [->(copy) { copy.extend(Module.new { def vip? = true }) }, /methods of its own/]].each do |change, problem|
       kind = Class.new(Pinky::Aggregate) do
         attr_accessor :note
         field :size, Integer, min: 0
