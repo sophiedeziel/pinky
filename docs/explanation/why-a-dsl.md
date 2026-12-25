@@ -36,8 +36,8 @@ def use_rides(pass_id, rides)
 end
 ```
 
-The method is shorter, and it works. But nothing in it says, in a form a tool can rely on, what it changes, which numbers
-it accepts, or whether `NotEnoughRides` is a normal answer or a bug. A tool would have to guess.
+The method is shorter, and it works. But nothing in it says, in a form a tool can rely on, what it changes, which
+numbers it accepts, or whether `NotEnoughRides` is a normal answer or a bug. A tool would have to guess.
 
 In the first version, the lines say so:
 
@@ -80,8 +80,8 @@ class. The Rails guides call `has_many` a [macro-style call](https://guides.ruby
 does, and any method you add to an aggregate. Production, the search and the proof all call the same ones. That is why
 what is checked is what runs.
 
-The freedom has one limit: this code can't have side effects, such as reading the clock or calling a service. And the
-proof can't follow all of Ruby.
+There are two limits. This code can't have side effects, such as reading the clock or calling a service. And the proof
+can't follow all of Ruby.
 
 ## What it costs
 
