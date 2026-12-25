@@ -526,6 +526,165 @@ class SearchTest < Minitest::Test
     end
   end
 
+  # tickoff's shape (#117): a person, an item a flow creates for that person, and a rename that takes ids it never
+  # reads. `played` keeps every call of Rename's decide, and `flows` every time UseAndClear got to its rule.
+  def self.lists(ids, played: [], flows: [], wrong: false)
+    Module.new do
+      extend Pinky::Module
+      exposes :sign_up, :use, :add, :add_item, :rename, :use_and_clear
+
+      signed_up = const_set(:SignedUp, Class.new(Pinky::Event))
+      used = const_set(:Used, Class.new(Pinky::Event))
+      added = const_set(:Added, Class.new(Pinky::Event) { field :owner_id, Pinky::Id })
+      renamed = const_set(:Renamed, Class.new(Pinky::Event) { field :title, String })
+      person = const_set(:Person, Class.new(Pinky::Aggregate) {
+        evolve do
+          creates(signed_up) { |_| new }
+          on used
+        end
+      })
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :title, String
+        field :owner_id, Pinky::Id
+        invariant("an item has a title", refusal: :untitled) { |it| !it.title.empty? }
+
+        evolve do
+          creates(added) { |event| new(title: "a", owner_id: event.owner_id) }
+          on(renamed) { |it, event| it.with(title: event.title) }
+        end
+      })
+      const_set(:SignUp, Class.new(Pinky::Operation) {
+        creates person
+        emits signed_up
+        define_method(:decide) { |_input| [signed_up.new] }
+      })
+      use = const_set(:Use, Class.new(Pinky::Operation) {
+        changes person
+        emits used
+        define_method(:decide) { |_person, _input| [used.new] }
+      })
+      add = const_set(:Add, Class.new(Pinky::Operation) {
+        creates item
+        emits added
+        input { field :owner_id, Pinky::Id }
+        define_method(:decide) { |input| [added.new(owner_id: input.owner_id)] }
+      })
+      const_set(:AddItem, Class.new(Pinky::Flow) {
+        part use
+        part add, owner_id: :person_id
+      })
+      const_set(:Rename, Class.new(Pinky::Operation) {
+        changes item
+        emits renamed
+        input do
+          field :title, String
+          ids.times { |n| field :"ref#{n}", Pinky::Id }
+        end
+        requires("the title isn't empty", refusal: :untitled) { |_item, input| !input.title.empty? } unless wrong
+        define_method(:decide) do |it, input|
+          played << [it, input]
+          [renamed.new(title: input.title)]
+        end
+      })
+      clear = const_set(:Clear, Class.new(Pinky::Operation) {
+        changes item
+        emits renamed
+        define_method(:decide) { |_item, _input| [renamed.new(title: "b")] }
+      })
+      const_set(:UseAndClear, Class.new(Pinky::Flow) {
+        part use
+        part clear
+        ensures("the item is cleared") do |before, after, input|
+          flows << [input.to_h, before.item.to_h].inspect
+          after.item.title == "b"
+        end
+      })
+    end
+  end
+
+  # A flow's module is known by its name, so each one is a constant.
+  PLAYED = []
+  FLOWS = []
+  WITH_IDS = lists(2, played: PLAYED, flows: FLOWS)
+  WITHOUT_IDS = lists(0)
+  UNGUARDED = lists(2, wrong: true)
+
+  # An operation sees one aggregate and its input, so the same call on the same state does the same thing from every
+  # system state: the search plays it once, whatever else the system holds.
+  def test_an_operation_is_played_once_for_each_state_and_input
+    PLAYED.clear
+    result = search(WITH_IDS)
+    played = PLAYED.dup
+
+    assert_empty result.findings
+    assert result.exhausted
+    assert_operator played.size, :>, 0
+    assert_equal played.uniq.size, played.size
+  end
+
+  # A flow sees the system through the aggregates its parts load, so the same flow with the same input on the same
+  # states is played once too. Each time it was played to its rule is written with its ids, which a store numbers as
+  # the search does.
+  def test_a_flow_is_played_once_for_each_input_and_the_states_it_loads
+    FLOWS.clear
+    calls = 0
+    result = search(WITH_IDS) { |_system, run| calls += 1 if run.last.operation == WITH_IDS.const_get(:UseAndClear) }
+    played = FLOWS.dup
+
+    assert_includes result.accepted, WITH_IDS.const_get(:UseAndClear)
+    assert_operator calls, :>, 0
+    assert_operator played.size, :>, 0
+    assert_equal played.uniq.size, played.size
+  end
+
+  # What a step loaded is all it is known by: a step that finds one of them in another state, or absent, is another
+  # step.
+  def test_played_knows_a_step_by_the_states_it_loaded
+    played = Pinky::Internal::Search::Played.new
+    kind = board(AS_WRITTEN).aggregate
+    one, two = Pinky::Internal::Run.made(kind, 1), Pinky::Internal::Run.made(kind, 2)
+    low, high = sailing(1, 0), sailing(2, 0)
+    change = Pinky::Internal::Search::Change.new(states: { two => high }, events: {})
+
+    assert_nil played.from({ one => low })
+    played.keep({ one => low, two => nil }, nil)
+    played.keep({ one => high }, change)
+
+    assert_nil played.from({ one => low, two => low })
+    assert_equal [true, nil], [played.from({ one => low }).ended?, played.from({ one => low }).change]
+    assert_same change, played.from({ one => high, two => low }).change
+    assert_nil played.from({ one => sailing(2, 0) }), "states are known by identity: the search keeps one object for each"
+
+    # A step that loads another aggregate from the same states doesn't fit, and is never taken for the one kept.
+    played.keep({ two => low }, change)
+
+    assert_nil played.from({ two => low })
+    assert_nil played.from({ one => low }).change
+  end
+
+  # The ids an input takes multiply the calls tried and reach nothing new: the states, in the order they are reached,
+  # are those of the same module whose rename takes no id. Each state is written without its ids, which name the module.
+  def test_inputs_that_take_ids_change_neither_the_states_nor_their_order
+    reached = lambda do |mod|
+      [].tap { |all| search(mod) { |system, run| all << [system.values.map { |state| state.to_h[:title] }, run.size] } }
+    end
+    with_ids = reached.call(WITH_IDS)
+
+    assert_equal reached.call(WITHOUT_IDS), with_ids
+    assert_operator with_ids.size, :>, 100
+  end
+
+  # A call that goes wrong is found by the first run that makes it, which is the shortest, with every id it was given.
+  def test_a_call_that_goes_wrong_is_found_by_the_shortest_run_whatever_ids_it_takes
+    finding, *others = search(UNGUARDED).findings
+    rename = finding.run.steps.last
+
+    assert_empty others
+    assert_equal [:violation, %i[add rename]], [finding.kind, steps(finding).map(&:first)]
+    assert_equal ["", 2], [rename.values[:title], rename.values.slice(:ref0, :ref1).size]
+    assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
+  end
+
   def test_the_bound_on_states_holds_inside_a_level
     bounds = Pinky::Internal::Search::BOUNDS.with(states: 50)
     result = search(Tallies, bounds:)

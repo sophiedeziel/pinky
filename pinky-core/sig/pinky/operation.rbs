@@ -11,6 +11,7 @@ module Pinky
     self.@emits: Array[Internal::event_class]?
     self.@guards: Array[Internal::Guard]?
     self.@postconditions: Array[Internal::Rule]?
+    self.@id_field: Internal::Field?
 
     attr_reader self.verb: verb?
     def self.aggregate: () -> Internal::kind
@@ -26,6 +27,7 @@ module Pinky
     def self.guards: () -> Array[Internal::Guard]
     def self.postconditions: () -> Array[Internal::Rule]
     def self.id_name: () -> Symbol
+    def self.id_field: () -> Internal::Field
 
     private def self.act: (verb verb, Internal::kind aggregate) -> void
     private def self.check_new: (String sentence, Array[Internal::Guard] | Array[Internal::Rule] declared) -> void

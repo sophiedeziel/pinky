@@ -37,8 +37,7 @@ module Pinky
 
       # Adds a field that was judged fit where it was declared.
       def self.adopt(field)
-        own_fields << field
-        attr_reader field.name
+        add(field)
       end
     end
 
