@@ -22,8 +22,9 @@ module Pinky
         attr_reader part: singleton(Operation)
         attr_reader refusal: Refusal
         attr_reader given: Hash[Symbol, field_value | Symbol | nil]
+        attr_reader at: Integer
 
-        def self.new: (part: singleton(Operation), refusal: Refusal, given: Hash[Symbol, field_value | Symbol | nil]) -> instance
+        def self.new: (part: singleton(Operation), refusal: Refusal, given: Hash[Symbol, field_value | Symbol | nil], at: Integer) -> instance
         def named: () -> Refusal
       end
 
@@ -32,10 +33,12 @@ module Pinky
 
       def initialize: (singleton(Flow) flow) -> void
       def run: (_Transaction transaction, Input input) -> (Accepted | Refused)
+      def play: (_Transaction transaction, Input input, ?unguarded: Integer?) -> (Accepted | Refused)
+      def broken_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> Array[Rule]
 
       private
 
-      def attempt: (_Transaction transaction, Part part, Hash[Symbol, field_value | Symbol | nil] given) -> (Attempt::Done | Refusal)
+      def attempt: (_Transaction transaction, Part part, Hash[Symbol, field_value | Symbol | nil] given, guarded: bool) -> (Attempt::Done | Refusal)
       def check_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> void
       def seen: (Hash[Symbol, Aggregate?] states) -> Seen
     end

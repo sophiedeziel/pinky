@@ -31,12 +31,13 @@ module Pinky
         problem ? Input.refusal(problem) : [values[id.name], declared.new(**values.except(id.name))]
       end
 
-      # A store may run this again (RFC 0006), so it changes nothing outside the transaction.
-      def run(transaction, id, input)
+      # A store may run this again (RFC 0006), so it changes nothing outside the transaction. With `guarded: false`, the
+      # written guards say yes (Transition#run).
+      def run(transaction, id, input, guarded: true)
         before = id && load(transaction, id)
         return not_found(transaction.made?(id)) if id && before.nil?
 
-        outcome = Transition.new(@operation).run(before, input)
+        outcome = Transition.new(@operation).run(before, input, guarded:)
         return outcome if outcome.is_a?(Refusal)
 
         id = keep(transaction, id, outcome.events)
