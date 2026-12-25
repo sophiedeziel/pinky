@@ -63,7 +63,8 @@ module Pinky
       # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
       # Accepted, or Broken at the first rule it breaks, which it doesn't raise. Nothing is stored. The status guard is
       # still judged, as in `run`, because Pinky derives it from the machine and the app doesn't write it (RFC 0004).
-      def unguarded(before, input) = wrong_status(before) || play(before, input)
+      # With `only`, as in `judge`.
+      def unguarded(before, input, only: nil) = wrong_status(before) || play(before, input, only)
 
       # The first rule that this step breaks, or nil.
       def broken_rule(before, after, input) = broken_rules(before, after, input).first

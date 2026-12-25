@@ -8,8 +8,9 @@ module Pinky
         attr_reader refused: Array[[singleton(Operation), Guard]]
         attr_reader moves: Array[[kind, Machine::Move]]
         attr_reader broken: Array[Rule | Machine]
+        attr_reader full: Array[[singleton(Operation) | singleton(Flow), kind]]
 
-        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine]) -> instance
+        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine], full: Array[[singleton(Operation) | singleton(Flow), kind]]) -> instance
       end
 
       class Recorder
@@ -19,9 +20,11 @@ module Pinky
         @refused: Set[[singleton(Operation), Guard]]
         @moves: Set[[kind, Machine::Move]]
         @broken: Set[Rule | Machine]
+        @full: Set[[singleton(Operation) | singleton(Flow), kind]]
 
         def initialize: () -> void
         def broke: (Array[Rule | Machine] rules) -> void
+        def full: (singleton(Operation) | singleton(Flow) called, kind kind) -> void
         def accepted: (*(singleton(Operation) | singleton(Flow)) called) -> void
         def refused: (singleton(Operation) operation, Refusal refusal) -> void
         def step: (system system, histories histories, reached reached) -> reached

@@ -143,7 +143,9 @@ module Pinky
       # bounds allow.
       def flow_calls(flow, system)
         created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
-        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+        over = created.tally.select { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+        over.each_key { |kind| @record.full(flow, kind) }
+        return [] unless over.empty?
 
         flow.plan.input.fields.reduce([no_values]) do |given, field|
           given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
@@ -190,7 +192,10 @@ module Pinky
       # Every input that the bounds give for one operation, with its own id first unless it creates.
       def calls(operation, system)
         own = if operation.verb == :creates
-                return [] if system.keys.count { |id| id.kind == operation.aggregate } >= @bounds.per_kind
+                if system.keys.count { |id| id.kind == operation.aggregate } >= @bounds.per_kind
+                  @record.full(operation, operation.aggregate)
+                  return []
+                end
 
                 [no_values]
               else

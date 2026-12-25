@@ -433,4 +433,210 @@ class LevelsTest < Minitest::Test
     end
   end
   THROUGH = Through
+
+  # chirp's 280: the search's texts are "" and "a", so no run sees the guard refuse, and the solver shows that it can.
+  def test_a_guard_that_keeps_a_rule_is_not_never_seen
+    found = levels(POSTS)
+
+    assert_empty found.vacuous.select { |v| v.what == :never_refuses }
+    assert_equal [:proved], found.rules.map(&:level)
+  end
+
+  module Posts
+    extend Pinky::Module
+    exposes :write
+
+    class Written < Pinky::Event
+      field :body, String
+    end
+
+    class Post < Pinky::Aggregate
+      field :body, String
+      invariant("a post is at most 280 characters", refusal: :too_long) { |p| p.body.length <= 280 }
+      evolve { creates(Written) { |e| new(body: e.body) } }
+    end
+
+    class Write < Pinky::Operation
+      creates Post
+      emits Written
+      input { field :body, String }
+      requires("the post is at most 280 characters", refusal: :too_long, next: "Shorten it.") { |i| i.body.length <= 280 }
+      def decide(input) = [Written.new(body: input.body)]
+    end
+  end
+  POSTS = Posts
+
+  # A counter at its field's limit, with no rule: without the guard the step fails, so the guard can refuse.
+  def test_a_guard_that_keeps_a_field_within_its_limit_is_not_never_seen
+    found = levels(VERSIONS)
+
+    assert_empty found.vacuous.select { |v| v.what == :never_refuses }
+  end
+
+  module Versions
+    extend Pinky::Module
+    exposes :write, :bump
+
+    class Written < Pinky::Event; end
+    class Bumped < Pinky::Event; end
+
+    class Note < Pinky::Aggregate
+      field :version, Integer, max: 1000
+      evolve do
+        creates(Written) { |_| new(version: 0) }
+        on(Bumped) { |n, _| n.with(version: n.version + 1) }
+      end
+    end
+
+    class Write < Pinky::Operation
+      creates Note
+      emits Written
+      def decide(_input) = [Written.new]
+    end
+
+    class Bump < Pinky::Operation
+      changes Note
+      emits Bumped
+      requires("the version can still grow", refusal: :exhausted, next: "Write it again.") { |n, _| n.version < 1000 }
+      def decide(_note, _input) = [Bumped.new]
+    end
+  end
+  VERSIONS = Versions
+
+  # tickoff's nested subtask: it takes a third task, and the search makes 2.
+  def test_a_never_seen_finding_names_per_kind_when_a_full_kind_cut_the_runs
+    never = levels(TASKS).vacuous.find { |v| v.what == :never_refuses }
+
+    assert_equal TASKS.const_get(:UseParent), never.on
+    assert_match(/a run should show it refuse: raise per_kind: to 3 in pinky\.yml, as the search makes at most 2 of LevelsTest::Tasks::Task\./, never.message)
+    roomier = levels(TASKS, levels: Pinky::Internal::Search::BOUNDS.with(per_kind: 3))
+    assert_empty roomier.vacuous.select { |v| v.what == :never_refuses }
+  end
+
+  def test_a_never_seen_finding_names_the_steps_or_the_states_that_cut_the_runs
+    short = levels(TASKS, levels: Pinky::Internal::Search::BOUNDS.with(steps: 1))
+    stopped = levels(TASKS, levels: Pinky::Internal::Search::BOUNDS.with(states: 2))
+
+    assert_match(/raise steps: in pinky\.yml/, short.vacuous.find { |v| v.what == :never_accepted }.message)
+    assert_match(/raise states: in pinky\.yml/, stopped.vacuous.find { |v| v.what == :never_accepted }.message)
+  end
+
+  # A subtask is added under a task, by a flow that needs one to exist: 2 steps at least.
+  module Tasks
+    extend Pinky::Module
+    exposes :add, :add_subtask
+    offers :use_parent, :create_under
+
+    class Added < Pinky::Event; end
+    class Under < Pinky::Event; end
+    class Used < Pinky::Event; end
+
+    class Task < Pinky::Aggregate
+      field :depth, Integer
+      evolve do
+        creates(Added) { |_| new(depth: 0) }
+        creates(Under) { |_| new(depth: 1) }
+        on Used
+      end
+    end
+
+    class Add < Pinky::Operation
+      creates Task
+      emits Added
+      def decide(_input) = [Added.new]
+    end
+
+    class UseParent < Pinky::Operation
+      changes Task
+      emits Used
+      requires("the parent is a task, not a subtask", refusal: :nested, next: "Pick a task.") { |t, _| t.depth.zero? }
+      def decide(_task, _input) = [Used.new]
+    end
+
+    class CreateUnder < Pinky::Operation
+      creates Task
+      emits Under
+      def decide(_input) = [Under.new]
+    end
+
+    class AddSubtask < Pinky::Flow
+      part UseParent
+      part CreateUnder, task_id: :subtask_id
+      ensures("the subtask is under a task") { |_before, after, _input| after.task.depth.zero? }
+    end
+  end
+  TASKS = Tasks
+
+  # storefront: an invariant that only restates a field's limit is how the app names that limit's refusal code.
+  def test_an_invariant_true_whatever_the_state_is_kept_when_a_guard_refuses_with_its_code
+    found = levels(stock(refusal: :not_reserved))
+    rule = found.rules.first
+
+    assert_equal [:proved, true, nil], [rule.level, rule.pass?, rule.reason]
+    assert_match(/\AThis rule restates the fields' limits\. It's kept because it justifies :not_reserved \(.*Ship, .*Release\)\.\z/,
+                 rule.notes.join("\n"))
+    refute(found.vacuous.any? { |v| v.what == :always_true })
+  end
+
+  def test_an_invariant_true_whatever_the_state_whose_code_no_guard_uses_is_vacuous
+    found = levels(stock(refusal: :never_used))
+    rule = found.rules.first
+
+    assert_equal [:runtime, false, []], [rule.level, rule.pass?, rule.notes]
+    assert(found.vacuous.any? { |v| v.what == :always_true })
+  end
+
+  def stock(refusal:)
+    Module.new do
+      extend Pinky::Module
+      exposes :open, :ship, :release
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      taken = const_set(:Taken, Class.new(Pinky::Event))
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :reserved, Integer, min: 0
+        invariant("no unit leaves the reserved ones that wasn't reserved", refusal:) { |i| i.reserved >= 0 }
+        evolve do
+          creates(opened) { |_| new(reserved: 1) }
+          on(taken) { |i, _| i.with(reserved: i.reserved - 1) }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates item
+        emits opened
+        define_method(:decide) { |_input| [opened.new] }
+      })
+      %i[Ship Release].each do |name|
+        const_set(name, Class.new(Pinky::Operation) {
+          changes item
+          emits taken
+          requires("a unit is reserved", refusal: :not_reserved, next: "Reserve one.") { |i, _| i.reserved.positive? }
+          define_method(:decide) { |_item, _input| [taken.new] }
+        })
+      end
+    end
+  end
+
+  # storefront's: a proof bounded short, so that it is fast, and levels judged on the search that the app really runs.
+  def test_the_levels_can_be_judged_on_a_longer_search_than_the_proofs
+    short = Pinky::Internal::Search::BOUNDS.with(steps: 1)
+    longer = Pinky::Internal::Search::BOUNDS.with(steps: 3)
+    alone = level(TASKS, "the subtask is under a task", bounds: short)
+
+    assert_equal [:runtime, 1], [alone.level, alone.search.steps]
+    assert_match(/No run of the search accepted .*AddSubtask/, alone.reason)
+    [longer, Pinky::Internal::Search.run(TASKS, bounds: longer)].each do |search|
+      rule = level(TASKS, "the subtask is under a task", bounds: short, levels: search)
+
+      assert_equal [:searched, "searched up to 3 steps, with 2 of each kind and a few sample values per field"], [rule.level, rule.words]
+    end
+  end
+
+  def test_a_rule_that_only_the_levels_search_breaks_fails
+    mod = Boxes.with { ensures("the box is small") { |_b, after, _i| after.box.items < 2 } }
+    none = Pinky::Internal::Search::BOUNDS.with(steps: 0)
+    rule = levels(mod, bounds: none, levels: Pinky::Internal::Search::BOUNDS).rules.first
+
+    assert_equal [:runtime, false], [rule.level, rule.pass?]
+    assert_match(/broke the rule "the box is small"/, rule.problems.join)
+  end
 end

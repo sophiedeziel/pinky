@@ -69,6 +69,28 @@ module Pinky
                    "correct the guards, or an invariant that they contradict, or remove the operation.")]
         end
 
+        # Whether this guard is shown to keep the step right: there is a state that the invariants allow and an input that
+        # get past every other guard, that this one refuses, and with which the step would break an invariant, a
+        # postcondition of the operation or its machine, or fail, as past a field's limit. Such a guard can refuse, whatever
+        # values the search tried (#26). The solver finds the state and the input, and plain Ruby confirms them. A flow's rule
+        # isn't one of them: the prover has no model of a flow yet.
+        def keeps_a_rule?(operation, guard)
+          aggregate = operation.aggregate
+          creates = operation.verb == :creates
+          return false if operation.verb == :reads || (!creates && own_making?(aggregate))
+
+          state = Limited.new("state", creates ? [] : aggregate.fields)
+          input = Limited.new("input", operation.input.fields)
+          # One walk for each rule, as in the induction, so that one the prover can't follow hides no other. With none, the
+          # step can still fail.
+          rules = [*aggregate.invariants, *operation.postconditions, aggregate.machine].compact
+          walks = rules.empty? ? [nil] : rules
+          (creates ? [nil] : statuses(aggregate)).any? do |status|
+            assumed = creates ? Assumed::NOTHING : assumed(aggregate, status)
+            walks.any? { |rule| refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input) }
+          end
+        end
+
         # An invariant that is true whatever the state, so it protects nothing (RFC 0007, "Checks that check nothing",
         # #26). No invariant is assumed.
         def true_invariants(aggregate)
@@ -129,17 +151,69 @@ module Pinky
 
         # Whether it is shown that the code gives `answer` for every value that these unknowns may have. It runs once for
         # each path, and a path that ends otherwise, or that can't be followed, must be one that no values take.
-        def always?(answer, *unknowns)
-          paths = Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
-            values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
-            Ending.watched { Current.judging { yield(*values) } }
-          end
+        def always?(answer, *unknowns, &code)
           limits = unknowns.flat_map(&:limits)
-          paths.all? do |path|
+          paths(unknowns, &code).all? do |path|
             outcome = path.outcome
             next true if outcome.is_a?(Prover::Returned) && answer.equal?(outcome.value)
 
             @solver.ask(limits + path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+          end
+        end
+
+        # One rule, from one status. Each path but those on which nothing goes wrong is asked for values, and they are then
+        # played as plain Ruby: so a path that the prover followed only in part counts too, when its values show it.
+        def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input)
+          creates = operation.verb == :creates
+          found = paths([state, input]) do |fields, values|
+            before = Proof.state(operation.aggregate, fields, status) unless creates
+            next false if before && !assumed.allow?(before)
+
+            wrong_without?(operation, guard, rule, before, operation.input.new(**values))
+          end
+          limits = state.limits + input.limits + state.short + input.short
+          found.any? do |path|
+            outcome = path.outcome
+            next false if outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
+
+            answer = @solver.ask(limits + path.conditions, path.unknowns)
+            next false unless answer.is_a?(Prover::Satisfiable)
+
+            before = Proof.state(operation.aggregate, state.plain(answer.model, [], path.conditions), status) unless creates
+            values = input.plain(answer.model, [], path.conditions)
+            really_wrong?(operation, guard, rule, before, values, assumed)
+          end
+        end
+
+        # Whether this guard alone refuses, and the step goes wrong without it.
+        def wrong_without?(operation, guard, rule, before, input)
+          return false unless operation.guards.all? { |one| one.equal?(guard) != one.holds?(*[before, input].compact) }
+
+          Transition.new(operation).unguarded(before, input, only: rule).is_a?(Transition::Broken)
+        end
+
+        # The same as plain Ruby, where the code's own failure is the step going wrong. A guard that fails refuses nothing.
+        def really_wrong?(operation, guard, rule, before, values, assumed)
+          Current.judging do
+            next false if before && !assumed.really_allow?(before)
+
+            input = operation.input.new(**values)
+            next false unless operation.guards.all? { |one| one.equal?(guard) != one.holds?(*[before, input].compact) }
+
+            begin
+              Transition.new(operation).unguarded(before, input, only: rule).is_a?(Transition::Broken)
+            rescue Violation, Run::Failure
+              true
+            end
+          end
+        rescue Violation, Run::Failure
+          false
+        end
+
+        def paths(unknowns)
+          Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
+            values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
+            Ending.watched { Current.judging { yield(*values) } }
           end
         end
 

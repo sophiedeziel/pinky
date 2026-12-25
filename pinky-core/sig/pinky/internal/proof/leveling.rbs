@@ -4,6 +4,7 @@ module Pinky
       class Leveling
         @claims: Array[Claim]
         @search: Search::Result
+        @searches: Array[Search::Result]
         @coverage: Search::Coverage
         @aggregates: Array[kind]
         @exposed: Array[singleton(Operation) | singleton(Flow)]
@@ -11,15 +12,22 @@ module Pinky
         @writing: Array[singleton(Operation)]
         @flow_parts: Hash[singleton(Flow), Array[singleton(Operation)]]
         @bounds: Levels::Search
+        @vacuity: Vacuity
+        @kept: Hash[Integer, String]
         @vacuous: Array[Vacuous]
 
-        def initialize: (claims: Array[Claim], search: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
-                         flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuous: Array[Vacuous]) -> void
+        def initialize: (claims: Array[Claim], search: Search::Result, seeds: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
+                         flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuity: Vacuity, vacuous: Array[Vacuous]) -> void
         def levels: () -> Levels
 
         private
 
         def guarantee: (Claim claim) -> Levels::Guarantee
+        def justified: (Vacuous found) -> Array[singleton(Operation)]
+        def code_of: (Vacuous found) -> Symbol?
+        def justification: (Vacuous found) -> String
+        def found_by_search: () -> Array[Search::Finding]
+        EITHER: String
         FLOW_VACUITY: String
 
         def unsearched: (Claim claim) -> String?
@@ -37,6 +45,8 @@ module Pinky
         def never_accepted: () -> Array[Vacuous]
         def never_refuses: () -> Array[Vacuous]
         def never_moves: () -> Array[Vacuous]
+        def emitting: (kind kind, Array[singleton(Event)] events) -> Array[singleton(Operation)]
+        def further: (Array[singleton(Operation) | singleton(Flow)] calls) -> String
         def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
       end
     end

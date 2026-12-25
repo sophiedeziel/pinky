@@ -50,8 +50,8 @@ module Pinky
       # a rule of its sort today, and `reason` why `level` is below `expected`, or nil. `pinkys` says that the gap is
       # Pinky's, not the app's: then it needs no `accept:` (RFC 0008, "A gap in Pinky is not the app's choice").
       # `accept` and `because` are the app's own line, and `search` the bounds that "searched" rests on. `problems` are why
-      # the rule fails the check, each with a `Next:` line, and `notes` what the app may still do, such as remove an
-      # `accept:` the rule no longer needs.
+      # the rule fails the check, each with a `Next:` line, and `notes` what else to tell the app: why a rule that is true
+      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs.
       Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes) do
         # @implements Guarantee
 

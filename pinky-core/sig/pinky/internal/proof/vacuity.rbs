@@ -18,6 +18,7 @@ module Pinky
 
         def initialize: (Prover::Solver solver) -> void
         def never_passes: (singleton(Operation) operation) -> Array[Vacuous]
+        def keeps_a_rule?: (singleton(Operation) operation, Guard guard) -> bool
         def true_invariants: (kind aggregate) -> Array[Vacuous]
         def true_postconditions: (singleton(Operation) operation) -> Array[Vacuous]
         def contradictory: (kind aggregate) -> Array[Vacuous]
@@ -25,6 +26,10 @@ module Pinky
         private
 
         def always?: (bool answer, *Limited unknowns) { (*Hash[Symbol, unknown]) -> bool } -> bool
+        def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input) -> bool
+        def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
+        def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values, Assumed assumed) -> bool
+        def paths: (Array[Limited] unknowns) { (*Hash[Symbol, unknown]) -> bool } -> Array[Prover::Path]
         def statuses: (kind aggregate) -> Array[Symbol?]
         def assumed: (kind aggregate, Symbol? status) -> Assumed
         def own_making?: (kind aggregate) -> bool

@@ -4,14 +4,16 @@ module Pinky
   module Internal
     class Proof
       # Gives each rule its level from what the proof and the search found, and adds what the search never reached to the
-      # vacuity findings (#26). It decides nothing new about a rule: it reads the claims, the search's coverage and the
-      # prover's vacuity findings, and it never gives a rule a level that one of them didn't earn.
+      # vacuity findings (#26). It decides nothing new about a rule: it reads the claims, the search's findings and coverage,
+      # and the prover's vacuity findings, and it never gives a rule a level that one of them didn't earn.
       class Leveling
-        # `claims` and `search` are the proof's, `operations` and `flows` those that the modules expose, which the search
-        # calls, and `vacuous` what the prover showed checks nothing.
-        def initialize(claims:, search:, aggregates:, operations:, flows:, writing:, vacuous:)
+        # `claims` are the proof's, `search` the one that the levels are judged on and `seeds` the proof's own, which may be
+        # the same. `operations` and `flows` are those that the modules expose, which the search calls, `vacuous` what the
+        # prover showed checks nothing, and `vacuity` the prover that is asked whether a guard can refuse.
+        def initialize(claims:, search:, seeds:, aggregates:, operations:, flows:, writing:, vacuity:, vacuous:)
           @claims = claims
           @search = search
+          @searches = [search, seeds].uniq(&:object_id)
           @coverage = search.coverage
           @aggregates = aggregates
           @exposed = [*operations, *flows]
@@ -21,6 +23,9 @@ module Pinky
           @bounds = Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
                                        exhausted: search.exhausted, covered: search.steps_covered)
           @writing = writing
+          @vacuity = vacuity
+          kept, vacuous = vacuous.partition { |found| found.what == :always_true && !justified(found).empty? }
+          @kept = kept.to_h { |found| [found.subject.object_id, justification(found)] }
           @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
@@ -36,25 +41,52 @@ module Pinky
           gaps = claim.steps.flat_map(&:gaps).uniq
           pinkys = gaps.any?(PinkyGap)
           empty = @vacuous.select { |found| about?(found, claim) && found.evidence == :shown_impossible }
-          wrong = findings.select { |found| %i[counterexample fault].include?(found.kind) }
+          # The runs that break the rule: the proof's, and those of the search the levels are judged on, which may go further.
+          wrong = findings.select { |found| %i[counterexample fault].include?(found.kind) }.map(&:message)
+          named = found_by_search.select { |found| found.rule.equal?(rule) }.map { |found| found.message.to_s } if wrong.empty?
+          wrong += named.to_a
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
           unseen = unsearched(claim) || broken || failed_in_search(claim)
-          level = if claim.proved? && empty.empty? then :proved
+          level = if claim.proved? && empty.empty? && named.to_a.empty? then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
-          reasons = [*empty, *wrong, *findings.select { |found| found.kind == :unconfirmed }, *gaps].map(&:message)
+          reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map(&:message)]
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
           because = rule.because
           Levels::Guarantee.new(on: claim.on, rule:, level:, expected:, reason: (reasons.uniq.join("\n") unless level == :proved),
                                 pinkys:, accept:, because:, search: @bounds,
-                                problems: problems(rule, level, expected, [*wrong.map(&:message), *broken].compact, reasons),
-                                notes: notes(level, expected, accept, pinkys))
+                                problems: problems(rule, level, expected, [*wrong, *broken].compact, reasons),
+                                notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
         end
+
+        # The operations whose guards refuse with the code of an invariant that is true whatever the state. It is how the app
+        # names a limit of the fields that those guards keep (RFC 0008: a refusal code needs a rule), so it isn't vacuous.
+        def justified(found)
+          code = code_of(found) or return []
+          @writing.select { |operation| operation.aggregate == found.on && operation.guards.any? { |guard| guard.refusal == code } }
+        end
+
+        # The refusal code that an invariant names, when the finding is about one.
+        def code_of(found)
+          rule = found.subject
+          rule.refusal if found.on < Aggregate && rule.is_a?(Rule)
+        end
+
+        def justification(found)
+          "This rule restates the fields' limits. It's kept because it justifies #{code_of(found).inspect} " \
+            "(#{justified(found).join(", ")})."
+        end
+
+        # What both searches found. The proof's own is among them when the levels are judged on another one, so that
+        # nothing it saw go wrong is forgotten.
+        def found_by_search = @searches.flat_map(&:findings)
+
+        EITHER = "raise per_kind: or steps: in pinky.yml"
 
         # Pinky checks an operation's postcondition for one that is true whatever happens, and can't do so for a flow's yet.
         FLOW_VACUITY = "Pinky can't check yet whether a flow's postcondition is true whatever the flow does, so this " \
@@ -63,7 +95,7 @@ module Pinky
         # Why the rule isn't searched though no finding names it: a step broke it together with an earlier rule, which the
         # finding names alone.
         def broken_in_search(claim)
-          return unless @coverage.broken.any? { |rule| rule.equal?(claim.rule) }
+          return unless @searches.any? { |search| search.coverage.broken.any? { |rule| rule.equal?(claim.rule) } }
 
           "A run of the search broke this rule, beside an earlier one that its finding names, #{@bounds.words}.\n" \
             "Next: correct the guards that let this run through: the finding for the earlier rule shows the run."
@@ -72,7 +104,7 @@ module Pinky
         # Why the rule isn't searched: a run ended in an error, or in a fault of Pinky's, in a call that could break it, so
         # the rule wasn't checked in that run.
         def failed_in_search(claim)
-          failed = @search.findings.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
+          failed = found_by_search.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
           called = failed.compact.find { |one| could_break?(one, claim.on) }
           "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{@bounds.words}." if called
         end
@@ -171,8 +203,9 @@ module Pinky
         def never_created
           @aggregates.reject { |kind| @coverage.created.include?(kind) }.map do |kind|
             rules = kind.invariants.size + (kind.machine ? 1 : 0)
+            creating = @writing.select { |operation| operation.aggregate == kind && operation.verb == :creates }
             seen(:never_created, kind, nil, "no run created #{article(kind)}, so #{rules == 1 ? "its rule wasn't" : "its #{rules} rules weren't"} searched",
-                 "expose an operation or a flow that creates one, or check its bounds.")
+                 "expose an operation or a flow that creates one, or #{further(creating)}.")
           end
         end
 
@@ -181,8 +214,9 @@ module Pinky
             machine = kind.machine or next []
 
             machine.statuses.reject { |status| @coverage.statuses.include?([kind, status]) }.map do |status|
+              leading = machine.moves.select { |move| move.to == status }.map(&:event)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   "check that an operation leads there and that its guards let a call through, or check the bounds.")
+                   "check that an operation leads there and that its guards let a call through, or #{further(emitting(kind, leading))}.")
             end
           end
         end
@@ -190,16 +224,20 @@ module Pinky
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
             seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
-                 "check its guards and its input's limits, or check the bounds.")
+                 "check its guards and its input's limits, or #{further([called])}.")
           end
         end
 
-        # RFC 0004: every guard can refuse. Only the guards of what the search calls.
+        # RFC 0004: every guard can refuse. Only the guards of what the search calls. One that the solver shows to keep a
+        # rule can refuse, though the search's few values never made it: it isn't a finding.
         def never_refuses
           @called.flat_map do |operation|
-            operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) }.map do |guard|
+            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
+            silent.map do |guard|
+              # A creation's guards judge the input alone, so no bound is known to be what held it back.
+              bound = operation.verb == :creates && @search.exhausted ? EITHER : further([operation])
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
-                   "if it protects a rule, a run should show it refuse: check the bounds. If nothing can make it refuse, remove it.")
+                   "if it protects a rule, a run should show it refuse: #{bound}. If nothing can make it refuse, remove it.")
             end
           end
         end
@@ -210,11 +248,32 @@ module Pinky
             machine = kind.machine or next []
 
             machine.moves.reject { |move| @coverage.moves.include?([kind, move]) }.map do |move|
-              line = "on #{move.event.name.to_s.split("::").last}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
+              event = move.event.name.to_s.split("::").last
+              line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   "check that an operation emits #{move.event.name.to_s.split("::").last} from that status, or check the bounds.")
+                   "check that an operation emits #{event} from that status, or #{further(emitting(kind, [move.event]))}.")
             end
           end
+        end
+
+        def emitting(kind, events)
+          @writing.select { |operation| operation.aggregate == kind && !(operation.emits & events).empty? }
+        end
+
+        # What to raise to search further for these calls (#26). A search that stopped at its cap is short of states. Else,
+        # when a call of one of them, alone or in a flow that has it, wasn't made because a kind was full, it is per_kind.
+        # When none was, but some other call was, either bound may have cut the run that was needed. With no kind ever full,
+        # only the steps are left.
+        def further(calls)
+          return "raise states: in pinky.yml" unless @search.exhausted
+          return "raise steps: in pinky.yml" if @coverage.full.empty?
+
+          calls += @flow_parts.filter_map { |flow, parts| flow unless (parts & calls).empty? }
+          full = @coverage.full.filter_map { |called, kind| kind if calls.include?(called) }.uniq
+          return EITHER if full.empty?
+
+          most = @search.bounds.per_kind
+          "raise per_kind: to #{most + 1} in pinky.yml, as the search makes at most #{most} of #{full.join(" and of ")}"
         end
 
         def seen(what, on, subject, problem, next_step)

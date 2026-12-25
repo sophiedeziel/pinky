@@ -54,11 +54,19 @@ module Pinky
       PinkyGap = Data.define(:message)
       FLOWS = PinkyGap.new("Pinky can't prove the postcondition of a flow yet. This is a gap in Pinky, so the app has nothing to change.")
 
-      def self.run(*modules, bounds: Search::BOUNDS, solver: {})
+      # `bounds` are those of the proof's own search, which gives the runs that show a counterexample. The levels are judged
+      # on `levels`: a search of the same modules that was already run, or the bounds of one to run, such as the app's own,
+      # which may go further. By default it is the proof's own search.
+      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         reached = Reached.new
         Ending.refused do
           search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
-          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3).run }
+          judged = case levels
+                   when Search::Result then levels
+                   when bounds then search
+                   else Search.run(*modules, bounds: levels)
+                   end
+          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3, judged).run }
         end
       end
 
@@ -74,8 +82,9 @@ module Pinky
                                   next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
-      def initialize(modules, search, reached, solver)
+      def initialize(modules, search, reached, solver, judged)
         @search = search
+        @judged = judged
         @reached = reached
         @solver = solver
         load_whole
@@ -115,7 +124,7 @@ module Pinky
         vacuity = Vacuity.new(@solver)
         vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
                   @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
-        Leveling.new(claims:, search: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuous:).levels
+        Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:).levels
       end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
