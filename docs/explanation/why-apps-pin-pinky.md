@@ -3,7 +3,7 @@
 Your app chooses which version of Pinky it runs, and when to change it. Pinky never upgrades an app, and never waits for
 one. This page says why.
 
-## Two ways to choose a version
+## Three ways to choose a version
 
 An app names Pinky's repository in its `Gemfile`. It can **pin a release**, by its tag:
 
@@ -13,14 +13,23 @@ git "https://github.com/sophiedeziel/pinky.git", tag: "v0.1.0" do
 end
 ```
 
+It can **pin a commit**, with `ref:` and the commit's id in place of the tag:
+
+```ruby
+git "https://github.com/sophiedeziel/pinky.git", ref: "035200fb667cfb35bef3ca6f8d50c43cea953742" do
+  gem "pinky-core"
+end
+```
+
 Or it can **track `main`**, the newest code, with `branch: "main"` in place of the tag. Even then, nothing moves by
 itself: Bundler writes the exact commit in `Gemfile.lock`, and the app stays on it until you update.
 
-Pin a release if you want each upgrade described before you take it. Track `main` if you want new work early, and accept
-that it hasn't been released.
+Pin a release if you want each upgrade described before you take it. Pin a commit if you need work that isn't released,
+and want to move only on purpose. Track `main` if you want new work each time you update.
 
 **There is no release yet.** The first will be `v0.1.0`
-([#32](https://github.com/sophiedeziel/pinky/issues/32)). Until then, `pnk new` writes `branch: "main"`.
+([#32](https://github.com/sophiedeziel/pinky/issues/32)). Until then, pin a commit or track `main`. `pnk new` writes
+`branch: "main"`.
 
 ## One version for every library
 
@@ -47,8 +56,8 @@ suits it. Pinky's part is to keep that work small and clear:
 
 - **Releases say what breaks.** Before 1.0, a breaking change raises the second number, as from 0.1 to 0.2. The
   changelog lists it, and an Upgrading section gives the steps.
-- **Removals come late.** Something marked as deprecated keeps working for at least two minor releases, such as 0.2 and
-  0.3.
+- **Removals come late.** Something marked as deprecated, which means it will be removed, keeps working for at least two
+  minor releases, such as 0.2 and 0.3.
 - **Your own tests have the last word on behaviour.** Run them on every upgrade.
 
 ## When a guarantee gets weaker

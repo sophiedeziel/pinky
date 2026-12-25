@@ -107,6 +107,10 @@ Every rule is checked at runtime. The search and the proof exist inside Pinky, b
 job of `pnk check`, which is coming ([#29](https://github.com/sophiedeziel/pinky/issues/29)). The first proofs cover
 single operations. Proving an `ensures` on a flow, which runs several operations as one, comes later.
 
+The proof also can't compare a text with a word yet, as in `kind == "ferry"`
+([#82](https://github.com/sophiedeziel/pinky/issues/82)). A rule written that way isn't proved, and Pinky says why. It
+is still checked at runtime.
+
 ## Read more
 
 - [RFC 0004](../../rfc/0004-domain-model.md): aggregates, operations, guards and rules

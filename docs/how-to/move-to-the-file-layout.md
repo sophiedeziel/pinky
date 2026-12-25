@@ -41,7 +41,9 @@ module Passes
 end
 ```
 
-A rule moves with the class it is written in. So does plain Ruby that only this class uses.
+A rule moves with the class it is written in. So do the comment above the class, and plain Ruby that only this class
+uses. If your files start with `# frozen_string_literal: true`, repeat that line at the top of each new file: Ruby
+applies it to one file at a time.
 
 **What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::Module`, `exposes` (what
 anyone may call), `offers` (what only other modules' flows may use), and the plain Ruby that several of the module's
@@ -72,12 +74,13 @@ can't name one of them while it loads.
 
 - **Any other plain Ruby** goes outside `app/`, for example in `lib/`. It may call your modules. Don't define a Pinky
   module there: each one has its file under `app/`
-  ([RFC 0014](../../rfc/0014-a-pinky-module-outside-app.md)). Pinky doesn't refuse one in `lib/` yet
-  ([#90](https://github.com/sophiedeziel/pinky/issues/90)). A module that only a test uses may stay in a file under
+  ([RFC 0014](../../rfc/0014-a-pinky-module-outside-app.md)). A module that only a test uses may stay in a file under
   `test/`.
 - **Any file that isn't Ruby** goes outside `app/` too. Pinky ignores hidden files, such as `.DS_Store`.
 
 ## 3. Let Pinky load the files
+
+Do this once every class has moved. Until then, the app won't load: Pinky refuses a class that is still in its module's file.
 
 Before, `app.rb` listed the files, in an order you had to get right:
 
@@ -123,7 +126,7 @@ bundle exec rake test
 
 Tests that load `app.rb` stay as they are. A test that required `app/passes.rb` directly must now require `app.rb`.
 
-## Two common mistakes
+## Common mistakes
 
 ### The class is written with its module's name in front
 
@@ -146,16 +149,31 @@ Next: open the module, then the class: module Passes, and the class inside it.
 
 ### The class is in the wrong folder
 
-Here, `ShowPass` was put in `aggregates/`:
+Here, `Issue`, an operation, was put in `aggregates/`:
+
+```text
+The app doesn't load: app/passes/aggregates/issue.rb names Passes::Issue::Pass, which isn't loaded yet. (ArgumentError, at app/passes/aggregates/issue.rb:3)
+Loaded before it: the limits, the modules' pages, events.
+Next: move the class in app/passes/aggregates/issue.rb to the folder of its kind. If it is there already, correct the name.
+```
+
+"The folder of its kind" is the one that the table in step 1 gives. `Issue` is a `Pinky::Operation`, so it goes in
+`app/passes/operations/issue.rb`.
+
+If everything the class names happens to be loaded already, Pinky gets further, and names the right place itself. This
+is `ShowPass` in `aggregates/`:
 
 ```text
 The app doesn't load: Passes::ShowPass, an operation, is defined in app/passes/aggregates/show_pass.rb. (ArgumentError, at app.rb:3)
 Next: move it to app/passes/operations/show_pass.rb.
 ```
 
-Move the file where the `Next:` line says.
+### The class is still in the module's file
 
-### If the class is already in the right folder
+Pinky says that the module's file, such as `app/crossings.rb`, names something that "isn't loaded yet", and to take out
+what needs it. That is the class. Move it as in step 1. Its name is correct, so leave it.
+
+### The class is already in the right folder
 
 Pinky may say that a file names something that "isn't loaded yet", although its class is in the right folder and the
 name is spelled right. Then look at the name itself. If it is a constant that several classes share, such as `PLACES`,
