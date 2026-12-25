@@ -160,7 +160,7 @@ class ExplorationTest < Minitest::Test
 
           value, = asked
           asked = nil
-          answered = [lookup.call(value)]
+          answered = [(lookup.call(value) rescue false)]
         end
       end
       outcomes = Exploration.paths(:a) do |a|
@@ -203,6 +203,79 @@ class ExplorationTest < Minitest::Test
     ensure
       worker&.kill
     end
+  end
+
+  # The worker doesn't rescue the first check's stop, and each later one would wait for it for ever.
+  def test_a_later_check_does_not_wait_for_a_thread_that_an_earlier_one_ended
+    asked = answered = nil
+    worker = Thread.new do
+      loop do
+        next Thread.pass unless asked
+
+        value, = asked
+        asked = nil
+        answered = [value.bit_length]
+      end
+    end
+    worker.report_on_exception = false
+    code = lambda do |a|
+      answered = nil
+      asked = [a]
+      Thread.pass until answered
+      answered.first
+    end
+
+    Timeout.timeout(30) { 2.times { assert_no_translation(&code) } }
+    refute_predicate worker, :alive?
+    assert_equal [Returned, Returned], Exploration.paths(:a) { |a| a < 1 }.map { |path| path.outcome.class }
+  ensure
+    worker&.kill
+  end
+
+  # The code rescued its own stop, and then waits for a worker that the prover's next stop ended.
+  def test_code_that_goes_on_after_its_own_stop_does_not_wait_for_a_thread_that_ended
+    asked = nil
+    worker = Thread.new { Thread.pass until asked; asked.first.bit_length }
+    worker.report_on_exception = false
+
+    Timeout.timeout(20) do
+      assert_no_translation do |a|
+        begin
+          a.bit_length
+        rescue Exception
+          nil
+        end
+        asked = [a]
+        Thread.pass while true
+      end
+    end
+  ensure
+    worker&.kill
+  end
+
+  # Pinky's own code makes the call here, and it is still the app's comparison.
+  def test_a_rule_made_of_a_bound_method_is_noticed_in_another_thread
+    compare = BasicObject.instance_method(:equal?).method(:bind_call).to_proc
+    rule = Pinky::Internal::Rule.new(sentence: "the same", condition: compare)
+    asked = answered = nil
+    worker = Thread.new do
+      loop do
+        next Thread.pass unless asked
+
+        value, = asked
+        asked = nil
+        answered = [rule.holds?(value, 7)]
+      end
+    end
+
+    assert_no_translation do |a|
+      answered = nil
+      asked = [a]
+      Thread.pass until answered
+      answered.first
+    end
+  ensure
+    worker&.kill
   end
 
   # The walk fails while the code holds a lock, and the check must not leave it held.
@@ -295,6 +368,38 @@ class ExplorationTest < Minitest::Test
     Thread.new { Exploration.paths(:b) { |b| kept = b } }.join
 
     assert_no_translation { (kept < 1) rescue false }
+  end
+
+  # Ruby shows nothing of what a hook does, so a lookup in one was proved.
+  def test_a_hook_that_the_code_turns_on_ends_the_walk
+    table = { 7 => true }.compare_by_identity
+    made = TracePoint.new(:c_call) { nil }
+
+    assert_no_translation do |a|
+      found = nil
+      TracePoint.new(:c_call) { found ||= [table.key?(a)] }.enable { "a".upcase }
+      found.first
+    end
+    assert_no_translation { made.enable { "a".upcase } }
+    assert_no_translation { set_trace_func(nil) }
+    assert_no_translation { Thread.current.set_trace_func(nil) }
+  end
+
+  def self.watched(value) = value
+
+  def test_nothing_is_proved_while_a_hook_of_the_app_is_on
+    everywhere = TracePoint.new(:end) { nil }
+    one_method = TracePoint.new(:call) { nil }
+
+    everywhere.enable { assert_hooked }
+    one_method.enable(target: self.class.method(:watched)) { assert_hooked }
+    begin
+      set_trace_func(proc { nil })
+      assert_hooked
+    ensure
+      set_trace_func(nil)
+    end
+    assert_equal [Returned, Returned], Exploration.paths(:a) { |a| a < 1 }.map { |path| path.outcome.class }
   end
 
   def test_two_checks_at_once_do_not_disturb_each_other
@@ -483,6 +588,12 @@ class ExplorationTest < Minitest::Test
   end
 
   private
+
+  def assert_hooked
+    outcomes = Exploration.paths(:a) { |a| a < 1 }.map(&:outcome)
+
+    assert_equal ["a TracePoint or set_trace_func is on, and what it does can't be seen"], outcomes.map(&:reason)
+  end
 
   def assert_no_translation(&code)
     assert_equal [NoTranslation], Exploration.paths(:a, &code).map { |path| path.outcome.class }.uniq

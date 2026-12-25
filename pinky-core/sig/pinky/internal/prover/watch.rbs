@@ -2,11 +2,21 @@ module Pinky
   module Internal
     module Prover
       class Watch
+        class Hook < TracePoint
+        end
+
+        class OneMethod < Hook
+        end
+
+        HOOKS: Hash[::Module, Array[Symbol]?]
+        HOOK_NAMES: Array[Symbol]
+        HOOKED: String
         PURE: String
         HANDS_OVER: Hash[::Module, Array[Symbol]?]
         IN_RUBY: Array[UnboundMethod]
         WAITS: Array[Symbol]
         PATIENCE: Integer
+        LONGEST_WAIT: Integer
         PINKY: String
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
@@ -16,6 +26,8 @@ module Pinky
         EXCEPTION: Array[::Module]
 
         @walk: Walk?
+        @hooked: bool
+        @deadline: Float
         @calls_since: Integer
         @stopped: bool
         @thread: Thread
@@ -30,10 +42,17 @@ module Pinky
         def open: [T] () { () -> T } -> T
         def over: [T] (Walk walk) { () -> T } -> T
 
+        def hooked: () -> NoTranslation?
+        def self.others_hook?: () -> bool
+        private def self.hooks_on: () -> Array[TracePoint]
+
         private
 
+        def hook?: (Symbol? name, ::Module? owner, top object) -> bool
         def called: (TracePoint event) -> void
         def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
+        def too_long: (Walk walk) -> void
+        def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void
         def called_elsewhere: (Walk walk, TracePoint event) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool

@@ -35,13 +35,18 @@ module Pinky
           @watch = Watch.new
         end
 
-        def paths = @watch.open { follow_all }
+        def paths
+          refused = RubysOwn.changed || Watch.hidden_lookup
+          return [path([], refused)] if refused
+
+          @watch.open { follow_all }
+        end
 
         private
 
         def follow_all
-          refused = RubysOwn.changed || Watch.hidden_lookup
-          return [path([], refused)] if refused
+          hooked = @watch.hooked
+          return [path([], hooked)] if hooked
 
           # escape: an empty list doesn't say what it will hold.
           followed = [] #: Array[Path]

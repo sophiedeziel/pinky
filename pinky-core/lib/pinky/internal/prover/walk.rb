@@ -81,10 +81,8 @@ module Pinky
 
         # Settles how this path ends, and lets the code run on until its next question.
         def note(reason, kind: :cannot, next_step: REWRITE)
-          @failure ||= begin
-            @ended_elsewhere = !here?
-            NoTranslation.new(reason:, location: app_location, kind:, next_step:)
-          end
+          @ended_elsewhere ||= !here? # Also after a failure of its own: the code may wait for that thread.
+          @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
         end
 
         # Whether another thread ended this walk, so that the code may be waiting for an answer that never comes.
@@ -96,10 +94,10 @@ module Pinky
 
         # The same, for a value that belongs to another walk.
         def note_stopped(stopped)
+          @ended_elsewhere ||= !here?
           return if @failure
 
           @impure = true
-          @ended_elsewhere = !here?
           @failure = stopped.failure
         end
 
