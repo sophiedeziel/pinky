@@ -37,6 +37,7 @@ module Pinky
 
         def itself?: (Object other) -> bool
         def same_as?: (String known) -> bool
+        def outdated?: (String known) -> bool
         def equal: (SymbolicInteger integer, Integer number) -> term
         def term: (SymbolicInteger integer) -> term
       end

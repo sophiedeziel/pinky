@@ -149,10 +149,22 @@ class TranslationTest < Minitest::Test
   end
 
   def test_a_text_compared_with_a_known_one_answers_as_ruby_does
-    broken = ["\xFF", "inbox\xFF", "inbox".dup.force_encoding("UTF-7"), "".dup.force_encoding("UTF-16"), "é".encode("Big5-HKSCS")]
+    broken = ["\xFF", "inbox\xFF", "inbox".dup.force_encoding("UTF-7"), "".dup.force_encoding("UTF-16")]
     (TEXTS + broken + [Loud.new("inbox"), Loud.new(""), +"inbox"]).each do |known|
       assert_texts_as_ruby { |text| [text == known, text != known, text === known] }
       assert_texts_as_ruby { |text| [known == text, known != text, known === text] } unless known.is_a?(Loud)
+    end
+  end
+
+  # Ruby notes whether a text is valid and all ASCII, and its == goes by the note, even when it is out of date.
+  def test_a_known_text_with_an_outdated_note_has_no_translation
+    cut = "inboxé".encode("ISO-8859-1").tap(&:valid_encoding?).tap { |text| text.slice!(-1) }
+    refute_predicate cut, :ascii_only?
+
+    [cut, "é".encode("Big5-HKSCS")].each do |known|
+      [->(text) { text == known }, ->(text) { known == text }, ->(text) { [known].include?(text) }].each do |code|
+        assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+      end
     end
   end
 

@@ -22,7 +22,7 @@ module Pinky
         # equal: the same bytes, in the same encoding or all of them ASCII. It is negative for a blank text, one of which
         # `strip` leaves nothing.
         def self.number(text)
-          text = String.new(text) # Ruby's own answers, whatever a subclass says.
+          text = Value.plain(text)
           bytes = text.b
           bytes = "#{ELSEWHERE}#{text.encoding.name}\0#{bytes}" unless text.encoding == Encoding::UTF_8 || text.ascii_only? || text.empty?
           number = "1#{bytes.unpack1("H*")}".to_i(16)
@@ -100,10 +100,17 @@ module Pinky
 
         def same_as?(known)
           return empty? if known.empty?
+          return no_translation(:==) if outdated?(known)
           return false unless Value.readable?(known) # No field holds it (Field#problem).
 
           # One question, so that a list of known texts makes one path for each.
           @walk.yes?(Term.apply(:and, equal(@length, known.length), equal(@characters, SymbolicText.number(known))))
+        end
+
+        # Whether Ruby's note on a text is wrong (Value.plain). Its == goes by the note.
+        def outdated?(known)
+          fresh = Value.plain(known)
+          known.valid_encoding? != fresh.valid_encoding? || known.ascii_only? != fresh.ascii_only?
         end
 
         def equal(integer, number) = Term.apply(:"=", term(integer), Term::Constant.new(number))
