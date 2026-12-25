@@ -357,18 +357,17 @@ class ProofTest < Minitest::Test
     assert_equal "[false]\n", out
   end
 
-  # The limit runs out inside an invariant. It once passed for an error of the invariant, which excluded the state.
+  # The rule is slow only while the prover walks through it, so the limit runs out there. It once passed for an error of the
+  # rule: the limit was lost, and the state counted as impossible.
   def test_a_time_limit_around_the_check_is_never_taken_for_an_error_of_the_code
-    slow = bank(guard: nil, exposes: %i[open deposit], more: proc { invariant("slow") { |_| sleep(0.02) || true } })
-
-    [0.05, 0.1, 0.15, 0.2, 0.3].each do |limit|
-      proved = begin
-        Timeout.timeout(limit) { claim(slow).proved? }
-      rescue Timeout::Error
-        :out_of_time
+    slow = bank(more: proc {
+      invariant("slow") do |_|
+        sleep(1) if caller.any? { |line| line.include?("prover/exploration.rb") }
+        true
       end
-      refute_equal true, proved, "with a limit of #{limit}"
-    end
+    })
+
+    assert_raises(Timeout::Error) { Timeout.timeout(0.5) { claims(slow) } }
   end
 
   def test_code_cannot_hide_that_it_ends_the_process
@@ -654,7 +653,7 @@ class ProofTest < Minitest::Test
       # Ruby calls such a proc without a word, so it is refused wherever it is.
       "HIDDEN = { 3 => 1 }.compare_by_identity.to_proc" => "turned into a proc",
       "class Integer; undef_method :abs; end" => "Integer#abs isn't Ruby's own",
-      "class Integer; def respond_to_missing?(*) = true; end" => "Integer#respond_to_missing? isn't Ruby's own",
+      "class Integer; def respond_to_missing?(name, all) = name == :cents || super; end" => "Integer#respond_to_missing? isn't Ruby's own",
       "class Integer; def self.===(other) = super; end" => "Integer.=== isn't Ruby's own",
       "class String; def self.===(other) = super; end" => "String.=== isn't Ruby's own",
       "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
