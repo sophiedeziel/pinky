@@ -31,8 +31,9 @@ module Pinky
         attr_reader bounds: Bounds
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader accepted: Set[singleton(Flow)]
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, accepted: Set[singleton(Flow)]) -> instance
       end
 
       class Finding < Data
@@ -50,11 +51,14 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
 
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
+
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
 
       private
 
@@ -63,7 +67,6 @@ module Pinky
       def result: (Integer states, bool exhausted) -> Result
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def within: (Field field, Integer number) -> Integer
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?

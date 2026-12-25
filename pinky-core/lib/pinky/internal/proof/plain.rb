@@ -5,6 +5,17 @@ module Pinky
     class Proof
       # Plays one step as plain Ruby, with real values, to see whether it goes wrong as the prover said.
       module Plain
+        # What a run says when the creation fails with this input, or nil when it doesn't. It names the first rule that
+        # breaks.
+        def self.failure(operation, input)
+          Current.judging { Transition.new(operation).run(nil, operation.input.new(**input)) }
+          nil
+        rescue Violation => e
+          e.message
+        rescue Run::Failure => e
+          Run.error(e).message
+        end
+
         # Why the step goes wrong, as a sentence with a next step, or nil when it doesn't.
         def self.problem(operation, rule, before, input)
           outcome = Current.judging { Transition.new(operation).judge(before, operation.input.new(**input), only: rule) }

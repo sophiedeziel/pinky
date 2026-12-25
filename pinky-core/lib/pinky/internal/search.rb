@@ -13,9 +13,9 @@ module Pinky
       Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states)
       BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 10_000)
 
-      # What the search found, the bounds it kept to, how many states it explored, and whether it played every run within
-      # those bounds. It is false when it stopped at the most states.
-      Result = Data.define(:findings, :bounds, :states, :exhausted)
+      # What the search found, the bounds it kept to, how many states it explored, whether it played every run within
+      # those bounds, and the flows that one of them accepted. `exhausted` is false when it stopped at the most states.
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :accepted)
 
       # A run whose last step goes wrong, played again as plain Ruby. `kind` is :violation, when the step breaks a rule;
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
@@ -58,6 +58,7 @@ module Pinky
       # one before it.
       def run
         @found = {}
+        @accepted = Set[]
         level = start
         seen = Set[level.first&.first]
         @bounds.steps.times do
@@ -75,11 +76,23 @@ module Pinky
         result(seen.size, true)
       end
 
+      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
+      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
+      # bounds allow.
+      def flow_calls(flow, system)
+        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
+        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+
+        flow.plan.input.fields.reduce([no_values]) do |given, field|
+          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        end
+      end
+
       private
 
       def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
 
-      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:)
+      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:, accepted: @accepted)
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
@@ -98,7 +111,10 @@ module Pinky
           flow_calls(flow, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
             reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
-            yield reached, run if reached
+            next unless reached
+
+            @accepted << flow
+            yield reached, run
           end
         end
       end
@@ -116,18 +132,6 @@ module Pinky
           given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
         end
         own.product(inputs).map { |id, input| { **id, **input } }
-      end
-
-      # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
-      # change (RFC 0008, "The DSL"). It isn't called when its parts would create more aggregates of a kind than the
-      # bounds allow.
-      def flow_calls(flow, system)
-        created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
-        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
-
-        flow.plan.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
-        end
       end
 
       def no_values = {}
