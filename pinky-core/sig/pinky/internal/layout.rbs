@@ -1,0 +1,50 @@
+module Pinky
+  module Internal
+    class Layout
+      class Kind
+        attr_reader base: Class
+        attr_reader one: String
+        attr_reader many: String
+        attr_reader place: String
+
+        def self.new: (Class base, String one, String many, String place) -> instance
+      end
+
+      class Source
+        attr_reader path: String
+        attr_reader kind: (:limits | :page | Kind)
+        attr_reader home: String
+
+        def self.new: (path: String, kind: (:limits | :page | Kind), home: String) -> instance
+      end
+
+      KINDS: Array[Kind]
+      ORDER: Array[Symbol | Kind]
+
+      @folder: String
+
+      def initialize: (String folder) -> void
+      def load: () -> nil
+
+      private
+
+      def files: (String inside) -> Array[String]
+      def source: (String path) -> Source
+      def check_page: (String path, String home) -> void
+      def kind_at: (String path, String home) -> Kind
+      def cant_place: (String path, String why, String next_step) -> bot
+      def run: (Source source, Array[Source] before) -> void
+      def not_loaded: (Source source, String missing, Array[Source] before, NameError[top] error) -> bot
+      def module_of: (String home) -> (::Module & Pinky::Module)?
+      def check: (Array[Source] sources) -> void
+      def check_limits: () -> void
+      def page_module: (Source source) -> (::Module & Pinky::Module)
+      def check_classes: (Array[Source] sources, Array[String] modules) -> Array[String]
+      def check_place: (Kind kind, Array[String] parts, String path) -> void
+      def classes: (Class base) -> Array[[String, String]]
+      def defined_in: (Class found) -> Array[[String, String]]
+      def check_defines: (Source source) -> void
+      def camel: (String name) -> String
+    end
+  end
+end

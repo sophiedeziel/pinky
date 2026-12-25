@@ -1,0 +1,321 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "pinky"
+require_relative "support/misdeclared"
+
+# The layout of RFC 0013. Constants stay once they are defined, so each app loads in a Ruby of its own.
+class LoadAppTest < Minitest::Test
+  LIB = File.expand_path("../lib", __dir__)
+
+  def setup = @folder = Dir.mktmpdir("pinky-app")
+  def teardown = FileUtils.remove_entry(@folder)
+
+  def write(path, text)
+    file = File.join(@folder, path)
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, text)
+  end
+
+  # A file that opens a module and holds `body`.
+  def open_module(path, home, body) = write(path, "module #{home}\n#{body}end\n")
+
+  def page(home, lines = "", path: "app/#{home.downcase}.rb")
+    write(path, "module #{home}\n  extend Pinky::Module\n#{lines}end\n")
+  end
+
+  # Passes, with one file of each kind that it needs. Crossings uses it, and it uses Crossings.
+  def ferry
+    page "Passes", "  exposes :issue, :show_pass\n  offers :use_rides\n"
+    open_module "app/passes/events.rb", "Passes", <<~RUBY
+      class PassIssued < Pinky::Event
+        field :rides, Integer
+      end
+
+      class RidesUsed < Pinky::Event
+        field :rides, Integer
+      end
+    RUBY
+    open_module "app/passes/aggregates/pass.rb", "Passes", <<~RUBY
+      class Pass < Pinky::Aggregate
+        field :rides_left, Integer
+        evolve do
+          creates(PassIssued) { |event| new(rides_left: event.rides) }
+          on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+        end
+      end
+    RUBY
+    open_module "app/passes/operations/issue.rb", "Passes", <<~RUBY
+      class Issue < Pinky::Operation
+        creates Pass
+        emits PassIssued
+        input { field :rides, Integer, min: 1 }
+        def decide(input) = [PassIssued.new(rides: input.rides)]
+      end
+    RUBY
+    open_module "app/passes/operations/use_rides.rb", "Passes", <<~RUBY
+      class UseRides < Pinky::Operation
+        changes Pass
+        emits RidesUsed
+        input { field :rides, Integer, min: 1 }
+        def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+      end
+    RUBY
+    open_module "app/passes/operations/show_pass.rb", "Passes", <<~RUBY
+      class ShowPass < Pinky::Operation
+        reads Pass
+        answers :rides_left
+      end
+    RUBY
+  end
+
+  # Runs `code` after app.rb in a new Ruby, and returns what it printed. `before` runs before load_app.
+  def run_app(code = "", before: "")
+    write "app.rb", "require \"pinky\"\n#{before}\nPinky.load_app(__dir__)\n"
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", "require './app'\n#{code}", chdir: @folder)
+    assert_predicate status, :success?, err
+    out
+  end
+
+  # The app doesn't load, and the message says where and what to do.
+  def assert_refused(problem, next_step)
+    write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
+    code = "begin; require './app'; rescue ArgumentError => e; puts e.message; exit 3; end"
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", code, chdir: @folder)
+
+    assert_equal 3, status.exitstatus, out + err
+    assert_match(problem, out)
+    assert_match(/\nNext: .+\.\n\z/, out)
+    assert_match(next_step, out[/\nNext: .*/m])
+    out
+  end
+
+  def test_a_flow_runs_across_modules_and_two_modules_use_each_other
+    ferry
+    # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
+    page "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  offers :count_boarding\n"
+    page "Passes", "  exposes :issue, :show_pass, :ride_free\n  offers :use_rides\n"
+    open_module "app/crossings/events.rb", "Crossings", <<~RUBY
+      class SailingOpened < Pinky::Event
+      end
+
+      class Boarded < Pinky::Event
+      end
+    RUBY
+    open_module "app/crossings/aggregates/sailing.rb", "Crossings", <<~RUBY
+      class Sailing < Pinky::Aggregate
+        field :aboard, Integer
+        evolve do
+          creates(SailingOpened) { |_| new(aboard: 0) }
+          on(Boarded) { |sailing, _| sailing.with(aboard: sailing.aboard + 1) }
+        end
+      end
+    RUBY
+    { "open_sailing" => "creates Sailing\n  emits SailingOpened\n  def decide(_) = [SailingOpened.new]",
+      "count_boarding" => "changes Sailing\n  emits Boarded\n  def decide(_, _) = [Boarded.new]",
+      "show_sailing" => "reads Sailing\n  answers :aboard" }.each do |name, body|
+      open_module "app/crossings/operations/#{name}.rb", "Crossings", "class #{name.split("_").map(&:capitalize).join} < Pinky::Operation\n  #{body}\nend\n"
+    end
+    open_module "app/crossings/flows/board_with_pass.rb", "Crossings", <<~RUBY
+      class BoardWithPass < Pinky::Flow
+        part Passes::UseRides
+        part CountBoarding
+      end
+    RUBY
+    open_module "app/passes/flows/ride_free.rb", "Passes", <<~RUBY
+      class RideFree < Pinky::Flow
+        part Crossings::CountBoarding
+      end
+    RUBY
+
+    out = run_app(<<~'RUBY')
+      pass = Passes.issue(rides: 3).value[:pass_id]
+      sailing = Crossings.open_sailing.value[:sailing_id]
+      Crossings.board_with_pass(pass_id: pass, rides: 2, sailing_id: sailing)
+      Passes.ride_free(sailing_id: sailing)
+      p Passes.show_pass(pass_id: pass).value[:rides_left], Crossings.show_sailing(sailing_id: sailing).value[:aboard]
+    RUBY
+
+    assert_equal "1\n2\n", out
+  end
+
+  def test_kinds_load_in_order_across_modules_and_paths_byte_by_byte
+    write "app/limits.rb", "LOADED = [\"limits\"]\nmodule Limits\nend\n"
+    %w[Beta Alpha].each do |home|
+      page home, "  LOADED << \"page #{home}\"\n"
+      %w[zeta goat go_on go1].each do |name|
+        open_module "app/#{home.downcase}/operations/#{name}.rb", home,
+                    "LOADED << \"#{home}/#{name}\"\nclass #{name.split("_").map(&:capitalize).join} < Pinky::Operation\nend\n"
+      end
+      open_module "app/#{home.downcase}/events.rb", home, "LOADED << \"events #{home}\"\nclass Done < Pinky::Event\nend\n"
+    end
+    %w[Beta Alpha].each { |home| open_module "app/#{home.downcase}/operations/a1.rb", home, "LOADED << \"#{home}/a1\"\nclass A1 < Pinky::Operation\nend\n" }
+
+    expected = ["limits", "page Alpha", "page Beta", "events Alpha", "events Beta",
+                *%w[Alpha Beta].flat_map { |home| %w[a1 go1 go_on goat zeta].map { |name| "#{home}/#{name}" } }]
+    assert_equal expected, run_app("puts LOADED").split("\n")
+  end
+
+  def test_hidden_files_are_ignored
+    ferry
+    write "app/.DS_Store", "\0"
+    write "app/passes/operations/.DS_Store", "\0"
+    write "app/passes/operations/.#issue.rb", "raise 'an editor lock'"
+    write "app/.hidden/anything.rb", "raise 'hidden'"
+
+    run_app
+  end
+
+  def test_a_file_that_was_required_already_runs_once_and_is_checked
+    ferry
+    before = "require_relative \"app/passes\"\nrequire_relative \"app/passes/events\"\nrequire_relative \"app/passes/aggregates/pass\"\n" \
+             "require_relative \"app/passes/operations/issue\""
+    # Issue declares a guard, which a second run would declare twice.
+    open_module "app/passes/operations/issue.rb", "Passes", <<~RUBY
+      $runs = $runs.to_i + 1
+      class Issue < Pinky::Operation
+        creates Pass
+        emits PassIssued
+        input { field :rides, Integer }
+        requires("a pass has rides", refusal: :empty) { |input| input.rides > 0 }
+        def decide(input) = [PassIssued.new(rides: input.rides)]
+      end
+    RUBY
+
+    assert_equal "1\n", run_app("p $runs", before:)
+  end
+
+  def test_a_class_that_a_helper_on_the_page_builds_counts_where_it_is_assigned
+    ferry
+    page "Passes", "  exposes :record_offline\n  def self.recording(how) = Class.new(Pinky::Operation) { define_singleton_method(:how) { how } }\n"
+    open_module "app/passes/operations/record_offline.rb", "Passes", "RecordOffline = recording(:offline)\n"
+
+    assert_equal ":offline\n", run_app("p Passes.const_get(:RecordOffline).how")
+  end
+
+  def test_a_class_that_the_page_sets_itself_is_refused
+    ferry
+    page "Passes", "  [:RecordOffline].each { |name| const_set(name, Class.new(Pinky::Operation)) }\n"
+
+    assert_refused(%r{Passes::RecordOffline, an operation, is defined in app/passes\.rb\.}, "move it to app/passes/operations/record_offline.rb.")
+  end
+
+  PLACES = "events.rb, aggregates/, operations/, flows/, listings/"
+
+  def test_a_folder_that_is_no_kind
+    ferry
+    open_module "app/passes/operation/extend.rb", "Passes", ""
+    assert_refused(%r{can't place app/passes/operation/extend\.rb}, "app/passes/: #{PLACES}.")
+  end
+
+  def test_a_folder_inside_a_kind_s_folder
+    ferry
+    open_module "app/passes/operations/admin/extend.rb", "Passes", ""
+    assert_refused(%r{can't place app/passes/operations/admin/extend\.rb}, PLACES)
+  end
+
+  def test_a_folder_without_its_module_s_page
+    ferry
+    open_module "app/crossings/events.rb", "Crossings", ""
+    assert_refused(%r{can't place app/crossings/events\.rb: there is no app/crossings\.rb}, "write the page, app/crossings.rb, or move the file")
+  end
+
+  def test_a_file_that_is_not_an_rb_file
+    ferry
+    # Not issue.RB, which is the same file as issue.rb on a disk that ignores case.
+    ["app/passes/operations/issue.rb.orig", "app/passes/operations/void.RB"].each do |path|
+      write path, ""
+      assert_refused(/can't place #{Regexp.escape(path)}: it isn't an \.rb file/, "remove it, or move it out of app/.")
+      File.delete(File.join(@folder, path))
+    end
+  end
+
+  def test_an_operation_among_the_aggregates
+    ferry
+    File.rename("#{@folder}/app/passes/operations/show_pass.rb", "#{@folder}/app/passes/aggregates/show_pass.rb")
+    assert_refused(%r{Passes::ShowPass, an operation, is defined in app/passes/aggregates/show_pass\.rb\.},
+                   "move it to app/passes/operations/show_pass.rb.")
+  end
+
+  def test_a_class_in_a_file_of_another_name
+    ferry
+    File.rename("#{@folder}/app/passes/operations/issue.rb", "#{@folder}/app/passes/operations/isue.rb")
+    assert_refused(%r{Passes::Issue, an operation, is defined in app/passes/operations/isue\.rb\.},
+                   "move it to app/passes/operations/issue.rb.")
+  end
+
+  def test_an_event_outside_events_rb
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Voided < Pinky::Event\nend\nclass Void < Pinky::Operation\nend\n"
+    assert_refused(%r{Passes::Voided, an event, is defined in app/passes/operations/void\.rb}, "move it to app/passes/events.rb.")
+  end
+
+  def test_two_operations_in_one_file
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\nend\nclass Refund < Pinky::Operation\nend\n"
+    assert_refused(/Passes::Refund, an operation/, "move it to app/passes/operations/refund.rb.")
+  end
+
+  def test_a_class_on_the_page_itself
+    ferry
+    page "Passes", "  class Void < Pinky::Operation\n  end\n"
+    assert_refused(%r{Passes::Void, an operation, is defined in app/passes\.rb\.}, "move it to app/passes/operations/void.rb.")
+  end
+
+  def test_a_class_of_one_module_in_the_folder_of_another
+    ferry
+    page "Crossings"
+    open_module "app/crossings/operations/void.rb", "Passes", "class Void < Pinky::Operation\nend\n"
+    assert_refused(%r{Passes::Void, an operation, is defined in app/crossings/operations/void\.rb},
+                   "move it to app/passes/operations/void.rb.")
+  end
+
+  def test_a_file_that_names_what_is_not_loaded_yet
+    ferry
+    open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Operation\n  reads Pass\n  emits Issue\nend\n"
+    out = assert_refused(%r{app/passes/aggregates/void\.rb names Passes::.*Issue, which isn't loaded yet\.},
+                         "move the class in app/passes/aggregates/void.rb to the folder of its kind. If it is there already, correct the name.")
+    assert_includes out, "Loaded before it: the modules' pages, events."
+  end
+
+  def test_a_page_that_names_a_kind
+    ferry
+    page "Passes", "  KINDS = [Pass]\n"
+    out = assert_refused(%r{app/passes\.rb names Passes::Pass, which isn't loaded yet\.}, "take what needs it out of app/passes.rb")
+    assert_includes out, "Loaded before it: nothing."
+  end
+
+  def test_a_class_written_with_its_module_s_name_in_front
+    ferry
+    write "app/passes/operations/void.rb", "class Passes::Void < Pinky::Operation\n  reads Pass\nend\n"
+    assert_refused(%r{app/passes/operations/void\.rb names Passes::Void::Pass, which it doesn't find\.},
+                   "open the module, then the class: module Passes")
+  end
+
+  def test_a_file_that_does_not_define_what_its_name_says
+    ferry
+    write "app/passes/operations/void.rb", ""
+    assert_refused(%r{app/passes/operations/void\.rb doesn't define Passes::Void\.}, "define it, or remove the file.")
+  end
+
+  def test_a_name_shown_that_no_file_defines
+    ferry
+    page "Passes", "  exposes :void\n"
+    assert_refused(/Passes shows void, but has no Void/, "define class Void")
+    page "Passes", "  offers :void\n"
+    assert_refused(/Passes shows void, but has no Void/, "correct the name.")
+  end
+
+  def test_limits_are_a_plain_module
+    write "app/limits.rb", "module Limits\n  extend Pinky::Module\nend\n"
+    assert_refused(/no module can be called Limits/, "make it a plain Ruby module")
+    write "app/limits.rb", ""
+    assert_refused(/doesn't define the module Limits/, "define it, or remove the file.")
+    write "app/limits.rb", "module Limits\nend\n"
+    open_module "app/limits/events.rb", "Limits", ""
+    assert_refused(/no module can be called Limits/, "move the file")
+  end
+end

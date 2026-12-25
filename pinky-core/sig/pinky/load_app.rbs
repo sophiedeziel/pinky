@@ -1,0 +1,3 @@
+module Pinky
+  def self.load_app: (String folder) -> nil
+end
