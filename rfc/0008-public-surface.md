@@ -7,7 +7,8 @@
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #12) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types) ·
-  amended 2026-12-24 by RFC 0011 (how `pnk` finds an app)
+  amended 2026-12-24 by RFC 0011 (how `pnk` finds an app) ·
+  amended 2026-12-24 by RFC 0012 (search bounds an app can set)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -149,8 +150,8 @@ A few conventions keep these keywords few:
   `_id`.
 - **An operation that emits can answer with values of its events.** `answers :number` lets a later part use a number
   that an earlier one decided. Nothing else about the event gets out.
-- **Every refusal an app declares can say what to do next.** A machine's `next:` goes with the status guard derived from it. A rule's
-  goes with any guard that refuses with the rule's code and has no `next:` of its own.
+- **Every refusal an app declares can say what to do next.** A machine's `next:` goes with the status guard derived from
+  it. A rule's goes with any guard that refuses with the rule's code and has no `next:` of its own.
 - **The name `pinky` is reserved:** no input may use it, not even one renamed by a flow. A later RFC can then add call
   options, such as a call's identity, under `pinky:`.
 
@@ -201,6 +202,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
+| **The settings file** | `pinky.yml`, optional, beside `app.rb`: its name, its keys and what they mean (RFC 0012) |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
@@ -229,15 +231,16 @@ Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes and offers:** each operation, flow and listing, with its inputs and their limits, what it
   answers, its guards' sentences, and its refusal codes in the order they are judged;
-- **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search, and any
-  lower level the app accepted, with the reason;
+- **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
+  how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
 Three principles hold whatever the format:
 
 - **Pinky writes it, from the code, when a check passes.** Nobody edits it, so it can't promise what the code doesn't do.
-- **The same code gives the same file,** on any machine. A level that varied with the load would look like a weakening.
+- **The same code and the same `pinky.yml` give the same file,** on any machine. A level that varied with the load would
+  look like a weakening.
 - **It is made to be reviewed.** A changed promise is a small change to this file, in the same pull request.
 
 ### Comparing two contracts
@@ -247,7 +250,7 @@ A change to a module's contract is one of three kinds:
 | Kind | When |
 |---|---|
 | **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
-| **weakening** | A rule is gone, or its level or its search bounds are lower. |
+| **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
@@ -256,8 +259,8 @@ rules that name its code, since they may have lost their protection. Rules and g
 reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
 and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk.
 
-**Across a change of Pinky's version.** When an app's code is the same on both sides and only Pinky differs, Pinky caused
-every difference between the two contracts. `pnk diff` shows them in two places:
+**Across a change of Pinky's version.** When an app's code and its `pinky.yml` are the same on both sides and only Pinky
+differs, Pinky caused every difference between the two contracts. `pnk diff` shows them in two places:
 
 - **In an app,** on upgrade: read the Upgrading section, update Pinky, run the app's own tests, run `pnk check`, then
   `pnk diff` against the commit before the upgrade. The app can run it in its own CI. `diff` shows what is promised.
@@ -312,7 +315,6 @@ its own: a call is typed as it is written in Ruby.
 | The spelling of a value for a field that older events lack | No event outlives the process yet. It comes with the on-disk format. |
 | The interface for writing a store | It takes a second store to judge it by. |
 | Generators beyond `new` | We need to see what people write by hand again and again. |
-| How `check` is given its bounds | They need real domains to measure (RFC 0007). |
 | REST, MCP, pages, and who may call | They sit on top of what a module exposes, and each adds to the contract. |
 | How Pinky's CI finds the RFC that allows a change | It is tooling, and the principle comes first. |
 
