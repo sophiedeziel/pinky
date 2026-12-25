@@ -291,6 +291,101 @@ class SearchTest < Minitest::Test
     assert_empty result.findings
   end
 
+  # tickoff's projects, where renaming the Inbox to "" breaks two rules with different codes (#68). The invariants are
+  # written in `order`, and the Inbox guard refuses with `inbox_code`. With `kept_by` :ensures, the first rule in `order`
+  # is Rename's postcondition instead, which is judged after the invariant. With `flow`, a flow whose only part is Rename
+  # is exposed in its place.
+  def self.inbox(order, inbox_code: :inbox_is_fixed, kept_by: :invariant, flow: false)
+    # A flow is found through its module's name, so each one gets a constant.
+    @inboxes = (@inboxes || 0) + 1
+    const_set(:"Inbox#{@inboxes}", Module.new do
+      extend Pinky::Module
+      exposes :create, flow ? :rename_in_flow : :rename
+
+      created = const_set(:Created, Class.new(Pinky::Event) { field :inbox, Integer })
+      renamed = const_set(:Renamed, Class.new(Pinky::Event) { field :name, String })
+
+      ensured = order.first if kept_by == :ensures
+      rules = {
+        inbox_is_fixed: ["the Inbox is called Inbox", proc { |project| project.inbox.zero? || project.name == "Inbox" }],
+        no_name: ["a project has a name", proc { |project| !project.name.empty? }]
+      }
+      project = const_set :Project, Class.new(Pinky::Aggregate) {
+        field :inbox, Integer
+        field :name, String
+
+        order.each do |code|
+          sentence, rule = rules.fetch(code)
+          invariant(sentence, refusal: code, &rule) unless code == ensured
+        end
+
+        evolve do
+          creates(created) { |event| new(inbox: event.inbox, name: event.inbox.zero? ? "a" : "Inbox") }
+          on(renamed) { |project, event| project.with(name: event.name) }
+        end
+      }
+
+      const_set :Create, Class.new(Pinky::Operation) {
+        creates project
+        emits created
+        input { field :inbox, Integer, min: 0, max: 1 }
+
+        define_method(:decide) { |input| [created.new(inbox: input.inbox)] }
+      }
+      rename = const_set :Rename, Class.new(Pinky::Operation) {
+        changes project
+        emits renamed
+        input { field :name, String }
+
+        requires("the Inbox is never renamed", refusal: inbox_code) { |project, _input| project.inbox.zero? }
+        requires("the new name isn't empty", refusal: :no_name) { |_project, input| !input.name.empty? }
+        if ensured
+          sentence, rule = rules.fetch(ensured)
+          ensures(sentence, refusal: ensured) { |_before, after, _input| rule.call(after) }
+        end
+
+        define_method(:decide) { |_project, input| [renamed.new(name: input.name)] }
+      }
+      const_set(:RenameInFlow, Class.new(Pinky::Flow) { part rename })
+    end)
+  end
+
+  ORDERS = [%i[inbox_is_fixed no_name], %i[no_name inbox_is_fixed]].freeze
+
+  def test_a_guard_is_justified_by_any_rule_the_call_breaks_in_either_order
+    ORDERS.each do |order|
+      [{}, { kept_by: :ensures }, { flow: true }].each do |options|
+        result = search(SearchTest.inbox(order, **options))
+
+        assert_empty result.findings, "#{order} #{options}"
+        assert result.exhausted
+      end
+    end
+  end
+
+  # The Inbox guard refuses with a code that no rule names, so it is still reported, whichever rule comes first.
+  def test_a_guard_whose_code_no_broken_rule_names_is_reported_in_either_order
+    ORDERS.each do |order|
+      [{}, { kept_by: :ensures }, { flow: true }].each do |options|
+        finding, *others = search(SearchTest.inbox(order, inbox_code: :locked, **options)).findings
+
+        assert_empty others, "#{order} #{options}"
+        assert_equal :unjustified_refusal, finding.kind
+        assert_match(/\Arefused with :locked \((in Rename: )?needs: the Inbox is never renamed\)/, finding.message)
+      end
+    end
+  end
+
+  def test_unguarded_gives_the_codes_of_every_rule_it_would_break_in_the_order_they_are_written
+    ORDERS.each do |order|
+      rename = SearchTest.inbox(order).const_get(:Rename)
+      inbox = rename.aggregate.new(inbox: 1, name: "Inbox")
+      broken = Pinky::Internal::Transition.new(rename).unguarded(inbox, rename.input.new(name: ""))
+
+      assert_equal [order, order.first], [broken.codes, broken.code]
+    end
+  end
+
   # A meter that fails on its own code: Read raises for a reading of 2, Reset gives an event that isn't in a list, and
   # Guarded would raise but a guard keeps every call out.
   module Metering

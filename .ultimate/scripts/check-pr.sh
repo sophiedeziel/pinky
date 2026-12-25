@@ -5,7 +5,8 @@
 set -euo pipefail
 n=${1:?usage: check-pr.sh PR_NUMBER}
 repo=sophiedeziel/pinky
-export GH_TOKEN=$("$HOME/.ultimate/bin/bot-token" maintainer pinky)
+# PINKY_BOT picks whose token reads the repo (default: maintainer), so a lead can run the same check.
+export GH_TOKEN=$("$HOME/.ultimate/bin/bot-token" "${PINKY_BOT:-maintainer}" pinky)
 dir=$(mktemp -d /tmp/pinky-pr-$n.XXXXXX)
 git clone -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "$dir"
 cd "$dir"

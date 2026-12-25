@@ -262,8 +262,7 @@ class FlowDeclarationTest < Minitest::Test
     rules = [
       proc { |before, _after, _input| before.voucher.used.zero? },
       proc { |_before, after, _input| after.voucher.used == 1 },
-      proc { _2.voucher.used == 1 },
-      proc { it.voucher.used.zero? }
+      proc { _2.voucher.used == 1 }
     ]
     rules.each do |rule|
       made = flow do
@@ -273,6 +272,27 @@ class FlowDeclarationTest < Minitest::Test
 
       error = assert_misdeclared { made.plan }
       assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    end
+  end
+
+  # From Ruby 3.4, `it` is the block's first value, before. Until then it is a method call like any other (RFC 0004,
+  # "Between modules"), so the rule names no aggregate when declared, and raises when it runs.
+  def test_a_hidden_aggregate_named_through_it
+    made = flow do
+      part Vouchers::Redeem
+      ensures("the voucher is unused") { it.voucher.used.zero? }
+    end
+
+    if RUBY_VERSION >= "3.4"
+      error = assert_misdeclared { made.plan }
+      assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    else
+      made.plan
+      Pinky.from_empty do
+        voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+        error = assert_raises(NameError) { Pinky::Internal.run_flow(made, { voucher_id: voucher }) }
+        assert_equal :it, error.name
+      end
     end
   end
 
