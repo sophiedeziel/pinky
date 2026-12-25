@@ -1,8 +1,21 @@
 # frozen_string_literal: true
 
 # For Steep, which finds mistakes such as a mistyped name before the code runs. It is optional: Pinky never needs it.
-# To use it, add gem "steep", require: false to the Gemfile, and run bundle exec steep check. Pinky writes the
-# signatures of what the app declares in sig/pinky/. Those of the app's own methods go in sig/, in files of yours.
+#
+# 1. Add this line to the Gemfile, then run bundle install:
+#
+#   gem "steep", require: false
+#
+# 2. Write the signatures of what the app declares, in sig/pinky/. Run this again after each change to a declaration.
+#    Later, pnk check will do it (https://github.com/sophiedeziel/pinky/issues/29).
+#
+#   bundle exec ruby -rpinky-cli -r./app -e "Pinky::Internal::Signatures.write(Dir.pwd)"
+#
+# 3. Look for mistakes:
+#
+#   bundle exec steep check
+#
+# If you write methods of your own, describe them in your own files in sig/. Pinky never touches those.
 target :app do
   signature "sig"
   check "app.rb", "app"
