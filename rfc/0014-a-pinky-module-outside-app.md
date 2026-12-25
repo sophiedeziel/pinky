@@ -54,6 +54,8 @@ meaning Pinky gives to the name `test/`. It still loads nothing from there.
 **Two gaps to name:**
 
 - **`app.rb` can require a file under `test/`.** A module made there is part of the app, and Pinky doesn't notice.
+  The same goes for a module that such a file opens first and that a file in `lib/` extends later, since Ruby gives the
+  first place as the one that defines it.
 - **An app that doesn't call `load_app` gets no such check,** as with the rest of RFC 0013's layout.
 
 ## Contract changes
