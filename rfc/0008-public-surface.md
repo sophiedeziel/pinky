@@ -1,4 +1,4 @@
-# RFC 0008: The public surface
+# RFC 0008: The public API
 
 - **Status:** accepted
 - **Author:** Pinky maintainer
@@ -16,7 +16,7 @@
 ## Summary
 
 This RFC settles what an app writes and what it may depend on. It gives each concept of the domain model one spelling.
-It names the **public surface**, so that "breaking" can be judged, and calls everything else internal. Each module
+It names the **public API**, so that "breaking" can be judged, and calls everything else internal. Each module
 gets a **contract file** that records what it promises and how strongly. Comparing two versions of that file shows
 whether a change breaks a caller or weakens a guarantee. The command line, `pnk`, starts with five commands. Exact
 formats are left to later RFCs.
@@ -27,7 +27,7 @@ RFC 0007 (verification), both in discussion. If a name changes in the last two, 
 ## Motivation
 
 The other foundation RFCs say what the words mean, but nobody can write an app until the words have a spelling. RFC
-0001 makes any change to the public surface expensive, so the surface has to be small and written down before the
+0001 makes any change to the public API expensive, so it has to be small and written down before the
 first tag. RFC 0001 also asks that a program catch a weakened guarantee, and that program needs something to compare.
 
 ## Design
@@ -36,7 +36,7 @@ first tag. RFC 0001 also asks that a program catch a weakened guarantee, and tha
 
 | Name | Meaning |
 |---|---|
-| **public surface** | Everything an app may depend on. A change to it follows RFC 0001's steps. |
+| **public API** | Everything an app may depend on: the Ruby it writes, and also the command line, file names and refusal codes. The term is Semantic Versioning's. A change to it follows RFC 0001's steps. |
 | **contract file** | One file per module, written by Pinky: what the module promises, and how strongly each rule is known to hold. |
 | **answer** | What every call returns: a value or a refusal. |
 | **part** | One operation in a flow's list. RFC 0004 called it a step. A **step** is now only a move of a run, and a whole flow is one step. |

@@ -4,9 +4,10 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#43
-- **Amends:** RFC 0008 (`pnk check` also writes signatures, and signatures join the public surface)
+- **Amends:** RFC 0008 (`pnk check` also writes signatures, and signatures join the public API)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #43)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #43) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 Steep is a tool that finds mistakes such as a mistyped name before the code runs. RBS is the file format it reads.
@@ -96,7 +97,7 @@ decides when it runs. The generated files are written either way, so that an edi
 - **They don't see limits.** `min: 1` is not part of a type, so `Integer` is all that Steep knows of `passengers`.
   Limits are checked at runtime, and searched or proved by verification. A passing type check says nothing about them.
 
-### Public surface
+### Public API
 
 Two entries join RFC 0008's list, both provisional in v0.1.0 like its other formats:
 

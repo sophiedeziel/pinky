@@ -5,7 +5,7 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#75
 - **Amends:** RFC 0007 (how bounds are set, and which values the search tries), RFC 0008 (`pinky.yml`
-  joins the public surface, and the contract file records how far a search got)
+  joins the public API, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
@@ -27,8 +27,8 @@ fixed in Pinky today, which include a cap of 10,000 states:
 - a to-do app, with 13 calls in two modules, is searched to the end in 320 states;
 - a shop, with 7 calls in two modules, needs 41,203. Its search stops at the cap, and the app can do nothing about it.
 
-Bounds are part of the claim (RFC 0007), so how an app writes them is public surface. `pnk check` needs that settled
-before it can report anything.
+Bounds are part of the claim (RFC 0007), so how an app writes them is part of the public API. `pnk check` needs that
+settled before it can report anything.
 
 ## Design
 

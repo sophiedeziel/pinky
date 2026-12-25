@@ -13,7 +13,7 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0005](0005-repository-and-versions.md) | Repository and versions | accepted |
 | [0006](0006-the-store.md) | The store | accepted |
 | [0007](0007-verification.md) | Verification | accepted |
-| [0008](0008-public-surface.md) | The public surface | accepted |
+| [0008](0008-public-surface.md) | The public API | accepted |
 | [0009](0009-no-cross-app-gate.md) | Releases protect apps: no cross-app gate | accepted |
 | [0010](0010-types.md) | Types | accepted |
 | [0011](0011-how-pnk-finds-an-app.md) | How `pnk` finds an app | accepted |

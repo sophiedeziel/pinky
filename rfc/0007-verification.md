@@ -175,7 +175,7 @@ bounds. A vacuous rule never counts as proved or searched, and neither does a ch
 
 ## Contract changes
 
-None yet. This RFC adds concepts. The RFCs that settle the command line and the report list the public surface.
+None yet. This RFC adds concepts. The RFCs that settle the command line and the report list the public API.
 
 ## Rule changes
 
