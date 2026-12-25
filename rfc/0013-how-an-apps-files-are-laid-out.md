@@ -187,7 +187,7 @@ mismatch raises, and every message ends with a `Next:` line:
 | `class Passes::Issue`, which doesn't find `Pass` | The same | Open the module, then the class |
 | A file that doesn't define what its name says, such as an empty one | The class it should define | Define it, or remove the file |
 | `exposes` or `offers` a name that no file defines | The name | Define the class, or correct the name |
-| A Pinky module that has no page, such as `Shipping` in `lib/shipping.rb` (RFC 0014) | The module, and the file that makes it one | Give it a page, `app/shipping.rb`, and a folder, `app/shipping/` |
+| A Pinky module outside its file, such as `Shipping` in `lib/shipping.rb` (RFC 0014) | The file that makes it one, and the module's file | Write `module Shipping` in `app/shipping.rb`, and put its classes in `app/shipping/` |
 
 **Hidden files are ignored,** those whose name starts with a dot. Otherwise the `.DS_Store` that macOS leaves in a folder
 would stop the app.

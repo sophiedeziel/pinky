@@ -4,27 +4,28 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#91
-- **Amends:** RFC 0013 (a Pinky module without a page is one more file in the wrong place, and `test/` gets a meaning)
+- **Amends:** RFC 0013 (a Pinky module outside its file under `app/` is one more file in the wrong place, and `test/`
+  gets a meaning)
 - **History:** draft 2026-12-25 · discussion 2026-12-25
 
 ## Summary
 
-A Pinky module that has no page under `app/`, such as one in `lib/shipping.rb`, stops the app from loading, with the
-reason and what to do. This holds before and after `Pinky.load_app`. Only a test may make a module of its own, in a file
-under the app's `test/`.
+A Pinky module that has no file of its own under `app/`, such as one in `lib/shipping.rb`, stops the app from loading,
+with the reason and what to do. This holds before and after `Pinky.load_app`. Only a test may make a module of its own,
+in a file under the app's `test/`.
 
-A module's **page** is the file `app/<module>.rb` beside the module's folder, such as `app/passes.rb` for `Passes`: it
-holds `extend Pinky::Module`, `exposes`, `offers`, and the plain Ruby that the module's kinds share
+**The module's file** is `app/<module>.rb`, beside the module's folder, such as `app/passes.rb` for `Passes`: it holds
+`extend Pinky::Module`, `exposes`, `offers`, and the plain Ruby that the module's kinds share
 ([RFC 0013](0013-how-an-apps-files-are-laid-out.md), "New names").
 
 ## Motivation
 
-RFC 0013 checks every file under `app/`, and every class of a module that has a page. A whole module defined elsewhere
-gets neither check. It loads, it can be called, and nothing says that its files are out of place. The print farm's lead
-found this while reviewing the code for RFC 0013 (#89).
+RFC 0013 checks every file under `app/`, and every class of a module that has its file there. A whole module defined
+elsewhere gets neither check. It loads, it can be called, and nothing says that its files are out of place. The print
+farm's lead found this while reviewing the code for RFC 0013 (#89).
 
 It is a likely mistake. `lib/` is where a beginner first puts something shared, and the module's rules would go there
-with it. "Every module has a page" would then be true only of the modules that Pinky happened to look at.
+with it. "Every module has its file under `app/`" would then be true only of the modules that Pinky happened to look at.
 
 ## Design
 
@@ -32,14 +33,14 @@ with it. "Every module has a page" would then be true only of the modules that P
 
 | Case | What Pinky says | `Next:` |
 |---|---|---|
-| A Pinky module that has no page, such as `Shipping` in `lib/shipping.rb` | The module, and the file that makes it one | Give it a page, `app/shipping.rb`, and a folder, `app/shipping/` |
-| A Pinky module inside another one, such as `Passes::Rides` | The same, and that modules can't be nested yet | Make it a module of its own: `module Rides` at the top level, with its page, `app/rides.rb` |
+| A Pinky module outside its file, such as `Shipping` in `lib/shipping.rb` | The file that makes it one, and the module's file | Write `module Shipping` in `app/shipping.rb`, and put its classes in `app/shipping/` |
+| A Pinky module inside another one, such as `Passes::Rides` | The same, and that modules can't be nested yet | Make it a module of its own: `module Rides` at the top level, in `app/rides.rb` |
 
-- **What makes a module Pinky's is `extend Pinky::Module`,** so the page has to say it. A page that only requires
+- **What makes a module Pinky's is `extend Pinky::Module`,** so the module's file has to say it. One that only requires
   `lib/shipping.rb` is refused.
-- **Repeating that line elsewhere is allowed,** for a module whose page says it. It changes nothing.
-- **A Pinky module inside another one is refused too.** It can't have a page, since RFC 0013 leaves modules inside
-  modules to later.
+- **Repeating that line elsewhere is allowed,** for a module whose file says it. It changes nothing.
+- **A Pinky module inside another one is refused too.** It can't have a file under `app/`, since RFC 0013 leaves modules
+  inside modules to later.
 
 **Modules made after `load_app` are refused as well,** at the line that extends them. Otherwise a file that `app.rb`
 requires next would escape the check. While `load_app` runs, Pinky only notes each module and its file, and it checks
@@ -60,18 +61,19 @@ meaning Pinky gives to the name `test/`. It still loads nothing from there.
 
 ## Contract changes
 
-- `Pinky.load_app`: refuses a Pinky module that has no page, then and later — so that every module's layout is checked.
-  *Breaking*: an app with such a module loads today. Nothing is released, and none of the four apps has one.
-- `test/`: new, public — the one folder where a Pinky module needs no page. *Compatible.* Renaming it later would be
+- `Pinky.load_app`: refuses a Pinky module that has no file under `app/`, then and later — so that every module's layout
+  is checked. *Breaking*: an app with such a module loads today. Nothing is released, and none of the four apps has one.
+- `test/`: new, public — the one other folder where a Pinky module may be. *Compatible.* Renaming it later would be
   breaking.
 
 ## Rule changes
 
-None is removed or weakened. One is stronger: with `load_app`, every Pinky module outside `test/` has a page.
+None is removed or weakened. One is stronger: with `load_app`, every Pinky module outside `test/` has its file under
+`app/`.
 
 ## Migration path
 
-Give the module a page and a folder under `app/`, as in RFC 0013's own migration. A module that only tests use moves
+Give the module its file and its folder under `app/`, as in RFC 0013's own migration. A module that only tests use moves
 to a file under `test/`. The four apps have nothing to do.
 
 ## Trial
@@ -104,8 +106,7 @@ The code is in #94. On copies of the three apps that use `load_app`, every test 
 
 ## Unresolved questions
 
-1. **"Page", or "main file"?** "Page" is Pinky's own word. The maintainer recommends "main file", and Sophie chooses. A
-   rename would also change RFC 0013 and Pinky's messages.
+None. The first round of comments closed the one this RFC opened with: `test/` is the only exception.
 
 ## Discussion
 
@@ -122,16 +123,18 @@ On #90:
 
 All four leads approve, name no blocker, and mark their comments as final.
 
-**Decided: `test/` is the only exception.** This RFC opened with that question, and all four leads agree. A module made in
-`spec/` or `bench/` is refused.
+**Decided: `test/` is the only exception.** This RFC opened with that question, and all four leads agree. A module made
+in `spec/` or `bench/` is refused.
 
-- **Sophie (decider)** asked what "page" means here. Answered in the Summary: the word comes from RFC 0013, and this RFC
-  used it without saying so. It is the one page a reviewer reads to see what a module promises.
-- **Sophie** then asked whether it is the conventional name in Ruby. It isn't, and the maintainer knows of no standard name
-  for this file. The layout is common: Zeitwerk, the loader Rails uses, expects `hotel.rb` beside `hotel/`, and calls the
-  module an "explicit namespace". A gem's top file is usually called its "main file". See Unresolved questions.
+- **Sophie (decider)** asked what "page" means, a word this RFC took from RFC 0013 without saying so, and whether Ruby
+  uses it. It doesn't: Pinky made it up. Her rule: use official names when they exist, since too much jargon of our own
+  hides the concepts. Taken. No official name was found for this file, so both RFCs, and Pinky's messages, now say "the
+  module's file", in plain words.
+  - Zeitwerk, the loader Rails uses, calls the module an "explicit namespace", defined in an "ordinary file". Its
+    "namespace file" is another one, inside the folder.
+  - RubyGems says "main file" only for a whole gem.
 - **printfarm (lead):** the exception is for a module that is defined under `test/`, not for one that a helper there
   extends. That is what the Design says, and the code now follows it.
-- **tickoff and chirp (leads),** on the code: a module inside another one was told to get a page, which it can't have.
-  Taken, as a row of its own in the table.
+- **tickoff and chirp (leads),** on the code: a module inside another one was told to get a file under `app/`, which it
+  can't have. Taken, as a row of its own in the table.
 - **chirp:** an app that keeps its tests in `spec/` needs a line in the guide. Left to the guide.
