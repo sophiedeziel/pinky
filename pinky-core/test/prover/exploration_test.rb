@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "monitor"
 require "timeout"
 require "pinky"
 require "pinky/internal/prover"
@@ -202,6 +203,49 @@ class ExplorationTest < Minitest::Test
     ensure
       worker&.kill
     end
+  end
+
+  # The walk fails while the code holds a lock, and the check must not leave it held.
+  def test_code_whose_walk_was_ended_by_another_thread_still_cleans_up
+    table = { 7 => true }.compare_by_identity
+    lock = Mutex.new
+    monitor = Monitor.new
+    asked = answered = nil
+    worker = Thread.new do
+      loop do
+        next Thread.pass unless asked
+
+        value, = asked
+        asked = nil
+        table.key?(value)
+        answered = true
+      end
+    end
+
+    assert_no_translation do |a|
+      answered = nil
+      lock.lock
+      monitor.enter
+      asked = [a]
+      nil until answered
+    ensure
+      monitor.exit
+      lock.unlock
+    end
+    refute_predicate lock, :locked?
+    refute_predicate monitor, :mon_locked?
+  ensure
+    worker&.kill
+  end
+
+  def test_two_checks_at_once_do_not_disturb_each_other
+    lost = ->(a) { a.bit_length < 3 }
+    clean = ->(a) { sleep(0.002); a < 1 }
+    beside = Thread.new { loop { Exploration.paths(:b, &lost) } }
+
+    10.times { assert_equal [Returned, Returned], Exploration.paths(:a, &clean).map { |path| path.outcome.class } }
+  ensure
+    beside&.kill
   end
 
   # The worker is gone, and the code would wait for ever.

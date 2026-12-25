@@ -39,6 +39,8 @@ module Pinky
                                                   .select { |method| RubyVM::InstructionSequence.of(method) }
         end.freeze
         WAITS = %i[pass sleep].freeze
+        PATIENCE = 1_000
+        PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
         # These end the check itself, and nothing can catch them.
         ENDS = %i[exit! exec].freeze
         BINDS = %i[bind bind_call super_method].freeze
@@ -46,7 +48,7 @@ module Pinky
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :HANDS_OVER, :IN_RUBY, :WAITS, :ENDS, :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :PINKY, :ENDS, :BINDS, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -91,7 +93,7 @@ module Pinky
         private_class_method :kept_comparison, :lookup_as_proc?, :kept_by
 
         def initialize
-          @told = false
+          @calls_since = 0
           @walk = nil
           @thread = Thread.current
           @raising_at = nil
@@ -109,7 +111,7 @@ module Pinky
         # Runs the code of one walk.
         def over(walk)
           @walk = walk
-          @told = false
+          @calls_since = 0
           @raising_at = nil
           yield
         ensure
@@ -131,7 +133,7 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
-          return called_elsewhere(walk, name, owner, event.self) unless Thread.current.equal?(@thread)
+          return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
 
           tell(walk, name) if walk.failure && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
           reason, next_step = answers_without_asking(name, owner, event.self)
@@ -146,20 +148,24 @@ module Pinky
         end
 
         # Stops the code when another thread has ended the walk, since the code may be waiting for an answer that never
-        # comes. Once, so that its own `ensure` can run, and then at each call that waits.
+        # comes. At once where it waits. Anywhere else the next call may be the code's own cleanup, such as the unlock of a
+        # Mutex, so only once it has made many more.
         def tell(walk, name)
-          failure = walk.failure
-          return unless failure && (!@told || WAITS.include?(name))
+          failure = walk.failure or return
 
-          raise Walk::Stopped, failure
+          @calls_since += 1
+          raise Walk::Stopped, failure if WAITS.include?(name) || (@calls_since % PATIENCE).zero?
         end
 
         # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
         # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
         # for it. A thread that starts another one is no matter, since every thread is watched.
-        def called_elsewhere(walk, name, owner, object)
-          reason, next_step = answers_without_asking(name, owner, object)
-          return if reason.nil? || next_step.nil? || STARTS[name]&.include?(Thread.singleton_class) && owner == Thread.singleton_class
+        def called_elsewhere(walk, event)
+          owner = event.defined_class
+          reason, next_step = answers_without_asking(event.method_id, owner, event.self)
+          return if reason.nil? || next_step.nil?
+          return if STARTS[event.method_id]&.include?(owner) && owner == Thread.singleton_class
+          return if event.path.start_with?(PINKY) # Another proof, at work in its own thread.
 
           walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
                     next_step: "don't run that thread during the check, or #{next_step}")
@@ -213,9 +219,12 @@ module Pinky
           by_the_code = here && @raising_at == depth
           @raising_at = nil if here
 
-          @told = true if here && error.instance_of?(Walk::Stopped)
-          # In any thread: one can use a value of an earlier walk, and answer the code of this one.
-          walk.note_stopped(error) if error.instance_of?(Walk::Stopped) || error.instance_of?(Walk::StoppedElsewhere)
+          # A thread can use a value of an earlier walk, and answer the code of this one. A Stopped in another thread is of
+          # another proof.
+          case error
+          when Walk::Stopped then walk.note_stopped(error) if here
+          when Walk::StoppedElsewhere then walk.note_stopped(error) unless here
+          end
           return if by_the_code || !error.instance_of?(TypeError)
 
           walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
