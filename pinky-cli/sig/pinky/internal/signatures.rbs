@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    module Signatures
+      FOLDER: String
+      MARK: String
+
+      class Written < Data
+        attr_reader created: Array[String]
+        attr_reader updated: Array[String]
+        attr_reader removed: Array[String]
+
+        def self.new: (created: Array[String], updated: Array[String], removed: Array[String]) -> instance
+        def changed?: () -> bool
+        def stale?: () -> bool
+      end
+
+      def self.write: (String folder) -> Written
+      private def self.ours?: (String text) -> bool
+      private def self.check_ours: (String path, String? text) -> void
+    end
+  end
+end
