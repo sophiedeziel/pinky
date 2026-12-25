@@ -133,7 +133,7 @@ module Pinky
           owner = event.defined_class
           return called_elsewhere(walk, name, owner, event.self) unless Thread.current.equal?(@thread)
 
-          tell(walk, name) unless Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
+          tell(walk, name) if walk.failure && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
           reason, next_step = answers_without_asking(name, owner, event.self)
           reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
           walk.stop(reason, next_step:) if reason && next_step
@@ -166,7 +166,10 @@ module Pinky
         end
 
         def hands_over?(name, owner)
-          HANDS_OVER.key?(owner) && (HANDS_OVER[owner].nil? || HANDS_OVER[owner]&.include?(name))
+          return false unless HANDS_OVER.key?(owner)
+
+          names = HANDS_OVER[owner]
+          names.nil? || names.include?(name)
         end
 
         # Why this call would give an answer that the walk can't trust, and what to do instead, or nil.
