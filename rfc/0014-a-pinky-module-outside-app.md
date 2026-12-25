@@ -29,6 +29,7 @@ with it. "Every module has a page" would then be true only of the modules that P
 | Case | What Pinky says | `Next:` |
 |---|---|---|
 | A Pinky module that has no page, such as `Shipping` in `lib/shipping.rb` | The module, and the file that makes it one | Give it a page, `app/shipping.rb`, and a folder, `app/shipping/` |
+| A Pinky module inside another one, such as `Passes::Rides` | The same, and that modules can't be nested yet | Make it a module of its own: `module Rides` at the top level, with its page, `app/rides.rb` |
 
 - **What makes a module Pinky's is `extend Pinky::Module`,** so the page has to say it. A page that only requires
   `lib/shipping.rb` is refused.
