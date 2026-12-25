@@ -166,6 +166,7 @@ class TranslationTest < Minitest::Test
         assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
       end
     end
+    assert_match(/^Next: write the known text as a literal, or accept/, Exploration.paths(:a, :b) { |a, b| SymbolicText.new(a, b) == cut }.first.outcome.message)
   end
 
   def test_a_text_in_a_list_answers_as_ruby_does

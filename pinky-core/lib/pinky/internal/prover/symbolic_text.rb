@@ -100,7 +100,10 @@ module Pinky
 
         def same_as?(known)
           return empty? if known.empty?
-          return no_translation(:==) if outdated?(known)
+          if outdated?(known)
+            @walk.stop("a text is compared with one that was changed in place, and Ruby may still take that one for what it was",
+                       next_step: "write the known text as a literal")
+          end
           return false unless Value.readable?(known) # No field holds it (Field#problem).
 
           # One question, so that a list of known texts makes one path for each.
