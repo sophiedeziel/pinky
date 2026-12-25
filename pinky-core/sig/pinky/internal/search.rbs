@@ -31,8 +31,9 @@ module Pinky
         attr_reader bounds: Bounds
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader coverage: Coverage
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, coverage: Coverage) -> instance
       end
 
       class Finding < Data
@@ -50,6 +51,7 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @record: Recorder
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
 
@@ -61,6 +63,7 @@ module Pinky
       def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, bool exhausted) -> Result
+      def coverage: () -> Coverage
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
       def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]

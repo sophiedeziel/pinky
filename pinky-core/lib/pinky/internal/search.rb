@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "search/coverage"
+
 module Pinky
   module Internal
     # Plays runs from the empty system, within bounds, and checks every rule after every step (RFC 0007). It calls the
@@ -14,8 +16,8 @@ module Pinky
       BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 10_000)
 
       # What the search found, the bounds it kept to, how many states it explored, and whether it played every run within
-      # those bounds. It is false when it stopped at the most states.
-      Result = Data.define(:findings, :bounds, :states, :exhausted)
+      # those bounds. It is false when it stopped at the most states. `coverage` is what it reached on the way (#26).
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :coverage)
 
       # A run whose last step goes wrong, played again as plain Ruby. `kind` is :violation, when the step breaks a rule;
       # :error, when the app's own code fails in another way, such as decide giving something that isn't a list of
@@ -43,6 +45,7 @@ module Pinky
         @operations = operations
         @flows = flows
         @bounds = bounds
+        @record = Recorder.new
         @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
       end
 
@@ -79,7 +82,9 @@ module Pinky
 
       def start = [[Hash.new.freeze, Hash.new.freeze, Array.new]]
 
-      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:)
+      def result(states, exhausted) = Result.new(findings: @found.values, bounds: @bounds, states:, exhausted:, coverage:)
+
+      def coverage = @record.coverage
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
@@ -91,14 +96,14 @@ module Pinky
           calls(operation, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation:, values:)]
             reached = play(operation, system, histories, values, run)
-            yield reached, run if reached
+            yield @record.step(system, histories, reached), run if reached
           end
         end
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
             reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
-            yield reached, run if reached
+            yield @record.step(system, histories, reached), run if reached
           end
         end
       end
@@ -157,11 +162,15 @@ module Pinky
         before = id && system.fetch(id)
         input = operation.input.new(**values.except(operation.id_name))
         outcome = Transition.new(operation).judge(before, input)
+        @record.refused(operation, outcome) if outcome.is_a?(Refusal)
         # A read changes no state, so no rule can make its refusal justified: its guards are played, and one that raises
         # or gives something other than true or false is still found, but its refusal isn't judged (#74).
         return if outcome.is_a?(Refusal) && operation.verb == :reads
         return judge(outcome, operation, before, input, steps) if outcome.is_a?(Refusal)
         return broke(outcome, operation, steps) if outcome.is_a?(Transition::Broken)
+
+        # Before a read returns: it changes no state, and is accepted all the same (#26).
+        @record.accepted(operation)
         return if operation.verb == :reads
 
         id ||= Run.made(operation.aggregate, system.size + 1)
@@ -187,6 +196,7 @@ module Pinky
         Current.transaction(scratch) do |transaction|
           outcome = FlowRun.new(flow).run(transaction, input)
           if outcome.is_a?(FlowRun::Refused)
+            @record.refused(outcome.part, outcome.refusal)
             refused = refusal(outcome, transaction)
             next Answer.new(refusal: outcome.refusal)
           end
@@ -203,6 +213,8 @@ module Pinky
           return judge(named, part, before, judged, steps, kept: kept(flow, scratch, values, at, named.code))
         end
 
+        # A flow that reached a state was accepted, and so was each of its parts (#26).
+        @record.accepted(flow, *flow.parts.map(&:operation)) if reached
         reached
       rescue Transition::BrokenRule => e
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)

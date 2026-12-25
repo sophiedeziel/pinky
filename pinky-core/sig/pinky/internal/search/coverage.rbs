@@ -1,0 +1,33 @@
+module Pinky
+  module Internal
+    class Search
+      class Coverage < Data
+        attr_reader created: Array[kind]
+        attr_reader statuses: Array[[kind, Symbol]]
+        attr_reader accepted: Array[singleton(Operation) | singleton(Flow)]
+        attr_reader refused: Array[[singleton(Operation), Guard]]
+        attr_reader moves: Array[[kind, Machine::Move]]
+
+        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]]) -> instance
+      end
+
+      class Recorder
+        @created: Set[kind]
+        @statuses: Set[[kind, Symbol]]
+        @accepted: Set[singleton(Operation) | singleton(Flow)]
+        @refused: Set[[singleton(Operation), Guard]]
+        @moves: Set[[kind, Machine::Move]]
+
+        def initialize: () -> void
+        def accepted: (*(singleton(Operation) | singleton(Flow)) called) -> void
+        def refused: (singleton(Operation) operation, Refusal refusal) -> void
+        def step: (system system, histories histories, reached reached) -> reached
+        def coverage: () -> Coverage
+
+        private
+
+        def took: (kind kind, Aggregate? before, Array[Event] events) -> void
+      end
+    end
+  end
+end
