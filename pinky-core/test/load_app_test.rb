@@ -388,7 +388,25 @@ class LoadAppTest < Minitest::Test
 
   def test_a_module_inside_another_is_refused
     page "Passes", "  module Rides\n    extend Pinky::Module\n  end\n"
-    assert_refused(%r{\Aapp/passes\.rb makes Passes::Rides a Pinky module}, "give it a page, app/rides.rb")
+    assert_refused(%r{\Aapp/passes\.rb makes Passes::Rides a Pinky module, and Pinky modules can't be nested in another module yet\.},
+                   "make it a module of its own: module Rides at the top level, with its page, app/rides.rb, and a folder, app/rides/")
+  end
+
+  def test_a_module_without_a_name_is_refused
+    ferry
+    _, err, status = run_after("Module.new { extend Pinky::Module }\n")
+
+    refute_predicate status, :success?
+    assert_match(%r{lib/more\.rb makes a module without a name a Pinky module.*^Next: write it as module Name, in its page, app/<name>\.rb\.}m, err)
+  end
+
+  def test_the_file_named_is_the_one_that_extends_the_module
+    ferry
+    write "lib/shipping.rb", "module Shipping\nend\n"
+    _, err, status = run_after("require_relative \"shipping\"\nShipping.extend(Pinky::Module)\n")
+
+    refute_predicate status, :success?
+    assert_match(%r{lib/more\.rb makes Shipping a Pinky module, and that file isn't its page under app/\.}, err)
   end
 
   def test_a_module_required_before_or_after_load_app_is_refused

@@ -24,6 +24,7 @@ module Pinky
       private_constant :Kind, :Source, :KINDS, :ORDER
 
       # The Pinky modules that no load_app has checked yet, each with the files that say it is one.
+      # Without load_app nothing empties it, and it holds one entry per module.
       @unchecked = {}
 
       class << self
@@ -51,11 +52,23 @@ module Pinky
         file = files.find { |each_file| !each_file.start_with?("#{folder}/test/") }
         return unless file
 
-        home = name ? Names.snake(name.split("::").last) : "<module>"
-        Internal.misdeclared "#{file.delete_prefix("#{folder}/")} makes #{name || "a module without a name"} a Pinky module, " \
-                             "and that file isn't the module's page",
-                             "give it a page, app/#{home}.rb, that says extend Pinky::Module, and a folder, app/#{home}/, for its classes. " \
-                             "A module that only tests use goes in a file under test/."
+        file = file.delete_prefix("#{folder}/")
+        tests = "A module that only tests use goes in a file under test/."
+        unless name
+          Internal.misdeclared "#{file} makes a module without a name a Pinky module, and its page is found by its name",
+                               "write it as module Name, in its page, app/<name>.rb. #{tests}"
+        end
+
+        own = name.split("::").last.to_s
+        home = Names.snake(own)
+        if own != name
+          Internal.misdeclared "#{file} makes #{name} a Pinky module, and Pinky modules can't be nested in another module yet",
+                               "make it a module of its own: module #{own} at the top level, with its page, app/#{home}.rb, " \
+                               "and a folder, app/#{home}/, for its classes. #{tests}"
+        end
+        Internal.misdeclared "#{file} makes #{name} a Pinky module, and that file isn't its page under app/",
+                             "give it a page, app/#{home}.rb, that says extend Pinky::Module, and a folder, app/#{home}/, " \
+                             "for its classes. #{tests}"
       end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
