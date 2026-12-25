@@ -7,8 +7,8 @@ module Pinky
     class Declaration
       def self.check(operation) = new(operation).check
 
-      # Raises for an operation that acts and names no event, which shows as soon as it is loaded.
-      def self.check_emits(operation) = new(operation).check_emits
+      # Raises for what shows as soon as an operation is loaded: it acts, and has no emits line or no decide.
+      def self.check_body(operation) = new(operation).check_body
 
       def initialize(operation)
         @operation = operation
@@ -25,13 +25,33 @@ module Pinky
         check_blocks
       end
 
-      def check_emits
-        return unless %i[creates changes].include?(@operation.verb) && @operation.emits.empty?
+      def check_body
+        return unless %i[creates changes].include?(@operation.verb)
 
-        fail_with "names no event", "add emits, with every event decide may give."
+        check_emits
+        check_decides
       end
 
       private
+
+      def check_emits
+        fail_with "names no event", "add emits, with every event decide may give." if @operation.emits.empty?
+      end
+
+      # A method with almost that name is most likely it, so the error points there. The spell checker alone would take
+      # `describe` for it too, which is two letters longer.
+      def check_decides
+        return if decides?
+
+        next_step = "define decide, which gives the events that happen."
+        own = @operation.instance_methods(false) + @operation.private_instance_methods(false)
+        typo = own.sort.find { |name| (name.size - :decide.size).abs <= 1 && Names.closest(name, [:decide]) }
+        file, line = (@operation.instance_method(typo).source_location if typo)
+        fail_with "has no decide", next_step unless file
+
+        raise ArgumentError, "#{@operation} has no decide, but defines #{typo} at #{file}:#{line}. Did you mean decide?\n" \
+                             "Next: rename #{typo} to decide.", ["#{file}:#{line}", *app_lines], cause: nil
+      end
 
       def aggregate = @operation.aggregate
 
@@ -75,7 +95,7 @@ module Pinky
 
       def check_events
         check_emits
-        fail_with "has no decide", "define decide, which gives the events that happen." unless decides?
+        check_decides
 
         lines = @operation.emits.map do |event|
           aggregate.evolve.lines.find { |line| line.event == event } or
@@ -138,6 +158,9 @@ module Pinky
                     "an operation that creates has no state before, so its blocks aren't given one."
         end
       end
+
+      # Where the app got here from: the caller's lines, without Pinky's own first ones.
+      def app_lines = caller.drop_while { |line| line.start_with?("#{File.dirname(__dir__.to_s)}/") }
 
       def decides? = @operation.method_defined?(:decide) || @operation.private_method_defined?(:decide)
 

@@ -7,6 +7,8 @@ module Pinky
   # Every constant defined in it is private, so code outside can't name its aggregates, its events or anything else.
   # The operations it exposes or offers stay public, because another module's flow names them.
   module Module
+    include Internal::Keywords
+
     def self.extended(mod)
       if !mod.is_a?(::Module) || mod.is_a?(::Class)
         Internal.misdeclared "#{mod} is not a Ruby module", "write module Name, and extend Pinky::Module inside it."
@@ -57,6 +59,10 @@ module Pinky
     end
 
     private
+
+    def pinky_keywords = %i[exposes offers]
+
+    def pinky_body = "<module:"
 
     def show(line, names, declared)
       Internal.misdeclared "#{self} has two #{line} lines", "name every operation in one." if declared
@@ -127,8 +133,7 @@ module Pinky
     end
 
     def method_missing(name, ...)
-      # escape: every object has a method_missing, but Ruby's own signatures leave it out.
-      return super unless offers.include?(name) # steep:ignore UnexpectedSuper
+      return super unless offers.include?(name)
 
       raise NoMethodError.new("#{self} offers #{name} to flows only, so nobody can call it alone.\n" \
                               "Next: call a flow that uses it, or add it to exposes instead.", name, receiver: self)

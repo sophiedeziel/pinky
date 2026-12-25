@@ -21,10 +21,11 @@ module Pinky
       end
 
       def self.check(operation)
-        Declaration.check_emits(operation)
+        Declaration.check_body(operation)
       rescue ArgumentError => e
-        # From the app's line, which is the body's `end`, and not from Pinky's.
-        e.set_backtrace(caller.drop_while { |line| line.start_with?(__dir__.to_s) })
+        # From the app's line, and not from Pinky's: the one that the error points to, or else the body's `end`.
+        own = "#{File.dirname(__dir__.to_s)}/"
+        e.set_backtrace((e.backtrace || []).drop_while { |line| line.start_with?(own) })
         raise e, cause: nil
       end
       private_class_method :check

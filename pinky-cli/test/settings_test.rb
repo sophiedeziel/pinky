@@ -26,6 +26,8 @@ class SettingsTest < Minitest::Test
     class UseRides < Pinky::Operation
       changes Pass
       emits RidesUsed
+
+      def decide(*) = []
     end
   end
 

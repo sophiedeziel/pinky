@@ -93,7 +93,7 @@ Each declaration makes a check possible, and a plain method would hide what that
 
 **When each check happens:**
 
-- **As the app loads:** files in their place, keywords spelled right, and an `emits` line where an operation needs one.
+- **As the app loads:** files in their place, keywords spelled right, and an `emits` line and a `decide` where an operation needs them.
 - **At the first use** of an operation or a flow: the other declarations that agree, and what a flow's rule may see.
 - **On every call:** the rules, the status and the input.
 - **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
@@ -146,14 +146,15 @@ reviewed them all, and renames one, `offers` ([#110](https://github.com/sophiede
 Next: add refusal: :your_code, for the caller's program.
 ```
 
-**Two other mistakes stop the app from loading too.** A misspelled keyword, such as `changs`:
+**Some other mistakes stop the app from loading too.** A misspelled keyword, such as `changs`, or `expose` in a
+module's file:
 
 ```text
 Passes::UseRides has no keyword changs, at app/passes/operations/use_rides.rb:3. Did you mean changes?
 Next: write changes.
 ```
 
-And an operation that `changes` or `creates` an aggregate, but has no `emits` line:
+And an operation that `changes` or `creates` an aggregate, but has no `emits` line or no `decide`:
 
 ```text
 Passes::UseRides names no event.

@@ -7,11 +7,14 @@ require "tmpdir"
 require "pinky"
 require_relative "support/misdeclared"
 
-# An operation that changes or creates and has no emits is refused as its class body ends (#116).
+# An operation that changes or creates and has no emits or no decide is refused as its class body ends (#116).
 class AtLoadTest < Minitest::Test
   include Misdeclared
 
   class Pass < Pinky::Aggregate
+  end
+
+  class Passed < Pinky::Event
   end
 
   def declare(source) = eval(source, TOPLEVEL_BINDING.dup, "app.rb", 1)
@@ -20,11 +23,32 @@ class AtLoadTest < Minitest::Test
 
   def test_an_operation_that_acts_names_its_events_as_it_loads
     %w[creates changes].each do |verb|
-      error = assert_misdeclared { operation("Silent#{verb}", "#{verb} AtLoadTest::Pass") }
+      error = assert_misdeclared { operation("Silent#{verb}", "#{verb} AtLoadTest::Pass\n  def decide(*) = []") }
       assert_equal "Silent#{verb} names no event.\nNext: add emits, with every event decide may give.", error.message
-      assert error.backtrace.first.start_with?("app.rb:3:"), error.backtrace.first
+      assert error.backtrace.first.start_with?("app.rb:4:"), error.backtrace.first
       assert_nil error.cause
     end
+    assert_empty ObjectSpace.each_object(TracePoint).select(&:enabled?)
+  end
+
+  ACTS = "changes AtLoadTest::Pass\n  emits AtLoadTest::Passed\n  "
+
+  def test_an_operation_that_acts_has_a_decide_as_it_loads
+    error = assert_misdeclared { operation("Undecided", "#{ACTS}def self.helper = 1\n  def describe = 1") }
+    assert_equal "Undecided has no decide.\nNext: define decide, which gives the events that happen.", error.message
+    assert error.backtrace.first.start_with?("app.rb:6:"), error.backtrace.first
+    assert_nil error.cause
+  end
+
+  def test_a_misspelled_decide_is_named_at_its_line
+    { "decid" => "def decid(*) = []", "decide_" => "def decide_(*) = []", "desicde" => "private def desicde(*) = []" }
+      .each do |typo, line|
+        error = assert_raises(ArgumentError) { operation("Misspelled#{typo.length}#{typo[2]}", "#{ACTS}#{line}") }
+        assert_match(/has no decide, but defines #{typo} at app\.rb:4\. Did you mean decide\?\nNext: rename #{typo} to decide\.\z/,
+                     error.message)
+        assert error.backtrace.first.start_with?("app.rb:4"), error.backtrace.first
+        assert_nil error.cause
+      end
     assert_empty ObjectSpace.each_object(TracePoint).select(&:enabled?)
   end
 
@@ -60,6 +84,25 @@ class AtLoadTest < Minitest::Test
       assert_empty out
       assert err.start_with?("#{folder}/operation.rb:5:"), err
       assert_includes err, "DeletePass names no event. (ArgumentError)\nNext: add emits, with every event decide may give.\n"
+      refute_match(/NameError|NoMethodError/, err)
+    end
+  end
+
+  def test_a_misspelled_decide_in_a_required_file_is_refused_as_it_loads
+    Dir.mktmpdir("pinky-decide") do |folder|
+      folder = File.realpath(folder)
+      File.write("#{folder}/operation.rb", "class Pass < Pinky::Aggregate\nend\nclass Done < Pinky::Event\nend\n" \
+                                           "class DeletePass < Pinky::Operation\n  changes Pass\n  emits Done\n" \
+                                           "  def decid(*) = []\nend\n")
+      File.write("#{folder}/app.rb", "require \"pinky\"\nrequire_relative \"operation\"\nputs \"loaded\"\n")
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "#{folder}/app.rb")
+
+      refute status.success?
+      assert_empty out
+      assert err.start_with?("#{folder}/operation.rb:8:"), err
+      refute_includes err, "pinky/internal"
+      assert_includes err, "DeletePass has no decide, but defines decid at #{folder}/operation.rb:8. " \
+                           "Did you mean decide? (ArgumentError)\nNext: rename decid to decide.\n"
       refute_match(/NameError|NoMethodError/, err)
     end
   end

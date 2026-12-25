@@ -4,12 +4,16 @@ module Pinky
       @operation: singleton(Operation)
 
       def self.check: (singleton(Operation) operation) -> void
-      def self.check_emits: (singleton(Operation) operation) -> void
+      def self.check_body: (singleton(Operation) operation) -> void
       def initialize: (singleton(Operation) operation) -> void
       def check: () -> void
-      def check_emits: () -> void
+      def check_body: () -> void
 
       private
+
+      def check_emits: () -> void
+      def check_decides: () -> void
+      def app_lines: () -> Array[String]
 
       def aggregate: () -> kind
       def check_machine: (Machine machine) -> void

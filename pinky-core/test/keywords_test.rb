@@ -27,6 +27,38 @@ class KeywordsTest < Minitest::Test
     assert_typo "wher", "where", "Listing", "wher { true }"
   end
 
+  def test_a_module_names_its_closest_keyword
+    { "expose" => "exposes", "ofers" => "offers" }.each do |typo, meant|
+      error = assert_raises(ArgumentError) { declare("module Typo#{meant}\n  extend Pinky::Module\n  #{typo} :add\nend\n") }
+      assert_match(/Typo#{meant} has no keyword #{typo}, at app\.rb:3\. Did you mean #{meant}\?\nNext: write #{meant}\.\z/,
+                   error.message)
+      assert error.backtrace.first.start_with?("app.rb:3:"), error.backtrace.first
+      assert_nil error.cause
+    end
+  end
+
+  # A module's own methods, its calls, and a plain module are none of this.
+  def test_what_is_no_typo_in_a_module_stays_as_it_was
+    declare(<<~RUBY)
+      module Kept
+        extend Pinky::Module
+        def self.newest_first(rows) = rows.reverse
+        @ordered = newest_first([1, 2])
+      end
+      module Plain
+        def self.run = expose
+      end
+    RUBY
+    kept = TOPLEVEL_BINDING.eval("Kept")
+
+    assert_equal [2, 1], kept.newest_first([1, 2])
+    error = assert_raises(NoMethodError) { declare("module Kept\n  follower_count 1\nend\n") }
+    assert error.backtrace.first.start_with?("app.rb:2:"), error.backtrace.first
+    assert_raises(NoMethodError) { kept.expose }
+    assert_raises(NameError) { declare("Plain.run") }
+    assert_raises(NoMethodError) { declare("module Plain\n  expose :add\nend\n") }
+  end
+
   def test_a_keyword_without_arguments
     assert_typo "requirs", "requires", "Operation", "requirs"
   end
@@ -65,6 +97,20 @@ class KeywordsTest < Minitest::Test
       assert_includes err, "DeletePost has no keyword changs, at #{app}:3. Did you mean changes? (ArgumentError)\n" \
                            "Next: write changes.\n"
       assert err.start_with?("#{app}:3:"), err
+      refute_match(/NameError|NoMethodError/, err)
+    end
+  end
+
+  def test_plain_ruby_prints_the_same_message_for_a_module_s_file
+    Dir.mktmpdir("pinky-typo") do |folder|
+      app = "#{File.realpath(folder)}/app.rb"
+      File.write(app, "require \"pinky\"\nmodule Tasks\n  extend Pinky::Module\n  expose :add_task\nend\n")
+      _, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), app)
+
+      refute status.success?
+      assert err.start_with?("#{app}:4:"), err
+      assert_includes err, "Tasks has no keyword expose, at #{app}:4. Did you mean exposes? (ArgumentError)\n" \
+                           "Next: write exposes.\n"
       refute_match(/NameError|NoMethodError/, err)
     end
   end
