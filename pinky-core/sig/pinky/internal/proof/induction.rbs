@@ -32,12 +32,13 @@ module Pinky
         def through_a_flow: (Prover::Path path) -> Finding?
         def flow_runs: (values found) -> Enumerator::Lazy[[Part, Run]]
         def play_flow: (Part part, Run run, values found) -> Finding?
+        def unraised: () -> Exception?
         def calling_flows: () -> Array[singleton(Flow)]
         def too_short: () -> String?
         def steps_needed: (singleton(Flow) flow) -> Integer
         def short: () -> Array[Prover::term]
         def play: (Prover::Path path, Hash[Symbol, Integer] model, Reached::Place place) -> (Finding | gap)
-        def goes_wrong?: (Run run, ?String? message) -> bool
+        def goes_wrong?: (Run run) ?{ (Exception) -> void } -> bool
         def unconfirmed: (Prover::Path path) -> (Finding | gap)
         def unconfirmed_message: (String problem, Aggregate? before, values input) -> String
         def unconfirmed_creation: (String problem, values input) -> String

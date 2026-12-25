@@ -43,18 +43,18 @@ module Pinky
 
       # Plays the run again as plain Ruby, through the calls an app makes, on an empty store (Pinky.from_empty), and gives
       # the outcome of each step. A run with a step of a kind this version doesn't know isn't played, since skipping it
-      # would play another run.
-      def replay
+      # would play another run. The block, if any, is given what a step raised.
+      def replay(&raised)
         steps = known.steps
         made = Hash.new
-        Pinky.from_empty { steps.map { |step| play(step, made) } }
+        Pinky.from_empty { steps.map { |step| play(step, made, &raised) } }
       end
 
       private
 
       # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place. A
       # flow's parts that create are counted in their order, as the search counts them.
-      def play(step, made)
+      def play(step, made, &raised)
         values = step.values.transform_values { |value| made.fetch(value, value) }
         answer, created = call(step.operation, values)
         # An operation or a flow answers with a hash; only a listing answers with rows.
@@ -62,8 +62,10 @@ module Pinky
         created.each { |name, kind| made[Run.made(kind, made.size + 1)] = value.fetch(name) } if value.is_a?(Hash)
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
+        raised&.call(e)
         Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
       rescue Failure => e
+        raised&.call(e)
         Run.error(e)
       end
 

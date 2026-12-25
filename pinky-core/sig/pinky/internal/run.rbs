@@ -34,11 +34,11 @@ module Pinky
       def self.error: (Exception error) -> Outcome
 
       def size: () -> Integer
-      def replay: () -> Array[Outcome]
+      def replay: () ?{ (Exception) -> void } -> Array[Outcome]
 
       private
 
-      def play: (Step step, Hash[Id, Id] made) -> Outcome
+      def play: (Step step, Hash[Id, Id] made) ?{ (Exception) -> void } -> Outcome
       def call: (singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> [Answer, Hash[Symbol, kind]]
       def accepted: () -> Outcome
       def refused: (Refusal? refusal) -> Outcome
