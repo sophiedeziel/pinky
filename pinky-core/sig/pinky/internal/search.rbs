@@ -7,8 +7,9 @@ module Pinky
       type histories = Hash[Id, Array[Event]]
       # What a step is given, and what an accepted one leads to.
       type reached = [system, histories]
-      # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input.
-      type judged = [Refusal, singleton(Operation), Aggregate?, Input]
+      # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input,
+      # and the part's place in the flow.
+      type judged = [Refusal, singleton(Operation), Aggregate?, Input, Integer]
 
       class Bounds < Data
         attr_reader steps: Integer
@@ -65,6 +66,8 @@ module Pinky
       def within: (Field field, Integer number) -> Integer
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
       def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
+      def kept: (singleton(Flow) flow, histories histories, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
+      def no_codes: () -> Array[Symbol]
       def seed: (MemoryStore store, histories histories) -> Hash[Id, Id]
       def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
       def unreached: () -> reached?
@@ -73,7 +76,7 @@ module Pinky
       def fold: (Id id, Array[Event] events) -> Aggregate
       def renamed: (Array[Event] events, Hash[Id, Id] ids) -> Array[Event]
       def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
-      def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps) -> nil
+      def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps, ?kept: Array[Symbol]) -> nil
       def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last, ?rule: (Rule | Machine)?, ?by: (singleton(Operation) | singleton(Flow))?) -> nil
       def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last) -> String
       def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String

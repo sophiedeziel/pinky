@@ -36,9 +36,10 @@ module Pinky
       end
 
       # The refusal of the status, or else of the first guard that says no in the order they are written, or else what
-      # the call does. Raises Pinky::Violation when that would break a rule.
-      def run(before, input)
-        outcome = judge(before, input)
+      # the call does. Raises Pinky::Violation when that would break a rule. With `guarded: false`, the written guards say
+      # yes, as in `unguarded`, so that the search can play a flow with one of its parts unguarded (#74).
+      def run(before, input, guarded: true)
+        outcome = guarded ? judge(before, input) : unguarded(before, input)
         raise BrokenRule.new(outcome.message(@operation), rule: outcome.rule, by: @operation) if outcome.is_a?(Broken)
 
         outcome

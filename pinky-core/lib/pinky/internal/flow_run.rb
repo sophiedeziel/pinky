@@ -9,9 +9,9 @@ module Pinky
       # An accepted flow: the state of each aggregate before the first part and after the last, under its id's name
       # without `_id`, and the values it answers with.
       Accepted = Data.define(:before, :after, :value)
-      # A refused flow: the part that refused, its refusal, and what the part was given, by its own names, so that the
-      # search can judge the refusal against the part (#62).
-      Refused = Data.define(:part, :refusal, :given) do
+      # A refused flow: the part that refused, its refusal, what the part was given, by its own names, and its place in
+      # the flow's parts, so that the search can judge the refusal against the part (#62) and the flow's rules (#74).
+      Refused = Data.define(:part, :refusal, :given, :at) do
         # @implements Refused
 
         # The part's refusal, its message prefixed with the part's name: "in AddTask: needs: the task has a title".
@@ -30,42 +30,56 @@ module Pinky
       # Raises Pinky::Violation when a part, or the flow, would break a rule, and when no Current.transaction is open: on
       # a refusal, what the earlier parts appended is still in the transaction, and only Current.transaction drops it.
       def run(transaction, input)
+        outcome = play(transaction, input)
+        check_rules(outcome.before, outcome.after, input) if outcome.is_a?(Accepted)
+        outcome
+      end
+
+      # The parts in order, without the flow's rules: Accepted or Refused. The part at `unguarded`, if any, is played with
+      # its written guards saying yes, so that the search can judge its refusal against the flow's rules (#74). Raises as
+      # `run` does when a part would break a rule.
+      def play(transaction, input, unguarded: nil)
         unless Current.in_transaction?
           raise Violation, "#{@flow} was run outside Current.transaction, which would keep what a part appended before a refusal.\n" \
                            "Next: run it inside Pinky::Internal::Current.transaction, which keeps nothing of a refused flow."
         end
 
         values = input.to_h
-        steps = @flow.parts.map do |part|
+        steps = @flow.parts.each_with_index.map do |part, at|
           given = part.needs.to_h { |field| [field.name, values[part.ours(field.name)]] }
-          done = attempt(transaction, part, given)
-          return Refused.new(part: part.operation, refusal: done, given:) if done.is_a?(Refusal)
+          done = attempt(transaction, part, given, guarded: at != unguarded)
+          return Refused.new(part: part.operation, refusal: done, given:, at:) if done.is_a?(Refusal)
 
           done.value.each { |theirs, value| values[part.ours(theirs)] = value }
           Step.new(part:, done:)
         end
         before = steps.uniq { |step| step.part.aggregate_name }.to_h { |step| [step.part.aggregate_name, step.done.before] }
         after = steps.to_h { |step| [step.part.aggregate_name, step.done.after] }
-        check_rules(before, after, input)
         Accepted.new(before:, after:, value: steps.flat_map { |step| step.done.value.map { |theirs, value| [step.part.ours(theirs), value] } }.to_h)
+      end
+
+      # Every rule of the flow that these states break, in the order they are written.
+      def broken_rules(before, after, input)
+        seen_before = seen(before)
+        seen_after = seen(after)
+        @flow.postconditions.reject { |rule| rule.holds?(seen_before, seen_after, input) }
       end
 
       private
 
-      # One part, judged as a call of it would be: its input, whether its aggregate exists, then its guards.
-      def attempt(transaction, part, given)
+      # One part, judged as a call of it would be: its input, whether its aggregate exists, then its guards, unless
+      # `guarded` is false.
+      def attempt(transaction, part, given, guarded:)
         attempt = Attempt.new(part.operation)
         judged = attempt.judge(given)
         return judged if judged.is_a?(Refusal)
 
         id, judged_input = judged
-        attempt.run(transaction, id, judged_input)
+        attempt.run(transaction, id, judged_input, guarded:)
       end
 
       def check_rules(before, after, input)
-        seen_before = seen(before)
-        seen_after = seen(after)
-        broken = @flow.postconditions.find { |rule| !rule.holds?(seen_before, seen_after, input) }
+        broken = broken_rules(before, after, input).first
         return unless broken
 
         # A broken rule, as an operation's is, so that a replay tells it from the app's other bugs (RFC 0007).

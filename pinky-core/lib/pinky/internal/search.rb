@@ -153,6 +153,9 @@ module Pinky
         before = id && system.fetch(id)
         input = operation.input.new(**values.except(operation.id_name))
         outcome = Transition.new(operation).judge(before, input)
+        # A read changes no state, so no rule can make its refusal justified: its guards are played, and one that raises
+        # or gives something other than true or false is still found, but its refusal isn't judged (#74).
+        return if outcome.is_a?(Refusal) && operation.verb == :reads
         return judge(outcome, operation, before, input, steps) if outcome.is_a?(Refusal)
         return broke(outcome, operation, steps) if outcome.is_a?(Transition::Broken)
         return if operation.verb == :reads
@@ -168,7 +171,8 @@ module Pinky
       # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
       # through FlowRun inside Current.transaction, on a store that only this step sees, made from the histories: the
       # search shares no store, and never touches Current.store (#62). A refused flow keeps nothing, so the state is
-      # unchanged, and a refusal is judged against the part that gave it, with the state the flow had reached.
+      # unchanged, and a refusal is judged against the part that gave it, with the state the flow had reached, and
+      # against the flow's own rules.
       def play_flow(flow, system, histories, values, steps)
         store = MemoryStore.new
         ids = seed(store, histories)
@@ -186,10 +190,12 @@ module Pinky
           reached = read_back(transaction, ids.invert, created)
           Answer.new(value: outcome.value)
         end
-        # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended.
+        # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read
+        # part's refusal is judged too, unlike a read called on its own (`play`): the flow call changes state, so the
+        # flow's own rules can make it justified (#74).
         if refused
-          named, part, before, judged = refused
-          return judge(named, part, before, judged, steps)
+          named, part, before, judged, at = refused
+          return judge(named, part, before, judged, steps, kept: kept(flow, histories, values, at, named.code))
         end
 
         reached
@@ -200,6 +206,33 @@ module Pinky
       rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end
+
+      # The codes of every rule of the flow that it breaks with the part at `at` unguarded, if one names `code`: all of
+      # them, so that the order rules are written in never changes a finding (#68). It is played as play_flow plays it, on
+      # a store of its own. If a part then refuses, the call is refused either way, so the guard isn't too strict: `code` is
+      # kept and the refusal isn't judged, as `judge` doesn't judge an operation that would be refused unguarded. If the
+      # flow raises, its rules justify nothing.
+      def kept(flow, histories, values, at, code)
+        return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
+
+        store = MemoryStore.new
+        ids = seed(store, histories)
+        input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
+        codes = no_codes
+        Current.transaction(store) do |transaction|
+          run = FlowRun.new(flow)
+          outcome = run.play(transaction, input, unguarded: at)
+          codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
+          codes = [code] if outcome.is_a?(FlowRun::Refused)
+          # The store is this call's alone, and nothing of it is kept.
+          Answer.new(value: {})
+        end
+        codes
+      rescue Violation, Run::Failure
+        no_codes
+      end
+
+      def no_codes = Array.new
 
       # Writes the histories in the store, in the order they were created, and gives the store's id for each of the
       # search's. Every event in the store names the store's ids, as the ones it appends will.
@@ -213,8 +246,8 @@ module Pinky
       end
 
       # What a refusal inside a flow is judged with: the part's refusal, named, the part, the state of its aggregate at
-      # that point of the flow, from what the earlier parts appended, and its input. Nil when the part refused its input or
-      # found no aggregate, which no guard did.
+      # that point of the flow, from what the earlier parts appended, its input, and its place in the flow. Nil when the
+      # part refused its input or found no aggregate, which no guard did.
       def refusal(refused, transaction)
         part = refused.part
         judged = Attempt.new(part).judge(refused.given)
@@ -222,7 +255,7 @@ module Pinky
 
         id, input = judged
         history = id && transaction.load(id)
-        [refused.named, part, history && part.aggregate.evolve.fold(history), input] if history || !id
+        [refused.named, part, history && part.aggregate.evolve.fold(history), input, refused.at] if history || !id
       end
 
       # What a flow step has reached, or judges, before it is played: nothing yet. Each one is a method, as no_values is,
@@ -258,10 +291,13 @@ module Pinky
 
       # A refusal is justified when the call would have broken a rule that names the same code (RFC 0004, "Guards and
       # rules"): any rule it breaks, not only the first one written. The order rules are written in never changes a
-      # finding (#68). A refusal inside a flow is judged in the same way, against the part that gave it. The status guard
-      # is the machine's own, so `unguarded` refuses with it as `run` does. A call that would fail in another way isn't
-      # reported either: the guard keeps that bug out of every run.
-      def judge(refusal, operation, before, input, steps)
+      # finding (#68). A refusal inside a flow is judged in the same way, against the part that gave it, and is also
+      # justified when `kept`, the codes of the flow's rules it would break, has its code (#74). The status guard is the
+      # machine's own, so `unguarded` refuses with it as `run` does. A call that would fail in another way isn't reported
+      # either: the guard keeps that bug out of every run.
+      def judge(refusal, operation, before, input, steps, kept: no_codes)
+        return if kept.include?(refusal.code)
+
         unguarded = begin
           Transition.new(operation).unguarded(before, input)
         rescue Violation, Run::Failure
