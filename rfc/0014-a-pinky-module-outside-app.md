@@ -1,12 +1,13 @@
 # RFC 0014: A Pinky module outside `app/`
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#91
 - **Amends:** RFC 0013 (a Pinky module outside its file under `app/` is one more file in the wrong place, and `test/`
   gets a meaning)
-- **History:** draft 2026-12-25 · discussion 2026-12-25
+- **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
+  2026-12-25) · accepted 2026-12-25 (merged as PR #91)
 
 ## Summary
 
