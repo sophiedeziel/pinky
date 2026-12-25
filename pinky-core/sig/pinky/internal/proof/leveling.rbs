@@ -8,17 +8,25 @@ module Pinky
         @aggregates: Array[kind]
         @exposed: Array[singleton(Operation) | singleton(Flow)]
         @called: Array[singleton(Operation)]
+        @writing: Array[singleton(Operation)]
+        @flow_parts: Hash[singleton(Flow), Array[singleton(Operation)]]
         @bounds: Levels::Search
         @vacuous: Array[Vacuous]
 
         def initialize: (claims: Array[Claim], search: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
-                         flows: Array[singleton(Flow)], vacuous: Array[Vacuous]) -> void
+                         flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuous: Array[Vacuous]) -> void
         def levels: () -> Levels
 
         private
 
         def guarantee: (Claim claim) -> Levels::Guarantee
+        FLOW_VACUITY: String
+
         def unsearched: (Claim claim) -> String?
+        def broken_in_search: (Claim claim) -> String?
+        def failed_in_search: (Claim claim) -> String?
+        def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
+        def unborn?: (Vacuous found, Claim claim) -> bool
         def about?: (Vacuous found, Claim claim) -> bool
         def problems: (rule rule, Symbol level, Symbol expected, Array[Finding] wrong, Array[String] reasons) -> Array[String]
         def notes: (Symbol level, Symbol expected, Symbol? accept, bool pinkys) -> Array[String]

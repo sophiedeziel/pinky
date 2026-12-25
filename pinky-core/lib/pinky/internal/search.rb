@@ -217,6 +217,7 @@ module Pinky
         @record.accepted(flow, *flow.parts.map(&:operation)) if reached
         reached
       rescue Transition::BrokenRule => e
+        @record.broke(e.rules)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)
       rescue Violation => e
         found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
@@ -300,6 +301,7 @@ module Pinky
 
       # The message is the one `run` raises, so that the replay gives it too.
       def broke(broken, operation, steps)
+        @record.broke(broken.rules)
         message = broken.message(operation)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:), rule: broken.rule, by: operation)
       end

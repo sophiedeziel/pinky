@@ -102,7 +102,7 @@ module Pinky
         vacuity = Vacuity.new(@solver)
         vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
                   @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
-        Leveling.new(claims:, search: @search, aggregates: @aggregates, operations:, flows:, vacuous:).levels
+        Leveling.new(claims:, search: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuous:).levels
       end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.

@@ -232,4 +232,163 @@ class LevelsTest < Minitest::Test
     end
   end
   MACHINE = Doors
+
+  # The review of #26 found each of these reported above its level. Each is a module of that shape, and the level it has.
+
+  # An invariant the prover can't follow, written first, hid two that contradict each other.
+  def test_contradictory_invariants_are_found_beside_one_the_prover_cant_follow
+    found = levels(bank(more: proc { invariant("the label isn't x") { |a| a.label != "x" } }).tap do |mod|
+      mod.const_get(:Account).invariant("the balance is below 0") { |a| a.balance.negative? }
+    end)
+
+    assert found.vacuous.any? { |v| v.what == :contradictory && v.evidence == :shown_impossible }
+    assert(found.rules.none? { |g| %i[proved searched].include?(g.level) })
+  end
+
+  # The search names only the first rule a step breaks, and the second was called searched.
+  def test_a_rule_broken_beside_an_earlier_one_is_not_searched
+    rules = levels(Boxes.with { ensures("the box is tiny") { |_b, after, _i| after.box.items < 1 }
+                                ensures("the box is small") { |_b, after, _i| after.box.items < 2 } }).rules
+
+    assert_equal %i[runtime runtime], rules.map(&:level)
+    assert_match(/broke this rule, beside an earlier one/, rules.last.reason)
+  end
+
+  def test_a_flows_rule_that_raises_is_not_searched
+    rule = levels(Boxes.with { ensures("the box is small") { |_b, after, _i| raise "boom" if after.box.items == 2; after.box.items < 3 } }).rules.first
+
+    assert_equal [:runtime, false], [rule.level, rule.pass?]
+    assert_match(/ended in an error/, rule.reason)
+  end
+
+  def test_a_flows_rule_that_is_always_true_says_pinky_cant_tell
+    rule = levels(Boxes.with { ensures("nothing at all") { |_b, _a, _i| true } }).rules.first
+
+    assert_equal :searched, rule.level
+    assert_match(/may be vacuous. This is a gap in Pinky too/, rule.reason)
+  end
+
+  # Boxes of 0 to 2 items, opened only by a flow, whose rules the block writes.
+  module Boxes
+    def self.with(&rules)
+      @count = (@count || 0) + 1
+      LevelsTest.const_set(:"Boxes#{@count}", Module.new do
+        extend Pinky::Module
+        exposes :open_two
+        opened = const_set(:Opened, Class.new(Pinky::Event) { field :items, Integer })
+        box = const_set(:Box, Class.new(Pinky::Aggregate) {
+          field :items, Integer
+          evolve { creates(opened) { |e| new(items: e.items) } }
+        })
+        open = const_set(:Open, Class.new(Pinky::Operation) {
+          creates box
+          emits opened
+          input { field :items, Integer, min: 0, max: 2 }
+          define_method(:decide) { |i| [opened.new(items: i.items)] }
+        })
+        const_set(:OpenTwo, Class.new(Pinky::Flow) { part open; class_exec(&rules) })
+      end)
+    end
+  end
+
+  # No state that the invariants allow is in the status Paint starts from, and Paint has no written guard.
+  def test_an_operation_that_starts_from_no_allowed_state_proves_nothing
+    rule = levels(PAINTED).rules.find { |g| g.sentence == "painting keeps the width" }
+
+    assert_equal :runtime, rule.level
+    assert_match(/no call of .*Paint starts from a state that the invariants allow/, rule.reason)
+  end
+
+  module Painted
+    extend Pinky::Module
+    exposes :build, :paint
+
+    class Built < Pinky::Event; end
+    class Closed < Pinky::Event; end
+    class Painted < Pinky::Event; end
+
+    class Door < Pinky::Aggregate
+      field :width, Integer
+      machine :status, refusal: :closed do
+        on Built, to: :open
+        on Closed, from: :open, to: :closed
+        on Painted, from: :closed
+      end
+      invariant("a door is never closed") { |d| d.status != :closed }
+      evolve do
+        creates(Built) { |_| new(width: 1) }
+        on Closed
+        on(Painted) { |d, _| d.with(width: 0) }
+      end
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Paint < Pinky::Operation
+      changes Door
+      emits Painted
+      ensures("painting keeps the width") { |before, after, _input| after.width == before.width }
+      def decide(_door, _input) = [Painted.new]
+    end
+  end
+  PAINTED = Painted
+
+  # The only creation never passes its guard, so no account exists and its rule holds of nothing.
+  def test_the_rules_of_an_aggregate_no_creation_can_make_prove_nothing
+    mod = bank
+    mod.const_get(:Open).requires("never", refusal: :closed) { |_input| false }
+    rule = level(mod)
+
+    assert_equal :runtime, rule.level
+    assert_match(/shown impossible: no call of .*Open gets past "never"/, rule.reason)
+  end
+
+  # A flow that builds a door and closes it passes through open.
+  def test_a_status_passed_through_inside_a_flow_is_reached
+    found = levels(THROUGH)
+
+    assert_empty found.vacuous.select { |v| v.what == :never_reached }
+  end
+
+  module Through
+    extend Pinky::Module
+    exposes :build_and_close
+
+    class Built < Pinky::Event; end
+    class Shut < Pinky::Event; end
+
+    class Door < Pinky::Aggregate
+      field :width, Integer
+      machine :status, refusal: :closed do
+        on Built, to: :open
+        on Shut, from: :open, to: :closed
+      end
+      evolve do
+        creates(Built) { |_| new(width: 1) }
+        on Shut
+      end
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Close < Pinky::Operation
+      changes Door
+      emits Shut
+      def decide(_door, _input) = [Shut.new]
+    end
+
+    class BuildAndClose < Pinky::Flow
+      part Build
+      part Close
+    end
+  end
+  THROUGH = Through
 end

@@ -36,12 +36,13 @@ module Pinky
         end
 
         # No call gets past the guards of an operation that creates or changes, so its postconditions hold of nothing
-        # (RFC 0007, "Checks that check nothing", #26).
+        # (RFC 0007, "Checks that check nothing", #26). An operation that changes may have no written guard: then no state
+        # that the invariants allow is in a status the operation may start from.
         def never_passes(operation)
           guards = operation.guards
           aggregate = operation.aggregate
           creates = operation.verb == :creates
-          return [] if guards.empty? || operation.verb == :reads || (!creates && own_making?(aggregate))
+          return [] if (creates && guards.empty?) || operation.verb == :reads || (!creates && own_making?(aggregate))
 
           machine = aggregate.machine
           statuses = machine && !creates ? machine.statuses_for(operation.emits) : [nil]
@@ -62,8 +63,9 @@ module Pinky
           end
           return [] unless shown
 
+          past = guards.empty? ? "starts from a state that the invariants allow" : "gets past #{sentences(guards)}"
           [finding(:never_passes, operation, (guards.first if guards.size == 1),
-                   "no call of #{operation} gets past #{sentences(guards)}, so its postconditions hold of nothing.",
+                   "no call of #{operation} #{past}, so its postconditions hold of nothing.",
                    "correct the guards, or an invariant that they contradict, or remove the operation.")]
         end
 
@@ -105,18 +107,20 @@ module Pinky
         end
 
         # The invariants of an aggregate allow no state at all, so everything can be proved from them (RFC 0007, "Checks
-        # that check nothing", #26). One invariant that no state keeps contradicts itself.
+        # that check nothing", #26). One invariant that no state keeps contradicts itself. They are the invariants that the
+        # proof assumes in each status: one that the prover can't follow is left out there, and must be here too, or it
+        # would hide the others.
         def contradictory(aggregate)
-          rules = aggregate.invariants
-          return [] if rules.empty? || own_making?(aggregate)
+          return [] if aggregate.invariants.empty? || own_making?(aggregate)
 
-          together = Assumed.new(rules:, left_out: {})
           state = Limited.new("state", aggregate.fields)
           shown = statuses(aggregate).all? do |status|
-            always?(false, state) { |fields| together.allow?(Proof.state(aggregate, fields, status)) }
+            assumed = assumed(aggregate, status)
+            assumed.rules.any? && always?(false, state) { |fields| assumed.allow?(Proof.state(aggregate, fields, status)) }
           end
           return [] unless shown
 
+          rules = statuses(aggregate).flat_map { |status| assumed(aggregate, status).rules }.uniq
           [finding(:contradictory, aggregate, nil, "no state of #{aggregate} keeps #{sentences(rules)}.",
                    "correct or remove #{rules.size == 1 ? "it" : "one of them"}.")]
         end

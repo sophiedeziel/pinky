@@ -9,16 +9,18 @@ module Pinky
       class Leveling
         # `claims` and `search` are the proof's, `operations` and `flows` those that the modules expose, which the search
         # calls, and `vacuous` what the prover showed checks nothing.
-        def initialize(claims:, search:, aggregates:, operations:, flows:, vacuous:)
+        def initialize(claims:, search:, aggregates:, operations:, flows:, writing:, vacuous:)
           @claims = claims
           @search = search
           @coverage = search.coverage
           @aggregates = aggregates
           @exposed = [*operations, *flows]
+          @flow_parts = flows.to_h { |flow| [flow, flow.parts.map(&:operation)] }
           # A flow's parts are called by the search too, inside it.
           @called = (operations + flows.flat_map { |flow| flow.parts.map(&:operation) }).uniq
           @bounds = Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
                                        exhausted: search.exhausted)
+          @writing = writing
           @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
@@ -35,7 +37,7 @@ module Pinky
           pinkys = gaps.any?(PinkyGap)
           empty = @vacuous.select { |found| about?(found, claim) && found.evidence == :shown_impossible }
           wrong = findings.select { |found| %i[counterexample fault].include?(found.kind) }
-          unseen = unsearched(claim)
+          unseen = unsearched(claim) || broken_in_search(claim) || failed_in_search(claim)
           level = if claim.proved? && empty.empty? then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
@@ -43,12 +45,42 @@ module Pinky
           expected = pinkys ? :searched : :proved
           reasons = [*empty, *wrong, *findings.select { |found| found.kind == :unconfirmed }, *gaps].map(&:message)
           reasons << unseen if unseen && level != :proved
+          reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
           because = rule.because
           Levels::Guarantee.new(on: claim.on, rule:, level:, expected:, reason: (reasons.uniq.join("\n") unless level == :proved),
                                 pinkys:, accept:, because:, search: @bounds,
                                 problems: problems(rule, level, expected, wrong, reasons),
                                 notes: notes(level, expected, accept, pinkys))
+        end
+
+        # Pinky checks an operation's postcondition for one that is true whatever happens, and can't do so for a flow's yet.
+        FLOW_VACUITY = "Pinky can't check yet whether a flow's postcondition is true whatever the flow does, so this " \
+                       "\"searched\" may be vacuous. This is a gap in Pinky too."
+
+        # Why the rule isn't searched though no finding names it: a step broke it together with an earlier rule, which the
+        # finding names alone.
+        def broken_in_search(claim)
+          return unless @coverage.broken.any? { |rule| rule.equal?(claim.rule) }
+
+          "A run of the search broke this rule, beside an earlier one that its finding names, #{@bounds.words}."
+        end
+
+        # Why the rule isn't searched: a run ended in an error, or in a fault of Pinky's, in a call that could break it, so
+        # the rule wasn't checked in that run.
+        def failed_in_search(claim)
+          failed = @search.findings.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
+          called = failed.compact.find { |one| could_break?(one, claim.on) }
+          "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{@bounds.words}." if called
+        end
+
+        # Whether a call to an operation or a flow can break a rule declared on `on`.
+        def could_break?(called, on)
+          return true if called == on
+          return on < Aggregate && called.aggregate == on if called < Operation
+
+          parts = @flow_parts.fetch(called, [])
+          parts.include?(on) || parts.any? { |part| part.aggregate == on }
         end
 
         # Why the search didn't check the rule, or nil when it did. A rule is as strong as its weakest step (RFC 0007), so
@@ -73,10 +105,23 @@ module Pinky
         def about?(found, claim)
           case found.what
           when :always_true then found.subject.equal?(claim.rule)
-          when :never_passes then found.on == claim.on
-          # Everything follows from invariants that contradict each other, and every step assumes them.
-          when :contradictory then found.on == claim.on || (claim.on < Operation && claim.on.aggregate == found.on)
+          when :never_passes then found.on == claim.on || unborn?(found, claim)
+          # Everything follows from invariants that contradict each other, and every step from a state assumes them.
+          when :contradictory then found.on == claim.on || (claim.on < Operation && claim.on.verb != :creates && claim.on.aggregate == found.on)
           else false
+          end
+        end
+
+        # When no call of any operation that creates the aggregate gets past its guards, no aggregate exists, and its rules
+        # hold of nothing.
+        def unborn?(found, claim)
+          on = claim.on
+          kind = on < Operation ? on.aggregate : on
+          return false unless kind < Aggregate
+
+          creating = @writing.select { |operation| operation.aggregate == kind && operation.verb == :creates }
+          creating.include?(found.on) && creating.all? do |operation|
+            @vacuous.any? { |other| other.what == :never_passes && other.evidence == :shown_impossible && other.on == operation }
           end
         end
 

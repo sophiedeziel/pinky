@@ -8,8 +8,9 @@ module Pinky
       # aggregate, and `statuses` each [kind, status] that an aggregate with a machine had in one. `accepted` are the
       # operations and flows accepted at least once, a part counting only when its flow was accepted. `refused` are each
       # [operation, guard] where a written guard refused a call, and `moves` each [kind, move] where an accepted step
-      # took a machine's line. Each list is in the order first seen.
-      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves)
+      # took a machine's line, with `statuses` also each status a line led to. `broken` are the rules that some step broke,
+      # every one of them, where a finding names only the first. Each list is in the order first seen.
+      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken)
 
       # Takes down the coverage of one search, as it goes.
       class Recorder
@@ -19,7 +20,11 @@ module Pinky
           @accepted = Set.new
           @refused = Set.new
           @moves = Set.new
+          @broken = Set.new
         end
+
+        # The rules that one step broke.
+        def broke(rules) = @broken.merge(rules)
 
         # The calls of a step that was accepted: one operation, or a flow and its parts.
         def accepted(*called) = @accepted.merge(called)
@@ -50,7 +55,8 @@ module Pinky
         # What has been taken down so far, as a value.
         def coverage
           Coverage.new(created: @created.to_a.freeze, statuses: @statuses.to_a.freeze, accepted: @accepted.to_a.freeze,
-                       refused: @refused.to_a.freeze, moves: @moves.to_a.freeze)
+                       refused: @refused.to_a.freeze, moves: @moves.to_a.freeze,
+                       broken: @broken.to_a.freeze)
         end
 
         private
@@ -65,6 +71,8 @@ module Pinky
             move = machine.moves.find { |line| line.event == event.class && line.from == status }
             @moves << [kind, move] if move
             status = move&.to || status
+            # A status that a flow passes through, before a later part leaves it, was reached too.
+            @statuses << [kind, status] if status
           end
         end
       end
