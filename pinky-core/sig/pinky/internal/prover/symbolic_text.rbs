@@ -6,11 +6,19 @@ module Pinky
         include StandIn
 
         CANNOT: String
+        ELSEWHERE: String
+
+        @length: SymbolicInteger
+        @characters: SymbolicInteger
+
+        def self.number: (String text) -> Integer
+        def self.numbered: (Integer number) -> String?
 
         attr_reader length: SymbolicInteger
         alias size length
 
-        def initialize: (SymbolicInteger length) -> void
+        def initialize: (SymbolicInteger length, SymbolicInteger characters) -> void
+        def strip: (*String selectors) -> StrippedText
         def empty?: () -> bool
         def -@: () -> self
         def ==: (Object other) -> bool
@@ -28,9 +36,27 @@ module Pinky
         private
 
         def itself?: (Object other) -> bool
+        def same_as?: (String known) -> bool
+        def outdated?: (String known) -> bool
+        def equal: (SymbolicInteger integer, Integer number) -> term
+        def term: (SymbolicInteger integer) -> term
+      end
+
+      class StrippedText < SymbolicText
+        def empty?: () -> bool
+        def strip: (*String selectors) -> StrippedText
+        def length: () -> bot
+        def size: () -> bot
+        def frozen?: () -> bot
+        def no_translation: (Symbol name) -> bot
+
+        private
+
+        def same_as?: (String known) -> bool
       end
 
       module ValueMeetsSymbolic : ::Class
+        def readable?: (String text) -> bool
         def plain: (String text) -> String
       end
 
