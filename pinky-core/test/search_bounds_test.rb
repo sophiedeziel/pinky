@@ -167,7 +167,8 @@ class SearchBoundsTest < Minitest::Test
 
   def result(steps:, states:, covered:, per_kind: 2)
     bounds = Search::BOUNDS.with(steps:, per_kind:, states:)
-    Search::Result.new(findings: [], bounds:, states:, exhausted: covered == steps, steps_covered: covered)
+    Search::Result.new(findings: [], bounds:, states:, exhausted: covered == steps, steps_covered: covered,
+                       accepted: Set[])
   end
 
   def test_the_defaults_are_5_steps_2_per_kind_and_200_000_states

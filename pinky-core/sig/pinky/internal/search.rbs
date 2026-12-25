@@ -32,8 +32,9 @@ module Pinky
         attr_reader states: Integer
         attr_reader exhausted: bool
         attr_reader steps_covered: Integer
+        attr_reader accepted: Set[singleton(Flow)]
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)]) -> instance
         def self.counted: (Integer number, String noun) -> String
         def self.grouped: (Integer number) -> String
         def stopped_early: () -> String?
@@ -54,6 +55,7 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
       def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
@@ -63,6 +65,8 @@ module Pinky
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
+
       private
 
       def start: () -> Array[[system, histories, Array[Run::Step]]]
@@ -70,7 +74,6 @@ module Pinky
       def result: (Integer states, Integer covered) -> Result
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?

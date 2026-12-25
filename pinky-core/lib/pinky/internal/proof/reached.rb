@@ -8,9 +8,12 @@ module Pinky
         # An aggregate's state, its id, every id known then, and the steps that lead there.
         Place = Data.define(:id, :state, :ids, :steps)
 
+        # Every system state by the steps that lead to it, the empty one first.
+        attr_reader :systems
+
         def initialize
           @places = {}
-          @systems = {}
+          @systems = { [] => {} }
         end
 
         def add(system, steps)
