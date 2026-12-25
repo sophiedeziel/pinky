@@ -11,7 +11,8 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:)
+        # `told` are the fields that this operation is already known to take past their limit from this status.
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, told:, solver:, search:)
           @operation = operation
           @rule = rule
           @status = status
@@ -19,6 +20,7 @@ module Pinky
           @reached = reached
           @exposed = exposed
           @flows = flows
+          @told = told
           @solver = solver
           @search = search
           @bounds = search.bounds
@@ -34,8 +36,8 @@ module Pinky
           found = paths.filter_map { |path| conclude(path) }
           findings = found.filter_map { |one| one if one.is_a?(Finding) }
           gaps = found.filter_map { |one| one unless one.is_a?(Finding) }
-          Step.new(operation: @operation, findings: findings.sort_by { |f| f.run ? f.run.size : Float::INFINITY }.uniq(&:kind),
-                   gaps: gaps.uniq, paths: paths.size, questions: @questions)
+          Step.new(operation: @operation, findings: findings.sort_by { |f| f.run ? f.run.size : Float::INFINITY }.uniq { |f| [f.kind, f.field] },
+                   gaps: gaps.uniq, paths: paths.size, questions: @questions, seconds: 0.0)
         end
 
         private
@@ -61,12 +63,27 @@ module Pinky
           outcome = path.outcome
           return if outcome.is_a?(Prover::Returned) && true.equal?(outcome.value)
 
+          field = past_limit(path)
+          return if field && @told.include?(field)
+
           answer = ask(path)
           return if answer.is_a?(Prover::Unsatisfiable)
           return outcome if outcome.is_a?(Prover::NoTranslation)
           return answer if answer.is_a?(Prover::Unsettled)
 
-          counterexample(path) || unconfirmed(path)
+          found = counterexample(path) || unconfirmed(path)
+          return found unless field && found.is_a?(Finding) && found.kind != :fault
+
+          found.with(kind: :past_limit, field:)
+        end
+
+        # The field that the state after passes its limit for on this path, or nil.
+        def past_limit(path)
+          outcome = path.outcome
+          return unless outcome.is_a?(Prover::Raised)
+
+          error = outcome.error
+          error.field if error.is_a?(Transition::StatePastLimit)
         end
 
         def ask(path, *more)
@@ -112,7 +129,7 @@ module Pinky
 
           found = @input.plain(answer.model, [], path.conditions)
           flow_runs(found).take(@bounds.states).each do |part, run|
-            finding = play_flow(part, run, found) and return finding
+            finding = play_flow(path, part, run, found) and return finding
           end
           nil
         end
@@ -136,14 +153,14 @@ module Pinky
         end
 
         # A counterexample when the part breaks the rule with what the flow gives it, and the run fails as that part does.
-        def play_flow(part, run, found)
+        def play_flow(path, part, run, found)
           values = run.steps.fetch(-1).values
           # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
           input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
           problem = Plain.problem(@operation, @rule, nil, input) or return
           return unless goes_wrong?(run, Plain.failure(@operation, input))
 
-          Finding.new(kind: :counterexample, state: nil, input: values, run:, message: problem)
+          Finding.new(kind: :counterexample, state: nil, input: values, run:, message: message(path, problem, nil, values))
         end
 
         # The exposed flows that have the operation as a part.
@@ -175,6 +192,13 @@ module Pinky
 
         def short = @state.short + @input.short
 
+        # The message of a counterexample. One past a limit says from what, since no rule says it.
+        def message(path, problem, state, input)
+          field = past_limit(path) or return problem
+
+          Words.past_limit(@operation, problem, field, state, input)
+        end
+
         def play(path, model, place)
           input = @input.plain(model, place.ids, path.conditions)
           problem = Plain.problem(@operation, @rule, place.state, input)
@@ -184,7 +208,7 @@ module Pinky
           run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
           return fault(place.state, input, run) unless goes_wrong?(run)
 
-          Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem)
+          Finding.new(kind: :counterexample, state: place.state, input:, run:, message: message(path, problem, place.state, input))
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
@@ -209,28 +233,31 @@ module Pinky
           return fault(before, input, nil) if before && !@assumed.really_allow?(before)
 
           problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
-          Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message: unconfirmed_message(problem, before, input))
+          message = unconfirmed_message(problem, past_limit(path), before, input)
+          Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message:)
         end
 
-        def unconfirmed_message(problem, before, input)
-          return unconfirmed_creation(problem, input) unless before
+        def unconfirmed_message(problem, field, before, input)
+          problem = field ? Words.past_limit_problem(@operation, problem, field) : problem.split("\nNext: ").first
+          return unconfirmed_creation(problem, field, input) unless before
 
           words = Words.new(before, input)
           <<~TEXT.chomp
-            #{problem.split("\nNext: ").first}
+            #{problem}
             This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, correct the operation or its guards#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
+            Next: if a run can, #{field ? Words.past_limit_next(field) : "correct the operation or its guards"}#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
           TEXT
         end
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
-        def unconfirmed_creation(problem, input)
+        def unconfirmed_creation(problem, field, input)
           [
-            problem.split("\nNext: ").first,
+            problem,
             "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",
             too_short,
-            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it."
+            "Next: #{field ? Words.past_limit_next(field) : "correct its decide or evolve, or refuse this input with a guard"}. " \
+            "It is judged by itself, whatever a flow gives it."
           ].compact.join("\n")
         end
 

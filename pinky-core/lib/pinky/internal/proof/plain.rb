@@ -16,6 +16,16 @@ module Pinky
           Run.error(e).message
         end
 
+        # The PastLimit of the state after, when this step can't be built for one, or nil.
+        def self.past_limit(operation, before, input)
+          Current.judging { Transition.new(operation).judge(before, operation.input.new(**input)) }
+          nil
+        rescue Transition::StatePastLimit => e
+          e
+        rescue Violation, Run::Failure
+          nil
+        end
+
         # Why the step goes wrong, as a sentence with a next step, or nil when it doesn't.
         def self.problem(operation, rule, before, input)
           outcome = Current.judging { Transition.new(operation).judge(before, operation.input.new(**input), only: rule) }

@@ -56,6 +56,15 @@ module Pinky
         @moves << move
       end
 
+      # The reader that the aggregate got when it declared this machine.
+      def reads_with(reader)
+        @reader = reader
+      end
+
+      # Whether a state of `aggregate` reads its status as the machine wrote it: the app hasn't defined the reader again.
+      # Only then is it known, without running anything, which status a state has.
+      def own_reader?(aggregate) = aggregate.instance_method(name) == @reader
+
       # The code and the next step for a call refused because `event` may not happen. A line with a code of its own
       # never takes the machine's next step, which was written for another reason.
       def refusal_for(event)

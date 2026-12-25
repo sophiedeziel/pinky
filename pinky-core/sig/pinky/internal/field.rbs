@@ -16,6 +16,9 @@ module Pinky
       # escape: the value is judged against a type that is only known when the app has loaded.
       def problem: (untyped value) -> String?
 
+      # escape: as for problem.
+      def past_limit?: (untyped value) -> bool
+
       private
 
       def written: (Object value) -> String

@@ -51,6 +51,16 @@ module Pinky
         nil
       end
 
+      # Whether `value` is a number of this field's that is past `min:` or `max:`.
+      def past_limit?(value)
+        return false unless type == Integer && value.is_a?(type)
+
+        # In turn, as `problem` asks, so that the prover is asked nothing new.
+        return true if !min.nil? && value < min
+
+        !max.nil? && value > max
+      end
+
       private
 
       # An id is written by its kind, since the rest of its form is internal.

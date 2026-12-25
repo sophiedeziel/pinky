@@ -8,6 +8,12 @@ module Pinky
         @input: values
         @unknown: Array[Id]
 
+        def self.past_limit_problem: (singleton(Operation) operation, String problem, Symbol field) -> String
+        def self.past_limit_next: (Symbol field) -> String
+        def self.past_limit: (singleton(Operation) operation, String problem, Symbol field, Aggregate? state, values input) -> String
+
+        def self.also_past: (String message, Array[Symbol] fields) -> String
+
         def initialize: (Aggregate? state, values input) -> void
         def state: () -> String
         def input: () -> String

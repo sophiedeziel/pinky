@@ -1,11 +1,19 @@
 module Pinky
   module Internal
+    class PastLimit < Violation
+      attr_reader of: singleton(Value)
+      attr_reader field: Symbol
+
+      def initialize: (String message, of: singleton(Value), field: Symbol) -> void
+    end
+
     class Value
       self.@own_fields: Array[Field]?
 
       def self.field: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> void
       def self.fields: () -> Array[Field]
       def self.problem: (given values, ?Array[Field] fields) -> String?
+      def self.past_limit: (given values) -> Symbol?
       def self.plain: (String text) -> String
       def self.readable?: (String text) -> bool
       private def self.own_fields: () -> Array[Field]

@@ -395,6 +395,126 @@ class ProofTest < Minitest::Test
                  words(nil, { a: nobody(0), b: nobody(7), c: nobody(0) }).input
   end
 
+  # A balance that a deposit takes past its limit, beside a guard that lets a withdrawal take more than there is.
+  def self.capped(guard: proc { |a, i| i.amount <= a.balance + 1 })
+    Module.new do
+      extend Pinky::Module
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) {
+        field :balance, Integer, max: 100
+        invariant("the balance is never negative", &proc { |a| a.balance >= 0 })
+        invariant("the balance is a number", &proc { |a| a.balance == a.balance })
+        evolve do
+          creates(opened) { |_| new(balance: 0) }
+          on(moved) { |a, event| a.with(balance: a.balance + event.amount) }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates account
+        emits opened
+        define_method(:decide) { |_input| [opened.new] }
+      })
+      const_set(:Deposit, Class.new(Pinky::Operation) {
+        changes account
+        emits moved
+        input { field :amount, Integer, min: 1, max: 100 }
+        define_method(:decide) { |_account, input| [moved.new(amount: input.amount)] }
+      })
+      const_set(:Withdraw, Class.new(Pinky::Operation) {
+        changes account
+        emits moved
+        input { field :amount, Integer, min: 1, max: 100 }
+        requires("the account holds the amount", refusal: :too_much, &guard)
+        define_method(:decide) { |_account, input| [moved.new(amount: -input.amount)] }
+      })
+      exposes :open, :deposit, :withdraw
+    end
+  end
+
+  # One finding about the operation, and the rules are judged on the states that can be built (#125).
+  def test_a_state_past_a_limit_is_one_finding_about_the_operation
+    claims = claims(self.class.capped)
+    limits, rules = claims.partition { |claim| claim.rule.is_a?(Proof::Limit) }
+
+    assert_equal ["Deposit"], limits.map { |claim| claim.on.name.split("::").last }
+    refute limits.first.proved?
+    finding, *others = findings(limits.first)
+    assert_empty others
+    assert_equal [:past_limit, :balance], [finding.kind, finding.field]
+    assert_equal :error, finding.run.replay.last.verdict
+    assert_operator finding.state.balance + finding.input[:amount], :>, 100
+    assert_match(/takes balance past its limit: .*\nThis happens from .*\nNext: refuse this call with a guard, or raise the limit of balance\.\z/,
+                 finding.message)
+    assert_equal ["the balance is a number"], rules.select(&:proved?).map { |claim| claim.rule.sentence }
+    assert_equal [:counterexample], findings(rules.first).map(&:kind)
+  end
+
+  # The counter of a version, at its largest: no run gets there within the search's steps.
+  def test_a_counter_at_its_limit_is_one_unreached_finding
+    mod = Module.new do
+      extend Pinky::Module
+      made = const_set(:Made, Class.new(Pinky::Event))
+      reset = const_set(:WasReset, Class.new(Pinky::Event))
+      printer = const_set(:Printer, Class.new(Pinky::Aggregate) {
+        field :epoch, Integer, min: 1, max: 1000
+        invariant("the epoch is at least 1") { |p| p.epoch >= 1 }
+        invariant("the epoch is positive") { |p| p.epoch.positive? }
+        evolve do
+          creates(made) { |_| new(epoch: 1) }
+          on(reset) { |p, _| p.with(epoch: p.epoch + 1) }
+        end
+      })
+      const_set(:Make, Class.new(Pinky::Operation) { creates printer; emits made; define_method(:decide) { |_| [made.new] } })
+      const_set(:Reset, Class.new(Pinky::Operation) { changes printer; emits reset; define_method(:decide) { |_, _| [reset.new] } })
+      exposes :make, :reset
+    end
+    claims = claims(mod)
+
+    assert_equal [true, true, false], claims.map(&:proved?)
+    finding, *others = findings(claims.last)
+    assert_empty others
+    assert_equal [:past_limit, :epoch, nil, 1000], [finding.kind, finding.field, finding.run, finding.state.epoch]
+    assert_match(/^Next: if a run can, refuse this call with a guard, or raise the limit of epoch, or search further/, finding.message)
+  end
+
+  # A door that only opens when shut. The machine refuses it in the other status, so that one isn't walked (#125).
+  def self.gate(more: proc {})
+    Module.new do
+      extend Pinky::Module
+      built = const_set(:Built, Class.new(Pinky::Event))
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      door = const_set(:Door, Class.new(Pinky::Aggregate) {
+        field :openings, Integer, min: 0
+        invariant("a door that is shut was never opened") { |d| d.status == :open || d.openings == 0 }
+        machine :status, refusal: :not_shut do
+          on built, to: :shut
+          on opened, from: :shut, to: :open
+        end
+        evolve do
+          creates(built) { |_| new(openings: 0) }
+          on(opened) { |d, _| d.with(openings: d.openings + 1) }
+        end
+        class_exec(&more)
+      })
+      const_set(:Build, Class.new(Pinky::Operation) { creates door; emits built; define_method(:decide) { |_| [built.new] } })
+      const_set(:Open, Class.new(Pinky::Operation) { changes door; emits opened; define_method(:decide) { |_, _| [opened.new] } })
+      exposes :build, :open
+    end
+  end
+
+  def test_a_status_the_machine_refuses_is_not_walked
+    walked = lambda do |mod|
+      claim = claim(mod, "a door that is shut was never opened")
+      assert claim.proved?
+      claim.steps.find { |step| step.operation.name.end_with?("::Open") }.paths
+    end
+    # With a reader of its own, the app says which status a state has, so the proof asks in every one.
+    own = self.class.gate(more: proc { define_method(:status) { instance_variable_get(:@status) } })
+
+    assert_operator walked.call(self.class.gate), :<, walked.call(own)
+  end
+
   def test_without_an_operation_that_creates_nothing_is_proved
     mod = Module.new do
       extend Pinky::Module

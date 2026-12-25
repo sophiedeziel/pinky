@@ -18,7 +18,8 @@ module Pinky
       Result = Data.define(:claims, :search)
 
       # A rule, what declares it (an aggregate, or an operation for a postcondition), and each step that could break it.
-      # It is as strong as its weakest step, and no step at all proves nothing.
+      # It is as strong as its weakest step, and no step at all proves nothing. A Limit has a claim only when an operation
+      # can pass it.
       Claim = Data.define(:on, :rule, :steps) do
         # @implements Claim
 
@@ -26,8 +27,9 @@ module Pinky
       end
 
       # One operation against one rule. `findings` are the ways it goes wrong, and `gaps` the reasons why the prover can't
-      # say: each a NoTranslation, an Unsettled or a PinkyGap, or a NoCreation. `paths` and `questions` say what it cost.
-      Step = Data.define(:operation, :findings, :gaps, :paths, :questions) do
+      # say: each a NoTranslation, an Unsettled or a PinkyGap, or a NoCreation. `paths`, `questions` and `seconds` say what
+      # it cost.
+      Step = Data.define(:operation, :findings, :gaps, :paths, :questions, :seconds) do
         # @implements Step
 
         # A step on which nothing was followed proves nothing.
@@ -38,8 +40,22 @@ module Pinky
       # for a creation and for a step inside a flow, and `run` the whole run, or nil. `kind` is
       # - :counterexample, when the search reached the state, so that there is a run;
       # - :unconfirmed, when it didn't: an invariant is missing, or the run is beyond the bounds;
+      # - :past_limit, when the state after the step can't be built because `field` passes its limit, with a run when the
+      #   search reached the state;
       # - :fault, when plain Ruby disagrees with the prover. That is a bug in Pinky.
-      Finding = Data.define(:kind, :state, :input, :run, :message)
+      Finding = Data.define(:kind, :state, :input, :run, :message, :field) do
+        # @implements Finding
+
+        def initialize(kind:, state:, input:, run:, message:, field: nil) = super
+      end
+
+      # What an operation must not do, whatever the rules say: take a field of its aggregate past `min:` or `max:`. A state
+      # past a limit can't be built, so no rule is judged on it.
+      Limit = Data.define do
+        # @implements Limit
+
+        def sentence = "every field stays within its limits"
+      end
 
       # No operation creates the aggregate, so the induction has nowhere to start.
       NoCreation = Data.define(:aggregate) do
@@ -83,13 +99,16 @@ module Pinky
 
       def run
         @assumed = {}
+        @past = {}
+        @told = {}
         claims = @aggregates.flat_map do |aggregate|
           # A read changes nothing, so it can't break a rule.
           writing = @operations.select { |o| o.aggregate == aggregate && o.verb != :reads }
           about_state = [*aggregate.invariants, aggregate.machine].compact.map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
-        Result.new(claims: claims + @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }, search: @search)
+        claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
+        Result.new(claims: claims + limits, search: @search)
       end
 
       private
@@ -138,24 +157,52 @@ module Pinky
         @search.findings.select { |found| found.by == flow && found.rule.equal?(rule) }.map { |found| searched(found) }
       end
 
-      def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
+      def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0, seconds: 0.0)
 
+      # One claim for each operation that takes a field past its limit, with one finding: the one with the shortest run.
+      # It names the other fields that the operation can take past theirs, so that none waits for the next proof.
+      def limits
+        @past.filter_map do |operation, findings|
+          shortest = findings.min_by { |one| one.run&.size || Float::INFINITY } or next
+          others = findings.filter_map(&:field).uniq - [shortest.field]
+          finding = others.empty? ? shortest : shortest.with(message: Words.also_past(shortest.message, others))
+          step = Step.new(operation:, findings: [finding], gaps: [], paths: 0, questions: 0, seconds: 0.0)
+          Claim.new(on: operation, rule: Limit.new, steps: [step])
+        end
+      end
+
+      # One operation against one rule. The ways it passes a limit are kept apart, since they are about no rule.
       def step(operation, rule)
+        started = now
+        @past[operation] ||= past_in_search(operation)
         gap = own_making(operation.aggregate) if operation.verb != :creates
-        return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
+        if gap
+          findings = [violation(operation, rule)].compact.map { |found| searched(found) }
+          return Step.new(operation:, findings:, gaps: [gap], paths: 0, questions: 0, seconds: now - started)
+        end
 
         cases = statuses(operation).map do |status|
-          Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
-                                                 exposed: @exposed.include?(operation), flows: @exposed_flows,
-                                                 solver: @solver, search: @search).judge
+          # Every rule walks the same way to a limit, so each status of an operation says it once.
+          told = @told[[operation, status]] ||= Set[]
+          judged = Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
+                                                          exposed: @exposed.include?(operation), flows: @exposed_flows,
+                                                          told:, solver: @solver, search: @search).judge
+          told.merge(judged.findings.filter_map(&:field))
+          judged
         end
-        findings = cases.flat_map(&:findings).uniq(&:kind)
+        past, findings = cases.flat_map(&:findings).partition { |finding| finding.kind == :past_limit }
+        @past.fetch(operation).concat(past)
+        findings.uniq!(&:kind)
         found = violation(operation, rule)
         if found && findings.none? { |finding| finding.kind == :counterexample }
-          findings.unshift(cases.all?(&:proved?) ? missed(operation, found) : searched(found))
+          kept = cases.all? { |one| one.paths.positive? && one.gaps.empty? && (one.findings - past).empty? }
+          findings.unshift(kept ? missed(operation, found) : searched(found))
         end
-        Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths), questions: cases.sum(&:questions))
+        Step.new(operation:, findings:, gaps: cases.flat_map(&:gaps).uniq, paths: cases.sum(&:paths),
+                 questions: cases.sum(&:questions), seconds: now - started)
       end
+
+      def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
@@ -170,8 +217,15 @@ module Pinky
       end
 
       # The machine enumerates what a status can be. Without a machine, or before a creation, there is one case: nil.
+      # In a status where the machine refuses the call, `decide` never runs and nothing changes, so no rule can break:
+      # it isn't tried. With a status reader of its own, the app says which status a state has, so then every one is.
       def statuses(operation)
-        operation.verb == :creates ? [nil] : operation.aggregate.machine&.statuses || [nil]
+        aggregate = operation.aggregate
+        machine = aggregate.machine
+        return [nil] if operation.verb == :creates || !machine
+        return machine.statuses unless machine.own_reader?(aggregate)
+
+        machine.statuses.reject { |status| Transition.new(operation).refuses?(status) }
       end
 
       def assumed(operation, status)
@@ -189,8 +243,16 @@ module Pinky
           next true if found.kind == :fault
 
           finding = searched(found)
+          next false if finding.kind == :past_limit # no rule is judged on a state that can't be built
+
           input = finding.input and Plain.problem(operation, rule, finding.state, input)
         end
+      end
+
+      # The runs in which the search saw the operation pass a limit.
+      def past_in_search(operation)
+        found = @search.findings.select { |one| one.kind == :error && one.run.steps.last&.operation == operation }
+        found.map { |one| searched(one) }.select { |finding| finding.kind == :past_limit }
       end
 
       # The search and the proof run the same code, so they can't disagree unless the prover missed something.
@@ -209,8 +271,13 @@ module Pinky
         called = last.operation
         id_name = called.id_name if called < Operation
         state = @reached.after(before, last.values[id_name]) if id_name
-        Finding.new(kind: found.kind == :fault ? :fault : :counterexample, state:, input: last.values.except(id_name), run: found.run,
-                    message: found.message)
+        input = last.values.except(id_name)
+        finding = Finding.new(kind: found.kind == :fault ? :fault : :counterexample, state:, input:, run: found.run,
+                              message: found.message)
+        return finding unless found.kind == :error && called < Operation
+
+        past = Plain.past_limit(called, state, input) or return finding
+        finding.with(kind: :past_limit, field: past.field, message: Words.past_limit(called, past.message, past.field, state, input))
       end
     end
   end

@@ -2,6 +2,19 @@
 
 module Pinky
   module Internal
+    # A value that can't be built because a field passes its `min:` or its `max:`. It is a Pinky::Violation like the
+    # others, so an app sees nothing new. The proof reports one of a state once, about the operation (RFC 0007).
+    class PastLimit < Violation
+      # What was being built, and the name of the field.
+      attr_reader :of, :field
+
+      def initialize(message, of:, field:)
+        super(message)
+        @of = of
+        @field = field
+      end
+    end
+
     # A set of named values, declared with `field :name, Type`. A value is immutable, compares by value, and makes a
     # changed copy with `with`. Every field is required.
     class Value
@@ -45,6 +58,13 @@ module Pinky
           Names.unknown(unknown.first, Names.closest(unknown.first, names)) if unknown.any?
         end
 
+        # The name of the field whose limit these values pass, when that is what `problem` says of them, or nil.
+        def past_limit(values)
+          first = fields.find { |f| !values.key?(f.name) || f.problem(values[f.name]) } or return
+
+          first.name if values.key?(first.name) && first.past_limit?(values[first.name])
+        end
+
         # A copy that has only what every String has. Ruby notes on a text whether it is valid and all ASCII, and the note can
         # be out of date: after `slice!`, or for "é" encoded in Big5-HKSCS. `strip` and == go by it. So the copy gets another
         # encoding for a moment, which drops the note. `-text` could give an equal text that has a wrong one.
@@ -70,8 +90,10 @@ module Pinky
       def initialize(**values)
         found = self.class.problem(values)
         if found
-          raise Violation, "#{self.class.name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
-                           "Next: correct the code that builds it."
+          message = "#{self.class.name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
+                    "Next: correct the code that builds it."
+          past = self.class.past_limit(values)
+          raise past ? PastLimit.new(message, of: self.class, field: past) : Violation.new(message)
         end
 
         # A text is kept as a plain String, whatever subclass of it was given, so that production and the prover agree on

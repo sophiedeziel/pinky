@@ -16,10 +16,10 @@ module Pinky
 
       class Claim < Data
         attr_reader on: kind | singleton(Operation) | singleton(Flow)
-        attr_reader rule: rule
+        attr_reader rule: rule | Limit
         attr_reader steps: Array[Step]
 
-        def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: rule, steps: Array[Step]) -> instance
+        def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: rule | Limit, steps: Array[Step]) -> instance
         def proved?: () -> bool
       end
 
@@ -29,19 +29,27 @@ module Pinky
         attr_reader gaps: Array[gap]
         attr_reader paths: Integer
         attr_reader questions: Integer
+        attr_reader seconds: Float
 
-        def self.new: (operation: singleton(Operation)?, findings: Array[Finding], gaps: Array[gap], paths: Integer, questions: Integer) -> instance
+        def self.new: (operation: singleton(Operation)?, findings: Array[Finding], gaps: Array[gap], paths: Integer, questions: Integer, seconds: Float) -> instance
         def proved?: () -> bool
       end
 
       class Finding < Data
-        attr_reader kind: :counterexample | :unconfirmed | :fault
+        attr_reader kind: :counterexample | :unconfirmed | :past_limit | :fault
+        attr_reader field: Symbol?
         attr_reader state: Aggregate?
         attr_reader input: values?
         attr_reader run: Run?
         attr_reader message: String
 
-        def self.new: (kind: :counterexample | :unconfirmed | :fault, state: Aggregate?, input: values?, run: Run?, message: String) -> instance
+        def self.new: (kind: :counterexample | :unconfirmed | :past_limit | :fault, state: Aggregate?, input: values?, run: Run?, message: String, ?field: Symbol?) -> instance
+        def initialize: (kind: :counterexample | :unconfirmed | :past_limit | :fault, state: Aggregate?, input: values?, run: Run?, message: String, ?field: Symbol?) -> void
+      end
+
+      class Limit < Data
+        def self.new: () -> instance
+        def sentence: () -> String
       end
 
       class NoCreation < Data
@@ -68,6 +76,8 @@ module Pinky
       @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
       @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
+      @past: Hash[singleton(Operation), Array[Finding]]
+      @told: Hash[[singleton(Operation), Symbol?], Set[Symbol]]
 
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
       def self.state: (kind aggregate, Hash[Symbol, top] values, Symbol? status) -> Aggregate
@@ -87,6 +97,9 @@ module Pinky
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
       def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
       def unproved: (gap gap) -> Step
+      def limits: () -> Array[Claim]
+      def now: () -> Float
+      def past_in_search: (singleton(Operation) operation) -> Array[Finding]
       def step: (singleton(Operation) operation, rule rule) -> Step
       def statuses: (singleton(Operation) operation) -> Array[Symbol?]
       def assumed: (singleton(Operation) operation, Symbol? status) -> Assumed

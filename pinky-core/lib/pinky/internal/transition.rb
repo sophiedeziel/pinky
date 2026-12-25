@@ -18,6 +18,11 @@ module Pinky
         def message(operation) = "#{operation} #{problem}.\nNext: #{next_step}"
       end
 
+      # What `judge` raises when the state after an event passes a field's limit, so that the proof can tell it from a
+      # rule that fails. A PastLimit of anything else, or one that a guard or a rule raises, stays as it is.
+      class StatePastLimit < PastLimit
+      end
+
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
       class BrokenRule < Violation
@@ -63,6 +68,14 @@ module Pinky
       # still judged, as in `run`, because Pinky derives it from the machine and the app doesn't write it (RFC 0004).
       def unguarded(before, input) = wrong_status(before) || play(before, input)
 
+      # Whether the machine refuses the call in this status, before any guard is asked (RFC 0004). An operation that
+      # creates has no status before, and one that reads emits nothing.
+      def refuses?(status)
+        machine = self.machine or return false
+
+        @operation.verb == :changes && @operation.emits.none? { |event| machine.allows?(status, event) }
+      end
+
       # The first rule that this step breaks, or nil.
       def broken_rule(before, after, input) = broken_rules(before, after, input).first
 
@@ -80,13 +93,12 @@ module Pinky
       def machine = @operation.aggregate.machine
 
       # The status guard, derived from the machine (RFC 0004): the refusal when no event the operation emits may happen in
-      # this status, or nil. An operation that creates has no status before, and one that reads emits nothing. The first
-      # event in `emits` decides the code, so that the same call always gets the same one.
+      # this status, or nil. The first event in `emits` decides the code, so that the same call always gets the same one.
       def wrong_status(before)
         return unless (machine = self.machine) && @operation.verb == :changes
 
         status = machine.status_of(before)
-        return if @operation.emits.any? { |event| machine.allows?(status, event) }
+        return unless refuses?(status)
 
         code, next_step = machine.refusal_for(@operation.emits.fetch(0))
         wanted = machine.statuses_for(@operation.emits).map { |name| words(name) }.join(" or ")
@@ -114,13 +126,23 @@ module Pinky
           machine = self.machine
           return wrong_move(machine, after, event) if machine && !machine.allows?(machine.status_of(after), event.class)
 
-          after = @operation.aggregate.evolve.apply(after, event)
+          after = state_after(after, event)
         end
         violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard." unless after
         rules = broken_rules(before, after, input, only)
         return broken(rules) unless rules.empty?
 
         Accepted.new(events:, after:, value: values_of(events))
+      end
+
+      def state_after(state, event)
+        @operation.aggregate.evolve.apply(state, event)
+      rescue PastLimit => e
+        raise e unless e.of == @operation.aggregate
+
+        past = StatePastLimit.new(e.message, of: e.of, field: e.field)
+        past.set_backtrace(e.backtrace.to_a) # where evolve built it
+        raise past
       end
 
       # Broken at the first rule, which `run` names, with the codes of all of them.
