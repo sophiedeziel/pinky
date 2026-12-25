@@ -1,0 +1,45 @@
+module Pinky
+  module Internal
+    module Signatures
+      class ModuleText
+        type called = singleton(Operation) | singleton(Flow) | singleton(Listing)
+
+        SENTENCE: String
+        RULE: String
+
+        @module: ::Module & Pinky::Module
+
+        def initialize: (::Module & Pinky::Module mod) -> void
+        def to_s: () -> String
+
+        private
+
+        def kind: [K < ::Class] (K base) -> Array[K]
+        def calls: () -> Array[String]
+        def event: (singleton(Event) event) -> Array[String]
+        def aggregate: (singleton(Aggregate) aggregate) -> Array[String]
+        def operation: (singleton(Operation) operation) -> Array[String]
+        def flow: (singleton(Flow) flow) -> Array[String]
+        def listing: (singleton(Listing) listing) -> Array[String]
+        def check: (called called) -> void
+        def values: (singleton(Value) value, Hash[Symbol, String] known) -> Array[String]
+        def evolve: (singleton(Aggregate) aggregate) -> Array[String]
+        def overloads: (String name, Array[String] types) -> Array[String]
+        def input: (Array[Field] fields) -> Array[String]
+        def interface: (String name, Hash[Symbol, String] readers) -> Array[String]
+        def asked: (called called) -> Array[Field]
+        def seen_through: (singleton(Operation) read) -> Hash[Symbol, String]
+        def state: (singleton(Aggregate) aggregate) -> Hash[Symbol, String]
+        def types: (Array[Field] fields) -> Hash[Symbol, String]
+        def statuses: (Machine machine) -> String
+        def fields: (Array[Field] fields, ?optional: bool) -> String
+        def record: (Hash[Symbol, String] types) -> String
+        def literal: (Symbol symbol) -> String
+        def plain?: (Symbol symbol) -> bool
+        def sight_name: (::Module kind) -> String
+        def short: (::Module named) -> String
+        def block: (String opening, Array[String] lines) -> Array[String]
+      end
+    end
+  end
+end
