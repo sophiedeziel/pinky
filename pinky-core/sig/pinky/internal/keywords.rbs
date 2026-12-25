@@ -8,7 +8,7 @@ module Pinky
 
       # escape: Ruby hands over whatever the unknown call was given.
       def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
-      def declaring?: (Thread::Backtrace::Location line) -> bool
+      def pinky_declaring?: (Thread::Backtrace::Location line) -> bool
       def pinky_keywords: () -> Array[Symbol]
       def pinky_body: () -> String
     end

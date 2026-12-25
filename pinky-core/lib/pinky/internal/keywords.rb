@@ -21,7 +21,7 @@ module Pinky
       def method_missing(name, ...)
         passed_on = caller_locations(1).to_a.take_while { |place| place.path.to_s.start_with?(OWN) }.size
         line = caller_locations(passed_on + 1, 1)&.first
-        meant = Names.closest(name, pinky_keywords) if line && declaring?(line)
+        meant = Names.closest(name, pinky_keywords) if line && pinky_declaring?(line)
         if meant
           # Raised from the app's line, and without a cause, which Ruby would print after this message.
           raise ArgumentError, "#{self} has no keyword #{name}, at #{line&.path}:#{line&.lineno}. Did you mean #{meant}?\n" \
@@ -42,7 +42,7 @@ module Pinky
 
       # Whether `line` is in a body that is running now, or in a block of it, such as `input`'s. A guard's block has
       # the label of the body it is written in too, but it runs later, when the body is done.
-      def declaring?(line)
+      def pinky_declaring?(line)
         body = line.base_label
         return false unless body&.start_with?(pinky_body)
 
