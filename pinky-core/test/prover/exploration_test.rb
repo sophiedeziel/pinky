@@ -238,6 +238,52 @@ class ExplorationTest < Minitest::Test
     worker&.kill
   end
 
+  def test_a_cleanup_that_waits_is_not_cut
+    lock = Mutex.new
+
+    assert_no_translation do |a|
+      lock.lock
+      a.gcd(2)
+    ensure
+      sleep(0.001)
+      Thread.pass
+      lock.unlock
+    end
+    refute_predicate lock, :locked?
+  end
+
+  # Pinky's own `dig` is what calls the lookup, and it is still the app's lookup.
+  def test_a_dig_in_another_thread_is_noticed
+    table = { 7 => true }.compare_by_identity
+    asked = answered = nil
+    worker = Thread.new do
+      loop do
+        next Thread.pass unless asked
+
+        value, = asked
+        asked = nil
+        answered = [table.dig(value)]
+      end
+    end
+
+    assert_no_translation do |a|
+      answered = nil
+      asked = [a]
+      Thread.pass until answered
+      answered.first
+    end
+  ensure
+    worker&.kill
+  end
+
+  # A walk in another thread kept its value, and this code uses it and rescues the error.
+  def test_a_value_that_another_thread_kept_ends_the_walk_that_uses_it
+    kept = nil
+    Thread.new { Exploration.paths(:b) { |b| kept = b } }.join
+
+    assert_no_translation { (kept < 1) rescue false }
+  end
+
   def test_two_checks_at_once_do_not_disturb_each_other
     lost = ->(a) { a.bit_length < 3 }
     clean = ->(a) { sleep(0.002); a < 1 }

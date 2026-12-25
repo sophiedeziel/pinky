@@ -17,6 +17,7 @@ module Pinky
 
         @walk: Walk?
         @calls_since: Integer
+        @stopped: bool
         @thread: Thread
         @raising_at: Integer?
 

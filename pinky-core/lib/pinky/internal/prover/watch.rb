@@ -94,6 +94,7 @@ module Pinky
 
         def initialize
           @calls_since = 0
+          @stopped = false
           @walk = nil
           @thread = Thread.current
           @raising_at = nil
@@ -112,6 +113,7 @@ module Pinky
         def over(walk)
           @walk = walk
           @calls_since = 0
+          @stopped = false
           @raising_at = nil
           yield
         ensure
@@ -149,12 +151,12 @@ module Pinky
 
         # Stops the code when another thread has ended the walk, since the code may be waiting for an answer that never
         # comes. At once where it waits. Anywhere else the next call may be the code's own cleanup, such as the unlock of a
-        # Mutex, so only once it has made many more.
+        # Mutex, so only once it has made many more. The same once the code was stopped, since its cleanup may wait too.
         def tell(walk, name)
           failure = walk.failure or return
 
           @calls_since += 1
-          raise Walk::Stopped, failure if WAITS.include?(name) || (@calls_since % PATIENCE).zero?
+          raise Walk::Stopped, failure if (WAITS.include?(name) && !@stopped) || (@calls_since % PATIENCE).zero?
         end
 
         # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
@@ -165,7 +167,9 @@ module Pinky
           reason, next_step = answers_without_asking(event.method_id, owner, event.self)
           return if reason.nil? || next_step.nil?
           return if STARTS[event.method_id]&.include?(owner) && owner == Thread.singleton_class
-          return if event.path.start_with?(PINKY) # Another proof, at work in its own thread.
+          # Another proof, which looks in its own thread for methods that the app changed (RubysOwn). Nothing else of Pinky's is
+          # let through: its `dig` makes lookups for the app.
+          return if BINDS.include?(event.method_id) && event.path.start_with?(PINKY)
 
           walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
                     next_step: "don't run that thread during the check, or #{next_step}")
@@ -222,8 +226,12 @@ module Pinky
           # A thread can use a value of an earlier walk, and answer the code of this one. A Stopped in another thread is of
           # another proof.
           case error
-          when Walk::Stopped then walk.note_stopped(error) if here
-          when Walk::StoppedElsewhere then walk.note_stopped(error) unless here
+          when Walk::Stopped
+            return unless here
+
+            @stopped = true
+            walk.note_stopped(error)
+          when Walk::StoppedElsewhere then walk.note_stopped(error)
           end
           return if by_the_code || !error.instance_of?(TypeError)
 
