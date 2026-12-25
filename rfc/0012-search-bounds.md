@@ -1,6 +1,6 @@
 # RFC 0012: Search bounds an app can set
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#75
@@ -8,7 +8,7 @@
   joins the public surface, and the contract file records how far a search got)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
-  how to choose them, 2026-12-24)
+  how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75)
 
 ## Summary
 
