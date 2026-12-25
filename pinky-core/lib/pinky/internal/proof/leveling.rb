@@ -51,7 +51,7 @@ module Pinky
           because = rule.because
           Levels::Guarantee.new(on: claim.on, rule:, level:, expected:, reason: (reasons.uniq.join("\n") unless level == :proved),
                                 pinkys:, accept:, because:, search: @bounds,
-                                problems: problems(rule, level, expected, [*wrong.map(&:message), *broken], reasons),
+                                problems: problems(rule, level, expected, [*wrong.map(&:message), *broken].compact, reasons),
                                 notes: notes(level, expected, accept, pinkys))
         end
 
