@@ -30,9 +30,12 @@ module Pinky
         end
         private_constant :Limited
 
-        # How many ways through a step are tried to show that a guard can refuse: it is asked of each guard that the search
-        # never saw refuse, and a few values show it.
-        GUARD_PATHS = 1_000
+        # How long the app's code may run to show that one guard can refuse. Without the guard it gets values that it was
+        # never written for, and may not end: then nothing is shown, and the finding stays.
+        GUARD_SECONDS = 5
+        # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
+        class OutOfTime < Interrupt; end
+        private_constant :OutOfTime
 
         def initialize(solver)
           @solver = solver
@@ -89,9 +92,10 @@ module Pinky
           # step can still fail.
           rules = [*aggregate.invariants, *operation.postconditions, aggregate.machine].compact
           walks = rules.empty? ? [nil] : rules
+          deadline = now + GUARD_SECONDS
           (creates ? [nil] : statuses(aggregate)).any? do |status|
             assumed = creates ? Assumed::NOTHING : assumed(aggregate, status)
-            walks.any? { |rule| refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input) }
+            walks.any? { |rule| refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input, deadline) }
           end
         end
 
@@ -166,16 +170,19 @@ module Pinky
         end
 
         # One rule, from one status. Each path on which something goes wrong is asked for values, and they are then played
-        # as plain Ruby. A path that the prover couldn't follow to its end is left, and shows nothing: without the guard the
-        # code may never end there, as a loop that the guard bounds, and a proof must not hang on it.
-        def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input)
+        # as plain Ruby. A path that the prover couldn't follow to its end is left, and shows nothing.
+        def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input, deadline)
           creates = operation.verb == :creates
-          found = paths([state, input], max_paths: GUARD_PATHS) do |fields, values|
-            before = Proof.state(operation.aggregate, fields, status) unless creates
-            next false if before && !assumed.allow?(before)
+          found = in_time(deadline) do
+            paths([state, input]) do |fields, values|
+              before = Proof.state(operation.aggregate, fields, status) unless creates
+              next false if before && !assumed.allow?(before)
 
-            wrong_without?(operation, guard, rule, before, operation.input.new(**values))
+              wrong_without?(operation, guard, rule, before, operation.input.new(**values))
+            end
           end
+          return false unless found
+
           limits = state.limits + input.limits + state.short + input.short
           found.any? do |path|
             outcome = path.outcome
@@ -186,7 +193,7 @@ module Pinky
 
             before = Proof.state(operation.aggregate, state.plain(answer.model, [], path.conditions), status) unless creates
             values = input.plain(answer.model, [], path.conditions)
-            really_wrong?(operation, guard, rule, before, values)
+            in_time(deadline) { really_wrong?(operation, guard, rule, before, values) }
           end
         end
 
@@ -215,12 +222,36 @@ module Pinky
             end
           end
         # A value that the solver chose may be larger than the app's code can build from: then nothing is shown.
-        rescue Violation, Run::Failure, NoMemoryError
+        rescue Violation, Run::Failure, NoMemoryError, SystemStackError
           false
         end
 
-        def paths(unknowns, max_paths: Prover::Exploration::MAX_PATHS)
-          Prover::Exploration.paths(*unknowns.flat_map(&:names), max_paths:) do |*integers|
+        # What the block gives, or nil when the deadline passes first. Only the app's code is run inside: the solver must
+        # never be stopped in the middle of a question.
+        def in_time(deadline)
+          left = deadline - now
+          return if left <= 0
+
+          walking = Thread.current
+          Thread.handle_interrupt(OutOfTime => :never) do
+            timer = Thread.new do
+              sleep left
+              walking.raise(OutOfTime)
+            end
+            begin
+              Thread.handle_interrupt(OutOfTime => :immediate) { yield }
+            ensure
+              timer.kill.join
+            end
+          end
+        rescue OutOfTime
+          nil
+        end
+
+        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+        def paths(unknowns)
+          Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
             values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(*values) } }
           end

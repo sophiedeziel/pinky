@@ -13,7 +13,10 @@ module Pinky
         # What stands for one field.
         type unknown = Prover::SymbolicInteger | Prover::SymbolicText | Prover::SymbolicId
 
-        GUARD_PATHS: Integer
+        GUARD_SECONDS: Integer
+
+        class OutOfTime < Interrupt
+        end
 
         @solver: Prover::Solver
         @assumed: Hash[[kind, Symbol?], Assumed]
@@ -28,10 +31,12 @@ module Pinky
         private
 
         def always?: (bool answer, *Limited unknowns) { (*Hash[Symbol, unknown]) -> bool } -> bool
-        def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input) -> bool
+        def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input, Float deadline) -> bool
         def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
         def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values) -> bool
-        def paths: (Array[Limited] unknowns, ?max_paths: Integer) { (*Hash[Symbol, unknown]) -> bool } -> Array[Prover::Path]
+        def in_time: [T] (Float deadline) { () -> T } -> T?
+        def now: () -> Float
+        def paths: (Array[Limited] unknowns) { (*Hash[Symbol, unknown]) -> bool } -> Array[Prover::Path]
         def statuses: (kind aggregate) -> Array[Symbol?]
         def assumed: (kind aggregate, Symbol? status) -> Assumed
         def own_making?: (kind aggregate) -> bool

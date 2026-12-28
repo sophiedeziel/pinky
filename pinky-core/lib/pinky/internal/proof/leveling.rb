@@ -266,10 +266,10 @@ module Pinky
           # An operation that the search never calls isn't helped by any bound.
           calls &= @called | @exposed
           return "expose one that does" if calls.empty?
-          return "raise states: in pinky.yml" unless @search.exhausted
-
           flows = @flow_parts.filter_map { |flow, parts| flow if calls.include?(flow) || !(parts & calls).empty? }
-          return NO_BOUND if (calls + flows).all? { |called| tried_at_once?(called) }
+          # They are tried in the first step, so a search that covered it gave them all it has.
+          return NO_BOUND if @search.steps_covered >= 1 && (calls + flows).all? { |called| tried_at_once?(called) }
+          return "raise states: in pinky.yml" unless @search.exhausted
 
           full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
           unless full.empty?
@@ -278,7 +278,9 @@ module Pinky
           end
           return @coverage.deeper ? "raise steps: in pinky.yml" : NO_BOUND if @coverage.full.empty?
 
-          @coverage.deeper ? "raise per_kind: or steps: in pinky.yml" : "raise per_kind: in pinky.yml"
+          # A kind was full, but not where these calls are made: whether more of it would give them other states, the search
+          # can't tell.
+          @coverage.deeper ? "raise per_kind: or steps: in pinky.yml" : "#{NO_BOUND.split(",").first}, or raise per_kind: in pinky.yml"
         end
 
         # Whether the search tries a call from the empty system with all it will ever give it: an operation or a flow that

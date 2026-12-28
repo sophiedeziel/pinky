@@ -512,6 +512,27 @@ class LevelsTest < Minitest::Test
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "at most a trillion times" })
   end
 
+  # The same, for a loop that asks nothing of an unknown value: only the time it takes can stop it.
+  def test_a_guard_that_keeps_out_an_endless_loop_doesnt_hang_the_proof
+    mod = bank(exposes: %i[open deposit withdraw spread])
+    account = mod.const_get(:Account)
+    moved = mod.const_get(:Moved)
+    mod.const_set(:Spread, Class.new(Pinky::Operation) {
+      changes account
+      emits moved
+      input { field :size, Integer, min: 0 }
+      requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
+      define_method(:decide) do |_account, input|
+        rate = input.size > 1000 ? 0 : 5
+        left = 10
+        left -= rate while left > 0
+        [moved.new(amount: 0)]
+      end
+    })
+
+    assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "the size is at most 1000" })
+  end
+
   # A counter at its field's limit, with no rule: without the guard the step fails, so the guard can refuse.
   def test_a_guard_that_keeps_a_field_within_its_limit_is_not_never_seen
     found = levels(VERSIONS)
