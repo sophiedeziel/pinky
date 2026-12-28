@@ -53,13 +53,12 @@ module Pinky
       private
 
       # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place. A
-      # flow's parts that create are counted in their order, as the search counts them.
+      # flow's parts that create are counted in their order, as the search counts them, and each id is the one its part
+      # made, whatever the flow answers under that name (#164).
       def play(step, made, &raised)
         values = step.values.transform_values { |value| made.fetch(value, value) }
         answer, created = call(step.operation, values)
-        # An operation or a flow answers with a hash; only a listing answers with rows.
-        value = answer.value
-        created.each { |name, kind| made[Run.made(kind, made.size + 1)] = value.fetch(name) } if value.is_a?(Hash)
+        created.each { |id| made[Run.made(id.kind, made.size + 1)] = id }
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
         raised&.call(e)
@@ -69,17 +68,25 @@ module Pinky
         Run.error(e)
       end
 
-      # Calls an operation or a flow, as an app does through its module, and gives its answer with the kind of each
-      # aggregate it creates, by the name it answers its id with, in order.
+      # Calls an operation or a flow, as an app does through its module, and gives its answer with the ids of the
+      # aggregates it created, in order.
       def call(called, values)
         if called < Flow
-          made = called.parts.select { |part| part.operation.verb == :creates }.to_h { |part| [part.id_name, part.operation.aggregate] }
-          return [Internal.run_flow(called, values), made]
+          created = none_created
+          answer = Internal.run_flow(called, values) { |ids| created = ids }
+          return [answer, created]
         end
         raise ArgumentError, "#{called} is neither an operation nor a flow" unless called < Operation
 
-        [Internal.call(called, values), called.verb == :creates ? { called.id_name => called.aggregate } : {}]
+        answer = Internal.call(called, values)
+        # An operation answers with a hash; only a listing answers with rows. No operation answers another value under
+        # the name of its own id.
+        value = answer.value
+        [answer, called.verb == :creates && value.is_a?(Hash) ? [value.fetch(called.id_name)] : []]
       end
+
+      # What a refused flow created. A method, so that the variable it starts has its type.
+      def none_created = []
 
       def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)
 

@@ -419,8 +419,7 @@ module Pinky
             next Answer.new(refusal: outcome.refusal)
           end
 
-          created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| outcome.value.fetch(part.id_name) }
-          change = read_back(transaction, ids.invert, reading.appended, created)
+          change = read_back(transaction, ids.invert, reading.appended, outcome.created)
           Answer.new(value: outcome.value)
         end
         # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read

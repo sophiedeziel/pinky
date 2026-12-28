@@ -6,7 +6,7 @@ module Pinky
       @store: _Store
 
       def initialize: (singleton(Flow) flow, _Store store) -> void
-      def run: (given values, ?Array[top] unnamed) -> Answer
+      def run: (given values, ?Array[top] unnamed) ?{ (Array[Id] created) -> void } -> Answer
     end
   end
 end
