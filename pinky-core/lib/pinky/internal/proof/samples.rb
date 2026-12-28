@@ -7,8 +7,8 @@ module Pinky
       # it. They show only that a rule can be false. That none of them makes it false shows nothing.
       module Samples
         INTEGERS = [0, 1, -1, 2, 3, 7, 10, -10, 100, -100, 1000, -1000, 100_000, -100_000].freeze
-        # A larger one isn't tried, not even a field's limit: one call such as 10**n then takes minutes and gigabytes, and
-        # nothing can stop it in the middle.
+        # A larger one is tried only when a field's limits leave nothing smaller: one call such as 10**n then takes minutes
+        # and gigabytes, and nothing can stop it in the middle.
         HUGEST = 100_000
         TEXTS = ["", "a", "b", " ", "A", "1", "-1", "a b", " a ", "a@b.co", "a,b.c/d", "é", "\n", "a" * 300, "a" * 10_001,
                  "a" * 100_001].freeze
@@ -47,8 +47,8 @@ module Pinky
           limits = [min, min && min + 1, max && max - 1, max].compact
           inside = [*limits, *INTEGERS].uniq.select { |number| (!min || number >= min) && (!max || number <= max) }
           small = inside.select { |number| number.abs <= HUGEST }
-          # A field whose limits are both beyond it is tried with them.
-          small.empty? ? limits : small
+          # A field whose limits are both beyond it is tried with what is near them.
+          small.empty? ? inside : small
         end
         private_class_method :combinations, :of
       end

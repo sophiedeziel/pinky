@@ -713,6 +713,26 @@ class LevelsTest < Minitest::Test
     end
   end
 
+  # A sample outside the limits would make it false, and no state has that.
+  def test_a_sample_outside_a_fields_limits_shows_nothing
+    found = levels(notes(revision: 200_000) { |n| n.revision.to_s == "200000" })
+
+    assert_equal [:searched, false], [found.rules.first.level, found.rules.first.pass?]
+  end
+
+  # The step is proved, and no run of the search made it: nothing checked the rule, so accept: :searched doesn't pass.
+  def test_a_rule_that_nothing_shows_can_be_false_and_no_run_reached_is_checked_at_runtime
+    mod = notes { |n| n.revision > 0 }
+    mod.const_get(:Write).class_eval do
+      requires("the title is the code", refusal: :wrong_code, next: "Use the code.") { |input| input.title == "42" }
+      ensures("the note is as asked", accept: :searched, because: "a test") { |note, _| note.revision.to_s.length > 0 }
+    end
+    rule = levels(mod).rules.last
+
+    assert_equal [:runtime, false], [rule.level, rule.pass?]
+    assert_match(/No run of the search accepted .*Write/, rule.reason)
+  end
+
   def test_a_postcondition_that_nothing_shows_can_be_false_is_not_proved
     found = levels(notes(ensure_that: proc { |note, _| note.revision.to_s.length > 0 }) { |n| n.revision > 0 })
 
@@ -747,16 +767,16 @@ class LevelsTest < Minitest::Test
   end
 
   # A note that is only created, with a revision of 1. The block is its invariant.
-  def notes(ensure_that: nil, &predicate)
+  def notes(ensure_that: nil, revision: 1, &predicate)
     Module.new do
       extend Pinky::Module
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :title, String })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {
         field :title, String
-        field :revision, Integer
+        field :revision, Integer, **(revision > 1 ? { min: revision, max: revision } : {})
         invariant("the note is numbered", &predicate)
-        evolve { creates(written) { |event| new(title: event.title, revision: 1) } }
+        evolve { creates(written) { |event| new(title: event.title, revision:) } }
       })
       const_set(:Write, Class.new(Pinky::Operation) {
         creates note

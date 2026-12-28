@@ -47,9 +47,9 @@ module Pinky
           wrong += named.to_a
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
-          unseen = unsearched(claim) || broken || failed_in_search(claim)
           proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
           untold = untold_reason(claim) if proved && untold?(claim)
+          unseen = unsearched(claim, proved_steps: !untold) || broken || failed_in_search(claim)
           level = if proved && !untold then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
@@ -175,15 +175,16 @@ module Pinky
 
         # Why the search didn't check the rule, or nil when it did. A rule is as strong as its weakest step (RFC 0007), so
         # the search must have accepted every operation whose step isn't proved, and created the aggregate an invariant or
-        # a machine is about, or accepted the flow whose postcondition it is.
-        def unsearched(claim)
+        # a machine is about, or accepted the flow whose postcondition it is. Where nothing shows that the rule checks
+        # anything, no step's proof counts: `proved_steps` is false, and every operation must have been accepted.
+        def unsearched(claim, proved_steps:)
           on = claim.on
           if on < Aggregate && !@coverage.created.include?(on)
             return "No run of the search created #{article(on)}, so it never checked this rule, #{@bounds.words}."
           end
           return unaccepted(on) if on < Flow && !@coverage.accepted.include?(on)
 
-          missed = claim.steps.reject(&:proved?).filter_map(&:operation).uniq.reject { |operation| @coverage.accepted.include?(operation) }
+          missed = claim.steps.reject { |step| proved_steps && step.proved? }.filter_map(&:operation).uniq.reject { |operation| @coverage.accepted.include?(operation) }
           return if missed.empty?
 
           "No run of the search accepted #{missed.join(", ")}, so the search never checked #{missed.size == 1 ? "its step" : "their steps"} " \

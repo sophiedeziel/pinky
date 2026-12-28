@@ -38,7 +38,7 @@ module Pinky
         NO_BOUND: String
         FLOW_VACUITY: String
 
-        def unsearched: (Claim claim) -> String?
+        def unsearched: (Claim claim, proved_steps: bool) -> String?
         def broken_in_search: (Claim claim) -> String?
         def failed_in_search: (Claim claim) -> String?
         def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
