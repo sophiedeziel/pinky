@@ -7,7 +7,8 @@
 - **Amends:** RFC 0001 (how an RFC chooses a name), RFC 0008 (`offers` becomes `exposes …, to: :flows`; "public surface"
   becomes "public API"), RFC 0006 ("history" becomes "event stream"), RFC 0013 ("kind" of file becomes plain words).
   RFC 0004, 0007, 0010, 0011, 0012 and 0014 change only in their wording
-- **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109)
+- **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109) · corrected migration
+  command (PR #132)
 
 ## Summary
 
@@ -214,11 +215,11 @@ None. No guarantee, and nothing about how a call is judged, changes.
 **Row 1 is the only one that touches an app's code.** From the app's folder:
 
 ```sh
-grep -rl '^ *offers ' app | xargs sed -i.bak -E 's/^( *)offers (.*)$/\1exposes \2, to: :flows/'
+grep -rl '^ *offers ' app | xargs sed -i.bak -E 's/^( *)offers (:[a-z0-9_]+(, *:[a-z0-9_]+)*)( *#.*)?$/\1exposes \2, to: :flows\4/' && find app -name '*.rb.bak' -delete
 ```
 
-It covers a line that names everything it offers. One continued on the next line, or with a comment at its end, is
-changed by hand. Then delete the `.bak` files and run the tests.
+It keeps a comment at the end of a line. A line that continues on the next one is left alone, and the app then says
+what to write. Then run the tests.
 
 | App | `offers` lines to change |
 |---|---|

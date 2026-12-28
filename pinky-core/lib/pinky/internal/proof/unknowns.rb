@@ -9,9 +9,8 @@ module Pinky
       class Unknowns
         # The longest text that is made to play a finding again.
         LONGEST = 100_000
-        # What a text is made of when the solver leaves it open: the first that the code doesn't ask about. Beside the blank
-        # characters of UTF-8, those of encodings that hardly any app names.
-        BLANK = [" ", "\t", "\n", "\v", "\f", "\r", "\0", *%w[UTF-16LE UTF-16BE UTF-32LE UTF-32BE].map { |name| " ".encode(name) }].freeze
+        # What a text is made of when the solver leaves it open: the first that the code doesn't ask about.
+        BLANK = [" ", "\t", "\n", "\v", "\f", "\r", "\0"].freeze
         LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
         private_constant :BLANK, :LETTERS
 

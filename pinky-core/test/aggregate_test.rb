@@ -205,19 +205,21 @@ class AggregateTest < Minitest::Test
     assert_equal [String, "abc", false, true], [text.class, text, text.empty?, text.frozen?]
   end
 
-  def test_an_event_or_a_state_with_a_text_that_ruby_cannot_read_is_a_violation
+  def test_an_event_or_a_state_with_a_text_that_is_not_utf8_is_a_violation
     opened = Class.new(Pinky::Event) { field :text, String }
-    ["abc\xFF", "abc".dup.force_encoding("UTF-7")].each do |text|
+    texts = ["ISO-8859-1", "Windows-1252", "Shift_JIS", "UTF-16LE"].map { |encoding| "abc".encode(encoding) }
+    [*texts, "abc\xFF", "abc".dup.force_encoding("UTF-7")].each do |text|
       kind = Class.new(Pinky::Aggregate) do
         attr_writer :text
         field :text, String
         evolve { creates(opened) { |event| new(text: event.text).dup.tap { |copy| copy.text = text } } }
       end
 
-      assert_match(/text must be text that Ruby can read/, assert_raises(Pinky::Violation) { opened.new(text:) }.message)
-      assert_match(/text must be text that Ruby can read/, assert_raises(Pinky::Violation) { kind.evolve.fold([opened.new(text: "a")]) }.message)
+      assert_match(/text must be UTF-8 text, .*\nNext: encode text as UTF-8 first/, assert_raises(Pinky::Violation) { opened.new(text:) }.message)
+      assert_match(/text must be UTF-8 text, .*\nNext: encode text as UTF-8 first/, assert_raises(Pinky::Violation) { kind.evolve.fold([opened.new(text: "a")]) }.message)
       assert_raises(Pinky::Violation) { kind.new(text:) }
     end
+    ["é".dup.freeze, "e".encode("US-ASCII")].each { |text| assert_equal text, opened.new(text:).text }
   end
 
   # A copy made by `dup` would run it after the limits were checked.

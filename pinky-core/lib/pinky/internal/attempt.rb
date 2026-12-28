@@ -27,8 +27,11 @@ module Pinky
         end
 
         id = Field.own_id(kind)
-        problem = declared.problem(values, [id, *declared.fields])
-        problem ? Input.refusal(problem) : [values[id.name], declared.new(**values.except(id.name))]
+        fields = [id, *declared.fields]
+        problem = declared.problem(values, fields)
+        return Input.refusal(problem, declared.next_step(values, fields)) if problem
+
+        [values[id.name], declared.new(**values.except(id.name))]
       end
 
       # A store may run this again (RFC 0006), so it changes nothing outside the transaction. With `guarded: false`, the

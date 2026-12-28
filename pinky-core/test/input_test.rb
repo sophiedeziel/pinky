@@ -41,14 +41,15 @@ class InputTest < Minitest::Test
     assert_equal "passengers must be at most 12, got 13", refusal(passengers: 13, name: "Ana").message
   end
 
-  # Bytes that aren't UTF-8 made a guard with `strip` raise, where the caller should be refused.
-  def test_a_text_that_ruby_cannot_read_is_refused
-    ["Ana\xFF", "\xFF", "Ana".dup.force_encoding("UTF-7"), "Ana".encode("UTF-16")].each do |name|
+  def test_a_text_that_is_not_utf8_is_refused
+    texts = ["ISO-8859-1", "Windows-1252", "Shift_JIS", "UTF-16LE"].map { |encoding| "Ana".encode(encoding) }
+    [*texts, "Qu\xE9bec", "Ana".b, "Ana".dup.force_encoding("UTF-7"), "Ana".encode("UTF-16")].each do |name|
       refused = refusal(passengers: 2, name:)
       assert_equal :invalid_input, refused.code
-      assert_match(/\Aname must be text that Ruby can read, and /, refused.message)
+      assert_match(/\Aname must be UTF-8 text, and /, refused.message)
+      assert_match(/\AEncode name as UTF-8 first, .*, and call again\.\z/, refused.next)
     end
-    ["Ana", "Zoé", "Ana\xFF".b, "Zoé".encode("UTF-16LE")].each { |name| assert_equal name, Board.input.judge(passengers: 2, name:).name }
+    ["Ana", "Zoé".dup.freeze, "Ana".encode("US-ASCII")].each { |name| assert_equal name, Board.input.judge(passengers: 2, name:).name }
   end
 
   def test_a_missing_input_is_refused
