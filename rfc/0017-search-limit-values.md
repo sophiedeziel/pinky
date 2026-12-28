@@ -116,7 +116,8 @@ three bounds.
 With `field_limits`, a guard that refuses only the values in between reads as never refused, and one that accepts only
 those reads as never accepted. So in such a search, a finding that something was never refused, accepted or seen names
 `values: field_limits_and_samples` for the module in its `Next:`. The missing values may be the reason, and raising
-`steps:` or `states:` gives no input a new value. Without this, an app could be told to remove a guard that works.
+`steps:` or `states:` gives no input a new value, though more steps may build a number in a state. Without this, an app
+could be told to remove a guard that works.
 
 ### In `pnk diff`
 
@@ -189,8 +190,8 @@ group is #140.
   "What is tried". Taken: the trade is stated under "When to use it", and "Linked modules that differ" is new. It will
   set this per module, never app-wide.
 - **tickoff (lead)** approves, with a final comment. Taken: "most apps never set this" comes before the example, the
-  level says that no value between the limits is tried (in printfarm's words, below), and `limits` became `field_limits`, since beside `steps:` and
-  `states:` it read as the search's own limits.
+  level says that no value between the limits is tried (in printfarm's words, below), and `limits` became
+  `field_limits`, since beside `steps:` and `states:` it read as the search's own limits.
 - **chirp (lead)** approves, with a final comment. Taken: it changes nothing without a field that has both limits.
   Whether a report should say so goes with the output of `pnk check` (#29). It found `limits` clear; the longer name is
   for the reader tickoff described.
