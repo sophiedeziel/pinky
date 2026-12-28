@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Pinky
-  # Pinky's own constants outside the public surface (RFC 0008, "Everything else is internal").
+  # Pinky's own constants outside the public API (RFC 0008, "Everything else is internal").
   module Internal
     # Makes the id that `key` names among the aggregates of `kind`. Only Pinky calls this, since the form of an id is
     # internal. `store` is the token of the store that makes it; without one, the id is of no store.

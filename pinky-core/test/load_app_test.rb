@@ -318,7 +318,7 @@ class LoadAppTest < Minitest::Test
     ferry
     open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Operation\n  reads Pass\n  emits Issue\nend\n"
     out = assert_refused(%r{app/passes/aggregates/void\.rb names Passes::.*Issue, which isn't loaded yet\.},
-                         "move the class in app/passes/aggregates/void.rb to the folder of its kind. If it is there already, correct the name.")
+                         "move the class in app/passes/aggregates/void.rb to the place for what it is: events.rb, aggregates/, operations/, flows/ or listings/. If it is there already, correct the name.")
     assert_includes out, "Loaded before it: each module's file, events."
   end
 

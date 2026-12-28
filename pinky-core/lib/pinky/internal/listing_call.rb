@@ -2,7 +2,7 @@
 
 module Pinky
   module Internal
-    # One call of a listing. Its input is judged first, as an operation's is. Then it folds every history of its kind in
+    # One call of a listing. Its input is judged first, as an operation's is. Then it folds every event stream of its kind in
     # one transaction, so that the answer comes from one moment (RFC 0006). It never goes through Call: a listing
     # decides nothing, so it has no guard, no event and no rule, and nothing is ever not found.
     #
