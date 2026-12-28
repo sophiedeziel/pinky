@@ -123,7 +123,9 @@ could be told to remove a guard that works.
 
 Going from `field_limits_and_samples` to `field_limits` is a **weakening**, even when the search then covers more steps:
 runs that were played are no longer played. The other way isn't one. RFC 0012's rule about fewer covered steps still
-applies.
+applies. Under `field_limits`, changing a field's `min:` or `max:` also changes the values tried, from `{1, 10}` to
+`{1, 20}` for example. The same comparison of what is tried catches it: a value that was tried before, is still valid and
+is no longer tried is a weakening (#145).
 
 ### When to use it
 
