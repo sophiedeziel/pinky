@@ -167,7 +167,10 @@ the edit isn't noticed. The checks run on the change merged with `main`, so the 
 approved.
 
 **The price is a time in between.** When a feature is extended, `main` doesn't do what its spec says until the second
-change is merged. The report shows that row as open, and `--strict` stops a release.
+change is merged. The report shows that row as open, and `--strict` stops a release. **An open row isn't held by the
+ratchet.** While `Board` waits for the crew's place, a change that drops another of its guards leaves the row open, as
+before. The module's own rules still hold. The rest is seen when the row has to be done again, so the second change
+should follow soon.
 
 ### A refactor
 
@@ -222,7 +225,8 @@ it is cut out of a larger description, and it can be checked alone.
 
 **A new feature, in a module that exists.** The ferry company wants to replace the ferry of a sailing while people
 board. What it needs is already a rule: no more passengers are aboard than the ferry carries. Step 2 writes this file.
-It is shortened here: `Schedule` and `Depart` have the same shape as `Board`.
+It is shortened here. `Depart` has the same shape as `Board`. `Schedule` creates, which "The numbers allowed, compared
+and tried" shows.
 
 ```tla
 ---- MODULE Crossings ----
@@ -428,12 +432,27 @@ Three sets of values are easy to mix up. Each one has its own place:
 - **Conformance compares every value that can be asked.** In `Operations`, it reads `passengers \in Board_passengers` as
   "any whole number", and never looks at the `.cfg`. So fewer values to try never weaken the promise. A limit that is
   off by one in the code is found: when the code allows 501, it answers `:full` where the spec says `:invalid_input`.
+- **A flow is only searched, so its limits are compared apart.** The limits of its input are declared in Ruby, on its
+  parts. Pinky compares them with the flow's `invalid_input` conditions, for every number, and runs nothing. The search
+  also tries a value past each limit, of the code and of the spec. Without this, a flow that allows 10 units would agree
+  with a spec that allows 11: the search of today tries 1, 2, 9 and 10.
 - **TLC tries the values of the `.cfg`,** and they should go past each limit. In a set of 1 to 500, no call would ever
   be refused as `:invalid_input`, and nobody would notice.
 - **A branch can't narrow an input.** `passengers \in 1..500` in `Operations`, a fixed value, or one value for two
   inputs, is exit code 2, with the line. What isn't allowed has to be refused by a condition with a label.
 - **TLC's `.cfg` can't hold a negative number.** For a limit of 0, the values are a definition in the `.tla`,
   `Board_passengers_tried == {-1, 0, 1}`, and the `.cfg` says `Board_passengers <- Board_passengers_tried`.
+- **Ids are different, since the store makes them.** `SailingIds` stands for any id in conformance, and for a few in
+  TLC. An operation that changes takes any of them, and refuses the unknown ones with `:not_found`.
+- **An operation that creates takes an id that isn't used yet.** The caller doesn't give it, so nothing is refused:
+
+  ```tla
+  \/ \E sailing_id \in SailingIds \ DOMAIN sailing, capacity \in Schedule_capacity : Schedule(sailing_id, capacity)
+  ```
+
+  `\ DOMAIN sailing` is the one narrowing that a branch may have, and an operation that creates must have it. A flow
+  that creates two takes two different ids: `second_id \in (SailingIds \ DOMAIN sailing) \ {first_id}`. Conformance
+  gives the new record the id that the code made.
 - **A call with a missing input, or one of another type,** isn't in the spec. Pinky refuses it before the operation is
   asked.
 
@@ -458,7 +477,7 @@ In a shop, `Checkout(2)` wrongly stores 3 units, and then a check on the shippin
 works, so the action did run. For this flow, the check is:
 
 ```tla
-\A units \in Checkout_units :
+\A order_id \in OrderIds \ DOMAIN order, units \in Checkout_units :
   LET order_1 == Place_after(order, order_id, units)
   IN (units \in 1..10 /\ Place_allowed(order, order_id, units)) => Place_ensures(order, order_1, order_id, units)
 ```
@@ -492,7 +511,9 @@ Board_after(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboa
 BoardTwice(sailing_id, first, second) ==
   LET sailing_1 == Board_after(sailing, sailing_id, first)
       sailing_2 == Board_after(sailing_1, sailing_id, second)
-  IN /\ Board_allowed(sailing, sailing_id, first)
+  IN /\ invalid_input:: first \in 1..500
+     /\ invalid_input__2:: second \in 1..500
+     /\ Board_allowed(sailing, sailing_id, first)
      /\ Board_allowed(sailing_1, sailing_id, second)
      /\ sailing' = sailing_2
      /\ UNCHANGED passes_pass
@@ -558,7 +579,9 @@ writes the parts it needs. Every copy is compared with the operation, so it can'
 | A postcondition, `…_ensures`, exported or written by a person | yes, on every call, with the values tried | yes: each call of the code has to keep it, by proof where it can |
 | What is marked `NotCompared` | yes | no. The rest of its row is. |
 
-**Whatever isn't checked or compared is named, with the reason.** It never counts as done.
+**Whatever isn't checked or compared is named, with the reason.** It never counts as done. A rule that only TLC checks,
+such as one about "eventually", is **"design only"**. The report lists it apart, with the last answer of `pnk spec`.
+`--strict` accepts it only when that answer is exit code 0.
 
 **When the part that Pinky reads can't say something, the spec names it.** One app keeps a list of names in a text, and
 asks whether a name is in it. Seven flows check that:
@@ -590,7 +613,7 @@ BlockList == [blocking:   NotCompared("a list kept in a text", SUBSET Handles),
 - **Whatever reads or changes it is checked in the design only, for that part.** What an action writes to it isn't
   compared, and the rest of the state after is. A guard that reads it is treated as if it were marked.
 - **A requirement or an invariant that reads it is "design only".** The report lists each one by name, with the reason.
-  It doesn't count as compared, and `--strict` accepts it.
+  It doesn't count as compared. `--strict` accepts it when `pnk spec` found it to hold.
 - **The gap is wider than for a guard:** code that forgets to write the field passes. Only the app's tests can find
   that.
 
@@ -770,7 +793,9 @@ no longer matches, even if only `pnk spec Passes` was run. `pnk diff` names both
 modules that use it.
 
 When a result doesn't match, `pnk check` says so, and how many states the last run played. `pnk check --strict` fails,
-and so does `pnk diff BASE --ratchet` on a defining change. An implementing change can't touch a saved result.
+and so does `pnk diff BASE --ratchet` on a defining change. **Both also fail when the saved result isn't exit code 0:**
+a rule that is broken in the design, or "can't tell", is never accepted. This matters most for what only TLC checks,
+since no row of the code would show it. An implementing change can't touch a saved result.
 
 #### Java, for the checks only
 
@@ -816,8 +841,8 @@ step. That is the proof's reasoning, over all values. The search tries only some
 
 **3. No step is left out.** Every action has its operation. Everything in the app that writes a specified aggregate is a
 step of `Next`: this module's operations and flows are in `Operations`, and what other modules do is allowed by
-`Environment`. So an environment that was made too narrow is found too. Fields, limits, inputs and statuses are the
-same.
+`Environment`. So an environment that was made too narrow is found too, by the search, with the values that it tries.
+Fields, limits, inputs and statuses are the same.
 
 **What can be called alone is compared, in both directions.** `Operations` has one branch for each operation and flow
 that the module exposes to callers and that writes. An operation that only flows can use, such as one with `exposes …,
@@ -929,9 +954,11 @@ Next: make Crossings::Board refuse with :full when more passengers board than th
 ```
 
 **One row for each thing the spec asks for,** in three groups: its requirements, the behaviour's own invariants and
-postconditions, and its actions. `Init` and `Environment` have a row only when the code does something that they leave
-out. Another group, "outside", holds what the module has and the spec doesn't: an operation or a flow that writes a
-specified aggregate, a field or a status. It isn't part of the count.
+postconditions, and its actions. `Init` has a row only when the code does something that it leaves out. **`Environment`
+always has one when it says something of other modules,** with its level and the values tried, since their flows are
+only searched. A rule that reads their records can't have a higher level than that row. Another group, "outside", holds
+what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a field or a status.
+It isn't part of the count.
 
 | Status | A requirement, an invariant or a postcondition | An action |
 |---|---|---|
@@ -962,8 +989,8 @@ What is outside the spec is always **open**: take it out of the module, or have 
 | Command | 0 | 1 | 2 |
 |---|---|---|---|
 | **`pnk check`** | The module's own rules and guards pass, **however far the spec is built**. | A finding in the module itself, as today. | There is no answer: a spec that can't be read or compared, or no Java. |
-| **`pnk check --strict`** | Also, every row is done, nothing is outside, and the spec was checked as it is now. | Also, one of those isn't so. | The same |
-| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. | Something did, or it mixes them. | There is no answer: no such commit, or a contract file that can't be read. |
+| **`pnk check --strict`** | Also, every row is done, nothing is outside, and `pnk spec` gave exit code 0 on the spec as it is now. | Also, one of those isn't so. | The same |
+| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. If it changes the spec, `pnk spec` gave exit code 0 on it. | Something did, or it mixes them. | There is no answer: no such commit, or a contract file that can't be read. |
 
 - **Progress is not a failure.** An agent runs `pnk check` many times on the way, and a half-built module can be merged.
 - **`--strict` is for the end:** for an agent, when it says that it is done, and for an app, before it releases. Without
@@ -980,7 +1007,7 @@ bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
 ```
 
 The first writes each row's status to the contract file. The second compares it with the file at the base commit. So the
-ratchet has no state of its own to keep or to merge.
+ratchet has no file of its own to keep or to merge.
 
 Before this change, `main` had 5 rows done, and `ChangeFerry` not built yet. So the module above gives:
 
@@ -1016,7 +1043,15 @@ No proof covers a flow, so nothing else would notice. So the contract file recor
 field by field. A value that was tried, and that the new limits still allow, may not disappear. That holds even when the
 change is compatible for callers. The report names the field and the values, and under it the rules of every module
 whose search was linked to this one. Nothing is flagged when every value is kept, or when the new limits no longer allow
-it. When an input itself is gone, issue #149 says what that means for callers.
+it.
+
+**The contract file remembers a value that the limits no longer allow.** Otherwise two changes could lose it with no
+word. From 10 to 2, the values 9 and 10 go, since they aren't allowed. From 2 to 20, the search tries 1, 2, 19 and 20,
+and nothing is lost compared with the change before. But 10 is allowed again, and nobody tries it. So `pnk check` keeps
+such a value in the list, marked as not allowed, until `lose:` drops it. Once it is allowed again, it has to be tried.
+The ratchet compares the whole list with the base commit's, so taking a value out of the file is seen.
+
+When an input itself is gone, issue #149 says what that means for callers.
 
 **Nearly every raised limit loses a value this way,** so `Next:` says what to do: keep trying the old ones, or accept
 the loss.
@@ -1032,7 +1067,9 @@ A rule whose sentence changes counts as gone, since Pinky can't tell whether it 
 was proved.
 
 **A defining change may reopen rows,** and `pnk diff` lists them, with the old and the new text. Pinky doesn't judge
-whether the new text asks for less: the person who approves it does. But nothing may disappear without a reason.
+whether the new text asks for less: the person who approves it does. But nothing may disappear without a reason. A new
+`NotCompared` has its reason in the spec itself, so it needs no entry in `pinky.yml`. `pnk diff` lists it as something
+that is no longer compared.
 
 - **A new feature** adds rows. The code can follow in several changes.
 - **Extending a feature** reopens a row, and the code follows.
@@ -1242,8 +1279,9 @@ answers 7 and then 8 (#151), a postcondition broken by one (#152), a bug that on
 change in an imported spec (#162). So are those of her second review: a part that breaks a rule before a later refusal,
 a deposit that changes nothing, an operation that is newly exposed, a flow that changes two passes, and a payment that
 is stuck after five steps. And that of her third: 0 and 501 passengers are refused as `:invalid_input` by TLC, by
-conformance and by the app, and a limit moved by one is found. The last is a mistake at 10 that the action and the code
-share, with an `_ensures` that says otherwise. Each comes with its correct twin.
+conformance and by the app, and a limit moved by one is found. Another is a mistake at 10 that the action and the code
+share, with an `_ensures` that says otherwise. The last is a limit that goes from 10 to 2, and then to 20. Each comes
+with its correct twin.
 
 ### Left to later RFCs
 
@@ -1662,3 +1700,7 @@ and tried". The maintainer had written the definition to answer #159, and the le
 
 Copilot's review of the same version found another gap: an `_ensures` was only checked by TLC, with the values it tries.
 **Taken:** it is checked on the code too, under "Conformance".
+
+**A review meant to break the text** then found five more places where a check could pass and its promise be false. All
+are corrected: a design that TLC found broken could pass `--strict`, a flow's limits were only searched, two changes
+could lose a tried value, an environment had no level, and nothing said how an operation that creates is written.
