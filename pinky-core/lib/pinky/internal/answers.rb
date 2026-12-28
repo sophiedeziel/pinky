@@ -52,7 +52,8 @@ module Pinky
           value = state.public_send(name)
           problem = typed&.problem(value)
           if problem
-            raise Violation, "#{reader} answered wrongly: #{problem}.\nNext: correct the method or the type in answers."
+            raise Violation, "#{reader} answered wrongly: #{problem}.\n" \
+                             "Next: #{typed&.next_step(value) || "correct the method or the type in answers"}."
           end
 
           [name, value]

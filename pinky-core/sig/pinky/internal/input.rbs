@@ -4,7 +4,7 @@ module Pinky
       REFUSED_NEXT: String
 
       def self.judge: (given values) -> (instance | Refusal)
-      def self.refusal: (String problem) -> Refusal
+      def self.refusal: (String problem, ?String? step) -> Refusal
       def self.for: (Class owner) -> singleton(Input)
       def self.of: (Class owner, Array[Field] fields) -> singleton(Input)
       def self.adopt: (Field field) -> void
