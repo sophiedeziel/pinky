@@ -9,7 +9,7 @@
   `spec/`)
 - **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
-  issues; revised 2026-12-28, after her second review)
+  issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review)
 
 ## Summary
 
@@ -227,11 +227,11 @@ It is shortened here: `Schedule` and `Depart` have the same shape as `Board`.
 ```tla
 ---- MODULE Crossings ----
 EXTENDS Integers, TLC
-CONSTANT SailingIds
+CONSTANTS SailingIds, Board_passengers
+ASSUME Board_passengers \subseteq Int
 VARIABLE sailing
 
 Sailing == [capacity: 1..500, aboard: Nat, status: {"boarding", "departed"}]
-Board_passengers == 1..500
 
 Init == sailing = <<>>
 
@@ -254,7 +254,16 @@ Sailing_1 == \A sailing_id \in DOMAIN sailing : sailing[sailing_id].capacity >= 
 ====
 ```
 
-In step 4, someone adds one action, and its line in `Operations`:
+**`Board_passengers` is the numbers that TLC tries, and not the numbers that are allowed.** The allowed ones are in the
+condition `invalid_input`, and nowhere else. The `.cfg` tries some on both sides of each limit:
+
+```text
+Board_passengers = {0, 1, 2, 500, 501}
+```
+
+So TLC sees that 0 and 501 are refused. See "The numbers allowed, compared and tried".
+
+In step 4, someone adds one action, its line in `Operations`, and the constant `ChangeFerry_capacity`:
 
 ```tla
 ChangeFerry(sailing_id, capacity) ==
@@ -361,6 +370,7 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 | A variable, such as `sailing`: a function from ids to records | The aggregate `Sailing` |
 | The set of records `Sailing`, with a set for each field | The fields, their types and limits, and the statuses |
 | `Board(sailing_id, passengers)` | The operation `Board`, its id and its inputs |
+| A constant `Board_passengers`, with its `ASSUME` | The input `passengers`, and its type |
 | A condition with a label, `full:: …` | When the call is refused, and with which code. The first one that is false gives the code. |
 | `sailing' = …` | The state after `decide` and `evolve` |
 | `Board_allowed(before, …)` and `Board_after(before, …)` | A part of a flow: when it is allowed, and the state after it (see "Flows") |
@@ -405,6 +415,28 @@ ChangeFerry(sailing_id, capacity) ==
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
+#### The numbers allowed, compared and tried
+
+Three sets of values are easy to mix up. Each one has its own place:
+
+| | For `passengers` | Where it is |
+|---|---|---|
+| **What can be asked:** every value of the input's type | every whole number | `ASSUME Board_passengers \subseteq Int`. For a text, it is `STRING`. |
+| **What is allowed** | 1 to 500 | the condition `invalid_input:: passengers \in 1..500` |
+| **What TLC tries** | 0, 1, 2, 500 and 501 | the constant `Board_passengers`, in the `.cfg` |
+
+- **Conformance compares every value that can be asked.** In `Operations`, it reads `passengers \in Board_passengers` as
+  "any whole number", and never looks at the `.cfg`. So fewer values to try never weaken the promise. A limit that is
+  off by one in the code is found: when the code allows 501, it answers `:full` where the spec says `:invalid_input`.
+- **TLC tries the values of the `.cfg`,** and they should go past each limit. In a set of 1 to 500, no call would ever
+  be refused as `:invalid_input`, and nobody would notice.
+- **A branch can't narrow an input.** `passengers \in 1..500` in `Operations`, a fixed value, or one value for two
+  inputs, is exit code 2, with the line. What isn't allowed has to be refused by a condition with a label.
+- **TLC's `.cfg` can't hold a negative number.** For a limit of 0, the values are a definition in the `.tla`,
+  `Board_passengers_tried == {-1, 0, 1}`, and the `.cfg` says `Board_passengers <- Board_passengers_tried`.
+- **A call with a missing input, or one of another type,** isn't in the spec. Pinky refuses it before the operation is
+  asked.
+
 #### A call and a step
 
 **A step is a change that was stored. A call is everything that led to it, or to a refusal.** Pinky sees calls. TLA+
@@ -428,18 +460,19 @@ works, so the action did run. For this flow, the check is:
 ```tla
 \A units \in Checkout_units :
   LET order_1 == Place_after(order, order_id, units)
-  IN Place_allowed(order, order_id, units) => Place_ensures(order, order_1, order_id, units)
+  IN (units \in 1..10 /\ Place_allowed(order, order_id, units)) => Place_ensures(order, order_1, order_id, units)
 ```
 
-The check on the shipping isn't in it, since it comes later. TLC finds the 3 this way, and doesn't when it looks at
-steps only. It also finds a deposit that leaves the balance as it was.
+The flow's own input is judged first, so a call with 11 units isn't blamed for what it would store. The check on the
+shipping isn't in it, since it comes later. TLC finds the 3 this way, and doesn't when it looks at steps only. It also
+finds a deposit that leaves the balance as it was.
 
 - **Pinky writes these checks itself, each time that `pnk spec` runs,** from the actions and the `_ensures` in the spec.
   Nobody has to write them, or to change them with a flow.
 - **A requirement is about what is stored.** So it is checked on states and steps, and never between two parts: nobody
   can see that state. "A deposit raises the balance" is about a call, so it is written as `Deposit_ensures`, in the
-  behaviour. A person can add one that the code doesn't have. The code then keeps it too, once it conforms, since the
-  whole state after each call is compared.
+  behaviour. A person can add one that the code doesn't have. Conformance then checks it on the code too (see
+  "Conformance").
 - **With a bound on steps,** a call is only tried where one more step is within the bound.
 
 #### Flows
@@ -522,7 +555,7 @@ writes the parts it needs. Every copy is compared with the operation, so it can'
 | `Init`, and what `Environment` says of other modules of the app | it starts from them | yes: the code may do nothing that they leave out |
 | What `Environment` says of outside systems, and the variables in a definition called `Outside`, such as messages on their way | it starts from them | no: Pinky has no concept for them |
 | "Eventually", and fairness | yes, when every state was reached (see "Checking a spec") | no |
-| A postcondition of the code, exported as `…_ensures` | yes, on every call | the code's own check already does |
+| A postcondition, `…_ensures`, exported or written by a person | yes, on every call, with the values tried | yes: each call of the code has to keep it, by proof where it can |
 | What is marked `NotCompared` | yes | no. The rest of its row is. |
 
 **Whatever isn't checked or compared is named, with the reason.** It never counts as done.
@@ -619,6 +652,10 @@ with an id that wasn't used before, since `Init` is empty.
 - **When that comparison can't be made,** each rule about a step that reads those records says "not established", with
   the reason. It isn't done.
 
+**The same separation holds for the other modules' records.** `Passes_Pass_any` takes each field from a constant, such
+as `Passes_Pass_rides`, and keeps the records that the rules allow. TLC tries the values of the `.cfg`, and conformance
+takes every number.
+
 **`Init` is the empty system, since that is how an app starts.** The other module's records come to be through the
 environment. The `.cfg` gives a few of them to try, such as one active pass and one that has ended. With none, a flow
 that needs one would never run.
@@ -656,11 +693,22 @@ with 14 inputs, it means 250 million calls. So the export takes few, and the rig
 - enough for each action to run at least once, such as an amount that pays for an order that it opens;
 - short texts, with the text limits made small to match.
 
-It counts the calls first, and says when there are too many. A person can change the values. The real ranges stay in the
-`.tla`, each as a definition that the `.cfg` replaces, such as `Board_passengers == 1..500`. Conformance reads only the
-`.tla`, so fewer values never weaken the promise. **The export has to write these definitions, since nobody would by
-hand.** One of the apps did it for two operations with 26 inputs: 27 definitions, and as many lines in the `.cfg`. TLC
-then reached 2,193 states in 4 seconds, where fixed inputs gave 1,893 in 1.
+It counts the calls first, and says when there are too many. A person can change the values.
+
+**The export writes one constant for each input,** with its `ASSUME`, and its values in the `.cfg`. Nobody would by
+hand: one of the apps has 26 inputs in two operations.
+
+**Values past the limits cost calls, and no states,** since a refused call changes nothing. But the calls multiply with
+each input. On that app's spec:
+
+| Values past the limits | Calls of the largest operation, from one state | TLC |
+|---|---|---|
+| for no input | 2,048 | 2,193 states, 14 seconds |
+| below and above, for one input of each operation | 4,096 | the same 2,193 states, 17 seconds |
+| above only, for every input with limits | 472,392 | stopped after 2 minutes, not finished |
+
+So when there are too many calls, the export leaves some of these values out, and `pnk spec` names the limits that it
+never went past. Conformance compares them all the same.
 
 **How well the export can choose the values isn't tested yet.** When it chooses badly, `pnk spec` says which actions
 never ran.
@@ -733,9 +781,10 @@ it, and an app without a spec never does.
 - **Nothing to install by hand.** Pinky uses the Java that is there. Without one, both commands stop with exit code 2,
   and name the command that fetches one: `pnk spec --fetch-java`. It keeps a pinned version in a folder of its own,
   after checking its fingerprint. That is a download of about 48 MB, once per machine.
-- **TLC stops at numbers above 32 bits,** even one that nothing uses. A larger limit is written as a product in the
-  spec, and the `.cfg` replaces it. So a shop's real amounts aren't tried on the design. They are proved on the code,
-  and the report says so on each row.
+- **TLC stops at numbers above 32 bits,** even one that nothing uses. A larger limit is a definition of its own, written
+  as a product, such as `MaxKey == 67108864 * 134217728 - 1`. The `.cfg` puts a small one in its place, `MaxKey = 3`,
+  for TLC only. So a shop's real amounts aren't tried on the design. They are proved on the code, and the report says so
+  on each row.
 - **A new library, `pinky-tla`,** holds the export, `pnk spec` and conformance, with TLC inside. An app adds it for
   development only.
 
@@ -747,7 +796,8 @@ So there are four parts. The next section says how they are reported.
 
 **1. The code starts where the spec starts.** The empty store is one of the states of `Init`.
 
-**2. Every step of the code is a step of `Next`.** From every state that the module's rules allow, and with every input:
+**2. Every step of the code is a step of `Next`.** From every state that the module's rules allow, and with every input
+that can be asked, allowed or not:
 
 - where the spec allows the call, the operation accepts, and **the whole state** after it is one that the spec allows,
   with everything else unchanged;
@@ -758,9 +808,8 @@ So there are four parts. The next section says how they are reported.
 effect, `Next` holds for that change, through `Mark(1)`. Comparing `Mark(2)` with its own branch finds it.
 
 **When only the branch leaves a call out, and no labelled condition is false,** the spec doesn't say how to refuse it.
-That is a spec that Pinky can't compare: exit code 2, with the line. So a branch offers each input its real range, by a
-definition, and a condition with a label says what is refused. A fixed value, one value used for two inputs, or a range
-that only the `.cfg` knows, are errors for this reason.
+That is a spec that Pinky can't compare: exit code 2, with the line. So a branch takes each input from its own constant,
+and a condition with a label says what is refused (see "The numbers allowed, compared and tried").
 
 Starting from every state that the rules allow covers every state that a run can reach, since the rules hold after each
 step. That is the proof's reasoning, over all values. The search tries only some.
@@ -788,6 +837,13 @@ drops a check is found, however deep the search would have to go to notice.
 satisfy all the module's rules and break it. This way it is also enforced at runtime, because the module's rules are. A
 rule about a step is compared with what each operation does. The level is the lowest among what it rests on. For the
 rest, the search says how many states break it. When no run could have broken it, the row says so.
+
+**Each `_ensures` of the spec is checked on the code itself.** Agreeing with the action isn't enough, since the action
+can have the same mistake. Say that boarding adds nobody when 10 people board, in the action and in the code. TLC tries
+1, 2, 19 and 20, and finds nothing. The code does what the action says for every number, so that comparison is proved.
+And yet "everyone boarding is aboard" is false for 10. So Pinky asks the same of the code, for every value: from any
+state that the rules allow, an accepted call keeps the `_ensures`. That finds the 10. For a flow, it is searched, and
+the row gives the calls that were tried.
 
 **A requirement about several aggregates is compared one step at a time.** In a shop, one rule guards the money: an
 order's payments add up to what the order says it was paid. No run of the search is long enough to break it. So the
@@ -872,12 +928,12 @@ Next: make Crossings::Board refuse with :full when more passengers board than th
       If the spec is what's wrong, stop and say so: it changes on its own, with a person's approval.
 ```
 
-**One row for each thing the spec asks for,** in three groups: its requirements, the behaviour's own invariants, and its
-actions. `Init` and `Environment` have a row only when the code does something that they leave out. Another group,
-"outside", holds what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a
-field or a status. It isn't part of the count.
+**One row for each thing the spec asks for,** in three groups: its requirements, the behaviour's own invariants and
+postconditions, and its actions. `Init` and `Environment` have a row only when the code does something that they leave
+out. Another group, "outside", holds what the module has and the spec doesn't: an operation or a flow that writes a
+specified aggregate, a field or a status. It isn't part of the count.
 
-| Status | A requirement or an invariant | An action |
+| Status | A requirement, an invariant or a postcondition | An action |
 |---|---|---|
 | **not built yet** | It reads a field or an aggregate that the module doesn't have. | Its operation or flow is missing, or a field or a refusal code that it names. |
 | **open** | A reached state breaks it: how many, and the shortest run. Or none does, but no rule of the module promises it: the report shows a state that the module's rules allow and the spec doesn't. | A call does something else than the spec says: how many, the first one, and what differs. Or the prover can't follow it, and nobody has accepted that yet. Or no call got through. |
@@ -1153,10 +1209,10 @@ this order, each is one issue for one person.
 | # | Issue | Needs |
 |---|---|---|
 | 1 | **The slice:** what it holds, from the declarations, with its boundary | — |
-| 2 | **The export:** from the prover's terms to TLA+, with the answers that later parts use, the postconditions, and the `.cfg` | 1 |
+| 2 | **The export:** from the prover's terms to TLA+, with the answers that later parts use, the postconditions, a constant for each input, and the `.cfg` | 1 |
 | 3 | **`pinky-tla`:** TLC and SANY, finding Java and `--fetch-java`, and reading SANY's XML into plain data, with an error and its line for anything outside the part that Pinky reads | — |
 | 4 | **`pnk spec`:** the requirements, the actions that never ran, the conditions that never refused, the checks on each call, "eventually" with every state, the saved result with its fingerprint, and `Blank`, `Sum`, `Count` and `NotCompared` | 3, #135 |
-| 5 | **Conformance of operations and requirements,** by proof: `Init`, each call with its own branch of `Operations`, what is exposed, and rules about a step, with the round trip as its test | 2, 3 |
+| 5 | **Conformance of operations and requirements,** by proof: `Init`, each call with its own branch of `Operations`, for every value that can be asked, what is exposed, each `_ensures`, and rules about a step, with the round trip as its test | 2, 3 |
 | 6 | **Conformance of flows:** their parts, then one step from the states that the rules allow. The same steps check the environment and the requirements about several aggregates. | 5 |
 | 7 | **The progress report** in `pnk check`, with the meanings and `--strict` | 4, 5, #29 |
 | 8 | **The ratchet,** in every module: rules, levels, the search and its values, constants, `ratchet:` and `defining:` in `pinky.yml`, and refusing a mixed change | 7, #27 |
@@ -1185,7 +1241,9 @@ answers 7 and then 8 (#151), a postcondition broken by one (#152), a bug that on
 `Mark(1)` (#159), two flows that differ at 10 (#160, with `--refactor`), two rules with one sentence (#161), and a
 change in an imported spec (#162). So are those of her second review: a part that breaks a rule before a later refusal,
 a deposit that changes nothing, an operation that is newly exposed, a flow that changes two passes, and a payment that
-is stuck after five steps. Each comes with its correct twin.
+is stuck after five steps. And that of her third: 0 and 501 passengers are refused as `:invalid_input` by TLC, by
+conformance and by the app, and a limit moved by one is found. The last is a mistake at 10 that the action and the code
+share, with an `_ensures` that says otherwise. Each comes with its correct twin.
 
 ### Left to later RFCs
 
@@ -1267,8 +1325,15 @@ did too.
 conformance of whole flows, of sums, of `Init` and of the environment, that a guard marked `NotCompared` was seen to
 refuse, and an app's process for holding a defining change.
 
-**The apps' trial specs need a change to be compared.** Three of the four apps take the range of some inputs from the
-`.cfg` alone, and the fourth fixes some. The real ranges have to go in the `.tla`, as the export writes them.
+**What Sophie's third review found was tried too.** With the constant, TLC refuses 2,026 of the 5,065 calls of `Board`
+that it tries as `:invalid_input`, which are those with 0 and 501. The sketch of conformance was changed to take every
+whole number. It proves that the ferry does the same as its spec, and finds a limit of 499, of 501, or none. The app
+itself refuses -1, 0 and 501 with that code. The sketch takes the inputs from the Ruby operation. It doesn't read the
+`ASSUME` or the branches of `Operations` yet. With the mistake at 10 in both the action and the code, TLC and the
+comparison of the action found nothing, and checking the `_ensures` on the code found it.
+
+**The apps' trial specs need a change to be compared.** Each input needs its constant. Three of the four apps took some
+ranges from the `.cfg` alone, and the fourth fixed some inputs.
 
 ## Prior art
 
@@ -1562,10 +1627,10 @@ that Pinky's tests compare it with TLC on real specs. All taken.
   comparison works when they fit.
 - **tickoff** gave a real flow where an answer decides where a task goes (#151). It is the second example under "Flows".
 - **printfarm** asked what the implementer does when a new feature makes the search cover less, and that the `Rakefile`
-  and `bin/` be protected. Both taken. It also tried real ranges on its own spec, and found that only the export could
-  write so many definitions.
-- **tickoff** pointed out that a refusal's code is compared, and only its words aren't. Taken. It also noted that a real
-  range on an input can hide a dead guard, which is why the list of conditions that never refused matters.
+  and `bin/` be protected. Both taken. It also tried a definition for each input on its own spec, and found that only
+  the export could write so many. They are constants now (see "Sophie's third review").
+- **tickoff** pointed out that a refusal's code is compared, and only its words aren't. Taken. It also noted that an
+  input's limits can hide a dead guard, which is why the list of conditions that never refused matters.
 - **storefront** asked that the limit on its sum be named once. Taken, under "What conformance can't see".
 - **All four** land their changes without pull requests. So the guarantee is no longer worded in terms of them.
 
@@ -1586,3 +1651,14 @@ state transition."
 | The crew's seat needs more than two guards | The example adds the two rules | "An example, from start to end" |
 | An answer isn't input from the caller | The part that takes it checks it | "Flows" |
 | TLC and Ruby count an emoji differently | Such a text is refused | "The part of TLA+ that Pinky reads" |
+
+### Sophie's third review
+
+She found one more blocking problem. The text gave each input a definition, `Board_passengers == 1..500`, for three
+things at once: what can be asked, what is allowed, and what TLC tries. So no call was ever out of range, and
+`:invalid_input` could never be seen. She asked for three separate things: "the full raw input universe", "the labelled
+valid-range predicate" and "a declared finite sampling constant". **All three taken,** in "The numbers allowed, compared
+and tried". The maintainer had written the definition to answer #159, and the leads had approved it.
+
+Copilot's review of the same version found another gap: an `_ensures` was only checked by TLC, with the values it tries.
+**Taken:** it is checked on the code too, under "Conformance".
