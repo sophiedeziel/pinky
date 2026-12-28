@@ -33,8 +33,9 @@ module Pinky
         attr_reader exhausted: bool
         attr_reader steps_covered: Integer
         attr_reader accepted: Set[singleton(Flow)]
+        attr_reader coverage: Coverage
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)]) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
         def self.counted: (Integer number, String noun) -> String
         def self.grouped: (Integer number) -> String
         def stopped_early: () -> String?
@@ -68,6 +69,7 @@ module Pinky
       @attempts: Hash[singleton(Operation), Attempt]
       @runs: Hash[singleton(Flow), FlowRun]
       @found: Hash[Array[top], Finding]
+      @record: Recorder
       @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
@@ -85,17 +87,18 @@ module Pinky
       def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, Integer covered) -> Result
+      def coverage: () -> Coverage
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
-      def play: (singleton(Operation) operation, system system, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
+      def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
       def accepted: (singleton(Operation) operation, Aggregate? before, Hash[Symbol, field_value] given, Array[Run::Step] steps) -> Transition::Accepted?
       def taken: (Array[Run::Step] steps, singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> Array[Run::Step]
       def known: (Aggregate state) -> Aggregate
       def after: (system system, histories histories, Id id, Transition::Accepted accepted) -> reached
       def unchanged: () -> Hash[Id, Set[Aggregate?]]
-      def play_flow: (singleton(Flow) flow, system system, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> Change?
+      def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> Change?
       def caught: (Array[Run::Step] steps) { () -> Change? } -> Change?
       def flow_change: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> Change?
       def kept: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]

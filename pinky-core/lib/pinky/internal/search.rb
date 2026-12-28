@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "search/coverage"
+
 module Pinky
   module Internal
     # Plays runs from the empty system, within bounds, and checks every rule after every step (RFC 0007). It calls the
@@ -21,8 +23,9 @@ module Pinky
       # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
       # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
       # it completed, so every state reachable in that many steps was reached and checked (RFC 0012). `exhausted` is false
-      # when it stopped at the most states; when it is true, the steps covered are the bounds'.
-      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted) do
+      # when it stopped at the most states; when it is true, the steps covered are the bounds'. `coverage` is what it
+      # reached on the way (#26).
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted, :coverage) do
         # @implements Result
 
         # What a person reads of a search that stopped at its cap, on lines of its own, or nil when it finished. It never
@@ -121,6 +124,7 @@ module Pinky
         @flow_steps = Hash.new
         @known = Hash.new
         @runs = Hash.new
+        @record = Recorder.new
         @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
       end
 
@@ -151,6 +155,7 @@ module Pinky
             end
           end
         end
+        @record.deeper unless level.empty?
         result(seen.size, @bounds.steps)
       end
 
@@ -159,7 +164,9 @@ module Pinky
       # bounds allow.
       def flow_calls(flow, system)
         created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
-        return [] if created.tally.any? { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+        over = created.tally.select { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
+        over.each_key { |kind| @record.full(flow, kind) }
+        return [] unless over.empty?
 
         flow.plan.input.fields.reduce([no_values]) do |given, field|
           given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
@@ -173,8 +180,10 @@ module Pinky
       # `covered` is the last level completed: fewer than the bounds' steps only for a search that stopped.
       def result(states, covered)
         Result.new(findings: @found.values, bounds: @bounds, states:, exhausted: covered == @bounds.steps,
-                   steps_covered: covered, accepted: @accepted)
+                   steps_covered: covered, accepted: @accepted, coverage:)
       end
+
+      def coverage = @record.coverage
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
@@ -185,7 +194,7 @@ module Pinky
         changed = unchanged
         @operations.each do |operation|
           calls(operation, system).each do |values|
-            id, accepted = play(operation, system, values, steps)
+            id, accepted = play(operation, system, histories, values, steps)
             next unless accepted
 
             # A call that leaves its aggregate as another call from this state already left it, or as it was, leads to
@@ -201,7 +210,7 @@ module Pinky
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = taken(steps, flow, values)
-            change = play_flow(flow, system, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
+            change = play_flow(flow, system, histories, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
             next unless change
 
             @accepted << flow
@@ -213,7 +222,10 @@ module Pinky
       # Every input that the bounds give for one operation, with its own id first unless it creates.
       def calls(operation, system)
         own = if operation.verb == :creates
-                return [] if system.keys.count { |id| id.kind == operation.aggregate } >= @bounds.per_kind
+                if system.keys.count { |id| id.kind == operation.aggregate } >= @bounds.per_kind
+                  @record.full(operation, operation.aggregate)
+                  return []
+                end
 
                 [no_values]
               else
@@ -276,24 +288,38 @@ module Pinky
       # same thing from every system state, and it is played once in a search (#117): the app's code runs, and what it
       # came to is kept. A call that went wrong was found then, by the shortest run, and playing it again would only
       # find the same thing by a longer one, which `found` drops.
-      def play(operation, system, values, steps)
+      #
+      # What the search reached (#26) is taken down when a call is played, and that is enough: it is kept in sets, and
+      # everything a call adds to them follows from the call alone, or was added when the rest of the system was reached.
+      # So a call that is known already would add nothing.
+      def play(operation, system, histories, values, steps)
         id = values[operation.id_name]
         id = nil unless id.is_a?(Id)
         before = id && system.fetch(id)
         given = id ? values.except(operation.id_name) : values
         played = (@played[operation] ||= Hash.new.compare_by_identity)[before] ||= Hash.new
-        [id, played.fetch(given) { played[given] = accepted(operation, before, given, taken(steps, operation, values)) }]
+        return [id, played[given]] if played.key?(given)
+
+        outcome = played[given] = accepted(operation, before, given, taken(steps, operation, values))
+        # Here, and not where the state is yielded: a call that leaves its aggregate as it was reaches no new state, and
+        # its events may still take a line of the machine.
+        @record.step(system, histories, after(system, histories, id || Run.made(operation.aggregate, system.size + 1), outcome)) if outcome
+        [id, outcome]
       end
 
       # What the call does when it is accepted and isn't a read, or nil. What goes wrong is kept as a finding.
       def accepted(operation, before, given, steps)
         input = operation.input.new(**given)
         outcome = Transition.new(operation).judge(before, input)
+        @record.refused(operation, outcome) if outcome.is_a?(Refusal)
         # A read changes no state, so no rule can make its refusal justified: its guards are played, and one that raises
         # or gives something other than true or false is still found, but its refusal isn't judged (#74).
         return if outcome.is_a?(Refusal) && operation.verb == :reads
         return judge(outcome, operation, before, input, steps) if outcome.is_a?(Refusal)
         return broke(outcome, operation, steps) if outcome.is_a?(Transition::Broken)
+
+        # Before a read returns: it changes no state, and is accepted all the same (#26).
+        @record.accepted(operation)
         return if operation.verb == :reads
 
         outcome.with(after: known(outcome.after))
@@ -315,7 +341,7 @@ module Pinky
       # system state, and it is played once in a search (#117), as an operation is (`play`): `@flow_steps` knows each
       # step played by what it loaded. The store is seeded first all the same, so that seeding which raises stays a
       # finding of this step.
-      def play_flow(flow, system, values, steps)
+      def play_flow(flow, system, histories, values, steps)
         caught(steps) do
           scratch = yield
           # A flow that creates counts its new ids from the size of the system, so it is known by that too.
@@ -327,6 +353,8 @@ module Pinky
           reading = Reading.new(scratch.seeded.invert, system)
           change = caught(steps) { flow_change(flow, scratch, reading, values, steps) }
           played.keep(reading.read, change)
+          # What it reached is taken down here, when it is played, as an operation's is (`play`).
+          @record.step(system, histories, change.from(system, histories)) if change
           change
         end
       end
@@ -335,6 +363,7 @@ module Pinky
       def caught(steps)
         yield
       rescue Transition::BrokenRule => e
+        @record.broke(e.rules)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)
       rescue Violation => e
         found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
@@ -353,6 +382,7 @@ module Pinky
           watched = reading.on(transaction)
           outcome = flow_run(flow).run(watched, input)
           if outcome.is_a?(FlowRun::Refused)
+            @record.refused(outcome.part, outcome.refusal)
             refused = refusal(outcome, watched)
             next Answer.new(refusal: outcome.refusal)
           end
@@ -369,6 +399,8 @@ module Pinky
           return judge(named, part, before, judged, steps, kept: kept(flow, scratch, reading, values, at, named.code))
         end
 
+        # A flow that changed something was accepted, and so was each of its parts (#26).
+        @record.accepted(flow, *flow.parts.map(&:operation)) if change
         change
       end
 
@@ -458,6 +490,7 @@ module Pinky
 
       # The message is the one `run` raises, so that the replay gives it too.
       def broke(broken, operation, steps)
+        @record.broke(broken.rules)
         message = broken.message(operation)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message:), rule: broken.rule, by: operation)
       end

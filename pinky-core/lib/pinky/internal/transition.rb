@@ -10,8 +10,9 @@ module Pinky
 
       # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
       # refusal that the rule names, or nil. `codes` are those of every rule the call breaks, so that the search judges a
-      # refusal against all of them, not only the first one written (RFC 0004, "Guards and rules", #68).
-      Broken = Data.define(:rule, :code, :codes, :problem, :next_step) do
+      # refusal against all of them, not only the first one written (RFC 0004, "Guards and rules", #68). `rules` are
+      # those rules, so that none of them is called searched (#26).
+      Broken = Data.define(:rule, :code, :codes, :rules, :problem, :next_step) do
         # @implements Broken
 
         # What production raises.
@@ -21,13 +22,14 @@ module Pinky
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
       class BrokenRule < Violation
-        # The rule, and the operation or the flow that breaks it.
-        attr_reader :rule, :by
+        # The rule, the operation or the flow that breaks it, and every rule it breaks.
+        attr_reader :rule, :by, :rules
 
-        def initialize(message, rule:, by:)
+        def initialize(message, rule:, by:, rules: [rule])
           super(message)
           @rule = rule
           @by = by
+          @rules = rules
         end
       end
 
@@ -40,7 +42,7 @@ module Pinky
       # yes, as in `unguarded`, so that the search can play a flow with one of its parts unguarded (#74).
       def run(before, input, guarded: true)
         outcome = guarded ? judge(before, input) : unguarded(before, input)
-        raise BrokenRule.new(outcome.message(@operation), rule: outcome.rule, by: @operation) if outcome.is_a?(Broken)
+        raise BrokenRule.new(outcome.message(@operation), rule: outcome.rule, by: @operation, rules: outcome.rules) if outcome.is_a?(Broken)
 
         outcome
       end
@@ -61,7 +63,8 @@ module Pinky
       # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
       # Accepted, or Broken at the first rule it breaks, which it doesn't raise. Nothing is stored. The status guard is
       # still judged, as in `run`, because Pinky derives it from the machine and the app doesn't write it (RFC 0004).
-      def unguarded(before, input) = wrong_status(before) || play(before, input)
+      # With `only`, as in `judge`.
+      def unguarded(before, input, only: nil) = wrong_status(before) || play(before, input, only)
 
       # The first rule that this step breaks, or nil.
       def broken_rule(before, after, input) = broken_rules(before, after, input).first
@@ -126,14 +129,14 @@ module Pinky
       # Broken at the first rule, which `run` names, with the codes of all of them.
       def broken(rules)
         rule = rules.fetch(0)
-        Broken.new(rule:, code: rule.refusal, codes: rules.filter_map(&:refusal).uniq, problem: "broke the rule #{rule.sentence.inspect}",
+        Broken.new(rule:, code: rule.refusal, codes: rules.filter_map(&:refusal).uniq, rules:, problem: "broke the rule #{rule.sentence.inspect}",
                    next_step: let_through(rule.refusal) || "add a guard that refuses this call, or correct decide or evolve.")
       end
 
       # The code is the one the status guard gives for this event.
       def wrong_move(machine, state, event)
         code = machine.refusal_for(event.class).first
-        Broken.new(rule: machine, code:, codes: [*code],
+        Broken.new(rule: machine, code:, codes: [*code], rules: [machine],
                    problem: "decided #{event.class} while the #{status_words(machine.status_of(state))}, which its machine doesn't allow",
                    next_step: let_through(code) || "add a guard that refuses this call, or a line to the machine.")
       end

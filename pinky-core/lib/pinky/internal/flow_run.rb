@@ -81,13 +81,14 @@ module Pinky
       end
 
       def check_rules(before, after, input)
-        broken = broken_rules(before, after, input).first
+        rules = broken_rules(before, after, input)
+        broken = rules.first
         return unless broken
 
         # A broken rule, as an operation's is, so that a replay tells it from the app's other bugs (RFC 0007).
         message = "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
                   "Next: add a guard to one of its parts that refuses this call, or correct the rule."
-        raise Transition::BrokenRule.new(message, rule: broken, by: @flow)
+        raise Transition::BrokenRule.new(message, rule: broken, by: @flow, rules:)
       end
 
       # The aggregates as the flow's rules see them, each by its name. One of another module that exposes no read of it
