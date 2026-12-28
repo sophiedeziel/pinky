@@ -58,6 +58,9 @@ module Pinky
 
       # The field of that id, which takes only an id of the aggregate. It is made once: every call asks for it, and an
       # operation acts on one aggregate for good.
+      #
+      # @api private
+      # Pinky's own, and no part of RFC 0008's public list: an app never calls it.
       def id_field = @id_field ||= Internal::Field.own_id(aggregate)
 
       private

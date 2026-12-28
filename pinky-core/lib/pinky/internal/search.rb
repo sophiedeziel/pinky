@@ -7,6 +7,9 @@ module Pinky
     # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62), which
     # each state seeds once (#77). It goes breadth-first, as TLC does, so the first run found that goes wrong is one of
     # the shortest.
+    #
+    # A limit: the search, like the proof, assumes app code is pure (RFC 0004, RFC 0007). It plays each distinct call
+    # once (#117), so impure code can give other findings than a run in production.
     class Search
       # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
       # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
