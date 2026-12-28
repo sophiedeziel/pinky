@@ -62,9 +62,6 @@ end
 `PLACES` stays because both `Schedule` and `Board` use it. The module's file loads before the module's classes, so it
 can't name one of them while it loads.
 
-`offers` is renamed to `exposes …, to: :flows` by [RFC 0015](../../rfc/0015-use-the-established-names.md);
-[#110](https://github.com/sophiedeziel/pinky/issues/110) builds it. Until then, write `offers`.
-
 ## 2. Move the code that belongs to no module
 
 - **Limits that several modules share** go in `app/limits.rb`, as constants of a plain Ruby module:
@@ -157,10 +154,10 @@ Here, `Issue`, an operation, was put in `aggregates/`:
 ```text
 The app doesn't load: app/passes/aggregates/issue.rb names Passes::Issue::Pass, which isn't loaded yet. (ArgumentError, at app/passes/aggregates/issue.rb:3)
 Loaded before it: the limits, each module's file, events.
-Next: move the class in app/passes/aggregates/issue.rb to the folder of its kind. If it is there already, correct the name.
+Next: move the class in app/passes/aggregates/issue.rb to the place for what it is: events.rb, aggregates/, operations/, flows/ or listings/. If it is there already, correct the name.
 ```
 
-"The folder of its kind" is the one that the table in step 1 gives. `Issue` is a `Pinky::Operation`, so it goes in
+The table in step 1 gives the place for each class. `Issue` is a `Pinky::Operation`, so it goes in
 `app/passes/operations/issue.rb`.
 
 If everything the class names happens to be loaded already, Pinky gets further, and names the right place itself. This

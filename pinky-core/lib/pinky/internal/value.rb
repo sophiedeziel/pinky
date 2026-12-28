@@ -41,20 +41,37 @@ module Pinky
                                  "give the field another name."
           end
 
-          own_fields << declared
-          attr_reader name
+          add(declared)
         end
 
-        # The fields as declared, in order.
+        # The fields as declared, in order, in a frozen list. The list is made once, and again only after a field was
+        # declared anywhere, here or in a class above. Every value that is built, compared or hashed asks for it, so
+        # making it each time was a large part of a search (#117).
         def fields
+          kept = @fields
+          return kept if kept && @fields_as_of == Value.declared
+
           # escape: Ruby's own signature says only that a superclass is some class.
           parent = superclass #: untyped
-          parent.respond_to?(:fields) ? parent.fields + own_fields : own_fields.dup
+          @fields_as_of = Value.declared
+          @fields = (parent.respond_to?(:fields) ? parent.fields + own_fields : own_fields.dup).freeze
         end
+
+        # How many fields were declared so far, in every class of values: Value keeps the count, and is the one asked.
+        def declared = @declared || 0
+
+        # Counts one more field. Value is the one told.
+        def count_field = @declared = declared + 1
 
         # What is wrong with `values` for these fields, as a sentence, or nil when nothing is. The first field that is
         # wrong, in declared order, gives the answer, so the same values always get the same one.
         def problem(values, fields = self.fields)
+          # Every field is given, and nothing else: no name is missing or unknown, so only the values are judged.
+          if values.size == fields.size && fields.all? { |f| values.key?(f.name) }
+            fields.each { |f| (found = f.problem(values[f.name])) && (return found) }
+            return
+          end
+
           names = fields.map(&:name)
           unknown = (values.keys - names).sort_by(&:to_s)
           fields.each do |f|
@@ -72,12 +89,12 @@ module Pinky
         # What `new` raises for these values, or nil when they fit.
         def unfit(values)
           found = problem(values)
-          Violation.new(unbuildable(found)) if found
+          Violation.new(unbuildable(found, values)) if found
         end
 
-        def unbuildable(found)
+        def unbuildable(found, values)
           "#{name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
-            "Next: correct the code that builds it."
+            "Next: #{next_step(values) || "correct the code that builds it"}."
         end
 
         # A copy that has only what every String has. Ruby notes on a text whether it is valid and all ASCII, and the note can
@@ -88,16 +105,30 @@ module Pinky
           copy.b.force_encoding(Encoding::UTF_8).force_encoding(copy.encoding).freeze
         end
 
-        # Whether Ruby can work with every character of a text. Many of its methods, such as `strip`, raise for one that
-        # isn't valid in its encoding, and for an encoding that Ruby only has a name for, such as UTF-7.
-        def readable?(text)
+        # What to do about the field that `problem` names, when there is more to say than to correct it, or nil.
+        def next_step(values, fields = self.fields)
+          field = fields.find { |f| !values.key?(f.name) || f.problem(values[f.name]) }
+          field.next_step(values[field.name]) if field && values.key?(field.name)
+        end
+
+        # Whether a String field can hold this text: valid UTF-8, or US-ASCII, which is part of it. So every text that is
+        # kept has one encoding, and Ruby can work with every character of it: many of its methods, such as `strip`, raise
+        # for one that isn't valid.
+        def utf8?(text)
           copy = plain(text)
-          !copy.encoding.dummy? && copy.valid_encoding?
+          (copy.encoding == Encoding::UTF_8 || copy.encoding == Encoding::US_ASCII) && copy.valid_encoding?
         end
 
         private
 
         def pinky_keywords = %i[field]
+
+        # Adds a field that was judged fit. Every list of fields made before is made again when it is next asked for.
+        def add(field)
+          own_fields << field
+          Value.count_field
+          attr_reader field.name
+        end
 
         def own_fields = (@own_fields ||= [])
       end

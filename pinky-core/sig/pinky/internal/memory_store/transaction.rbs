@@ -2,14 +2,14 @@ module Pinky
   module Internal
     class MemoryStore
       class Transaction
-        @kept: histories
+        @kept: streams
         @token: String
         @next_key: ^() -> Integer
-        @changed: histories
+        @changed: streams
         @closed: bool
 
-        def initialize: (histories kept, String token) { () -> Integer } -> void
-        def close: () -> histories
+        def initialize: (streams kept, String token) { () -> Integer } -> void
+        def close: () -> streams
         def create: (kind kind, Array[Event] events) -> Id
         def append: (Id id, Array[Event] events) -> void
         def load: (Id id) -> Array[Event]?
@@ -19,7 +19,7 @@ module Pinky
         private
 
         def check_open: () -> void
-        def change: (Id id, Array[Event] history) -> void
+        def change: (Id id, Array[Event] stream) -> void
       end
     end
   end

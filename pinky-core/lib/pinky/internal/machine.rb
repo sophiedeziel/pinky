@@ -83,7 +83,7 @@ module Pinky
       # Whether the event may happen in this status, which is nil before the aggregate exists.
       def allows?(status, event) = !move(status, event).nil?
 
-      # The status after an event. A history may hold a move that the machine no longer allows. It is never refused, and
+      # The status after an event. An event stream may hold a move that the machine no longer allows. It is never refused, and
       # leaves the status as it was.
       def after(status, event) = move(status, event)&.to || status
 

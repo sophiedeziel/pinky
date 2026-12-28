@@ -422,7 +422,7 @@ class ProofTest < Minitest::Test
   end
 
   # A balance that a deposit takes past its limit, beside a guard that lets a withdrawal take more than there is.
-  def self.capped(guard: proc { |a, i| i.amount <= a.balance + 1 })
+  def self.capped(guard: proc { |a, i| i.amount <= a.balance + 1 }, second: true)
     Module.new do
       extend Pinky::Module
       opened = const_set(:Opened, Class.new(Pinky::Event))
@@ -430,7 +430,7 @@ class ProofTest < Minitest::Test
       account = const_set(:Account, Class.new(Pinky::Aggregate) {
         field :balance, Integer, max: 100
         invariant("the balance is never negative", &proc { |a| a.balance >= 0 })
-        invariant("the balance is a number", &proc { |a| a.balance == a.balance })
+        invariant("the balance is a number", &proc { |a| a.balance == a.balance }) if second
         evolve do
           creates(opened) { |_| new(balance: 0) }
           on(moved) { |a, event| a.with(balance: a.balance + event.amount) }
@@ -473,6 +473,11 @@ class ProofTest < Minitest::Test
     assert_match(/takes balance past its limit: .*\nThis happens from .*\nNext: refuse this call with a guard, or raise the limit of balance\.\z/,
                  finding.message)
     assert_equal ["the balance is a number"], rules.select(&:proved?).map { |claim| claim.rule.sentence }
+    # No rule's level covers it, so it fails the check by itself.
+    levels = Proof.run(self.class.capped(guard: proc { |a, i| i.amount <= a.balance }, second: false)).levels
+    assert levels.rules.all?(&:pass?), levels.rules.flat_map(&:problems).join
+    refute_predicate levels, :pass?
+    assert_equal ["Deposit"], levels.overflows.map { |overflow| overflow.on.name.split("::").last }
     assert_equal [:counterexample], findings(rules.first).map(&:kind)
   end
 

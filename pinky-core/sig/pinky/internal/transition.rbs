@@ -15,18 +15,20 @@ module Pinky
         attr_reader rule: Rule | Machine
         attr_reader code: Symbol?
         attr_reader codes: Array[Symbol]
+        attr_reader rules: Array[Rule | Machine]
         attr_reader problem: String
         attr_reader next_step: String
 
-        def self.new: (rule: Rule | Machine, code: Symbol?, codes: Array[Symbol], problem: String, next_step: String) -> instance
+        def self.new: (rule: Rule | Machine, code: Symbol?, codes: Array[Symbol], rules: Array[Rule | Machine], problem: String, next_step: String) -> instance
         def message: (singleton(Operation) operation) -> String
       end
 
       class BrokenRule < Violation
         attr_reader rule: Rule | Machine
         attr_reader by: singleton(Operation) | singleton(Flow)
+        attr_reader rules: Array[Rule | Machine]
 
-        def initialize: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow)) -> void
+        def initialize: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow), ?rules: Array[Rule | Machine]) -> void
       end
 
       @operation: singleton(Operation)
@@ -34,7 +36,7 @@ module Pinky
       def initialize: (singleton(Operation) operation) -> void
       def run: (Aggregate? before, Input input, ?guarded: bool) -> (Accepted | Refusal)
       def judge: (Aggregate? before, Input input, ?only: (Rule | Machine)?) -> (Accepted | Broken | Refusal)
-      def unguarded: (Aggregate? before, Input input) -> (Accepted | Broken | Refusal)
+      def unguarded: (Aggregate? before, Input input, ?only: (Rule | Machine)?) -> (Accepted | Broken | Refusal)
       def refuses?: (Symbol? status) -> bool
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
       def broken_rules: (Aggregate? before, Aggregate after, Input input, ?(Rule | Machine)? only) -> Array[Rule]

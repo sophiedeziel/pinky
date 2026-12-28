@@ -14,10 +14,12 @@ module Pinky
       # The input made of `values`, or the refusal `:invalid_input` that says what is wrong with them (RFC 0008).
       def self.judge(values)
         found = problem(values)
-        found ? refusal(found) : new(**values)
+        found ? refusal(found, next_step(values)) : new(**values)
       end
 
-      def self.refusal(problem) = Refusal.new(code: :invalid_input, message: problem, next: REFUSED_NEXT)
+      def self.refusal(problem, step = nil)
+        Refusal.new(code: :invalid_input, message: problem, next: step ? "#{step.sub(/\A./, &:upcase)}, and call again." : REFUSED_NEXT)
+      end
 
       # A new class for the input of `owner`, such as an operation. Its name is what Ruby writes in an error, such as one
       # for a misspelled field: "an instance of the input of Tasks::AddTask".
@@ -37,8 +39,7 @@ module Pinky
 
       # Adds a field that was judged fit where it was declared.
       def self.adopt(field)
-        own_fields << field
-        attr_reader field.name
+        add(field)
       end
     end
 

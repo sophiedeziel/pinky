@@ -52,6 +52,10 @@ A guard is like a precondition, except that failing it is a normal answer and no
 `Board` has two more parts. `decide` says what happens, as a list of **events**, which are facts such as "3 passengers
 boarded". `evolve` says what each event does to the sailing.
 
+A `String` field holds UTF-8 text, and US-ASCII, which is part of it. Text in any other encoding is refused, and the
+`Next:` line says to encode it as UTF-8 first. So Pinky never changes a text's encoding for you, and every text it keeps
+is in the same one.
+
 **The guard and the invariant look like the same rule written twice.** They aren't. The invariant is what must stay
 true. The guard is how this operation keeps it. Because they are separate, Pinky can compare them and find a guard that
 is wrong.

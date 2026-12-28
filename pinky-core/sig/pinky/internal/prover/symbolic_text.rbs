@@ -6,7 +6,6 @@ module Pinky
         include StandIn
 
         CANNOT: String
-        ELSEWHERE: String
 
         @length: SymbolicInteger
         @characters: SymbolicInteger
@@ -63,7 +62,7 @@ module Pinky
       end
 
       module ValueMeetsSymbolic : ::Class, _Unfit
-        def readable?: (String text) -> bool
+        def utf8?: (String text) -> bool
         def plain: (String text) -> String
         def unfit: (Pinky::Internal::given values) -> Violation?
 
@@ -74,7 +73,7 @@ module Pinky
 
         interface _Unfit
           def fields: () -> Array[Field]
-          def unbuildable: (String found) -> String
+          def unbuildable: (String found, Pinky::Internal::given values) -> String
           def problem: (Pinky::Internal::given values) -> String?
         end
       end

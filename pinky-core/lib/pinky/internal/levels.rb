@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # How strongly each rule of the checked modules is known to hold, and what the checks found that checks nothing (RFC
+    # 0007, "Guarantee levels" and "Checks that check nothing"; RFC 0008, "Accepting a lower level"). It is plain data,
+    # so that a command can print it without the prover: `pnk check` (#29), and the contract (#27).
+    #
+    # `rules` has one Guarantee per rule, `overflows` one Overflow per operation that takes a field past its limit,
+    # `vacuous` the findings about what nothing checked, and `search` the bounds of the search that the levels "searched"
+    # rest on.
+    Levels = Data.define(:rules, :overflows, :vacuous, :search) do
+      # @implements Levels
+
+      # Whether every rule passes and no operation takes a field past its limit. A vacuity finding fails nothing by
+      # itself: the rules it is about drop to a lower level, and fail there unless the app accepts it. No rule is judged on
+      # a state past a limit, so no accept: covers one.
+      def pass? = overflows.empty? && rules.all?(&:pass?)
+    end
+
+    class Levels
+      # The operation that takes a field of its aggregate past `min:` or `max:`, and what a person reads of it, with its
+      # `Next:` line (#125).
+      Overflow = Data.define(:on, :message)
+
+      # The levels this version knows, strongest first (RFC 0008: `:proved`, `:searched`, `:runtime`). The list is open
+      # (RFC 0007): a level that isn't here is never a pass.
+      KNOWN = Rule::LEVELS
+
+      # Whether `level` is as strong as `floor`. A level that this version doesn't know is never as strong as anything,
+      # and nothing is as strong as a floor it doesn't know (RFC 0007, "Guarantee levels").
+      def self.at_least?(level, floor)
+        here = KNOWN.index(level)
+        there = KNOWN.index(floor)
+        !here.nil? && !there.nil? && here <= there
+      end
+
+      # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
+      # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was
+      # played: that never reads like a search that finished. `covered` is the steps it covered then: every state
+      # reachable in that many steps was checked (RFC 0012, "A search that stops").
+      Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered) do
+        # @implements Search
+
+        def words
+          kinds = "with #{per_kind} of each kind and a few sample values per field"
+          return "searched up to #{Levels.counted(steps, "step")}, #{kinds}" if exhausted
+
+          "searched, stopped early: at #{Levels.grouped(states)} states, every run of up to #{Levels.counted(covered, "step")} " \
+            "of #{steps}, #{kinds}"
+        end
+      end
+
+      # The guarantee of one rule. `on` is what declares it: an aggregate, for an invariant or its machine, or an
+      # operation or a flow, for a postcondition. `level` is what it reaches, `expected` the highest level Pinky can give
+      # a rule of its sort today, and `reason` why `level` is below `expected`, or nil. `pinkys` says that the gap is
+      # Pinky's, not the app's: then it needs no `accept:` (RFC 0008, "A gap in Pinky is not the app's choice").
+      # `accept` and `because` are the app's own line, and `search` the bounds that "searched" rests on. `problems` are why
+      # the rule fails the check, each with a `Next:` line, and `notes` what else to tell the app: why a rule that is true
+      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs.
+      Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes) do
+        # @implements Guarantee
+
+        def pass? = problems.empty? && Levels.at_least?(level, floor)
+
+        # The level below which the rule fails: the one the app accepted, else the one expected.
+        def floor = accept || expected
+
+        def sentence
+          rule = self.rule
+          rule.is_a?(Machine) ? "the machine #{rule.name}" : rule.sentence
+        end
+
+        # The level in plain words, with the search's bounds when it is "searched".
+        def words
+          level = self.level
+          return search.words if level == :searched
+          return "proved" if level == :proved
+          return "checked at runtime" if level == :runtime
+
+          "#{level.inspect}, a level this version of Pinky doesn't know, so it isn't a pass"
+        end
+
+        # One line for a person: the rule, its level, and why it isn't higher.
+        def to_s = "#{on.name}: #{sentence}: #{words}#{": #{reason}" if reason}"
+      end
+
+      # A number with its noun: "1 step", "5 steps".
+      def self.counted(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"
+
+      # A number as a person writes it: 10,000.
+      def self.grouped(number) = number.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+    end
+  end
+end

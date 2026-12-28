@@ -13,6 +13,12 @@ module Pinky
       if !mod.is_a?(::Module) || mod.is_a?(::Class)
         Internal.misdeclared "#{mod} is not a Ruby module", "write module Name, and extend Pinky::Module inside it."
       end
+      # Saying it again of a module that load_app has checked changes nothing.
+      return if mod.instance_variable_defined?(:@loaded_from)
+
+      # The file that says extend: none for code evaluated from a string, which has only the path it was given.
+      line = caller_locations(1, 1)&.first
+      Internal::Layout.made(mod, (line&.absolute_path || line&.path).to_s)
       mod.constants(false).each { |name| mod.send(:const_added, name) }
     end
 

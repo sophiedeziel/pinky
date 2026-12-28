@@ -23,13 +23,69 @@ module Pinky
       ORDER = [:limits, :module, *KINDS].freeze
       private_constant :Kind, :Source, :KINDS, :ORDER
 
+      # The Pinky modules that no load_app has checked yet, each with the files that say it is one.
+      # Without load_app nothing empties it, and it holds one entry per module.
+      @unchecked = {}
+
+      class << self
+        attr_reader :unchecked
+
+        # The real path of the loaded app's folder. None before load_app ends.
+        attr_accessor :loaded
+      end
+
       def initialize(folder)
         @folder = File.expand_path(folder)
       end
 
-      # The modules of the apps loaded so far, each one with a page under app/, in the order they were loaded. pnk reads
+      # The modules of the apps loaded so far, each one with its file under app/, in the order they were loaded. pnk reads
       # them, to know which modules an app has (RFC 0012).
       def self.modules = @modules ||= []
+
+      # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
+      def self.made(mod, file)
+        folder = loaded
+        folder ? check_module(mod, [file], folder) : (unchecked[mod] ||= []) << file
+      end
+
+      # Raises for a module made outside its file under app/, where nothing would check its layout. A test may make its own.
+      def self.check_module(mod, files, folder)
+        name = mod.name
+        return if name && files.any? { |file| File.identical?(file, "#{folder}/app/#{Names.snake(name)}.rb") }
+
+        # Where the module is defined decides, not where extend is called: a helper in test/ may call it for any module.
+        # A module that no constant leads to has only the second.
+        defined = defining_file(mod) || files.first.to_s
+        defined = File.realpath(defined) if File.exist?(defined)
+        tests_own = "#{folder}/test/"
+        return if defined.start_with?(tests_own)
+
+        file = (files.find { |each_file| !each_file.start_with?(tests_own) } || defined).delete_prefix("#{folder}/")
+        tests = "A module that only tests use goes in a file under test/."
+        unless name
+          Internal.misdeclared "#{file} makes a module without a name a Pinky module, and Pinky finds a module's file by its name",
+                               "write it as module Name, in app/<name>.rb. #{tests}"
+        end
+
+        own = name.split("::").last.to_s
+        home = Names.snake(own)
+        if own != name
+          Internal.misdeclared "#{file} makes #{name} a Pinky module, and Pinky modules can't be nested in another module yet",
+                               "make it a module of its own: module #{own} at the top level, in app/#{home}.rb, " \
+                               "with its classes in app/#{home}/. #{tests}"
+        end
+        Internal.misdeclared "#{file} makes #{name} a Pinky module, and #{name}'s file is app/#{home}.rb",
+                             "write module #{name} in app/#{home}.rb, with extend Pinky::Module, " \
+                             "and put its classes in app/#{home}/. #{tests}"
+      end
+
+      # The file where the constant of a class or a module was last assigned. None when no constant leads to it.
+      def self.defining_file(found)
+        name = found.name
+        return unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
+
+        Object.const_source_location(name)&.first
+      end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
       # refused, and so is an autoload, which would add one at its first use.
@@ -65,11 +121,15 @@ module Pinky
           Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
         end
 
+        # Until the check at the end, modules are only noted.
+        Layout.loaded = nil
         sources = files("app").map { |path| source(path) }
                               .sort_by { |source| [ORDER.index(source.kind) || 0, source.path.b] }
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
-        modules = check(sources)
         folder = File.realpath(@folder)
+        modules = check(sources, folder)
+        Layout.unchecked.clear
+        Layout.loaded = folder
         Layout.modules.concat(modules - Layout.modules)
         modules.each { |mod| mod.__send__(:loaded_from, folder) }
       end
@@ -151,9 +211,9 @@ module Pinky
         next_step = if compact
                       "open the module, then the class: module #{home}, and the class inside it."
                     elsif source.kind.is_a?(Symbol)
-                      "take what needs it out of #{path}, which loads before every kind, or correct the name."
+                      "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
                     else
-                      "move the class in #{path} to the folder of its kind. If it is there already, correct the name."
+                      "move the class in #{path} to the place for what it is: events.rb, aggregates/, operations/, flows/ or listings/. If it is there already, correct the name."
                     end
         # Ruby's own suggestion, in words that pnk won't take for its own and print again.
         meant = error.detailed_message(highlight: false)[/^Did you mean\?(.*)/m, 1].to_s.split
@@ -178,10 +238,11 @@ module Pinky
         nil
       end
 
-      def check(sources)
+      def check(sources, folder)
         check_limits if sources.any? { |source| source.kind == :limits }
         modules = sources.filter_map { |source| module_in(source) if source.kind == :module }
         modules.each { |mod| check_autoloads(mod) }
+        Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
         modules.each { |mod| mod.__send__(:all_exposed).each { |name| mod.__send__(:operation, name) } }
@@ -263,13 +324,10 @@ module Pinky
         base.subclasses.flat_map { |found| [*defined_in(found), *classes(found)] }.sort_by { |name, file| [file, name] }
       end
 
-      # A class is defined where its constant was last assigned. Nothing for a class that no constant leads to.
+      # Nothing for a class that no constant leads to.
       def defined_in(found)
-        name = found.name
-        return [] unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
-
-        file, = Object.const_source_location(name)
-        file ? [[name, file]] : []
+        file = Layout.defining_file(found)
+        file ? [[found.name.to_s, file]] : []
       end
 
       # A file of a kind that no class was found in.

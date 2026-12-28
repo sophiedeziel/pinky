@@ -2,6 +2,7 @@
 
 require "pinky"
 require_relative "prover"
+require_relative "levels"
 
 module Pinky
   module Internal
@@ -14,8 +15,8 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
-      # What was found out about every rule, and the search that gave the runs.
-      Result = Data.define(:claims, :search)
+      # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
+      Result = Data.define(:claims, :search, :levels)
 
       # A rule, what declares it (an aggregate, or an operation for a postcondition), and each step that could break it.
       # It is as strong as its weakest step, and no step at all proves nothing. A Limit has a claim only when an operation
@@ -69,16 +70,37 @@ module Pinky
       PinkyGap = Data.define(:message)
       FLOWS = PinkyGap.new("Pinky can't prove the postcondition of a flow yet. This is a gap in Pinky, so the app has nothing to change.")
 
-      def self.run(*modules, bounds: Search::BOUNDS, solver: {})
+      # `bounds` are those of the proof's own search, which gives the runs that show a counterexample. The levels are judged
+      # on `levels`: a search of the same modules that was already run, or the bounds of one to run, such as the app's own,
+      # which may go further. By default it is the proof's own search.
+      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         reached = Reached.new
         Ending.refused do
           search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
-          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3).run }
+          judged = case levels
+                   when Search::Result then levels
+                   when bounds then search
+                   else Search.run(*modules, bounds: levels)
+                   end
+          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3, judged).run }
         end
       end
 
-      def initialize(modules, search, reached, solver)
+      # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
+      # it, or never have some values, and the prover wouldn't know.
+      def self.own_making(aggregate)
+        ways = { initialize: Value, freeze: Kernel, initialize_copy: Kernel, initialize_dup: Kernel, initialize_clone: Kernel }
+        own = ways.find { |name, home| aggregate.instance_method(name).owner != home }&.first
+        own ||= %i[new allocate].find { |name| aggregate.method(name).owner != Class }
+        return unless own
+
+        Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",
+                                  next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
+      end
+
+      def initialize(modules, search, reached, solver, judged)
         @search = search
+        @judged = judged
         @reached = reached
         @solver = solver
         load_whole
@@ -108,10 +130,22 @@ module Pinky
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
-        Result.new(claims: claims + limits, search: @search)
+        judged = claims + limits
+        Result.new(claims: judged, search: @search, levels: levels(claims, judged.drop(claims.size)))
       end
 
       private
+
+      # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26). What an
+      # operation takes past a limit is no rule's, and fails the check by itself.
+      def levels(claims, limits)
+        flows = @flows.select { |flow| @exposed.include?(flow) }
+        operations = @operations.select { |operation| @exposed.include?(operation) }
+        vacuity = Vacuity.new(@solver)
+        vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
+                  @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
+        Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:).levels(limits)
+      end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
       def load_whole
@@ -175,7 +209,7 @@ module Pinky
       def step(operation, rule)
         started = now
         @past[operation] ||= past_in_search(operation)
-        gap = own_making(operation.aggregate) if operation.verb != :creates
+        gap = Proof.own_making(operation.aggregate) if operation.verb != :creates
         if gap
           findings = [violation(operation, rule)].compact.map { |found| searched(found) }
           return Step.new(operation:, findings:, gaps: [gap], paths: 0, questions: 0, seconds: now - started)
@@ -203,18 +237,6 @@ module Pinky
       end
 
       def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-
-      # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
-      # it, or never have some values, and the prover wouldn't know.
-      def own_making(aggregate)
-        ways = { initialize: Value, freeze: Kernel, initialize_copy: Kernel, initialize_dup: Kernel, initialize_clone: Kernel }
-        own = ways.find { |name, home| aggregate.instance_method(name).owner != home }&.first
-        own ||= %i[new allocate].find { |name| aggregate.method(name).owner != Class }
-        return unless own
-
-        Prover::NoTranslation.new(reason: "#{aggregate} has its own #{own}, so the prover doesn't know which states it can have",
-                                  next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
-      end
 
       # The machine enumerates what a status can be. Without a machine, or before a creation, there is one case: nil.
       # In a status where the machine refuses the call, `decide` never runs and nothing changes, so no rule can break:
@@ -292,3 +314,5 @@ require_relative "proof/words"
 require_relative "proof/assumed"
 require_relative "proof/reached"
 require_relative "proof/induction"
+require_relative "proof/vacuity"
+require_relative "proof/leveling"

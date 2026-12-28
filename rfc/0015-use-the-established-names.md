@@ -7,7 +7,8 @@
 - **Amends:** RFC 0001 (how an RFC chooses a name), RFC 0008 (`offers` becomes `exposes …, to: :flows`; "public surface"
   becomes "public API"), RFC 0006 ("history" becomes "event stream"), RFC 0013 ("kind" of file becomes plain words).
   RFC 0004, 0007, 0010, 0011, 0012 and 0014 change only in their wording
-- **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109)
+- **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109) · corrected migration
+  command (PR #132) · corrected migration command again (PR #150)
 
 ## Summary
 
@@ -214,11 +215,24 @@ None. No guarantee, and nothing about how a call is judged, changes.
 **Row 1 is the only one that touches an app's code.** From the app's folder:
 
 ```sh
-grep -rl '^ *offers ' app | xargs sed -i.bak -E 's/^( *)offers (.*)$/\1exposes \2, to: :flows/'
+if git diff --quiet HEAD; then
+  git ls-files -z 'app/*.rb' | xargs -0 ruby -e '
+    ARGV.each do |file|
+      old = File.binread(file)
+      new = old.gsub(/^( *)offers (:[a-z0-9_]+(?:, *:[a-z0-9_]+)*)( *#.*)?$/, "\\1exposes \\2, to: :flows\\3")
+      File.binwrite(file, new) unless new == old
+    end'
+else
+  echo "Not run: this needs a git repository with nothing uncommitted." >&2
+  false
+fi
 ```
 
-It covers a line that names everything it offers. One continued on the next line, or with a comment at its end, is
-changed by hand. Then delete the `.bak` files and run the tests.
+It edits only the `.rb` files under `app/` that git tracks, and writes no backup: git is the backup, and
+`git checkout -- app` undoes it. So it doesn't run while a tracked file has uncommitted changes. It doesn't touch a file
+that git doesn't track, such as a backup of yours. It keeps a comment at the end of a line. A line that continues on the
+next one is left alone, and the app then says what to write. If `load_app` then refuses a backup of yours under `app/`,
+move it elsewhere. Then run the tests.
 
 | App | `offers` lines to change |
 |---|---|
