@@ -525,7 +525,7 @@ class LevelsTest < Minitest::Test
   module Tasks
     extend Pinky::Module
     exposes :add, :add_subtask
-    offers :use_parent, :create_under
+    exposes :use_parent, :create_under, to: :flows
 
     class Added < Pinky::Event; end
     class Under < Pinky::Event; end

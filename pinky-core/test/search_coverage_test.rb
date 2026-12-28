@@ -10,7 +10,7 @@ class SearchCoverageTest < Minitest::Test
   module House
     extend Pinky::Module
     exposes :build, :open, :shut, :look, :jam, :enter, :sharpen
-    offers :step_in
+    exposes :step_in, to: :flows
 
     class Built < Pinky::Event; end
     class Opened < Pinky::Event; end
@@ -115,7 +115,7 @@ class SearchCoverageTest < Minitest::Test
   module Barred
     extend Pinky::Module
     exposes :build, :enter
-    offers :open, :step_in
+    exposes :open, :step_in, to: :flows
 
     class Built < Pinky::Event; end
     class Opened < Pinky::Event; end
