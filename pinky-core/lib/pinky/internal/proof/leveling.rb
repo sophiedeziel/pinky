@@ -48,12 +48,15 @@ module Pinky
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
           unseen = unsearched(claim) || broken || failed_in_search(claim)
-          level = if claim.proved? && empty.empty? && named.to_a.empty? && broken.nil? then :proved
+          proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
+          untold = UNTOLD if proved && untold?(claim)
+          level = if proved && !untold then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
           reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
+          reasons << untold if untold
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -63,6 +66,18 @@ module Pinky
                                 problems: problems(rule, level, expected, [*wrong, *broken].compact, reasons),
                                 notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
         end
+
+        # Whether nothing shows that a rule which would be proved checks anything: it may be true whatever happens, in a way
+        # that the prover can't follow, while every step gave it values it could. One that names a limit is true by design.
+        def untold?(claim)
+          rule = claim.rule
+          rule.is_a?(Rule) && !@kept.key?(rule.object_id) && !@vacuity.can_fail?(claim.on, rule)
+        end
+
+        UNTOLD = "Pinky couldn't tell whether this rule checks anything: it found no state that breaks it, and can't " \
+                 "follow it far enough to say that none does.\n" \
+                 "Next: write it with what the prover follows, such as a comparison, or keep it with accept: :searched " \
+                 "and a because:."
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
         # where the gap is Pinky's.

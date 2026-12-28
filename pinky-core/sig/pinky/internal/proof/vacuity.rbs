@@ -27,6 +27,7 @@ module Pinky
         def true_invariants: (kind aggregate) -> Array[Vacuous]
         def restates_limits?: (kind aggregate, Rule rule) -> bool
         def true_without_limits?: (kind aggregate, Rule rule) -> bool
+        def can_fail?: (kind | singleton(Operation) | singleton(Flow) on, Rule rule) -> bool
         def true_postconditions: (singleton(Operation) operation) -> Array[Vacuous]
         def contradictory: (kind aggregate) -> Array[Vacuous]
 
@@ -34,7 +35,10 @@ module Pinky
 
         def always?: (bool answer, *Limited unknowns, ?declared: bool) { (*Hash[Symbol, unknown]) -> bool } -> bool
         def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input, Float deadline) -> bool
-        def really_false?: (Rule rule, Aggregate state) -> bool
+        def invariant_can_fail?: (kind aggregate, Rule rule) -> bool
+        def postcondition_can_fail?: (singleton(Operation) operation, Rule rule) -> bool
+        def fails_for_some?: (*Limited unknowns) { (*Hash[Symbol, unknown]) -> bool } -> bool
+        def really_false?: () { () -> bool } -> bool
         def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
         def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values) -> bool
         def in_time: [T] (Float deadline) { () -> T } -> T?

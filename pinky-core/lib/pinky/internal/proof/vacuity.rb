@@ -128,7 +128,7 @@ module Pinky
 
               answer = @solver.ask(state.limits(declared: false) + state.short + path.conditions, path.unknowns)
               answer.is_a?(Prover::Satisfiable) &&
-                really_false?(rule, Proof.state(aggregate, state.plain(answer.model, [], path.conditions), status))
+                really_false? { rule.holds?(Proof.state(aggregate, state.plain(answer.model, [], path.conditions), status)) }
             end
           end
         end
@@ -165,6 +165,15 @@ module Pinky
           rules.map { |rule| true_of(operation, rule, "whatever the state before, the state after and the input") }
         end
 
+        # Whether something shows that the rule can be false: plain Ruby gives false with sample values, or else with ones
+        # that the solver finds. That no finding calls a rule true whatever happens isn't enough, since a walk that the
+        # prover can't follow gives none. `on` is what declares the rule: an aggregate, or an operation.
+        def can_fail?(on, rule)
+          return !own_making?(on) && invariant_can_fail?(on, rule) if on < Aggregate
+
+          on < Operation ? !own_making?(on.aggregate) && postcondition_can_fail?(on, rule) : false
+        end
+
         # The invariants of an aggregate allow no state at all, so everything can be proved from them (RFC 0007, "Checks
         # that check nothing", #26). One invariant that no state keeps contradicts itself. They are the invariants that the
         # proof assumes in each status: one that the prover can't follow is left out there, and must be here too, or it
@@ -185,6 +194,51 @@ module Pinky
         end
 
         private
+
+        def invariant_can_fail?(aggregate, rule)
+          state = Limited.new("state", aggregate.fields)
+          statuses = statuses(aggregate)
+          in_time(now + GUARD_SECONDS) do
+            Samples.each(aggregate.fields) do |fields|
+              return true if statuses.any? { |status| really_false? { rule.holds?(Proof.state(aggregate, fields, status)) } }
+            end
+          end
+          statuses.any? { |status| fails_for_some?(state) { |fields| rule.holds?(Proof.state(aggregate, fields, status)) } }
+        end
+
+        def postcondition_can_fail?(operation, rule)
+          aggregate = operation.aggregate
+          creates = operation.verb == :creates
+          before = creates ? aggregate.fields.take(0) : aggregate.fields
+          pairs = (creates ? [nil] : statuses(aggregate)).product(statuses(aggregate))
+          holds = proc do |from, to, was, is, values|
+            old = Proof.state(aggregate, was, from) unless creates
+            rule.holds?(*[old, Proof.state(aggregate, is, to), operation.input.new(**values)].compact)
+          end
+          in_time(now + GUARD_SECONDS) do
+            Samples.each(before, aggregate.fields, operation.input.fields) do |was, is, values|
+              return true if pairs.any? { |from, to| really_false? { holds.call(from, to, was, is, values) } }
+            end
+          end
+          unknowns = [Limited.new("before", before), Limited.new("after", aggregate.fields), Limited.new("input", operation.input.fields)]
+          pairs.any? { |from, to| fails_for_some?(*unknowns) { |was, is, values| holds.call(from, to, was, is, values) } }
+        end
+
+        # Whether the solver finds values with which the code gives false, and plain Ruby agrees: what it says of a text
+        # may be true of no real one.
+        def fails_for_some?(*unknowns, &code)
+          limits = unknowns.flat_map(&:limits) + unknowns.flat_map(&:short)
+          paths(unknowns, &code).any? do |path|
+            outcome = path.outcome
+            next false unless outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
+
+            answer = @solver.ask(limits + path.conditions, path.unknowns)
+            next false unless answer.is_a?(Prover::Satisfiable)
+
+            values = unknowns.map { |one| one.plain(answer.model, [], path.conditions) }
+            really_false? { yield(*values) }
+          end
+        end
 
         # Whether it is shown that the code gives `answer` for every value that these unknowns may have. It runs once for
         # each path, and a path that ends otherwise, or that can't be followed, must be one that no values take.
@@ -228,8 +282,8 @@ module Pinky
           end
         end
 
-        def really_false?(rule, state)
-          Current.judging { !rule.holds?(state) }
+        def really_false?
+          Current.judging { !yield }
         rescue Violation, Run::Failure, NoMemoryError, SystemStackError
           false
         end

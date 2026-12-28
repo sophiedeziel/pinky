@@ -700,6 +700,63 @@ class LevelsTest < Minitest::Test
     assert_match(/bit_length/, rule.reason)
   end
 
+  # #166: the step gives the rule a real number, and the check for a rule that checks nothing can't follow it on an
+  # unknown one. Nothing shows that it can be false, so it isn't proved.
+  def test_a_rule_that_nothing_shows_can_be_false_is_not_proved
+    [proc { |n| n.revision.to_s.length > 0 }, proc { |n| n.revision.bit_length >= 0 }].each do |predicate|
+      found = levels(notes(&predicate))
+      rule = found.rules.first
+
+      assert_equal [:searched, false], [rule.level, rule.pass?]
+      assert_match(/\APinky couldn't tell whether this rule checks anything: .*\nNext: /, rule.reason)
+      assert_empty(found.vacuous.select { |v| v.what == :always_true })
+    end
+  end
+
+  def test_a_postcondition_that_nothing_shows_can_be_false_is_not_proved
+    found = levels(notes(ensure_that: proc { |note, _| note.revision.to_s.length > 0 }) { |n| n.revision > 0 })
+
+    assert_equal [[:proved, true], [:searched, false]], found.rules.map { |rule| [rule.level, rule.pass?] }
+  end
+
+  # The same walk can't follow these either, and a sample value makes each false.
+  def test_a_rule_that_a_sample_value_makes_false_is_proved
+    rule = levels(notes { |n| n.revision.to_s != "0" }).rules.first
+    text = levels(notes(ensure_that: proc { |note, input| note.title == input.title }) { |n| n.revision > 0 })
+
+    assert_equal [:proved, true], [rule.level, rule.pass?]
+    assert_equal [:proved, :proved], text.rules.map(&:level)
+  end
+
+  # No sample is near this number: the solver finds it.
+  def test_a_rule_that_only_the_solver_shows_false_is_proved
+    rule = levels(notes { |n| n.revision != 123_456 }).rules.first
+
+    assert_equal [:proved, true], [rule.level, rule.pass?]
+  end
+
+  # A note that is only created, with a revision of 1. The block is its invariant.
+  def notes(ensure_that: nil, &predicate)
+    Module.new do
+      extend Pinky::Module
+      exposes :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :title, String })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :title, String
+        field :revision, Integer
+        invariant("the note is numbered", &predicate)
+        evolve { creates(written) { |event| new(title: event.title, revision: 1) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits written
+        input { field :title, String }
+        ensures("the note is as asked", &ensure_that) if ensure_that
+        define_method(:decide) { |input| [written.new(title: input.title)] }
+      })
+    end
+  end
+
   def assert_tautology(mod)
     found = levels(mod)
     rule = found.rules.first

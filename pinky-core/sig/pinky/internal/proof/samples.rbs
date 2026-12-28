@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    class Proof
+      module Samples
+        INTEGERS: Array[Integer]
+        TEXTS: Array[String]
+        SMALL: Integer
+        TRIES: Integer
+
+        def self.each: (*Array[Field] lists) { (*Proof::values values) -> void } -> void
+        def self.combinations: (Array[Array[field_value]] choices, Random random) { (Array[field_value] values) -> void } -> void
+        def self.of: (Field field) -> Array[field_value]
+      end
+    end
+  end
+end
