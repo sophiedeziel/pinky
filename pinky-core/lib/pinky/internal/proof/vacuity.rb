@@ -133,6 +133,15 @@ module Pinky
           end
         end
 
+        # Whether such an invariant is shown to be true without the limits too, so that they have nothing to do with it.
+        # When neither this nor restates_limits? holds, the prover can't tell.
+        def true_without_limits?(aggregate, rule)
+          state = Limited.new("state", aggregate.fields)
+          statuses(aggregate).all? do |status|
+            always?(true, state, declared: false) { |fields| rule.holds?(Proof.state(aggregate, fields, status)) }
+          end
+        end
+
         # A postcondition that is true whatever the operation does, so it protects nothing (RFC 0007, "Checks that check
         # nothing", #26). The state before, the state after and the input have nothing to do with each other, so that
         # whatever decide and evolve do is among them.
@@ -179,8 +188,8 @@ module Pinky
 
         # Whether it is shown that the code gives `answer` for every value that these unknowns may have. It runs once for
         # each path, and a path that ends otherwise, or that can't be followed, must be one that no values take.
-        def always?(answer, *unknowns, &code)
-          limits = unknowns.flat_map(&:limits)
+        def always?(answer, *unknowns, declared: true, &code)
+          limits = unknowns.flat_map { |one| one.limits(declared:) }
           paths(unknowns, &code).all? do |path|
             outcome = path.outcome
             next true if outcome.is_a?(Prover::Returned) && answer.equal?(outcome.value)

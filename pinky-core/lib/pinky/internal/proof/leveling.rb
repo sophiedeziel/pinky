@@ -26,7 +26,7 @@ module Pinky
           @vacuity = vacuity
           kept, vacuous = vacuous.partition { |found| kept?(found) }
           @kept = kept.to_h { |found| [found.subject.object_id, justification(found)] }
-          @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
+          @vacuous = vacuous.map { |found| undecided(found) } + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
         def levels = Levels.new(rules: @claims.map { |claim| guarantee(claim) }, vacuous: @vacuous, search: @bounds)
@@ -77,6 +77,20 @@ module Pinky
           return false unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
 
           !justified(found).empty? && @vacuity.restates_limits?(on, rule)
+        end
+
+        # Such a rule with a guard's code may name a real limit in a way that the prover can't settle. Then removing it
+        # would be wrong advice, since it may be the rule that the code needs.
+        def undecided(found)
+          on = found.on
+          rule = found.subject
+          return found unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
+          return found if justified(found).empty? || @vacuity.true_without_limits?(on, rule)
+
+          found.with(message: "shown impossible: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
+                              "the fields' limits allow, and Pinky couldn't tell whether the limits are what make it true.\n" \
+                              "Next: write the limit plainly, such as n >= 1 for a field with min: 1, or keep the rule, " \
+                              "with accept: :runtime and a because:.")
         end
 
         # The operations whose guards refuse with the code of an invariant that is true whatever the state.

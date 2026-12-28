@@ -705,7 +705,18 @@ class LevelsTest < Minitest::Test
     rule = found.rules.first
 
     assert_equal [:runtime, false, []], [rule.level, rule.pass?, rule.notes]
-    assert(found.vacuous.any? { |v| v.what == :always_true && v.subject.sentence == "at most one" })
+    finding = found.vacuous.find { |v| v.what == :always_true && v.subject.sentence == "at most one" }
+    assert_match(/Next: remove it/, finding.message)
+  end
+
+  # Here the prover can't tell whether min: 0 is what makes the rule true, so it may be the rule that names the limit.
+  def test_a_named_limit_that_the_prover_cannot_settle_is_never_told_to_be_removed
+    found = levels(stock(refusal: :not_reserved) { |i| i.reserved >= 0 || i.reserved.bit_length >= 0 })
+    message = found.vacuous.find { |v| v.what == :always_true }.message
+
+    assert_match(/couldn't tell whether the limits are what make it true\.\nNext: write the limit plainly.*or keep the rule/, message)
+    refute_match(/remove/, message)
+    assert_includes found.rules.first.problems.join, "write the limit plainly"
   end
 
   # A counter with a guard and a postcondition that use the code :full, so that the guard is justified. The block is its
