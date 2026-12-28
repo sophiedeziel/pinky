@@ -606,14 +606,16 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 
 **Several records change at once, because one flow can do that.** A flow that uses two passes takes both from 1 ride to
 0 in one step. If the environment changed one pass at a time, it would reach the same state in two steps, and the rule
-"at most one pass changes in a step" would hold in the design and not in the app.
+"at most one pass changes in a step" would hold in the design and not in the app. A record can also come to be this way,
+with an id that wasn't used before, since `Init` is empty.
 
 - **A flow that changes this module's records and others together is exported as an action of its own,** even when
   another module declares it.
 - **It costs more calls,** since each set of records is tried with each value. A record with 20 fields, at two values
-  each, already has a million states. So the export counts these too, and says when there are too many. A person can
-  make the environment narrower, for example one pass at a time. Conformance then compares it with what the other
-  modules really do, and finds the flow that uses two.
+  each, already has a million states. So the export counts these too, and says when there are too many. On one app's
+  spec, with 2,125,437 states, TLC took 202 seconds, and 80 to 95 with one record at a time. A person can make the
+  environment narrower, for example one pass at a time. Conformance then compares it with what the other modules really
+  do, and finds the flow that uses two.
 - **When that comparison can't be made,** each rule about a step that reads those records says "not established", with
   the reason. It isn't done.
 
@@ -769,14 +771,15 @@ step of `Next`: this module's operations and flows are in `Operations`, and what
 same.
 
 **What can be called alone is compared, in both directions.** `Operations` has one branch for each operation and flow
-that the module exposes and that writes. An operation that is only a part of flows has its `_allowed` and `_after`, and
-no branch. This matters as much as a guard. In a ledger, `Transfer` debits and credits, and both totals are always
-equal. Expose `Debit` too, and one call makes them differ, with no other line changed.
+that the module exposes to callers and that writes. An operation that only flows can use, such as one with `exposes …,
+to: :flows`, has its `_allowed` and `_after`, and no branch. This matters as much as a guard. In a ledger, `Transfer`
+debits and credits, and both totals are always equal. Expose `Debit` too, and one call makes them differ, with no other
+line changed.
 
-- **Exposed, with no branch:** the operation is "outside the spec", even when a flow of the spec uses it. That is
-  backwards.
-- **A branch, and not exposed:** the row is open.
-- **Without a spec,** `pnk diff` shows what is newly exposed, and doesn't judge it.
+- **Exposed to callers, with no branch:** the operation is "outside the spec", even when a flow of the spec uses it.
+  That is backwards.
+- **A branch, and not exposed to callers:** the row is open.
+- **Without a spec,** `pnk diff` shows what is newly exposed to callers, and doesn't judge it.
 
 **A flow has the same parts as its action, in the same order.** Pinky reads both lists, and runs nothing. So a flow that
 drops a check is found, however deep the search would have to go to notice.
