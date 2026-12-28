@@ -8,7 +8,7 @@
   becomes "public API"), RFC 0006 ("history" becomes "event stream"), RFC 0013 ("kind" of file becomes plain words).
   RFC 0004, 0007, 0010, 0011, 0012 and 0014 change only in their wording
 - **History:** draft 2026-12-25 · discussion 2026-12-25 · accepted 2026-12-25 (merged as PR #109) · corrected migration
-  command (PR #132)
+  command (PR #132) · corrected migration command again (PR #150)
 
 ## Summary
 
