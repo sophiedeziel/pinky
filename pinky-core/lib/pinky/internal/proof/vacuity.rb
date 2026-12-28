@@ -30,6 +30,10 @@ module Pinky
         end
         private_constant :Limited
 
+        # How many ways through a step are tried to show that a guard can refuse: it is asked of each guard that the search
+        # never saw refuse, and a few values show it.
+        GUARD_PATHS = 1_000
+
         def initialize(solver)
           @solver = solver
           @assumed = {}
@@ -161,11 +165,12 @@ module Pinky
           end
         end
 
-        # One rule, from one status. Each path but those on which nothing goes wrong is asked for values, and they are then
-        # played as plain Ruby: so a path that the prover followed only in part counts too, when its values show it.
+        # One rule, from one status. Each path on which something goes wrong is asked for values, and they are then played
+        # as plain Ruby. A path that the prover couldn't follow to its end is left, and shows nothing: without the guard the
+        # code may never end there, as a loop that the guard bounds, and a proof must not hang on it.
         def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input)
           creates = operation.verb == :creates
-          found = paths([state, input]) do |fields, values|
+          found = paths([state, input], max_paths: GUARD_PATHS) do |fields, values|
             before = Proof.state(operation.aggregate, fields, status) unless creates
             next false if before && !assumed.allow?(before)
 
@@ -174,7 +179,7 @@ module Pinky
           limits = state.limits + input.limits + state.short + input.short
           found.any? do |path|
             outcome = path.outcome
-            next false if outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
+            next false if outcome.is_a?(Prover::NoTranslation) || (outcome.is_a?(Prover::Returned) && false.equal?(outcome.value))
 
             answer = @solver.ask(limits + path.conditions, path.unknowns)
             next false unless answer.is_a?(Prover::Satisfiable)
@@ -214,8 +219,8 @@ module Pinky
           false
         end
 
-        def paths(unknowns)
-          Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
+        def paths(unknowns, max_paths: Prover::Exploration::MAX_PATHS)
+          Prover::Exploration.paths(*unknowns.flat_map(&:names), max_paths:) do |*integers|
             values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(*values) } }
           end

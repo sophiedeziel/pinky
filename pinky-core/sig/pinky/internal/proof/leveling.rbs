@@ -27,7 +27,7 @@ module Pinky
         def code_of: (Vacuous found) -> Symbol?
         def justification: (Vacuous found) -> String
         def found_by_search: () -> Array[Search::Finding]
-        EITHER: String
+        NO_BOUND: String
         FLOW_VACUITY: String
 
         def unsearched: (Claim claim) -> String?
@@ -45,6 +45,8 @@ module Pinky
         def never_accepted: () -> Array[Vacuous]
         def never_refuses: () -> Array[Vacuous]
         def never_moves: () -> Array[Vacuous]
+        def tried_at_once?: (singleton(Operation) | singleton(Flow) called) -> bool
+        def without_ids?: (singleton(Input) input) -> bool
         def emitting: (kind kind, Array[singleton(Event)] events) -> Array[singleton(Operation)]
         def further: (Array[singleton(Operation) | singleton(Flow)] calls) -> String
         def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous

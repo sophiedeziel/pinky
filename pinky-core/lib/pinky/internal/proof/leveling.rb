@@ -48,7 +48,7 @@ module Pinky
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
           unseen = unsearched(claim) || broken || failed_in_search(claim)
-          level = if claim.proved? && empty.empty? && named.to_a.empty? then :proved
+          level = if claim.proved? && empty.empty? && named.to_a.empty? && broken.nil? then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
@@ -86,7 +86,7 @@ module Pinky
         # nothing it saw go wrong is forgotten.
         def found_by_search = @searches.flat_map(&:findings)
 
-        EITHER = "raise per_kind: or steps: in pinky.yml"
+        NO_BOUND = "compare what it asks with the values the search tries, as no higher bound would give it others"
 
         # Pinky checks an operation's postcondition for one that is true whatever happens, and can't do so for a flow's yet.
         FLOW_VACUITY = "Pinky can't check yet whether a flow's postcondition is true whatever the flow does, so this " \
@@ -234,10 +234,8 @@ module Pinky
           @called.flat_map do |operation|
             silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
             silent.map do |guard|
-              # A creation's guards judge the input alone, so no bound is known to be what held it back.
-              bound = operation.verb == :creates && @search.exhausted ? EITHER : further([operation])
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
-                   "if it protects a rule, a run should show it refuse: #{bound}. If nothing can make it refuse, remove it.")
+                   "if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it.")
             end
           end
         end
@@ -260,21 +258,42 @@ module Pinky
           @writing.select { |operation| operation.aggregate == kind && !(operation.emits & events).empty? }
         end
 
-        # What to raise to search further for these calls (#26). A search that stopped at its cap is short of states. With no
-        # kind ever full, only the steps are left. A kind that was full where a flow that has one of the calls wasn't made is
-        # named, with the steps too when they also cut runs short: the search can't tell which one the missing run needed. A
-        # creation that wasn't made on its own says nothing, since it was tried while there was room, so then neither does
-        # the search.
+        # What to do to search further for these calls (#26). A bound is named only when it can have cut a run short. A search
+        # that stopped at its cap is short of states. Calls that only create, and are given no id, are tried from the start
+        # with every value they will ever get, so no bound changes what they are given. Else a kind that was full where a flow that has one of the calls wasn't made is named,
+        # with the steps too when they also cut runs short: the search can't tell which one the missing run needed.
         def further(calls)
+          # An operation that the search never calls isn't helped by any bound.
+          calls &= @called | @exposed
+          return "expose one that does" if calls.empty?
           return "raise states: in pinky.yml" unless @search.exhausted
-          return "raise steps: in pinky.yml" if @coverage.full.empty?
 
           flows = @flow_parts.filter_map { |flow, parts| flow if calls.include?(flow) || !(parts & calls).empty? }
-          full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
-          return EITHER if full.empty?
+          return NO_BOUND if (calls + flows).all? { |called| tried_at_once?(called) }
 
-          "raise per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")}#{", or steps:," if @coverage.deeper} in pinky.yml"
+          full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
+          unless full.empty?
+            steps = ", or steps:," if @coverage.deeper
+            return "raise per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")}#{steps} in pinky.yml"
+          end
+          return @coverage.deeper ? "raise steps: in pinky.yml" : NO_BOUND if @coverage.full.empty?
+
+          @coverage.deeper ? "raise per_kind: or steps: in pinky.yml" : "raise per_kind: in pinky.yml"
         end
+
+        # Whether the search tries a call from the empty system with all it will ever give it: an operation or a flow that
+        # only creates, and no more of a kind than `per_kind` allows. An id field is given more ids in longer runs.
+        def tried_at_once?(called)
+          if called < Operation
+            return called.verb == :creates && without_ids?(called.input)
+          end
+
+          parts = @flow_parts.fetch(called, [])
+          parts.all? { |part| part.verb == :creates && without_ids?(part.input) } &&
+            parts.map(&:aggregate).tally.values.all? { |count| count <= @search.bounds.per_kind }
+        end
+
+        def without_ids?(input) = input.fields.none? { |field| field.type == Id }
 
         def seen(what, on, subject, problem, next_step)
           Vacuous.new(what:, on:, subject:, evidence: :never_seen,

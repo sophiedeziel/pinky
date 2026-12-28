@@ -204,6 +204,8 @@ class LevelsTest < Minitest::Test
     found = levels(MACHINE)
     assert_equal [[:never_reached, :closed]], found.vacuous.select { |v| v.what == :never_reached }.map { [_1.what, _1.subject] }
     assert_equal 1, found.vacuous.count { |v| v.what == :never_moves }
+    # No operation shuts a door, so no bound would help.
+    assert_match(/or expose one that does\.\z/, found.vacuous.find { |v| v.what == :never_moves }.message)
   end
 
   module Doors
@@ -473,8 +475,8 @@ class LevelsTest < Minitest::Test
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses })
   end
 
-  # A creation that the search never accepted was tried while there was room, so a full kind says nothing about it.
-  def test_a_creation_never_accepted_names_no_one_bound
+  # A creation given no id is tried at once with every value the search has: no bound would change that.
+  def test_a_creation_never_accepted_names_no_bound
     mod = bank(exposes: %i[open deposit withdraw import])
     account = mod.const_get(:Account)
     mod.const_set(:Import, Class.new(Pinky::Operation) {
@@ -484,8 +486,30 @@ class LevelsTest < Minitest::Test
       requires("the code is 500", refusal: :bad_code, next: "Ask for it.") { |i| i.code == 500 }
       define_method(:decide) { |_input| [mod.const_get(:Opened).new(label: "b")] }
     })
+    message = levels(mod).vacuous.find { |v| v.what == :never_accepted }.message
 
-    assert_match(/raise per_kind: or steps: in pinky\.yml/, levels(mod).vacuous.find { |v| v.what == :never_accepted }.message)
+    assert_match(/no higher bound would give it others/, message)
+    refute_match(/raise (per_kind|steps)/, message)
+  end
+
+  # Without its guard, the loop runs for as long as the input says: the proof must still end.
+  def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
+    mod = bank(exposes: %i[open deposit withdraw repeat])
+    account = mod.const_get(:Account)
+    moved = mod.const_get(:Moved)
+    mod.const_set(:Repeat, Class.new(Pinky::Operation) {
+      changes account
+      emits moved
+      input { field :times, Integer, min: 0 }
+      requires("at most a trillion times", refusal: :too_many, next: "Ask for less.") { |_a, i| i.times <= 1_000_000_000_000 }
+      define_method(:decide) do |_account, input|
+        done = 0
+        done += 1 until done == input.times
+        [moved.new(amount: 0)]
+      end
+    })
+
+    assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "at most a trillion times" })
   end
 
   # A counter at its field's limit, with no rule: without the guard the step fails, so the guard can refuse.
