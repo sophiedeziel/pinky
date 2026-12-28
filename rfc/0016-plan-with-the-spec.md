@@ -531,9 +531,10 @@ end
 | **SANY**, the parser of TLC, through its XML output | The reference: Pinky and TLC can't read a file differently. Resolves names and definitions, and keeps labels. In the same 4.5 MB file as TLC. | Needs Java |
 | Apalache, through its JSON | A documented format, made for tools | A download of 192 MB, and Java. It types the spec first, and may ask for annotations. |
 | tree-sitter-tlaplus | No Java | Gives only the syntax: Pinky would have to resolve names and definitions |
-| Our own | No Java | The most to build and maintain. TLA+ gives meaning to indentation. |
+| Our own | No Java | More to build and maintain. TLA+ gives meaning to indentation, and Pinky could read a file differently from TLC. |
 
-**SANY, because it is the least to build, and TLC needs Java anyway.** On the ferry's spec, it takes half a second.
+**SANY, because it is the least to build, and TLC needs Java anyway.** That holds as long as TLC is what checks a spec.
+The next section asks whether it should be. On the ferry's spec, it takes half a second.
 
 **What an app needs:** Java 11 or later on each machine that runs `pnk check`, and only if the app has a spec. The new
 library `pinky-tla` holds the export, the reader and conformance, with one version of `tla2tools.jar` inside. So
@@ -543,6 +544,49 @@ theirs. An app adds the library for development only.
 **`pnk tlc [MODULE]`** runs that TLC on `spec/`, shows its output, and prints the tests. Exit code 0 when TLC finds
 nothing, 1 when it does, 2 when it couldn't tell. Nobody has to use it: the files are plain TLA+, and the TLA+ tools for
 editors open them too.
+
+### With or without Java
+
+**This is open, and Sophie decides (question 4).** The rest of this RFC describes option A. No Ruby gem checks a TLA+
+spec: those that exist generate one, read its syntax, or process what TLC prints.
+
+| | A. TLA+, checked by TLC | B. TLA+, read and checked by Pinky | C. A spec in Ruby, checked by Pinky's search |
+|---|---|---|---|
+| **An app installs** | Java 11 or later, on each machine that runs `pnk check` | nothing more | nothing more |
+| **It gives up** | A setup of only Ruby | "Eventually", and speed. Whoever wants them can still run TLC on the same file. | TLA+: its books, its tools, and the specs written in the trials |
+| **What a spec can say** | All of TLA+. Conformance reads a part of it. | That part, and rules about a step, such as "a deleted reply never changes" | What a module can say today. Rules about a step, or about several aggregates, would be new. |
+| **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1 | Not measured |
+| **To build** | Finding and running Java, and reading SANY's XML | A reader and a checker. The sketch of both has about 250 lines. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
+| **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC | The spec and the code share too much |
+
+**What was tried.** B was sketched, and run beside TLC on the ferry and on two leads' specs. It reached the same number
+of states on all three. Then one guard was taken out or changed at a time, nine times, and both gave the same verdict
+each time. For conformance, it gave the same tree as SANY for the four actions of the ferry, and the same answers for
+five versions of the module. C was tried on one small spec only. In all three, once the module is built, Pinky's search
+also reports a guard of the module that never refuses.
+
+**Would the mistakes from the trials still be found?**
+
+| | A | B | C |
+|---|---|---|---|
+| **A guard that can never refuse** | **Not by TLC,** which found no error. Pinky would have to add it. | Yes, tried: the sketch counts which condition refuses | Yes, tried: Pinky's search already reports it |
+| **A constant raised from 280 to 500** | Yes, by conformance: the number is in the spec | Yes, tried on the ferry's constant | Only if the spec writes the number itself. In Ruby, it could read the module's constant, and both would move together. |
+| **Answering a deleted reply,** once its guard is gone | Yes, in under a second | Yes, tried: in under a second | Not today. It is a rule about a step. On the module itself, Pinky's search ran for 493 seconds and didn't reach the case. |
+
+**The maintainer recommends B.** It keeps TLA+, which was the choice, and removes the installation, which three of the
+four leads said they would need. It also gives a better answer in one case: a guard that can never refuse. Three
+conditions come with it:
+
+- **Anything the reader doesn't know is an error,** with its line, as already said above. The sketch isn't strict
+  enough: it accepts two mixes of operators without parentheses that SANY refuses.
+- **Pinky's own tests compare it with SANY and TLC,** on every example. So Java is needed where Pinky is built, and
+  nowhere else.
+- **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it.
+
+**What B costs is time, for Pinky and for whoever waits.** It is one more checker to maintain, about five times slower
+than TLC with 4 workers on a large spec. For a spec of 137,517 states, it took 24 seconds where TLC took 16, each with
+one worker. If "eventually" or very large specs matter more than the installation, A is the better choice. With B, `pnk
+tlc` would need another name, and issues 3 and 4 would change.
 
 ### What people have to learn
 
@@ -643,6 +687,9 @@ slice of several aggregates, and of the report only its counts and runs. The scr
   TLC when the ids are taken in order. With ids in any order, TLC reaches 989.
 - **The other two kinds of change** were tried on the same module: the refactor and its slip, against the export made
   before it, and the extension.
+- **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 251
+  lines, 104 of them for the reader. It knows nothing of "eventually", and can't read a text with an emoji yet. TLC's
+  time on the largest spec is the one its author reported.
 - **The report's numbers** come from a module with three planted mistakes. Its layout was written by hand, and so were
   its `Fields` row and its `Next:` line.
 - **An invariant can hold everywhere and still be open.** With the ferry's rule loosened and its guard intact, no
@@ -700,6 +747,10 @@ check a spec for all values, where TLC tries a few. Nothing here prevents an app
 *Modeling in Event-B*, 2010). For web APIs, [Schemathesis](https://schemathesis.readthedocs.io/en/stable/) generates
 tests from an OpenAPI description and runs them against the service.
 
+**TLA+ without Java:** [Spectacle](https://github.com/will62794/spectacle) runs TLA+ in the browser, with an interpreter
+in JavaScript, to explore a spec by hand. [Quint](https://github.com/informalsystems/quint) is a language close to TLA+.
+It tries random runs without Java, and calls Apalache or TLC to check them all.
+
 **Counterexamples as tests:**
 [Kani](https://model-checking.github.io/kani/reference/experimental/concrete-playback.html), a model checker for Rust,
 prints a failed proof as a unit test.
@@ -732,7 +783,7 @@ Araki, "Specification Slicing in Formal Methods of Software Development" (COMPSA
 1. **Do nothing.** The rules stay in the code that they judge, and whoever changes one can change both.
 2. **A spec in Pinky's own words,** with an export to TLA+. Easier to learn, and Pinky could prove it for all values.
    But it would be a new language with one tool. TLA+ has a reference, books, and a checker that already does time and
-   messages. Sophie considered this one first, and chose TLA+.
+   messages. Sophie considered this one first, and chose TLA+. Option C under "With or without Java" is a form of it.
 3. **Alloy.** Lighter, with a good way to show counterexamples. TLA+ fits better, because an action has the shape of an
    operation.
 4. **A ratchet on the module's own rules,** the first draft of this RFC. A change that weakens a rule would have failed
@@ -752,7 +803,8 @@ Araki, "Specification Slicing in Formal Methods of Software Development" (COMPSA
 3. **What about modules without a spec?** The contract could also record the constants that a rule reads, a machine's
    moves and the fields' limits, so that `pnk diff` shows them. The maintainer leans towards no: the answer to a rule
    that matters is a spec.
-4. **Is Java acceptable** on every machine that checks an app with a spec?
+4. **With or without Java?** (A) TLA+ with TLC; (B) TLA+ that Pinky reads and checks itself; (C) a spec in Ruby. The
+   maintainer recommends B. See "With or without Java".
 
 ## Discussion
 
@@ -791,3 +843,7 @@ as before, which the first text didn't say.
 **tickoff (lead)** tried the first draft by hand, on an export of a project to a file. It has no state of its own and
 lives in `lib/`, so neither a slice nor the ratchet says anything about it. Taken, under "What conformance can't see".
 It also asked for a way to find which reads answer a field. That isn't in this RFC.
+
+**Sophie (decider)** then asked whether a Ruby gem could replace TLC, since TLC brings Java. None can. The maintainer
+first answered that doing without Java means doing without TLA+. That was wrong: a sketch in Ruby reads and checks the
+leads' own specs. "With or without Java" now compares three ways, and the choice is hers.
