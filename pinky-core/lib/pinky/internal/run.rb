@@ -74,7 +74,8 @@ module Pinky
         if called < Flow
           created = none_created
           answer = Internal.run_flow(called, values) { |ids| created = ids }
-          return [answer, created]
+          # A store that ran the call again may have refused it in the end, after a run that created something.
+          return [answer, answer.ok? ? created : none_created]
         end
         raise ArgumentError, "#{called} is neither an operation nor a flow" unless called < Operation
 
@@ -85,7 +86,7 @@ module Pinky
         [answer, called.verb == :creates && value.is_a?(Hash) ? [value.fetch(called.id_name)] : []]
       end
 
-      # What a refused flow created. A method, so that the variable it starts has its type.
+      # What a refused flow creates. A method, so that the variable it starts has its type.
       def none_created = []
 
       def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)
