@@ -63,7 +63,7 @@ module StorePromises
     assert_equal [1, 3, 2, 5, 4], numbers(id)
   end
 
-  def test_an_aggregate_that_does_not_exist_has_no_history
+  def test_an_aggregate_that_does_not_exist_has_no_event_stream
     create(1)
 
     missing = nowhere
@@ -81,7 +81,7 @@ module StorePromises
     assert_empty new_store.transaction { |t| t.list(Counter) }
   end
 
-  def test_a_history_only_changes_by_appending
+  def test_an_event_stream_only_changes_by_appending
     given = counted(1)
     id = transaction { |t| t.create(Counter, given) }
     given.clear
