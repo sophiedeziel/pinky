@@ -63,6 +63,11 @@ module Pinky
       @flows: Array[singleton(Flow)]
       @bounds: Bounds
       @kinds: Array[kind]
+      WEIGHED_EVERY: Integer
+
+      @recalled: Hash[singleton(Operation) | singleton(Flow), Integer]
+      @weighed: Hash[singleton(Operation) | singleton(Flow), Integer]
+      @forgotten: Set[singleton(Operation) | singleton(Flow)]
       @flow_steps: Hash[singleton(Flow), Hash[[Hash[Symbol, field_value], Integer?], Played]]
       @played: Hash[singleton(Operation), Hash[Aggregate?, Hash[Hash[Symbol, field_value], Transition::Accepted?]]]
       @known: Hash[Aggregate, Aggregate]
@@ -93,6 +98,9 @@ module Pinky
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
+      def remembers?: (singleton(Operation) | singleton(Flow) called) -> bool
+      def recalled: (singleton(Operation) | singleton(Flow) called) -> true
+      def forget: (singleton(Operation) | singleton(Flow) called) { () -> void } -> void
       def accepted: (singleton(Operation) operation, Aggregate? before, Hash[Symbol, field_value] given, Array[Run::Step] steps) -> Transition::Accepted?
       def taken: (Array[Run::Step] steps, singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> Array[Run::Step]
       def known: (Aggregate state) -> Aggregate

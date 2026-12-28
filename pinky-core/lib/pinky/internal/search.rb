@@ -122,6 +122,9 @@ module Pinky
         @attempts = Hash.new
         @played = Hash.new.compare_by_identity
         @flow_steps = Hash.new
+        @recalled = Hash.new(0).compare_by_identity
+        @weighed = Hash.new(0).compare_by_identity
+        @forgotten = Set[].compare_by_identity
         @known = Hash.new
         @runs = Hash.new
         @record = Recorder.new
@@ -297,14 +300,42 @@ module Pinky
         id = nil unless id.is_a?(Id)
         before = id && system.fetch(id)
         given = id ? values.except(operation.id_name) : values
-        played = (@played[operation] ||= Hash.new.compare_by_identity)[before] ||= Hash.new
-        return [id, played[given]] if played.key?(given)
+        played = ((@played[operation] ||= Hash.new.compare_by_identity)[before] ||= Hash.new if remembers?(operation))
+        return [id, played[given]] if played&.key?(given) && recalled(operation)
 
-        outcome = played[given] = accepted(operation, before, given, taken(steps, operation, values))
+        outcome = accepted(operation, before, given, taken(steps, operation, values))
+        played[given] = outcome if played
+        forget(operation) { @played.delete(operation) }
         # Here, and not where the state is yielded: a call that leaves its aggregate as it was reaches no new state, and
         # its events may still take a line of the machine.
         @record.step(system, histories, after(system, histories, id || Run.made(operation.aggregate, system.size + 1), outcome)) if outcome
         [id, outcome]
+      end
+
+      # After this many calls of one operation or flow were played, the search looks at whether remembering them pays.
+      WEIGHED_EVERY = 10_000
+
+      # Whether the calls of this operation or flow are remembered. They are until `forget` says otherwise.
+      def remembers?(called) = !@forgotten.include?(called)
+
+      # Counts a call that was known already. Always true, so that it reads as a condition.
+      def recalled(called)
+        @recalled[called] += 1
+        true
+      end
+
+      # Counts a call that was played, and every WEIGHED_EVERY of them weighs what remembering has saved. When fewer
+      # calls were known than played, the search stops remembering this operation or flow, for good, and the block drops
+      # what it kept: an app whose every state differs would keep every call it ever played, and never use one. It is
+      # the same search either way, since a call that isn't remembered is played.
+      def forget(called)
+        return if @forgotten.include?(called)
+
+        played = @weighed[called] += 1
+        return unless (played % WEIGHED_EVERY).zero? && @recalled[called] < played
+
+        @forgotten << called
+        yield
       end
 
       # What the call does when it is accepted and isn't a read, or nil. What goes wrong is kept as a finding.
@@ -346,13 +377,14 @@ module Pinky
           scratch = yield
           # A flow that creates counts its new ids from the size of the system, so it is known by that too.
           creates = flow.parts.any? { |part| part.operation.verb == :creates }
-          played = (@flow_steps[flow] ||= Hash.new)[[values, (system.size if creates)]] ||= Played.new
-          known = played.from(system)
-          next known.change if known
+          played = ((@flow_steps[flow] ||= Hash.new)[[values, (system.size if creates)]] ||= Played.new if remembers?(flow))
+          known = played&.from(system)
+          next known.change if known && recalled(flow)
 
           reading = Reading.new(scratch.seeded.invert, system)
           change = caught(steps) { flow_change(flow, scratch, reading, values, steps) }
-          played.keep(reading.read, change)
+          played&.keep(reading.read, change)
+          forget(flow) { @flow_steps.delete(flow) }
           # What it reached is taken down here, when it is played, as an operation's is (`play`).
           @record.step(system, histories, change.from(system, histories)) if change
           change

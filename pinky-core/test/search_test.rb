@@ -685,6 +685,55 @@ class SearchTest < Minitest::Test
     assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
   end
 
+  # printfarm's shape (#131): every state differs from every other, so no call is ever known when it is tried again,
+  # and remembering each one would only fill memory. A dial is turned to a number that no other run gives it.
+  module Dials
+    extend Pinky::Module
+    exposes :fit, :turn
+
+    class Fitted < Pinky::Event; end
+
+    class Turned < Pinky::Event
+      field :to, Integer
+    end
+
+    class Dial < Pinky::Aggregate
+      field :at, Integer
+
+      evolve do
+        creates(Fitted) { |_| new(at: 1) }
+        on(Turned) { |dial, event| dial.with(at: event.to) }
+      end
+    end
+
+    class Fit < Pinky::Operation
+      creates Dial
+      emits Fitted
+
+      def decide(_input) = [Fitted.new]
+    end
+
+    class Turn < Pinky::Operation
+      changes Dial
+      emits Turned
+      input { %i[a b c].each { |name| field name, Integer, min: 0, max: 4 } }
+
+      def decide(dial, input) = [Turned.new(to: (dial.at * 125) + (input.a * 25) + (input.b * 5) + input.c)]
+    end
+  end
+
+  # After 10,000 calls of Turn, none of them known, the search stops remembering them and drops those it kept. It is
+  # the same search: 1 empty system, 1 dial fitted, 125 turned once and 15,625 turned twice.
+  def test_calls_that_are_never_known_again_stop_being_remembered
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, per_kind: 1, integers: [0, 1, 2, 3, 4].freeze)
+    searching = Pinky::Internal::Search.new([Dials::Fit, Dials::Turn], [], bounds)
+    result = searching.run
+
+    assert_equal [15_752, true, []], [result.states, result.exhausted, result.findings]
+    assert_equal [Dials::Turn], searching.instance_variable_get(:@forgotten).to_a
+    refute searching.instance_variable_get(:@played).key?(Dials::Turn)
+  end
+
   def test_the_bound_on_states_holds_inside_a_level
     bounds = Pinky::Internal::Search::BOUNDS.with(states: 50)
     result = search(Tallies, bounds:)
