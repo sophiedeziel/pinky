@@ -65,7 +65,7 @@ module Pinky
         # that none of the app's code runs to compare them.
         NAMES = [HOOK_NAMES, STARTS.keys, ENDS, BINDS, RAISES, WAITS, %i[throw compatible? size]]
                 .flatten.to_h { |name| [name, true] }.freeze
-        OWNERS = HANDS_OVER.keys.each_with_object({}.compare_by_identity) { |owner, all| all[owner] = true }.freeze
+        OWNERS = HANDS_OVER.keys.to_h { |owner| [owner, true] }.compare_by_identity.freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         PURE = "take it out: decide, evolve, guards and rules are pure"
