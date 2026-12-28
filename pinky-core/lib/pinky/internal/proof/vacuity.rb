@@ -13,11 +13,14 @@ module Pinky
         # The same unknowns, with the fields' limits given to the solver rather than asked by the code. Asked by the code,
         # each limit is a path of its own, and a large aggregate has a hundred of them in each of its explorations.
         class Limited < Unknowns
-          def limits
+          # Without the declared ones, only what every value has is left: a text's length is never negative.
+          def limits(declared: true)
             @named.flat_map do |name, field|
               unknown = Prover::Term::Unknown.new(name)
-              min = field.type == String ? 0 : field.min
-              max = field.max
+              min = if field.type == String then 0
+                    elsif declared then field.min
+                    end
+              max = field.max if declared
               low = Prover::Term.apply(:<=, Prover::Term::Constant.new(min), unknown) if min
               high = Prover::Term.apply(:<=, unknown, Prover::Term::Constant.new(max)) if max
               [low, high].compact
@@ -113,6 +116,23 @@ module Pinky
           rules.map { |rule| true_of(aggregate, rule, "whatever the state") }
         end
 
+        # Whether an invariant that is true whatever the state is so because of the fields' min: and max:: without them,
+        # there is a state for which plain Ruby finds it false. That state has to be shown. A rule that the solver can't
+        # settle without the limits, or that fails there in another way, isn't taken to restate them.
+        def restates_limits?(aggregate, rule)
+          state = Limited.new("state", aggregate.fields)
+          statuses(aggregate).any? do |status|
+            paths([state]) { |fields| rule.holds?(Proof.state(aggregate, fields, status)) }.any? do |path|
+              outcome = path.outcome
+              next false unless outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
+
+              answer = @solver.ask(state.limits(declared: false) + state.short + path.conditions, path.unknowns)
+              answer.is_a?(Prover::Satisfiable) &&
+                really_false?(rule, Proof.state(aggregate, state.plain(answer.model, [], path.conditions), status))
+            end
+          end
+        end
+
         # A postcondition that is true whatever the operation does, so it protects nothing (RFC 0007, "Checks that check
         # nothing", #26). The state before, the state after and the input have nothing to do with each other, so that
         # whatever decide and evolve do is among them.
@@ -197,6 +217,12 @@ module Pinky
             values = input.plain(answer.model, [], path.conditions)
             in_time(deadline) { really_wrong?(operation, guard, rule, before, values) }
           end
+        end
+
+        def really_false?(rule, state)
+          Current.judging { !rule.holds?(state) }
+        rescue Violation, Run::Failure, NoMemoryError, SystemStackError
+          false
         end
 
         # Whether this guard alone refuses, and the step goes wrong without it.

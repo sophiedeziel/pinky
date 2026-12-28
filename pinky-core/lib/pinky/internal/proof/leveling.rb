@@ -24,7 +24,7 @@ module Pinky
                                        exhausted: search.exhausted, covered: search.steps_covered)
           @writing = writing
           @vacuity = vacuity
-          kept, vacuous = vacuous.partition { |found| found.what == :always_true && !justified(found).empty? }
+          kept, vacuous = vacuous.partition { |found| kept?(found) }
           @kept = kept.to_h { |found| [found.subject.object_id, justification(found)] }
           @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
@@ -68,8 +68,18 @@ module Pinky
         # where the gap is Pinky's.
         def told(gap, level) = level == :runtime ? gap.message.to_s.sub(", so the app has nothing to change.", ".") : gap.message.to_s
 
-        # The operations whose guards refuse with the code of an invariant that is true whatever the state. It is how the app
-        # names a limit of the fields that those guards keep (RFC 0008: a refusal code needs a rule), so it isn't vacuous.
+        # An invariant that is true whatever the state is how the app names a limit of the fields, and isn't vacuous, when
+        # it is the limits that make it true and a guard refuses with its code (RFC 0008: a refusal code needs a rule).
+        # The code alone shows nothing: `n == n` may carry any.
+        def kept?(found)
+          on = found.on
+          rule = found.subject
+          return false unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
+
+          !justified(found).empty? && @vacuity.restates_limits?(on, rule)
+        end
+
+        # The operations whose guards refuse with the code of an invariant that is true whatever the state.
         def justified(found)
           code = code_of(found) or return []
           @writing.select { |operation| operation.aggregate == found.on && operation.guards.any? { |guard| guard.refusal == code } }
