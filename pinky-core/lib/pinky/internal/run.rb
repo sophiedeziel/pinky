@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "timeout"
+
 module Pinky
   module Internal
     # A sequence of steps from the empty system (RFC 0007, "A run is a sequence of steps"). Each step has a kind and the
@@ -9,13 +11,22 @@ module Pinky
       # stored whole, so a call to it is one step, however many parts it lists (RFC 0007).
       KINDS = %i[call].freeze
 
+      # What the app's code can end with, beside a Pinky::Violation, for `rescue`. Nothing raises it itself.
+      # An `exit` in it must not end a check, which would look like a pass.
+      class Failure < Exception
+        # What comes from the person or the machine, and not from the code.
+        OTHERS = [SignalException, NoMemoryError, Timeout::ExitException].freeze
+
+        def self.===(error) = Exception === error && OTHERS.none? { |kind| kind === error }
+      end
+
       # `operation` is what is called, an operation or a flow. `values` are the call's input by name, its own id
       # included. An id is the one the run made (Run.made), or one that no run makes (Run.missing).
       Step = Data.define(:kind, :operation, :values)
 
       # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
       # :violation with the message of a broken rule, or :error with the message of another bug in the app's code: any
-      # other Pinky::Violation, or a StandardError that it raised.
+      # other Pinky::Violation, or a Failure that it raised.
       Outcome = Data.define(:verdict, :code, :message)
 
       # The id of the aggregate that the run creates `number`th, counting every kind, from 1.
@@ -24,7 +35,7 @@ module Pinky
       # An id of `kind` that no run makes.
       def self.missing(kind) = Internal.id(kind, 0)
 
-      # What a step came to when the app's code raised `error`, a StandardError.
+      # What a step came to when the app's code raised `error`, a Failure.
       def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
 
       # The number of steps. A run with a step of a kind this version doesn't know isn't counted (RFC 0007).
@@ -32,18 +43,18 @@ module Pinky
 
       # Plays the run again as plain Ruby, through the calls an app makes, on an empty store (Pinky.from_empty), and gives
       # the outcome of each step. A run with a step of a kind this version doesn't know isn't played, since skipping it
-      # would play another run.
-      def replay
+      # would play another run. The block, if any, is given what a step raised.
+      def replay(&raised)
         steps = known.steps
         made = Hash.new
-        Pinky.from_empty { steps.map { |step| play(step, made) } }
+        Pinky.from_empty { steps.map { |step| play(step, made, &raised) } }
       end
 
       private
 
       # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place. A
       # flow's parts that create are counted in their order, as the search counts them.
-      def play(step, made)
+      def play(step, made, &raised)
         values = step.values.transform_values { |value| made.fetch(value, value) }
         answer, created = call(step.operation, values)
         # An operation or a flow answers with a hash; only a listing answers with rows.
@@ -51,8 +62,10 @@ module Pinky
         created.each { |name, kind| made[Run.made(kind, made.size + 1)] = value.fetch(name) } if value.is_a?(Hash)
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
+        raised&.call(e)
         Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
-      rescue StandardError => e
+      rescue Failure => e
+        raised&.call(e)
         Run.error(e)
       end
 

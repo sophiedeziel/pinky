@@ -5,13 +5,14 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#9
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #9)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #9) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
 A **store** keeps the events of every aggregate, and nothing else is the truth: a state is always the fold of its events
-through `evolve`. Every store offers the same five things: create an aggregate, append to its history, load that history,
-list all aggregates of a kind, and run a transaction. The first store lives in memory. This RFC also adds the
+through `evolve`. Every store offers the same five things: create an aggregate, append to its event stream, load that
+stream, list all aggregates of a kind, and run a transaction. The first store lives in memory. This RFC also adds the
 **listing**, a read over many aggregates, so that an app can answer "list my tasks". Formats, databases, migrations and
 speed are left to later RFCs.
 
@@ -33,26 +34,26 @@ These add to the names in RFC 0004.
 | Name | Meaning |
 |---|---|
 | **store** | Where an app's events are kept. The only part of Pinky that remembers anything between calls. |
-| **history** | All the events of one aggregate, in the order they happened. The first is its creation event. |
-| **kind** | An aggregate's class, such as `Pass` or `Sailing`. |
+| **event stream** | All the events of one aggregate, in the order they happened. The first is its creation event. "Stream" for short. |
+| **kind** | An aggregate's class, such as `Pass` or `Sailing`. Also called the aggregate type. |
 | **id** | What tells one aggregate of a kind from another. The store assigns it. |
 | **transaction** | A group of reads and appends that is kept whole or not at all. |
-| **listing** | A read that answers about every aggregate of one kind, or those that meet a condition. |
+| **listing** | A read that answers about every aggregate of one kind, or those that meet a condition: a query over many aggregates. |
 
 ### Events are the truth
 
 In the ferry example of RFC 0004, a pass is sold with 10 rides and 3 are used:
 
 ```text
-history of pass 1:   PassIssued(rides: 10)   RidesUsed(rides: 3)
-its state:           evolve, applied to each event in order  →  7 rides left
+stream of pass 1:   PassIssued(rides: 10)   RidesUsed(rides: 3)
+its state:          evolve, applied to each event in order  →  7 rides left
 ```
 
 The store keeps the first line. The second is computed. Three things follow:
 
-- **Appending events is the only way to write.** A state can't be saved, so it can't disagree with its history.
+- **Appending events is the only way to write.** A state can't be saved, so it can't disagree with its events.
 - **The store knows nothing about the domain.** It returns events, and Pinky folds them. A store never runs `evolve`.
-- **A history only grows.** An event is never changed, moved or removed.
+- **A stream only grows.** An event is never changed, moved or removed.
 
 A later store may keep computed states to save time. They are copies: deleting them all loses nothing.
 
@@ -61,9 +62,9 @@ A later store may keep computed states to save time. They are copies: deleting t
 | | Given | Result |
 |---|---|---|
 | **create** | a kind and its first events | a new aggregate, and its id |
-| **append** | a kind, an id and new events | the events are added to the end of that history |
-| **load** | a kind and an id | the history, or nothing if there is no such aggregate |
-| **list** | a kind | the id and history of every aggregate of that kind |
+| **append** | a kind, an id and new events | the events are added to the end of that stream |
+| **load** | a kind and an id | the stream, or nothing if there is no such aggregate |
+| **list** | a kind | the id and stream of every aggregate of that kind |
 | **transaction** | some work | all of its appends are kept, or none |
 
 The words matter here, not the method names. App code never calls the store: operations, flows and listings do.
@@ -74,7 +75,7 @@ Every store promises that:
 2. **A transaction runs as if alone.** It sees its own appends, and never those of a transaction that hasn't finished.
    The outcome is one that running the transactions one after another could give. A call or a flow that loses a conflict
    is decided again on the new state, and never refused because of the conflict (RFC 0004, "Between calls").
-3. **Order is kept.** A history is returned in the order it was appended.
+3. **Order is kept.** A stream is returned in the order it was appended.
 
 Deciding again is safe because `decide` is pure. It is also bounded: a call that keeps losing ends with an error its
 caller can see, never with a refusal or a silent wait.
@@ -85,7 +86,7 @@ These promises are written as one test suite that every store must pass. It incl
 
 The store assigns an id when an aggregate is created, and never gives it to another aggregate of that kind. The id is
 known at once, so a later step of the same flow can use it, like any other value an earlier step answers with (RFC 0004).
-It belongs to the history and is not a value inside an event.
+It belongs to the stream and is not a value inside an event.
 
 An id can be stored, passed around and compared for equality. Nothing else about it is promised: not its order, not that
 ids have no gaps, and not that they are hard to guess. A number that people read, such as an order number, is a value of
@@ -112,7 +113,7 @@ a listing declare one.
   only if the module exposes it. Its condition is pure, like a guard.
 - **Nothing is decided from it.** It is not a step of a flow, and no guard, `decide`, `evolve` or rule can use one. So it
   adds nothing to what verification must explore.
-- **Its cost grows with everything stored.** It folds every history of the kind, even to return one line. That is
+- **Its cost grows with everything stored.** It folds every stream of the kind, even to return one line. That is
   acceptable for a first store in memory, and it isn't how a large app should list. Paging, indexes and projections
   answer that later, behind the same concept.
 
@@ -127,9 +128,9 @@ being rewritten. The principle has two parts:
 
 A new field on a state needs nothing from the store, since states aren't kept.
 
-**A gap to name:** old events were accepted under old rules. If a rule or `evolve` changes, folding an old history may
+**A gap to name:** old events were accepted under old rules. If a rule or `evolve` changes, folding an old stream may
 give a different state than it did then, or one that breaks today's rules. No proof about today's code excludes it. In
-memory, no history outlives the code that wrote it, so the gap can't open yet. RFC 0001 requires an answer before a format
+memory, no stream outlives the code that wrote it, so the gap can't open yet. RFC 0001 requires an answer before a format
 is stored, so the first RFC for a store on disk has to give one.
 
 ### The in-memory store comes first
@@ -149,7 +150,7 @@ can't lose. A store on disk is the first RFC after that tag, together with money
 Constraints on this design, so that nothing here has to be undone:
 
 - **It leaves room for a value kept equal to a collection.** Such a value is a copy, like any other state: it can always
-  be computed again from the histories of the collection's members.
+  be computed again from the streams of the collection's members.
 - **It leaves room for effects that leave the system.** The end of a transaction is a definite moment, and what happens
   after it can start from the events just kept.
 - **It leaves room for recognising a repeated call.** A call's identity can be kept in the same transaction as its events,
@@ -167,10 +168,10 @@ Constraints on this design, so that nothing here has to be undone:
 | A create that is safe to retry, keyed by a value the caller chooses | It needs a call's identity, or an id from the input. Until then, a retry creates a second aggregate. The first store that processes share needs it. |
 | The order of a listing | It belongs to each listing, and is declared with its syntax. |
 | Concurrency between processes: the limit on deciding a call again, and counting conflicts so that they are visible | Only a store that processes share has conflicts. |
-| Snapshots | They save time on long histories, and none exists yet. |
+| Snapshots | They save time on long streams, and none exists yet. |
 | Money | It is a type, and its stored form is decided with it, beside the on-disk format. |
-| Which call made an event, and when | No history outlives the process yet, so nothing is lost. It must be settled with the on-disk format, since it can't be added to old events. |
-| Erasing personal data | It conflicts with a history that only grows. It must be settled with the on-disk format, before any person's data is kept. |
+| Which call made an event, and when | No stream outlives the process yet, so nothing is lost. It must be settled with the on-disk format, since it can't be added to old events. |
+| Erasing personal data | It conflicts with a stream that only grows. It must be settled with the on-disk format, before any person's data is kept. |
 
 ## Contract changes
 
@@ -205,7 +206,7 @@ None: there is no code and no app yet.
     finding 3). Defaults were added later. Now it is a principle from the start.
 
 **A throwaway sketch** of these five actions, in 16 lines of Ruby, is in the pull request. A flow refused at its
-second step leaves both histories unchanged. Four threads making 160 attempts to use 100 rides end with 0 rides left and
+second step leaves both streams unchanged. Four threads making 160 attempts to use 100 rides end with 0 rides left and
 100 passengers aboard. Listing 10,000 aggregates of 10 events took 32 to 37 ms, and of 100 events 338 to 577 ms (three runs,
 Ruby 3.4.4 on one busy Mac). The fold was written by hand, so expect Pinky's own to be slower.
 

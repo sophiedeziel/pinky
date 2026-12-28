@@ -4,6 +4,7 @@ module Pinky
       def self.store: () -> _Store
       def self.on: [T] (_Store store) { () -> T } -> T
       def self.transaction: (_Store store) { (_Transaction transaction) -> Answer } -> Answer
+      def self.judging: [T] () { () -> T } -> T
       def self.in_transaction?: () -> bool
       private def self.with: [T] (Symbol key, top value) { () -> T } -> T
     end

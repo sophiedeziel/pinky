@@ -1,5 +1,6 @@
 # Standard libraries whose signatures these refer to.
 dependencies:
   - name: did_you_mean
+  - name: objspace
   - name: securerandom
   - name: timeout

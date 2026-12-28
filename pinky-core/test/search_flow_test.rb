@@ -21,7 +21,7 @@ class SearchFlowTest < Minitest::Test
   module Passes
     extend Pinky::Module
     exposes :issue, :show_pass
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     class PassIssued < Pinky::Event
       field :rides, Integer
@@ -216,7 +216,7 @@ class SearchFlowTest < Minitest::Test
   module Counting
     extend Pinky::Module
     exposes :start, :count_twice
-    offers :count
+    exposes :count, to: :flows
 
     class Started < Pinky::Event; end
     class Counted < Pinky::Event; end
@@ -261,6 +261,150 @@ class SearchFlowTest < Minitest::Test
     assert_equal [:error, [[:start], [:count_twice]]], [finding.kind, steps(finding)]
     assert_match(/\A#{Counting::CountTwice} raised RuntimeError: can't count past 1\.\nNext: /, finding.message)
     assert_equal %i[accepted error], finding.run.replay.map(&:verdict)
+  end
+
+  # Every flow step from a state is played on one scratch store (#77). A step that appends and is then refused, raises
+  # or is accepted must leave the store as it was seeded. The search plays the flows in the order it is given them: if
+  # CountThenRefuse or CountThenRaise kept the Counted of its first part, CountOnce would see a total of 1 right after
+  # Start, and break the rule one step early. If CountOnce kept its own, CountOnceMore would.
+  module Leaking
+    extend Pinky::Module
+    exposes :start
+    exposes :count, :refuse, :raise_up, to: :flows
+
+    class Started < Pinky::Event; end
+    class Counted < Pinky::Event; end
+
+    class Counter < Pinky::Aggregate
+      field :total, Integer
+
+      invariant("a counter counts to 1 at most") { |counter| counter.total <= 1 }
+
+      evolve do
+        creates(Started) { |_| new(total: 0) }
+        on(Counted) { |counter, _| counter.with(total: counter.total + 1) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Counter
+      emits Started
+
+      def decide(_input) = [Started.new]
+    end
+
+    class Count < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      def decide(_counter, _input) = [Counted.new]
+    end
+
+    class Refuse < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      requires("never", refusal: :closed) { |_counter, _input| false }
+
+      def decide(_counter, _input) = [Counted.new]
+    end
+
+    class RaiseUp < Pinky::Operation
+      changes Counter
+      emits Counted
+
+      def decide(_counter, _input) = raise("up")
+    end
+
+    class CountThenRefuse < Pinky::Flow
+      part Count
+      part Refuse
+    end
+
+    class CountThenRaise < Pinky::Flow
+      part Count
+      part RaiseUp
+    end
+
+    class CountOnce < Pinky::Flow
+      part Count
+    end
+
+    class CountOnceMore < Pinky::Flow
+      part Count
+    end
+  end
+
+  def test_no_flow_step_sees_what_another_from_the_same_state_appended
+    flows = %i[CountThenRefuse CountThenRaise CountOnce CountOnceMore].map { |name| Leaking.const_get(name) }
+    findings = Pinky::Internal::Search.new([Leaking.const_get(:Start)], flows, Pinky::Internal::Search::BOUNDS).run.findings
+    expected = [
+      [:unjustified_refusal, [[:start], [:count_then_refuse]]],
+      [:error, [[:start], [:count_then_raise]]],
+      [:violation, [[:start], [:count_once], [:count_then_refuse]]],
+      [:violation, [[:start], [:count_once], [:count_then_raise]]],
+      [:violation, [[:start], [:count_once], [:count_once]]],
+      [:violation, [[:start], [:count_once], [:count_once_more]]]
+    ]
+
+    assert_equal expected, findings.map { |finding| [finding.kind, steps(finding)] }
+    assert_equal [%i[refused], %i[error], *[%i[accepted violation]] * 4], findings.map { |finding| finding.run.replay.map(&:verdict).drop(1) }
+  end
+
+  # A tag whose event can't be built again from its fields, which the search does when it seeds a flow's store with an
+  # event that names an aggregate (#77). Seeding is part of the flow step, so the step is a finding and the search goes on.
+  module Unseedable
+    extend Pinky::Module
+    exposes :start, :tag, :touch
+
+    class Started < Pinky::Event; end
+
+    class Tagged < Pinky::Event
+      field :other_id, Pinky::Id
+
+      def to_h = super.merge(label: "x")
+    end
+
+    class Counter < Pinky::Aggregate
+      field :tags, Integer
+
+      evolve do
+        creates(Started) { |_| new(tags: 0) }
+        on(Tagged) { |counter, _| counter.with(tags: counter.tags + 1) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Counter
+      emits Started
+
+      def decide(_input) = [Started.new]
+    end
+
+    class Tag < Pinky::Operation
+      changes Counter
+      emits Tagged
+
+      input { field :other_id, Pinky::Id }
+
+      def decide(_counter, input) = [Tagged.new(other_id: input.other_id)]
+    end
+
+    class Look < Pinky::Operation
+      reads Counter
+      answers :tags
+    end
+
+    class Touch < Pinky::Flow
+      part Look
+    end
+  end
+
+  def test_a_store_that_cant_be_seeded_is_a_finding_of_the_flow_step
+    result = Pinky::Internal::Search.run(Unseedable)
+
+    assert result.exhausted
+    assert_includes result.findings.map { |finding| steps(finding).first(3) }, [[:start], [:tag], [:touch]]
   end
 
   def test_a_flow_step_leaves_current_store_untouched

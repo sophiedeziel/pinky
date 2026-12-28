@@ -25,12 +25,16 @@ module Pinky
 
       @folder: String
 
+      self.@modules: Array[Pinky::Module]?
+
       attr_reader self.unchecked: Hash[::Module, Array[String]]
       attr_accessor self.loaded: String?
 
       def self.made: (::Module mod, String file) -> void
       def self.check_module: (::Module mod, Array[String] files, String folder) -> void
       def self.defining_file: (::Module found) -> String?
+
+      def self.modules: () -> Array[Pinky::Module]
       def self.refuse_later: (::Module & Pinky::Module mod, Symbol constant, String folder) -> void
       def self.place: (Kind kind, String home, String name) -> String
 

@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    class Proof
+      module Plain
+        STEP: String
+
+        def self.raised: (singleton(Operation) operation, rule rule, values input) -> Exception?
+        def self.same?: (Exception one, Exception other) -> bool
+        def self.app_lines: (Exception error) -> Array[String]
+        def self.error: (singleton(Operation) operation, Exception error) -> String
+        def self.problem: (singleton(Operation) operation, rule rule, Aggregate? before, values input) -> String?
+      end
+    end
+  end
+end

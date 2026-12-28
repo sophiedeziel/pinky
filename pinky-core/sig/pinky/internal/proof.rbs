@@ -1,0 +1,98 @@
+module Pinky
+  module Internal
+    class Proof
+      # Why the prover can't say whether a step keeps a rule.
+      type gap = Prover::NoTranslation | Prover::Unsettled | NoCreation | PinkyGap
+      # What the proof is about: an invariant or a postcondition, or a machine.
+      type rule = Rule | Machine
+      type values = Hash[Symbol, field_value]
+
+      class Result < Data
+        attr_reader claims: Array[Claim]
+        attr_reader search: Search::Result
+
+        def self.new: (claims: Array[Claim], search: Search::Result) -> instance
+      end
+
+      class Claim < Data
+        attr_reader on: kind | singleton(Operation) | singleton(Flow)
+        attr_reader rule: rule
+        attr_reader steps: Array[Step]
+
+        def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: rule, steps: Array[Step]) -> instance
+        def proved?: () -> bool
+      end
+
+      class Step < Data
+        attr_reader operation: singleton(Operation)?
+        attr_reader findings: Array[Finding]
+        attr_reader gaps: Array[gap]
+        attr_reader paths: Integer
+        attr_reader questions: Integer
+
+        def self.new: (operation: singleton(Operation)?, findings: Array[Finding], gaps: Array[gap], paths: Integer, questions: Integer) -> instance
+        def proved?: () -> bool
+      end
+
+      class Finding < Data
+        attr_reader kind: :counterexample | :unconfirmed | :fault
+        attr_reader state: Aggregate?
+        attr_reader input: values?
+        attr_reader run: Run?
+        attr_reader message: String
+
+        def self.new: (kind: :counterexample | :unconfirmed | :fault, state: Aggregate?, input: values?, run: Run?, message: String) -> instance
+      end
+
+      class NoCreation < Data
+        attr_reader aggregate: kind
+
+        def self.new: (kind aggregate) -> instance
+        def message: () -> String
+      end
+
+      class PinkyGap < Data
+        attr_reader message: String
+
+        def self.new: (String message) -> instance
+      end
+
+      FLOWS: PinkyGap
+
+      @search: Search::Result
+      @reached: Reached
+      @solver: Prover::Solver
+      @aggregates: Array[kind]
+      @operations: Array[singleton(Operation)]
+      @flows: Array[singleton(Flow)]
+      @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
+      @exposed_flows: Array[singleton(Flow)]
+      @assumed: Hash[[kind, Symbol?], Assumed]
+
+      def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
+      def self.state: (kind aggregate, Hash[Symbol, top] values, Symbol? status) -> Aggregate
+
+      def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver) -> void
+      def run: () -> Result
+
+      private
+
+      def load_whole: () -> void
+      # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
+      def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]
+      def own_making: (kind aggregate) -> Prover::NoTranslation?
+      # escape: as for constants_of. It picks the aggregates and the flows that the proof is about.
+      def under: (Array[untyped] constants, ::Class `type`) -> Array[untyped]
+      def on_state: (kind aggregate, rule rule, Array[singleton(Operation)] operations) -> Claim
+      def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
+      def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
+      def unproved: (gap gap) -> Step
+      def step: (singleton(Operation) operation, rule rule) -> Step
+      def statuses: (singleton(Operation) operation) -> Array[Symbol?]
+      def assumed: (singleton(Operation) operation, Symbol? status) -> Assumed
+      def violation: (singleton(Operation) operation, rule rule) -> Search::Finding?
+      def missed: (singleton(Operation) operation, Search::Finding found) -> Finding
+      def searched: (Search::Finding found) -> Finding
+    end
+  end
+end

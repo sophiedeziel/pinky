@@ -2,24 +2,73 @@ module Pinky
   module Internal
     module Prover
       class Watch
+        class Hook < TracePoint
+        end
+
+        class OneMethod < Hook
+        end
+
+        HOOKS: Hash[::Module, Array[Symbol]?]
+        HOOK_NAMES: Array[Symbol]
+        HOOKED: String
+        PURE: String
+        HANDS_OVER: Hash[::Module, Array[Symbol]?]
+        IN_RUBY: Array[UnboundMethod]
+        WAITS: Array[Symbol]
+        PATIENCE: Integer
+        LONGEST_WAIT: Integer
+        COUNTING: Mutex
+        PINKY: String
+        ENDS: Array[Symbol]
+        BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
         RAISES: Array[Symbol]
         KERNEL: Array[::Module]
         EXCEPTION: Array[::Module]
 
         @walk: Walk?
+        @hooked: bool
+        @deadline: Float
+        @calls_since: Integer
+        @stopped: bool
         @thread: Thread
         @raising_at: Integer?
+
+        def self.hidden_lookup: () -> NoTranslation?
+        private def self.kept_comparison: () -> NoTranslation?
+        private def self.lookup_as_proc?: () -> bool
+        private def self.kept_by: (Proc code) -> Array[top]
 
         def initialize: () -> void
         def open: [T] () { () -> T } -> T
         def over: [T] (Walk walk) { () -> T } -> T
 
+        def hooked: () -> NoTranslation?
+        def self.others_hook?: () -> bool
+        private def self.hooks_on: () -> Array[TracePoint]
+        private def self.without_coverage: [T] () { () -> T } -> T
+
         private
 
+        def hook?: (Symbol? name, ::Module? owner, top object) -> bool
         def called: (TracePoint event) -> void
+        def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
+        def too_long: (Walk walk) -> void
+        def now: () -> Float
+        def tell: (Walk walk, Symbol? name) -> void
+        def called_elsewhere: (Walk walk, TracePoint event) -> void
+        def hands_over?: (Symbol? name, ::Module? owner) -> bool
+        def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?
+        def unsized?: (top object) -> bool
+        def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void
         def depth: () -> Integer
+      end
+
+      module WatchedDig : Hash[top, top]
+        # escape: takes the place of Ruby's own, so that the prover sees a lookup by identity inside a dig, which would give a
+        # false proof. It passes on whatever Ruby's own is given and gives.
+        def dig: (*untyped) -> untyped
       end
     end
   end

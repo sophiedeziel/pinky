@@ -1,0 +1,269 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "pinky-cli"
+
+# RFC 0012's settings file, pinky.yml: the bounds an app sets for its search, and every mistake in it.
+class SettingsTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  RUBY = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib"].freeze
+  CLI = Pinky::Internal::CLI
+  Settings = CLI::Settings
+  DEFAULTS = Pinky::Internal::Search::BOUNDS
+
+  # RFC 0012's ferry company: the flow in Crossings uses Passes::UseRides. No flow links Depot or Harbour::Crossings.
+  module Passes
+    extend Pinky::Module
+    exposes :use_rides, to: :flows
+
+    class Pass < Pinky::Aggregate; end
+
+    class RidesUsed < Pinky::Event; end
+
+    class UseRides < Pinky::Operation
+      changes Pass
+      emits RidesUsed
+
+      def decide(*) = []
+    end
+  end
+
+  module Crossings
+    extend Pinky::Module
+    exposes :board_with_pass
+
+    class BoardWithPass < Pinky::Flow
+      part Passes::UseRides
+    end
+  end
+
+  module Depot
+    extend Pinky::Module
+  end
+
+  module Harbour
+    module Crossings
+      extend Pinky::Module
+    end
+  end
+
+  MODULES = [Passes, Crossings, Depot, Harbour::Crossings].freeze
+  NAMES = MODULES.map(&:name).freeze
+
+  # The file with each module's short name written in full, so that the examples read as the RFC's.
+  def settings(text, modules = MODULES)
+    Settings.new(text.gsub(/^( {4})(\w[\w:]*):/) { "#{$1}SettingsTest::#{$2}:" }, modules)
+  end
+
+  def bounds(settings, mod) = settings.bounds(mod).then { |bounds| [bounds.steps, bounds.per_kind, bounds.states] }
+
+  # Stops as a command does: with a failure that says the line, and one next step.
+  def assert_refused(words, text)
+    error = assert_raises(CLI::Failure) { settings(text) }
+
+    assert_match(words, error.message)
+    assert_match(/\nNext: .+\.\z/, error.message)
+    assert_equal 1, error.message.scan("Next: ").size
+    error.message
+  end
+
+  def test_an_app_without_the_file_gets_pinky_s_defaults
+    Dir.mktmpdir do |folder|
+      read = Settings.read(folder, MODULES)
+
+      assert_equal([DEFAULTS], MODULES.map { |mod| read.bounds(mod) }.uniq)
+      assert_equal [5, 2, 200_000], bounds(read, Crossings)
+    end
+  end
+
+  def test_the_file_is_read_beside_app_rb
+    Dir.mktmpdir do |folder|
+      File.write(File.join(folder, "pinky.yml"), "search:\n  steps: 3\n")
+
+      assert_equal [3, 2, 200_000], bounds(Settings.read(folder, MODULES), Crossings)
+    end
+  end
+
+  def test_every_line_is_optional
+    ["", "# nothing yet\n", "search:\n", "search:\n  modules:\n", "search:\n  modules:\n    Crossings:\n", "---\n", "--- {}\n"].each do |text|
+      assert_equal [5, 2, 200_000], bounds(settings(text), Crossings), text
+    end
+  end
+
+  # The example of RFC 0012, "Setting them".
+  def test_each_bound_is_looked_up_on_its_own_the_module_s_then_the_app_s_then_pinky_s
+    read = settings(<<~YAML)
+      search:
+        states: 300_000 # every module
+
+        modules:
+          Crossings: # this module only
+            steps: 6
+            per_kind: 3
+    YAML
+
+    assert_equal [6, 3, 300_000], bounds(read, Crossings)
+    assert_equal [5, 2, 300_000], bounds(read, Passes)
+  end
+
+  # The example of RFC 0012, "Choosing the bounds".
+  def test_a_module_can_set_all_three_and_a_comment_says_why
+    read = settings(<<~YAML)
+      search:
+        modules:
+          Depot:
+            per_kind: 3 # needs 3 orders: two fill the van, and the third overloads it
+            states: 600_000 # with 3 per kind, the search stopped early at the default
+    YAML
+
+    assert_equal [5, 3, 600_000], bounds(read, Depot)
+    assert_equal [5, 2, 200_000], bounds(read, Passes)
+  end
+
+  def test_a_module_goes_by_its_full_ruby_name
+    read = settings("search:\n  modules:\n    Harbour::Crossings:\n      steps: 2\n")
+
+    assert_equal [2, 2, 200_000], bounds(read, Harbour::Crossings)
+    assert_equal [5, 2, 200_000], bounds(read, Crossings)
+  end
+
+  def test_the_values_tried_are_never_the_file_s
+    read = settings("search:\n  steps: 1\n")
+
+    assert_equal [DEFAULTS.integers, DEFAULTS.strings], [read.bounds(Depot).integers, read.bounds(Depot).strings]
+  end
+
+  def test_linked_modules_with_the_same_bounds_share_one_search
+    searches = settings("search:\n  states: 300_000\n").searches
+
+    assert_equal [[Passes, Crossings], [Depot], [Harbour::Crossings]], searches.map(&:modules)
+    assert_equal [[Passes, Crossings], [Depot], [Harbour::Crossings]], searches.map(&:together)
+    assert_equal [300_000], searches.map { |search| search.bounds.states }.uniq
+  end
+
+  # Crossings is searched together with Passes, under its own bounds, and Passes with Crossings under the app's.
+  def test_a_module_with_bounds_of_its_own_is_searched_with_its_linked_modules_under_them
+    searches = settings("search:\n  modules:\n    Crossings:\n      steps: 6\n").searches
+
+    assert_equal [[[Passes], [Passes, Crossings], 5], [[Crossings], [Passes, Crossings], 6], [[Depot], [Depot], 5]],
+                 searches.first(3).map { |search| [search.modules, search.together, search.bounds.steps] }
+  end
+
+  def test_an_unknown_key_is_refused_with_the_one_probably_meant
+    assert_refused(/\Apinky\.yml, line 2: Pinky knows no key step: under search:\. Did you mean steps:\?/, "search:\n  step: 6\n")
+    assert_refused(/line 1: Pinky knows no key searches: under the file\. Did you mean search:\?/, "searches:\n  steps: 6\n")
+    assert_refused(/line 4: Pinky knows no key perkind: under SettingsTest::Crossings:\. Did you mean per_kind:\?/,
+                   "search:\n  modules:\n    Crossings:\n      perkind: 3\n")
+    assert_refused(/line 4: Pinky knows no key modules: under SettingsTest::Depot:/, "search:\n  modules:\n    Depot:\n      modules: 3\n")
+    assert_refused(/line 2: Pinky knows no key time: under search:\.\nNext: write one of steps:, per_kind:, states:, modules:, or remove the line\./,
+                   "search:\n  time: 60\n")
+  end
+
+  # Ruby's YAML keeps the last one and says nothing.
+  def test_a_key_written_twice_is_refused
+    assert_equal({ "search" => { "steps" => 3 } }, Psych.safe_load("search:\n  steps: 6\n  steps: 3\n"))
+
+    assert_refused(/\Apinky\.yml, line 3: steps: is written twice under search:, also at line 2\.\nNext: keep one of them\./,
+                   "search:\n  steps: 6\n  steps: 3\n")
+    assert_refused(/line 3: search: is written twice under the file, also at line 1/, "search:\n  steps: 6\nsearch:\n  states: 3\n")
+    assert_refused(/line 5: SettingsTest::Depot: is written twice under modules:, also at line 3/,
+                   "search:\n  modules:\n    Depot:\n      steps: 6\n    Depot:\n      states: 9\n")
+    assert_refused(/line 5: states: is written twice under SettingsTest::Depot:, also at line 4/,
+                   "search:\n  modules:\n    Depot:\n      states: 6\n      states: 6\n")
+    assert_refused(/line 4: modules: is written twice under search:, also at line 2/,
+                   "search:\n  modules:\n    Depot:\n  modules:\n    Passes:\n")
+  end
+
+  def test_a_module_that_the_app_does_not_have_is_refused
+    message = assert_refused(/\Apinky\.yml, line 3: the app has no module SettingsTest::Crosings\. Did you mean SettingsTest::Crossings\?/,
+                             "search:\n  modules:\n    Crosings:\n      steps: 6\n")
+
+    assert_includes message, "Next: write a module's full Ruby name: the app has #{NAMES.join(", ")}."
+    error = assert_raises(CLI::Failure) { Settings.new("search:\n  modules:\n    Crossings:\n      steps: 6\n", MODULES) }
+    assert_match(/the app has no module Crossings\./, error.message)
+    error = assert_raises(CLI::Failure) { Settings.new("search:\n  modules:\n    Passes:\n", []) }
+    assert_match(/the app has no module Passes\.\nNext: write a module's full Ruby name\.\z/, error.message)
+  end
+
+  def test_a_bound_is_a_whole_number_at_least_1
+    { "0" => '"0"', "-1" => '"-1"', "2.5" => '"2.5"', "1e3" => '"1e3"', "many" => '"many"', "0x10" => '"0x10"', "010" => '"010"',
+      '"6"' => '"6"', "'6'" => '"6"', "!!int 6" => '"6"', "+6" => '"\+6"', "1__0" => '"1__0"', "6_" => '"6_"', "6 7" => '"6 7"',
+      "true" => '"true"', "~" => '"~"', "" => "nothing", "[6]" => "a list", "{ at: 6 }" => "keys of its own" }.each do |value, written|
+      assert_refused(/\Apinky\.yml, line 2: steps: is #{written}, and a bound is a whole number, at least 1\.\nNext: write a number such as steps: 5\./,
+                     "search:\n  steps: #{value}\n")
+    end
+    assert_refused(/line 4: states: is "none", and a bound is a whole number, at least 1\.\nNext: write a number such as states: 200000\./,
+                   "search:\n  modules:\n    Depot:\n      states: none\n")
+  end
+
+  def test_a_number_is_written_plainly_or_with_underscores
+    assert_equal [1, 12, 300_000], bounds(settings("search:\n  steps: 1\n  per_kind: 12\n  states: 300_000\n"), Depot)
+  end
+
+  def test_what_is_not_keys_and_numbers_is_refused
+    assert_refused(/line 1: the file holds a list, and no keys/, "- search\n")
+    assert_refused(/line 1: the file holds "search", and no keys/, "search\n")
+    assert_refused(/line 1: search: holds "6", and no keys/, "search: 6\n")
+    assert_refused(/line 2: modules: holds a list, and no keys/, "search:\n  modules: [Depot]\n")
+    assert_refused(/line 3: SettingsTest::Depot: holds "6", and no keys/, "search:\n  modules:\n    Depot: 6\n")
+    assert_refused(/line 1: a key under the file isn't a plain name/, "\"search\":\n  steps: 6\n")
+    assert_refused(/line 2: a key under search: isn't a plain name/, "search:\n  [steps]: 6\n")
+    assert_refused(/line 1: search: uses an anchor or a tag/, "search: &all\n  steps: 6\n")
+    assert_refused(/line 2: steps: is "6", and a bound/, "search:\n  steps: &six 6\n  states: *six\n")
+    assert_refused(/line 3: SettingsTest::Depot: holds an alias, and no keys/, "search:\n  modules:\n    Depot: *all\n")
+    assert_refused(/line 2: steps: is an alias, and a bound/, "search:\n  steps: *six\n")
+    assert_refused(/\Apinky\.yml: it holds 2 documents\.\nNext: keep one/, "search:\n  steps: 6\n---\nsearch:\n  steps: 3\n")
+  end
+
+  def test_a_file_that_is_not_yaml_is_refused_with_its_line
+    assert_refused(/\Apinky\.yml can't be read as YAML: .+, at line 2\.\nNext: correct that line/, "search:\n  steps: [6\n")
+  end
+
+  # Nothing in the file is run or built: a tag that names a Ruby class stays text.
+  def test_the_file_is_only_data
+    assert_refused(/line 2: steps: is "6", and a bound is a whole number/, "search:\n  steps: !ruby/object:Object 6\n")
+    assert_refused(/line 1: search: uses an anchor or a tag/, "search: !ruby/object:Object\n  steps: 6\n")
+  end
+
+  # Until pnk check exists (#29), a command reaches the settings through App: a mistake is a Failure, which every command
+  # turns into exit code 2.
+  def test_a_command_reads_the_settings_of_the_loaded_app_and_a_mistake_is_exit_code_2
+    Dir.mktmpdir do |folder|
+      _, err, status = Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      assert_predicate status, :success?, err
+      script = <<~'RUBY'
+        require "pinky-cli"
+        cli = Pinky::Internal::CLI
+        cli::Console.define_singleton_method(:run) do |_|
+          cli::App.load
+          cli::App.settings.searches.each { |search| puts "#{search.modules.join(" ")}: #{search.bounds.steps} #{search.bounds.states}" }
+        end
+        exit cli.run(["console"])
+      RUBY
+      run = -> { Open3.capture3(*RUBY, "-e", script, chdir: File.join(folder, "ferry")).then { |out, err, status| [out, err, status.exitstatus] } }
+
+      assert_equal ["Passes: 5 200000\n", "", 0], run.call
+
+      File.write(File.join(folder, "ferry/pinky.yml"), "search:\n  modules:\n    Passes:\n      steps: 6\n")
+      assert_equal ["Passes: 6 200000\n", "", 0], run.call
+
+      File.write(File.join(folder, "ferry/pinky.yml"), "search:\n  modules:\n    Pases:\n      steps: 6\n")
+      out, err, code = run.call
+      assert_equal ["", 2], [out, code]
+      assert_equal "pinky.yml, line 3: the app has no module Pases. Did you mean Passes?\n" \
+                   "Next: write a module's full Ruby name: the app has Passes.\n", err
+    end
+  end
+
+  def test_pnk_new_does_not_create_the_file
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+
+      assert_path_exists File.join(folder, "ferry/app.rb")
+      refute_path_exists File.join(folder, "ferry/pinky.yml")
+    end
+  end
+end

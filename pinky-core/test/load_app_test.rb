@@ -29,7 +29,7 @@ class LoadAppTest < Minitest::Test
 
   # Passes, with one file of each kind that it needs. Crossings uses it, and it uses Crossings.
   def ferry
-    module_file "Passes", "  exposes :issue, :show_pass\n  offers :use_rides\n"
+    module_file "Passes", "  exposes :issue, :show_pass\n  exposes :use_rides, to: :flows\n"
     open_module "app/passes/events.rb", "Passes", <<~RUBY
       class PassIssued < Pinky::Event
         field :rides, Integer
@@ -93,11 +93,21 @@ class LoadAppTest < Minitest::Test
     out
   end
 
+  # pnk reads them, to know which modules pinky.yml may name (RFC 0012). A Pinky module with no file of its own under
+  # app/ isn't one of them.
+  def test_the_modules_of_a_loaded_app_are_known_in_the_order_of_their_files
+    ferry
+    module_file "Crossings"
+    before = "module Elsewhere\n  extend Pinky::Module\nend\np Pinky::Internal::Layout.modules"
+
+    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:)
+  end
+
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
     ferry
     # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
-    module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  offers :count_boarding\n"
-    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  offers :use_rides\n"
+    module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  exposes :count_boarding, to: :flows\n"
+    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  exposes :use_rides, to: :flows\n"
     open_module "app/crossings/events.rb", "Crossings", <<~RUBY
       class SailingOpened < Pinky::Event
       end
@@ -204,6 +214,36 @@ class LoadAppTest < Minitest::Test
   end
 
   PLACES = "events.rb, aggregates/, operations/, flows/, listings/"
+
+  # #116: refused as it is loaded, not at its first call.
+  def test_an_operation_without_emits_is_refused_as_the_app_loads
+    ferry
+    open_module "app/passes/operations/use_rides.rb", "Passes", <<~RUBY
+      class UseRides < Pinky::Operation
+        changes Pass
+        def decide(_pass, _input) = []
+      end
+    RUBY
+    assert_refused "Passes::UseRides names no event", "add emits, with every event decide may give"
+  end
+
+  def test_an_operation_without_decide_is_refused_as_the_app_loads
+    ferry
+    open_module "app/passes/operations/use_rides.rb", "Passes", <<~RUBY
+      class UseRides < Pinky::Operation
+        changes Pass
+        emits RidesUsed
+        def decid(_pass, _input) = []
+      end
+    RUBY
+    assert_refused "Passes::UseRides has no decide, but defines decid at", "rename decid to decide"
+  end
+
+  def test_a_misspelled_keyword_in_a_module_s_file_is_refused_as_the_app_loads
+    ferry
+    module_file "Passes", "  expose :issue\n"
+    assert_refused(%r{Passes has no keyword expose, at \S+/app/passes\.rb:3\. Did you mean exposes\?}, "write exposes")
+  end
 
   def test_a_folder_that_is_no_kind
     ferry
@@ -317,7 +357,7 @@ class LoadAppTest < Minitest::Test
     ferry
     module_file "Passes", "  exposes :void\n"
     assert_refused(/Passes shows void, but has no Void/, "define class Void")
-    module_file "Passes", "  offers :void\n"
+    module_file "Passes", "  exposes :void, to: :flows\n"
     assert_refused(/Passes shows void, but has no Void/, "correct the name.")
   end
 

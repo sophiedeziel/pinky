@@ -5,16 +5,18 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#87
 - **Amends:** RFC 0011 (Pinky loads the files under `app/`, not a list in `app.rb`), RFC 0008 (`Pinky.load_app` and the
-  layout join the public surface)
+  layout join the public API)
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
-  2026-12-25) · accepted 2026-12-25 (merged as PR #87)
+  2026-12-25) · accepted 2026-12-25 (merged as PR #87) ·
+  amended 2026-12-25 by RFC 0014 (a Pinky module outside `app/`) ·
+  amended 2026-12-25 by RFC 0015 (the established names, PR #109)
 
 ## Summary
 
-Each module gets a page, `app/passes.rb`, that says what it shows to others, and a folder, `app/passes/`, with one small
-file per concept. The folder a file is in says its kind. `app.rb` calls `Pinky.load_app(__dir__)`, and Pinky loads every
-module's files in the order of their kinds, so nobody writes or maintains that order. A file that Pinky can't place stops
-the app from loading, with the reason.
+Each module has its file, `app/passes.rb`, that says what it shows to others, and a folder, `app/passes/`, with one
+small file per concept. The folder a file is in says what it defines. `app.rb` calls `Pinky.load_app(__dir__)`, and
+Pinky loads every module's files in a fixed order, the same for every app, so nobody writes or maintains that order. A
+file that Pinky can't place stops the app from loading, with the reason.
 
 ## Motivation
 
@@ -42,9 +44,8 @@ This comes before the first tag, because every app copies the layout that `pnk n
 
 | Name | Meaning |
 |---|---|
-| **module's page** | `app/<module>.rb`. It says what the module shows to others, and holds the plain Ruby its kinds share. |
-| **kind** | What a file defines: events, an aggregate, an operation, a flow or a listing. |
-| **`Pinky.load_app(folder)`** | Loads every file under the folder's `app/`, in the order of their kinds. |
+| **the module's file** | `app/<module>.rb`, beside the module's folder. It says what the module shows to others, and holds the plain Ruby its classes share. |
+| **`Pinky.load_app(folder)`** | Loads every file under the folder's `app/`, in the order given under "Loading". |
 
 ### The layout
 
@@ -52,7 +53,7 @@ This comes before the first tag, because every app copies the layout that `pnk n
 app.rb
 app/
   limits.rb                 # numbers that modules share, if there are any
-  passes.rb                 # the module's page
+  passes.rb                 # the module's file
   passes/
     events.rb               # all its events
     aggregates/pass.rb      # Pass, its invariants, its machine and its evolve
@@ -68,15 +69,15 @@ app/
     listings/sailings_with_room.rb
 ```
 
-**The module's page** is the one a reviewer opens first. It holds `extend Pinky::Module`, `exposes`, `offers`, and
-the plain Ruby that the module's kinds share. The rest of the module is in its folder.
+**The module's file** is the one a reviewer opens first. It holds `extend Pinky::Module`, `exposes`, and the plain Ruby
+that the module's classes share. The rest of the module is in its folder.
 
 ```ruby
 # A ferry company sells passes with prepaid rides.
 module Passes
   extend Pinky::Module
   exposes :issue, :show_pass
-  offers :use_rides
+  exposes :use_rides, to: :flows
 
   RIDES = { min: 1, max: 100 } # the limits of a field, for the inputs of Issue and UseRides
 
@@ -85,16 +86,16 @@ module Passes
 end
 ```
 
-**What the kinds share goes on the page:** a limit, a predicate that an invariant and a guard both use, a group of
-fields, a table such as a machine's moves, or a helper written as a module method. The page loads before every kind, so
-they all find it there. Without a shared home, each file would get its own copy, and a guard could stop matching the
-invariant it keeps.
+**What the module's classes share goes in the module's file:** a limit, a predicate that an invariant and a guard both
+use, a group of fields, a table such as a machine's moves, or a helper written as a module method. That file loads
+before the modules' events and classes, so they all find it there. Without a shared home, each file would get its own
+copy, and a guard could stop matching the invariant it keeps.
 
-- **The page holds what the kinds use, never code that needs the kinds.** On the page, no kind is loaded yet. A
-  constant there that names `Pass` stops the load. A method that only names it when called does load, so for those the
-  boundary is a convention.
-- **Constants on the page are private,** as everywhere in a module. A module method isn't: other modules can call it.
-  A helper that must stay inside goes in a plain Ruby module on the page, whose name is private.
+- **The module's file holds what the module's classes use, never code that needs them.** None of them is loaded yet when
+  it runs. A constant there that names `Pass` stops the load. A method that only names it when called does load, so for
+  those the boundary is a convention.
+- **Constants in the module's file are private,** as everywhere in a module. A module method isn't: other modules can
+  call it. A helper that must stay inside goes in a plain Ruby module in that file, whose name is private.
 
 **Every other file** opens the module again, and defines one class:
 
@@ -107,10 +108,10 @@ module Passes
 end
 ```
 
-- **A file is named after its class,** the way a call is (RFC 0008): `ShowPass` is in `show_pass.rb`. The kind's folder
-  isn't part of the class's name. It is `Passes::ShowPass`, as today.
-- **The folder follows the kind, not who may call it.** An operation that is only a part of a flow, neither exposed nor
-  offered, still goes in `operations/`.
+- **A file is named after its class,** the way a call is (RFC 0008): `ShowPass` is in `show_pass.rb`. The folder, such
+  as `operations/`, isn't part of the class's name. It is `Passes::ShowPass`, as today.
+- **The folder follows what the class is, not who may call it.** An operation that is only a part of a flow, and isn't
+  exposed at all, still goes in `operations/`.
 - **A rule lives with what it protects.** Invariants and the machine are in the aggregate's file. An `ensures` is in the
   file of its operation or flow.
 - **A module's events share one file.** An event is a name and a few fields. The aggregate's `evolve` reads them
@@ -120,12 +121,13 @@ end
 - **Shared limits are in `app/limits.rb`,** as constants of a plain Ruby module: `Limits::MOST_PASSENGERS`. The file is
   optional, and it is the only one under `app/` that belongs to no module. So no Pinky module can be called `Limits`.
 
-**Plain Ruby that has no kind** has three homes, depending on who uses it:
+**Plain Ruby that isn't an event, an aggregate, an operation, a flow or a listing** has three homes, depending on who
+uses it:
 
 | Used by | Where it goes |
 |---|---|
 | One class | Beside it, in the same file |
-| Several kinds of one module | The module's page |
+| Several classes of one module | The module's file |
 | Several modules, or code outside the modules | Outside `app/`, for example in `lib/`. `app.rb` requires it |
 
 Code in `lib/` can be required before or after `load_app`. What the modules use while they load comes before. What names
@@ -140,10 +142,10 @@ require "pinky"
 Pinky.load_app(__dir__)
 ```
 
-Pinky loads one kind at a time, **across all modules**:
+Pinky loads one place at a time, **across all modules**:
 
 1. `app/limits.rb`
-2. every module's page
+2. every module's file, such as `app/passes.rb`
 3. every module's events
 4. every module's aggregates
 5. every module's operations
@@ -153,12 +155,13 @@ Pinky loads one kind at a time, **across all modules**:
 **So modules need no order between them.** When the flow in `Crossings` loads, every operation of `Passes` is already there.
 Two modules can even use each other's operations, which no list of whole modules could order.
 
-**Within one kind, order never matters today,** because no concept names another of its own kind while it loads. Pinky
-still fixes one, so that every machine does the same: the files' paths, compared byte by byte.
+**Within one place, order never matters today:** no aggregate names another aggregate while it loads, no operation names
+another operation, and so on. Pinky still fixes one, so that every machine does the same: the files' paths, compared
+byte by byte.
 
-**A gap to name: typed ids will break this.** They are planned after v0.1.0. An aggregate could then name another aggregate
-in a field while it loads, and an event could name an aggregate, which is a later kind. The RFC that adds them has to say how
-such a name is found.
+**A gap to name: typed ids will break this.** They are planned after v0.1.0. An aggregate could then name another
+aggregate in a field while it loads, and an event could name an aggregate, which loads later. The RFC that adds them has
+to say how such a name is found.
 
 **A file runs once.** Pinky uses `require`, so a file that a test or `app.rb` has already required isn't run again, and no
 guard is declared twice. It is still checked like the others. If it was required too early and names
@@ -168,31 +171,33 @@ something that wasn't loaded yet, Ruby has already raised.
 
 ### A file in the wrong place
 
-**The folder decides, and Pinky checks it against the class.** The folder is known before the file runs, which is when the
-order is needed. Once everything is loaded, Pinky compares each class with its place: its module, its kind and its name. Any
-mismatch raises, and every message ends with a `Next:` line:
+**The folder decides, and Pinky checks it against the class.** The folder is known before the file runs, which is when
+the order is needed. Once everything is loaded, Pinky compares each class with its place: its module, what it is and its
+name. Any mismatch raises, and every message ends with a `Next:` line:
 
 | Case | What Pinky says | `Next:` |
 |---|---|---|
-| `passes/operation/issue.rb`: no such kind | It can't place the file | Move it to one of the module's places, which it lists: `events.rb`, `aggregates/`, `operations/`, `flows/`, `listings/` |
-| `passes/operations/admin/issue.rb`: a folder inside a kind's folder | The same | The same |
-| A folder without its module's page | The same | Write the page, `app/passes.rb`, or move the file to a module's folder |
+| `passes/operation/issue.rb`: no such place | It can't place the file | Move it to one of the module's places, which it lists: `events.rb`, `aggregates/`, `operations/`, `flows/`, `listings/` |
+| `passes/operations/admin/issue.rb`: a folder inside `operations/` | The same | The same |
+| A folder without its module's file | The same | Write the module's file, `app/passes.rb`, or move this one to a module's folder |
 | `issue.rb.orig` or `issue.RB`: not an `.rb` file | The same | Remove it, or move it out of `app/` |
 | `ShowPass`, an operation, in `aggregates/` | The class, and the file that defines it | Move it to `app/passes/operations/show_pass.rb` |
 | `Issue` in `isue.rb`, an event outside `events.rb`, or two operations in one file | The same | Move it to the file it belongs in |
-| `Issue` on the page itself | The same | Move it to `app/passes/operations/issue.rb` |
+| `Issue` in the module's file itself | The same | Move it to `app/passes/operations/issue.rb` |
 | `Passes::Issue` in `crossings/operations/`, in a file that opens the other module | The same | Move it to `app/passes/operations/issue.rb` |
-| A file that names something not loaded yet, often because its folder is too early in the order | The file, the constant, and the kinds loaded so far | Move the class to the folder of its kind, by its path. If it is there already, correct the name |
+| A file that names something not loaded yet, often because its folder is too early in the order | The file, the constant, and what was loaded so far | Move the class to the place for what it is, by its path. If it is there already, correct the name |
 | `class Passes::Issue`, which doesn't find `Pass` | The same | Open the module, then the class |
 | A file that doesn't define what its name says, such as an empty one | The class it should define | Define it, or remove the file |
-| `exposes` or `offers` a name that no file defines | The name | Define the class, or correct the name |
+| `exposes` a name that no file defines, with or without `to: :flows` | The name | Define the class, or correct the name |
+| A Pinky module outside its file, such as `Shipping` in `lib/shipping.rb` (RFC 0014) | The file that makes it one, and the module's file | Write `module Shipping` in `app/shipping.rb`, and put its classes in `app/shipping/` |
 
 **Hidden files are ignored,** those whose name starts with a dot. Otherwise the `.DS_Store` that macOS leaves in a folder
 would stop the app.
 
-**The file that defines a class** is the one where its constant is first assigned, as Ruby's `Module#const_source_location`
-reports it. So a class can be built by a helper on the page, as long as its own file assigns it:
-`RecordOffline = recording(:offline)`. If the helper calls `const_set` itself, the class counts as defined on the page.
+**The file that defines a class** is the one where its constant is first assigned, as Ruby's
+`Module#const_source_location` reports it. So a class can be built by a helper in the module's file, as long as its own
+file assigns it: `RecordOffline = recording(:offline)`. If the helper calls `const_set` itself, the class counts as
+defined in the module's file.
 
 **This replaces most of RFC 0011's finding, and is stricter.** That finding is for a forgotten line in `app.rb`, and
 only `pnk check` was to report it. There is no line to forget now. What can go wrong is a file in the wrong place,
@@ -213,15 +218,15 @@ that it needs nothing from outside, and that it finishes.
 
 ### `pnk new`
 
-It creates this layout: `app.rb` with `load_app`, the page `app/passes.rb`, and under `app/passes/` one file of events, one
-aggregate and three operations. Today, `app/passes.rb` holds all of it in 53 lines. There is no `limits.rb`, since one module
-shares nothing.
+It creates this layout: `app.rb` with `load_app`, the module's file `app/passes.rb`, and under `app/passes/` one file of
+events, one aggregate and three operations. Today, `app/passes.rb` holds all of it in 53 lines. There is no `limits.rb`,
+since one module shares nothing.
 
 ### Zeitwerk and Rails
 
 **The layout doesn't follow Zeitwerk,** the loader that Rails uses, and doesn't have to. Zeitwerk expects
-`passes/operations/issue.rb` to define `Passes::Operations::Issue`. Following it would put the kind in every name, as in
-`part Passes::Operations::UseRides`, and nobody in the domain says that.
+`passes/operations/issue.rb` to define `Passes::Operations::Issue`. Following it would put the folder in every name, as
+in `part Passes::Operations::UseRides`, and nobody in the domain says that.
 
 A Rails app can keep its Pinky app in a folder of its own, with its own `app.rb` and `app/`, and tell Rails' loader to
 ignore it. `load_app` takes a folder for that reason. Reloading code while a server runs is left to later.
@@ -230,12 +235,12 @@ ignore it. `load_app` takes a folder for that reason. Reloading code while a ser
 
 | Topic | Why it waits |
 |---|---|
-| Other kinds, such as pages or jobs | Each comes with its own RFC, which gives it a folder and a place in the order. An unknown folder is refused today, so a new name can't clash with an app's. |
-| A kind for app code that reads and decides nothing, such as a timeline, a feed or a report | It lives outside `app/` for now. Listings with an order and pages come first, since much of this code may then become a listing. |
+| Other things a file could define, such as pages or jobs | Each comes with its own RFC, which gives it a folder and a place in the order. An unknown folder is refused today, so a new name can't clash with an app's. |
+| A place for app code that reads and decides nothing, such as a timeline, a feed or a report | It lives outside `app/` for now. Listings with an order and pages come first, since much of this code may then become a listing. |
 | Typed ids | They come after v0.1.0, and need names that are found after loading (see "Loading"). |
 | Modules inside modules, such as `Harbour::Crossings` | Nobody has asked for them. `load_app` takes only modules at the top of `app/`. |
 | An `events/` folder for a module with very many | Nobody has asked for it. It can be added beside `events.rb`. |
-| Where tests go | Pinky doesn't load them, so nothing depends on it. The guide can suggest `test/<module>/`. |
+| Where tests go inside `test/` | Pinky doesn't load them. Only the name `test/` counts, for a test's own modules (RFC 0014). The guide can suggest `test/<module>/`. |
 | Reloading, and a library for Rails | It takes a first Rails app to judge them by. |
 
 ## Contract changes
@@ -259,7 +264,7 @@ layout or nothing:
 
 1. Move each class to its file. In it, open the module, then the class: `module Tasks`, and `class CreateTask` inside it.
    Never write `class Tasks::CreateTask`, which doesn't find the module's other names. Leave `extend Pinky::Module`,
-   `exposes`, `offers` and the plain Ruby that the module's kinds share on its page.
+   the `exposes` lines and the plain Ruby that the module's classes share in the module's file.
 2. Move the limits that modules share to `app/limits.rb`, and other code that isn't part of one module out of `app/`.
 3. Replace the requires of files under `app/` in `app.rb` with `Pinky.load_app(__dir__)`. Code that names the modules
    while it loads is required after it.
@@ -272,28 +277,30 @@ Prior art.
 ## Prior art
 
 - **The prototype** (`pinky-shop-sample` at `62a5b22`; read for reasons, no code taken) has a folder per module, then
-  one per kind, and loads kind by kind across modules (`docs/guides/conventions.md`, §2).
+  one for each thing a file can define, and loads them one after the other across modules (`docs/guides/conventions.md`,
+  §2).
   - **Kept:** that order. It needs none between modules.
   - **Changed: one concept, one file.** There, an order's state, its machine and its invariants are three files in three
     folders (88, 23 and 101 lines). Here they are one, because they change together.
   - **Changed: one operation per file.** `app/sales/operations/orders.rb` holds nine, in 254 lines, and the file's name
     gives none of them.
-- **Rails** sorts by kind first: `app/models`, `app/controllers`. One feature is then spread over the whole tree.
-- **Hanami** divides an app into slices, each with its own folders inside, such as `actions/`. Module first and kind
-  second is the same choice. **Changed:** a slice's folders are in its classes' names, and ours aren't.
+- **Rails** sorts by what a class is first: `app/models`, `app/controllers`. One feature is then spread over the whole
+  tree.
+- **Hanami** divides an app into slices, each with its own folders inside, such as `actions/`. Module first, and what
+  the class is second, is the same choice. **Changed:** a slice's folders are in its classes' names, and ours aren't.
 - **Tried in a sketch,** which is in the pull request: the ferry company of RFC 0008 in this layout.
   - It loads, and its flow works across modules.
-  - It also loads with the files of each kind in reverse order.
+  - It also loads with the files of each place in reverse order.
   - Loaded in plain alphabetical order, it fails at its first aggregate, which can't find its event.
   - Every case in the table of wrong places raises, and hidden files don't.
-  - A predicate and a field's limits on the page serve an invariant, a guard and two inputs.
+  - A predicate and a field's limits in the module's file serve an invariant, a guard and two inputs.
   - A file required before `load_app` runs once.
-  - Zeitwerk refuses the layout. Told to skip the kinds' folders in names, it still refuses `events.rb`.
+  - Zeitwerk refuses the layout. Told to skip those folders in names, it still refuses `events.rb`.
 - **Tried on a whole app:** the social network, at `edb538d`, split into this layout and loaded with the first version of
   that sketch. Its lead reports the results on the pull request.
-  - Its 4 modules, 467 lines, became 4 pages and 35 files. The largest has 23 lines.
+  - Its 4 modules, 467 lines, became the 4 modules' files and 35 others. The largest has 23 lines.
   - All 52 tests pass, unchanged, and the search reports the same as before the split.
-  - It also loads with the files of each kind in reverse order.
+  - It also loads with the files of each place in reverse order.
   - Three times, a class was put in the wrong file, and each error named the right one.
   - The four `require_relative` lines in its `app.rb`, with comments on their order, are gone.
 
@@ -301,38 +308,39 @@ Prior art.
 
 - **Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules".** Divide by the decisions likely to
   change, not by the steps of the processing. So modules come first, and what changes together shares a file: an
-  aggregate with its rules. **Departure:** the folders inside a module follow kinds, which hide no decision. They are
-  there for the reader and the loader. The module is still the only boundary, and the kind is in no name.
+  aggregate with its rules. **Departure:** the folders inside a module follow what a class is, which hides no decision.
+  They are there for the reader and the loader. The module is still the only boundary, and the folder is in no name.
 - **Evans, *Domain-Driven Design*, "Modules" (ch. 5).** Modules should tell the story of the domain, and their names
   belong to its language. He warns against packaging by technical role that pulls one concept's code apart. So `ls app`
-  lists the domain's own words, and one concept is never split over kinds.
+  lists the domain's own words, and one concept is never split over several folders.
 - **Ousterhout, *A Philosophy of Software Design*, "Define errors out of existence" (ch. 10).** A wrong order can't be
   written, because there is nowhere to write it. **Departure:** he also warns against many shallow pieces. These files
-  are small, but they aren't boundaries: the module's page stays the one interface.
+  are small, but they aren't boundaries: the module's file stays the one interface.
 
 ## Alternatives
 
 1. **Do nothing.** Each app would split its files its own way, or not at all.
-2. **Each module's page requires its files, in order.** Explicit, and plain Ruby. But the order is then written by hand
+2. **Each module's file requires the others, in order.** Explicit, and plain Ruby. But the order is then written by hand
    in every module, and modules still need one between them.
-3. **No kind folders:** `passes/issue.rb`, with the kind taken from the class. Nobody could pick the wrong folder. But
-   Pinky would have to run a file to learn when to run it. It could load each file when its name is first used, and
-   guess the constant from the file's name. That needs exceptions for names like `SMSSent`, and makes the order depend
-   on the code. The folders also answer "what can this module do?" at a glance.
-4. **Kinds first:** `app/operations/passes/`. The order would be plain to see, and every module scattered.
+3. **No folders inside a module:** `passes/issue.rb`, with its place in the order taken from the class. Nobody could
+   pick the wrong folder. But Pinky would have to run a file to learn when to run it. It could load each file when its
+   name is first used, and guess the constant from the file's name. That needs exceptions for names like `SMSSent`, and
+   makes the order depend on the code. The folders also answer "what can this module do?" at a glance.
+4. **What the class is first, then the module:** `app/operations/passes/`. The order would be plain to see, and every
+   module scattered.
 5. **One file per event.** The most regular. But a module with ten events gets ten files of about five lines, and
    `evolve` is read beside all of them. In the social network, the four `events.rb` have 8 to 20 lines, and a file each
    would add 12 files of 3 to 6 lines.
 6. **Report a misplaced file only in `pnk check`,** as RFC 0011 does. The tests would pass without the file.
-7. **A `shared.rb` in the module's folder,** for what its kinds share. The page would hold only the interface. But the page
-   already loads before the kinds, so this adds a file and a step in the order for nothing new.
+7. **A `shared.rb` in the module's folder,** for what its classes share. The module's file would hold only the
+   interface. But it already loads before them, so this adds a file and a step in the order for nothing new.
 8. **Refuse a file that was required before `load_app`.** `require` already runs it once, and the checks still cover it, so
    there is nothing left to protect.
 
 ## Unresolved questions
 
-None. The first round of comments closed both: a module's events share one file, and the plain Ruby that its kinds share
-goes on its page.
+None. The first round of comments closed both: a module's events share one file, and the plain Ruby that its classes
+share goes in the module's file.
 
 ## Discussion
 
@@ -357,16 +365,16 @@ names one. tickoff, chirp and printfarm want one `events.rb` per module, and sto
 **printfarm (lead):**
 - **Its blocker:** some Ruby without a kind is shared by several kinds of one module: predicates used by invariants and
   guards, a group of fields, the table of a machine's moves. Neither home in the first version fits, and the likely result
-  is a copy that drifts. Taken: it goes on the module's page. This closes the second open question.
-- Six cases that the table of wrong places left out. Taken: a class on the page, a file that opens another module, a file
-  that isn't `.rb`, a deeper folder, byte order, and a file that was already required.
+  is a copy that drifts. Taken: it goes in the module's file. This closes the second open question.
+- Six cases that the table of wrong places left out. Taken: a class in the module's file, a file that opens another
+  module, a file that isn't `.rb`, a deeper folder, byte order, and a file that was already required.
 - For that last one, it asked that `load_app` refuse the file. Not taken: see Alternatives 8.
 - Say how Pinky knows which file defines a class. Taken.
 - Typed ids will break "order never matters". Taken, as a gap under "Loading".
 
 **storefront (lead):**
-- A helper that several of a module's classes use, such as the shop's shipping fee, goes on the page as a module method.
-  Taken, with printfarm's point.
+- A helper that several of a module's classes use, such as the shop's shipping fee, goes in the module's file as a
+  module method. Taken, with printfarm's point.
 
 **tickoff (lead)** placed all 31 classes of the to-do app on paper, each on the first try.
 - The migration should warn against `class Tasks::CreateTask`. Taken, and the error says so too.
@@ -380,6 +388,12 @@ names one. tickoff, chirp and printfarm want one `events.rb` per module, and sto
 - Its timeline reads two modules' listings, so code in `lib/` may have to come after `load_app`. Taken: both orders are
   allowed.
 - Name a kind for such code as later work. Taken.
-- It supports printfarm's blocker, since its own pages already hold shared Ruby, and adds a boundary: the page holds what
-  the kinds share, not code that needs them. Taken.
+- It supports printfarm's blocker, since its own modules' files already hold shared Ruby, and adds a boundary: that file
+  holds what the kinds share, not code that needs them. Taken.
 - The guide could link a script that splits a module. Taken, as an option.
+
+### After it was accepted
+
+- **Sophie (decider),** on RFC 0014 (#91): use official names when they exist, and not too much jargon of our own. This
+  RFC called `app/<module>.rb` "the module's page", a word that Pinky made up. No official name was found for it, so it
+  is now "the module's file", in plain words. Only the name changed, here and in Pinky's messages.

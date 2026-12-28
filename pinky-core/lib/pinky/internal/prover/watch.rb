@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "objspace"
+require "set"
+
 module Pinky
   module Internal
     module Prover
@@ -7,40 +10,171 @@ module Pinky
       #
       # - Some of Ruby's own methods want a real Integer, and raise a TypeError for what stands for one. The code could
       #   rescue it and go on, so the walk is told as it is raised. A TypeError that the code raises itself is its own.
-      # - What runs in another thread, process or Ractor is out of the walk's sight, so starting one stops the walk.
+      # - A Hash with `compare_by_identity` looks for the object itself. It never finds what stands for a value, where it
+      #   might find the value, and asks nothing. So using one stops the walk.
+      # - A method taken from Kernel and bound to a value sees what stands for it, so that stops the walk too.
+      # - What runs in another process or Ractor is out of the walk's sight, so starting one, or handing it a value, stops the
+      #   walk.
+      # - A thread that was already running can be handed a value too, through a Queue or any object that both know. So the
+      #   answers above are looked for in every thread. Waiting for another thread stops the walk as well: what it answers
+      #   depends on more than the values.
+      # - Ruby shows nothing of what a hook does (TracePoint, set_trace_func), so there is no proof while the app has one on.
       class Watch
+        # Pinky's own hooks, to tell them from the app's. A OneMethod is on for one method, and the others for every call.
+        class Hook < TracePoint; end
+        class OneMethod < Hook; end
+
         STARTS = {
           new: [Thread.singleton_class],
           start: [Thread.singleton_class],
-          fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class]
+          fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class],
+          _fork: [Process.singleton_class]
         }.freeze
+        # What the walking thread uses to hand something to another one, or to wait for it: any method when there is no list.
+        HANDS_OVER = {
+          Queue => nil, SizedQueue => nil, ConditionVariable => nil, Ractor => nil, Ractor.singleton_class => nil,
+          Thread => %i[run wakeup join value raise kill],
+          # Ruby 4.0 has it, and Ruby's own signatures don't.
+          **(Ractor.const_defined?(:Port) ? { Ractor.const_get(:Port) => nil } : {})
+        }.freeze
+        # What turns a hook on.
+        HOOKS = {
+          TracePoint => %i[enable], TracePoint.singleton_class => %i[trace], Thread => %i[set_trace_func add_trace_func],
+          Kernel => %i[set_trace_func], Kernel.singleton_class => %i[set_trace_func]
+        }.freeze
+        HOOK_NAMES = HOOKS.values.compact.flatten.uniq.freeze
+        # Those that Ruby writes in Ruby, and doesn't show as a call to C.
+        IN_RUBY = [HANDS_OVER, HOOKS].flat_map do |owners|
+          owners.flat_map do |owner, names|
+            (names || owner.instance_methods(false)).select { |name| owner.method_defined?(name) || owner.private_method_defined?(name) }
+                                                    .map { |name| owner.instance_method(name) }
+                                                    .select { |method| RubyVM::InstructionSequence.of(method) }
+          end
+        end.freeze
+        WAITS = %i[pass sleep].freeze
+        PATIENCE = 1_000
+        LONGEST_WAIT = 5
+        COUNTING = Mutex.new
+        PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
+        # These end the check itself, and nothing can catch them.
+        ENDS = %i[exit! exec].freeze
+        BINDS = %i[bind bind_call super_method].freeze
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
-        private_constant :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
+        PURE = "take it out: decide, evolve, guards and rules are pure"
+        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+
+        # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
+        # saying so, and it may have been made before the walk, so every proc is looked at.
+        def self.hidden_lookup
+          kept = kept_comparison
+          return kept if kept
+          return unless lookup_as_proc?
+
+          GC.start # One that nothing refers to any more does no harm.
+          return unless lookup_as_proc?
+
+          NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
+                            next_step: "use a Hash without compare_by_identity", location: "an unknown place")
+        end
+
+        # The same for a Method that compares with the value itself, taken from Ruby before the prover replaced it.
+        def self.kept_comparison
+          kept = ObjectSpace.each_object(Method).find do |method|
+            next if !%i[eql? equal? ===].include?(method.original_name) || method.owner.name.to_s.start_with?("Pinky::")
+
+            [Integer, String, Id].any? { |type| type.equal?(method.receiver) || type === method.receiver }
+          end
+          return unless kept
+
+          NoTranslation.new(reason: "Ruby's own #{kept.name} was kept as a Method, and answers \"no\" for an unknown value",
+                            next_step: "call the method by its name", location: "an unknown place")
+        end
+
+        def self.lookup_as_proc?
+          ObjectSpace.each_object(Proc).any? do |code|
+            code.lambda? && code.source_location.nil? && kept_by(code).any? { |kept| Hash === kept && kept.compare_by_identity? }
+          end
+        end
+
+        # What Ruby's own part of the proc refers to.
+        def self.kept_by(code)
+          inside = ObjectSpace.reachable_objects_from(code) || []
+          # escape: only Ruby's internal objects tell that a proc looks things up by identity, which would give a false
+          # proof. Its signatures leave this constant out.
+          inside.grep(ObjectSpace::InternalObjectWrapper).flat_map { |part| ObjectSpace.reachable_objects_from(part) || [] } # steep:ignore UnknownConstant
+        end
+        private_class_method :kept_comparison, :lookup_as_proc?, :kept_by
 
         def initialize
+          @calls_since = 0
+          @stopped = false
           @walk = nil
+          @deadline = 0.0
+          @hooked = false
           @thread = Thread.current
           @raising_at = nil
         end
 
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
-          calls = TracePoint.new(:c_call) { |event| called(event) }
-          ractors = TracePoint.new(:call) { @walk&.stop("it starts a Ractor") }
+          calls = Hook.new(:c_call) { |event| called(event) }
           # In every thread: the code can hand a value to one that was already running.
-          errors = TracePoint.new(:raise) { |event| raised(event.raised_exception) }
+          errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
 
-          errors.enable(target_thread: nil) do
-            ractors.enable(target: Ractor.method(:new)) { calls.enable(&walks) }
+          errors.enable(target_thread: nil) { in_ruby(IN_RUBY) { calls.enable(target_thread: nil, &walks) } }
+        end
+
+        # A NoTranslation when a hook that isn't Pinky's is on, or nil. Asked while this one watches, so that none can be turned
+        # on unseen after it.
+        def hooked
+          return unless @hooked || Watch.others_hook?
+
+          NoTranslation.new(reason: "a TracePoint, set_trace_func or Ractor is on, and what it does can't be seen",
+                            next_step: "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler",
+                            location: "an unknown place")
+        end
+
+        # Ruby lists the TracePoints, and only counts the rest.
+        def self.others_hook?
+          loop do
+            hooks = hooks_on
+            return true unless hooks.all?(Hook)
+
+            on = without_coverage { TracePoint.stat.values.sum(&:first) }
+            # When they differ, another check started or ended meanwhile, so the count says nothing.
+            return on > hooks.count { |hook| !hook.is_a?(OneMethod) } if hooks == hooks_on
           end
         end
+
+        def self.hooks_on = ObjectSpace.each_object(TracePoint).select(&:enabled?)
+
+        # Coverage, which SimpleCov uses, is counted too, and runs none of the app's code. One check at a time, so that none
+        # turns it back on while another counts.
+        def self.without_coverage
+          COUNTING.synchronize do
+            next yield unless defined?(::Coverage.running?) && ::Coverage.running?
+
+            begin
+              ::Coverage.suspend
+              yield
+            ensure
+              ::Coverage.resume
+            end
+          end
+        end
+        private_class_method :hooks_on, :without_coverage
 
         # Runs the code of one walk.
         def over(walk)
           @walk = walk
+          @deadline = now + LONGEST_WAIT
+          @calls_since = 0
+          @stopped = false
           @raising_at = nil
+          walk.stop(HOOKED, next_step: PURE) if @hooked
           yield
         ensure
           @walk = nil
@@ -48,17 +182,113 @@ module Pinky
 
         private
 
+        # A TracePoint watches one method, so there is one for each.
+        def in_ruby(methods, &walks)
+          method, *others = methods
+          return yield unless method
+
+          OneMethod.new(:call) { |event| called(event) }.enable(target: method) { in_ruby(others, &walks) }
+        end
+
         def called(event)
-          walk = @walk or return
+          walk = @walk or return (@hooked ||= hook?(event.method_id, event.defined_class, event.self))
 
           name = event.method_id
           owner = event.defined_class
-          walk.stop("it starts a thread or a process") if STARTS[name]&.include?(owner)
+          return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
+
+          too_long(walk) if WAITS.include?(name)
+          tell(walk, name) if walk.ended_elsewhere? && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
+          reason, next_step = answers_without_asking(name, owner, event.self)
+          reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
+          walk.stop(reason, next_step:) if reason && next_step
 
           if RAISES.include?(name) && KERNEL.include?(owner)
             @raising_at = depth
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
+          end
+        end
+
+        # Stops the code when another thread has ended the walk, since the code may be waiting for an answer that never
+        # comes. At once where it waits. Anywhere else the next call may be the code's own cleanup, such as the unlock of a
+        # Mutex, so only once it has made many more. The same once the code was stopped, since its cleanup may wait too.
+        def tell(walk, name)
+          failure = walk.failure or return
+
+          @calls_since += 1
+          raise Walk::Stopped, failure if (WAITS.include?(name) && !@stopped) || (@calls_since % PATIENCE).zero?
+        end
+
+        # Stops code that still waits after a long time. The thread that it waits for may have ended, in this walk or in an
+        # earlier one.
+        def too_long(walk)
+          return if now < @deadline
+
+          walk.stop("it waited for more than #{LONGEST_WAIT} seconds, maybe for a thread that ended", next_step: PURE)
+        end
+
+        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+        # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
+        # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
+        # for it. A thread that starts another one is no matter, since every thread is watched.
+        def called_elsewhere(walk, event)
+          owner = event.defined_class
+          reason, next_step = answers_without_asking(event.method_id, owner, event.self)
+          return if reason.nil? || next_step.nil?
+
+          @hooked = true if reason == HOOKED # It stays on for the walks after this one.
+          return if STARTS[event.method_id]&.include?(owner) && owner == Thread.singleton_class
+          # Another proof, which looks in its own thread for methods that the app changed (RubysOwn). Nothing else of Pinky's is
+          # let through: its `dig` makes lookups for the app.
+          return if event.method_id == :super_method && event.path.start_with?(PINKY)
+
+          walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
+                    next_step: "don't run that thread during the check, or #{next_step}")
+        end
+
+        def hands_over?(name, owner)
+          return false unless HANDS_OVER.key?(owner)
+
+          names = HANDS_OVER[owner]
+          names.nil? || names.include?(name)
+        end
+
+        def hook?(name, owner, object) = HOOK_NAMES.include?(name) && HOOKS[owner]&.include?(name) && !(Hook === object) ? true : false
+
+        # Why this call would give an answer that the walk can't trust, and what to do instead, or nil.
+        def answers_without_asking(name, owner, object)
+          if hook?(name, owner, object) then [HOOKED, PURE]
+          elsif STARTS[name]&.include?(owner) then ["it starts a thread or a process", PURE]
+          elsif ENDS.include?(name) && [*KERNEL, Process.singleton_class].include?(owner) then ["it ends the program", PURE]
+          elsif name == :throw && KERNEL.include?(owner)
+            ["it uses throw, which looks for the object itself", "use return or break"]
+          elsif BINDS.include?(name) && [Method, UnboundMethod].include?(owner)
+            ["it takes a method from a class to call it on something else", "call the method by its name"]
+          elsif name == :compatible? && owner == Encoding.singleton_class
+            ["it asks for the encoding of a text", "compare the encodings outside the rules"]
+          elsif name == :size && unsized?(object)
+            ["it asks for the size of a range of unknown values, or of an enumerator", "compute it from the first and the last value"]
+          elsif by_identity?(object)
+            ["it looks something up by identity", "use a Hash without compare_by_identity"]
+          end
+        end
+
+        # Ruby answers nil for a range that starts with an unknown value. An enumerator doesn't say what it goes through.
+        def unsized?(object)
+          case object
+          when Range then [object.begin, object.end].any? { |limit| StandIn === limit }
+          when Enumerator then true
+          else false
+          end
+        end
+
+        def by_identity?(object)
+          case object
+          when Hash, Set then object.compare_by_identity?
+          when ObjectSpace::WeakMap then true
+          else false
           end
         end
 
@@ -69,7 +299,17 @@ module Pinky
           by_the_code = here && @raising_at == depth
           @raising_at = nil if here
 
-          walk.note_stopped(error) if here && error.instance_of?(Walk::Stopped)
+          # A thread can use a value of an earlier walk, and answer the code of this one. A Stopped in another thread is of
+          # another proof.
+          case error
+          when Walk::Stopped
+            return unless here
+
+            @deadline = now + LONGEST_WAIT unless @stopped # The cleanup has its own time.
+            @stopped = true
+            walk.note_stopped(error)
+          when Walk::StoppedElsewhere then walk.note_stopped(error)
+          end
           return if by_the_code || !error.instance_of?(TypeError)
 
           walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
@@ -78,6 +318,14 @@ module Pinky
         # Tells `raise` in the code from an error inside the exception that it makes.
         def depth = caller_locations.size
       end
+
+      # Ruby's `dig` goes from one collection into the next without a call that could be watched, unless there is another
+      # `dig` to call. This one does what Ruby's does.
+      module WatchedDig
+        def dig(...) = super
+      end
+
+      Hash.prepend(WatchedDig)
     end
   end
 end

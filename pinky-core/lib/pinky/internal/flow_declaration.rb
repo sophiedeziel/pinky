@@ -42,14 +42,14 @@ module Pinky
         fail_with "has no part", "add part, with each operation it runs in order." if @flow.parts.empty?
 
         @flow.parts.each { |part| check_part(part) }
-        plan = Plan.new(input: Input.of(input_fields), sights: sights.freeze)
+        plan = Plan.new(input: Input.of(@flow, input_fields), sights: sights.freeze)
         @flow.postconditions.each { |rule| check_rule(rule, plan) }
         plan
       end
 
       private
 
-      # A part is an operation of the flow's own module, or one that its own module offers (RFC 0004, "Between modules").
+      # A part is an operation of the flow's own module, or one that its own module exposes to flows (RFC 0004, "Between modules").
       def check_part(part)
         operation = part.operation
         Declaration.check(operation)
@@ -57,12 +57,17 @@ module Pinky
 
         home = pinky_module(operation) or
           fail_with "has a part #{operation}, of #{home_of(operation)}, which is not a Pinky module",
-                    "put #{operation} in a module with extend Pinky::Module, and offer it."
-        return if home.offers.include?(Names.snake(short(operation)))
+                    "put #{operation} in a module with extend Pinky::Module, and expose it to flows."
+        name = Names.snake(short(operation))
+        return if home.exposes(to: :flows).include?(name)
 
-        shown = home.exposes.include?(Names.snake(short(operation))) ? "only exposes" : "doesn't offer"
-        fail_with "has a part #{operation}, which #{home} #{shown}",
-                  "write offers :#{Names.snake(short(operation))} in #{home}: only an offered operation may be part of another module's flow."
+        says, write = if home.exposes.include?(name)
+                        ["exposes to everyone, not to flows", "move :#{name} to exposes …, to: :flows"]
+                      else
+                        ["doesn't expose to flows", "write exposes :#{name}, to: :flows"]
+                      end
+        fail_with "has a part #{operation}, which #{home} #{says}",
+                  "#{write} in #{home}: only an operation exposed to flows may be part of another module's flow."
       end
 
       # A rule is given the aggregates before, after, and the input. One that names an aggregate it may not see is

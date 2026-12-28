@@ -11,11 +11,25 @@ module Pinky
       # A call that got past the guards and would break `rule`: an invariant, a postcondition or the machine. `code` is the
       # refusal that the rule names, or nil. `codes` are those of every rule the call breaks, so that the search judges a
       # refusal against all of them, not only the first one written (RFC 0004, "Guards and rules", #68).
-      Broken = Data.define(:rule, :code, :codes, :problem, :next_step)
+      Broken = Data.define(:rule, :code, :codes, :problem, :next_step) do
+        # @implements Broken
+
+        # What production raises.
+        def message(operation) = "#{operation} #{problem}.\nNext: #{next_step}"
+      end
 
       # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
       # is a Pinky::Violation like the others, so an app sees nothing new.
-      class BrokenRule < Violation; end
+      class BrokenRule < Violation
+        # The rule, and the operation or the flow that breaks it.
+        attr_reader :rule, :by
+
+        def initialize(message, rule:, by:)
+          super(message)
+          @rule = rule
+          @by = by
+        end
+      end
 
       def initialize(operation)
         @operation = operation
@@ -26,20 +40,22 @@ module Pinky
       # yes, as in `unguarded`, so that the search can play a flow with one of its parts unguarded (#74).
       def run(before, input, guarded: true)
         outcome = guarded ? judge(before, input) : unguarded(before, input)
-        violated(outcome.problem, outcome.next_step, BrokenRule) if outcome.is_a?(Broken)
+        raise BrokenRule.new(outcome.message(@operation), rule: outcome.rule, by: @operation) if outcome.is_a?(Broken)
+
         outcome
       end
 
       # What `run` comes to, with a broken rule given as Broken instead of raised, so that the search can tell it from
-      # the other bugs that raise Pinky::Violation (RFC 0007).
-      def judge(before, input)
+      # the other bugs that raise Pinky::Violation (RFC 0007). With `only`, no other rule is checked after the step, so that
+      # the prover can judge each one by itself. The machine is always judged: it decides whether there is a state after.
+      def judge(before, input, only: nil)
         refused = wrong_status(before)
         return refused if refused
 
         guard = @operation.guards.find { |g| !g.holds?(*[before, input].compact) }
         return refusal(guard) if guard
 
-        play(before, input)
+        play(before, input, only)
       end
 
       # What the call would do if every guard the app wrote said yes, so that the search can judge a refusal (RFC 0007):
@@ -52,12 +68,14 @@ module Pinky
 
       # Every rule that this step breaks, in the order they are written: the invariants of the state after, then the
       # postconditions.
-      def broken_rules(before, after, input)
-        @operation.aggregate.invariants.reject { |rule| rule.holds?(after) } +
-          @operation.postconditions.reject { |rule| rule.holds?(*[before, after, input].compact) }
+      def broken_rules(before, after, input, only = nil)
+        @operation.aggregate.invariants.reject { |rule| !judged?(rule, only) || rule.holds?(after) } +
+          @operation.postconditions.reject { |rule| !judged?(rule, only) || rule.holds?(*[before, after, input].compact) }
       end
 
       private
+
+      def judged?(rule, only) = only.nil? || rule.equal?(only)
 
       def machine = @operation.aggregate.machine
 
@@ -87,7 +105,7 @@ module Pinky
 
       # What a call that got past its guards does: Accepted, or Broken at the first rule it breaks. Only here is a move the
       # machine doesn't allow broken: a replay never is.
-      def play(before, input)
+      def play(before, input, only = nil)
         return Accepted.new(events: [], after: before, value: read(before)) if before && @operation.verb == :reads
 
         events = decide([before, input].compact)
@@ -99,7 +117,7 @@ module Pinky
           after = @operation.aggregate.evolve.apply(after, event)
         end
         violated "decided no event, so it created nothing", "decide the event that creates, or refuse with a guard." unless after
-        rules = broken_rules(before, after, input)
+        rules = broken_rules(before, after, input, only)
         return broken(rules) unless rules.empty?
 
         Accepted.new(events:, after:, value: values_of(events))
@@ -156,7 +174,7 @@ module Pinky
         end
       end
 
-      def violated(problem, next_step, kind = Violation) = raise(kind, "#{@operation} #{problem}.\nNext: #{next_step}")
+      def violated(problem, next_step) = raise(Violation, "#{@operation} #{problem}.\nNext: #{next_step}")
     end
   end
 end

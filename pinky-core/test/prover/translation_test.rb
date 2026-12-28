@@ -29,6 +29,8 @@ class TranslationTest < Minitest::Test
     :coerce => ->(a, b) { 7 - (a + b) }, # Ruby calls it when the known value comes first
     :-@ => ->(a, _) { -a },
     :+@ => ->(a, _) { +a },
+    :abs => ->(a, _) { a.abs },
+    :magnitude => ->(a, _) { a.magnitude },
     :zero? => ->(a, _) { a.zero? },
     :positive? => ->(a, _) { a.positive? },
     :negative? => ->(a, _) { a.negative? },
@@ -40,7 +42,8 @@ class TranslationTest < Minitest::Test
     :respond_to? => ->(a, _) { %i[+ abs upcase puts].map { |name| a.respond_to?(name) } }
   }.freeze
 
-  NOT_OPERATIONS = %i[term inspect no_translation].freeze
+  # The words of a value aren't an answer (Walk#write).
+  NOT_OPERATIONS = %i[to_s inspect].freeze
 
   SMALL = (-4..4).to_a
   BOUNDARIES = [*-2..2, 5, -7, 2**31, -(2**62) - 1, 2**62, 2**64, -(10**30)].freeze
@@ -66,11 +69,13 @@ class TranslationTest < Minitest::Test
 
   def test_every_other_method_of_an_integer_has_no_translation
     others = Integer.public_instance_methods - SymbolicInteger.public_instance_methods(false) - Untranslated::SAFE
+    not_yet = SymbolicInteger.const_get(:NOT_YET)
+    assert_empty not_yet.keys - others
     assert_includes others, :**
 
     others.each do |name|
       outcomes = Exploration.paths(:x) { |x| x.public_send(name) }.map(&:outcome)
-      assert_equal ["Integer##{name} has no translation for an unknown value"], outcomes.map(&:reason)
+      assert_equal ["Integer##{name} #{not_yet.key?(name) ? "isn't translated yet" : "can't be translated for an unknown value"}"], outcomes.map(&:reason)
     end
   end
 
@@ -90,6 +95,156 @@ class TranslationTest < Minitest::Test
     })
   end
 
+  # Text of a known length, against the length the prover follows.
+  def test_the_length_of_a_text_answers_as_ruby_does
+    code = ->(text) { [text.length, text.size, text.empty?, text.length <= 2] }
+    paths = Exploration.paths(:a) { |a| code.call(SymbolicText.new(a, a)) }
+    inputs = ["", "a", "é", "héé", "👩‍👩‍👧"]
+    in_z3(paths, inputs.map { |text| { a: text.length } }).zip(inputs) { |answers, text| assert_equal [code.call(text)], answers }
+  end
+
+  # Blank or nearly, in Unicode's sense or only in Ruby's: `strip` takes the NUL and the ASCII spaces, and leaves U+0085,
+  # U+00A0, U+200B, U+2003, U+3000 and U+FEFF.
+  BLANKS = ["", " ", "   ", "\t", "\n", "\r\n", "\v", "\f", "\0", " \0", "\0 ", "\u0085", "\u00A0", "\u200B", "\u2003", "\u3000", " \u3000 ", "\uFEFF"].freeze
+  KNOWN = ["inbox", " inbox", "inbox ", "Inbox", "inbo", "inbox\0", "archive", "a", "é", "e\u0301", "👩‍👩‍👧", "日本"].freeze
+  ELSEWHERE = %w[US-ASCII ASCII-8BIT ISO-8859-1 ISO-8859-15 Windows-1252 Shift_JIS EUC-JP UTF-16LE UTF-16BE UTF-32LE].freeze
+
+  class Loud < String
+    def ==(_) = true
+    def eql?(_) = true
+    def strip = "loud"
+    def empty? = false
+    def length = 99
+    def encoding = Encoding::UTF_7
+  end
+
+  # In each encoding both as the same characters and as the same bytes, when it has them.
+  def self.texts
+    given = BLANKS + KNOWN
+    others = given.product(ELSEWHERE).flat_map do |text, name|
+      [(text.encode(name) rescue nil), text.dup.force_encoding(name)].compact.select(&:valid_encoding?)
+    end
+    (given + others).uniq { |text| [text.encoding, text.b] }
+  end
+  TEXTS = texts.freeze
+  # Those that a field can hold, so that an unknown text may be any of them.
+  HELD = TEXTS.select { |text| Pinky::Internal::Value.utf8?(text) }.freeze
+
+  # An unknown text, asked with every known one: the path of each real text gives Ruby's answer.
+  def assert_texts_as_ruby(texts = HELD, &code)
+    paths = Exploration.paths(:length, :characters) { |length, characters| code.call(SymbolicText.new(length, characters)) }
+    texts.each do |text|
+      values = { length: text.length, characters: SymbolicText.number(text) }
+      taken = paths.select { |path| path.conditions.all? { |condition| holds(condition, values) } }
+      assert_equal [code.call(text)], taken.map { |path| path.outcome.value }, "#{text.inspect} in #{text.encoding}"
+    end
+  end
+
+  def holds(term, values)
+    case term
+    in Term::Unknown(name:) then values.fetch(name)
+    in Term::Constant(value:) then value
+    in Term::Application(function:, arguments:)
+      left, right = arguments.map { |argument| holds(argument, values) }
+      { and: -> { left && right }, or: -> { left || right }, not: -> { !left }, "=": -> { left == right }, "<": -> { left < right } }.fetch(function).call
+    end
+  end
+
+  def test_a_text_compared_with_a_known_one_answers_as_ruby_does
+    broken = ["\xFF", "inbox\xFF", "inbox".dup.force_encoding("UTF-7"), "".dup.force_encoding("UTF-16")]
+    (TEXTS + broken + [Loud.new("inbox"), Loud.new(""), +"inbox"]).each do |known|
+      assert_texts_as_ruby { |text| [text == known, text != known, text === known] }
+      assert_texts_as_ruby { |text| [known == text, known != text, known === text] } unless known.is_a?(Loud)
+    end
+  end
+
+  # Ruby notes whether a text is valid and all ASCII, and its == goes by the note, even when it is out of date.
+  def test_a_known_text_with_an_outdated_note_has_no_translation
+    cut = "inboxé".encode("ISO-8859-1").tap(&:valid_encoding?).tap { |text| text.slice!(-1) }
+    refute_predicate cut, :ascii_only?
+
+    [cut, "é".encode("Big5-HKSCS")].each do |known|
+      [->(text) { text == known }, ->(text) { known == text }, ->(text) { [known].include?(text) }].each do |code|
+        assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+      end
+    end
+    assert_match(/^Next: write the known text as a literal, or accept/, Exploration.paths(:a, :b) { |a, b| SymbolicText.new(a, b) == cut }.first.outcome.message)
+  end
+
+  def test_a_text_in_a_list_answers_as_ruby_does
+    assert_texts_as_ruby { |text| %w[inbox archive].include?(text) }
+    assert_texts_as_ruby { |text| ["inbox", "", "é", "é".encode("ISO-8859-1"), 3, nil, :a].include?(text) }
+    assert_texts_as_ruby { |text| [%w[a inbox].index(text), %w[a a].count(text), %w[a é].any?(text), %w[a é].none? { |one| one == text }] }
+    assert_texts_as_ruby do |text|
+      case text
+      when "inbox", "archive" then :known
+      when "" then :empty
+      when String then :other
+      end
+    end
+  end
+
+  def test_a_blank_text_answers_as_ruby_does
+    assert_texts_as_ruby { |text| text.strip.empty? }
+    assert_texts_as_ruby { |text| [text.strip == "", text.strip != "", "" == text.strip, "" != text.strip, text.strip.strip.empty?] }
+    assert_texts_as_ruby { |text| [text.empty?, text.strip.empty?, text == " ", text == "inbox", text.length > 1, text == "\u3000"] }
+    assert_texts_as_ruby(&:empty?)
+  end
+
+  # Every character of Unicode, against the seven that `strip` takes.
+  def test_which_characters_are_blank
+    blank = [*0..0xD7FF, *0xE000..0x10FFFF].map { |code| [code].pack("U") }.select { |text| SymbolicText.number(text).negative? }
+    assert_equal ["\0", "\t", "\n", "\v", "\f", "\r", " "], blank
+  end
+
+  def test_two_texts_have_one_number_exactly_when_ruby_says_that_they_are_equal
+    HELD.product(HELD) { |a, b| assert_equal a == b, SymbolicText.number(a) == SymbolicText.number(b), [a, a.encoding, b, b.encoding].inspect }
+    HELD.each { |text| assert_equal text, SymbolicText.numbered(SymbolicText.number(text)) }
+    [0, 1, -1, 2, 16, 0x1FF, 0x1FF61, -0x161, 0x120].each { |number| assert_includes [nil, ""], SymbolicText.numbered(number) }
+  end
+
+  # What Ruby's own objects do with an unknown value, in whatever way they are given it. Found `(x..100).size`, which gave
+  # nil without asking.
+  RECEIVERS = [7, 3.0, "a", [3, 7], { 7 => 1 }, 1..7, Set[1, 7], Integer].freeze
+  FORMS = [->(r, m, x) { r.public_send(m, x) }, ->(r, m, x) { r.public_send(m, [x]) }, ->(r, m, x) { calls = 0; r.public_send(m) { (calls += 1) > 9 ? raise("enough") : x } }].freeze
+  # They end or block the test, or give something else each time.
+  IMPURE = %i[
+    step cycle instance_eval instance_exec class_eval class_exec module_eval module_exec define_method alias_method
+    undef_method remove_method attr attr_accessor attr_reader attr_writer include prepend extend const_missing
+    shuffle shuffle! sample sum object_id __id__ hash inspect to_s methods display pp define_singleton_method
+    public_class_method private_class_method public_constant private_constant deprecate_constant public_instance_method
+    instance_method remove_class_variable class_variable_set const_set autoload set_temporary_name to_enum enum_for
+    public_send send __send__ refinements pretty_inspect pretty_print_cycle infect_an_assertion reset
+  ].freeze
+
+  def test_what_ruby_does_with_an_unknown_value_is_never_a_wrong_answer
+    verbose = $VERBOSE
+    $VERBOSE = nil # Ruby warns about each method that ignores the block.
+    compared = 0
+    calls = RECEIVERS.flat_map do |receiver|
+      names = (receiver.public_methods - IMPURE).reject { |name| name.end_with?("=") && name.match?(/\w/) }
+      names.product(FORMS).map { |name, form| [receiver, name, form] }
+    end
+    ranges = [->(_, name, x) { (x..9).public_send(name) }, ->(_, name, x) { (1..x).public_send(name) }]
+    calls += %i[size to_a sum min max count minmax].product(ranges).map { |name, form| [nil, name, form] }
+    calls.each do |receiver, name, form|
+      play = ->(x) { form.call(receiver.is_a?(Module) ? receiver : receiver.dup, name, x) }
+      paths = Exploration.paths(:a, max_paths: 40, max_questions: 10, &play)
+      [-1, 7].each do |value|
+        paths.select { |path| path.conditions.all? { |condition| worked_out(condition, value) } }.each do |path|
+          next if path.outcome.is_a?(NoTranslation)
+
+          compared += 1
+          assert_equal [plainly { play.call(value) }], [answer(path.outcome, value)],
+                       "#{receiver.inspect}.#{name}, form #{FORMS.index(form)}, with #{value}"
+        end
+      end
+    end
+    assert_operator compared, :>, 2000
+  ensure
+    $VERBOSE = verbose
+  end
+
   private
 
   def random = rand(-(10**rand(1..25))..10**rand(1..25))
@@ -99,6 +254,42 @@ class TranslationTest < Minitest::Test
     paths = Exploration.paths(*unknowns, &operation)
     in_z3(paths, inputs.map { |values| unknowns.zip(values).to_h }).zip(inputs) do |answers, values|
       assert_equal [in_ruby(operation, values)], answers, "with #{values.inspect}"
+    end
+  end
+
+  def plainly
+    simple(yield)
+  rescue StandardError => e
+    e.class
+  end
+
+  def answer(outcome, value) = outcome.is_a?(Raised) ? outcome.error.class : simple(outcome.value, value)
+
+  # A result to compare: an unknown integer worked out for `value`, and anything that has no value of its own by its class.
+  def simple(result, value = nil)
+    case result
+    when SymbolicInteger then worked_out(result.__send__(:term), value)
+    when Integer, Float, Rational, Complex, String, Symbol, true, false, nil then result
+    when Array, Set then result.to_a.map { |item| simple(item, value) }
+    when Hash then result.to_a.map { |pair| simple(pair, value) }
+    when Range then [simple(result.begin, value), simple(result.end, value)]
+    else result.class
+    end
+  end
+
+  def worked_out(term, value)
+    case term
+    in Term::Unknown then value
+    in Term::Constant(value: known) then known
+    in Term::Application(function:, arguments:)
+      left, right = arguments.map { |argument| worked_out(argument, value) }
+      case function
+      when :div then left.div(right)
+      when :mod then left % right
+      when :"=" then left == right
+      when :not then !left
+      else right ? left.public_send(function, right) : -left
+      end
     end
   end
 
@@ -145,7 +336,7 @@ class TranslationTest < Minitest::Test
   def results_in(value, known)
     case value
     when Array then value.map { |item| results_in(item, known) }
-    when SymbolicInteger then result(with_values(value.term, known))
+    when SymbolicInteger then result(with_values(value.__send__(:term), known))
     else value
     end
   end

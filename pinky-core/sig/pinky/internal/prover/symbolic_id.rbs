@@ -1,0 +1,33 @@
+module Pinky
+  module Internal
+    module Prover
+      class SymbolicId < Id
+        include StandIn
+
+        CANNOT: String
+
+        @number: SymbolicInteger
+
+        # Protected in Ruby. RBS has no word for that.
+        attr_reader number: SymbolicInteger
+
+        def initialize: (SymbolicInteger number) -> void
+        def ==: (Object other) -> bool
+        alias eql? ==
+        alias === ==
+        def class: () -> singleton(Id)
+        def is_a?: (::Module `type`) -> bool
+        alias kind_of? is_a?
+        def instance_of?: (::Module `type`) -> bool
+        def respond_to?: (interned name, ?bool include_all) -> bool
+        def to_s: () -> String
+        def inspect: () -> String
+        def no_translation: (Symbol name) -> bot
+      end
+
+      module IdMeetsSymbolic : Object
+        def equal?: (Object other) -> bool
+      end
+    end
+  end
+end

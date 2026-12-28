@@ -10,6 +10,8 @@ module Pinky
       # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input,
       # and the part's place in the flow.
       type judged = [Refusal, singleton(Operation), Aggregate?, Input, Integer]
+      # A state's scratch store, which gives the store's id for each of the search's.
+      type scratch = ScratchStore[Hash[Id, Id]]
 
       class Bounds < Data
         attr_reader steps: Integer
@@ -29,16 +31,23 @@ module Pinky
         attr_reader bounds: Bounds
         attr_reader states: Integer
         attr_reader exhausted: bool
+        attr_reader steps_covered: Integer
+        attr_reader accepted: Set[singleton(Flow)]
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)]) -> instance
+        def self.counted: (Integer number, String noun) -> String
+        def self.grouped: (Integer number) -> String
+        def stopped_early: () -> String?
       end
 
       class Finding < Data
         attr_reader kind: :violation | :error | :unjustified_refusal | :fault
         attr_reader run: Run
         attr_reader message: String
+        attr_reader rule: (Rule | Machine)?
+        attr_reader by: (singleton(Operation) | singleton(Flow))?
 
-        def self.new: (kind: :violation | :error | :unjustified_refusal | :fault, run: Run, message: String) -> instance
+        def self.new: (kind: :violation | :error | :unjustified_refusal | :fault, run: Run, message: String, rule: (Rule | Machine)?, by: (singleton(Operation) | singleton(Flow))?) -> instance
       end
 
       @operations: Array[singleton(Operation)]
@@ -46,36 +55,42 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @accepted: Set[singleton(Flow)]
 
-      def self.run: (*Pinky::Module modules, ?bounds: Bounds) -> Result
+      def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
+      def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
+      private def self.shown: (Pinky::Module mod, singleton(Operation) kind) -> Array[singleton(Operation)]
+                            | (Pinky::Module mod, singleton(Flow) kind) -> Array[singleton(Flow)]
 
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
-      def run: () -> Result
+      def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
+
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
 
       private
 
       def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
-      def result: (Integer states, bool exhausted) -> Result
+      def result: (Integer states, Integer covered) -> Result
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
-      def within: (Field field, Integer number) -> Integer
+      def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
-      def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> reached?
-      def kept: (singleton(Flow) flow, histories histories, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
+      def play_flow: (singleton(Flow) flow, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> reached?
+      def kept: (singleton(Flow) flow, scratch scratch, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
       def no_codes: () -> Array[Symbol]
-      def seed: (MemoryStore store, histories histories) -> Hash[Id, Id]
+      def seed: (_Transaction transaction, histories histories) -> Hash[Id, Id]
       def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
       def unreached: () -> reached?
       def unjudged: () -> judged?
+      def unseeded: () -> scratch?
       def read_back: (_Transaction transaction, Hash[Id, Id] ids, Array[Id] created) -> reached
       def fold: (Id id, Array[Event] events) -> Aggregate
       def renamed: (Array[Event] events, Hash[Id, Id] ids) -> Array[Event]
       def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
       def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps, ?kept: Array[Symbol]) -> nil
-      def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last) -> nil
+      def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last, ?rule: (Rule | Machine)?, ?by: (singleton(Operation) | singleton(Flow))?) -> nil
       def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last) -> String
       def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
     end

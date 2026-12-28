@@ -31,12 +31,19 @@ module Pinky
           end
         end
 
+        # The app's settings, from the `pinky.yml` beside `app.rb`, once the app is loaded. It looks nowhere else, and no
+        # option or environment variable changes a bound, so every machine reads the same ones (RFC 0012).
+        def self.settings = Settings.read(Dir.pwd, Layout.modules)
+
         # What went wrong, with paths from the app's folder. Ruby's own suggestion is only in detailed_message, beside an
         # excerpt of the code, which may be Pinky's and is left out.
         def self.problem(message, error, folder)
           first, *rest = message.lines(chomp: true)
           suggestion = error.detailed_message(highlight: false)[/^Did you mean\?.*/m]
-          ["The app doesn't load: #{first} (#{error.class}#{place(error, folder)})", *rest, *suggestion]
+          line = place(error, folder)
+          # A message such as one for a misspelled keyword names the line already.
+          at = ", at #{line}" if line && !message.match?(/#{Regexp.escape(line)}(?!\d)/)
+          ["The app doesn't load: #{first} (#{error.class}#{at})", *rest, *suggestion]
             .join("\n").gsub("#{folder}/", "")
         end
         private_class_method :problem
@@ -48,7 +55,7 @@ module Pinky
 
           gems = Gem.path.select { |path| File.directory?(path) }.map { |path| "#{File.realpath(path)}/" }
           line = error.backtrace&.find { |frame| frame.start_with?("#{folder}/") && !frame.start_with?(*gems) }
-          ", at #{line[/\A.+?:\d+/]}" if line
+          line[/\A.+?:\d+/] if line
         end
         private_class_method :place
       end

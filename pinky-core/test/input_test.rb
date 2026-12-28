@@ -41,6 +41,17 @@ class InputTest < Minitest::Test
     assert_equal "passengers must be at most 12, got 13", refusal(passengers: 13, name: "Ana").message
   end
 
+  def test_a_text_that_is_not_utf8_is_refused
+    texts = ["ISO-8859-1", "Windows-1252", "Shift_JIS", "UTF-16LE"].map { |encoding| "Ana".encode(encoding) }
+    [*texts, "Qu\xE9bec", "Ana".b, "Ana".dup.force_encoding("UTF-7"), "Ana".encode("UTF-16")].each do |name|
+      refused = refusal(passengers: 2, name:)
+      assert_equal :invalid_input, refused.code
+      assert_match(/\Aname must be UTF-8 text, and /, refused.message)
+      assert_match(/\AEncode name as UTF-8 first, .*, and call again\.\z/, refused.next)
+    end
+    ["Ana", "Zoé".dup.freeze, "Ana".encode("US-ASCII")].each { |name| assert_equal name, Board.input.judge(passengers: 2, name:).name }
+  end
+
   def test_a_missing_input_is_refused
     assert_equal "name is missing", refusal(passengers: 2).message
   end
@@ -88,5 +99,21 @@ class InputTest < Minitest::Test
   def test_the_check_on_names_is_there_for_a_flow_s_renames
     assert_nil Pinky::Internal::Names.check_input(:passengers)
     assert_misdeclared { Pinky::Internal::Names.check_input(:pinky) }
+  end
+
+  module Tasks
+    class AddTask < Pinky::Operation
+      input { field :title, String }
+    end
+    Added = AddTask.input.new(title: "a")
+  end
+
+  # What Ruby says of a misspelled field, in a guard or in decide.
+  def test_an_input_is_named_after_its_operation
+    error = assert_raises(NoMethodError) { Tasks::Added.titel }
+
+    assert_includes error.message, "the input of InputTest::Tasks::AddTask"
+    refute_includes error.message, "#<Class:"
+    assert_nil Class.new(Pinky::Operation) { input { field :title, String } }.input.name
   end
 end

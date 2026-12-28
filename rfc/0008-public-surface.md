@@ -1,4 +1,4 @@
-# RFC 0008: The public surface
+# RFC 0008: The public API
 
 - **Status:** accepted
 - **Author:** Pinky maintainer
@@ -9,13 +9,14 @@
   amended 2026-12-24 by RFC 0009 (no cross-app gate) and RFC 0010 (types) ·
   amended 2026-12-24 by RFC 0011 (how `pnk` finds an app) ·
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
-  amended 2026-12-25 by RFC 0013 (how an app's files are laid out)
+  amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
 
 This RFC settles what an app writes and what it may depend on. It gives each concept of the domain model one spelling.
-It names the **public surface**, so that "breaking" can be judged, and calls everything else internal. Each module
+It names the **public API**, so that "breaking" can be judged, and calls everything else internal. Each module
 gets a **contract file** that records what it promises and how strongly. Comparing two versions of that file shows
 whether a change breaks a caller or weakens a guarantee. The command line, `pnk`, starts with five commands. Exact
 formats are left to later RFCs.
@@ -26,7 +27,7 @@ RFC 0007 (verification), both in discussion. If a name changes in the last two, 
 ## Motivation
 
 The other foundation RFCs say what the words mean, but nobody can write an app until the words have a spelling. RFC
-0001 makes any change to the public surface expensive, so the surface has to be small and written down before the
+0001 makes any change to the public API expensive, so it has to be small and written down before the
 first tag. RFC 0001 also asks that a program catch a weakened guarantee, and that program needs something to compare.
 
 ## Design
@@ -35,11 +36,11 @@ first tag. RFC 0001 also asks that a program catch a weakened guarantee, and tha
 
 | Name | Meaning |
 |---|---|
-| **public surface** | Everything an app may depend on. A change to it follows RFC 0001's steps. |
+| **public API** | Everything an app may depend on: the Ruby it writes, and also the command line, file names and refusal codes. The term is Semantic Versioning's. A change to it follows RFC 0001's steps. |
 | **contract file** | One file per module, written by Pinky: what the module promises, and how strongly each rule is known to hold. |
 | **answer** | What every call returns: a value or a refusal. |
 | **part** | One operation in a flow's list. RFC 0004 called it a step. A **step** is now only a move of a run, and a whole flow is one step. |
-| **offered** | Said of an operation that other modules' flows may use and nobody can call alone. |
+| **exposed to flows** | Said of an operation that other modules' flows may use and nobody can call alone. |
 
 ### The DSL
 
@@ -51,7 +52,7 @@ is in the pull request.
 module Passes
   extend Pinky::Module
   exposes :issue, :show_pass
-  offers :use_rides
+  exposes :use_rides, to: :flows
 
   class PassIssued < Pinky::Event
     field :rides, Integer
@@ -128,7 +129,7 @@ Each concept has one form. The words are the ones people would use to talk about
 
 | Concept | Spelling | Why this word |
 |---|---|---|
-| module | `extend Pinky::Module`, `exposes`, `offers` | A Ruby module is already a named boundary. The two verbs separate "anyone may call it" from "a flow may use it". |
+| module | `extend Pinky::Module`, `exposes`, `exposes …, to: :flows` | A Ruby module is already a named boundary. `to: :flows` separates "a flow may use it" from "anyone may call it". |
 | aggregate, event | a class under `Pinky::Aggregate` or `Pinky::Event` | They are the nouns of the domain. |
 | state, input | `field :name, Type`, and `input { … }` around an operation's | One word for every named value, wherever it is kept. |
 | operation | a class under `Pinky::Operation`, with `creates`, `changes` or `reads` | The verb says which of the three it is, and names the aggregate. |
@@ -203,7 +204,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
-| **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order of the kinds (RFC 0013) |
+| **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
 | **The settings file** | `pinky.yml`, optional, beside `app.rb`: its name, its keys and what they mean (RFC 0012) |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
@@ -231,8 +232,8 @@ A new entry in this list needs an RFC. The first question of "is it breaking?" i
 
 Each module has one, kept in the app's repository. It records:
 
-- **what the module exposes and offers:** each operation, flow and listing, with its inputs and their limits, what it
-  answers, its guards' sentences, and its refusal codes in the order they are judged;
+- **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
+  limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
@@ -251,7 +252,7 @@ A change to a module's contract is one of three kinds:
 
 | Kind | When |
 |---|---|
-| **breaking** | A call that worked may now fail or mean something else. Something exposed or offered is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
+| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
@@ -324,7 +325,7 @@ its own: a call is typed as it is written in Ruby.
 
 All are new, so all are *compatible*.
 
-- `Pinky::Module`, `exposes`, `offers`: new — a module says what others may use.
+- `Pinky::Module`, `exposes`, and its `to: :flows`: new — a module says what others may use.
 - `Pinky::Aggregate`, `Pinky::Event`, `Pinky::Id`, `field`, `invariant`, `machine`, `evolve`: new — the state and its rules.
 - `Pinky::Operation`, `creates`, `changes`, `reads`, `emits`, `input`, `requires`, `ensures`, `answers`, `decide`: new
   — what an app can do.

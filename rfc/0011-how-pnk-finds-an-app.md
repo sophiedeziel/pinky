@@ -4,15 +4,16 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#57
-- **Amends:** RFC 0008 (`app.rb` joins the public surface)
+- **Amends:** RFC 0008 (`app.rb` joins the public API)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #57) ·
-  amended 2026-12-25 by RFC 0013 (how an app's files are laid out)
+  amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
+  amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
 
 An app has one entry file, `app.rb`, in its top folder. Loading it loads the whole app. Every `pnk` command that works
-on an app starts there. The name is public surface, and it can't be configured.
+on an app starts there. The name is part of the public API, and it can't be configured.
 
 ## Motivation
 
@@ -129,7 +130,7 @@ None: nothing is released. `pnk new` already creates `app.rb`.
    someone asks, the current folder is the easier rule to explain.
 5. **A registry for libraries, like Rails' Railties.** A library in the app's bundle would add its own `pnk` commands,
    hooks around loading, and configuration, and the app would write no code for it. Not now: `pinky-cli` is the only
-   library, so the shape of the hooks would be a guess, and a public hook is the costliest surface to change (Hyrum's
+   library, so the shape of the hooks would be a guess, and a public hook is the costliest thing to change (Hyrum's
    Law). RFC 0008 keeps the store's interface internal until a second store exists, for the same reason. It is
    compatible to add later: `app.rb` stays the place where the app's own code loads, and libraries hook around it. It
    gets its own RFC with the first adapter library, for the web or MCP.

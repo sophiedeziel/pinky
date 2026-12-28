@@ -83,8 +83,9 @@ module Pinky
         return unless broken
 
         # A broken rule, as an operation's is, so that a replay tells it from the app's other bugs (RFC 0007).
-        raise Transition::BrokenRule, "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
-                                      "Next: add a guard to one of its parts that refuses this call, or correct the rule."
+        message = "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
+                  "Next: add a guard to one of its parts that refuses this call, or correct the rule."
+        raise Transition::BrokenRule.new(message, rule: broken, by: @flow)
       end
 
       # The aggregates as the flow's rules see them, each by its name. One of another module that exposes no read of it

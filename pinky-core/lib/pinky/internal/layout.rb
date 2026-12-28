@@ -38,6 +38,10 @@ module Pinky
         @folder = File.expand_path(folder)
       end
 
+      # The modules of the apps loaded so far, each one with its file under app/, in the order they were loaded. pnk reads
+      # them, to know which modules an app has (RFC 0012).
+      def self.modules = @modules ||= []
+
       # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
       def self.made(mod, file)
         folder = loaded
@@ -126,6 +130,7 @@ module Pinky
         modules = check(sources, folder)
         Layout.unchecked.clear
         Layout.loaded = folder
+        Layout.modules.concat(modules - Layout.modules)
         modules.each { |mod| mod.__send__(:loaded_from, folder) }
       end
 
@@ -240,7 +245,7 @@ module Pinky
         Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
-        modules.each { |mod| [*mod.exposes, *mod.offers].each { |name| mod.__send__(:operation, name) } }
+        modules.each { |mod| mod.__send__(:all_exposed).each { |name| mod.__send__(:operation, name) } }
         defining = check_classes(sources, modules.map(&:to_s))
         sources.each { |source| check_defines(source) unless defining.include?(source.path) }
         modules

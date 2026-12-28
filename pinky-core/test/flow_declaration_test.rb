@@ -11,7 +11,7 @@ class FlowDeclarationTest < Minitest::Test
   module Passes
     extend Pinky::Module
     exposes :issue, :top_up, :show_pass
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     class PassIssued < Pinky::Event
       field :rides, Integer
@@ -61,11 +61,11 @@ class FlowDeclarationTest < Minitest::Test
     end
   end
 
-  # Offers rides, and exposes a read of the pass, so a flow's rules see what that read answers.
+  # Exposes rides to flows, and exposes a read of the pass, so a flow's rules see what that read answers.
   module Cards
     extend Pinky::Module
     exposes :issue_card, :show_card
-    offers :use_card_rides
+    exposes :use_card_rides, to: :flows
 
     class CardIssued < Pinky::Event
       field :rides, Integer
@@ -107,11 +107,11 @@ class FlowDeclarationTest < Minitest::Test
     end
   end
 
-  # Offers a part, and exposes no read: a flow's rules see nothing of its vouchers.
+  # Exposes a part to flows, and exposes no read: a flow's rules see nothing of its vouchers.
   module Vouchers
     extend Pinky::Module
     exposes :hand_out
-    offers :redeem
+    exposes :redeem, to: :flows
 
     class VoucherHandedOut < Pinky::Event
     end
@@ -317,10 +317,10 @@ class FlowDeclarationTest < Minitest::Test
     made = flow { part Passes::TopUp }
 
     error = assert_misdeclared { made.plan }
-    assert_match(/has a part .*TopUp, which .*Passes only exposes\.\nNext: write offers :top_up/, error.message)
+    assert_match(/has a part .*TopUp, which .*Passes exposes to everyone, not to flows\.\nNext: move :top_up to exposes …, to: :flows in /, error.message)
   end
 
-  def test_an_operation_of_the_flows_own_module_needs_no_offer
+  def test_an_operation_of_the_flows_own_module_need_not_be_exposed_to_flows
     made = Class.new(Pinky::Flow) { part Passes::Issue }
     Passes.const_set(:OwnFlow, made)
 
@@ -371,13 +371,13 @@ class FlowDeclarationTest < Minitest::Test
     assert_misdeclared { made.plan }
   end
 
-  def test_a_flow_is_never_offered
+  def test_a_flow_is_never_exposed_to_flows
     made = Class.new(Pinky::Flow) { part Passes::Issue }
     assert_misdeclared do
       Module.new do
         extend Pinky::Module
         const_set(:Both, made)
-        offers :both
+        exposes :both, to: :flows
       end
     end
   end

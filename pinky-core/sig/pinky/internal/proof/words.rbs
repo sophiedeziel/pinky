@@ -1,0 +1,25 @@
+module Pinky
+  module Internal
+    class Proof
+      class Words
+        LONGEST: Integer
+
+        @state: Aggregate?
+        @input: values
+        @unknown: Array[Id]
+
+        def initialize: (Aggregate? state, values input) -> void
+        def state: () -> String
+        def input: () -> String
+
+        private
+
+        def held: () -> Hash[Symbol, field_value | Symbol | nil]
+        def written: (Hash[Symbol, field_value | Symbol | nil] values) -> String
+        def word: (field_value | Symbol | nil value) -> String
+        def text: (String value) -> String
+        def id: (Id value) -> String
+      end
+    end
+  end
+end

@@ -87,4 +87,31 @@ class ValueTest < Minitest::Test
       assert_misdeclared { Class.new(Pinky::Internal::Value) { field name, Integer } }
     end
   end
+
+  # Otherwise a subclass could answer something else than what was checked.
+  def test_a_text_is_kept_as_a_plain_string
+    loud = Class.new(String) { def empty? = true }
+    kept = Class.new(Pinky::Event) { field :text, String }.new(text: loud.new("hello")).text
+
+    assert_equal [String, "hello", false], [kept.class, kept, kept.empty?]
+
+    odd = +"hello"
+    def odd.empty? = true
+    refute_empty Class.new(Pinky::Event) { field :text, String }.new(text: odd.freeze).text
+  end
+
+  class Titled < Pinky::Internal::Value
+    field :title, String
+  end
+
+  # Ruby notes on a text that it is broken, and keeps the note after the broken part is cut. `strip` raises for it.
+  def test_a_text_is_kept_without_what_ruby_noted_on_it
+    cut = +"Zo\xC3\xA9\xEF"
+    refute_predicate cut, :valid_encoding?
+    cut.slice!(-1)
+    twin = -cut # Ruby may give this one for any equal text.
+
+    [cut, twin, +"Zoé"].each { |title| assert_equal "Zoé", Titled.new(title:).title.strip }
+    assert_predicate Titled.new(title: cut).title, :frozen?
+  end
 end

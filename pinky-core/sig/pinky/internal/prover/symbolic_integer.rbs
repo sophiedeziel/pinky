@@ -2,9 +2,11 @@ module Pinky
   module Internal
     module Prover
       class SymbolicInteger < Numeric
-        include Untranslated
+        include StandIn
 
         ZERO: Term::Constant
+        NOT_YET: Hash[Symbol, String]
+        CANNOT: String
 
         @walk: Walk
 
@@ -21,6 +23,8 @@ module Pinky
         alias modulo %
         def -@: () -> SymbolicInteger
         def +@: () -> SymbolicInteger
+        def abs: () -> SymbolicInteger
+        alias magnitude abs
         def <: (Object other) -> bool
         def >: (Object other) -> bool
         def <=: (Object other) -> bool
@@ -39,6 +43,7 @@ module Pinky
         alias kind_of? is_a?
         def instance_of?: (::Module `type`) -> bool
         def respond_to?: (interned name, ?bool include_all) -> bool
+        def to_s: (*Integer) -> String
         def inspect: () -> String
         def no_translation: (Symbol name) -> bot
 
