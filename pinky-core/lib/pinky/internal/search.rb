@@ -65,14 +65,14 @@ module Pinky
       Finding = Data.define(:kind, :run, :message, :rule, :by)
 
       # What an accepted flow changes, by the search's ids: the state after of each aggregate it appended to or created,
-      # and the events it gave each one, which are the whole history of one it created. The ones it created come last, in
-      # the order of the parts.
+      # and the events it gave each one, which are the whole event stream of one it created. The ones it created come last,
+      # in the order of the parts.
       Change = Data.define(:states, :events) do
         # @implements Change
 
-        # The system and its histories after the flow, from the ones before it.
-        def from(system, histories)
-          [system.merge(states).freeze, histories.merge(events) { |_, before, added| [*before, *added].freeze }.freeze]
+        # The system and its event streams after the flow, from the ones before it.
+        def from(system, streams)
+          [system.merge(states).freeze, streams.merge(events) { |_, before, added| [*before, *added].freeze }.freeze]
         end
       end
 
@@ -132,7 +132,7 @@ module Pinky
       end
 
       # A system state is every aggregate by its id, in the order they were created. Each level holds the states that
-      # the shortest runs lead to, beside one of those runs and the histories it gave them, from which a flow's store is
+      # the shortest runs lead to, beside one of those runs and the event streams it gave them, from which a flow's store is
       # made. Every state of a level is explored before the next level, so the first run found is a shortest one.
       #
       # States are compared by value, and ids are counted in creation order. A known cost: two runs that create the
@@ -147,8 +147,8 @@ module Pinky
         level = start
         seen = Set[level.first&.first]
         @bounds.steps.times do |covered|
-          level = level.each_with_object(Array.new) do |(system, histories, steps), reached|
-            explore(system, histories, steps) do |(after, kept), run|
+          level = level.each_with_object(Array.new) do |(system, streams, steps), reached|
+            explore(system, streams, steps) do |(after, kept), run|
               next if seen.include?(after)
               return result(seen.size, covered) if seen.size >= @bounds.states
 
@@ -189,15 +189,15 @@ module Pinky
       def coverage = @record.coverage
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
-      # that an accepted call leads to, with its histories and its run, as soon as it is reached. Every flow step from
-      # `system` is played on one store, seeded with the histories once, when the first flow step needs it (#77). It is
+      # that an accepted call leads to, with its event streams and its run, as soon as it is reached. Every flow step from
+      # `system` is played on one store, seeded with those streams once, when the first flow step needs it (#77). It is
       # seeded inside play_flow, so that seeding which raises is a finding of that step, as it was before.
-      def explore(system, histories, steps)
+      def explore(system, streams, steps)
         scratch = unseeded
         changed = unchanged
         @operations.each do |operation|
           calls(operation, system).each do |values|
-            id, accepted = play(operation, system, histories, values, steps)
+            id, accepted = play(operation, system, streams, values, steps)
             next unless accepted
 
             # A call that leaves its aggregate as another call from this state already left it, or as it was, leads to
@@ -207,17 +207,17 @@ module Pinky
             afters = changed[id] ||= Set[system[id]].compare_by_identity
             next unless afters.add?(after)
 
-            yield after(system, histories, id, accepted), taken(steps, operation, values)
+            yield after(system, streams, id, accepted), taken(steps, operation, values)
           end
         end
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
             run = taken(steps, flow, values)
-            change = play_flow(flow, system, histories, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
+            change = play_flow(flow, system, streams, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, streams) } }
             next unless change
 
             @accepted << flow
-            yield change.from(system, histories), run
+            yield change.from(system, streams), run
           end
         end
       end
@@ -252,9 +252,9 @@ module Pinky
       # What the calls from one state have changed so far: nothing yet.
       def unchanged = {}
 
-      # The system and its histories once the aggregate at `id` is as an accepted call left it.
-      def after(system, histories, id, accepted)
-        [{ **system, id => accepted.after }.freeze, { **histories, id => [*histories[id], *accepted.events].freeze }.freeze]
+      # The system and its event streams once the aggregate at `id` is as an accepted call left it.
+      def after(system, streams, id, accepted)
+        [{ **system, id => accepted.after }.freeze, { **streams, id => [*streams[id], *accepted.events].freeze }.freeze]
       end
 
       # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
@@ -295,7 +295,7 @@ module Pinky
       # What the search reached (#26) is taken down when a call is played, and that is enough: it is kept in sets, and
       # everything a call adds to them follows from the call alone, or was added when the rest of the system was reached.
       # So a call that is known already would add nothing.
-      def play(operation, system, histories, values, steps)
+      def play(operation, system, streams, values, steps)
         id = values[operation.id_name]
         id = nil unless id.is_a?(Id)
         before = id && system.fetch(id)
@@ -308,7 +308,7 @@ module Pinky
         forget(operation) { @played.delete(operation) }
         # Here, and not where the state is yielded: a call that leaves its aggregate as it was reaches no new state, and
         # its events may still take a line of the machine.
-        @record.step(system, histories, after(system, histories, id || Run.made(operation.aggregate, system.size + 1), outcome)) if outcome
+        @record.step(system, streams, after(system, streams, id || Run.made(operation.aggregate, system.size + 1), outcome)) if outcome
         [id, outcome]
       end
 
@@ -363,7 +363,7 @@ module Pinky
       # What the flow changes when it is accepted, or nil. The flow runs as production runs it, through FlowRun inside
       # Current.transaction, on the state's own scratch store, which the block gives: the search shares no store, and
       # never touches Current.store (#62). The scratch store keeps nothing of any transaction, so every flow step from
-      # the state starts from its histories, and what it changed is read inside the transaction (#77). A refused flow
+      # the state starts from its event streams, and what it changed is read inside the transaction (#77). A refused flow
       # leaves the state unchanged, and a refusal is judged against the part that gave it, with the state the flow had
       # reached, and against the flow's own rules.
       #
@@ -372,7 +372,7 @@ module Pinky
       # system state, and it is played once in a search (#117), as an operation is (`play`): `@flow_steps` knows each
       # step played by what it loaded. The store is seeded first all the same, so that seeding which raises stays a
       # finding of this step.
-      def play_flow(flow, system, histories, values, steps)
+      def play_flow(flow, system, streams, values, steps)
         caught(steps) do
           scratch = yield
           # A flow that creates counts its new ids from the size of the system, so it is known by that too.
@@ -386,7 +386,7 @@ module Pinky
           played&.keep(reading.read, change)
           forget(flow) { @flow_steps.delete(flow) }
           # What it reached is taken down here, when it is played, as an operation's is (`play`).
-          @record.step(system, histories, change.from(system, histories)) if change
+          @record.step(system, streams, change.from(system, streams)) if change
           change
         end
       end
@@ -462,12 +462,12 @@ module Pinky
 
       def no_codes = Array.new
 
-      # Writes the histories in a scratch store's seeding transaction, in the order they were created, and gives the
+      # Writes the event streams in a scratch store's seeding transaction, in the order they were created, and gives the
       # store's id for each of the search's. Every event in the store names the store's ids, as the ones it appends will.
-      def seed(transaction, histories)
+      def seed(transaction, streams)
         ids = Hash.new
-        histories.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
-        histories.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
+        streams.each { |id, events| ids[id] = transaction.create(id.kind, renamed(events.first(1), ids)) }
+        streams.each { |id, events| transaction.append(ids.fetch(id), renamed(events.drop(1), ids)) if events.size > 1 }
         ids.freeze
       end
 
@@ -480,8 +480,8 @@ module Pinky
         return if judged.is_a?(Refusal)
 
         id, input = judged
-        history = id && transaction.load(id)
-        [refused.named, part, history && part.aggregate.evolve.fold(history), input, refused.at] if history || !id
+        stream = id && transaction.load(id)
+        [refused.named, part, stream && part.aggregate.evolve.fold(stream), input, refused.at] if stream || !id
       end
 
       # One attempt for each part that refuses, made once: making it checks the part's declaration, which doesn't change
@@ -499,16 +499,16 @@ module Pinky
 
       # What the flow changed, by the search's ids: the aggregates it appended to, then the ones its parts created,
       # which are counted in the order of the parts, as a replay counts them. Each one's state is folded from its whole
-      # history in the store, as the flow left it.
+      # event stream in the store, as the flow left it.
       def read_back(transaction, ids, appended, created)
         created.each { |id| ids[id] = Run.made(id.kind, ids.size + 1) }
         whole = [*appended.keys, *created].to_h { |theirs| [ids.fetch(theirs), renamed(transaction.load(theirs) || [], ids).freeze] }
         events = appended.to_h { |theirs, added| [ids.fetch(theirs), renamed(added, ids).freeze] }
         created.each { |theirs| events[ids.fetch(theirs)] = whole.fetch(ids.fetch(theirs)) }
-        Change.new(states: whole.to_h { |id, history| [id, known(fold(id, history))] }.freeze, events: events.freeze)
+        Change.new(states: whole.to_h { |id, stream| [id, known(fold(id, stream))] }.freeze, events: events.freeze)
       end
 
-      def fold(id, events) = id.kind.evolve.fold(events) || raise(KeyError, "#{id} has no history")
+      def fold(id, events) = id.kind.evolve.fold(events) || raise(KeyError, "#{id} has no event stream")
 
       # The events with every id in them given by `ids`, the others as they are.
       def renamed(events, ids)

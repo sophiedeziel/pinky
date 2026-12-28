@@ -40,7 +40,7 @@ class TransactionTest < Minitest::Test
 
   def call(operation, **values) = Pinky::Internal.call(operation, values, store: @store)
   def print(count) = call(Print, count:).value.fetch(:roll_id)
-  def history(id) = @store.transaction { |t| t.load(id) }
+  def stream(id) = @store.transaction { |t| t.load(id) }
 
   # Takes tickets several times in one transaction, the way a flow runs its parts: each on the state the last one left.
   def take_all(id, *counts)
@@ -62,21 +62,21 @@ class TransactionTest < Minitest::Test
     id = print(10)
 
     assert_predicate take_all(id, 6, 4), :ok?
-    assert_equal [10, 6, 4], history(id).map(&:count)
+    assert_equal [10, 6, 4], stream(id).map(&:count)
   end
 
   def test_a_refused_part_takes_the_earlier_ones_back
     id = print(10)
 
     assert_equal :sold_out, take_all(id, 6, 5).refusal.code
-    assert_equal [10], history(id).map(&:count)
+    assert_equal [10], stream(id).map(&:count)
   end
 
   def test_a_violation_at_the_end_takes_every_part_back
     id = print(10)
 
     assert_raises(Pinky::Violation) { take_all(id, 6, 4) { raise Pinky::Violation, "ensures" } }
-    assert_equal [10], history(id).map(&:count)
+    assert_equal [10], stream(id).map(&:count)
   end
 
   # The app's code is pure (RFC 0004), so a call in it is a bug. It must not wait for itself for ever.
@@ -96,7 +96,7 @@ class TransactionTest < Minitest::Test
 
       error = assert_raises(Pinky::Violation, how) { call(nested, roll_id: id) }
       assert_match(/a call was made inside another call\.\nNext: ./, error.message)
-      assert_equal [10], history(id).map(&:count)
+      assert_equal [10], stream(id).map(&:count)
       assert_predicate call(Take, roll_id: id, count: 0), :ok?, "the next call goes ahead"
       id = print(10)
     end

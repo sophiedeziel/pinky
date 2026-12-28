@@ -211,9 +211,9 @@ module Pinky
         next_step = if compact
                       "open the module, then the class: module #{home}, and the class inside it."
                     elsif source.kind.is_a?(Symbol)
-                      "take what needs it out of #{path}, which loads before every kind, or correct the name."
+                      "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
                     else
-                      "move the class in #{path} to the folder of its kind. If it is there already, correct the name."
+                      "move the class in #{path} to the place for what it is: events.rb, aggregates/, operations/, flows/ or listings/. If it is there already, correct the name."
                     end
         # Ruby's own suggestion, in words that pnk won't take for its own and print again.
         meant = error.detailed_message(highlight: false)[/^Did you mean\?(.*)/m, 1].to_s.split

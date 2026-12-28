@@ -18,6 +18,7 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 
 **Reference**
 - [The `pnk` command](reference/pnk.md)
+- [Glossary: Pinky's words and their usual terms](reference/glossary.md)
 
 **Explanation**
 - [Every operation is a contract](explanation/every-operation-is-a-contract.md)
