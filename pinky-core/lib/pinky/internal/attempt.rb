@@ -26,7 +26,7 @@ module Pinky
           return judged.is_a?(Refusal) ? judged : [nil, judged]
         end
 
-        id = Field.own_id(kind)
+        id = @operation.id_field
         fields = [id, *declared.fields]
         problem = declared.problem(values, fields)
         return Input.refusal(problem, declared.next_step(values, fields)) if problem

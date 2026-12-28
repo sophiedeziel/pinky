@@ -30,6 +30,7 @@ module Pinky
 
       @flow: singleton(Flow)
       @plan: FlowDeclaration::Plan
+      @attempts: Array[Attempt]
 
       def initialize: (singleton(Flow) flow) -> void
       def run: (_Transaction transaction, Input input) -> (Accepted | Refused)
@@ -38,7 +39,7 @@ module Pinky
 
       private
 
-      def attempt: (_Transaction transaction, Part part, Hash[Symbol, field_value | Symbol | nil] given, guarded: bool) -> (Attempt::Done | Refusal)
+      def attempt: (_Transaction transaction, Attempt attempt, Hash[Symbol, field_value | Symbol | nil] given, guarded: bool) -> (Attempt::Done | Refusal)
       def check_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> void
       def seen: (Hash[Symbol, Aggregate?] states) -> Seen
     end

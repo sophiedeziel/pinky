@@ -151,7 +151,7 @@ class AggregateTest < Minitest::Test
   end
 
   def test_a_state_that_breaks_an_invariant_can_be_folded
-    # The operation that emits the event checks the rules. A fold never refuses history.
+    # The operation that emits the event checks the rules. A fold never refuses a stored event.
     assert_equal(-1, Pass.evolve.fold([issued(1), used(2)]).rides_left)
   end
 

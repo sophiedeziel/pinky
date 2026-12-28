@@ -31,7 +31,7 @@ module Pinky
       def lines = @lines.values
 
       # The state after `event`. Raises Pinky::Violation when the table can't follow it: a bug in the app, whether a call
-      # is running or a history is replayed. The state before is nil when the aggregate doesn't exist yet.
+      # is running or an event stream is replayed. The state before is nil when the aggregate doesn't exist yet.
       def apply(state, event)
         line = @lines[event.class] or
           fail_with "#{@aggregate} has no line for #{event.class}", "add creates(#{event.class}) or on(#{event.class}) to its evolve."

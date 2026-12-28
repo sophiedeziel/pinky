@@ -1,0 +1,58 @@
+module Pinky
+  module Internal
+    class Proof
+      class Leveling
+        @claims: Array[Claim]
+        @search: Search::Result
+        @searches: Array[Search::Result]
+        @coverage: Search::Coverage
+        @aggregates: Array[kind]
+        @exposed: Array[singleton(Operation) | singleton(Flow)]
+        @called: Array[singleton(Operation)]
+        @writing: Array[singleton(Operation)]
+        @flow_parts: Hash[singleton(Flow), Array[singleton(Operation)]]
+        @bounds: Levels::Search
+        @vacuity: Vacuity
+        @kept: Hash[Integer, String]
+        @vacuous: Array[Vacuous]
+
+        def initialize: (claims: Array[Claim], search: Search::Result, seeds: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
+                         flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuity: Vacuity, vacuous: Array[Vacuous]) -> void
+        def levels: () -> Levels
+
+        private
+
+        def guarantee: (Claim claim) -> Levels::Guarantee
+        def told: (gap gap, Symbol level) -> String
+        def unaccepted: (singleton(Flow) flow) -> String
+        def justified: (Vacuous found) -> Array[singleton(Operation)]
+        def code_of: (Vacuous found) -> Symbol?
+        def justification: (Vacuous found) -> String
+        def found_by_search: () -> Array[Search::Finding]
+        NO_BOUND: String
+        FLOW_VACUITY: String
+
+        def unsearched: (Claim claim) -> String?
+        def broken_in_search: (Claim claim) -> String?
+        def failed_in_search: (Claim claim) -> String?
+        def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
+        def unborn?: (Vacuous found, Claim claim) -> bool
+        def about?: (Vacuous found, Claim claim) -> bool
+        def problems: (rule rule, Symbol level, Symbol expected, Array[String] wrong, Array[String] reasons) -> Array[String]
+        def notes: (Symbol level, Symbol expected, Symbol? accept, bool pinkys) -> Array[String]
+        def written: (Symbol level) -> String
+        def article: (kind aggregate) -> String
+        def never_created: () -> Array[Vacuous]
+        def never_reached: () -> Array[Vacuous]
+        def never_accepted: () -> Array[Vacuous]
+        def never_refuses: () -> Array[Vacuous]
+        def never_moves: () -> Array[Vacuous]
+        def tried_at_once?: (singleton(Operation) | singleton(Flow) called) -> bool
+        def without_ids?: (singleton(Input) input) -> bool
+        def emitting: (kind kind, Array[singleton(Event)] events) -> Array[singleton(Operation)]
+        def further: (Array[singleton(Operation) | singleton(Flow)] calls) -> String
+        def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
+      end
+    end
+  end
+end

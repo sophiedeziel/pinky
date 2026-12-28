@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Pinky
-  # Pinky's own constants outside the public surface (RFC 0008, "Everything else is internal").
+  # Pinky's own constants outside the public API (RFC 0008, "Everything else is internal").
   module Internal
     # Makes the id that `key` names among the aggregates of `kind`. Only Pinky calls this, since the form of an id is
     # internal. `store` is the token of the store that makes it; without one, the id is of no store.
@@ -52,6 +52,7 @@ require_relative "internal/listing_declaration"
 require_relative "internal/listing_call"
 require_relative "internal/run"
 require_relative "internal/search"
+require_relative "internal/search/reading"
 
 # The app's one store (RFC 0006, "One transaction, one store").
 Pinky::Internal::STORE = Pinky::Internal::MemoryStore.new

@@ -12,7 +12,7 @@ module Pinky
       # What it takes, in the order a call judges it: the id of its aggregate, unless it creates one, then its input.
       def needs
         fields = operation.input.fields
-        operation.verb == :creates ? fields : [Field.own_id(operation.aggregate), *fields]
+        operation.verb == :creates ? fields : [operation.id_field, *fields]
       end
 
       # The flow's name for the id of the aggregate it acts on.

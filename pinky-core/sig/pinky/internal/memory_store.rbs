@@ -1,10 +1,10 @@
 module Pinky
   module Internal
     class MemoryStore
-      # The history of each aggregate, by kind and id.
-      type histories = Hash[kind, Hash[Id, Array[Event]]]
+      # The event stream of each aggregate, by kind and id.
+      type streams = Hash[kind, Hash[Id, Array[Event]]]
 
-      @histories: histories
+      @streams: streams
       @last_key: Integer
       @token: String
       @turn: Mutex
@@ -14,7 +14,7 @@ module Pinky
 
       private
 
-      def keep: (histories changed) -> void
+      def keep: (streams changed) -> void
     end
   end
 end

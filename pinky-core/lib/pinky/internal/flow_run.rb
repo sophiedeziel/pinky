@@ -25,6 +25,9 @@ module Pinky
       def initialize(flow)
         @flow = flow
         @plan = flow.plan
+        # Made with the run, which checks each part's declaration once, however many times the run is played: the search
+        # plays one run of a flow from every state (#117).
+        @attempts = flow.parts.map { |part| Attempt.new(part.operation) }
       end
 
       # Raises Pinky::Violation when a part, or the flow, would break a rule, and when no Current.transaction is open: on
@@ -47,7 +50,7 @@ module Pinky
         values = input.to_h
         steps = @flow.parts.each_with_index.map do |part, at|
           given = part.needs.to_h { |field| [field.name, values[part.ours(field.name)]] }
-          done = attempt(transaction, part, given, guarded: at != unguarded)
+          done = attempt(transaction, @attempts.fetch(at), given, guarded: at != unguarded)
           return Refused.new(part: part.operation, refusal: done, given:, at:) if done.is_a?(Refusal)
 
           done.value.each { |theirs, value| values[part.ours(theirs)] = value }
@@ -69,8 +72,7 @@ module Pinky
 
       # One part, judged as a call of it would be: its input, whether its aggregate exists, then its guards, unless
       # `guarded` is false.
-      def attempt(transaction, part, given, guarded:)
-        attempt = Attempt.new(part.operation)
+      def attempt(transaction, attempt, given, guarded:)
         judged = attempt.judge(given)
         return judged if judged.is_a?(Refusal)
 
@@ -79,13 +81,14 @@ module Pinky
       end
 
       def check_rules(before, after, input)
-        broken = broken_rules(before, after, input).first
+        rules = broken_rules(before, after, input)
+        broken = rules.first
         return unless broken
 
         # A broken rule, as an operation's is, so that a replay tells it from the app's other bugs (RFC 0007).
         message = "#{@flow} broke the rule #{broken.sentence.inspect}.\n" \
                   "Next: add a guard to one of its parts that refuses this call, or correct the rule."
-        raise Transition::BrokenRule.new(message, rule: broken, by: @flow)
+        raise Transition::BrokenRule.new(message, rule: broken, by: @flow, rules:)
       end
 
       # The aggregates as the flow's rules see them, each by its name. One of another module that exposes no read of it

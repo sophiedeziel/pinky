@@ -80,16 +80,16 @@ class OperationTest < Minitest::Test
   def setup = @store = Pinky::Internal::MemoryStore.new
 
   def call(operation, **values) = Pinky::Internal.call(operation, values, store: @store)
-  def history(id) = @store.transaction { |transaction| transaction.load(id) }
+  def stream(id) = @store.transaction { |transaction| transaction.load(id) }
   def nowhere = @store.transaction { |transaction| break transaction.create(Sailing, []) }
   def scheduled(capacity) = call(Schedule, capacity:).value.fetch(:sailing_id)
   def places_left(id) = call(ShowSailing, sailing_id: id).value.fetch(:places_left)
   def refused(operation, **values) = call(operation, **values).then { |answer| [answer.ok?, answer.refusal.code] }
 
   def violation(operation, id, **values)
-    before = history(id)
+    before = stream(id)
     error = assert_raises(Pinky::Violation) { call(operation, sailing_id: id, **values) }
-    assert_equal before, history(id), "nothing is stored"
+    assert_equal before, stream(id), "nothing is stored"
     assert_match(/^Next: ./, error.message)
     error.message
   end
@@ -114,10 +114,10 @@ class OperationTest < Minitest::Test
 
   def test_reading_answers_what_it_names_and_stores_nothing
     id = scheduled(40)
-    before = history(id)
+    before = stream(id)
 
     assert_equal({ capacity: 40, places_left: 40 }, call(ShowSailing, sailing_id: id).value)
-    assert_equal before, history(id)
+    assert_equal before, stream(id)
   end
 
   def test_a_refusal_has_a_code_a_message_and_a_next_step
@@ -282,7 +282,7 @@ class OperationTest < Minitest::Test
   def test_a_change_may_decide_that_nothing_happens_and_a_creation_may_not
     id = scheduled(2)
     assert_predicate call(self.class.operation(:changes, PassengersBoarded) { |_, _| [] }, sailing_id: id), :ok?
-    assert_equal 1, history(id).size
+    assert_equal 1, stream(id).size
 
     assert_raises(Pinky::Violation) { call(self.class.operation(:creates, SailingScheduled) { |_| [] }) }
   end
