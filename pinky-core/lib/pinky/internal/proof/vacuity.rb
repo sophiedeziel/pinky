@@ -181,7 +181,7 @@ module Pinky
 
             before = Proof.state(operation.aggregate, state.plain(answer.model, [], path.conditions), status) unless creates
             values = input.plain(answer.model, [], path.conditions)
-            really_wrong?(operation, guard, rule, before, values, assumed)
+            really_wrong?(operation, guard, rule, before, values)
           end
         end
 
@@ -193,9 +193,12 @@ module Pinky
         end
 
         # The same as plain Ruby, where the code's own failure is the step going wrong. A guard that fails refuses nothing.
-        def really_wrong?(operation, guard, rule, before, values, assumed)
+        # The state must keep every invariant, also one that the prover can't follow and so doesn't assume: no state that
+        # breaks one exists, and a guard that refuses only such states can't refuse.
+        def really_wrong?(operation, guard, rule, before, values)
+          every = Assumed.new(rules: operation.aggregate.invariants, left_out: {})
           Current.judging do
-            next false if before && !assumed.really_allow?(before)
+            next false if before && !every.really_allow?(before)
 
             input = operation.input.new(**values)
             next false unless operation.guards.all? { |one| one.equal?(guard) != one.holds?(*[before, input].compact) }
@@ -206,7 +209,8 @@ module Pinky
               true
             end
           end
-        rescue Violation, Run::Failure
+        # A value that the solver chose may be larger than the app's code can build from: then nothing is shown.
+        rescue Violation, Run::Failure, NoMemoryError
           false
         end
 

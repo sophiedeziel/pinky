@@ -466,6 +466,28 @@ class LevelsTest < Minitest::Test
   end
   POSTS = Posts
 
+  # The guard refuses only states that an invariant the prover can't follow excludes, so it can't refuse.
+  def test_a_guard_that_only_a_left_out_invariant_makes_dead_is_still_never_seen
+    mod = bank(rule: UNFOLLOWED, guard: proc { |a, _i| a.balance >= 0 })
+
+    assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses })
+  end
+
+  # A creation that the search never accepted was tried while there was room, so a full kind says nothing about it.
+  def test_a_creation_never_accepted_names_no_one_bound
+    mod = bank(exposes: %i[open deposit withdraw import])
+    account = mod.const_get(:Account)
+    mod.const_set(:Import, Class.new(Pinky::Operation) {
+      creates account
+      emits mod.const_get(:Opened)
+      input { field :code, Integer }
+      requires("the code is 500", refusal: :bad_code, next: "Ask for it.") { |i| i.code == 500 }
+      define_method(:decide) { |_input| [mod.const_get(:Opened).new(label: "b")] }
+    })
+
+    assert_match(/raise per_kind: or steps: in pinky\.yml/, levels(mod).vacuous.find { |v| v.what == :never_accepted }.message)
+  end
+
   # A counter at its field's limit, with no rule: without the guard the step fails, so the guard can refuse.
   def test_a_guard_that_keeps_a_field_within_its_limit_is_not_never_seen
     found = levels(VERSIONS)
@@ -508,7 +530,7 @@ class LevelsTest < Minitest::Test
     never = levels(TASKS).vacuous.find { |v| v.what == :never_refuses }
 
     assert_equal TASKS.const_get(:UseParent), never.on
-    assert_match(/a run should show it refuse: raise per_kind: to 3 in pinky\.yml, as the search makes at most 2 of LevelsTest::Tasks::Task\./, never.message)
+    assert_match(/a run should show it refuse: raise per_kind: to 3 for LevelsTest::Tasks::Task in pinky\.yml\./, never.message)
     roomier = levels(TASKS, levels: Pinky::Internal::Search::BOUNDS.with(per_kind: 3))
     assert_empty roomier.vacuous.select { |v| v.what == :never_refuses }
   end

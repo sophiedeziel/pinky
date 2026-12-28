@@ -260,20 +260,20 @@ module Pinky
           @writing.select { |operation| operation.aggregate == kind && !(operation.emits & events).empty? }
         end
 
-        # What to raise to search further for these calls (#26). A search that stopped at its cap is short of states. Else,
-        # when a call of one of them, alone or in a flow that has it, wasn't made because a kind was full, it is per_kind.
-        # When none was, but some other call was, either bound may have cut the run that was needed. With no kind ever full,
-        # only the steps are left.
+        # What to raise to search further for these calls (#26). A search that stopped at its cap is short of states. With no
+        # kind ever full, only the steps are left. A kind that was full where a flow that has one of the calls wasn't made is
+        # named, with the steps too when they also cut runs short: the search can't tell which one the missing run needed. A
+        # creation that wasn't made on its own says nothing, since it was tried while there was room, so then neither does
+        # the search.
         def further(calls)
           return "raise states: in pinky.yml" unless @search.exhausted
           return "raise steps: in pinky.yml" if @coverage.full.empty?
 
-          calls += @flow_parts.filter_map { |flow, parts| flow unless (parts & calls).empty? }
-          full = @coverage.full.filter_map { |called, kind| kind if calls.include?(called) }.uniq
+          flows = @flow_parts.filter_map { |flow, parts| flow if calls.include?(flow) || !(parts & calls).empty? }
+          full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
           return EITHER if full.empty?
 
-          most = @search.bounds.per_kind
-          "raise per_kind: to #{most + 1} in pinky.yml, as the search makes at most #{most} of #{full.join(" and of ")}"
+          "raise per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")}#{", or steps:," if @coverage.deeper} in pinky.yml"
         end
 
         def seen(what, on, subject, problem, next_step)

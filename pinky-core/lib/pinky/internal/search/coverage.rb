@@ -10,8 +10,10 @@ module Pinky
       # [operation, guard] where a written guard refused a call, and `moves` each [kind, move] where an accepted step
       # took a machine's line, with `statuses` also each status a line led to. `broken` are the rules that some step broke,
       # every one of them, where a finding names only the first. `full` are each [operation or flow, kind] where `per_kind`
-      # left a call unmade: it creates, and there was no room for one more of the kind. Each list is in the order first seen.
-      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full)
+      # left a call unmade: it creates, and there was no room for one more of the kind. `deeper` says that the
+      # search reached states in its last step, which it didn't go on from: `steps` cut runs short. Each list is in the order
+      # first seen.
+      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper)
 
       # Takes down the coverage of one search, as it goes.
       class Recorder
@@ -22,6 +24,7 @@ module Pinky
           @refused = Set.new
           @moves = Set.new
           @full = Set.new
+          @deeper = false
           # Two rules with the same sentence and block are equal values, and each must be known as itself.
           @broken = Set.new.compare_by_identity
         end
@@ -31,6 +34,9 @@ module Pinky
 
         # A call that wasn't made, since it would create more of a kind than `per_kind` allows.
         def full(called, kind) = @full << [called, kind]
+
+        # The search has states left that it had no step to go on from.
+        def deeper = @deeper = true
 
         # The calls of a step that was accepted: one operation, or a flow and its parts.
         def accepted(*called) = @accepted.merge(called)
@@ -62,7 +68,7 @@ module Pinky
         def coverage
           Coverage.new(created: @created.to_a.freeze, statuses: @statuses.to_a.freeze, accepted: @accepted.to_a.freeze,
                        refused: @refused.to_a.freeze, moves: @moves.to_a.freeze,
-                       broken: @broken.to_a.freeze, full: @full.to_a.freeze)
+                       broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper)
         end
 
         private

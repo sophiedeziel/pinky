@@ -135,6 +135,7 @@ module Pinky
             end
           end
         end
+        @record.deeper unless level.empty?
         result(seen.size, @bounds.steps)
       end
 
