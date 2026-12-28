@@ -93,12 +93,13 @@ class LoadAppTest < Minitest::Test
     out
   end
 
-  # pnk reads them, to know which modules pinky.yml may name (RFC 0012). A Pinky module with no file of its own under
-  # app/ isn't one of them.
+  # pnk reads them, to know which modules pinky.yml may name (RFC 0012). A test's own Pinky module, which
+  # needs no file under app/, isn't one of them.
   def test_the_modules_of_a_loaded_app_are_known_in_the_order_of_their_files
     ferry
     module_file "Crossings"
-    before = "module Elsewhere\n  extend Pinky::Module\nend\np Pinky::Internal::Layout.modules"
+    write "test/elsewhere.rb", "module Elsewhere\n  extend Pinky::Module\nend\n"
+    before = "require_relative \"test/elsewhere\"\np Pinky::Internal::Layout.modules"
 
     assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:)
   end
