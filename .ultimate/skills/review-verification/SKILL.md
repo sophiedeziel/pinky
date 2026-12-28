@@ -1,6 +1,6 @@
 ---
 name: review-verification
-description: Use when reviewing Pinky's Ruby transition, symbolic execution, Z3 proof, bounded search, replay, vacuity checks or reported guarantee levels. Look for false proofs, missed runs and false findings.
+description: Use when reviewing Pinky's Ruby transition, symbolic execution, Z3 proof, bounded search, replay, vacuity checks, guarantee levels or verification performance. Look for false proofs, missed runs and false findings.
 ---
 
 # Did the rule earn its level?
@@ -53,6 +53,23 @@ In [#75](https://github.com/sophiedeziel/pinky/pull/75#issuecomment-8052315649),
 states. Only `{0, 1, 2}` exposed the two-copy overload; `{0, 1}` missed it. Plant a defect at a value the
 change drops. [RFC 0017](../../../rfc/0017-search-limit-values.md) allows an explicit narrower sample, not
 a silent one. More steps don't restore a missing input.
+
+## What does a faster check skip?
+
+- Run Pinky's tests and an unchanged representative app on base and head with the same bounds. As in
+  [#131](https://github.com/sophiedeziel/pinky/pull/131), fingerprint every state **in order** with the run
+  that reached it, every accepted flow and every finding (kind, message, rule, breaker and run). Compare
+  completed depth, coverage, each rule's level and reason, and vacuity findings. Two empty lists of
+  findings can hide different searches.
+- Vary one input or state field the cache key leaves out. Compare a cache hit with a fresh call. For a
+  filter, replay a skipped call and check what went unrecorded. In the [lamp search](../../../pinky-core/test/search_coverage_test.rb),
+  `Nap` leaves the lamp `:up`, but the `Napped` transition from `:up` to `:up` still counts towards coverage.
+- Measure wall time and peak resident memory (RSS) before and after, both when calls repeat often and
+  when they rarely repeat, as in the [dial search](../../../pinky-core/test/search_test.rb). An early
+  revision of #131 took one search from about 35 MB to 1.2 GB without speeding it up.
+- Repeat a case near the [per-guard time limit](../../../pinky-core/lib/pinky/internal/proof/vacuity.rb)
+  on a slower machine or under load. With the same inputs, bounds and settings, does a finding appear
+  or disappear, or a rule's level change?
 
 Report the first divergence, the rule, its writers, claimed versus earned level and the smallest witness.
 Block an inflated claim or a lost finding, not an honestly reported inability to prove something.
