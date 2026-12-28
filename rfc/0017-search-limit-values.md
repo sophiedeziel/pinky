@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PR
+- **Pull request:** sophiedeziel/pinky#141
 - **Amends:** RFC 0012 (a fourth thing to set in `pinky.yml`, and which values the search tries)
 - **History:** draft 2026-12-28 · discussion 2026-12-28
 
@@ -22,7 +22,7 @@ lower `steps:`, and neither is enough (#133):
 | Values | Bounds | States | Result | Accepted |
 |---|---|---|---|---|
 | RFC 0012's | 7 steps, 1 per kind, 200,000 states | 200,000 | stopped, 4 steps covered | no payment |
-| RFC 0012's | 7 steps, 2,000,000 states | 2,000,000 | stopped, 5 steps covered, about 6 min, 1.85 GB | a payment, no refund |
+| RFC 0012's | 7 steps, 1 per kind, 2,000,000 states | 2,000,000 | stopped, 5 steps covered, about 6 min, 1.85 GB | a payment, no refund |
 | limits only | 8 steps, 1 per kind, 200,000 states | 75,856 | **finished, 15 s** | payment, refund and return |
 
 ## Design
@@ -32,7 +32,7 @@ lower `steps:`, and neither is enough (#133):
 | Name | Meaning |
 |---|---|
 | **`values:`** | Which integers the search tries. A fourth entry beside `steps:`, `per_kind:` and `states:`. |
-| **`limits_and_samples`** | The default: RFC 0012's union. "Sample values" is what a report already calls -1, 0, 1 and 2. |
+| **`limits_and_samples`** | The default: RFC 0012's union. It takes its name from "a few sample values per field", which a report already says. |
 | **`limits`** | A field's limits only. "Limit" is Pinky's word for `min:` and `max:`. Testing says "boundary values", which usually includes the values beside each boundary, the very ones this drops. |
 
 ### Setting it
@@ -75,7 +75,9 @@ Wherever a level says "searched", it says which values:
 > searched up to 8 steps, with 1 of each kind and each field's limits only
 
 A search that stopped early says the same after its count of aggregates. The other sentence, "a few sample values per
-field", is never used for a search with `values: limits`. The contract file records `values` beside the three bounds.
+field", is never used for a search with `values: limits`. A field with one limit or none is tried with more than the
+sentence names, never with less, so the level doesn't claim too much. The contract file records `values` beside the
+three bounds.
 
 ### In `pnk diff`
 
@@ -121,7 +123,7 @@ no payment.
 ## Alternatives
 
 1. **Do nothing:** the flows that move money stay checked at runtime, and tests carry them.
-2. **More states only.** It costs minutes and gigabytes, and still reaches no refund.
+2. **More states only.** For the whole shop it costs minutes and gigabytes, and still reaches no refund.
 3. **Values an app sets for one field.** Finer, and RFC 0012 leaves it to a later RFC. It needs names for fields in
    `pinky.yml`, and a way for a level to say what was chosen.
 4. **Make `limits` the default.** It would drop 2 for every app, which RFC 0012 kept for a bug it showed.
