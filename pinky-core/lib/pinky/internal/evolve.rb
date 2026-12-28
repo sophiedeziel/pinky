@@ -83,11 +83,13 @@ module Pinky
         extra = state.instance_variables.map { |name| name.name.delete_prefix("@").to_sym } - known
         problem = "#{extra.first} isn't a field" if extra.any?
         problem ||= "it has methods of its own" if state.singleton_methods.any?
-        problem ||= fields.filter_map { |field| field.problem(state.instance_variable_get(:"@#{field.name}")) }.first
+        values = fields.to_h { |field| [field.name, state.instance_variable_get(:"@#{field.name}")] }
+        step = @aggregate.next_step(values) unless problem
+        problem ||= fields.filter_map { |field| field.problem(values[field.name]) }.first
         return copy(state, known.compact) unless problem
 
-        fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}",
-                  "end the block with new(…) or with(…), and declare every value as a field."
+        step ||= "end the block with new(…) or with(…), and declare every value as a field"
+        fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}", "#{step}."
       end
 
       # The same values in a new object, which leaves behind what else was put on the old one, such as a module it was

@@ -5,7 +5,7 @@ require_relative "../../../pinky"
 module Pinky
   module Internal
     module Prover
-      # Stands for a String nobody knows yet, one that Ruby can read (Value.readable?). Two unknown integers are followed:
+      # Stands for a String nobody knows yet, one that a field can hold (Value.utf8?). Two unknown integers are followed:
       # its length, which is never negative, and the number of its characters (SymbolicText.number). They answer whether it
       # is equal to a known text, and whether it is blank. Whatever else depends on the characters stops the walk.
       class SymbolicText
@@ -14,18 +14,14 @@ module Pinky
         include Untranslated.methods_of(String)
 
         CANNOT = "compare the text with a known one, or use only its length, size, empty? or strip.empty?"
-        # Before the name of the encoding, for a text that isn't equal to the same bytes in UTF-8. No UTF-8 has this byte.
-        ELSEWHERE = "\xFF".b.freeze
-        private_constant :CANNOT, :ELSEWHERE
+        private_constant :CANNOT
 
-        # A number for the characters of a real text. Two texts have the same one exactly when Ruby's == says that they are
-        # equal: the same bytes, in the same encoding or all of them ASCII. It is negative for a blank text, one of which
-        # `strip` leaves nothing.
+        # A number for the characters of a real text, one that a field can hold or that is all ASCII. Two such texts have the
+        # same one exactly when Ruby's == says that they are equal: when they have the same bytes. It is negative for a blank
+        # text, one of which `strip` leaves nothing.
         def self.number(text)
           text = Value.plain(text)
-          bytes = text.b
-          bytes = "#{ELSEWHERE}#{text.encoding.name}\0#{bytes}" unless text.encoding == Encoding::UTF_8 || text.ascii_only? || text.empty?
-          number = "1#{bytes.unpack1("H*")}".to_i(16)
+          number = "1#{text.b.unpack1("H*")}".to_i(16)
           text.strip.empty? ? -number : number
         end
 
@@ -34,14 +30,8 @@ module Pinky
           first, digits = number.abs.to_s(16).then { |hex| [hex[0], hex[1..].to_s] }
           return unless first == "1" && digits.length.even?
 
-          text = [digits].pack("H*")
-          if text.start_with?(ELSEWHERE)
-            name, text = text.byteslice(1..).to_s.split("\0", 2)
-            encoding = Encoding.list.find { |one| one.name == name }
-            return unless encoding && text
-          end
-          text = text.dup.force_encoding(encoding || Encoding::UTF_8)
-          text if Value.readable?(text) && number(text) == number
+          text = [digits].pack("H*").force_encoding(Encoding::UTF_8)
+          text if Value.utf8?(text) && number(text) == number
         end
 
         attr_reader :length
@@ -104,7 +94,8 @@ module Pinky
             @walk.stop("a text is compared with one that was changed in place, and Ruby may still take that one for what it was",
                        next_step: "write the known text as a literal")
           end
-          return false unless Value.readable?(known) # No field holds it (Field#problem).
+          # No field holds another one (Field#problem), and Ruby finds it equal to none that does, unless it is all ASCII.
+          return false unless Value.utf8?(known) || Value.plain(known).ascii_only?
 
           # One question, so that a list of known texts makes one path for each.
           @walk.yes?(Term.apply(:and, equal(@length, known.length), equal(@characters, SymbolicText.number(known))))
@@ -155,10 +146,10 @@ module Pinky
         end
       end
 
-      # What stands for a text is plain already, and stands only for one that Ruby can read.
+      # What stands for a text is plain already, and stands only for one that a field can hold.
       module ValueMeetsSymbolic
         # escape: as for plain, below.
-        def readable?(text) = SymbolicText === text || super # steep:ignore UnexpectedSuper
+        def utf8?(text) = SymbolicText === text || super # steep:ignore UnexpectedSuper
 
         # escape: every value copies its texts, and what stands for one can't be copied, so the proof needs it kept as it is.
         # To the app's code it is a String.

@@ -43,7 +43,7 @@ module Pinky
       # What is wrong with `value` for this field, as a sentence, or nil when nothing is.
       def problem(value)
         return "#{name} must be #{article} #{type_name}, got #{written(value)}" unless value.is_a?(type)
-        return "#{name} must be text that Ruby can read, and #{unreadable(Value.plain(value))}" if value.is_a?(String) && !Value.readable?(value)
+        return "#{name} must be UTF-8 text, and #{not_utf8(Value.plain(value))}" if value.is_a?(String) && !Value.utf8?(value)
         return "#{name} must be an id of #{kind}, got #{written(value)}" if kind && value.kind != kind
         return "#{name} must be at least #{min}, got #{value}" if min && value < min
         return "#{name} must be at most #{max}, got #{value}" if max && value > max
@@ -51,12 +51,37 @@ module Pinky
         nil
       end
 
+      # What to do about a text that isn't UTF-8, or nil for any other value.
+      def next_step(value)
+        return unless type == String && value.is_a?(String) && !Value.utf8?(value)
+
+        "encode #{name} as UTF-8 first, #{how_to_encode(Value.plain(value))}"
+      end
+
       private
 
       # An id is written by its kind, since the rest of its form is internal.
       def written(value) = value.is_a?(Id) ? "an id of #{value.kind}" : value.inspect
 
-      def unreadable(text) = text.encoding.dummy? ? "it can't read #{text.encoding}" : "this isn't valid #{text.encoding}"
+      # Advice that works on this text: `encode` raises when Ruby can't tell what the bytes are.
+      def how_to_encode(text)
+        return 'for example with text.encode("UTF-8")' if encodes?(text)
+        # Ruby calls bytes read from a socket binary, and those read under the C locale US-ASCII.
+        unnamed = text.encoding == Encoding::BINARY || text.encoding == Encoding::US_ASCII
+        return 'with text.dup.force_encoding("UTF-8"), as its bytes are UTF-8 already' if unnamed && Value.utf8?(text.dup.force_encoding(Encoding::UTF_8))
+
+        'from the encoding its bytes are really in: for Latin-1, text.dup.force_encoding("ISO-8859-1").encode("UTF-8")'
+      end
+
+      def encodes?(text)
+        text.encode(Encoding::UTF_8).valid_encoding?
+      rescue EncodingError, Encoding::ConverterNotFoundError
+        false
+      end
+
+      def not_utf8(text) = utf8_or_ascii?(text) ? "this isn't valid #{text.encoding.name}" : "this text is #{text.encoding.name}"
+
+      def utf8_or_ascii?(text) = text.encoding == Encoding::UTF_8 || text.encoding == Encoding::US_ASCII
 
       def type_name = type == Id ? "id" : type.name.downcase
 

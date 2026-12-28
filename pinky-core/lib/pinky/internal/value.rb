@@ -72,11 +72,18 @@ module Pinky
           copy.b.force_encoding(Encoding::UTF_8).force_encoding(copy.encoding).freeze
         end
 
-        # Whether Ruby can work with every character of a text. Many of its methods, such as `strip`, raise for one that
-        # isn't valid in its encoding, and for an encoding that Ruby only has a name for, such as UTF-7.
-        def readable?(text)
+        # What to do about the field that `problem` names, when there is more to say than to correct it, or nil.
+        def next_step(values, fields = self.fields)
+          field = fields.find { |f| !values.key?(f.name) || f.problem(values[f.name]) }
+          field.next_step(values[field.name]) if field && values.key?(field.name)
+        end
+
+        # Whether a String field can hold this text: valid UTF-8, or US-ASCII, which is part of it. So every text that is
+        # kept has one encoding, and Ruby can work with every character of it: many of its methods, such as `strip`, raise
+        # for one that isn't valid.
+        def utf8?(text)
           copy = plain(text)
-          !copy.encoding.dummy? && copy.valid_encoding?
+          (copy.encoding == Encoding::UTF_8 || copy.encoding == Encoding::US_ASCII) && copy.valid_encoding?
         end
 
         private
@@ -99,7 +106,7 @@ module Pinky
         found = self.class.problem(values)
         if found
           raise Violation, "#{self.class.name || "a value"} can't be built: #{found}#{"." unless found.end_with?("?")}\n" \
-                           "Next: correct the code that builds it."
+                           "Next: #{self.class.next_step(values) || "correct the code that builds it"}."
         end
 
         # A text is kept as a plain String, whatever subclass of it was given, so that production and the prover agree on
