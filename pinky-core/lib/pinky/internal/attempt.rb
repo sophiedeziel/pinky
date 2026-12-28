@@ -6,8 +6,8 @@ module Pinky
     # judged in RFC 0004's order: its input, whether the aggregate exists, then its status and its guards. The first
     # "no" is the answer.
     class Attempt
-      # An accepted attempt: the aggregate's state before and after, and what the operation answers with.
-      Done = Data.define(:before, :after, :value)
+      # An accepted attempt: the aggregate's id, its state before and after, and what the operation answers with.
+      Done = Data.define(:id, :before, :after, :value)
 
       NOT_FOUND_NEXT = "Check the id, or create one first."
       OTHER_STORE_NEXT = "Use an id made in this store. In a test, make it inside the same Pinky.from_empty block."
@@ -46,7 +46,7 @@ module Pinky
         id = keep(transaction, id, outcome.events)
         # An operation that creates or changes answers with the id (RFC 0004), and a read doesn't.
         value = @operation.verb == :reads ? outcome.value : { @operation.id_name => id, **outcome.value }
-        Done.new(before:, after: outcome.after, value:)
+        Done.new(id:, before:, after: outcome.after, value:)
       end
 
       private

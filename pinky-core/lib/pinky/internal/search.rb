@@ -450,7 +450,7 @@ module Pinky
         Current.transaction(scratch) do |transaction|
           run = flow_run(flow)
           outcome = run.play(reading.on(transaction), input, unguarded: at)
-          codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
+          codes = run.broken_rules(outcome, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
           codes = [code] if outcome.is_a?(FlowRun::Refused)
           # The scratch store keeps nothing of it.
           Answer.new(value: {})
