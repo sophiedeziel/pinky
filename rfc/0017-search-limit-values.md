@@ -1,11 +1,11 @@
 # RFC 0017: An app can search a field's limits only
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#141
 - **Amends:** RFC 0012 (a fourth thing to set in `pinky.yml`, and which values the search tries)
-- **History:** draft 2026-12-28 · discussion 2026-12-28
+- **History:** draft 2026-12-28 · discussion 2026-12-28 · accepted 2026-12-28 (merged as PR #141)
 
 ## Summary
 
