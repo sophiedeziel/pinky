@@ -61,7 +61,7 @@ module Pinky
       # of the last step. Both are nil for the rest.
       Finding = Data.define(:kind, :run, :message, :rule, :by)
 
-      # Searches the operations and the flows that the modules expose. Offered operations are only parts of flows (RFC
+      # Searches the operations and the flows that the modules expose. Operations exposed to flows are only parts of flows (RFC
       # 0004, "Boundaries"), and a module's other constants are private. A listing is exposed too, but it decides nothing
       # and changes no state (RFC 0006), so it isn't a step.
       #

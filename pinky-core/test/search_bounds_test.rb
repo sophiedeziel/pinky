@@ -52,7 +52,7 @@ class SearchBoundsTest < Minitest::Test
   module Passes
     extend Pinky::Module
     exposes :issue
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     class PassIssued < Pinky::Event
       field :rides, Integer
@@ -93,7 +93,7 @@ class SearchBoundsTest < Minitest::Test
   module Crossings
     extend Pinky::Module
     exposes :schedule, :board_with_pass
-    offers :board
+    exposes :board, to: :flows
 
     class SailingScheduled < Pinky::Event; end
     class PassengersBoarded < Pinky::Event; end

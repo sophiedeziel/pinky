@@ -29,7 +29,7 @@ class LoadAppTest < Minitest::Test
 
   # Passes, with one file of each kind that it needs. Crossings uses it, and it uses Crossings.
   def ferry
-    module_file "Passes", "  exposes :issue, :show_pass\n  offers :use_rides\n"
+    module_file "Passes", "  exposes :issue, :show_pass\n  exposes :use_rides, to: :flows\n"
     open_module "app/passes/events.rb", "Passes", <<~RUBY
       class PassIssued < Pinky::Event
         field :rides, Integer
@@ -106,8 +106,8 @@ class LoadAppTest < Minitest::Test
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
     ferry
     # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
-    module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  offers :count_boarding\n"
-    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  offers :use_rides\n"
+    module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  exposes :count_boarding, to: :flows\n"
+    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  exposes :use_rides, to: :flows\n"
     open_module "app/crossings/events.rb", "Crossings", <<~RUBY
       class SailingOpened < Pinky::Event
       end
@@ -357,7 +357,7 @@ class LoadAppTest < Minitest::Test
     ferry
     module_file "Passes", "  exposes :void\n"
     assert_refused(/Passes shows void, but has no Void/, "define class Void")
-    module_file "Passes", "  offers :void\n"
+    module_file "Passes", "  exposes :void, to: :flows\n"
     assert_refused(/Passes shows void, but has no Void/, "correct the name.")
   end
 

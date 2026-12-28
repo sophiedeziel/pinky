@@ -85,7 +85,7 @@ Each declaration makes a check possible, and a plain method would hide what that
 | **Status** | `machine`: the statuses, and the events that move between them | A sailing that departs twice. Pinky refuses the second call, and nobody wrote a guard for it. | That a status field has allowed moves, and which ones. |
 | **Guards that are too strict** | `refusal:`, on the guard and on the rule | `<` in place of `<=`: a pass with 1 ride can't use it. The search shows the two calls. | Whether a "no" protects something. An exception doesn't say which rule it is for. |
 | **Input** | `field`, with `min:` and `max:` | 0 rides, refused before your code runs. With `max: 100`, the search also tries 100. | Which values are allowed, and so which are worth trying. |
-| **Calls a user can really make** | `exposes` | Nothing by itself. It makes the search's findings real: each is a list of calls to what the modules expose. | Which methods are for callers, and which are only steps inside. |
+| **Calls a user can really make** | `exposes`, with `to: :flows` for what only flows may use | A call of an operation on its own, when only a flow may use it: it is refused. It also makes the search's findings real: each is a list of calls to what the modules expose to everyone. | Which methods are for callers, and which are only steps inside. Any module's flow may use an operation exposed to flows. |
 | **Private data stays private** | `exposes`, `reads`, and `ensures` in a **flow**, which runs several operations as one | A rule in `Crossings` that looks at the rides left on a pass, when `Passes` doesn't expose them. | Which data a module means to keep to itself. |
 | **Declarations that agree** | `emits`, `evolve`, `reads` | An event that the aggregate has no line for, or an operation that `reads` and also emits. | What a method was supposed to do, to compare with what it does. |
 | **Names and types** | every `field` | `input.rids`, found by a type checker, from signatures that Pinky writes. | The type of each value, since Ruby never asks for one. |
@@ -93,7 +93,8 @@ Each declaration makes a check possible, and a plain method would hide what that
 
 **When each check happens:**
 
-- **As the app loads:** files in their place, keywords spelled right, and an `emits` line and a `decide` where an operation needs them.
+- **As the app loads:** files in their place, keywords spelled right, and an `emits` line and a `decide` where an
+  operation needs them.
 - **At the first use** of an operation or a flow: the other declarations that agree, and what a flow's rule may see.
 - **On every call:** the rules, the status and the input.
 - **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
@@ -136,7 +137,7 @@ can't follow all of Ruby.
 
 **There are words to learn.** Every keyword is also a promise to you: renaming one after a release takes an RFC and a
 deprecation. Nothing is released yet, so names can still change. [RFC 0015](../../rfc/0015-use-the-established-names.md)
-reviewed them all, and renames one, `offers` ([#110](https://github.com/sophiedeziel/pinky/issues/110)).
+reviewed them all, and renamed one.
 
 **You can declare something wrong.** Pinky checks each line as the file loads, and says what to do. Without its
 `refusal:`, the guard above stops the app from loading:
