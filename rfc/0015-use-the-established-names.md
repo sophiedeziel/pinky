@@ -215,11 +215,24 @@ None. No guarantee, and nothing about how a call is judged, changes.
 **Row 1 is the only one that touches an app's code.** From the app's folder:
 
 ```sh
-grep -rl '^ *offers ' app | xargs sed -i.bak -E 's/^( *)offers (:[a-z0-9_]+(, *:[a-z0-9_]+)*)( *#.*)?$/\1exposes \2, to: :flows\4/' && find app -name '*.rb.bak' -delete
+if git diff --quiet HEAD; then
+  git ls-files -z 'app/*.rb' | xargs -0 ruby -e '
+    ARGV.each do |file|
+      old = File.binread(file)
+      new = old.gsub(/^( *)offers (:[a-z0-9_]+(?:, *:[a-z0-9_]+)*)( *#.*)?$/, "\\1exposes \\2, to: :flows\\3")
+      File.binwrite(file, new) unless new == old
+    end'
+else
+  echo "Not run: this needs a git repository with nothing uncommitted." >&2
+  false
+fi
 ```
 
-It keeps a comment at the end of a line. A line that continues on the next one is left alone, and the app then says
-what to write. Then run the tests.
+It edits only the `.rb` files under `app/` that git tracks, and writes no backup: git is the backup, and
+`git checkout -- app` undoes it. So it doesn't run while a tracked file has uncommitted changes. It doesn't touch a file
+that git doesn't track, such as a backup of yours. It keeps a comment at the end of a line. A line that continues on the
+next one is left alone, and the app then says what to write. If `load_app` then refuses a backup of yours under `app/`,
+move it elsewhere. Then run the tests.
 
 | App | `offers` lines to change |
 |---|---|
