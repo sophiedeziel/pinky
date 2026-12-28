@@ -555,7 +555,7 @@ spec: those that exist generate one, read its syntax, or process what TLC prints
 | **An app installs** | Java 11 or later, on each machine that runs `pnk check` | nothing more | nothing more |
 | **It gives up** | A setup of only Ruby | "Eventually", and speed. Whoever wants them can still run TLC on the same file. | TLA+: its books, its tools, and the specs written in the trials |
 | **What a spec can say** | All of TLA+. Conformance reads a part of it. | That part, and rules about a step, such as "a deleted reply never changes" | What a module can say today. Rules about a step, or about several aggregates, would be new. |
-| **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1 | Not measured |
+| **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1. Paid when the spec changes, not at every `pnk check`. | Not measured |
 | **To build** | Finding and running Java, and reading SANY's XML | A reader and a checker. The sketch of both has about 250 lines. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
 | **Numbers** | Up to 32 bits. TLC stops with an error above that. | No limit | No limit |
 | **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC. It happened once in the sketch. | The spec and the code share too much |
@@ -588,18 +588,24 @@ three, once the module is built, Pinky's search also reports a guard of the modu
 
 **The maintainer recommends B.** It keeps TLA+, which was the choice, and removes the installation, which three of the
 four leads said they would need. It also has no limit on numbers, which matters for amounts of money. Naming what never
-ran or never refused isn't a reason to choose it, since A can be made to do that too. Three conditions come with it:
+ran or never refused isn't a reason to choose it, since A can be made to do that too. Four conditions come with it:
 
 - **Anything the reader doesn't know is an error,** with its line, as already said above. The sketch isn't strict
   enough: it accepts two mixes of operators without parentheses that SANY refuses.
 - **Pinky's own tests compare it with SANY and TLC,** on every example and on the leads' specs. The mistake above shows
   why. So Java is needed where Pinky is built, and nowhere else.
 - **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it.
+- **Checking a spec is never a part of `pnk check`.** One of the leads made this a condition. The result depends only on
+  the spec, its values and Pinky's version, and not on the code. So a command of its own checks the spec, when one of
+  those changes, and the contract file records the result with a fingerprint of all three. `pnk check` compares the
+  fingerprint, which takes no time. When it differs, `pnk check` says that the spec changed since it was last checked,
+  and how long that took. With `--strict`, that fails. Conformance depends on the code, so it runs every time, within a
+  budget of its own like the search's. None of this is built or measured yet.
 
-**What B costs is time, for Pinky and for whoever waits.** It is one more checker to maintain, about five times slower
-than TLC with 4 workers on a large spec. For a spec of 137,517 states, it took 24 seconds where TLC took 16, each with
-one worker. If "eventually" or very large specs matter more than the installation, A is the better choice. With B, `pnk
-tlc` would need another name, and issues 3 and 4 would change.
+**What B costs is time, for Pinky and for whoever edits a spec.** It is one more checker to maintain, about five times
+slower than TLC with 4 workers on a large spec. For a spec of 137,517 states, it took 24 seconds where TLC took 16, each
+with one worker. If "eventually" or very large specs matter more than the installation, A is the better choice. With B,
+`pnk tlc` would need another name, and issues 3 and 4 would change.
 
 ### What people have to learn
 
@@ -860,3 +866,13 @@ It also asked for a way to find which reads answer a field. That isn't in this R
 **Sophie (decider)** then asked whether a Ruby gem could replace TLC, since TLC brings Java. None can. The maintainer
 first answered that doing without Java means doing without TLA+. That was wrong: a sketch in Ruby reads and checks the
 specs of chirp, tickoff and storefront. "With or without Java" now compares three ways, and the choice is hers.
+
+**The leads' picks on question 4,** as they come in. All four had accepted Java for apps with a spec, but that was
+before B and C were in the RFC, so it doesn't count as a pick.
+
+| Lead | Pick | Reason, and condition |
+|---|---|---|
+| **chirp** | **B** | The machine that checks its changes has no Java. Condition: checking the spec isn't paid at every check, only when the spec or its values change. Without that, it would rather have A. |
+| **storefront** | not yet | |
+| **printfarm** | not yet | |
+| **tickoff** | not yet | |
