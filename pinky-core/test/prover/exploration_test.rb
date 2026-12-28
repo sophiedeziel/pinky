@@ -584,6 +584,132 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { |a| Pinky::Internal.id(Sailing, 1).equal?(SymbolicId.new(a)) }
   end
 
+  class Relay < Queue
+    alias give push
+  end
+
+  class Table < Hash
+    alias has key?
+  end
+
+  class Names < Set
+    alias has include?
+  end
+
+  module Has
+    refine(Hash) { def has(value) = key?(value) }
+  end
+  using Has
+
+  # Most calls go no further than their name, their class and their receiver (#93). Each of these has a name of its own for
+  # what the watch looks for, or gets to it in another way.
+  def test_no_other_name_or_way_gets_a_call_past_the_watch
+    table = { 7 => true }.compare_by_identity
+    handed = "it hands something to another thread, or waits for one"
+    identity = "it looks something up by identity"
+    {
+      handed => [
+        ->(a) { Relay.new.give(a) },
+        ->(a) { Queue.new.send(:<<, a) },
+        ->(a) { Queue.new.method(:push).call(a) },
+        ->(a) { Fiber.new { Queue.new.push(a) }.resume },
+        ->(a) { Queue.new.tap { |one| one.singleton_class.send(:alias_method, :give, :push) }.give(a) }
+      ],
+      identity => [
+        ->(a) { Table.new.compare_by_identity.has(a) },
+        ->(a) { Names.new.compare_by_identity.has(a) },
+        ->(a) { table.has(a) },
+        ->(a) { table.method(:key?).to_proc.call(a) },
+        ->(a) { table.__send__(:fetch, a, 1) },
+        ->(a) { Fiber.new { table[a] }.resume },
+        ->(a) { Enumerator.new { |out| out << table.key?(a) }.next }
+      ],
+      "it uses throw, which looks for the object itself" => [->(a) { catch(7) { send(:throw, a) } rescue false }],
+      "it starts a thread or a process" => [->(a) { Thread.send(:new) { a } }],
+      "it turns on a TracePoint or set_trace_func, and what that does can't be seen" => [
+        ->(_) { Fiber.new { TracePoint.new(:c_call) { nil }.enable { nil } }.resume },
+        ->(_) { Kernel.send(:set_trace_func, nil) }
+      ]
+    }.each do |reason, codes|
+      codes.each do |code|
+        outcome = Exploration.paths(:a, &code).first.outcome
+
+        assert_equal [NoTranslation, reason], [outcome.class, outcome.reason], code.source_location.join(":")
+      end
+    end
+  end
+
+  # The same in a thread that was already running, where the call is one that the code asked for.
+  def test_another_name_is_noticed_in_another_thread
+    asked = answered = nil
+    worker = Thread.new do
+      loop do
+        next Thread.pass unless asked
+
+        value, = asked
+        asked = nil
+        answered = [Table.new.compare_by_identity.has(value)]
+      end
+    end
+
+    assert_no_translation do |a|
+      answered = nil
+      asked = [a]
+      Thread.pass until answered
+      answered.first
+    end
+  ensure
+    worker&.kill
+  end
+
+  # Its `raise` never raises: making the exception leaves the method that raised it.
+  class Leaves < StandardError
+    def initialize(leave)
+      @leave = leave
+      super()
+    end
+
+    def exception(*) = @leave.call
+  end
+
+  def self.leaves
+    raise Leaves.new(proc { return })
+  end
+
+  # A `raise` of the code's own is remembered until the next call, whatever its name (#93). Without that, the TypeError
+  # that Ruby raises at the same depth would pass for the code's own, and the path for one that returns 1.
+  def test_a_raise_that_never_raises_is_forgotten_at_the_next_call
+    outcome = Exploration.paths(:a) do |a|
+      self.class.leaves
+      5.gcd(a) rescue 1 # As deep in the stack as the `raise` above.
+    end.first.outcome
+
+    assert_instance_of NoTranslation, outcome
+    assert_includes outcome.reason, "Ruby raises a TypeError"
+  end
+
+  # Once another thread has ended the walk, any call of the code counts toward stopping it (#93), also one that the watch
+  # would otherwise pass over.
+  def test_code_that_only_computes_is_stopped_once_another_thread_ended_its_walk
+    table = { 7 => true }.compare_by_identity
+    asked = ended = went_on = nil
+    worker = Thread.new do
+      Thread.pass until asked
+      table.key?(asked.first) rescue nil
+      ended = true
+    end
+
+    assert_no_translation do |a|
+      asked = [a]
+      nil until ended
+      100_000.times { 12.gcd(8) }
+      went_on = true
+    end
+    refute went_on
+  ensure
+    worker&.kill
+  end
+
   # An error message often names the value. The error stays one, and an answer made from the words doesn't.
   def test_a_value_put_into_words
     error = Exploration.paths(:a) { |a| raise "bad #{a}" }.first.outcome

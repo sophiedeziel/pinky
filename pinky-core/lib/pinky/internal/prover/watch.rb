@@ -61,10 +61,15 @@ module Pinky
         BINDS = %i[bind bind_call super_method].freeze
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
+        # The names and the classes that `called` asks about (#93, `matters?`). The classes are told apart by identity, so
+        # that none of the app's code runs to compare them.
+        NAMES = [HOOK_NAMES, STARTS.keys, ENDS, BINDS, RAISES, WAITS, %i[throw compatible? size]]
+                .flatten.to_h { |name| [name, true] }.freeze
+        OWNERS = HANDS_OVER.keys.each_with_object({}.compare_by_identity) { |owner, all| all[owner] = true }.freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :NAMES, :OWNERS, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -195,6 +200,7 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
+          return unless matters?(walk, name, owner, event.self)
           return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
 
           too_long(walk) if WAITS.include?(name)
@@ -207,6 +213,19 @@ module Pinky
             @raising_at = depth
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
+          end
+        end
+
+        # Whether `called` and `called_elsewhere` can do anything at all for this call. Most calls can't, and every one of
+        # them is seen, so they are told apart first (#93). Anything that either of those acts on must be let through here:
+        # a name in NAMES, a class in OWNERS, a receiver that may look things up by identity, and every call after a `raise`
+        # or after another thread ended the walk. It runs none of the app's code.
+        def matters?(walk, name, owner, object)
+          return true if NAMES.key?(name) || OWNERS.key?(owner) || @raising_at || walk.ended_elsewhere?
+
+          case object
+          when Hash, Set, ObjectSpace::WeakMap then true
+          else false
           end
         end
 

@@ -24,6 +24,8 @@ module Pinky
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
+          # Once for both types: each look goes through every object that Ruby holds (#93).
+          refinements = ObjectSpace.each_object(Refinement).to_a
           STANDS_FOR.each do |symbolic, type|
             recognise(symbolic, type)
             Untranslated.catch_up(symbolic, type)
@@ -31,7 +33,7 @@ module Pinky
             return not_rubys("#{type}##{name}", place(type, name)) if name
             return not_rubys("#{type}.===", "an unknown place") if recognised_otherwise?(type)
 
-            changed = refined(symbolic, type)
+            changed = refined(symbolic, type, refinements)
             return not_rubys(changed, "a refinement") if changed
           end
           nil
@@ -86,14 +88,14 @@ module Pinky
 
         # A refinement holds only in the files that use it. An unknown value sees the one of a class or a module that it
         # shares with the type, such as Object, and never the one of the type itself. Gives the method's full name, or nil.
-        def self.refined(symbolic, type)
-          all = ObjectSpace.each_object(Refinement).select { |one| type <= one.target }
+        def self.refined(symbolic, type, refinements)
+          all = refinements.select { |one| type <= one.target }
           shared, own = all.partition { |one| symbolic <= one.target }
           in_shared = shared.flat_map { |one| one.instance_methods(false) }
           # Any other method of the type itself stops the walk, unless the unknown value finds one of the same name.
           found = answering(symbolic) + in_shared + type.instance_methods.select { |name| symbolic <= type.instance_method(name).owner }
           first_of(own, found - WORDS) || first_of(shared, answering(symbolic) + type.instance_methods - WORDS) ||
-            first_of(ObjectSpace.each_object(Refinement).select { |one| one.target == type.singleton_class }, [:===])
+            first_of(refinements.select { |one| one.target == type.singleton_class }, [:===])
         end
 
         def self.first_of(refinements, names)
