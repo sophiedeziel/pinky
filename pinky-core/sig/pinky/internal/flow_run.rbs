@@ -4,11 +4,12 @@ module Pinky
       class Accepted < Data
         attr_reader before: Hash[Symbol, Aggregate?]
         attr_reader after: Hash[Symbol, Aggregate]
+        attr_reader split: Array[Symbol]
         # escape: as for Answer#value.
         attr_reader value: Hash[Symbol, untyped]
 
         # escape: as for Answer#value.
-        def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], value: Hash[Symbol, untyped]) -> instance
+        def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], split: Array[Symbol], value: Hash[Symbol, untyped]) -> instance
       end
 
       class Step < Data
@@ -35,20 +36,22 @@ module Pinky
       def initialize: (singleton(Flow) flow) -> void
       def run: (_Transaction transaction, Input input) -> (Accepted | Refused)
       def play: (_Transaction transaction, Input input, ?unguarded: Integer?) -> (Accepted | Refused)
-      def broken_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> Array[Rule]
+      def broken_rules: (Accepted accepted, Input input) -> Array[Rule]
 
       private
 
+      def accepted: (Array[Step] steps) -> Accepted
       def attempt: (_Transaction transaction, Attempt attempt, Hash[Symbol, field_value | Symbol | nil] given, guarded: bool) -> (Attempt::Done | Refusal)
-      def check_rules: (Hash[Symbol, Aggregate?] before, Hash[Symbol, Aggregate] after, Input input) -> void
-      def seen: (Hash[Symbol, Aggregate?] states) -> Seen
+      def check_rules: (Accepted accepted, Input input) -> void
+      def seen: (Hash[Symbol, Aggregate?] states, Array[Symbol] split) -> Seen
     end
 
     class Seen < BasicObject
       @states: Hash[Symbol, Object?]
       @hidden: Array[Symbol]
+      @split: Array[Symbol]
 
-      def initialize: (Hash[Symbol, Object?] states, Array[Symbol] hidden) -> void
+      def initialize: (Hash[Symbol, Object?] states, Array[Symbol] hidden, Array[Symbol] split) -> void
       def method_missing: (Symbol name, *top args) -> Object?
     end
   end
