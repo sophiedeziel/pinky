@@ -17,7 +17,7 @@ class SettingsTest < Minitest::Test
   # RFC 0012's ferry company: the flow in Crossings uses Passes::UseRides. No flow links Depot or Harbour::Crossings.
   module Passes
     extend Pinky::Module
-    offers :use_rides
+    exposes :use_rides, to: :flows
 
     class Pass < Pinky::Aggregate; end
 

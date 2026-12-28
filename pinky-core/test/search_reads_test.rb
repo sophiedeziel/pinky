@@ -14,7 +14,7 @@ class SearchReadsTest < Minitest::Test
     const_set(:"Posts#{@posts}", Module.new do
       extend Pinky::Module
       exposes :write_post, :delete_post, :show_post, :reply_to_post, *(author ? [:sign_up] : [])
-      offers :write_reply, :check_parent, *(author ? [:check_author] : [])
+      exposes :write_reply, :check_parent, *(author ? [:check_author] : []), to: :flows
 
       written = const_set(:PostWritten, Class.new(Pinky::Event))
       deleted = const_set(:PostDeleted, Class.new(Pinky::Event))
