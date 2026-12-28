@@ -308,8 +308,10 @@ module Pinky
         def own_making?(aggregate) = Proof.own_making(aggregate) ? true : false
 
         def true_of(on, rule, whatever)
-          finding(:always_true, on, rule, "the rule #{rule.sentence.inspect} of #{on} is true #{whatever}, so it protects nothing.",
-                  "remove it if the fields' limits already say so, or correct it.")
+          # It leads with what is wrong: "shown impossible" first reads as good news, that the rule can't break (tickoff).
+          Vacuous.new(what: :always_true, on:, subject: rule, evidence: :shown_impossible,
+                      message: "protects nothing: the rule #{rule.sentence.inspect} of #{on} is true #{whatever}.\n" \
+                               "Next: remove it if the fields' limits already say so, or correct it.")
         end
 
         def sentences(declared) = declared.map { |one| one.sentence.inspect }.join(" and ")

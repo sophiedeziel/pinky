@@ -181,7 +181,7 @@ class LevelsTest < Minitest::Test
     rule = level(bank(more: proc { invariant("the label is a text") { |a| a.label.length >= 0 } }), "the label is a text")
 
     refute_equal :proved, rule.level
-    assert_match(/shown impossible: the rule "the label is a text" .* is true whatever the state/, rule.reason)
+    assert_match(/protects nothing: the rule "the label is a text" .* is true whatever the state/, rule.reason)
   end
 
   def test_contradictory_invariants_prove_nothing
@@ -714,6 +714,7 @@ class LevelsTest < Minitest::Test
     found = levels(stock(refusal: :not_reserved) { |i| i.reserved >= 0 || i.reserved.bit_length >= 0 })
     message = found.vacuous.find { |v| v.what == :always_true }.message
 
+    assert_match(/\Amay protect nothing: /, message)
     assert_match(/couldn't tell whether the limits are what make it true\.\nNext: write the limit plainly.*or keep the rule/, message)
     refute_match(/remove/, message)
     assert_includes found.rules.first.problems.join, "write the limit plainly"

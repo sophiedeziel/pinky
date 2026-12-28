@@ -51,7 +51,7 @@ class VacuityTest < Minitest::Test
     found = findings(**)
 
     assert_equal [[what, sentence, :shown_impossible]], found.map { |one| [one.what, one.subject&.sentence, one.evidence] }
-    assert_match(/\Ashown impossible: .*\nNext: .*\z/, found.first.message)
+    assert_match(/\A#{what == :always_true ? "protects nothing" : "shown impossible"}: .*\nNext: .*\z/, found.first.message)
   end
 
   def test_a_guard_that_no_input_passes_is_found

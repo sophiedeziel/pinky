@@ -87,7 +87,7 @@ module Pinky
           return found unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
           return found if justified(found).empty? || @vacuity.true_without_limits?(on, rule)
 
-          found.with(message: "shown impossible: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
+          found.with(message: "may protect nothing: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
                               "the fields' limits allow, and Pinky couldn't tell whether the limits are what make it true.\n" \
                               "Next: write the limit plainly, such as n >= 1 for a field with min: 1, or keep the rule, " \
                               "with accept: :runtime and a because:.")
