@@ -37,7 +37,7 @@ module Pinky
 
       # Declares a postcondition of the whole flow, checked after the last part and before anything is kept. Its block is
       # given the aggregates before the first part and after the last, each under its id's name without `_id`, and the
-      # flow's input.
+      # flow's input. It never sees a state between two parts: two names of one id show the same two states.
       #
       # Pinky can't prove a flow's postconditions yet, so their level is "searched" and the reason is Pinky's gap, not
       # the app's choice (RFC 0007; RFC 0008, "A gap in Pinky is not the app's choice"). So `accept:` is never required
