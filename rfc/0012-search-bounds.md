@@ -9,7 +9,8 @@
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names) ·
+  amended 2026-12-28 by RFC 0016 (`accept:` in `pinky.yml`)
 
 ## Summary
 
@@ -36,7 +37,7 @@ settled before it can report anything.
 
 | Name | Meaning |
 |---|---|
-| **settings file** | `pinky.yml`, in the app's top folder. It says how Pinky checks the app. Optional. |
+| **settings file** | `pinky.yml`, in the app's top folder. It says how Pinky checks the app, and which losses a change accepts (RFC 0016). Optional. |
 | **`search:`** | The part of it that sets how far the search goes, for the app and for single modules. |
 | **`steps:`** | The most steps in a run. |
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |

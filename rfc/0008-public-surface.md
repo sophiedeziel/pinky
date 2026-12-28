@@ -10,7 +10,8 @@
   amended 2026-12-24 by RFC 0011 (how `pnk` finds an app) ·
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names) ·
+  amended 2026-12-28 by RFC 0016 (the ratchet)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -275,7 +276,8 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".
 
-**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
+**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision. With
+`--ratchet`, it is a verdict on what got weaker: a loss fails unless the change records why (RFC 0016).
 
 ### The command line
 
@@ -287,7 +289,7 @@ checks nor the solver.
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
 | `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
-| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. |
+| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails only on a loss that isn't recorded (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 
 `diff` is here because it shows an app what an upgrade changed. `console` is here because the in-memory store
