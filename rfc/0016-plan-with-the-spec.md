@@ -874,5 +874,5 @@ before B and C were in the RFC, so it doesn't count as a pick.
 |---|---|---|
 | **chirp** | **B** | The machine that checks its changes has no Java. Condition: checking the spec isn't paid at every check, only when the spec or its values change. Without that, it would rather have A. |
 | **storefront** | not yet | |
-| **printfarm** | not yet | |
+| **printfarm** | **B** | The same reason and the same condition as chirp. |
 | **tickoff** | not yet | |
