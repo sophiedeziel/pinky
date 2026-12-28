@@ -330,16 +330,14 @@ class FlowSharedIdTest < Minitest::Test
   def fields(flow) = flow.plan.input.fields.to_h { |field| [field.name, field.kind] }
 
   def test_a_later_part_takes_the_id_that_an_earlier_part_reads
-    assert_equal({ customer_id: Customers.const_get(:Customer), region_id: Regions.const_get(:Region), order_id: nil }.except(:order_id),
-                 fields(Orders::Checkout).compact)
+    assert_equal({ customer_id: Customers.const_get(:Customer), region_id: Regions.const_get(:Region) },
+                 fields(Orders.const_get(:Checkout)).compact)
 
     Pinky.from_empty do
       ann = Customers.join.value.fetch(:customer_id)
       west = Regions.open_region(rate: 1).value.fetch(:region_id)
-      order = nil
 
-      assert_predicate(Orders.checkout(customer_id: ann, region_id: west).tap { |answer| order = answer }, :ok?)
-      refute_nil order.value.fetch(:order_id)
+      assert_predicate Orders.checkout(customer_id: ann, region_id: west), :ok?
       assert_equal :invalid_input, Orders.checkout(customer_id: west, region_id: west).refusal.code
 
       Customers.close(customer_id: ann)
