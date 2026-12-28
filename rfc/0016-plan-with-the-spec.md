@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#NNN
+- **Pull request:** sophiedeziel/pinky#134
 - **Amends:** RFC 0008 (in an app's own changes, `pnk diff` can now give a verdict), RFC 0012 (`pinky.yml` gains
   `accept:`)
 - **History:** draft 2026-12-28 · discussion 2026-12-28
