@@ -53,7 +53,7 @@ module Pinky
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
-          reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map(&:message)]
+          reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -63,6 +63,10 @@ module Pinky
                                 problems: problems(rule, level, expected, [*wrong, *broken].compact, reasons),
                                 notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
         end
+
+        # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
+        # where the gap is Pinky's.
+        def told(gap, level) = level == :runtime ? gap.message.to_s.sub(", so the app has nothing to change.", ".") : gap.message.to_s
 
         # The operations whose guards refuse with the code of an invariant that is true whatever the state. It is how the app
         # names a limit of the fields that those guards keep (RFC 0008: a refusal code needs a rule), so it isn't vacuous.
@@ -128,7 +132,7 @@ module Pinky
           if on < Aggregate && !@coverage.created.include?(on)
             return "No run of the search created #{article(on)}, so it never checked this rule, #{@bounds.words}."
           end
-          return "No run of the search accepted #{on}, so it never checked this rule, #{@bounds.words}." if on < Flow && !@coverage.accepted.include?(on)
+          return unaccepted(on) if on < Flow && !@coverage.accepted.include?(on)
 
           missed = claim.steps.reject(&:proved?).filter_map(&:operation).uniq.reject { |operation| @coverage.accepted.include?(operation) }
           return if missed.empty?
@@ -147,6 +151,11 @@ module Pinky
           when :contradictory then found.on == claim.on || (claim.on < Operation && claim.on.verb != :creates && claim.on.aggregate == found.on)
           else false
           end
+        end
+
+        def unaccepted(flow)
+          next_step = @exposed.include?(flow) ? "check its guards and its input's limits, or #{further([flow])}" : "expose it, so that the search calls it"
+          "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
         end
 
         # When no call of any operation that creates the aggregate gets past its guards, no aggregate exists, and its rules

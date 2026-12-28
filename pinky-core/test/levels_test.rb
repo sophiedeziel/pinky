@@ -533,6 +533,18 @@ class LevelsTest < Minitest::Test
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "the size is at most 1000" })
   end
 
+  # chirp's: a search too small to accept a flow. The app has something to change, though the gap is Pinky's.
+  def test_a_flows_rule_that_no_run_reached_says_what_to_raise_and_not_that_nothing_is_to_change
+    { { states: 2 } => "states", { steps: 1 } => "steps" }.each do |bound, name|
+      rule = level(TASKS, "the subtask is under a task", levels: Pinky::Internal::Search::BOUNDS.with(**bound))
+
+      assert_equal [:runtime, false], [rule.level, rule.pass?]
+      assert_match(/No run of the search accepted .*AddSubtask.*\nNext: check its guards .*, or raise #{name}: in pinky\.yml\./, rule.reason)
+      assert_match(/This is a gap in Pinky\./, rule.reason)
+      refute_match(/nothing to change/, [rule.reason, *rule.problems].join)
+    end
+  end
+
   # A counter at its field's limit, with no rule: without the guard the step fails, so the guard can refuse.
   def test_a_guard_that_keeps_a_field_within_its_limit_is_not_never_seen
     found = levels(VERSIONS)
