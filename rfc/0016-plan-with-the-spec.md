@@ -9,7 +9,8 @@
   `spec/`)
 - **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
-  issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review)
+  issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and an adversarial
+  one)
 
 ## Summary
 
@@ -60,7 +61,7 @@ open, or holds. A ratchet kept what held. This RFC keeps all of that, and change
 | could only name states that existed: the rules about a coupon had to stay in a document | The spec declares its own state. |
 | couldn't check a design before the code: until then, every rule read "can't be evaluated yet" | `pnk spec` checks the spec alone. |
 | judged states, and never what an operation may do | Each operation is compared with its action. |
-| judged only the states that a bounded search reached | The proof covers all values, and the level is reported. |
+| judged only the states that a bounded search reached | An operation is proved for all values where the prover can follow it. A flow is searched. The level is reported. |
 | kept its ratchet in a committed file, which needed a merge driver of its own | The ratchet compares with the base commit. |
 | could stay open forever | `pnk check --strict` fails until everything is done. An app runs it before a release. |
 
@@ -231,11 +232,14 @@ and tried" shows.
 ```tla
 ---- MODULE Crossings ----
 EXTENDS Integers, TLC
-CONSTANTS SailingIds, Board_passengers
+CONSTANTS SailingIds, SailingIds_elsewhere, Board_passengers
+ASSUME SailingIds \cap SailingIds_elsewhere = {}
 ASSUME Board_passengers \subseteq Int
 VARIABLE sailing
 
 Sailing == [capacity: 1..500, aboard: Nat, status: {"boarding", "departed"}]
+
+SailingIds_given == DOMAIN sailing \cup SailingIds_elsewhere
 
 Init == sailing = <<>>
 
@@ -248,7 +252,7 @@ Board(sailing_id, passengers) ==
   /\ sailing' = [sailing EXCEPT ![sailing_id].aboard = sailing[sailing_id].aboard + passengers]
 
 Operations ==
-  \/ \E sailing_id \in SailingIds, passengers \in Board_passengers : Board(sailing_id, passengers)
+  \/ \E sailing_id \in SailingIds_given, passengers \in Board_passengers : Board(sailing_id, passengers)
 Environment == FALSE
 Next == Operations \/ Environment
 
@@ -388,6 +392,11 @@ or a listed set, records, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`
 definitions made of these. A set of yes-or-no values, such as the materials that a printer takes, is written as a
 number, and read with `\div` and `%`.
 
+**`\div` and `%` need a divisor above 0.** With one below 0, Ruby answers and TLC stops: `5 % -2` is -1 in Ruby, and an
+error in TLC. So conformance asks, for every value, whether the divisor is above 0 wherever the spec divides. If it may
+not be, the row is open and shows the value. It is never "proved" by giving the spec Ruby's meaning. For code that
+divides by a negative number, the export writes the same result with a positive divisor, as the prover does.
+
 **`Sum` and `Count` come with Pinky,** for rules such as "every cent that an order says it was paid is on one of its
 payments". TLA+ needs a recursive definition for them, which is hard to write and to read.
 
@@ -442,8 +451,13 @@ Three sets of values are easy to mix up. Each one has its own place:
   inputs, is exit code 2, with the line. What isn't allowed has to be refused by a condition with a label.
 - **TLC's `.cfg` can't hold a negative number.** For a limit of 0, the values are a definition in the `.tla`,
   `Board_passengers_tried == {-1, 0, 1}`, and the `.cfg` says `Board_passengers <- Board_passengers_tried`.
-- **Ids are different, since the store makes them.** `SailingIds` stands for any id in conformance, and for a few in
-  TLC. An operation that changes takes any of them, and refuses the unknown ones with `:not_found`.
+- **Ids are different, since the store makes them.** A caller can give an id that exists, or one from another store. It
+  can't give one that this store hasn't made yet. So there are two sets, with nothing in common: `SailingIds`, which
+  this store makes, and `SailingIds_elsewhere`. A branch takes the caller's id from `SailingIds_given`, which is those
+  that exist and those from elsewhere. The latter are refused with `:not_found`, or stored when the input is a plain id.
+  Conformance takes any id of each kind, and TLC a few.
+- **This matters when a call creates and takes an id too.** A flow creates a node under a parent that the caller names.
+  If the parent could be any id, TLC would find a node that is its own parent, which no app can do.
 - **An operation that creates takes an id that isn't used yet.** The caller doesn't give it, so nothing is refused:
 
   ```tla
@@ -505,6 +519,7 @@ So an operation that is a part of a flow is written as two definitions, which ta
 ```tla
 Board_allowed(before, sailing_id, passengers) ==
   /\ not_found:: sailing_id \in DOMAIN before
+  /\ not_boarding:: before[sailing_id].status \in {"boarding"}
   /\ full:: before[sailing_id].capacity - before[sailing_id].aboard >= passengers
 Board_after(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = @ + passengers]
 
@@ -777,6 +792,12 @@ state, the first ones included, and each rule about a step on every step.
   covers the real limits in the code, and not in the design.
 - **An app that can stop isn't a mistake.** TLC calls it a deadlock. The export's `.cfg` turns that off.
 
+**The `.cfg` can only say how much is tried.** TLC lets it do more, and some of it hides mistakes. With `VIEW`, TLC
+treats different states as one: it says that a payment always settles, when it can be stuck. A line can also put another
+definition in the place of a rule, or leave a rule out. So the `.cfg` may hold the values of the constants, a smaller
+number for a limit such as `MaxKey`, and a bound on steps. It has to list every rule of the spec. Anything else, such as
+`VIEW`, `SYMMETRY` or an action that is replaced, is exit code 2, with the line.
+
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the
 end of the wait. With every state, it finds the stuck one. So `pnk spec` checks these rules in a run with no bound. When
@@ -884,6 +905,12 @@ within these limits, and the row says so: the empty system keeps the requirement
 them. A model of the shop's money did this, with 2 orders, 2 payments and amounts up to 2. It has 793 such states, and
 takes seconds. It leaves out tax and items, which would multiply the states. When they don't all fit, the row says that
 they were sampled.
+
+**Only what the code keeps can be taken as true at the start.** A "design only" requirement isn't checked on the code,
+so it never limits the states to start from. Otherwise it could hide a mistake in another rule. Say that a design-only
+quota allows 1 at most, and that the code stores 2, and then makes it 3. A second requirement says "never more than 2".
+Starting only from states that keep the quota, no step breaks it. Without the quota, two do. In the same way, when a
+requirement is open, those that started from it aren't done either.
 
 **A requirement often needs another one to support it.** In that model, the rule about payments alone was broken by
 1,580 steps of correct code. They all started from a payment that names an order which doesn't exist yet. No run gets
@@ -1009,6 +1036,12 @@ bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
 The first writes each row's status to the contract file. The second compares it with the file at the base commit. So the
 ratchet has no file of its own to keep or to merge.
 
+**The contract file that lands has to be the one that was checked.** If a change raises a limit and its new contract
+file isn't committed, the checks pass, and `main` keeps the old list of values. The next change is then compared with
+that list. So `--ratchet` also fails when a contract file isn't in the commit as `pnk check` wrote it: different,
+missing, or not added. `Next:` says to commit it. A tool that merges first and checks after has to land the files of the
+merged result.
+
 Before this change, `main` had 5 rows done, and `ChangeFerry` not built yet. So the module above gives:
 
 ```text
@@ -1051,7 +1084,8 @@ and nothing is lost compared with the change before. But 10 is allowed again, an
 such a value in the list, marked as not allowed, until `lose:` drops it. Once it is allowed again, it has to be tried.
 The ratchet compares the whole list with the base commit's, so taking a value out of the file is seen.
 
-When an input itself is gone, issue #149 says what that means for callers.
+When an input itself is gone, or has a new name, its list goes with it. `pnk diff` shows that it is gone. Issue #149
+says what that means for callers.
 
 **Nearly every raised limit loses a value this way,** so `Next:` says what to do: keep trying the old ones, or accept
 the loss.
@@ -1099,7 +1133,8 @@ ratchet:
 
 - **`retire:`** lets a row of the spec go, or a rule. A rule is named by its sentence and by what declares it, an
   aggregate, an operation or a flow. Two aggregates of a module can have the same sentence, "never negative", and an
-  approval for one says nothing about the other. An entry that fits several, or none, is exit code 2.
+  approval for one says nothing about the other. A new entry has to fit exactly one row or rule of the base commit.
+  Otherwise it is exit code 2. Deleting a spec file drops all its rows, and each needs its entry.
 - **`lower:`** lets a level go down, once.
 - **`accept:`** says that a level is enough, for as long as the entry is there. An operation that the prover can't
   follow needs it: without it, its row stays open. It doesn't let a level go down. So an operation that was proved, and
@@ -1110,9 +1145,10 @@ ratchet:
 - **It takes effect once it is merged.** For a row of the spec, that is the change that drops it. The rest is in the
   code, so an implementing change follows.
 - **`retire:`, `lower:`, `search:` and `lose:` are permissions, and work once.** While such an entry is still there, a
-  change that brings the rule back is refused, and so is one that raises the level or the steps again. `Next:` says to
-  delete the entry first. After that, dropping the rule again takes a new approval. Nothing has to be saved for this:
-  Pinky compares the entry with the base commit.
+  change that brings the rule back is refused, and so is one that raises the level or the steps again, or that makes the
+  search try a lost value again. Otherwise a limit that goes from 3 to 5, back to 3 and to 5 again could use one `lose:`
+  twice. `Next:` says to delete the entry first. After that, dropping the rule again takes a new approval. Nothing has
+  to be saved for this: Pinky compares the entry with the base commit.
 - **A permission that was used has to go.** `pnk check` says so, and `--strict` fails while it is there.
 - **`accept:` and `keep:` stay.** An `accept:` has to go only once its row is proved, for the same reason: nobody should
   be able to use it later.
@@ -1280,7 +1316,9 @@ change in an imported spec (#162). So are those of her second review: a part tha
 a deposit that changes nothing, an operation that is newly exposed, a flow that changes two passes, and a payment that
 is stuck after five steps. And that of her third: 0 and 501 passengers are refused as `:invalid_input` by TLC, by
 conformance and by the app, and a limit moved by one is found. Another is a mistake at 10 that the action and the code
-share, with an `_ensures` that says otherwise. The last is a limit that goes from 10 to 2, and then to 20. Each comes
+share, with an `_ensures` that says otherwise. Another is a limit that goes from 10 to 2, and then to 20. The last are
+those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
+that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Each comes
 with its correct twin.
 
 ### Left to later RFCs
@@ -1368,7 +1406,9 @@ that it tries as `:invalid_input`, which are those with 0 and 501. The sketch of
 whole number. It proves that the ferry does the same as its spec, and finds a limit of 499, of 501, or none. The app
 itself refuses -1, 0 and 501 with that code. The sketch takes the inputs from the Ruby operation. It doesn't read the
 `ASSUME` or the branches of `Operations` yet. With the mistake at 10 in both the action and the code, TLC and the
-comparison of the action found nothing, and checking the `_ensures` on the code found it.
+comparison of the action found nothing, and checking the `_ensures` on the code found it. The sketch checks one or the
+other, and not both at once. Conformance has to do both: with a correct module and a wrong action, only the comparison
+of the action finds the difference.
 
 **The apps' trial specs need a change to be compared.** Each input needs its constant. Three of the four apps took some
 ranges from the `.cfg` alone, and the fourth fixed some inputs.
@@ -1701,6 +1741,18 @@ and tried". The maintainer had written the definition to answer #159, and the le
 Copilot's review of the same version found another gap: an `_ensures` was only checked by TLC, with the values it tries.
 **Taken:** it is checked on the code too, under "Conformance".
 
-**A review meant to break the text** then found five more places where a check could pass and its promise be false. All
-are corrected: a design that TLC found broken could pass `--strict`, a flow's limits were only searched, two changes
+**Two reviews meant to break the text** came next. The first found five more places where a check could pass and its
+promise be false: a design that TLC found broken could pass `--strict`, a flow's limits were only searched, two changes
 could lose a tried value, an environment had no level, and nothing said how an operation that creates is written.
+
+The second looked at those corrections too, and found seven more. **All taken:**
+
+| Finding | Where it is answered |
+|---|---|
+| Ruby and TLA+ divide differently by a negative number | "The part of TLA+ that Pinky reads" |
+| A design-only requirement could hide a mistake in another one | "Conformance" |
+| A `.cfg` can merge states, and so hide a stuck payment | "Checking a spec" |
+| The contract file that was checked may not be the one that lands | "The ratchet" |
+| A caller can't give an id that isn't made yet | "The numbers allowed, compared and tried" |
+| One `lose:` could be used twice | "Loosening it" |
+| `BoardTwice` boarded a sailing that had departed | "Flows" |
