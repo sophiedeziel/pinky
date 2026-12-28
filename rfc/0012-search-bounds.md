@@ -10,7 +10,8 @@
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`)
+  amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`) ·
+  amended 2026-12-28 by RFC 0017 (`values: field_limits`)
 
 ## Summary
 
