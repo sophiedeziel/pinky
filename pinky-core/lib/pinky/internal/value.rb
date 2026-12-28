@@ -19,20 +19,37 @@ module Pinky
                                  "give the field another name."
           end
 
-          own_fields << declared
-          attr_reader name
+          add(declared)
         end
 
-        # The fields as declared, in order.
+        # The fields as declared, in order, in a frozen list. The list is made once, and again only after a field was
+        # declared anywhere, here or in a class above. Every value that is built, compared or hashed asks for it, so
+        # making it each time was a large part of a search (#117).
         def fields
+          kept = @fields
+          return kept if kept && @fields_as_of == Value.declared
+
           # escape: Ruby's own signature says only that a superclass is some class.
           parent = superclass #: untyped
-          parent.respond_to?(:fields) ? parent.fields + own_fields : own_fields.dup
+          @fields_as_of = Value.declared
+          @fields = (parent.respond_to?(:fields) ? parent.fields + own_fields : own_fields.dup).freeze
         end
+
+        # How many fields were declared so far, in every class of values: Value keeps the count, and is the one asked.
+        def declared = @declared || 0
+
+        # Counts one more field. Value is the one told.
+        def count_field = @declared = declared + 1
 
         # What is wrong with `values` for these fields, as a sentence, or nil when nothing is. The first field that is
         # wrong, in declared order, gives the answer, so the same values always get the same one.
         def problem(values, fields = self.fields)
+          # Every field is given, and nothing else: no name is missing or unknown, so only the values are judged.
+          if values.size == fields.size && fields.all? { |f| values.key?(f.name) }
+            fields.each { |f| (found = f.problem(values[f.name])) && (return found) }
+            return
+          end
+
           names = fields.map(&:name)
           unknown = (values.keys - names).sort_by(&:to_s)
           fields.each do |f|
@@ -72,6 +89,13 @@ module Pinky
         private
 
         def pinky_keywords = %i[field]
+
+        # Adds a field that was judged fit. Every list of fields made before is made again when it is next asked for.
+        def add(field)
+          own_fields << field
+          Value.count_field
+          attr_reader field.name
+        end
 
         def own_fields = (@own_fields ||= [])
       end

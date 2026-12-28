@@ -9,6 +9,9 @@ module Pinky
     # shared store. A flow is one step, played through FlowRun as production plays it, on a store of its own (#62), which
     # each state seeds once (#77). It goes breadth-first, as TLC does, so the first run found that goes wrong is one of
     # the shortest.
+    #
+    # A limit: the search, like the proof, assumes app code is pure (RFC 0004, RFC 0007). It plays each distinct call
+    # once (#117), so impure code can give other findings than a run in production.
     class Search
       # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
       # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
@@ -61,6 +64,18 @@ module Pinky
       # of the last step. Both are nil for the rest.
       Finding = Data.define(:kind, :run, :message, :rule, :by)
 
+      # What an accepted flow changes, by the search's ids: the state after of each aggregate it appended to or created,
+      # and the events it gave each one, which are the whole history of one it created. The ones it created come last, in
+      # the order of the parts.
+      Change = Data.define(:states, :events) do
+        # @implements Change
+
+        # The system and its histories after the flow, from the ones before it.
+        def from(system, histories)
+          [system.merge(states).freeze, histories.merge(events) { |_, before, added| [*before, *added].freeze }.freeze]
+        end
+      end
+
       # Searches the operations and the flows that the modules expose. Operations exposed to flows are only parts of flows (RFC
       # 0004, "Boundaries"), and a module's other constants are private. A listing is exposed too, but it decides nothing
       # and changes no state (RFC 0006), so it isn't a step.
@@ -104,6 +119,14 @@ module Pinky
         @operations = operations
         @flows = flows
         @bounds = bounds
+        @attempts = Hash.new
+        @played = Hash.new.compare_by_identity
+        @flow_steps = Hash.new
+        @recalled = Hash.new(0).compare_by_identity
+        @weighed = Hash.new(0).compare_by_identity
+        @forgotten = Set[].compare_by_identity
+        @known = Hash.new
+        @runs = Hash.new
         @record = Recorder.new
         @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
       end
@@ -171,21 +194,30 @@ module Pinky
       # seeded inside play_flow, so that seeding which raises is a finding of that step, as it was before.
       def explore(system, histories, steps)
         scratch = unseeded
+        changed = unchanged
         @operations.each do |operation|
           calls(operation, system).each do |values|
-            run = [*steps, Run::Step.new(kind: :call, operation:, values:)]
-            reached = play(operation, system, histories, values, run)
-            yield @record.step(system, histories, reached), run if reached
+            id, accepted = play(operation, system, histories, values, steps)
+            next unless accepted
+
+            # A call that leaves its aggregate as another call from this state already left it, or as it was, leads to
+            # a state that is reached already: it is neither built nor looked up (#117).
+            after = accepted.after
+            id ||= Run.made(operation.aggregate, system.size + 1)
+            afters = changed[id] ||= Set[system[id]].compare_by_identity
+            next unless afters.add?(after)
+
+            yield after(system, histories, id, accepted), taken(steps, operation, values)
           end
         end
         @flows.each do |flow|
           flow_calls(flow, system).each do |values|
-            run = [*steps, Run::Step.new(kind: :call, operation: flow, values:)]
-            reached = play_flow(flow, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
-            next unless reached
+            run = taken(steps, flow, values)
+            change = play_flow(flow, system, histories, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, histories) } }
+            next unless change
 
             @accepted << flow
-            yield @record.step(system, histories, reached), run
+            yield change.from(system, histories), run
           end
         end
       end
@@ -209,6 +241,21 @@ module Pinky
       end
 
       def no_values = {}
+
+      # The steps with one more: a call of an operation or of a flow.
+      def taken(steps, called, values) = [*steps, Run::Step.new(kind: :call, operation: called, values:)]
+
+      # The one object that stands for every state equal to `state` in this search, so that two states are the same
+      # object exactly when they are equal, and comparing them costs nothing.
+      def known(state) = @known[state] ||= state
+
+      # What the calls from one state have changed so far: nothing yet.
+      def unchanged = {}
+
+      # The system and its histories once the aggregate at `id` is as an accepted call left it.
+      def after(system, histories, id, accepted)
+        [{ **system, id => accepted.after }.freeze, { **histories, id => [*histories[id], *accepted.events].freeze }.freeze]
+      end
 
       # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
       # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
@@ -236,12 +283,64 @@ module Pinky
         tried.uniq.sort
       end
 
-      # The system and its histories after the call when it is accepted and changes something, or nil.
+      # The id the call names, if any, and what the call does to its aggregate when it is accepted and isn't a read, or
+      # nil.
+      #
+      # An operation is given one aggregate's state and its input, and nothing else of the system (RFC 0004: guards,
+      # `decide`, `evolve` and rules are pure). So the same operation on the same state with the same input does the
+      # same thing from every system state, and it is played once in a search (#117): the app's code runs, and what it
+      # came to is kept. A call that went wrong was found then, by the shortest run, and playing it again would only
+      # find the same thing by a longer one, which `found` drops.
+      #
+      # What the search reached (#26) is taken down when a call is played, and that is enough: it is kept in sets, and
+      # everything a call adds to them follows from the call alone, or was added when the rest of the system was reached.
+      # So a call that is known already would add nothing.
       def play(operation, system, histories, values, steps)
         id = values[operation.id_name]
         id = nil unless id.is_a?(Id)
         before = id && system.fetch(id)
-        input = operation.input.new(**values.except(operation.id_name))
+        given = id ? values.except(operation.id_name) : values
+        played = ((@played[operation] ||= Hash.new.compare_by_identity)[before] ||= Hash.new if remembers?(operation))
+        return [id, played[given]] if played&.key?(given) && recalled(operation)
+
+        outcome = accepted(operation, before, given, taken(steps, operation, values))
+        played[given] = outcome if played
+        forget(operation) { @played.delete(operation) }
+        # Here, and not where the state is yielded: a call that leaves its aggregate as it was reaches no new state, and
+        # its events may still take a line of the machine.
+        @record.step(system, histories, after(system, histories, id || Run.made(operation.aggregate, system.size + 1), outcome)) if outcome
+        [id, outcome]
+      end
+
+      # After this many calls of one operation or flow were played, the search looks at whether remembering them pays.
+      WEIGHED_EVERY = 10_000
+
+      # Whether the calls of this operation or flow are remembered. They are until `forget` says otherwise.
+      def remembers?(called) = !@forgotten.include?(called)
+
+      # Counts a call that was known already. Always true, so that it reads as a condition.
+      def recalled(called)
+        @recalled[called] += 1
+        true
+      end
+
+      # Counts a call that was played, and every WEIGHED_EVERY of them weighs what remembering has saved. When fewer
+      # calls were known than played, the search stops remembering this operation or flow, for good, and the block drops
+      # what it kept: an app whose every state differs would keep every call it ever played, and never use one. It is
+      # the same search either way, since a call that isn't remembered is played.
+      def forget(called)
+        return if @forgotten.include?(called)
+
+        played = @weighed[called] += 1
+        return unless (played % WEIGHED_EVERY).zero? && @recalled[called] < played
+
+        @forgotten << called
+        yield
+      end
+
+      # What the call does when it is accepted and isn't a read, or nil. What goes wrong is kept as a finding.
+      def accepted(operation, before, given, steps)
+        input = operation.input.new(**given)
         outcome = Transition.new(operation).judge(before, input)
         @record.refused(operation, outcome) if outcome.is_a?(Refusal)
         # A read changes no state, so no rule can make its refusal justified: its guards are played, and one that raises
@@ -254,49 +353,47 @@ module Pinky
         @record.accepted(operation)
         return if operation.verb == :reads
 
-        id ||= Run.made(operation.aggregate, system.size + 1)
-        [{ **system, id => outcome.after }.freeze, { **histories, id => [*histories[id], *outcome.events].freeze }.freeze]
+        outcome.with(after: known(outcome.after))
       rescue Violation => e
         found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
       rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end
 
-      # The system and its histories after the flow when it is accepted, or nil. The flow runs as production runs it,
-      # through FlowRun inside Current.transaction, on the state's own scratch store, which the block gives: the
-      # search shares no store, and never touches Current.store (#62). The scratch store keeps nothing of any
-      # transaction, so every flow step from the state starts from its histories, and what it reached is read inside
-      # the transaction (#77). A refused flow leaves the state unchanged, and a refusal is judged against the part that
-      # gave it, with the state the flow had reached, and against the flow's own rules.
-      def play_flow(flow, values, steps)
-        scratch = yield
-        ids = scratch.seeded
-        input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
-        reached = unreached
-        refused = unjudged
-        Current.transaction(scratch) do |transaction|
-          outcome = FlowRun.new(flow).run(transaction, input)
-          if outcome.is_a?(FlowRun::Refused)
-            @record.refused(outcome.part, outcome.refusal)
-            refused = refusal(outcome, transaction)
-            next Answer.new(refusal: outcome.refusal)
-          end
+      # What the flow changes when it is accepted, or nil. The flow runs as production runs it, through FlowRun inside
+      # Current.transaction, on the state's own scratch store, which the block gives: the search shares no store, and
+      # never touches Current.store (#62). The scratch store keeps nothing of any transaction, so every flow step from
+      # the state starts from its histories, and what it changed is read inside the transaction (#77). A refused flow
+      # leaves the state unchanged, and a refusal is judged against the part that gave it, with the state the flow had
+      # reached, and against the flow's own rules.
+      #
+      # A flow sees the system only through the aggregates its parts load (RFC 0004: guards, `decide`, `evolve` and rules
+      # are pure). So the same flow with the same input, on aggregates in the same states, does the same thing from every
+      # system state, and it is played once in a search (#117), as an operation is (`play`): `@flow_steps` knows each
+      # step played by what it loaded. The store is seeded first all the same, so that seeding which raises stays a
+      # finding of this step.
+      def play_flow(flow, system, histories, values, steps)
+        caught(steps) do
+          scratch = yield
+          # A flow that creates counts its new ids from the size of the system, so it is known by that too.
+          creates = flow.parts.any? { |part| part.operation.verb == :creates }
+          played = ((@flow_steps[flow] ||= Hash.new)[[values, (system.size if creates)]] ||= Played.new if remembers?(flow))
+          known = played&.from(system)
+          next known.change if known && recalled(flow)
 
-          created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| outcome.value.fetch(part.id_name) }
-          reached = read_back(transaction, ids.invert, created)
-          Answer.new(value: outcome.value)
+          reading = Reading.new(scratch.seeded.invert, system)
+          change = caught(steps) { flow_change(flow, scratch, reading, values, steps) }
+          played&.keep(reading.read, change)
+          forget(flow) { @flow_steps.delete(flow) }
+          # What it reached is taken down here, when it is played, as an operation's is (`play`).
+          @record.step(system, histories, change.from(system, histories)) if change
+          change
         end
-        # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read
-        # part's refusal is judged too, unlike a read called on its own (`play`): the flow call changes state, so the
-        # flow's own rules can make it justified (#74).
-        if refused
-          named, part, before, judged, at = refused
-          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, values, at, named.code))
-        end
+      end
 
-        # A flow that reached a state was accepted, and so was each of its parts (#26).
-        @record.accepted(flow, *flow.parts.map(&:operation)) if reached
-        reached
+      # Keeps as a finding what the app's code raises in the block, and gives nil then.
+      def caught(steps)
+        yield
       rescue Transition::BrokenRule => e
         @record.broke(e.rules)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)
@@ -306,20 +403,53 @@ module Pinky
         found(:error, steps, Run.error(e))
       end
 
+      # What the flow changes when it is accepted, or nil, played on the state's scratch store. `reading` notes what it
+      # loads.
+      def flow_change(flow, scratch, reading, values, steps)
+        ids = scratch.seeded
+        input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
+        change = no_change
+        refused = unjudged
+        Current.transaction(scratch) do |transaction|
+          watched = reading.on(transaction)
+          outcome = flow_run(flow).run(watched, input)
+          if outcome.is_a?(FlowRun::Refused)
+            @record.refused(outcome.part, outcome.refusal)
+            refused = refusal(outcome, watched)
+            next Answer.new(refusal: outcome.refusal)
+          end
+
+          created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| outcome.value.fetch(part.id_name) }
+          change = read_back(transaction, ids.invert, reading.appended, created)
+          Answer.new(value: outcome.value)
+        end
+        # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read
+        # part's refusal is judged too, unlike a read called on its own (`play`): the flow call changes state, so the
+        # flow's own rules can make it justified (#74).
+        if refused
+          named, part, before, judged, at = refused
+          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, reading, values, at, named.code))
+        end
+
+        # A flow that changed something was accepted, and so was each of its parts (#26).
+        @record.accepted(flow, *flow.parts.map(&:operation)) if change
+        change
+      end
+
       # The codes of every rule of the flow that it breaks with the part at `at` unguarded, if one names `code`: all of
       # them, so that the order rules are written in never changes a finding (#68). It is played as play_flow plays it, on
-      # the state's scratch store, which keeps nothing of it. If a part then refuses, the call is refused either way, so
+      # the state's scratch store, which keeps nothing of it, and `reading` notes what it loads too. If a part then refuses, the call is refused either way, so
       # the guard isn't too strict: `code` is kept and the refusal isn't judged, as `judge` doesn't judge an operation that
       # would be refused unguarded. If the flow raises, its rules justify nothing.
-      def kept(flow, scratch, values, at, code)
+      def kept(flow, scratch, reading, values, at, code)
         return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
 
         ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         codes = no_codes
         Current.transaction(scratch) do |transaction|
-          run = FlowRun.new(flow)
-          outcome = run.play(transaction, input, unguarded: at)
+          run = flow_run(flow)
+          outcome = run.play(reading.on(transaction), input, unguarded: at)
           codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
           codes = [code] if outcome.is_a?(FlowRun::Refused)
           # The scratch store keeps nothing of it.
@@ -346,7 +476,7 @@ module Pinky
       # part refused its input or found no aggregate, which no guard did.
       def refusal(refused, transaction)
         part = refused.part
-        judged = Attempt.new(part).judge(refused.given)
+        judged = attempt(part).judge(refused.given)
         return if judged.is_a?(Refusal)
 
         id, input = judged
@@ -354,18 +484,28 @@ module Pinky
         [refused.named, part, history && part.aggregate.evolve.fold(history), input, refused.at] if history || !id
       end
 
+      # One attempt for each part that refuses, made once: making it checks the part's declaration, which doesn't change
+      # during a search.
+      # One run for each flow, made once, as its attempts are.
+      def flow_run(flow) = @runs[flow] ||= FlowRun.new(flow)
+
+      def attempt(part) = @attempts[part] ||= Attempt.new(part)
+
       # What a flow step has reached, or judges, before it is played: nothing yet. Each one is a method, as no_values is,
       # so that the variable it starts has its type.
-      def unreached = nil
+      def no_change = nil
       def unjudged = nil
       def unseeded = nil
 
-      # The system and its histories as the flow left them, by the search's ids. The aggregates that its parts created
-      # are counted in the order of the parts, as a replay counts them.
-      def read_back(transaction, ids, created)
+      # What the flow changed, by the search's ids: the aggregates it appended to, then the ones its parts created,
+      # which are counted in the order of the parts, as a replay counts them. Each one's state is folded from its whole
+      # history in the store, as the flow left it.
+      def read_back(transaction, ids, appended, created)
         created.each { |id| ids[id] = Run.made(id.kind, ids.size + 1) }
-        histories = ids.to_h { |theirs, ours| [ours, renamed(transaction.load(theirs) || [], ids).freeze] }.freeze
-        [histories.to_h { |id, events| [id, fold(id, events)] }.freeze, histories]
+        whole = [*appended.keys, *created].to_h { |theirs| [ids.fetch(theirs), renamed(transaction.load(theirs) || [], ids).freeze] }
+        events = appended.to_h { |theirs, added| [ids.fetch(theirs), renamed(added, ids).freeze] }
+        created.each { |theirs| events[ids.fetch(theirs)] = whole.fetch(ids.fetch(theirs)) }
+        Change.new(states: whole.to_h { |id, history| [id, known(fold(id, history))] }.freeze, events: events.freeze)
       end
 
       def fold(id, events) = id.kind.evolve.fold(events) || raise(KeyError, "#{id} has no history")

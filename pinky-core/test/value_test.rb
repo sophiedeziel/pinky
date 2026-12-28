@@ -78,6 +78,25 @@ class ValueTest < Minitest::Test
     assert fields.all?(&:frozen?)
   end
 
+  # The list is kept between two askings (#117), and never outlives a declaration: here, above or by adoption.
+  def test_a_field_declared_later_is_in_the_fields
+    above = Class.new(Pinky::Internal::Value) { field :a, Integer }
+    below = Class.new(above) { field :b, Integer }
+    input = Pinky::Internal::Input.for(Sailing)
+
+    assert_equal [%i[a], %i[a b], []], [above, below, input].map { |kind| kind.fields.map(&:name) }
+    assert_same below.fields, below.fields
+    assert_predicate below.fields, :frozen?
+
+    above.field :c, Integer
+    below.field :d, Integer
+    input.adopt(Sailing.fields.first)
+
+    assert_equal [%i[a c], %i[a c b d], %i[name]], [above, below, input].map { |kind| kind.fields.map(&:name) }
+    assert_equal({ a: 1, c: 2, b: 3, d: 4 }, below.new(a: 1, b: 3, c: 2, d: 4).to_h)
+    assert_raises(Pinky::Violation) { below.new(a: 1, b: 3) }
+  end
+
   def test_a_field_is_declared_once
     assert_misdeclared { Class.new(Pinky::Internal::Value) { field :x, Integer; field :x, String } }
   end

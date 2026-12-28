@@ -52,6 +52,7 @@ require_relative "internal/listing_declaration"
 require_relative "internal/listing_call"
 require_relative "internal/run"
 require_relative "internal/search"
+require_relative "internal/search/reading"
 
 # The app's one store (RFC 0006, "One transaction, one store").
 Pinky::Internal::STORE = Pinky::Internal::MemoryStore.new
