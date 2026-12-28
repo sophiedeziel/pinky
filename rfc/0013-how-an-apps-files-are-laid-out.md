@@ -68,8 +68,10 @@ app/
     operations/board.rb
     flows/board_with_pass.rb           # BoardWithPass, with its ensures
     listings/sailings_with_room.rb
-spec/
-  Crossings.tla             # what Crossings must do, if a person wrote it (RFC 0016). Never loaded.
+spec/                       # what Crossings must do, if it has a spec (RFC 0016). Never loaded.
+  CrossingsRequirements.tla # what the business needs
+  Crossings.tla             # the actions that keep it true
+  Crossings.cfg             # the values to try
 ```
 
 **The module's file** is the one a reviewer opens first. It holds `extend Pinky::Module`, `exposes`, and the plain Ruby

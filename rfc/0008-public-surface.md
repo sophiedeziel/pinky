@@ -173,6 +173,8 @@ a level added later is accepted the same way. This is the record RFC 0001 asks f
 without it the check fails (RFC 0007).
 
 - **`because:` is required,** and an empty one fails the check.
+- **It can't lower a rule that was already higher,** where an app uses `--ratchet`: that is said in `pinky.yml`
+  (RFC 0016).
 - **The accepted level is a floor.** The contract file records the level the rule really reaches. If that is higher,
   `check` still passes and says so, with a `Next:` step to remove the line. If it is lower, the check fails.
 - **A gap in Pinky is not the app's choice.** A rule Pinky has no proof for yet, such as a flow's postcondition, needs no
@@ -207,7 +209,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
 | **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
 | **The settings file** | `pinky.yml`, optional, beside `app.rb`: its name, its keys and what they mean (RFC 0012) |
-| **The spec** | `spec/<Module>.tla` and its `.cfg`, the names that link them to a module, and the part of TLA+ that Pinky reads (RFC 0016) |
+| **The spec** | `spec/<Module>Requirements.tla`, `spec/<Module>.tla` and its `.cfg`, the names that link them to a module, and the part of TLA+ that Pinky reads (RFC 0016) |
 | **Guarantee levels** | Their names, and the level each of the app's rules reaches |
 | **Signatures** | Those of the DSL, and where an app's own are written (RFC 0010). Provisional |
 | **The store's promises** | What RFC 0006 promises to every app: whole transactions, as if alone, in order |
@@ -238,7 +240,9 @@ Each module has one, kept in the app's repository. It records:
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
-- **its spec, if it has one:** each action and invariant, its status and its level (RFC 0016);
+- **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
+  (RFC 0016);
+- **the values of its constants,** its fields' limits and its machines' moves, to show when they change (RFC 0016);
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
@@ -278,8 +282,8 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".
 
-**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision. For
-a module with a spec, `--ratchet` makes it a verdict on what the spec asks for (RFC 0016).
+**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
+With `--ratchet`, it is a verdict: no rule may be dropped or lowered, and nothing done in a spec undone (RFC 0016).
 
 ### The command line
 
@@ -291,10 +295,10 @@ checks nor the solver.
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
 | `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. For a module with a spec, also says how much of it is done. With `--strict`, fails until all of it is (RFC 0016). |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
-| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails only when something done in a spec is undone (RFC 0016). |
+| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails when a guarantee goes backwards. With `--refactor`, fails when a call no longer does the same (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk export tla AGGREGATE` | Writes the first version of a spec, from the code (RFC 0016). |
-| `pnk tlc [MODULE]` | Checks a spec with TLC (RFC 0016). |
+| `pnk spec [MODULE]` | Checks a spec, before or after its code exists (RFC 0016). |
 
 `diff` is here because it shows an app what an upgrade changed. `console` is here because the in-memory store
 forgets everything when the process ends, so trying an app takes several calls in one process. It needs no language of

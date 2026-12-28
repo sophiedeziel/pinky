@@ -1,25 +1,30 @@
-# RFC 0016: The spec comes first: TLA+, the slice, conformance
+# RFC 0016: The spec comes first: requirements, behaviour, conformance
 
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#134
-- **Amends:** RFC 0007 (an app can have a specification apart from its code), RFC 0008 (two commands, and what the
-  contract file records), RFC 0012 (`pinky.yml` gains `spec:`), RFC 0013 (the folder `spec/`)
-- **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is)
+- **Amends:** RFC 0007 (an app can have a specification apart from its code), RFC 0008 (two commands, three options, and
+  what the contract file records), RFC 0012 (`pinky.yml` gains `ratchet:`), RFC 0013 (the folder `spec/`)
+- **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
+  revised 2026-12-28, after the trials, her decisions and her review)
 
 ## Summary
 
-Every change to an app starts from its spec: a new feature, an extension of one that exists, or a refactor. The spec
-says in TLA+ what the app must do. A person writes the change there first, and TLC checks the design before any code
-changes. An agent then writes the code, in new modules or in existing ones. A refactor leaves the spec as it is, and the
-code has to go on matching it.
+Every change to an app starts from what the business needs, and not from the operation that someone thinks needs
+changing. There are three layers: the **requirements**, the **behaviour**, and the **model** that Pinky derives from the
+Ruby code. The first two are the spec, in TLA+. Pinky checks each layer against the next one.
 
-`pnk check` compares the code with the spec, item by item. That comparison is called **conformance**. During the work,
-it is a progress report: what is done, what is open, and what isn't built yet. Once an item is done, it is a ratchet:
-`pnk diff main --ratchet` fails when a change undoes it, and only a change to the spec can loosen it. Most changes start
-from code that exists, so `pnk export tla` writes the first version of the spec from it, for the state that the change
-touches and no more. All of it is planned for v0.1.0.
+**Defining the spec and implementing it are two separate changes, made by two different parties.** A person approves the
+change to the spec first. An agent then writes the code, in new modules or in existing ones, and it can't change the
+spec.
+
+`pnk check` compares the code with the spec. That comparison is called **conformance**. During the work, it is a
+progress report: what is done, what is open, and what isn't built yet. Once an item is done, it is a ratchet: `pnk diff
+main --ratchet` fails when a change undoes it. The ratchet also holds the rules of modules that have no spec. A refactor
+leaves the spec as it is, and is compared with the code before it. Most changes start from code that exists, so `pnk
+export tla` writes the first version of the behaviour from it, for the state that the change touches and no more. All of
+it is planned for v0.1.0. One question is open: whether TLC or Pinky checks a spec.
 
 ## Motivation
 
@@ -27,13 +32,17 @@ Sophie: "Humans write the spec first, and agents write the code based on the spe
 as a ratchet during the development".
 
 Today, Pinky checks a module against the rules written in that same module. Whoever writes the code also writes the
-rules, so four things are missing:
+rules, so six things are missing:
 
 - **A change can't be checked before it is built.** One app planned a milestone by building a throwaway model of it on
   Pinky, measuring which rules were proved, and deleting the model.
 - **Nothing outside the code says what it should do.** A guard and its rule, loosened together, pass every check. So
   does a constant that both of them read. Three of the four apps have such a constant: raise the limit on a post's
   length from 280 to 500, and the rule still says "at most 280 characters", and is still proved.
+- **Whoever implements a change can also change what is asked.** It is like a test that is edited until it passes, when
+  it was there to prevent a regression.
+- **A change starts from an operation, and misses the others.** To keep a place for the crew, one changes `Board`, and
+  forgets that a smaller ferry can take that place away.
 - **Nothing shows that a refactor kept the behaviour.** The rules still hold after it, but rules don't say everything
   that a call does. Only the app's tests can notice, for the cases they have.
 - **Pinky can't check what happens over time:** that something good eventually happens, or what a message does when it
@@ -46,7 +55,7 @@ open, or holds. A ratchet kept what held. This RFC keeps all of that, and change
 | A vision | Here |
 |---|---|
 | could only name states that existed: the rules about a coupon had to stay in a document | The spec declares its own state. |
-| couldn't check a design before the code: until then, every rule read "can't be evaluated yet" | TLC checks the spec alone. |
+| couldn't check a design before the code: until then, every rule read "can't be evaluated yet" | `pnk spec` checks the spec alone. |
 | judged states, and never what an operation may do | Each operation is compared with its action. |
 | judged only the states that a bounded search reached | The proof covers all values, and the level is reported. |
 | kept its ratchet in a committed file, which needed a merge driver of its own | The ratchet compares with the base commit. |
@@ -54,44 +63,124 @@ open, or holds. A ratchet kept what held. This RFC keeps all of that, and change
 
 ## Design
 
+### Three layers
+
+| Layer | What it holds | Where | Who writes it |
+|---|---|---|---|
+| **Requirements** | What must always be true for the business, whatever the operations are | `spec/CrossingsRequirements.tla` | A person approves every line. See question 2 for who may draft. |
+| **Behaviour** | The actions, the flows, what is refused, and the environment | `spec/Crossings.tla` | Exported at first, then kept by people. An agent may draft a change, and a person approves it. |
+| **Model** | What the Ruby code really does | nowhere: Pinky derives it from the code each time | Nobody |
+
+| Check | What it shows | Command |
+|---|---|---|
+| **Behaviour against requirements** | No run of the actions breaks a requirement. | `pnk spec` |
+| **Model against behaviour** | Every step of the code is a step that the behaviour allows (conformance). | `pnk check` |
+| **Model against requirements,** as well | The same requirements, on the code itself | `pnk check` |
+
+If the first two held for all values, the third would follow from them. But `pnk spec` tries only a few values. So Pinky
+also compares the requirements with the code, where it can.
+
+**The requirements never say how.** They hold rules about a state, such as "the crew always has a place", and rules
+about a step, such as "a sailing that has departed never changes". An action in that file is an error. Otherwise the
+requirements would become a second implementation.
+
+**What the export writes isn't a requirement.** It comes from the code, so it repeats the code's mistakes. The export
+never writes the requirements file.
+
 ### The way of working
 
 | Step | Who | With what |
 |---|---|---|
-| 1. Pick the state that the change puts at risk | a person | |
-| 2. Get the spec of what exists around it, if there is none yet | Pinky | `pnk export tla Crossings::Sailing` |
-| 3. Write the change in the spec: actions, and what must always hold | a person | `spec/Crossings.tla` |
-| 4. Correct the design until it holds | a person | `pnk tlc Crossings` |
-| 5. Change the code | an agent | the spec, and the progress report of `pnk check` |
-| 6. Keep what is done, at every change | Pinky | `pnk diff main --ratchet` |
+| 1. **Write what the business needs** | a person | `spec/CrossingsRequirements.tla` |
+| 2. Get the behaviour that exists around it, if there is none yet | Pinky | `pnk export tla Crossings::Sailing` |
+| 3. See which actions break the requirement | Pinky | `pnk spec Crossings` |
+| 4. Change the actions, or add some, until nothing does | a person, or an agent that drafts it | `spec/Crossings.tla` |
+| 5. **Approve the spec, and merge it** | **a person** | the pull request |
+| 6. Change the code | an agent, never the one that drafted the change | the spec, and the progress report of `pnk check` |
+| 7. Keep what is done, at every change | Pinky | `pnk diff main --ratchet` |
 
 **The same steps serve every kind of change:**
 
 | | In the spec | In the code | What the report shows |
 |---|---|---|---|
-| **A new feature** | New actions, fields and invariants, in the spec of an existing module or of a new one | New operations, often in existing modules | New rows, "not built yet" and then done. The rows that were done stay done. |
-| **Extending a feature** | An action or an invariant that exists is changed | The operation that exists is changed | That row is open until the code follows. |
-| **A refactor** | **Nothing.** Steps 3 and 4 are skipped. | Anything, as long as each call does the same | Every row stays done. |
+| **A new feature** | New requirements, actions and fields, in the spec of an existing module or of a new one | New operations, often in existing modules | New rows, "not built yet" and then done. The rows that were done stay done. |
+| **Extending a feature** | A requirement is added or changed, then every action that breaks it | Each operation behind those actions | Those rows are open until the code follows. |
+| **A refactor** | **Nothing.** Only steps 6 and 7 apply. | Anything, as long as each call does the same | Every row stays done, and `pnk diff main --refactor` finds no difference. |
 
-- **For a refactor of code that has no spec,** step 2 comes first, on the code as it is. The export is then what the new
-  code is compared with. What calls answer isn't in a spec, so that part stays with the app's tests.
-- **A change across several modules** changes the spec of each. A flow's spec names the parts it takes from another
-  module, and both specs are compared with the same operation. So they can't disagree about it.
-- **A new module with nothing around it** has nothing to export, and its spec starts empty.
+- **A change across several modules** changes the spec of each. A flow is in the spec of the module that declares it.
+- **A new module with nothing around it** has nothing to export, and its behaviour starts empty.
+
+### Defining and implementing are separate
+
+| A change that is | May change | Can't change |
+|---|---|---|
+| **defining** | all of `spec/`: requirements, actions, `Init`, `Environment`, and the values in the `.cfg`. And `pinky.yml`. | the app's code and its tests |
+| **implementing** | the app's code and its tests: `app.rb`, `app/`, `lib/` and `test/` | `spec/`, and `pinky.yml` |
+
+**Every one of those can loosen a check.** A narrower environment, or smaller values, can make a spec pass just as a
+deleted rule does, and it looks like a way to make the check faster. So `pnk diff` lists a change to `Init`,
+`Environment` or the `.cfg` apart, as "an assumption changed".
+
+What Pinky writes itself, such as the contract files, can be in both. So can documents.
+
+**An agent may draft a change to the spec.** A person approves it, and it is never the agent that implements it. **"It
+can't be built as written" is a result, and not a failure.** The implementing agent stops and says why. Someone else
+changes the spec, in a change of its own.
+
+**Three things enforce it,** because Pinky sees what a change touches, and not who made it:
+
+1. **Pinky refuses a mixed change.** `pnk diff BASE --ratchet` fails when a change touches both sides, and names the
+   files.
+2. **The repository requires a person's approval** for the defining side, and for whatever runs the checks: the workflow
+   files, the `Gemfile` and its lock, and the list of owners itself. Otherwise an agent could make a separate change to
+   the spec, or turn the check off. On GitHub, this is a required review from code owners, with the agent on an account
+   that isn't an owner and can't bypass the rule. **This is the guarantee,** and each app sets it up. The guide shows
+   how.
+3. **The implementing agent gets `spec/` as read-only.** It stops a mistake early, and no more: an agent with a shell
+   may find a way around it.
+
+**The code is always judged by the spec at the base commit, never by the branch's own.** The contract file says which
+spec its rows were compared with. For an implementing change, `pnk diff BASE --ratchet` reads the spec at `BASE`, and
+counts the rows only if they were compared with that one. So a spec that was edited on the branch helps nobody, even if
+the edit isn't noticed. The checks run on the change merged with `main`, so the spec is the latest one that was
+approved.
+
+**The price is a time in between.** When a feature is extended, `main` doesn't do what its spec says until the second
+change is merged. The report shows that row as open, and `--strict` stops a release.
+
+### A refactor is compared with the code before it
+
+**Conforming to the same spec isn't enough.** A spec can leave a choice open, such as "any fare up to 10". Two modules
+that charge different fares both conform to it, and a refactor could turn one into the other.
+
+So `pnk diff BASE --refactor` derives the model of the code at `BASE`, and compares the new code with it, as conformance
+does with a spec. Each call has to accept or refuse the same, with the same code, leave the same state, and give the
+same answer. It needs no spec. Exit code 0 when nothing differs, 1 when something does, 2 when it can't tell.
+
+- **What the prover can't follow is compared by the search,** and the result says so.
+- **When the refactor changes the fields of an aggregate,** the two states can't be compared by name. That is exit code
+  2: Pinky can't show that it is a refactor.
+- **Events may change,** since they are private to a module.
 
 ### New names
 
 | Name | Meaning | Source |
 |---|---|---|
-| **spec** | What the app must do, written in TLA+: its state, its actions and its invariants. One file for each module. | Lamport's word, shortened |
+| **spec** | What the app must do, written in TLA+: the requirements and the behaviour. | Lamport's word, shortened |
+| **requirements**, **behaviour** | What must be true for the business, and the actions that keep it true. | "Requirement" is the usual word. TLA+ calls a run of a system a behaviour. |
+| **model** | What the code does, as Pinky derives it. | The usual word in model checking |
 | **action** | One operation or flow in the spec: when it is allowed, and what it changes. | TLA+ |
 | **slice** | The part of an app that concerns one state: what writes it, the rules about it, and what those writers need. | Program slicing (Weiser), and slicing of formal specifications (Oda and Araki) |
 | **conformance** | That the code does what its spec says. | The usual word for an implementation against a specification. Each operation *refines* its action (Abadi and Lamport). |
 | **progress report** | What `pnk check` prints about a module that has a spec: one row for each thing the spec asks for. | Plain words |
 | **not built yet**, **open**, **done** | The three statuses of a row. | The prototype's visions, in plain words |
-| **`--ratchet`** | The option of `pnk diff` that fails when a row goes backwards. | "Ratchet" is an established name in development tools, such as Spotless's `ratchetFrom 'origin/main'`. |
+| **defining change**, **implementing change** | A change to what is asked, and a change to the code that does it. | Plain words |
+| **`pnk spec`** | Checks a spec, before or after its code exists. | Plain words |
+| **`--ratchet`** | The option of `pnk diff` that fails when something goes backwards. | "Ratchet" is an established name in development tools, such as Spotless's `ratchetFrom 'origin/main'`. |
+| **`--refactor`** | The option of `pnk diff` that fails when a call no longer does the same. | Fowler: a change that keeps the observable behaviour |
 | **`--strict`** | The option of `pnk check` that fails until every row is done. | Cucumber's `--strict` |
-| **`retire:`** | Drops something from a spec on purpose, with a reason. | The prototype's visions |
+| **`ratchet:`** | The part of `pinky.yml` that says what may go backwards, and why. | After the option |
+| **`retire:`** | In it: drops something on purpose, with a reason. | The prototype's visions |
 | **environment** | What happens outside the module: other modules, outside systems, time. | TLA+ |
 
 The first draft said "footprint", a term of separation logic for the state that one program accesses. "Slice" is closer:
@@ -99,8 +188,9 @@ it is cut out of a larger description, and it can be checked alone.
 
 ### An example, from start to end
 
-This is a new feature in a module that exists. The ferry company wants to replace the ferry of a sailing while people
-board. Step 2 writes this file. It is shortened here: `Schedule` and `Depart` have the same shape as `Board`.
+**A new feature, in a module that exists.** The ferry company wants to replace the ferry of a sailing while people
+board. What it needs is already a rule: no more passengers are aboard than the ferry carries. Step 2 writes this file.
+It is shortened here: `Schedule` and `Depart` have the same shape as `Board`.
 
 ```tla
 ---- MODULE Crossings ----
@@ -132,7 +222,7 @@ Sailing_1 == \A sailing_id \in DOMAIN sailing : sailing[sailing_id].capacity >= 
 ====
 ```
 
-In step 3, a person adds one action, and its line in `Operations`:
+In step 4, someone adds one action, and its line in `Operations`:
 
 ```tla
 ChangeFerry(sailing_id, capacity) ==
@@ -142,48 +232,81 @@ ChangeFerry(sailing_id, capacity) ==
   /\ sailing' = [sailing EXCEPT ![sailing_id].capacity = capacity]
 ```
 
-In step 4, TLC finds the design mistake, with no Ruby written:
+`pnk spec` finds the design mistake, with no Ruby written:
 
 ```text
-Error: Invariant Sailing_1 is violated.
-sailing = (s1 :> [capacity |-> 2, aboard |-> 0, status |-> "boarding"])
-sailing = (s1 :> [capacity |-> 2, aboard |-> 2, status |-> "boarding"])
-sailing = (s1 :> [capacity |-> 1, aboard |-> 2, status |-> "boarding"])
+Sailing_1 is broken: no more passengers are aboard than the ferry carries.
+  1. Schedule      s1: capacity 2, aboard 0, boarding
+  2. Board         s1: capacity 2, aboard 2, boarding
+  3. ChangeFerry   s1: capacity 1, aboard 2, boarding
+Next: change ChangeFerry so that it refuses this, or change Sailing_1.
 ```
 
-The new ferry can be too small for those already aboard. The person decides that this is refused, and adds one line. TLC
-then finds nothing:
+The new ferry can be too small for those already aboard. The person decides that this is refused, and adds one line.
+`pnk spec` then finds nothing:
 
 ```tla
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
-In step 5, an agent writes `ChangeFerry` in Ruby. If its guard says `<` where the spec says `<=`, the report says so:
+A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby. If its guard says `<`
+where the spec says `<=`, the report says so:
 
 ```text
 change_ferry: the module refuses with :too_small, and the spec allows it
   from a sailing that is boarding, with capacity 1 and 1 aboard, given capacity: 1
 ```
 
-**Extending a feature:** later, one place on each ferry is kept for the crew. The person changes one line of `Board` in
-the spec, to `… - 1 >= passengers`. The row `Board` is then open: the module accepts one passenger more than the spec
-allows. The agent changes the guard, and it is done again.
+**Extending a feature, from the requirement.** Later, the crew needs one place on each ferry. It is tempting to change
+`Board`. The person writes what is needed instead, and names no operation:
+
+```tla
+---- MODULE CrossingsRequirements ----
+EXTENDS Integers
+VARIABLE sailing
+\* The crew always has one place.
+CrewSeat == \A id \in DOMAIN sailing : sailing[id].aboard + 1 <= sailing[id].capacity
+\* A sailing that has departed never changes.
+DepartedIsFinal ==
+  [][\A id \in DOMAIN sailing : sailing[id].status = "departed" => sailing'[id] = sailing[id]]_sailing
+====
+```
+
+`pnk spec` first shows that `Board` breaks it. Once `Board` keeps a place free, it shows another action that nobody had
+thought of:
+
+```text
+CrewSeat is broken: the crew always has one place.
+  1. Schedule      s1: capacity 2, aboard 0, boarding
+  2. Board         s1: capacity 2, aboard 1, boarding
+  3. ChangeFerry   s1: capacity 1, aboard 1, boarding
+Next: change ChangeFerry so that it refuses this, or change CrewSeat.
+```
+
+With both corrected, nothing breaks it. **Had only `Board` been changed, with no requirement written, every check would
+have passed.** Once the spec is approved and merged, the rows `Board` and `ChangeFerry` are open, and an implementing
+change corrects the two guards.
 
 **A refactor:** the event of boarding now records the new total instead of the number who boarded, and the guard and the
-rule share one method. The spec doesn't change, and every operation is proved the same as before. With a slip in the
-shared method, `<` for `<=`, the report says that the module refuses what the spec allows.
+rule share one method. The spec doesn't change. Compared with the code before it, every operation is proved to accept,
+refuse and store the same. With a slip in the shared method, `<` for `<=`, `Board` refuses a call that it accepted
+before.
 
-A sketch did each of these three, on this example. See Prior art.
+Each of these was tried on this example, with TLC and a sketch. See Prior art.
 
 ### Where the spec lives
 
-- **`spec/Crossings.tla`,** with TLC's settings beside it in `spec/Crossings.cfg`. TLA+ requires the file to have its
-  module's name. A nested module, `Harbour::Crossings`, is `spec/Harbour_Crossings.tla`.
-- **One spec for one Pinky module.** With one per feature, two files could describe the same state, and disagree.
+- **`spec/CrossingsRequirements.tla`** holds the requirements. `spec/Crossings.tla` uses them, with `INSTANCE
+  CrossingsRequirements`. A requirement that `pnk spec` isn't told to check is an error.
+- **`spec/Crossings.tla`** holds the behaviour, with the values to try beside it in `spec/Crossings.cfg`, TLC's own
+  format. TLA+ requires the file to have its module's name. A nested module, `Harbour::Crossings`, is
+  `spec/Harbour_Crossings.tla`.
+- **One pair of files for one Pinky module.** With one per feature, two files could describe the same state, and
+  disagree.
 - **It may cover only some of the module's aggregates.** The spec answers for each aggregate that it has a variable for.
   Everything that writes one of those has to be in it. `pnk check` lists the aggregates and the modules that have no
   spec, and doesn't fail for them. So an app can start with its riskiest state, and add others when a change touches
-  them.
+  them. The report says which aggregates the spec answers for. What writes only the others isn't "outside".
 - **`Pinky.load_app` never reads `spec/`,** and production doesn't need it.
 
 ### The part of TLA+ that Pinky reads
@@ -197,19 +320,29 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 | `Board(sailing_id, passengers)` | The operation `Board`, its id and its inputs |
 | A condition with a label, `full:: …` | When the call is refused, and with which code. The first one that is false gives the code. |
 | `sailing' = …` | The state after `decide` and `evolve` |
-| Several of these actions joined with `/\` | A flow and its parts, as one step |
+| `Board_allowed(before, …)` and `Board_after(before, …)` | A part of a flow: when it is allowed, and the state after it (see "Flows") |
 | `\A sailing_id \in DOMAIN sailing : …` | An invariant |
+| `Passes!UseRides_after(…)` | A part from another module, from that module's own spec |
 
 **Inside them:** whole numbers with `+ - * \div %`, comparisons, `/\ \/ ~ =>`, `IF`, `CASE`, `LET`, `\in` with a range
-or a listed set, records, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`, `Len`, and definitions made of these.
+or a listed set, records, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`, `Len`, `Blank`, `Sum`, `Count`, and
+definitions made of these. A set of yes-or-no values, such as the materials that a printer takes, is written as a
+number, and read with `\div` and `%`.
+
+**`Sum` and `Count` come with Pinky,** for rules such as "every cent that an order says it was paid is on one of its
+payments". TLA+ needs a recursive definition for them, which is hard to write and to read.
+
+**`Blank(text)` comes with Pinky,** because TLA+ can't say "nothing but spaces" in a short way. It means the same in the
+spec, in the prover and in Ruby. Issue #135 decides which characters count. `Len` counts characters as Ruby does. TLC
+counts two for an emoji.
 
 **A label is standard TLA+** (Lamport, *TLA+ Version 2: A Preliminary Guide*, §6.1). Two in one action can't share a
 name, so a second guard with the same code is written `full__2::`.
 
 **Names link the two, and nothing else does.** `sailing` is `Sailing`, `ChangeFerry` is `ChangeFerry`, a field is the
-field of that name. What belongs to another module carries its name: `Passes_UseRides`, `passes_pass`. A mapping in a
-file could link any names, but it would be one more thing to read and to get wrong. The export writes these names, and
-an agent that starts from a spec takes them from there.
+field of that name. What belongs to another module carries its name: `Passes!UseRides_after`, `passes_pass`. A mapping
+in a file could link any names, but it would be one more thing to read and to get wrong. The export writes these names,
+and an agent that starts from a spec takes them from there.
 
 **A name can come before the code.** `ChangeFerry`, the field `capacity` or the code `:too_small` may be in the spec
 while no module has them. Each is then "not built yet". The comment above it is its **meaning**, and the report prints
@@ -223,14 +356,68 @@ ChangeFerry(sailing_id, capacity) ==
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
-SANY keeps the comment above a definition. For a field or a condition, Pinky reads the line above it in the file.
+#### Flows
 
-**What only TLC checks:** `Environment`, fairness, everything under `PROPERTIES`, and every variable listed in a
-definition called `Outside`, such as messages on their way. An operation may change such a variable, and Pinky skips
-that line. `pnk check` names each thing it skipped.
+**A flow isn't its parts joined with `/\`.** In Pinky, each part sees what the parts before it did, and one refusal
+undoes them all. In TLA+, `Board(3) /\ Board(3)` reads the same first state twice: on a ferry with five places, both are
+allowed, and three passengers are aboard after it. Pinky refuses the second group, and nobody is aboard.
 
-**Anything else is an error, never a guess.** An operation that uses a construct Pinky doesn't read, or a variable that
-is neither an aggregate nor in `Outside`, is exit code 2, with the line.
+So an operation that is a part of a flow is written as two definitions, which take the state that they start from:
+
+```tla
+Board_allowed(before, sailing_id, passengers) ==
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: before[sailing_id].capacity - before[sailing_id].aboard >= passengers
+Board_after(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = @ + passengers]
+
+BoardTwice(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+```
+
+- **Each part starts from the state that the one before it left:** `sailing`, then `sailing_1`. That is also how one
+  part's value reaches the next.
+- **All the conditions have to hold, or nothing happens.** So a refusal undoes everything. The first one that is false
+  gives the code.
+- **All input is checked first,** as Pinky does it. So the flow's `invalid_input` conditions come before its parts.
+- **A read can be a part,** such as a check that a pass is active. It has only its `_allowed`.
+- **Every action says what happens to every variable,** with `UNCHANGED` for the rest. The two definitions of a part
+  never do, so they fit in any flow.
+
+**A flow across two modules is in the spec of the module that declares it.** That spec uses the other one, and nothing
+is copied:
+
+```tla
+Passes == INSTANCE Passes WITH pass <- passes_pass
+…
+     /\ Passes!UseRides_allowed(passes_pass, pass_id, passengers)
+     /\ passes_pass' = Passes!UseRides_after(passes_pass, pass_id, passengers)
+```
+
+The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
+parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
+writes the parts it needs. Every copy is compared with the operation, so it can't drift.
+
+#### What is checked on the spec, and what is compared with the code
+
+| In the spec | `pnk spec` checks it | Conformance compares it with the code |
+|---|---|---|
+| Actions, fields, and rules about a state of one aggregate | yes | yes, by proof where it can |
+| Flows, and rules about several aggregates | yes | yes, by the search |
+| A rule about a step: `[][…]_sailing` | yes | yes: as a promise of each operation about the state before and after, and by the search for flows |
+| A sum or a count over several aggregates, such as an order's payments added up | yes | yes, by the search, one step at a time (see "Conformance") |
+| `Init`, and what `Environment` says of other modules of the app | it starts from them | yes: the code may do nothing that they leave out |
+| What `Environment` says of outside systems, and the variables in a definition called `Outside`, such as messages on their way | it starts from them | no: Pinky has no concept for them |
+| "Eventually", and fairness | with TLC only | no |
+
+**Whatever isn't checked or compared is named, with the reason.** It never counts as done.
+
+**Anything else is an error, never a guess.** A form that Pinky doesn't read, or a variable that is neither an aggregate
+nor in `Outside`, is exit code 2, with the line. Pinky never says "no error" about something it didn't read.
 
 ### Exporting a slice
 
@@ -255,37 +442,57 @@ calls. The state is named by its aggregate.
 
 `--depth 1` goes one module further, and `--depth 2` two.
 
-**At the boundary, anything can happen that the other module's rules allow.** The parts that belong to this module's
-flows are exported as they are. Whatever else the other module does becomes one action of the environment:
+**At the boundary, there are two cases:**
 
-```tla
-\* Passes is outside this slice. Its other operations are replaced by: a pass changes to any state its rules allow.
-\*   "a pass never has fewer than zero rides left"   proved
-Passes_Pass_changes == \E id \in PassIds, any \in Passes_Pass_any : …
-```
+- **The other module has a spec.** This one uses it, and what else that module does is its own actions:
+  `Passes!Operations`.
+- **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other module
+  does becomes one action of the environment:
 
-The comment gives each rule's level, because "what its rules allow" is a weaker promise when a rule is only searched.
+  ```tla
+  \* Passes has no spec. Its other operations are replaced by: a pass changes to any state its rules allow.
+  \*   "a pass never has fewer than zero rides left"   proved
+  Passes_Pass_changes == \E id \in PassIds, any \in Passes_Pass_any : …
+  ```
+
+  The comment gives each rule's level, because "what its rules allow" is a weaker promise when a rule is only searched.
+  It also says that this may be too loose: when an order's paid amount has to match its payments, no rule of the order
+  alone says so. A person then writes the real actions.
+
+**`Init` is the empty system, since that is how an app starts.** The other module's records come to be through the
+environment. The `.cfg` gives a few of them to try, such as one active pass and one that has ended. With none, a flow
+that needs one would never run.
 
 **How code becomes TLA+.** The prover already follows guards, rules, `decide` and `evolve` with unknown values, and
 writes what it finds for Z3 (RFC 0007). The export writes the same terms in TLA+.
 
 | | Exported as |
 |---|---|
-| Fields, limits, statuses, inputs, refusal codes, parts of a flow | what is declared |
+| Fields, limits, statuses, inputs, refusal codes, parts of a flow, reads among them | what is declared |
 | A machine | the statuses each action is allowed from, and the one it leads to |
 | Guards, invariants, effects | what the prover followed, one case for each path. The sentence is a comment above it. |
 | An effect it can't follow | any value within the field's limits that keeps the rules, under `\* not followed: board.rb:12` |
 | A guard it can't follow | `\* not followed`, and a condition that may be true or false. A person has to write it before the spec is of use. |
 | An invariant it can't follow | left out, and listed at the top of the file |
-| Reads, listings, answers, events | left out: they change no state |
+| Postconditions | a comment. The action already says the whole state after. |
+| An operation that is a part of a flow | its `_allowed` and its `_after` |
+| Reads that are a part of no flow, listings, answers, events | left out: they change no state |
 
 In the four apps, the prover followed all 61 invariants, 110 guards and 103 effects that were tried, each in one status.
 Seven of them split into more than 20 cases. **That is the export's weak side:** a long rule comes back as a list of
 cases, correct and hard to read. A person rewrites it, and conformance says whether the new wording still means the
 same.
 
-**The values that TLC tries** are in the `.cfg`, and they are the ones that Pinky's search tries (RFC 0012). The limits
-themselves stay in the `.tla`. Conformance reads only the `.tla`, so making TLC faster never weakens the promise.
+**The values to try** are in the `.cfg`. Taking all those of Pinky's search (RFC 0012) doesn't work: for one operation
+with 14 inputs, it means 250 million calls. So the export takes few, and the right ones:
+
+- on both sides of each limit, and of each constant that the code compares with;
+- enough for each action to run at least once, such as an amount that pays for an order that it opens;
+- short texts, with the text limits made small to match.
+
+It counts the calls first, and says when there are too many. A person can change the values. The real limits stay in the
+`.tla`, and conformance reads only that, so fewer values never weaken the promise. **How well the export can choose them
+isn't tested yet.** When it chooses badly, `pnk spec` says which actions never ran.
 
 **It writes a spec once, and never again.** If the file exists, the export stops with exit code 2. The next change edits
 the file that is there. When that change touches an aggregate that the spec doesn't have yet, `--to FOLDER` writes the
@@ -296,35 +503,118 @@ has loosened with it. A ratchet can't be written by the thing it holds.
 **Two properties hold for every export,** and Pinky's tests check them on its example apps:
 
 1. **The round trip:** a module conforms to its own export.
-2. **TLC agrees with the search:** when nothing in the slice was replaced or not followed, TLC with the same bounds
-   finds a broken rule exactly when Pinky's search does.
+2. **The two searches agree:** when nothing in the slice was replaced or not followed, and with the same bounds and
+   values, `pnk spec` finds a broken rule exactly when the search of the module does. With TLC, a bound of 5 steps is
+   the constraint `TLCGet("level") <= 5`. TLC checks a state before it applies the constraint, so with 6 it would report
+   a sixth step.
 
-When something was replaced, TLC may find a run that the whole app can't do. The comments say where to look, and
+When something was replaced, `pnk spec` may find a run that the whole app can't do. The comments say where to look, and
 `--depth` brings in the real thing.
+
+### Checking a spec
+
+`pnk spec [MODULE]` checks the behaviour against the requirements, with no code needed. It plays every run of the
+actions within the values of the `.cfg`, the shortest first. It checks each rule about a state on every state, the first
+ones included, and each rule about a step on every step.
+
+| Exit code | When |
+|---|---|
+| **0** | No rule is broken, and every action ran at least once. |
+| **1** | A rule is broken: the shortest run is shown. Or an action never ran: it is named, with the two possible causes, the design and the values. |
+| **2** | There is no answer: a form that Pinky doesn't read, with its line, or a run that was stopped. |
+
+- **It lists each condition that never refused.** That can be a mistake in the design: a size limited to 10 MB as an
+  input can never be refused as `:too_big` later. Or the values never put it to the test. It isn't a failure.
+- **It names each limit that was never tried,** because the `.cfg` makes it smaller, and the progress report repeats it
+  on every row that rests on it: "the design was checked with at most 3, never with 9,007,199,254,740,991". The proof
+  covers the real limits in the code, and not in the design.
+- **An app that can stop isn't a mistake.** TLC calls it a deadlock. The export's `.cfg` turns that off.
+
+**A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky's version, and
+not on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of the
+three. When it no longer matches, `pnk check` says so, and how many states the last run played. An implementing change
+can't touch that result. A defining change runs `pnk spec` in its own pull request. `pnk check --strict` then fails, and
+so does `pnk diff BASE --ratchet` on a defining change.
+
+#### With TLC, or with Pinky's own checker
+
+**This is open, and Sophie decides (question 1).** Everything else in this RFC is the same either way.
+
+| | A. TLC | B. Pinky's own checker, with TLC as an option |
+|---|---|---|
+| **What it costs** | Java, wherever a spec is checked | A second parser, evaluator and checker of TLA+, for Pinky to get right and maintain |
+| **What can go wrong** | TLC stops at 32 bits, so it can't compute the tax on an order of 360.00 at 30%. A shop's real amounts are never tried on the spec. | It could say "no error" where TLC finds one. Agreeing on examples doesn't show that the two mean the same. |
+| **Seen in the trials** | None of the four apps' machines has Java. One ran TLC from a copy in a folder, with nothing installed. | The sketch was wrong twice: it took an impossible action as possible, and it didn't check the initial states. |
+| **Speed,** 4.1 million states | 3 min 14 s, with 4 workers | 15 min 31 s, with 1 |
+| **"Eventually"** | yes | only through TLC |
+| **To build** | Finding or fetching Java, and reading the XML of SANY, TLC's parser | A reader and a checker, and tests that compare them with SANY and TLC on the four apps' specs |
+
+**What A would look like:**
+
+- **Nothing to install by hand.** `pnk spec` uses the Java that is there. Without one, it stops with exit code 2, and
+  names the command that fetches one: `pnk spec --fetch-java` keeps a pinned version in a folder of its own, after
+  checking its fingerprint. That is a download of about 48 MB, once per machine.
+- **Java could stay with whoever changes a spec.** Pinky would keep what SANY read and what TLC found. Implementing a
+  spec would then need no Java. This isn't tried.
+- **A limit above 32 bits** is written as a product in the spec, and the `.cfg` replaces it: TLC stops at a larger
+  number, even one that nothing uses.
+
+Three of the four leads now accept A on conditions that this meets. See Discussion.
+
+Either way, a new library, `pinky-tla`, holds the export, `pnk spec` and conformance. An app adds it for development
+only, and an app without a spec needs neither the library nor Java.
 
 ### Conformance
 
-`pnk check` runs it for every module that has a spec. Three things have to hold. The next section says how they are
-reported.
+`pnk check` runs it for every module that has a spec. **What it has to show is that every run of the code is a run of
+the spec.** Comparing the actions one by one isn't enough: a system is where it starts, and every step that it can take.
+So there are four parts. The next section says how they are reported.
 
-**1. Each operation does what its action says.** From every state that the module's rules allow, and with every input:
+**1. The code starts where the spec starts.** The empty store is one of the states of `Init`.
 
-- where the action is allowed, the operation accepts, and the state after is one that the action allows;
-- where it isn't, the operation refuses, with the code of the first condition that is false.
+**2. Every step of the code is a step of `Next`.** From every state that the module's rules allow, and with every input:
 
-The prover shows this for all values, by running the operation and reading the action on the same unknowns. An operation
-that it can't follow is compared by the search instead, and is then **searched**, not proved. Someone has to accept that
-(see "The ratchet"). So is a flow, since Pinky has no proof of flows yet (RFC 0007). Its parts are compared one by one,
-and proved.
+- where the spec allows the call, the operation accepts, and **the whole state** after it is one that the spec allows,
+  with everything else unchanged;
+- where it doesn't, the operation refuses, with the code of the first condition that is false, and nothing changes.
 
-**2. Each invariant of the spec follows from the module's own rules.** Pinky asks Z3 whether a state can satisfy all the
-module's rules and break the spec's. This way the invariant is also enforced at runtime, because the module's rules are.
-Its level is the lowest among the rules of that aggregate. The search also counts the states that break it. An invariant
-about several aggregates can't be a module's rule (RFC 0004), so the search checks it.
+It is `Next` that the call is compared with, and not the action alone. So an action that `Operations` leaves out, or
+allows for fewer ids or inputs, is found.
 
-**3. Nothing is on one side only.** Every action has its operation, and every operation or flow that writes a specified
-aggregate has its action. Fields, limits, inputs and statuses are the same. A module may have more rules than its spec:
-if one changes what a call does, the first point finds it.
+Starting from every state that the rules allow covers every state that a run can reach, since the rules hold after each
+step.
+
+**3. No step is left out.** Every action has its operation. Everything in the app that writes a specified aggregate is a
+step of `Next`: this module's operations and flows are in `Operations`, and what other modules do is allowed by
+`Environment`. So an environment that was made too narrow is found too. Fields, limits, inputs and statuses are the
+same.
+
+**4. The requirements hold in the code.** For a rule about a state of one aggregate, Pinky asks Z3 whether a state can
+satisfy all the module's rules and break it. This way it is also enforced at runtime, because the module's rules are. A
+rule about a step is compared with what each operation does. The level is the lowest among what it rests on. For the
+rest, the search says how many states break it. When no run could have broken it, the row says so.
+
+**A requirement about several aggregates is compared one step at a time.** In a shop, one rule guards the money: an
+order's payments add up to what the order says it was paid. No run of the search is long enough to break it. So the
+search starts from small states where all the rules and the requirements already hold, plays one call, and looks whether
+they still do. If no call can break them from there, no run of that size can. A small trial with TLC found a refund
+taken from another order's payment this way. It took three payments: with two, it passed. So the row says how many of
+each kind were tried.
+
+**How strong the answer is.** The prover shows a thing for all values, by running the operation and reading the action
+on the same unknowns. An operation that it can't follow is compared by the search instead, and is then **searched**, not
+proved. Someone has to accept that (see "The ratchet"). As a whole, conformance is as strong as its weakest row. It says
+nothing about "eventually": an app that does nothing breaks no rule.
+
+**A flow is searched,** since Pinky has no proof of flows yet (RFC 0007). Its parts are compared one by one, and proved.
+The flow itself is compared **from any states that the rules of its aggregates allow, reached or not.** Many flows are
+too deep for the search: a refund over two payments takes about nine steps. The level says how many states and calls
+were tried. When the difference shows only in a state that no run is known to reach, the row is open and marked
+unconfirmed, as in RFC 0007: either the flow is wrong, or a rule is missing. A flow that no tried call got through isn't
+done.
+
+**The comparison has a budget of its own,** in calls and not in seconds, so that the same code gives the same answer on
+any machine. What it should be isn't measured yet.
 
 **What the sketch found,** on the ferry's spec, after one change to the module:
 
@@ -339,51 +629,50 @@ if one changes what a call does, the first point finds it.
 | the wrong number added | a finding | `aboard` isn't what the spec says |
 | the rule alone, loosened by one | a finding | the spec's invariant doesn't follow |
 
-The first four mistakes are those that only a reviewer could catch until now.
+The first four mistakes are those that only a reviewer could catch until now. **The sketch compared operations and
+invariants only.** Parts 1 and 3, whole states of several aggregates, and rules about a step aren't tried yet.
 
 ### The progress report
 
 `pnk check` prints it for each module that has a spec. This is the ferry's spec with `ChangeFerry`, and a module in the
-middle of the work. An agent hasn't written `ChangeFerry` yet, and broke `Board` on the way:
+middle of the work. The spec with `ChangeFerry` is approved and merged. An agent hasn't written it yet, and broke
+`Board` on the way:
 
 ```text
 Conformance of Crossings to spec/Crossings.tla: 3 of 6 done, and 1 thing outside the spec
 
 Open
-  invariant  Sailing_1      316 of 1,256 states break it
-             No more passengers are aboard than the ferry carries.
-               1. Crossings.schedule(capacity: 1)
-               2. Crossings.board(sailing_id: sailing, passengers: 2)
   action     Board          887 of 9,824 calls do something else
              The module accepts, and the spec refuses with :full.
                1. Crossings.schedule(capacity: 1)
                2. Crossings.board(sailing_id: sailing, passengers: 2)
+  invariant  Sailing_1      316 of 1,256 states break it, first by the same run
+             No more passengers are aboard than the ferry carries.
   outside    Cancel         an operation that writes Sailing, and isn't in the spec
 
 Not built yet
   action     ChangeFerry    no operation Crossings::ChangeFerry
              Staff put another ferry on the sailing.
 
-Done
-  invariant  Fields         the same fields, limits and statuses
-  action     Schedule       proved
-  action     Depart         proved
+Done: 3, all proved (--all lists them)
 
-Not compared: what calls answer, reads, listings.
+Not compared: what calls answer, reads on their own, listings, who may call.
 Next: make Crossings::Board refuse with :full when more passengers board than there are places.
+      If the spec is what's wrong, stop and say so: it changes on its own, with a person's approval.
 ```
 
-**One row for each thing the spec asks for,** in two groups: its invariants and its actions. A third group, "outside",
-holds what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a field or a
-status. It isn't part of the count.
+**One row for each thing the spec asks for,** in three groups: its requirements, the behaviour's own invariants, and its
+actions. `Init` and `Environment` have a row only when the code does something that they leave out. Another group,
+"outside", holds what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a
+field or a status. It isn't part of the count.
 
-| Status | An invariant | An action |
+| Status | A requirement or an invariant | An action |
 |---|---|---|
 | **not built yet** | It reads a field or an aggregate that the module doesn't have. | Its operation or flow is missing, or a field or a refusal code that it names. |
-| **open** | A reached state breaks it: how many, and the shortest run. Or none does, but no rule of the module promises it: the report shows a state that the module's rules allow and the spec doesn't. | A call does something else than the spec says: how many, the first one, and what differs. Or the prover can't follow it, and nobody has accepted that yet. |
+| **open** | A reached state breaks it: how many, and the shortest run. Or none does, but no rule of the module promises it: the report shows a state that the module's rules allow and the spec doesn't. | A call does something else than the spec says: how many, the first one, and what differs. Or the prover can't follow it, and nobody has accepted that yet. Or no call got through. |
 | **done** | It holds, at the level shown: proved, or searched with its bounds. | The operation does what the action says, at the level shown. |
 
-What is outside the spec is always **open**: take it out of the module, or add it to the spec.
+What is outside the spec is always **open**: take it out of the module, or have it added to the spec.
 
 - **Open comes first, then what isn't built, then what is done.** So the next thing to do is at the top, and the one
   `Next:` line names it. An open action comes before an open invariant there, because correcting a call usually corrects
@@ -391,6 +680,10 @@ What is outside the spec is always **open**: take it out of the module, or add i
 - **The counts are of what the search tried,** within its bounds. They help to see whether a change moved in the right
   direction. The status never rests on a count when there is a proof.
 - **A run is one numbered call per line,** the shortest first found.
+- **One cause is one row.** When five actions differ because of the same definition, such as `Blank`, that definition is
+  the row, and the five are named in it.
+- **A flow shows its parts,** with the level of each, so that "searched" doesn't hide what is proved.
+- **`Next:` says who can act:** the implementer, whoever defines the spec, or Pinky, when the gap is Pinky's.
 - **With `--json`,** each module has `spec`, `done`, `total` and `items`. An item has `group`, `name`, `meaning`,
   `status` (`not_built`, `open` or `done`), `level`, `broken`, `tried`, `run`, `reason` and `next`. The format is
   provisional (RFC 0008).
@@ -399,9 +692,10 @@ What is outside the spec is always **open**: take it out of the module, or add i
 
 | Command | 0 | 1 | 2 |
 |---|---|---|---|
-| **`pnk check`** | The module's own rules and guards pass, **however far the spec is built**. | A finding in the module itself, as today. | There is no answer: a spec that can't be read, or no Java. |
-| **`pnk check --strict`** | Also, every row is done and nothing is outside the spec. | Also, something isn't done, or is outside. | The same |
-| **`pnk diff BASE --ratchet`** | No row went backwards. | A row went backwards. | There is no answer: no such commit, or a contract file that can't be read. |
+| **`pnk check`** | The module's own rules and guards pass, **however far the spec is built**. | A finding in the module itself, as today. | There is no answer: a spec that can't be read. |
+| **`pnk check --strict`** | Also, every row is done, nothing is outside, and the spec was checked as it is now. | Also, one of those isn't so. | The same |
+| **`pnk diff BASE --refactor`** | Every call does the same as at `BASE`. | A call does something else. | It can't tell. |
+| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. | Something did, or it mixes them. | There is no answer: no such commit, or a contract file that can't be read. |
 
 - **Progress is not a failure.** An agent runs `pnk check` many times on the way, and a half-built module can be merged.
 - **`--strict` is for the end:** for an agent, when it says that it is done, and for an app, before it releases. Without
@@ -417,93 +711,113 @@ A pull request is checked with both commands:
 bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
 ```
 
-The first writes each row's status to the contract file. The second compares it with the file at the commit where the
-branch left `main`. So the ratchet has no state of its own to keep or to merge.
+The first writes each row's status to the contract file. The second compares it with the file at the base commit. So the
+ratchet has no state of its own to keep or to merge.
 
-Before this change, `main` had 5 rows, all done. So the module above gives:
+Before this change, `main` had 5 rows done, and `ChangeFerry` not built yet. So the module above gives:
 
 ```text
 Conformance of Crossings to spec/Crossings.tla: 3 of 6 done (-2 since origin/main)
 
 Backwards
-  invariant  Sailing_1      was proved, and is open
   action     Board          was proved, and is open
+  invariant  Sailing_1      was proved, and is open
   outside    Cancel         new, and not in the spec
 Next: make Crossings::Board refuse with :full when more passengers board than there are places.
 ```
 
-`ChangeFerry` isn't listed: it is new, so it can't have gone backwards.
+**It covers every module, with or without a spec.** So an app has a ratchet before anyone writes TLA+. Something goes
+backwards when:
 
-**A row goes backwards when:**
+| | |
+|---|---|
+| **in every module** | a rule is gone; a rule's level is lower; the search covers less (RFC 0012) |
+| **in a module with a spec, also** | a row that was done is open or not built; its level is lower, or its search covers less; the module gains something outside the spec |
 
-- it was done, and is now open or not built;
-- it is still done, and its search covers less (RFC 0012);
-- it is gone from the spec, and nobody retired it;
-- the module gains something outside the spec. There was nothing there before, and that was a promise too.
+A rule whose sentence changes counts as gone, since Pinky can't tell whether it means the same.
 
-A row that is new, or that wasn't done, can have any status. For each kind of change:
+**In an implementing change, nothing may go backwards,** unless a defining change allowed it before. That includes
+`accept:` beside a rule (RFC 0008): it says why a new rule is only searched, and it can't lower one that was proved.
 
-- **A new feature** adds rows. So its spec can be merged first, and the code can follow in several pull requests.
-- **Extending a feature** changes a row that is done. The spec and the code change in the same pull request, so that
-  `main` never does something else than its spec says.
-- **A refactor** moves no row. If one goes backwards, the refactor changed what the app does. A new name for an
-  operation, a field or a refusal code is a change to the spec, since callers see it: the old name is retired. Events,
-  helpers and files can change freely.
+**A defining change may reopen rows,** and `pnk diff` lists them, with the old and the new text. Pinky doesn't judge
+whether the new text asks for less: the person who approves it does. But nothing may disappear without a reason.
+
+- **A new feature** adds rows. The code can follow in several changes.
+- **Extending a feature** reopens a row, and the code follows.
+- **A refactor** moves no row, and passes `--refactor` too. A new name for an operation, a field or a refusal code needs
+  a defining change first, since callers see it. Events, helpers and files can change freely.
 
 #### Loosening it
 
-**The way through is to change the spec,** where a reviewer reads it. A row whose text changed is listed as "the spec
-changed", with its old and new text. Pinky doesn't judge whether the new one asks for less: a person does.
-
-**To drop something, retire it.** Taking it out of the spec could be a slip, so the reason goes in `pinky.yml`:
+Whatever may be dropped or lowered is written in `pinky.yml`, with its reason. That is a defining change, so a person
+approves it.
 
 ```yaml
-spec:
+ratchet:
   Crossings:
     retire:
       ChangeFerry: "the company sold its second ferry"
+      "a sailing has a captain": "the crew is planned elsewhere now"
     accept:
       Board: { level: searched, because: "the prover can't follow the fare table" }
+    search: { steps: 4, because: "the fifth step takes ten minutes" }
 ```
 
-- **`retire:` counts only in the change that adds it.** An old entry can't let the same name go a second time. An app
-  may keep its entries as a record, or delete them.
-- **`accept:` is for an operation that the prover can't follow.** A rule has `accept:` beside it (RFC 0008), and that
-  goes on working. An operation has no such place. Without the line, the row is open. With it, the row is done, and
-  reads "searched". A flow needs none, since that gap is Pinky's.
-- **Both reasons are required,** and a mistake in either is exit code 2, as everywhere in `pinky.yml`.
+- **`retire:`** lets a row of the spec go, or a rule, named by its sentence.
+- **`accept:`** lets a level be lower. An operation that the prover can't follow needs it too: without it, its row stays
+  open. A flow needs none, since that gap is Pinky's.
+- **`search:`** lets the search cover less.
+- **It takes effect once it is merged.** For a row of the spec, that is the change that drops it. A rule is in the code,
+  so an implementing change removes it afterwards.
+- **An entry that has done its work has to go.** Once the thing is gone, or proved again, `pnk check` says that the
+  entry can be deleted, and `--strict` fails while it is there. Otherwise it would let the same name go a second time.
+- **Every reason is required,** and a mistake here is exit code 2, as everywhere in `pinky.yml`.
+
+#### Constants and limits, without a spec
+
+A constant can change under a sentence that doesn't: `MAX_TEXT = 280`, `HOTEND_CAP_C = 500`, `FREE_SHIPPING_FROM = 10`.
+With a spec, conformance finds it. Without one, the contract file records the value of each constant of the module that
+is a number, a text, or a list of those, with the limits of its fields and the moves of its machines. **`pnk diff` shows
+what changed, and never judges it,** with or without `--ratchet`.
 
 #### What conformance can't see
 
-- **A wrong spec.** TLC finds contradictions in it, and only a person knows what was meant.
+- **A wrong requirement.** Only a person knows what was meant. Of nine mistakes that one trial planted in its spec, TLC
+  found three: the others broke nothing that was written down.
+- **A need that nobody wrote as a requirement.** The code and the spec can agree and both miss it.
+- **Which refusal a person sees,** as a requirement. "A file over 10 MB is refused with this message" isn't about a
+  state. The labels say it in the behaviour, where a person approves it, and `pnk spec` lists a label that never
+  refuses. A test says it for the business. An implementing agent can change that test, so a reviewer has to look.
+- **The whole of what was asked.** Comparing the requirements with what was asked for, in plain words, is the most
+  important review, and a person's work.
 - **What a call answers, reads and listings.** They change no state, so the spec doesn't have them. `pnk check` says so.
 - **Whether the environment behaves as described.** If the spec says that a message comes at most twice, nothing checks
   the sender.
-- **What must eventually happen, in the running app.** TLC shows it for the design, if the app keeps calling its
+- **What must eventually happen, in the running app.** TLC can show it for the design, if the app keeps calling its
   operations.
 - **That operations are atomic.** The spec says so, and the store promises it (RFC 0006).
 - **Code written to fool Pinky.** Like the proof, it trusts that the app's code is pure (RFC 0007).
-- **Who changed the spec.** An agent can edit it too. `pnk diff` shows it, and a repository can require a person's
-  review for `spec/`.
+- **Who made a change.** Pinky sees the files. The repository's required review says who approved them.
+- **Who may call.** An operation that only flows should run can be exposed by mistake, and the spec looks the same. The
+  report says that it isn't compared.
 - **Code outside the modules,** such as a web route, or an export in `lib/` that only calls reads. A feature made only
   of that has no rows.
-- **A module without a spec.** There, a constant that changes under the same sentence still passes, as with `MAX_TEXT =
-  280`, `HOTEND_CAP_C = 500` or `FREE_SHIPPING_FROM = 10`. See question 3.
 
 ### With `pnk check`, the contract file and `pnk diff`
 
 | | With a spec |
 |---|---|
 | **`pnk check`** | Runs conformance after the search and the proof, and prints the progress report. |
-| **The contract file** | Also records each row: its text in the spec, its status and its level, and what was skipped. Not the counts: they change with almost any edit. |
-| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, only those rows decide the exit code. |
+| **The contract file** | Also records each row: its text in the spec, its status and its level, what was skipped, which spec it was compared with, and the last result of `pnk spec`. Not the counts: they change with almost any edit. |
+| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, only what goes backwards decides the exit code. |
 
 **The spec is what people promised, and the contract is what Pinky found.** The contract file still describes every
 module, with or without a spec. Without `--ratchet`, `pnk diff` stays what RFC 0008 made it.
 
 ### Counterexamples become tests
 
-`pnk check` and `pnk tlc` print each counterexample as a test, ready to paste. This is the one that TLC found above:
+`pnk check` and `pnk spec` print each counterexample as a test, ready to paste. The tests go in the implementing change.
+This is the one from above:
 
 ```ruby
 def test_change_ferry_is_refused_with_too_small
@@ -519,119 +833,33 @@ end
 
 - **When the design is still wrong, nobody has decided the right answer yet.** The test then ends with a line for the
   person to fill in.
-- **TLC gives the states of a run, and not the inputs.** Pinky finds them by trying the spec's actions between two
-  states.
 - **A step of the environment can't be called.** It is printed as a comment, and the test is marked incomplete.
 - **An unconfirmed case** (RFC 0007) gives no test, since no run is known to lead there.
 
-### Reading TLA+: SANY
-
-| Parser | For | Against |
-|---|---|---|
-| **SANY**, the parser of TLC, through its XML output | The reference: Pinky and TLC can't read a file differently. Resolves names and definitions, and keeps labels. In the same 4.5 MB file as TLC. | Needs Java |
-| Apalache, through its JSON | A documented format, made for tools | A download of 192 MB, and Java. It types the spec first, and may ask for annotations. |
-| tree-sitter-tlaplus | No Java | Gives only the syntax: Pinky would have to resolve names and definitions |
-| Our own | No Java | More to build and maintain. TLA+ gives meaning to indentation, and Pinky could read a file differently from TLC. |
-
-**SANY, because it is the least to build, and TLC needs Java anyway.** That holds as long as TLC is what checks a spec.
-The next section asks whether it should be. On the ferry's spec, it takes half a second.
-
-**What an app needs:** Java 11 or later on each machine that runs `pnk check`, and only if the app has a spec. The new
-library `pinky-tla` holds the export, the reader and conformance, with one version of `tla2tools.jar` inside. So
-everyone reads and checks a spec with the same tools. TLC's licence is MIT, and the libraries inside its file come with
-theirs. An app adds the library for development only.
-
-**`pnk tlc [MODULE]`** runs that TLC on `spec/`, shows its output, and prints the tests. Exit code 0 when TLC finds
-nothing, 1 when it does, 2 when it couldn't tell. Nobody has to use it: the files are plain TLA+, and the TLA+ tools for
-editors open them too.
-
-### With or without Java
-
-**This is open, and Sophie decides (question 4).** The rest of this RFC describes option A. No Ruby gem checks a TLA+
-spec: those that exist generate one, read its syntax, or process what TLC prints.
-
-| | A. TLA+, checked by TLC | B. TLA+, read and checked by Pinky | C. A spec in Ruby, checked by Pinky's search |
-|---|---|---|---|
-| **An app installs** | Java 11 or later, on each machine that runs `pnk check` | nothing more | nothing more |
-| **It gives up** | A setup of only Ruby | "Eventually", and speed. Whoever wants them can still run TLC on the same file. | TLA+: its books, its tools, and the specs written in the trials |
-| **What a spec can say** | All of TLA+. Conformance reads a part of it. | That part, and rules about a step, such as "a deleted reply never changes" | What a module can say today. Rules about a step, or about several aggregates, would be new. |
-| **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1. Paid when the spec changes, not at every `pnk check`. | Not measured |
-| **To build** | The least: finding and running Java, and reading SANY's XML. The sketch's reader of that XML has 20 lines. | More: a reader and a checker, which the sketch does in 274 lines, tests that compare them with TLC, and `pnk tlc` as an option. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
-| **Numbers** | Up to 32 bits. TLC stops with an error above that. | No limit | No limit |
-| **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC. It happened once in the sketch. | The spec and the code share too much |
-
-**What was tried.** B was sketched, and run beside TLC on the ferry and on the five specs of the four leads. It reached
-the same number of states on all six. Then thirteen variants were made, most with one guard taken out or changed, and
-both gave the same verdict each time. **The third lead's spec first showed a mistake in the sketch:** it took an action
-as possible where TLC rightly found it impossible, because two of its parts gave the same variable different values. It
-is corrected, and the comparison with TLC is what found it. For conformance, it gave the same tree as SANY for the four
-actions of the ferry, and the same answers for five versions of the module. C was tried on one small spec only. In all
-three, once the module is built, Pinky's search also reports a guard of the module that never refuses.
-
-**Would the mistakes from the trials still be found?**
-
-| | A | B | C |
-|---|---|---|---|
-| **A guard that can never refuse** | **Not by TLC,** which found no error. Pinky would have to add it. | Yes, tried: the sketch counts which condition refuses | Yes, tried: Pinky's search already reports it |
-| **A constant raised from 280 to 500** | Yes, by conformance: the number is in the spec | Yes, tried on the ferry's constant | Only if the spec writes the number itself. In Ruby, it could read the module's constant, and both would move together. |
-| **An action that can never run** | Not unless asked: TLC says "no error", and its `-coverage` option lists the action. Pinky would run it that way. | Yes, tried | Yes: Pinky's search already reports a call that no run had accepted |
-| **Tax on an order of 360.00 at 30%** | No: TLC stops, as the number passes 32 bits | Yes, tried, and at the largest price and rate too | Yes: Ruby's numbers have no limit |
-| **An order that says it was refunded, when none of its payments was,** or the reverse | Yes, by TLC | Yes, tried | Not today. It is a rule about several aggregates. |
-| **Answering a deleted reply,** once its guard is gone | Yes, in under a second | Yes, tried: in under a second | Not today. It is a rule about a step. On the module itself, Pinky's search ran for 493 seconds and didn't reach the case. |
-
-**Two gaps are the same in all three:**
-
-- **Conformance can't read a sum over several aggregates,** such as an order's payments added up. A and B check such a
-  rule on the spec, and the report has to name it as not compared with the module.
-- **A check only tries the values it is given.** With amounts of 1 and 2 cents and a shipping fee of 500, no order was
-  ever paid, and a real rounding mistake passed. Better values find it, whatever does the checking.
-
-**The maintainer recommends B.** It keeps TLA+, which was the choice, and removes the installation, which three of the
-four leads said they would need. It also has no limit on numbers, which matters for amounts of money. Naming what never
-ran or never refused isn't a reason to choose it, since A can be made to do that too. Four conditions come with it:
-
-- **Anything the reader doesn't know is an error,** exit code 2, with its line. It never says "no error" about something
-  it didn't read. One of the leads made this a condition. The sketch isn't strict enough: it accepts two mixes of
-  operators without parentheses that SANY refuses.
-- **Pinky's own tests compare it with SANY and TLC,** on every example and on the leads' specs. The mistake above shows
-  why. So Java is needed where Pinky is built, and nowhere else.
-- **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it. So `pnk tlc` stays too,
-  as an option for whoever has Java, and as a second opinion on how Pinky read the spec.
-- **Checking a spec is never a part of `pnk check`.** All four leads made this a condition. The result depends only on
-  the spec, its values and Pinky's version, and not on the code. So a command of its own checks the spec, when one of
-  those changes, and the contract file records the result with a fingerprint of all three. `pnk check` compares the
-  fingerprint, which takes no time. When it differs, `pnk check` says that the spec changed since it was last checked,
-  and how long that took. With `--strict`, that fails. Conformance depends on the code, so it runs every time, within a
-  budget of its own like the search's. None of this is built or measured yet.
-
-**What B costs is time, for Pinky and for whoever edits a spec.** It is one more checker to maintain, about five times
-slower than TLC with 4 workers on a large spec. For a spec of 137,517 states, it took 24 seconds where TLC took 16, each
-with one worker. If "eventually" or very large specs matter more than the installation, A is the better choice. With B,
-the command that checks a spec needs a name, beside `pnk tlc`, and issues 3 and 4 would change.
-
 ### What people have to learn
 
-TLA+ is hard to learn for most people, and this RFC asks them to. Three things make it smaller:
+TLA+ is hard to learn for most people, and this RFC asks them to. Four things make it smaller:
 
 - **Nobody starts from an empty page** when the app exists. The export shows the person their own domain in TLA+.
 - **The guide teaches only the part that Pinky reads,** on the ferry: a record, `'`, `EXCEPT`, labels, `\A` and `\E`,
-  and how to read TLC's output. Then one page on the environment, and one on "eventually".
+  and how to read what `pnk spec` prints.
+- **It starts with what stopped people in the trials:** the shape of a spec; that labels are refusal codes, and that
+  their order is the order of the checks; values on both sides of each limit; that a machine can stand for a rule about
+  a step; that `@@` keeps the value on its left; and a guard that reads another module.
 - **For the rest, it points elsewhere:** [Learn TLA+](https://learntla.com) by Hillel Wayne, and Lamport's [video
   course](https://lamport.azurewebsites.net/video/videos.html).
 
-**TLC tries few values, and Pinky's proof tries all of them.** So a spec can pass TLC with a mistake in its arithmetic
-that shows only at 10 units, or at a rounding. If the module does the same as such a spec, the mistake is found when
-Pinky tries to prove the module's rules. TLC also stops with an error when a number passes 32 bits, which amounts in
-cents times a tax rate do. The `.cfg` then needs smaller values.
+**`pnk spec` tries few values, and Pinky's proof tries all of them.** So a spec can pass with a mistake in its
+arithmetic that shows only at 10 units, or at a rounding. If the module does the same as such a spec, the mistake is
+found when Pinky tries to prove the module's rules.
 
 ### Agents
 
 Pinky doesn't run agents. It gives one what it needs: the spec with its meanings, the guide, and the progress report.
 **The report is the agent's list of tasks,** in order, and its `Next:` line is the first of them.
 
-**Done means three things:** `pnk check --strict` exits with 0, `pnk diff origin/main --ratchet` does too, and the agent
-didn't change `spec/`. For a refactor, `spec/` is the same before and after. If the spec can't be built as written, the
-agent says so, and a person changes it.
+**Done means two things:** `pnk check --strict` exits with 0, and so does `pnk diff origin/main --ratchet`. A refactor
+also passes `--refactor`. The ratchet fails if the agent touched `spec/` or `pinky.yml` beside the code.
 
 ## Implementation
 
@@ -641,21 +869,24 @@ In this order. Each is one issue for one person.
 |---|---|---|---|
 | 1 | **The slice:** what it holds, from the declarations, with its boundary and `--depth` | — | yes, without `--depth` |
 | 2 | **The export:** from the prover's terms to TLA+, and the `.cfg` | 1 | yes |
-| 3 | **`pinky-tla` and `pnk tlc`:** the jar, finding Java, exit codes | — | yes |
-| 4 | **The reader:** from SANY's XML to plain data, and an error for anything outside the part it reads | 3 | yes |
-| 5 | **Conformance of operations and invariants,** by proof, with the round trip as its test | 2, 4, #26 | yes |
-| 6 | **Conformance of flows,** by the search, and of invariants about several aggregates | 5 | flows only |
-| 7 | **The progress report** in `pnk check`, with the meanings and `--strict` | 5, #29 | yes |
-| 8 | **The ratchet:** the rows in the contract file, `pnk diff --ratchet`, `retire:` and `accept:` | 7, #27 | yes |
-| 9 | **Counterexamples as tests,** Pinky's first, then TLC's | 3, #29 | no |
-| 10 | **The guide's chapter** | 2, 3, 7 | yes |
+| 3 | **The reader:** TLA+ to plain data, and an error with its line for anything outside the part it reads. With A, from SANY's XML. With B, in Ruby, compared with SANY in Pinky's tests. | question 1 | yes |
+| 4 | **`pnk spec`:** the requirements, the actions that never ran, the kept result, `Blank`, `Sum` and `Count`. With A, it runs TLC, and fetches Java. With B, a checker in Ruby, compared with TLC in Pinky's tests. | 3, #135 | yes |
+| 5 | **Conformance of operations and requirements,** by proof: `Init`, whole steps of `Next`, and rules about a step, with the round trip as its test | 2, 3 | yes |
+| 6 | **Conformance of flows,** from the states that the rules allow, of the environment, and of rules about several aggregates | 5 | yes |
+| 7 | **The progress report** in `pnk check`, with the meanings and `--strict` | 4, 5, #29 | yes |
+| 8 | **The ratchet:** every module's rules and rows in the contract file, constants, `pnk diff --ratchet`, `ratchet:` in `pinky.yml`, and refusing a mixed change | 7, #27 | yes |
+| 9 | **`pnk diff --refactor`** | 5, 6 | yes |
+| 10 | **Counterexamples as tests** | 4, #29 | no |
+| 11 | **The guide's chapter,** with how to set up the required review, and `docs/explanation/every-operation-is-a-contract.md` corrected: it says that there is no second description to keep up to date | 2, 4, 7, 8 | yes |
 
 **The plan is all of it, in v0.1.0.** If the date has to hold, what isn't in the minimum moves to v0.2. The minimum
-still covers the whole way of working, from the export to the ratchet.
+still covers the whole way of working, from the export to the ratchet. The part of issue 8 for modules without a spec
+needs nothing from issues 1 to 7, so it can come first.
 
-**Two things the sketch taught, for whoever builds it.** Ruby's XML library, REXML, changes `Integer`, and the prover
-then refuses to follow anything. So the XML has to be read in a process of its own. And one evaluator of TLA+
-expressions is enough: given real values it serves the search, and given the prover's unknowns it serves the proof.
+**What the sketch taught, for whoever builds it.** One evaluator of TLA+ expressions is enough: given real values it
+serves the search, and given the prover's unknowns it serves the proof. With A, the XML has to be read in a process of
+its own, since Ruby's XML library changes `Integer` and the prover then follows nothing. With B, the sketch isn't strict
+enough: it accepts two mixes of operators without parentheses that SANY refuses.
 
 ### Left to later RFCs
 
@@ -671,53 +902,82 @@ expressions is enough: given real values it serves the search, and given the pro
 All are *compatible*: nothing here is built or released.
 
 - `pnk export tla AGGREGATE`, with `--depth` and `--to`: new — a spec can start from what exists.
-- `pnk tlc [MODULE]`: new — everyone checks a design with the same TLC.
-- `spec/<Module>.tla` and `.cfg`, the names that link them to a module, and the part of TLA+ that Pinky reads: new,
-  public — people write them.
+- `pnk spec [MODULE]`: new — a design is checked against the requirements, before its code.
+- `spec/<Module>Requirements.tla`, `spec/<Module>.tla` and its `.cfg`, the names that link them to a module, and the
+  part of TLA+ that Pinky reads: new, public — people write them.
 - `pnk check`: compares a module with its spec and prints the progress report — people and agents see what is left.
   `--strict`: new — it fails until all is done.
-- `pnk diff`: takes `--ratchet` — what is done stays done.
-- `pinky.yml`: takes `spec:`, with `retire:` and `accept:` — a reviewer sees what is dropped, or accepted at a lower
-  level, and why.
-- The contract file: records each row of the spec, with its status and level — `pnk diff` compares them.
-- `pinky-tla`: a new library — an app without a spec needs neither it nor Java.
+- `pnk diff`: takes `--ratchet` — what is done stays done, in every module, and a change can't mix the spec and the
+  code. It also shows the constants, limits, moves and assumptions that changed.
+- `pnk diff`: takes `--refactor` — a refactor is compared with the code before it.
+- `pinky.yml`: takes `ratchet:`, with `retire:`, `accept:` and `search:` — a person approves what is dropped or lowered,
+  and sees why.
+- The contract file: records each row of the spec, with its status and level, the last result of `pnk spec`, and the
+  module's constants — `pnk diff` compares them.
+- `pinky-tla`: a new library — an app without a spec doesn't need it.
 
 ## Rule changes
 
-None is removed or weakened. One is added: where a row of the spec is done, the module does what the spec says, at a
-level that is always reported.
+None is removed or weakened. Two are added:
+
+- With `--ratchet`, a rule that is in `main` can't be dropped or lowered by the change that would profit from it.
+- Where a row of the spec is done, the module does what the spec says, at a level that is always reported.
 
 ## Migration path
 
-None is needed: a module without a spec is checked as before. To give one to an existing module, when a change first
-touches it, export it, read it, and correct what isn't what you meant. The export passes conformance on the first day.
+None is needed: a module without a spec is checked as before, and an app adds `--ratchet` when it wants it. To give one
+to an existing module, when a change first touches it, export it, read it, and correct what isn't what you meant. The
+export passes conformance on the first day.
 
 ## Trial
 
-Not started. While this RFC is discussed, the four apps try it by hand, on one slice and one new action. What they find
-goes here before the RFC is accepted.
+The four apps tried it by hand on 2026-12-28. Each took one slice or one new module, wrote its spec, and built one
+action from it. The tools don't exist yet, so conformance was judged by reading, or with a script.
+
+| App | What it tried | What it showed |
+|---|---|---|
+| **social network** | Replies, then editing one | The spec was written in 11 minutes, and the code in 6. A limit raised from 280 to 500 was found. "Blank" couldn't be written as the code means it. |
+| **to-do** | Attachments, a new module from an empty spec | An error message that a beginner couldn't read: "deadlock". A guard that could never refuse, and TLC said "no error". Two rules of the plan were missing from the spec, and so from the code. |
+| **shop** | A refund over two payments | An agent built it from the spec alone in 13 minutes, with no difference in 32,256 calls. TLC said "no error" when an action never ran, and when no order was ever paid. It stopped on the tax of a 360.00 order. |
+| **print farm** | Assigning a job to a printer | The flow needed 80 lines copied from the other module. TLC refused limits of 2^53−1. A wrong factor, shared by a guard and its rule, stayed proved: only conformance would find it. |
+
+**A checker in Ruby, beside TLC.** A sketch read and checked the ferry's spec and the five that the apps wrote.
+
+- **It reached the same number of states as TLC on all six,** up to 4.1 million. On thirteen variants, most with one
+  guard removed or changed, both gave the same verdict.
+- **It was wrong twice.** It took an action as possible that TLC rightly found impossible. And it didn't check the rules
+  on the initial states, which Sophie found in her review. Both are corrected. The runs above had not shown the second
+  one.
+- **It is slower.** The largest spec took 15 min 31 s with one worker. TLC took 3 min 14 s with four, as its author
+  reported.
+
+**What wasn't tried on Pinky itself:** the export's choice of values, conformance of flows, of sums, of `Init` and of
+the environment, `--refactor` on flows and answers, and the required review on GitHub.
 
 ## Prior art
 
 **The sketch.** It has 75 lines for the export, 20 to read SANY's XML and 89 for conformance, on Pinky at `5723913`,
-with TLC and SANY 1.8.0. It covers one aggregate, whole numbers and operations, and nothing else: no flow, no text, no
-slice of several aggregates, and of the report only its counts and runs. The scripts are in the pull request.
+with TLC and SANY 1.8.0. At first it read TLA+ through SANY. It covers one aggregate, whole numbers and operations, and
+nothing else: no flow, no text, no slice of several aggregates, and of the report only its counts and runs. The scripts
+are in the pull request.
 
 - **The round trip holds:** the three operations of the ferry are proved the same as their export, in 0.2 seconds.
-- **TLC agrees with the search:** with one sailing, both reach 49 states. With two, the search reaches 941, and so does
-  TLC when the ids are taken in order. With ids in any order, TLC reaches 989.
-- **The other two kinds of change** were tried on the same module: the refactor and its slip, against the export made
-  before it, and the extension.
+- **TLC agrees with Pinky's search:** with one sailing, both reach 49 states. With two, the search reaches 941, and so
+  does TLC when the ids are taken in order. With ids in any order, TLC reaches 989. The constraint for these counts was
+  one step too long: TLC then counts the same states, but also checks the rules one step further.
+- **The other two kinds of change** were tried on the same module. The refactor and its slip were compared with the
+  export of the code before it, which is what `--refactor` would do. The extension was tried with TLC: with only `Board`
+  changed and no requirement, it passes.
 - **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 274
-  lines, 110 of them for the reader. The last lead's specs used forms that it didn't know yet, such as `CASE`: it
-  stopped with an error, and they were added. It knows nothing of "eventually", and can't read a text with an emoji yet.
-  TLC's time on the largest spec is the one its author reported.
-- **The report's numbers** come from a module with three planted mistakes. Its layout was written by hand, and so were
-  its `Fields` row and its `Next:` line.
+  lines, 110 of them for the reader. It knows nothing of "eventually", and can't read a text with an emoji yet. It
+  doesn't read `INSTANCE` yet.
+- **The report's numbers** come from a module with three planted mistakes. Its layout and its `Next:` line were written
+  by hand.
 - **An invariant can hold everywhere and still be open.** With the ferry's rule loosened and its guard intact, no
   reached state breaks the spec's invariant. But the module's rules allow a sailing with 1 place and 2 aboard.
-- **The forms not in the sketch** were written by hand and run through TLC: a flow as two actions joined, a part of
-  another module, the environment, an effect not followed, texts, and "every sailing eventually departs".
+- **The forms not in the sketch** were written by hand and run through TLC: a flow whose second part starts from the
+  state after the first, a flow that uses another module's spec through `INSTANCE`, requirements in a file of their own,
+  the environment, an effect not followed, texts, and "every sailing eventually departs".
 
 The table of slices and the count of what the prover follows come from the four apps at `be98474` (print farm),
 `95823e0` (shop), `331cfd9` (social network) and `587e471` (to-do).
@@ -729,7 +989,7 @@ The table of slices and the count of what the prover follows come from the four 
   failure (`vendor/pinky-visions/README.md`).
 - **Changed:** see the table under Motivation. The coupon rules that had to stay in a document are mentioned at the top
   of `app/visions/coupons.rb`, and the merge driver is in `.gitattributes`.
-- **Changed:** `retire` took only a name. Here it needs a reason.
+- **Changed:** `retire` took only a name, in the file that the rules were in. Here it needs a reason and an approval.
 - **Learned:** a rule was promoted by writing it again as an invariant of the same name, and then taking it out of the
   vision, so that one copy was left (`app/sales/visions/fulfilment.rb`). Here the spec stays, since it is the promise.
 
@@ -763,7 +1023,7 @@ All of these sample runs of a program. Pinky can compare every value, because an
 because the spec has the same grain as the module. The lesson from MongoDB is the reason for one action per operation.
 
 **Apalache** checks TLA+ with Z3 (Konnov, Kukovec and Tran, "TLA+ Model Checking Made Symbolic", OOPSLA 2019). It could
-check a spec for all values, where TLC tries a few. Nothing here prevents an app from using it.
+check a spec for all values, where `pnk spec` tries a few. Nothing here prevents an app from using it.
 
 **Specifications first, elsewhere:** in Event-B, a system is built by refining an abstract model step by step (Abrial,
 *Modeling in Event-B*, 2010). For web APIs, [Schemathesis](https://schemathesis.readthedocs.io/en/stable/) generates
@@ -788,15 +1048,21 @@ Araki, "Specification Slicing in Formal Methods of Software Development" (COMPSA
   a spec. The price RFC 0007 avoided, a model that drifts from its code, is paid by conformance.
 - **Abadi and Lamport, "The Existence of Refinement Mappings" (Theoretical Computer Science 82(2), 1991).** To show that
   a system implements a specification, map its states to the specification's, and show that each step is a step there.
-  Here the mapping is by name, one to one. **Departure:** for them, a system that does less still implements its
-  specification, as far as safety goes. Here, an operation that refuses what the spec allows is open, because a ferry
-  that turns everyone away is no use.
+  The three layers are two such steps. Here the mapping is by name, one to one. **Departure:** for them, a system that
+  does less still implements its specification, as far as safety goes. Here, an operation that refuses what the spec
+  allows is open, because a ferry that turns everyone away is no use.
 - **Newcombe and others, "How Amazon Web Services Uses Formal Methods" (CACM 58(4), 2015),** read in the authors'
   version of 2014. An engineer added a feature to an existing specification, and the model checker found a subtle bug in
-  the first design. That is steps 3 and 4. **Departure:** they check the design and not the code. Step 6 adds the code.
+  the first design. That is steps 3 and 4. **Departure:** they check the design and not the code. Step 7 adds the code.
+- **Lamport, *Specifying Systems*, on composition:** a system's specification is its initial states and its next-state
+  relation together. So conformance compares both, and not only the actions.
 - **Meyer, "Applying 'Design by Contract'" (1992).** The spec is a contract that somebody else wrote. An implementation
   may not ask more of its caller, nor promise less.
-- **Jackson, *Software Abstractions*, the small scope hypothesis.** It is why TLC with a few values is worth running.
+- **Saltzer and Schroeder, "The Protection of Information in Computer Systems" (Proceedings of the IEEE 63(9), 1975),
+  separation of privilege.** A mechanism that needs two keys is stronger than one that needs a single key, since the two
+  can be given to different people. Here the keys are the spec and the code.
+- **Jackson, *Software Abstractions*, the small scope hypothesis.** It is why checking a spec with a few values is worth
+  it.
 - **Evans, *Domain-Driven Design*, bounded contexts.** A model is only consistent inside its boundary. So the slice
   stops there, and a spec covers one module.
 
@@ -805,28 +1071,38 @@ Araki, "Specification Slicing in Formal Methods of Software Development" (COMPSA
 1. **Do nothing.** The rules stay in the code that they judge, and whoever changes one can change both.
 2. **A spec in Pinky's own words,** with an export to TLA+. Easier to learn, and Pinky could prove it for all values.
    But it would be a new language with one tool. TLA+ has a reference, books, and a checker that already does time and
-   messages. Sophie considered this one first, and chose TLA+. Option C under "With or without Java" is a form of it.
-3. **Alloy.** Lighter, with a good way to show counterexamples. TLA+ fits better, because an action has the shape of an
+   messages. It could also read the module's own constants, and both would move together. Sophie considered this one
+   first, and chose TLA+.
+3. **Only one layer of spec,** with the actions and what must hold in the same file. One file fewer. But whoever changes
+   an action then edits the rule beside it, and nothing starts from the need.
+4. **The spec and the code in one change.** `main` would always do what its spec says. But whoever writes the code could
+   then change what is asked, in the same change.
+5. **Alloy.** Lighter, with a good way to show counterexamples. TLA+ fits better, because an action has the shape of an
    operation.
-4. **A ratchet on the module's own rules,** the first draft of this RFC. A change that weakens a rule would have failed
-   until it was recorded. It compares a module with its own past, so it misses what the leads found: a constant raised,
-   or a guard and its rule loosened together. And it can't say anything about a module that isn't written.
-5. **Check traces instead of proving.** It works for any code. But it sees only the runs that happened.
-6. **Fail `pnk check` until the spec is all built.** One command fewer to know. But then nothing half built could be
+6. **Only a ratchet on the module's own rules,** the first draft of this RFC. It compares a module with its own past, so
+   it misses a guard and its rule loosened together. And it can't say anything about code that isn't written. It is now
+   the part that covers modules without a spec.
+7. **Check traces instead of proving.** It works for any code. But it sees only the runs that happened.
+8. **Fail `pnk check` until the spec is all built.** One command fewer to know. But then nothing half built could be
    merged, and an agent would see the same exit code from its first line to its last.
-7. **Generate the module from the spec.** `decide` and `evolve` could be, for simple actions. But names, messages,
+9. **Generate the module from the spec.** `decide` and `evolve` could be, for simple actions. But names, messages,
    events and answers aren't in the spec, and generated code is one more thing to maintain.
 
 ## Unresolved questions
 
-1. **Is a person's spec readable six months later?** The trials say how it reads, and which exported parts had to be
-   rewritten.
-2. **Is the report the list you would work from?** Is a row missing, or one that nobody would read?
-3. **What about modules without a spec?** The contract could also record the constants that a rule reads, a machine's
-   moves and the fields' limits, so that `pnk diff` shows them. The maintainer leans towards no: the answer to a rule
-   that matters is a spec.
-4. **With or without Java?** (A) TLA+ with TLC; (B) TLA+ that Pinky reads and checks itself; (C) a spec in Ruby. The
-   maintainer recommends B. See "With or without Java".
+**For Sophie:**
+
+1. **What checks a spec in v0.1.0?** (A) TLC; (B) Pinky's own checker, with TLC as an option. See "With TLC, or with
+   Pinky's own checker".
+2. **Who may draft the requirements?** (a) An agent may draft them, as any change to the spec, and a person approves.
+   (b) Only a person writes them, and an agent may draft only the behaviour. Either way, a person approves both, and the
+   implementing agent changes neither.
+
+**Answered by building it:**
+
+3. **Can the export choose good values?** Issue 2 measures it on the four apps. If it can't, a person writes them, and
+   `pnk spec` says which actions never ran.
+4. **What does comparing flows cost?** Issue 6 measures it on an app where every write is a flow, and sets the budget.
 
 ## Discussion
 
@@ -840,9 +1116,9 @@ All four leads had approved the first draft, none of them as final. What they sa
 
 - **chirp (lead)** changed a constant from 280 to 500 on its real app. No sentence and no rule changed, and every proof
   still passed. **printfarm (lead)** and **storefront (lead)** have the same case. This is now the main argument for
-  conformance, which finds it: the number is in the spec. For modules without a spec it is a named gap, and question 3.
-- **printfarm (lead)** wanted a machine that allows more to show, and widened limits too. Taken for modules with a spec:
-  both are compared.
+  conformance, which finds it: the number is in the spec. For modules without a spec, `pnk diff` shows the constant.
+- **printfarm (lead)** wanted a machine that allows more to show, and widened limits too. Taken: both are compared with
+  a spec, and shown without one.
 - **chirp (lead)** asked that the boundary say when another module's rules are only searched. Taken, in the export's
   comments.
 - **storefront (lead)** and **printfarm (lead)** each had a search made smaller without anyone noticing. RFC 0008 and
@@ -868,21 +1144,81 @@ It also asked for a way to find which reads answer a field. That isn't in this R
 
 **Sophie (decider)** then asked whether a Ruby gem could replace TLC, since TLC brings Java. None can. The maintainer
 first answered that doing without Java means doing without TLA+. That was wrong: a sketch in Ruby reads and checks the
-specs of chirp, tickoff and storefront. "With or without Java" now compares three ways, and the choice is hers.
+leads' own specs.
 
-**The leads' picks on question 4: all four pick B.** They had accepted Java before B and C were in the RFC, so that
-didn't count as a pick.
+### The trials, and Sophie's decisions
 
-| Lead | Pick | Reason |
+**All four leads first preferred Pinky's own checker,** with two conditions: a spec is checked again only when it
+changes (raised by chirp), and Pinky refuses what it can't read and never guesses (raised by tickoff). storefront asked
+that Pinky's tests compare it with TLC on real specs. All taken.
+
+**Sophie (decider)** settled three more points:
+
+- **The ratchet covers every module,** with or without a spec. printfarm asked for it: its search had been made smaller
+  on a branch, and only a reader noticed.
+- **A changed constant is shown, and never judged,** where there is no spec. storefront and tickoff asked for it.
+- **Defining the spec is separate from implementing it.** In her words: "This is a guarantee that the agents are not
+  'cheating' the specs". Until then, an extension changed both in one pull request. An agent may draft a change to the
+  spec, a person approves it, and it is never the agent that implements it.
+
+**What the leads found, and what changed:**
+
+| Finding | From | Now |
 |---|---|---|
-| **chirp** | **B** | The machine that checks its changes has no Java. |
-| **printfarm** | **B** | The same. |
-| **storefront** | **B** | Tax: TLC can't count high enough, so its real limits would never be tried. It asks that Pinky's tests compare the two checkers on real specs. |
-| **tickoff** | **B** | The machine that checks its changes has no Java, and a beginner would have a second runtime to keep working. |
+| "No error" when an action never ran | storefront, printfarm | `pnk spec` fails, and names it |
+| A guard that can never refuse | tickoff | `pnk spec` lists it |
+| Numbers above 32 bits | storefront, printfarm | Depends on question 1. `pnk spec` lists the limits that it never tried. |
+| Too many values to try, or the wrong ones | printfarm, storefront, chirp, tickoff | The export chooses few, around the limits. Not tested yet. |
+| Nothing says how another module's records start | printfarm | Through the environment, with a few to try |
+| "Any state its rules allow" is too loose for orders | storefront | The export says so, or uses the other module's spec |
+| A flow across two modules has no home | printfarm, storefront | In the module that declares it, through `INSTANCE` |
+| A flow that the search can't reach | storefront, chirp, printfarm | Compared from the states that the rules allow |
+| Two parts on one aggregate | storefront | Each starts from the state before it |
+| `UNCHANGED` in a part, and `ensures` | printfarm | Both have a rule |
+| A read in a flow was left out | chirp, tickoff | Exported and compared |
+| "Blank" | chirp, tickoff | Comes with Pinky |
+| A lower level didn't count | printfarm | It goes backwards |
+| A rule that the plan has and the spec doesn't | tickoff | Named under "What conformance can't see" |
+| Who may call | printfarm | Named as not compared |
+| The report: one row per cause, fewer done rows, a `Next:` that can point at the spec | all four | Taken |
 
-Two conditions come with these picks, and both are in the recommendation above:
+**Not taken:** finding which reads answer a field, a dry run of a call, and rules checked against a table of cases
+(tickoff). None compares code with a spec.
 
-- **A spec is only checked again when it changes** (all four; chirp raised it, and would rather have A without it).
-- **B refuses, and never guesses** (tickoff), with `pnk tlc` kept as an option. The sketch doesn't meet this yet. It
-  once took an impossible action as possible, which is corrected, and it still accepts two mixes of operators that SANY
-  refuses.
+### Sophie's review
+
+**Sophie (decider)** asked for changes before accepting. All of her findings were right, and all are taken:
+
+| Her finding | Now |
+|---|---|
+| Joining actions isn't running them in order | Each part of a flow starts from the state that the one before it left. |
+| Comparing actions doesn't show that the code satisfies `Init` and `Next` | Conformance has four parts, and compares whole steps. |
+| Two implementations of one loose spec can differ | `pnk diff BASE --refactor` compares the code with the code before it. |
+| Proved to searched isn't backwards | It is, in every module. |
+| The constraint for TLC allowed one step too many | It is `TLCGet("level") <= 5` for 5 steps. |
+| The crew's place: changing `Board` alone passed, and `ChangeFerry` broke the need | The example now starts from the requirement. |
+| Three explicit layers | See "Three layers". |
+
+**The leads agreed, each with something from its trial:**
+
+- **chirp** and **storefront** saw a spec loosened without a rule being touched: a narrower environment, a different
+  `Init`, smaller values. So all of these are on the defining side, and are shown apart.
+- **chirp** asked that rules about a step reach the code: its two most useful ones were of that sort. They do now.
+- **storefront** showed that the one rule that guards its money is a sum, which the code was never compared with. It is
+  now, one step at a time.
+- **tickoff** pointed out that its lost rules were requirements that nobody had written, one of them about which refusal
+  a person sees.
+- **printfarm** proposed that only a person writes the requirements. That is question 2.
+
+**What the leads say now,** after Sophie's review. All four had picked B before it.
+
+| Lead | Now | On what condition |
+|---|---|---|
+| **printfarm** | **A** | The report says, on the row, that a real limit was never tried. |
+| **tickoff** | accepts **A** | It ran TLC from a folder, with nothing installed. `pnk spec` can do the same. |
+| **chirp** | accepts **A** | Pinky says how to get Java, or fetches it. A spec is checked only when it changes. |
+| **storefront** | no new pick | It had picked B for its amounts. |
+
+The first three conditions are met under "What A would look like".
+
+Sophie chose B at first, and A in her review. Question 1 asks which one stands.
