@@ -610,9 +610,10 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 
 - **A flow that changes this module's records and others together is exported as an action of its own,** even when
   another module declares it.
-- **It costs more calls,** since each set of records is tried with each value. A person can make the environment
-  narrower, for example one pass at a time. Conformance then compares it with what the other modules really do, and
-  finds the flow that uses two.
+- **It costs more calls,** since each set of records is tried with each value. A record with 20 fields, at two values
+  each, already has a million states. So the export counts these too, and says when there are too many. A person can
+  make the environment narrower, for example one pass at a time. Conformance then compares it with what the other
+  modules really do, and finds the flow that uses two.
 - **When that comparison can't be made,** each rule about a step that reads those records says "not established", with
   the reason. It isn't done.
 
