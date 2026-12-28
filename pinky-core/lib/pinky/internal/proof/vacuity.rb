@@ -187,6 +187,8 @@ module Pinky
           found.any? do |path|
             outcome = path.outcome
             next false if outcome.is_a?(Prover::NoTranslation) || (outcome.is_a?(Prover::Returned) && false.equal?(outcome.value))
+            # Out of time, so no values can show anything any more: the solver isn't asked for them.
+            next false if now >= deadline
 
             answer = @solver.ask(limits + path.conditions, path.unknowns)
             next false unless answer.is_a?(Prover::Satisfiable)
