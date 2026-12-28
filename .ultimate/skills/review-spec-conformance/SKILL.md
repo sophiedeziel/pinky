@@ -21,6 +21,13 @@ requirement `aboard + 1 <= capacity` catches the change. Keeping capacity 2 is t
 the guard alone also needs a rule to justify the new refusal. If a deliberately wrong change passes,
 find out whether the call ran, the state was represented and the requirement was checked.
 
+For a proposed export, **check postconditions on the step** ([#152](https://github.com/sophiedeziel/pinky/issues/152)).
+Let `Place(units: 1)` store `2` instead of `1`. Trace the bad step and the correct copy in Ruby and the
+model. Repeat with `units` supplied by an earlier read. The bad step must remain possible and fail
+`after.units == input.units`. Conjoin that equality to `Next` as a guard and the step disappears.
+A comment doesn't check it either. If the exporter can't express the check, name the omission and
+narrow the claim.
+
 ## Match calls, not just final states
 
 Map concrete state to spec state. List the initial states, all exposed writers, outside writers, reads used

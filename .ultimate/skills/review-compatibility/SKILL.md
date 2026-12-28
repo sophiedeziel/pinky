@@ -41,6 +41,17 @@ cases, not client repositories as a [condition of Pinky's build](../../../rfc/00
   below `searched`. It doesn't erase a violation or authorise future regressions. If a design allows a
   one-use lowering or retirement, try it on the other owner and again on a later change. Both must fail.
 
+## What must the migration leave alone?
+
+Run the documented recipe in a disposable repository. For [RFC 0015](../../../rfc/0015-use-the-established-names.md),
+put a simple `offers` line with a trailing comment in a tracked path containing a space. Add a continued
+declaration, a same-name backup, an unrelated backup and an untracked Ruby file. Save their bytes first.
+Only the intended declaration should change, keeping the comment. Compare the other files byte for byte,
+not just `git diff` ([#148](https://github.com/sophiedeziel/pinky/issues/148)).
+
+From a clean tree containing the result, run it again: nothing should change. Try the recipe with a dirty
+tracked file and outside Git. It must stop before editing in either case.
+
 ## Decide what needs holding
 
 For a new public decision, require the [RFC process](../../../rfc/0001-how-rfcs-work.md). Don't treat

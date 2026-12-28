@@ -22,7 +22,23 @@ Follow renames in `flow_declaration.rb` and execution in [FlowRun](../../../pink
    consuming that zero must check it against its own limits.
 3. Try two distinct ids, one id under two names, a missing id and the same raw key in two kinds (#38).
    A wrong-kind target must never change the other record. With aliases, compare every name's before and
-   after against the original and final stream, not one part's intermediate state.
+   after against the original and final stream, not one part's intermediate state
+   ([#146](https://github.com/sophiedeziel/pinky/issues/146)).
+4. Reverse the collision: **one name, two ids** ([#164](https://github.com/sophiedeziel/pinky/issues/164)).
+   Create A. In a flow, create B, save its id in another record, then let a read return A's id under the
+   name used for B's id. Use the saved id to break a rule only on B. Rename only the late answer and
+   repeat. If the contract forbids the clash, require an explicit rejection. Otherwise search and replay
+   must follow the id the creating part made, not the last answer under that name. Compare with production
+   even when both searches reach the same number of states.
+
+## Which object supplies the value?
+
+- Give a record and an input different `author_id` values. With `reads` or `changes`, a guard written
+  with `|input|` receives the **record**. [That can type-check](https://github.com/sophiedeziel/pinky/issues/31#issuecomment-8164234286).
+  Use `|record, input|` and vary only the caller's id. Does the guard notice the mismatch?
+- Hide another module's `Account` but give the flow's own `Follow` an `account` reader. `after.account`
+  must fail; `after.follow.account` must still work. Check the receiver, not just the method name
+  ([#64](https://github.com/sophiedeziel/pinky/issues/64)).
 
 ## Stop at each boundary
 

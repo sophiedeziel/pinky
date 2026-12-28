@@ -1,6 +1,6 @@
 ---
 name: review-loading-and-cli
-description: Use when reviewing Pinky.load_app, file layout, generated apps, pnk commands and exit codes, machine refusals, error messages or Next steps. Check what the app can call and what the user actually sees.
+description: Use when reviewing Pinky.load_app, file layout, generated apps, pnk commands and exit codes, machine refusals, error messages, Next steps or how an adapter reports failures. Check what the app can call and what the user actually sees.
 ---
 
 # Try it as the user and as a script
@@ -32,6 +32,19 @@ copying the predicate into two files would hide a missing place for shared Ruby 
 Use [load_app_test.rb](../../../pinky-core/test/load_app_test.rb) for fixtures. Check the named limits in
 [RFC 0014](../../../rfc/0014-a-pinky-module-outside-app.md) before escalating an unusual reopening.
 
+## Who supplied the diagnostic?
+
+In a writer, try `changs` for `changes`, then separately omit `emits`. Run each under plain Ruby,
+`Pinky.load_app`, `pnk console` and the test runner. Compare the app's file and line, `Next:` and when
+the error appears. A runner can add a hint that
+[plain Ruby never printed](https://github.com/sophiedeziel/pinky/issues/118#issuecomment-8061226446).
+An unrelated Ruby typo stays Ruby's error. The missing `emits` is visible at load time; returning an
+undeclared event from `decide` takes a call to discover (#116).
+
+Repeat on the oldest supported Ruby. Compare an explicit block parameter with `_1` and implicit `it`.
+The [fix for #71](https://github.com/sophiedeziel/pinky/pull/73) corrected the test, not the library:
+`it` is an implicit block parameter only from Ruby 3.4.
+
 ## Who chose the exit status?
 
 Use a command that loads the app. Compare a normal completion (`0`), a genuine negative finding (`1`)
@@ -51,6 +64,19 @@ the reviewed revision; see [pnk_test.rb](../../../pinky-cli/test/pnk_test.rb).
   not a second raw Ruby cause. Try a top-level, nested and anonymous module. For `Harbour::Crossings`,
   moving the file alone doesn't make the class path top-level. Apply the exact advice and run again
   ([#94](https://github.com/sophiedeziel/pinky/pull/94#pullrequestreview-6505452370)).
+- Finish the original operation after following `Next:`. A rename that makes checkout load mustn't let
+  it check customer A and record B ([#136](https://github.com/sophiedeziel/pinky/issues/136)). Check and
+  record A with one id. Keep a case that really needs two ids. If the advice raises a bound, show it
+  can [reach the missing call](../review-verification/SKILL.md).
+
+## What reaches the caller?
+
+For an adapter, compare a populated result and a genuinely empty one with a refusal, a `Pinky::Violation`
+and a misspelled answer key. Inspect the status **and** rendered content outside the test runner.
+`rescue StandardError` misses `Pinky::Violation`.
+[One app returned an empty HTTP 200](https://github.com/sophiedeziel/pinky/issues/31#issuecomment-8162918354).
+That's an adapter failure, not a Pinky HTTP contract. Reword the message but keep the refusal code.
+The caller should still take the same path, not parse prose or turn a failure into an empty result or zero.
 
 Report the smallest folder or call, actual output, status and what happened after following the advice.
 Block an unchecked callable, false success or impossible recovery. For wording alone, use

@@ -28,7 +28,7 @@ Read the relevant skills, not every checklist. A change in one file can affect s
 | A part sees the wrong state, a refusal is misjudged, or a write survives a failed call | [Flows and transactions](../review-flows/SKILL.md) |
 | A model leaves out real calls, or the comparison claims too much | [Spec conformance](../review-spec-conformance/SKILL.md) |
 | An upgrade changes a public promise or the comparison hides a loss | [Compatibility](../review-compatibility/SKILL.md) |
-| A module escapes checking, a command misreports success, or its advice fails | [Loading, CLI and diagnostics](../review-loading-and-cli/SKILL.md) |
+| A module escapes checking, a caller sees a false success, or the advice fails | [Loading, CLI and diagnostics](../review-loading-and-cli/SKILL.md) |
 
 ## Try to break it
 
@@ -42,7 +42,14 @@ Read the relevant skills, not every checklist. A change in one file can affect s
   and the bot helper are available. For other runs, use a disposable VM without credentials or access
   to your home, even for installing dependencies.
 - Before comparing base and head, verify **each run** did its work. Check its exit status and an expected
-  count of rules, states or tests. Two identical crashes can give you an empty diff.
+  count of rules, states or tests. Two identical crashes can give you an empty diff. Keep the original
+  failure beside any rerun.
+- Keep the base examples fixed and check [which library actually ran](../../../rfc/0005-repository-and-versions.md)
+  on each side. Record the paths in Ruby's `$LOADED_FEATURES` and verify the revision they point to.
+  Leave an older gem installed: two successful runs of that gem tell you nothing about the change.
+- For packaging, test each library with its own gemspec, not the combined bundle. Drop a dependency in a
+  disposable copy: the workspace mustn't supply it silently ([#35](https://github.com/sophiedeziel/pinky/issues/35)).
+  For a release, generate an app in a clean directory and install Pinky from the advertised tag.
 
 Say what you ran, what you read and what you couldn't check. For Pinky's PR check, read the actual head,
 base, exit status and final `RESULT` line. [A failed merge isn't a pass](https://github.com/sophiedeziel/pinky/pull/61#issuecomment-8048677625).
