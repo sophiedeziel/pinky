@@ -49,7 +49,7 @@ module Pinky
           broken = broken_in_search(claim) if wrong.empty?
           unseen = unsearched(claim) || broken || failed_in_search(claim)
           proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
-          untold = UNTOLD if proved && untold?(claim)
+          untold = untold_reason(claim) if proved && untold?(claim)
           level = if proved && !untold then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
@@ -72,6 +72,16 @@ module Pinky
         def untold?(claim)
           rule = claim.rule
           rule.is_a?(Rule) && !@kept.key?(rule.object_id) && !@vacuity.can_fail?(claim.on, rule)
+        end
+
+        # The states of an aggregate with its own way of making one aren't known, so nothing was tried: that is the reason.
+        def untold_reason(claim)
+          on = claim.on
+          kind = on < Operation ? on.aggregate : on
+          own = Proof.own_making(kind) if kind < Aggregate
+          return UNTOLD unless own
+
+          "Pinky couldn't tell whether this rule checks anything: #{own.reason}.\nNext: #{own.next_step}."
         end
 
         UNTOLD = "Pinky couldn't tell whether this rule checks anything: it found no state that breaks it, and can't " \

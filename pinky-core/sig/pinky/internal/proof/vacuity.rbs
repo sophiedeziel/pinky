@@ -14,6 +14,7 @@ module Pinky
         type unknown = Prover::SymbolicInteger | Prover::SymbolicText | Prover::SymbolicId
 
         GUARD_SECONDS: Integer
+        LONGEST_SHOWN: Integer
 
         class OutOfTime < Interrupt
         end
@@ -37,7 +38,9 @@ module Pinky
         def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input, Float deadline) -> bool
         def invariant_can_fail?: (kind aggregate, Rule rule) -> bool
         def postcondition_can_fail?: (singleton(Operation) operation, Rule rule) -> bool
-        def fails_for_some?: (*Limited unknowns) { (*Hash[Symbol, unknown]) -> bool } -> bool
+        def fails_for_some?: (*Limited unknowns) { (*Hash[Symbol, unknown | field_value]) -> bool } -> bool
+        def shown_false?: (Array[Array[Field]] lists, ^() -> bool solved) { (*Proof::values values) -> bool } -> bool
+        def sampled?: (Array[Array[Field]] lists, small: bool) { (*Proof::values values) -> bool } -> bool
         def really_false?: () { () -> bool } -> bool
         def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
         def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values) -> bool

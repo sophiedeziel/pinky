@@ -39,6 +39,8 @@ module Pinky
         # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
         class OutOfTime < Interrupt; end
         private_constant :OutOfTime
+        # The longest text made to show that a rule can be false, when no shorter one does: an app may cap a text high.
+        LONGEST_SHOWN = 10_000_000
 
         def initialize(solver)
           @solver = solver
@@ -198,12 +200,11 @@ module Pinky
         def invariant_can_fail?(aggregate, rule)
           state = Limited.new("state", aggregate.fields)
           statuses = statuses(aggregate)
-          in_time(now + GUARD_SECONDS) do
-            Samples.each(aggregate.fields) do |fields|
-              return true if statuses.any? { |status| really_false? { rule.holds?(Proof.state(aggregate, fields, status)) } }
-            end
+          holds = proc { |status, fields| rule.holds?(Proof.state(aggregate, fields, status)) }
+          solved = lambda do
+            statuses.any? { |status| fails_for_some?(state) { |fields| holds.call(status, fields) } }
           end
-          statuses.any? { |status| fails_for_some?(state) { |fields| rule.holds?(Proof.state(aggregate, fields, status)) } }
+          shown_false?([aggregate.fields], solved) { |fields| statuses.any? { |status| really_false? { holds.call(status, fields) } } }
         end
 
         def postcondition_can_fail?(operation, rule)
@@ -215,28 +216,42 @@ module Pinky
             old = Proof.state(aggregate, was, from) unless creates
             rule.holds?(*[old, Proof.state(aggregate, is, to), operation.input.new(**values)].compact)
           end
-          in_time(now + GUARD_SECONDS) do
-            Samples.each(before, aggregate.fields, operation.input.fields) do |was, is, values|
-              return true if pairs.any? { |from, to| really_false? { holds.call(from, to, was, is, values) } }
-            end
-          end
           unknowns = [Limited.new("before", before), Limited.new("after", aggregate.fields), Limited.new("input", operation.input.fields)]
-          pairs.any? { |from, to| fails_for_some?(*unknowns) { |was, is, values| holds.call(from, to, was, is, values) } }
+          solved = lambda do
+            pairs.any? { |from, to| fails_for_some?(*unknowns) { |was, is, values| holds.call(from, to, was, is, values) } }
+          end
+          shown_false?([before, aggregate.fields, operation.input.fields], solved) do |was, is, values|
+            pairs.any? { |from, to| really_false? { holds.call(from, to, was, is, values) } }
+          end
+        end
+
+        # A few small samples, then the solver, then the other samples: each finds what the one before is slow at or can't.
+        def shown_false?(lists, solved, &false_for)
+          sampled?(lists, small: true, &false_for) || solved.call || sampled?(lists, small: false, &false_for)
+        end
+
+        def sampled?(lists, small:)
+          in_time(now + GUARD_SECONDS) do
+            Samples.each(*lists, small:) { |*values| return true if yield(*values) }
+          end
+          false
         end
 
         # Whether the solver finds values with which the code gives false, and plain Ruby agrees: what it says of a text
         # may be true of no real one.
         def fails_for_some?(*unknowns, &code)
-          limits = unknowns.flat_map(&:limits) + unknowns.flat_map(&:short)
+          limits = unknowns.flat_map(&:limits)
           paths(unknowns, &code).any? do |path|
             outcome = path.outcome
             next false unless outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
 
-            answer = @solver.ask(limits + path.conditions, path.unknowns)
-            next false unless answer.is_a?(Prover::Satisfiable)
+            [Unknowns::LONGEST, LONGEST_SHOWN].any? do |longest|
+              answer = @solver.ask(limits + unknowns.flat_map { |one| one.short(longest) } + path.conditions, path.unknowns)
+              next false unless answer.is_a?(Prover::Satisfiable)
 
-            values = unknowns.map { |one| one.plain(answer.model, [], path.conditions) }
-            really_false? { yield(*values) }
+              values = unknowns.map { |one| one.plain(answer.model, [], path.conditions) }
+              really_false? { yield(*values) }
+            end
           end
         end
 

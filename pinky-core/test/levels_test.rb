@@ -728,6 +728,17 @@ class LevelsTest < Minitest::Test
     assert_equal [:proved, :proved], text.rules.map(&:level)
   end
 
+  # An app may cap a text higher than any sample: the solver builds one that is longer.
+  def test_a_rule_that_only_a_very_long_text_makes_false_is_proved
+    mod = notes { |n| n.revision > 0 }
+    mod.const_get(:Write).class_eval do
+      requires("the title fits", refusal: :too_long, next: "Shorten it.") { |input| input.title.length <= 500_000 }
+      ensures("the note's title fits") { |note, _| note.title.length <= 500_000 }
+    end
+
+    assert_equal [:proved, :proved], levels(mod).rules.map(&:level)
+  end
+
   # No sample is near this number: the solver finds it.
   def test_a_rule_that_only_the_solver_shows_false_is_proved
     rule = levels(notes { |n| n.revision != 123_456 }).rules.first

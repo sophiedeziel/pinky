@@ -29,6 +29,7 @@ module Pinky
         def unaccepted: (singleton(Flow) flow) -> String
         def undecided: (Vacuous found) -> Vacuous
         def untold?: (Claim claim) -> bool
+        def untold_reason: (Claim claim) -> String
         def kept?: (Vacuous found) -> bool
         def justified: (Vacuous found) -> Array[singleton(Operation)]
         def code_of: (Vacuous found) -> Symbol?
