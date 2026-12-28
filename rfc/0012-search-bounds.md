@@ -10,7 +10,7 @@
   2026-12-24, and after Sophie's question on where the bounds are written, 2026-12-24, and her question on
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (`ratchet:` in `pinky.yml`)
+  amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`)
 
 ## Summary
 
@@ -37,7 +37,7 @@ settled before it can report anything.
 
 | Name | Meaning |
 |---|---|
-| **settings file** | `pinky.yml`, in the app's top folder. It says how Pinky checks the app. Optional. RFC 0016 adds `ratchet:` to it. |
+| **settings file** | `pinky.yml`, in the app's top folder. It says how Pinky checks the app. Optional. RFC 0016 adds `ratchet:` and `defining:` to it. |
 | **`search:`** | The part of it that sets how far the search goes, for the app and for single modules. |
 | **`steps:`** | The most steps in a run. |
 | **`per_kind:`** | The most aggregates of each kind that exist at once. |
@@ -232,10 +232,11 @@ contract records the smaller claim. If a later change makes the search cover les
 
 Each module's contract file records the three bounds its search used, whether they come from `pinky.yml` or are Pinky's
 defaults, whether it was exhausted, and the steps it covered. So a bound changed in `pinky.yml` shows in the contract
-too. Two things are a **weakening**:
+too. Three things are a **weakening**:
 
 - **a bound is lower.** RFC 0008 already says so;
-- **fewer steps are covered,** even with the same bounds. A new operation can cause it, by using up the states sooner.
+- **fewer steps are covered,** even with the same bounds. A new operation can cause it, by using up the states sooner;
+- **a value that is still allowed is no longer tried,** as when a field's limit is raised (RFC 0016).
 
 Raising `steps:` from 5 to 6 is not a weakening when the search then stops with 5 covered: every run it played before is
 still played. The number of states explored isn't recorded, because it changes with almost any edit.
@@ -248,7 +249,7 @@ still played. The number of states explored isn't recorded, because it changes w
 | Time budgets | The cap on states doesn't bound time, and an app may need that. But a time limit gives different results on different machines, and the contract has to be the same everywhere (RFC 0008). |
 | A cap on calls | It follows time more closely than a cap on states, and gives the same result everywhere. It needs more measurements. |
 | Bounds for one operation | No app has needed them yet. |
-| Values an app adds for one field | The proof covers thresholds first. |
+| Values an app adds for one field | The proof covers thresholds first. RFC 0016 lets an app keep the values that a new limit would drop. |
 
 ## Contract changes
 

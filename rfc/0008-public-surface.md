@@ -242,7 +242,8 @@ Each module has one, kept in the app's repository. It records:
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
   (RFC 0016);
-- **the values of its constants,** its fields' limits and its machines' moves, to show when they change (RFC 0016);
+- **the values of its constants,** its fields' limits and its machines' moves, to show when they change, and the values
+  that the search tried for each input (RFC 0016);
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
@@ -295,7 +296,7 @@ checks nor the solver.
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
 | `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. For a module with a spec, also says how much of it is done. With `--strict`, fails until all of it is (RFC 0016). |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
-| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails when a guarantee goes backwards. With `--refactor`, fails when a call no longer does the same (RFC 0016). |
+| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails when a guarantee goes backwards (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk export tla AGGREGATE` | Writes the first version of a spec, from the code (RFC 0016). |
 | `pnk spec [MODULE]` | Checks a spec, before or after its code exists (RFC 0016). |
