@@ -958,7 +958,9 @@ class ProofTest < Minitest::Test
       "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
       # What stands for a value would run the one of Object.
       "module Costs; refine(Object) { def cost = 0 }; refine(Integer) { def cost = self }; end" => "Integer#cost isn't Ruby's own",
-      "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"
+      "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own",
+      # Looking for refinements sends nothing to what they refine, which may have methods of its own.
+      "def Integer.then(*) = nil; module Hidden; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"
     }.each do |change, reason|
       %w[before after].each do |order|
         load = 'require "pinky/internal/proof"'

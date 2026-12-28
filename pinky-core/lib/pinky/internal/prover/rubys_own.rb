@@ -89,8 +89,8 @@ module Pinky
         # A refinement holds only in the files that use it. An unknown value sees the one of a class or a module that it
         # shares with the type, such as Object, and never the one of the type itself. Gives the method's full name, or nil.
         def self.refined(symbolic, type, refinements)
-          all = refinements.select { |one| one.target&.then { type <= _1 } }
-          shared, own = all.partition { |one| one.target&.then { symbolic <= _1 } }
+          all = refinements.select { |one| (target = one.target) && type <= target }
+          shared, own = all.partition { |one| (target = one.target) && symbolic <= target }
           in_shared = shared.flat_map { |one| one.instance_methods(false) }
           # Any other method of the type itself stops the walk, unless the unknown value finds one of the same name.
           found = answering(symbolic) + in_shared + type.instance_methods.select { |name| symbolic <= type.instance_method(name).owner }
