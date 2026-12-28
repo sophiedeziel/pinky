@@ -8,7 +8,8 @@
   2026-12-24) · accepted 2026-12-24 (merged as PR #10) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names) ·
+  amended 2026-12-28 by RFC 0016 (a spec apart from the code)
 
 ## Summary
 
@@ -47,9 +48,10 @@ operation calls, each of those would break the definition.
 
 ### Two checks over the code that runs
 
-There is no second model of the app to keep in step with the code. The search calls the app's guards, `decide`, `evolve`
-and rules with ordinary values. The proof runs the same code with unknown values, follows every path it can take
-(symbolic execution), and asks an SMT solver, Z3, whether any path can break a rule.
+There is no second model of the app to keep in step with the code, unless a person writes a spec for a module. Pinky
+then compares the two (RFC 0016). The search calls the app's guards, `decide`, `evolve` and rules with ordinary values.
+The proof runs the same code with unknown values, follows every path it can take (symbolic execution), and asks an SMT
+solver, Z3, whether any path can break a rule.
 
 | | Search | Proof |
 |---|---|---|
