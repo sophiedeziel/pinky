@@ -556,15 +556,15 @@ spec: those that exist generate one, read its syntax, or process what TLC prints
 | **It gives up** | A setup of only Ruby | "Eventually", and speed. Whoever wants them can still run TLC on the same file. | TLA+: its books, its tools, and the specs written in the trials |
 | **What a spec can say** | All of TLA+. Conformance reads a part of it. | That part, and rules about a step, such as "a deleted reply never changes" | What a module can say today. Rules about a step, or about several aggregates, would be new. |
 | **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1. Paid when the spec changes, not at every `pnk check`. | Not measured |
-| **To build** | Finding and running Java, and reading SANY's XML | A reader and a checker. The sketch of both has about 250 lines. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
+| **To build** | The least: finding and running Java, and reading SANY's XML. The sketch's reader of that XML has 20 lines. | More: a reader and a checker, which the sketch does in 274 lines, tests that compare them with TLC, and `pnk tlc` as an option. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
 | **Numbers** | Up to 32 bits. TLC stops with an error above that. | No limit | No limit |
 | **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC. It happened once in the sketch. | The spec and the code share too much |
 
-**What was tried.** B was sketched, and run beside TLC on the ferry and on three leads' specs. It reached the same
-number of states on all four. Then thirteen variants were made, most with one guard taken out or changed, and both gave
-the same verdict each time. **The third lead's spec first showed a mistake in the sketch:** it took an action as
-possible where TLC rightly found it impossible, because two of its parts gave the same variable different values. It is
-corrected, and the comparison with TLC is what found it. For conformance, it gave the same tree as SANY for the four
+**What was tried.** B was sketched, and run beside TLC on the ferry and on the five specs of the four leads. It reached
+the same number of states on all six. Then thirteen variants were made, most with one guard taken out or changed, and
+both gave the same verdict each time. **The third lead's spec first showed a mistake in the sketch:** it took an action
+as possible where TLC rightly found it impossible, because two of its parts gave the same variable different values. It
+is corrected, and the comparison with TLC is what found it. For conformance, it gave the same tree as SANY for the four
 actions of the ferry, and the same answers for five versions of the module. C was tried on one small spec only. In all
 three, once the module is built, Pinky's search also reports a guard of the module that never refuses.
 
@@ -590,12 +590,14 @@ three, once the module is built, Pinky's search also reports a guard of the modu
 four leads said they would need. It also has no limit on numbers, which matters for amounts of money. Naming what never
 ran or never refused isn't a reason to choose it, since A can be made to do that too. Four conditions come with it:
 
-- **Anything the reader doesn't know is an error,** with its line, as already said above. The sketch isn't strict
-  enough: it accepts two mixes of operators without parentheses that SANY refuses.
+- **Anything the reader doesn't know is an error,** exit code 2, with its line. It never says "no error" about something
+  it didn't read. One of the leads made this a condition. The sketch isn't strict enough: it accepts two mixes of
+  operators without parentheses that SANY refuses.
 - **Pinky's own tests compare it with SANY and TLC,** on every example and on the leads' specs. The mistake above shows
   why. So Java is needed where Pinky is built, and nowhere else.
-- **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it.
-- **Checking a spec is never a part of `pnk check`.** One of the leads made this a condition. The result depends only on
+- **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it. So `pnk tlc` stays too,
+  as an option for whoever has Java, and as a second opinion on how Pinky read the spec.
+- **Checking a spec is never a part of `pnk check`.** All four leads made this a condition. The result depends only on
   the spec, its values and Pinky's version, and not on the code. So a command of its own checks the spec, when one of
   those changes, and the contract file records the result with a fingerprint of all three. `pnk check` compares the
   fingerprint, which takes no time. When it differs, `pnk check` says that the spec changed since it was last checked,
@@ -605,7 +607,7 @@ ran or never refused isn't a reason to choose it, since A can be made to do that
 **What B costs is time, for Pinky and for whoever edits a spec.** It is one more checker to maintain, about five times
 slower than TLC with 4 workers on a large spec. For a spec of 137,517 states, it took 24 seconds where TLC took 16, each
 with one worker. If "eventually" or very large specs matter more than the installation, A is the better choice. With B,
-`pnk tlc` would need another name, and issues 3 and 4 would change.
+the command that checks a spec needs a name, beside `pnk tlc`, and issues 3 and 4 would change.
 
 ### What people have to learn
 
@@ -706,9 +708,10 @@ slice of several aggregates, and of the report only its counts and runs. The scr
   TLC when the ids are taken in order. With ids in any order, TLC reaches 989.
 - **The other two kinds of change** were tried on the same module: the refactor and its slip, against the export made
   before it, and the extension.
-- **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 261
-  lines, 103 of them for the reader. It knows nothing of "eventually", and can't read a text with an emoji yet. TLC's
-  time on the largest spec is the one its author reported.
+- **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 274
+  lines, 110 of them for the reader. The last lead's specs used forms that it didn't know yet, such as `CASE`: it
+  stopped with an error, and they were added. It knows nothing of "eventually", and can't read a text with an emoji yet.
+  TLC's time on the largest spec is the one its author reported.
 - **The report's numbers** come from a module with three planted mistakes. Its layout was written by hand, and so were
   its `Fields` row and its `Next:` line.
 - **An invariant can hold everywhere and still be open.** With the ferry's rule loosened and its guard intact, no
@@ -867,12 +870,19 @@ It also asked for a way to find which reads answer a field. That isn't in this R
 first answered that doing without Java means doing without TLA+. That was wrong: a sketch in Ruby reads and checks the
 specs of chirp, tickoff and storefront. "With or without Java" now compares three ways, and the choice is hers.
 
-**The leads' picks on question 4,** as they come in. All four had accepted Java for apps with a spec, but that was
-before B and C were in the RFC, so it doesn't count as a pick.
+**The leads' picks on question 4: all four pick B.** They had accepted Java before B and C were in the RFC, so that
+didn't count as a pick.
 
-| Lead | Pick | Reason, and condition |
+| Lead | Pick | Reason |
 |---|---|---|
-| **chirp** | **B** | The machine that checks its changes has no Java. Condition: checking the spec isn't paid at every check, only when the spec or its values change. Without that, it would rather have A. |
-| **storefront** | not yet | |
-| **printfarm** | **B** | The same reason and the same condition as chirp. |
-| **tickoff** | not yet | |
+| **chirp** | **B** | The machine that checks its changes has no Java. |
+| **printfarm** | **B** | The same. |
+| **storefront** | **B** | Tax: TLC can't count high enough, so its real limits would never be tried. It asks that Pinky's tests compare the two checkers on real specs. |
+| **tickoff** | **B** | The machine that checks its changes has no Java, and a beginner would have a second runtime to keep working. |
+
+Two conditions come with these picks, and both are in the recommendation above:
+
+- **A spec is only checked again when it changes** (all four; chirp raised it, and would rather have A without it).
+- **B refuses, and never guesses** (tickoff), with `pnk tlc` kept as an option. The sketch doesn't meet this yet. It
+  once took an impossible action as possible, which is corrected, and it still accepts two mixes of operators that SANY
+  refuses.
