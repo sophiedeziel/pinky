@@ -9,7 +9,7 @@ require "pinky/internal/proof"
 class FlowIdentityTest < Minitest::Test
   module Counts
     extend Pinky::Module
-    exposes :start, :show_counter, :add_pair, :add_twice, :start_and_add, :add_then_switch, :add_child
+    exposes :start, :show_counter, :add_pair, :add_twice, :start_and_add, :add_then_switch, :add_child, :add_both
 
     class Started < Pinky::Event
     end
@@ -92,6 +92,16 @@ class FlowIdentityTest < Minitest::Test
       ensures("the counter grows by one") { |before, after, _| after.counter.n == before.counter.n + 1 }
     end
 
+    # Two counters changed under two names, with a rule that reads only `after`, as chirp's Block does its two lists.
+    class AddBoth < Pinky::Flow
+      part Increase, counter_id: :blocker_id
+      part Increase, counter_id: :blockee_id
+
+      ensures("one counter under both names shows one state") do |_, after, input|
+        input.blocker_id != input.blockee_id || after.blocker.n == after.blockee.n
+      end
+    end
+
     # One counter changed and another created, under two names, as tickoff's AddSubtask: each is judged by itself.
     class AddChild < Pinky::Flow
       part Increase, counter_id: :parent_id
@@ -132,6 +142,15 @@ class FlowIdentityTest < Minitest::Test
       assert_predicate Counts.add_pair(first_id: first, second_id: second), :ok?
       assert_predicate Counts.add_twice(first_id: first, second_id: second), :ok?
       assert_equal [2, 2], [count(first), count(second)]
+    end
+  end
+
+  def test_a_rule_that_reads_only_after_sees_the_last_state_under_both_names
+    Pinky.from_empty do
+      one, two, three = Array.new(3) { Counts.start.value.fetch(:counter_id) }
+
+      assert_predicate Counts.add_both(blocker_id: one, blockee_id: two), :ok?
+      assert_predicate Counts.add_both(blocker_id: three, blockee_id: three), :ok?
     end
   end
 
@@ -186,7 +205,7 @@ class FlowIdentityTest < Minitest::Test
     assert_equal finding.run.steps.last.values[:first_id], finding.run.steps.last.values[:second_id]
     assert_equal %i[accepted violation], finding.run.replay.map(&:verdict)
     assert_equal finding.message, finding.run.replay.last.message
-    # AddTwice, AddChild and StartAndAdd keep their rules.
+    # AddBoth, AddTwice, AddChild and StartAndAdd keep their rules.
     assert_equal [pair, switch], result.search.findings.map { |found| found.run.steps.last.operation }.uniq.sort_by(&:name)
     levels = result.levels.rules.select { |guarantee| [pair, switch].include?(guarantee.on) }
     assert_equal %i[runtime runtime runtime], levels.map(&:level)
