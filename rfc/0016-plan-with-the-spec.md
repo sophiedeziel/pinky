@@ -188,8 +188,9 @@ spec. Each call has to accept or refuse the same, with the same code, leave the 
 | **2** | It can't tell. That includes a search that found no difference, with the values it tried. |
 
 **A search that finds nothing is never "the same".** One flow stores the units that it is given. Another stores 9 for
-10. On the values that the search tries for 1 to 20, which are 1, 2, 19 and 20, they agree. That is a 2, and only
-comparing 10 as well gives the 1. Flows are only searched, so a refactor of a flow gives 2, and a person looks at it.
+10. On the values that the search tries for 1 to 20, which are 1, 2, 19 and 20, they agree. That is exit code 2.
+Comparing 10 as well gives exit code 1. Flows are only searched, so a refactor of a flow gives exit code 2, and a person
+looks at it.
 
 ### New names
 
@@ -479,7 +480,7 @@ CheckNoBlock_allowed(before, list_id, actor, author) ==
 ```
 
 - **`NotCompared(reason, value)` comes with Pinky.** TLC uses the value as it is written, so the design is still
-  checked. It works for a guard and for a field.
+  checked.
 - **Only that value isn't compared.** The other guards, the order of the refusal codes, the state after, and whether the
   flow has this part at all, are.
 - **The row reads "done, except `:blocked`",** with the reason, and never "proved". `--strict` accepts it, since a
@@ -487,6 +488,22 @@ CheckNoBlock_allowed(before, list_id, actor, author) ==
 - **The code must have a guard with that code,** and the search must see it refuse a call and let one through, at least
   once in the app. Without that, a guard that was removed, or that always refuses, would pass.
 - **A gap stays, and the row names it:** a guard that refuses the wrong calls. Only the app's tests can find that.
+
+**A field can be marked too.** The spec can then say what the field means, and not how the code keeps it:
+
+```tla
+BlockList == [blocking:   NotCompared("a list kept in a text", SUBSET Handles),
+              blocked_by: NotCompared("a list kept in a text", SUBSET Handles)]
+```
+
+- **The module has a field of that name, of any type.** Its type and its value aren't compared. A field that is missing
+  is "not built yet", as usual.
+- **Whatever reads or changes it is checked in the design only, for that part.** What an action writes to it isn't
+  compared, and the rest of the state after is. A guard that reads it is treated as if it were marked.
+- **A requirement or an invariant that reads it is "design only".** The report lists each one by name, with the reason.
+  It doesn't count as compared, and `--strict` accepts it.
+- **The gap is wider than for a guard:** code that forgets to write the field passes. Only the app's tests can find
+  that.
 
 **Anything else is an error, never a guess.** A form that Pinky doesn't read, or a variable that is neither an aggregate
 nor in `Outside`, is exit code 2, with the line. Pinky never says "no error" about something it didn't read.
@@ -570,8 +587,12 @@ with 14 inputs, it means 250 million calls. So the export takes few, and the rig
 
 It counts the calls first, and says when there are too many. A person can change the values. The real ranges stay in the
 `.tla`, each as a definition that the `.cfg` replaces, such as `Board_passengers == 1..500`. Conformance reads only the
-`.tla`, so fewer values never weaken the promise. **How well the export can choose them isn't tested yet.** When it
-chooses badly, `pnk spec` says which actions never ran.
+`.tla`, so fewer values never weaken the promise. **The export has to write these definitions, since nobody would by
+hand.** One of the apps did it for two operations with 26 inputs: 27 definitions, and as many lines in the `.cfg`. TLC
+then reached 2,193 states in 4 seconds, where fixed inputs gave 1,893 in 1.
+
+**How well the export can choose the values isn't tested yet.** When it chooses badly, `pnk spec` says which actions
+never ran.
 
 **It writes a spec once, and never again.** If the file exists, the export stops with exit code 2. The next change edits
 the file that is there. When that change touches an aggregate that the spec doesn't have yet, `--to FOLDER` writes the
@@ -602,7 +623,10 @@ state, the first ones included, and each rule about a step on every step.
 | **2** | There is no answer: a form that Pinky doesn't read, with its line, a number that TLC can't hold, no Java, or a run that was stopped. |
 
 - **It lists each condition that never refused.** That can be a mistake in the design: a size limited to 10 MB as an
-  input can never be refused as `:too_big` later. Or the values never put it to the test. It isn't a failure.
+  input can never be refused as `:too_big` later. Or the values never put it to the test. It isn't a failure. **The
+  values have to go past the range of an input for this to help.** With only 1 and 10 MB, a good spec and one with a
+  dead `:too_big` look the same. With one byte more, only the dead one is listed. So the export takes values on both
+  sides of each limit.
 - **It names each limit that was never tried,** because the `.cfg` makes it smaller, and the progress report repeats it
   on every row that rests on it: "the design was checked with at most 3, never with 9,007,199,254,740,991". The proof
   covers the real limits in the code, and not in the design.
@@ -917,7 +941,11 @@ what changed, and never judges it,** with or without `--ratchet`.
 - **A need that nobody wrote as a requirement.** The code and the spec can agree and both miss it.
 - **The words of a refusal.** Its code is compared, and so is the order of the codes. The message and its next step
   aren't. An implementing agent can change them, and the test that checks them, so a reviewer has to look.
-- **What is marked `NotCompared`.** It is on the row, with its reason.
+- **What is marked `NotCompared`,** and the requirements that read such a field. The report names each one, with its
+  reason.
+- **A sum over several aggregates, at real amounts.** It is compared one step at a time, with small amounts, and never
+  proved. TLC can't try the real ones either. An app keeps its own tests for such a rule. A rule about one aggregate,
+  such as a tax, is proved on the code for every value, where the prover can follow it.
 - **The whole of what was asked.** Comparing the requirements with what was asked for, in plain words, is the most
   important review, and a person's work.
 - **What a call answers to its caller, reads and listings.** They change no state, so the spec doesn't have them, except
@@ -1056,8 +1084,8 @@ characters, such as a form feed, which is one more reason for `Blank` to come wi
 
 **The cases that Sophie's issues give are regression tests:** a wrong value beside a widened limit (#145), a read that
 answers 7 and then 8 (#151), a postcondition broken by one (#152), a bug that only happens at 3 (#153), `Mark(2)` beside
-`Mark(1)` (#159), two flows that differ at 10 (#160), two rules with one sentence (#161), and a change in an imported
-spec (#162). Each comes with its correct twin.
+`Mark(1)` (#159), two flows that differ at 10 (#160, with `--refactor`), two rules with one sentence (#161), and a
+change in an imported spec (#162). Each comes with its correct twin.
 
 ### Left to later RFCs
 
@@ -1422,12 +1450,16 @@ that Pinky's tests compare it with TLC on real specs. All taken.
 
 - **chirp** had a blocker: a guard that the part of TLA+ can't express would keep seven flows open for good.
   `NotCompared` answers it. chirp asked that the guard be seen to refuse once in the app, and not in each flow, since
-  six of its flows never reach a refusal. Taken.
+  six of its flows never reach a refusal. It then asked for the same for a field, and for the requirements that read it.
+  Both taken.
 - **storefront** found that its rule about payments needs a second requirement, and asked that a break from an unreached
   state read as unconfirmed. Both taken. Its model also starts from every state and not from some, which is now how the
   comparison works when they fit.
 - **tickoff** gave a real flow where an answer decides where a task goes (#151). It is the second example under "Flows".
 - **printfarm** asked what the implementer does when a new feature makes the search cover less, and that the `Rakefile`
-  and `bin/` be protected. Both taken.
-- **tickoff** pointed out that a refusal's code is compared, and only its words aren't. Taken.
+  and `bin/` be protected. Both taken. It also tried real ranges on its own spec, and found that only the export could
+  write so many definitions.
+- **tickoff** pointed out that a refusal's code is compared, and only its words aren't. Taken. It also noted that a real
+  range on an input can hide a dead guard, which is why the list of conditions that never refused matters.
+- **storefront** asked that the limit on its sum be named once. Taken, under "What conformance can't see".
 - **All four** land their changes without pull requests. So the guarantee is no longer worded in terms of them.
