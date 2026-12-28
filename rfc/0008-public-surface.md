@@ -238,7 +238,7 @@ Each module has one, kept in the app's repository. It records:
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
-- **its spec, if it has one:** each action and invariant, and the level at which the module conforms (RFC 0016);
+- **its spec, if it has one:** each action and invariant, its status and its level (RFC 0016);
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
@@ -278,7 +278,8 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".
 
-**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision.
+**In an app's own changes,** the same comparison is a report. What the app promises its callers is its own decision. For
+a module with a spec, `--ratchet` makes it a verdict on what the spec asks for (RFC 0016).
 
 ### The command line
 
@@ -288,9 +289,9 @@ checks nor the solver.
 | Command | What it does |
 |---|---|
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
-| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. Also compares a module with its spec, if it has one (RFC 0016). |
+| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. For a module with a spec, also says how much of it is done. With `--strict`, fails until all of it is (RFC 0016). |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
-| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. |
+| `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails only when something done in a spec is undone (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk export tla AGGREGATE` | Writes the first version of a spec, from the code (RFC 0016). |
 | `pnk tlc [MODULE]` | Checks a spec with TLC (RFC 0016). |
