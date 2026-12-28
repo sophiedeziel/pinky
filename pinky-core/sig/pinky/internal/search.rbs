@@ -33,8 +33,9 @@ module Pinky
         attr_reader exhausted: bool
         attr_reader steps_covered: Integer
         attr_reader accepted: Set[singleton(Flow)]
+        attr_reader coverage: Coverage
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)]) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
         def self.counted: (Integer number, String noun) -> String
         def self.grouped: (Integer number) -> String
         def stopped_early: () -> String?
@@ -55,6 +56,7 @@ module Pinky
       @bounds: Bounds
       @kinds: Array[kind]
       @found: Hash[Array[top], Finding]
+      @record: Recorder
       @accepted: Set[singleton(Flow)]
 
       def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
@@ -72,6 +74,7 @@ module Pinky
       def start: () -> Array[[system, histories, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, Integer covered) -> Result
+      def coverage: () -> Coverage
       def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
