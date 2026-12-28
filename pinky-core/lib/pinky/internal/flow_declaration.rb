@@ -117,7 +117,8 @@ module Pinky
       end
 
       # What no earlier part answered, in the order the parts need it. Two parts that ask for the same name get the same
-      # value, so they must agree on what it is.
+      # value, so they must agree on what it is. A `Pinky::Id` input takes the id of another part's aggregate, so a guard
+      # can compare the two ids, and a part that reads an aggregate shares its id as one that changes it does (#136, #137).
       def input_fields
         # escape: an empty list doesn't say what it will hold.
         answered = [] #: Array[Symbol]
@@ -147,10 +148,34 @@ module Pinky
       def take(fields, field, part)
         known = fields[field.name]
         return fields[field.name] = field unless known
-        return if known == field
+
+        one = one_value(known, field)
+        return fields[field.name] = one if one
 
         fail_with "asks for #{field.name} twice, of two kinds: #{part.operation} takes it otherwise than an earlier part",
-                  "rename one of them, such as #{part.renames.key(field.name) || field.name}: :another_name."
+                  rename_step(known, field, part)
+      end
+
+      # A rename makes the flow take two values, so it is offered only as that. Two aggregates' ids are always two.
+      def rename_step(known, field, part)
+        theirs = part.renames.key(field.name) || field.name
+        if known.kind && field.kind
+          return "rename one of them, such as #{theirs}: :another_name: they are two aggregates, so the flow takes two " \
+                 "separate values."
+        end
+
+        "if both parts mean one value, give it the same type and limits in both. If they mean two, rename one, such as " \
+          "#{theirs}: :another_name, and the flow takes two separate values."
+      end
+
+      # The one field that two declarations of a name make, or nil when no value fits both as declared. Only an
+      # operation's own id has a kind, its aggregate, so beside a plain id it is the one that is kept.
+      def one_value(known, field)
+        return known if known == field
+        return unless known.type == Id && field.type == Id
+        return known unless field.kind
+
+        field unless known.kind
       end
 
       # The flow's names for what a part answers: the id of its aggregate, unless it reads, then its own answers.
