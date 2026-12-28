@@ -557,13 +557,16 @@ spec: those that exist generate one, read its syntax, or process what TLC prints
 | **What a spec can say** | All of TLA+. Conformance reads a part of it. | That part, and rules about a step, such as "a deleted reply never changes" | What a module can say today. Rules about a step, or about several aggregates, would be new. |
 | **Speed,** on the largest spec of the trials (4.1 million states) | 3 min 14 s, with 4 workers | 15 min 31 s, with 1 | Not measured |
 | **To build** | Finding and running Java, and reading SANY's XML | A reader and a checker. The sketch of both has about 250 lines. | A way to write a spec apart from its module, those two new sorts of rule, and an export to Ruby |
-| **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC | The spec and the code share too much |
+| **Numbers** | Up to 32 bits. TLC stops with an error above that. | No limit | No limit |
+| **The main risk** | People give up at the installation | Pinky reads a spec differently from TLC. It happened once in the sketch. | The spec and the code share too much |
 
-**What was tried.** B was sketched, and run beside TLC on the ferry and on two leads' specs. It reached the same number
-of states on all three. Then one guard was taken out or changed at a time, nine times, and both gave the same verdict
-each time. For conformance, it gave the same tree as SANY for the four actions of the ferry, and the same answers for
-five versions of the module. C was tried on one small spec only. In all three, once the module is built, Pinky's search
-also reports a guard of the module that never refuses.
+**What was tried.** B was sketched, and run beside TLC on the ferry and on three leads' specs. It reached the same
+number of states on all four. Then thirteen variants were made, most with one guard taken out or changed, and both gave
+the same verdict each time. **The third lead's spec first showed a mistake in the sketch:** it took an action as
+possible where TLC rightly found it impossible, because two of its parts gave the same variable different values. It is
+corrected, and the comparison with TLC is what found it. For conformance, it gave the same tree as SANY for the four
+actions of the ferry, and the same answers for five versions of the module. C was tried on one small spec only. In all
+three, once the module is built, Pinky's search also reports a guard of the module that never refuses.
 
 **Would the mistakes from the trials still be found?**
 
@@ -571,16 +574,26 @@ also reports a guard of the module that never refuses.
 |---|---|---|---|
 | **A guard that can never refuse** | **Not by TLC,** which found no error. Pinky would have to add it. | Yes, tried: the sketch counts which condition refuses | Yes, tried: Pinky's search already reports it |
 | **A constant raised from 280 to 500** | Yes, by conformance: the number is in the spec | Yes, tried on the ferry's constant | Only if the spec writes the number itself. In Ruby, it could read the module's constant, and both would move together. |
+| **An action that can never run** | Not unless asked: TLC says "no error", and its `-coverage` option lists the action. Pinky would run it that way. | Yes, tried | Yes: Pinky's search already reports a call that no run had accepted |
+| **Tax on an order of 360.00 at 30%** | No: TLC stops, as the number passes 32 bits | Yes, tried, and at the largest price and rate too | Yes: Ruby's numbers have no limit |
+| **An order that says it was refunded, when none of its payments was,** or the reverse | Yes, by TLC | Yes, tried | Not today. It is a rule about several aggregates. |
 | **Answering a deleted reply,** once its guard is gone | Yes, in under a second | Yes, tried: in under a second | Not today. It is a rule about a step. On the module itself, Pinky's search ran for 493 seconds and didn't reach the case. |
 
+**Two gaps are the same in all three:**
+
+- **Conformance can't read a sum over several aggregates,** such as an order's payments added up. A and B check such a
+  rule on the spec, and the report has to name it as not compared with the module.
+- **A check only tries the values it is given.** With amounts of 1 and 2 cents and a shipping fee of 500, no order was
+  ever paid, and a real rounding mistake passed. Better values find it, whatever does the checking.
+
 **The maintainer recommends B.** It keeps TLA+, which was the choice, and removes the installation, which three of the
-four leads said they would need. It also gives a better answer in one case: a guard that can never refuse. Three
-conditions come with it:
+four leads said they would need. It also has no limit on numbers, which matters for amounts of money. Naming what never
+ran or never refused isn't a reason to choose it, since A can be made to do that too. Three conditions come with it:
 
 - **Anything the reader doesn't know is an error,** with its line, as already said above. The sketch isn't strict
   enough: it accepts two mixes of operators without parentheses that SANY refuses.
-- **Pinky's own tests compare it with SANY and TLC,** on every example. So Java is needed where Pinky is built, and
-  nowhere else.
+- **Pinky's own tests compare it with SANY and TLC,** on every example and on the leads' specs. The mistake above shows
+  why. So Java is needed where Pinky is built, and nowhere else.
 - **"Eventually" is reported as not checked,** never as passed. TLC stays the way to check it.
 
 **What B costs is time, for Pinky and for whoever waits.** It is one more checker to maintain, about five times slower
@@ -687,8 +700,8 @@ slice of several aggregates, and of the report only its counts and runs. The scr
   TLC when the ids are taken in order. With ids in any order, TLC reaches 989.
 - **The other two kinds of change** were tried on the same module: the refactor and its slip, against the export made
   before it, and the extension.
-- **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 251
-  lines, 104 of them for the reader. It knows nothing of "eventually", and can't read a text with an emoji yet. TLC's
+- **Reading and checking TLA+ in Ruby** was a second sketch, on Ruby 3.4 without YJIT, on a machine in use. It takes 261
+  lines, 103 of them for the reader. It knows nothing of "eventually", and can't read a text with an emoji yet. TLC's
   time on the largest spec is the one its author reported.
 - **The report's numbers** come from a module with three planted mistakes. Its layout was written by hand, and so were
   its `Fields` row and its `Next:` line.
@@ -846,4 +859,4 @@ It also asked for a way to find which reads answer a field. That isn't in this R
 
 **Sophie (decider)** then asked whether a Ruby gem could replace TLC, since TLC brings Java. None can. The maintainer
 first answered that doing without Java means doing without TLA+. That was wrong: a sketch in Ruby reads and checks the
-leads' own specs. "With or without Java" now compares three ways, and the choice is hers.
+specs of chirp, tickoff and storefront. "With or without Java" now compares three ways, and the choice is hers.
