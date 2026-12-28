@@ -683,8 +683,17 @@ class LevelsTest < Minitest::Test
     assert(found.vacuous.any? { |v| v.what == :always_true })
   end
 
-  # A rule that the prover can't follow gets no finding, and is never proved.
-  def test_a_tautology_that_the_prover_cannot_follow_is_not_proved
+  # Without min: it raises at zero and is never false, so the limit isn't what makes it true.
+  def test_a_tautology_that_only_raises_without_the_limits_is_vacuous
+    found = levels(stock(refusal: :not_reserved, min: 1) { |i| 100 / i.reserved == 100 / i.reserved })
+
+    assert_equal [:runtime, false, []], [found.rules.first.level, found.rules.first.pass?, found.rules.first.notes]
+    assert(found.vacuous.any? { |v| v.what == :always_true })
+  end
+
+  # A rule that the prover can't follow gets no vacuity finding. Here a step passes the unknown field to it, so it isn't
+  # proved either.
+  def test_a_tautology_that_the_prover_cannot_follow_in_a_step_is_not_proved
     rule = levels(counter { |c| c.n.bit_length >= 0 }).rules.first
 
     assert_equal [:searched, false, []], [rule.level, rule.pass?, rule.notes]
@@ -731,7 +740,7 @@ class LevelsTest < Minitest::Test
     end
   end
 
-  def stock(refusal:, &predicate)
+  def stock(refusal:, min: 0, &predicate)
     predicate ||= proc { |i| i.reserved >= 0 }
     Module.new do
       extend Pinky::Module
@@ -739,10 +748,10 @@ class LevelsTest < Minitest::Test
       opened = const_set(:Opened, Class.new(Pinky::Event))
       taken = const_set(:Taken, Class.new(Pinky::Event))
       item = const_set(:Item, Class.new(Pinky::Aggregate) {
-        field :reserved, Integer, min: 0
+        field :reserved, Integer, min: min
         invariant("no unit leaves the reserved ones that wasn't reserved", refusal:, &predicate)
         evolve do
-          creates(opened) { |_| new(reserved: 1) }
+          creates(opened) { |_| new(reserved: min + 1) }
           on(taken) { |i, _| i.with(reserved: i.reserved - 1) }
         end
       })
@@ -755,7 +764,7 @@ class LevelsTest < Minitest::Test
         const_set(name, Class.new(Pinky::Operation) {
           changes item
           emits taken
-          requires("a unit is reserved", refusal: :not_reserved, next: "Reserve one.") { |i, _| i.reserved.positive? }
+          requires("a unit is reserved", refusal: :not_reserved, next: "Reserve one.") { |i, _| i.reserved > min }
           define_method(:decide) { |_item, _input| [taken.new] }
         })
       end
