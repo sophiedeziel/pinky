@@ -1,0 +1,30 @@
+module Pinky
+  module Internal
+    module TLA
+      class SANY
+        PROGRAM: String
+        OPTIONS: Array[String]
+        READ: Integer
+        MISTAKE: Integer
+        CHARACTER: Integer
+        NOISE: Regexp
+        UNHELD: Regexp
+        TEXT: Regexp
+        FORM_FEED: Regexp
+
+        @tools: Tools
+
+        def self.messages: (String text) -> String
+
+        def initialize: (Java java, ?tools: Tools) -> void
+        def xml: (String spec, ?timeout: Integer | Float) -> String
+
+        private
+
+        def whole: (String xml, String spec) -> String
+        def places: (String spec) -> String?
+        def unheld?: (String line) -> bool
+      end
+    end
+  end
+end

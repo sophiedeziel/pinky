@@ -1,0 +1,23 @@
+module Pinky
+  module Internal
+    module TLA
+      class Java < Data
+        # ENV, or a Hash in its place.
+        interface _Environment
+          def fetch: (String name, String default) -> String
+        end
+
+        OLDEST: Integer
+        PATIENCE: Integer
+
+        attr_reader program: String
+        attr_reader version: Integer
+
+        def self.new: (program: String, version: Integer) -> instance
+        def self.find: (?env: _Environment, ?fetched: Array[String]) -> Java
+        def self.try: (String program) -> (Java | String)
+        def self.candidates: (_Environment env, Array[String] fetched) -> Array[String]
+      end
+    end
+  end
+end

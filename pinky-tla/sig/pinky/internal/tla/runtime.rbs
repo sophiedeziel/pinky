@@ -1,0 +1,23 @@
+module Pinky
+  module Internal
+    module TLA
+      module Runtime
+        # Writes a download to a path, once it is checked.
+        type fetching = ^(Download, String) -> void
+
+        RELEASE: String
+        FROM: String
+        DOWNLOADS: Hash[String, Download]
+
+        def self.download: (String machine, Integer size, String sha256) -> Download
+        def self.fetched: (?folder: String) -> Array[String]
+        def self.fetch: (?folder: String, ?machine: String, ?fetch: fetching) -> Java
+        def self.folder: (?env: Java::_Environment) -> String
+        def self.machine: (?String platform) -> String
+        def self.unpack: (Download download, String fresh, fetching fetch) -> String
+        def self.put_in_place: (String unpacked, String folder) -> void
+        def self.working: (String folder) -> Java?
+      end
+    end
+  end
+end

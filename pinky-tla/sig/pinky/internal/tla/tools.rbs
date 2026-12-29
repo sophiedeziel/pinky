@@ -1,0 +1,23 @@
+module Pinky
+  module Internal
+    module TLA
+      class Tools
+        JAR: String
+        SHA256: String
+        STANDARD: Array[String]
+        UTF8: Array[String]
+
+        @java: Java
+        @jar: String
+
+        def initialize: (Java java, ?jar: String) -> void
+        def run: (String program, String spec, timeout: Integer | Float) { (String scratch) -> Array[String] } -> Command::Done
+
+        private
+
+        def check_jar: () -> void
+        def check_spec: (String spec) -> void
+      end
+    end
+  end
+end

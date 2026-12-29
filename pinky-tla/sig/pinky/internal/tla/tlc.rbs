@@ -1,0 +1,38 @@
+module Pinky
+  module Internal
+    module TLA
+      class TLC
+        class Result < Data
+          attr_reader broken: Symbol?
+          attr_reader messages: Messages
+
+          def self.new: (broken: Symbol?, messages: Messages) -> instance
+          def pass?: () -> bool
+        end
+
+        PROGRAM: String
+        OPTIONS: Array[String]
+        BROKEN: Hash[Integer, Symbol]
+        NO_ERROR: Integer
+        COUNTS: Integer
+        FINISHED: Integer
+        FALSE_ASSUME: Integer
+        PASSED: Integer
+        FOUND: Hash[Integer, Symbol]
+
+        @tools: Tools
+
+        def initialize: (Java java, ?tools: Tools) -> void
+        def check: (String spec, config: String, timeout: Integer | Float) -> Result
+
+        private
+
+        def judge: (Process::Status status, Messages messages) -> Result?
+        def saw_everything?: (Messages messages) -> bool
+        def reason: (Messages messages, String err) -> String
+        def unread?: (Messages messages) -> bool
+        def next_step: (Messages messages) -> String
+      end
+    end
+  end
+end
