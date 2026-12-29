@@ -70,10 +70,13 @@ module Pinky
       # such a file is seen the same way, if it is done by then.
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         Ending.refused do
-          ATTEMPTS.times do
-            before = stood_on
-            result = attempt(modules, bounds, levels, solver)
-            return result if stood_on == before
+          # One solver for every attempt, so that what made a discarded one unsteady is still said (Solver#unsteady).
+          Prover::Solver.open(**solver) do |z3|
+            ATTEMPTS.times do
+              before = stood_on
+              result = attempt(modules, bounds, levels, z3)
+              return result if stood_on == before
+            end
           end
           raise Violation, "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
                            "Next: take out what reopens them, refines them or mixes into them while the code runs."
@@ -81,7 +84,7 @@ module Pinky
       end
 
       # One search and one proof of the modules.
-      def self.attempt(modules, bounds, levels, solver)
+      def self.attempt(modules, bounds, levels, z3)
         reached = Reached.new
         search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
         judged = case levels
@@ -89,7 +92,7 @@ module Pinky
                  when bounds then search
                  else Search.run(*modules, bounds: levels)
                  end
-        Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3, judged).run }
+        new(modules, search, reached, z3, judged).run
       end
 
       # What of Ruby's own a check stands on: why no code can be followed, and what answers for Integer and String. A
