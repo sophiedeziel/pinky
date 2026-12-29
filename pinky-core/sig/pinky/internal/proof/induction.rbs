@@ -2,6 +2,7 @@ module Pinky
   module Internal
     class Proof
       class Induction
+        MADE_IN: String
         BATCH: Integer
 
         @operation: singleton(Operation)
@@ -25,6 +26,7 @@ module Pinky
 
         def creates?: () -> bool
         def step: (Array[Prover::SymbolicInteger] integers) -> bool
+        def own_reader?: () -> bool
         def conclude: (Prover::Path path) -> (Finding | gap | nil)
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)

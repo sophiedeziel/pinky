@@ -75,6 +75,9 @@ module Pinky
       # With `only`, as in `judge`.
       def unguarded(before, input, only: nil) = wrong_status(before) || play(before, input, only)
 
+      # Whether the status guard refuses the call from this state, before any other guard is asked.
+      def refuses?(before) = !wrong_status(before).nil?
+
       # The first rule that this step breaks, or nil.
       def broken_rule(before, after, input) = broken_rules(before, after, input).first
 
