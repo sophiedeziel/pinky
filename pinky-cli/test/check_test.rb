@@ -153,6 +153,15 @@ class CheckTest < Minitest::Test
     assert_match(/^The check failed: 1 problem,/, said)
   end
 
+  # With bounds of its own, Cards has a search beside that of Passes, and each finds the run.
+  def test_a_run_that_two_searches_find_is_one_problem
+    linked(holds: "card.n != 6")
+    write("pinky.yml", "search:\n  modules:\n    Cards:\n      steps: 3\n")
+    said = assert_code(1, /^The check failed: 1 problem,/)
+
+    assert_equal 2, said.scan(/^  Searched up to \d steps/).size
+  end
+
   # Each check reads the folder that pnk started in, whatever app.rb does (storefront, on #232).
   def test_an_app_that_changes_folder_is_checked_all_the_same
     files = Dir.glob("app/passes/**/*.rb", base: @folder).sort_by { |file| [file.include?("events") ? 0 : 1, file] }
