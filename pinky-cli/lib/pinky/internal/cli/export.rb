@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "pathname"
 
 module Pinky
   module Internal
@@ -19,6 +20,7 @@ module Pinky
           aggregate = find(name)
           home = name.rpartition("::").first.gsub("::", "_")
           files = %w[tla cfg].map { |type| File.join(folder, "#{home}.#{type}") }
+          refuse_inside_app(folder, name, home)
           refuse(files, name)
           bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
           export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:) }
@@ -64,6 +66,21 @@ module Pinky
 
           meant = Names.closest(name, names.map(&:to_sym)) || names.find { |one| one.split("::").last == name }
           raise Failure.new("The app has no aggregate #{name}.#{" Did you mean #{meant}?" if meant}", "write the full name of one: #{names.join(", ")}.")
+        end
+
+        # Pinky loads every file under app/ and refuses one that it can't place, so the app wouldn't load any more.
+        def self.refuse_inside_app(folder, name, home)
+          inside = "#{App.folder}/app"
+          # The folder may not be there yet, so its nearest one that is there says where it is. Compared as files, whatever their case.
+          return unless File.exist?(inside) && nearest(full(folder)).ascend.any? { |one| File.identical?(one, inside) }
+
+          raise Failure.new("#{folder} is inside app/, where Pinky loads every file, so the app wouldn't load with a spec there.",
+                            "write it elsewhere: pnk export tla #{name} --to #{free(home)}.")
+        end
+
+        def self.nearest(path)
+          path = File.dirname(path) until File.exist?(path)
+          Pathname.new(File.realpath(path))
         end
 
         def self.refuse(files, name)
@@ -151,7 +168,7 @@ module Pinky
             puts "Next: read #{files.first}, and correct what isn't what you meant."
           end
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :take_away, :report
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :take_away, :report
       end
     end
   end

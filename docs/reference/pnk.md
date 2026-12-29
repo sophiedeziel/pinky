@@ -257,6 +257,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   Next: change that file by hand. To copy from a new export, write one elsewhere: pnk export tla Crossings::Sailing --to tmp/spec.
   ```
 
+- a folder inside `app/`, where Pinky loads every file: the app wouldn't load with a spec there;
 - a bundle without `pinky-tla`, or a machine without Z3;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.

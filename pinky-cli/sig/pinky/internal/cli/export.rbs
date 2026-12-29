@@ -10,6 +10,8 @@ module Pinky
         private def self.require_tla: () -> void
         private def self.modules: () -> Array[::Module & Pinky::Module]
         private def self.find: (String name) -> kind
+        private def self.refuse_inside_app: (String folder, String name, String home) -> void
+        private def self.nearest: (String path) -> Pathname
         private def self.refuse: (Array[String] files, String name) -> void
         private def self.exists: (String file, String name, ?String? alone) -> Failure
         private def self.free: (String home) -> String

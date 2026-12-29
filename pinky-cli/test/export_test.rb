@@ -156,6 +156,55 @@ class PnkExportTest < Minitest::Test
     assert_checked
   end
 
+  # Pinky loads every file under app/, so a spec there would stop the app from loading (found by chirp on #247).
+  def test_a_folder_inside_app_is_refused
+    FileUtils.mkdir_p(path("tmp"))
+    File.symlink(path("app/passes"), path("tmp/link"))
+    ["app", "app/passes", "app/new/deep", "./app/", "app/../app/x", "tmp/link", "tmp/link/new", path("app/x"), *("APP/x" if File.exist?(path("APP")))].each do |inside|
+      err = assert_no_answer(%r{is inside app/}, "export", "tla", "Passes::Pass", "--to", inside)
+      assert_match(%r{^Next: .*pnk export tla Passes::Pass --to tmp/spec\.$}, err, inside)
+    end
+    refute_path_exists path("app/new")
+    # A name that only starts the same is another folder, and the app still loads.
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "app2/app").last
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    assert_checked
+  end
+
+  def test_what_stops_the_export_has_a_next_step
+    assert_no_answer(/z3/i, "export", "tla", "Passes::Pass", env: { "PATH" => path("nothing") })
+    # Something that isn't Pinky's own message isn't given a next step that it doesn't have.
+    out, err, code = meanwhile("raise ArgumentError, 'a mistake of Pinky'", "export", "tla", "Passes::Pass")
+    assert_equal ["", 2], [out, code]
+    assert_match(/a mistake of Pinky \(ArgumentError\)/, err)
+    refute_match(/^Next:/, err)
+    assert_empty files
+  end
+
+  # Another file that is missing isn't pinky-tla.
+  def test_a_missing_file_of_another_gem_is_not_taken_for_pinky_tla
+    broken = path("broken")
+    FileUtils.mkdir_p(broken)
+    File.write("#{broken}/pinky-tla.rb", 'require "not_there"')
+    _, err, = pnk("export", "tla", "Passes::Pass", libraries: ["-I#{broken}", *LIBRARIES.first(2)])
+
+    assert_match(/not_there/, err)
+    refute_match(/needs the gem pinky-tla/, err)
+  end
+
+  # What TLC won't try is said by the command too, as the .cfg does.
+  def test_what_is_not_tried_is_listed
+    fields = (1..9).map { |at| "field :n#{at}, Integer, min: 1, max: 9" }.join("; ")
+    issue = path("app/passes/operations/issue.rb")
+    File.write(issue, File.read(issue).sub("field :rides, Integer, min: 1") { |rides| "#{rides}; #{fields}" })
+    out, err, code = pnk("export", "tla", "Passes::Pass")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{^In spec/Passes\.cfg:$}, out)
+    assert_match(/^ +Issue_n1: .*any above 9/, out)
+    out[/^In spec.*?(?=^(?:Next|Not followed))/m].lines.drop(1).each { |line| assert_includes File.read(path("spec/Passes.cfg")), line.strip }
+  end
+
   # As pnk check does, whatever the app does with the current folder.
   def test_the_folder_is_the_one_that_pnk_started_in
     FileUtils.mkdir_p(path("elsewhere"))
