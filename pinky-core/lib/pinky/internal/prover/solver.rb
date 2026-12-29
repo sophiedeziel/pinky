@@ -17,11 +17,16 @@ module Pinky
         # In seconds, for one question. Only for a Z3 that stops responding. IO#timeout would do, but it can crash
         # Ruby 3.3 ("[BUG] rb_sys_fail_path_in").
         TIMEOUT = 120
+        AGAIN = "run the check again when the machine is less busy"
         # Replaces what an equality defines before solving. In the prototype, two questions about a refund went from
         # unfinished after 20 seconds to settled at once (docs/design/proofs.md, "A deterministic limit").
         CHECK = "(check-sat-using (then simplify solve-eqs smt))"
         OUT_OF_WORK = /canceled|resource limit/
         private_constant :CHECK, :OUT_OF_WORK
+
+        # The first failure that another run may not have, or nil: Z3's clock ran out, or a clock or another thread stopped a
+        # walk. Z3's limit of work isn't one, nor that it gives up: it does so on the same questions on every machine.
+        attr_reader :unsteady
 
         def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
           solver = new(command:, max_work:, timeout:)
@@ -36,6 +41,16 @@ module Pinky
           @command = command
           @max_work = max_work
           @timeout = timeout
+          @unsteady = nil
+        end
+
+        # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
+        # only want a yes or a no.
+        def paths(*unknowns, &code)
+          Exploration.paths(*unknowns, &code).each do |path|
+            outcome = path.outcome
+            @unsteady ||= outcome if outcome.is_a?(NoTranslation) && outcome.unsteady
+          end
         end
 
         # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
@@ -46,7 +61,9 @@ module Pinky
             answered = true
             answer
           rescue Timeout::Error
-            Unsettled.new("Z3 took more than #{@timeout} seconds")
+            late = Unsettled.new(reason: "Z3 took more than #{@timeout} seconds", next_step: AGAIN)
+            @unsteady ||= late
+            late
           ensure
             # What Z3 still has to say must never be read as the answer to the next question.
             close unless answered

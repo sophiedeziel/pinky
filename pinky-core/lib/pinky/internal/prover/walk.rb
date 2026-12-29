@@ -66,8 +66,8 @@ module Pinky
           @answers.fetch(condition) { @answers[condition] = answer(condition) }
         end
 
-        def stop(reason, kind: :cannot, next_step: REWRITE)
-          failed = note(reason, kind:, next_step:)
+        def stop(reason, kind: :cannot, next_step: REWRITE, unsteady: false)
+          failed = note(reason, kind:, next_step:, unsteady:)
           raise Stopped, failed if here?
 
           raise StoppedElsewhere, failed
@@ -79,10 +79,10 @@ module Pinky
           stop(KEPT, next_step: PURE)
         end
 
-        # Settles how this path ends, and lets the code run on until its next question.
-        def note(reason, kind: :cannot, next_step: REWRITE)
+        # Settles how this path ends, and lets the code run on until its next question. What another thread does is chance.
+        def note(reason, kind: :cannot, next_step: REWRITE, unsteady: false)
           @ended_elsewhere ||= !here? # Also after a failure of its own: the code may wait for that thread.
-          @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
+          @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:, unsteady: unsteady || !here?)
         end
 
         # Whether another thread ended this walk, so that the code may be waiting for an answer that never comes.
@@ -98,7 +98,7 @@ module Pinky
           return if @failure
 
           @impure = true
-          @failure = stopped.failure
+          @failure = here? ? stopped.failure : stopped.failure.with(unsteady: true)
         end
 
         def finish
