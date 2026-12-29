@@ -43,14 +43,6 @@ module Pinky
           Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end
 
-        # Why this check may give other levels on another run, or nil. Looked at last, since each guarantee may walk
-        # through the code and ask Z3 too.
-        def unsteady
-          found = @solver.unsteady or return
-          reason = found.is_a?(Prover::NoTranslation) ? "the prover stopped following the code at #{found.location}: #{found.reason}" : found.reason
-          Levels::Unsteady.new(reason:, next_step: found.next_step)
-        end
-
         private
 
         # What comes after the place where a walk stopped was never followed, and a file that it would load can change what
@@ -83,6 +75,13 @@ module Pinky
         def bounds_of(search)
           Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
                              exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
+        end
+
+        # Looked at last, since each guarantee may walk through the code and ask Z3 too.
+        def unsteady
+          found = @solver.unsteady or return
+          reason = found.is_a?(Prover::NoTranslation) ? "the prover stopped following the code at #{found.location}: #{found.reason}" : found.reason
+          Levels::Unsteady.new(reason:, next_step: found.next_step)
         end
 
         # A rule is proved when every step proves it and nothing shows it checks nothing; searched when no run broke it and

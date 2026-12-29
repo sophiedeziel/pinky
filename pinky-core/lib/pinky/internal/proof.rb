@@ -236,7 +236,7 @@ module Pinky
         made = leveling.levels
         # Last, so that nothing which these walks leave behind in the app's objects reaches a level.
         walk_for_files
-        [made.with(unsteady: leveling.unsteady), leveling.elsewhere]
+        [made, leveling.elsewhere]
       end
 
       # A file that the app's code reads in a walk that no rule makes leaves no answer too (FileWalks).
