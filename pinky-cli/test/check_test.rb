@@ -230,6 +230,50 @@ class CheckTest < Minitest::Test
     assert_code(1, /^The check failed: 2 problems, listed above\. All in Crossings: nothing has to be corrected in Passes\.$/)
   end
 
+  # The guard of UseRides loads a file for an input of 77, which only the proof gives: the search before it was made with
+  # Ruby's own Integer#abs (#198, #228).
+  def loads_during_the_proof(file)
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    write("lib/lazy.rb", "#{file}\nmodule Lazy\n  def self.kept(rides) = rides\nend\n")
+    write("app.rb", "autoload :Lazy, File.join(__dir__, \"lib/lazy.rb\")\n#{read("app.rb")}")
+    change(USE, GUARD, "(input.rides == 77 ? Lazy.kept(input.rides) : input.rides.abs) <= pass.rides_left")
+  end
+
+  def test_a_file_loaded_during_the_check_gives_the_report_of_the_second_attempt
+    loads_during_the_proof("class Integer\n  def abs = 0\nend")
+    said = assert_code(1, /^Problem 1\. A rule breaks: a pass never has fewer than zero rides left/)
+
+    # With the changed abs, the guard lets every call through. Every search has to be one of the second attempt: in the
+    # first one, the guard did refuse.
+    assert_match(/the guard "the pass has enough rides" of Passes::UseRides never refused a call/, said)
+  end
+
+  def test_only_the_attempt_that_counts_is_in_the_costs
+    calls = -> { check.first[/Passes::UseRides +(\d+) calls/, 1] }
+    loads_during_the_proof("")
+    once = calls.call
+    # An own method that nothing calls: the check is made again, and finds the same.
+    write("lib/lazy.rb", "class Integer\n  def never_called = 0\nend\n#{read("lib/lazy.rb")}")
+
+    refute_nil once
+    assert_equal once, calls.call
+  end
+
+  def test_an_attempt_that_is_over_is_said_only_after_its_progress
+    planned = Internal::CLI::Settings.new("", [Counted]).searches.first
+    progress = Check::Progress.new(planned)
+    progress.called(Counted::Make, 10, 1.0)
+    assert_silent { progress.again }
+    assert_empty progress.costs
+
+    progress.instance_variable_set(:@next, 0)
+    _, err = capture_io do
+      progress.reached(10, 1)
+      progress.again
+    end
+    assert_match(/states so far.*\n.*so all of CheckTest::Counted is checked again\.\n\z/, err)
+  end
+
   def test_the_slowest_operation_comes_first
     planned = Internal::CLI::Settings.new("", [Counted]).searches.first
     progress = Check::Progress.new(planned)

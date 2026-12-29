@@ -62,7 +62,7 @@ class ProofTest < Minitest::Test
   def test_a_check_tells_how_far_it_is
     heard = []
     watch = Object.new
-    %i[reached called proving judged leveling].each { |name| watch.define_singleton_method(name) { |*given| heard << [name, *given] } }
+    %i[reached called again proving judged leveling].each { |name| watch.define_singleton_method(name) { |*given| heard << [name, *given] } }
     bounds = Pinky::Internal::Search::BOUNDS.with(steps: 2)
     watched = Proof.run(BANK, bounds:, watch:)
     said = heard.group_by(&:first)
@@ -73,6 +73,7 @@ class ProofTest < Minitest::Test
     assert_equal [[:proving, said[:judged].size]], said[:proving]
     assert_equal watched.claims.flat_map(&:steps).sum(&:paths), said[:judged].sum { |_, _, paths, _| paths }
     assert_equal :leveling, heard.last.first
+    assert_nil said[:again]
     assert_equal Proof.run(BANK, bounds:).levels.rules.map(&:level), watched.levels.rules.map(&:level)
   end
 

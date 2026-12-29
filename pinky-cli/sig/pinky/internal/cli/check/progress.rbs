@@ -22,10 +22,12 @@ module Pinky
           @next: Float
           @steps: Integer
           @judged: Integer
+          @said: bool
 
           attr_reader costs: Hash[called, Cost]
 
           def initialize: (Settings::Planned planned) -> void
+          def again: () -> void
           def reached: (Integer states, Integer covered) -> void
           def called: (called called, Integer calls, Float seconds) -> void
           def proving: (Integer steps) -> void

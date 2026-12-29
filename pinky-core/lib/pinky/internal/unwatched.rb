@@ -9,6 +9,8 @@ module Pinky
       def self.reached(states, covered) = nil
       # The search has made every call of an operation or a flow from one state.
       def self.called(called, calls, seconds) = nil
+      # The search and the proof start again, and what was told before counts for nothing (Proof.run).
+      def self.again = nil
       # The proof starts, with this many steps to judge: an operation against a rule each.
       def self.proving(steps) = nil
       # The proof has judged one of them.

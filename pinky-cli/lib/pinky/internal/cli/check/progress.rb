@@ -30,6 +30,13 @@ module Pinky
             @next = Unwatched.now + FIRST
             @steps = 0
             @judged = 0
+            @said = false
+          end
+
+          # The costs are those of the attempt that counts. Who has seen the first one's progress is told that it is over.
+          def again
+            @costs = {}
+            warn "The app's code changed Integer or String during the check, so all of #{@names} is checked again." if @said
           end
 
           def reached(states, covered)
@@ -41,7 +48,6 @@ module Pinky
             @costs[called] = cost.with(calls: cost.calls + calls, searching: cost.searching + seconds)
           end
 
-          # The proof may be made again, and then counts from the start.
           def proving(steps)
             @steps = steps
             @judged = 0
@@ -65,6 +71,7 @@ module Pinky
             return if now < @next
 
             @next = now + EVERY
+            @said = true
             warn yield
           end
         end
