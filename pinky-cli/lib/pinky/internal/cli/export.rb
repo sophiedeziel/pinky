@@ -82,10 +82,10 @@ module Pinky
 
         # A folder that has no spec of this module, whatever the one that was asked for is called.
         def self.free(home)
-          (1..).each do |number|
-            folder = "tmp/spec#{number if number > 1}"
-            return folder if %w[tla cfg].none? { |type| there?("#{folder}/#{home}.#{type}") }
-          end
+          number = 1
+          folder = "tmp/spec"
+          folder = "tmp/spec#{number += 1}" while %w[tla cfg].any? { |type| there?("#{folder}/#{home}.#{type}") }
+          folder
         end
 
         def self.there?(file) = full(file).then { |path| File.exist?(path) || File.symlink?(path) }
