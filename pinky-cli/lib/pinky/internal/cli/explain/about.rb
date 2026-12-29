@@ -1,0 +1,157 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module CLI
+      module Explain
+        # What one module does, in words. The facts are those of its contract, so that the two can't disagree. What a contract
+        # leaves out, the next step of a refusal and the part that an answer of a flow comes from, is read where it is declared.
+        class About
+          TYPES = { "Integer" => "a whole number", "String" => "a text", "Pinky::Id" => "an id" }.freeze
+          INVALID = "when an input is missing, unknown, of another type or past its limits"
+          private_constant :TYPES, :INVALID
+
+          def initialize(mod, check)
+            @module = mod
+            @check = check
+            @contract = Contract::Declared.new(mod, Contract::Check.new(modules: check.modules, search: check.search, proof: check.proof), nil).contract
+          end
+
+          def to_s = [title, *calls("everyone"), *calls("flows"), *statuses, *rules].join("\n\n")
+
+          private
+
+          def title
+            @contract.calls.empty? ? "#{@module.name} exposes nothing, so nobody can call it." : @module.name.to_s
+          end
+
+          def calls(to)
+            calls = @contract.calls.select { |call| call.to == to }
+            return [] if calls.empty?
+
+            [to == "everyone" ? "What anyone can call:" : "What only a flow can use:", *calls.map { |call| indented(call(call), 1) }]
+          end
+
+          def call(call)
+            # escape: a module says what a name stands for in a private method, as its calls do.
+            called = (_ = @module).__send__(:operation, call.name.to_sym)
+            lines = ["#{@module.name}.#{call.name}#{"(#{call.inputs.map { |input| "#{input.name}:" }.join(", ")})" if call.inputs.any?}: #{does(called)}"]
+            lines += call.inputs.map { |input| "  #{input.name}: #{typed(input)}" }
+            lines << "  It answers #{answers(call, called)}." if call.answers.any?
+            lines += parts(call)
+            lines << "  It refuses#{", in this order" if call.refusals.size > 1}:"
+            (lines + refusals(call, called).map { |line| "    #{line}" }).join("\n")
+          end
+
+          def does(called)
+            if called < Flow then "does all of its parts, or nothing"
+            elsif called < Listing then "lists every #{Names.words(called.aggregate)}#{" that meets its condition" if called.where}, in no promised order"
+            else "#{called.verb} #{article(Names.words(called.aggregate))}"
+            end
+          end
+
+          def typed(field)
+            of = field.of
+            limits = [*("at least #{field.min}" if field.min), *("at most #{field.max}" if field.max)]
+            [of ? "the id of #{article(worded(of))}" : TYPES.fetch(field.type, field.type), *(limits.join(" and ") if limits.any?)].join(", ")
+          end
+
+          # Of a flow, with the part each value comes from: an answer under a name that an earlier part used, such as another
+          # aggregate's id, shows here and nowhere else (RFC 0019).
+          def answers(call, called)
+            return "a list, each with #{list(call.answers.map(&:name))}" if call.kind == "listing"
+            return list(call.answers.map(&:name)) unless called < Flow
+
+            from = called.parts.each_with_index.flat_map { |part, at| part.answers.map { |name| [name.name, "part #{at + 1}, #{part.operation}"] } }.to_h
+            list(call.answers.map { |answer| "#{answer.name} (from #{from.fetch(answer.name)})" })
+          end
+
+          def parts(call)
+            parts = call.parts or return []
+
+            ["  Its parts, in order:", *parts.each_with_index.map do |part, at|
+              takes = part.takes.map { |taken| "#{taken.name} from #{taken.part ? "part #{taken.part}, as #{taken.answer}" : "the caller's #{taken.input}"}" }
+              "    #{at + 1}. #{part.operation}#{" takes #{list(takes)}" if takes.any?}"
+            end]
+          end
+
+          # In the order a call is judged. A flow's own input comes first, then what each part can refuse.
+          def refusals(call, called)
+            return [":invalid_input #{INVALID}"] if called < Listing
+            return refused(called, called.verb == :creates ? ["invalid_input"] : %w[invalid_input not_found]) if called < Operation
+
+            parts = call.parts || []
+            [":invalid_input #{INVALID}", *called.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
+              own = (recorded&.refusals || []) & %w[invalid_input not_found]
+              refused(part.operation, own).map { |line| "part #{at + 1}: #{line}" }
+            end]
+          end
+
+          # What an operation refuses: `own` are Pinky's codes that it can give here, and then come its guards.
+          def refused(operation, own)
+            pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input #{INVALID}" }
+            [*pinkys, *status_guard(operation), *operation.guards.map { |guard| ":#{guard.refusal} unless #{guard.sentence}#{advice(guard.next || rule_next(operation, guard))}" }]
+          end
+
+          # A guard with no next: of its own gives that of a rule with its code (RFC 0008).
+          def rule_next(operation, guard)
+            [*operation.aggregate.invariants, *operation.postconditions, *operation.aggregate.machine].find { |rule| rule.refusal == guard.refusal && rule.next }&.next
+          end
+
+          def status_guard(operation)
+            machine = operation.aggregate.machine
+            return [] unless machine && operation.verb == :changes
+
+            allowed = machine.statuses.select { |status| operation.emits.any? { |event| machine.allows?(status, event) } }
+            return [] if allowed == machine.statuses
+
+            code, next_step = machine.refusal_for(operation.emits.fetch(0))
+            [":#{code} unless the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}#{advice(next_step)}"]
+          end
+
+          def advice(text) = text ? ". Next: #{text}" : ""
+
+          def statuses
+            @contract.aggregates.filter_map do |aggregate|
+              machine = aggregate.machine or next
+              moves = machine.moves.map do |move|
+                from = move.from ? "from #{move.from}" : "when it is created"
+                "  #{from}, #{worded(move.event)}#{move.to ? " leads to #{move.to}" : " leaves it there"}"
+              end
+              ["The #{machine.name} of #{article(worded(aggregate.name))}:", *moves].join("\n")
+            end
+          end
+
+          def rules
+            rules = @check.rules.select { |rule| Contract.in?(rule.on, @module) }
+            return ["It has no rule."] if rules.empty?
+
+            [["What must stay true, and how strongly that is known:", *rules.map do |rule|
+              "  #{rule.sentence} (#{rule.on.name.to_s.delete_prefix("#{@module.name}::")})\n    #{strength(rule)}"
+            end].join("\n")]
+          end
+
+          def strength(rule)
+            said = case rule.level
+                   when :proved then "Proved: no call can break it, whatever the state and the input."
+                   when :searched then "#{rule.words[0].to_s.upcase}#{rule.words[1..]}: no run broke it. A longer one, or another value, still might."
+                   when :runtime then "Checked at runtime only: a call that breaks it stops, and stores nothing."
+                   else "#{rule.words}."
+                   end
+            rule.accept ? "#{said} The app accepts #{rule.accept}, because: #{rule.because}" : said
+          end
+
+          # A class's own name in words, from its name: "rides used" for `Passes::RidesUsed`.
+          def worded(name) = Names.snake(name.split("::").last.to_s).name.tr("_", " ")
+          def article(noun) = "#{noun.match?(/\A[aeiou]/) ? "an" : "a"} #{noun}"
+          def indented(text, by) = text.lines(chomp: true).map { |line| "#{"  " * by}#{line}" }.join("\n")
+
+          def list(names)
+            *first, last = names
+            first.empty? ? last.to_s : "#{first.join(", ")} and #{last}"
+          end
+        end
+      end
+    end
+  end
+end
