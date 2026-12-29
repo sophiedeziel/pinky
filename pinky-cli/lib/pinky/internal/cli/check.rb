@@ -22,11 +22,18 @@ module Pinky
 
           # What to do about calls that no run accepted or made, when `cause` may have hidden them (Vacuous). More steps come
           # first: they show longer runs, where more of a kind makes every step larger. Trying only the limits of the inputs
-          # lets a search go further, at a price, so the price is said, and so is that of trying more again (RFC 0017).
+          # lets a search go further, at a price, so the price is said, and so is that of trying more again (RFC 0017). But when
+          # inputs were left out, the missing one may be among them, so `inputs:` comes before all else (RFC 0023).
           def further(cause)
             now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
             raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
             raise_bounds = raised.empty? ? "" : "raise #{raised.join(" or ")} in pinky.yml.#{limits_only}"
+            inputs = search.raise_inputs if cause.include?(:inputs)
+            if inputs
+              then_bounds = " If that doesn't help, check the guards and the limits of the inputs. If they are right, #{raise_bounds}" if raised.any?
+              return bounds.next_step("#{inputs}#{then_bounds}", bound: true)
+            end
+
             "check the guards and the limits of the inputs. If they are right, #{bounds.next_step(raise_bounds, bound: raised.any?).delete_suffix(" Otherwise, ")}"
           end
 
@@ -66,7 +73,9 @@ module Pinky
                               "name one after exposes, in the module's file.")
           end
 
+          signatures = SignatureFiles.new(name)
           verdict = Verdict.new(results(planned), unloaded)
+          signatures.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -108,7 +117,7 @@ module Pinky
         def self.called(mod)
           # escape: a module says what a name stands for in a private method, as its calls do.
           home = _ = mod
-          mod.exposes.map { |name| home.__send__(:operation, name) }.reject { |called| called < Listing }
+          mod.exposes.map { |name| home.__send__(:_operation, name) }.reject { |called| called < Listing }
         end
 
         def self.calls?(mod) = called(mod).any?
@@ -143,7 +152,6 @@ module Pinky
           problem, next_step = error.message.split("\nNext: ", 2)
           [problem.to_s, next_step || otherwise]
         end
-        private_class_method :told
       end
     end
   end
@@ -153,3 +161,4 @@ require_relative "check/progress"
 require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
+require_relative "check/signature_files"

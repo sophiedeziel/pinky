@@ -12,6 +12,10 @@ module Pinky
       # Pinky's own refusal codes. All the others belong to the app (RFC 0008, "Calling an app").
       PINKY_REFUSALS = %i[invalid_input not_found].freeze
 
+      # Ruby's own words, which can't name a value of a block or of a method.
+      RUBYS = %w[alias and begin break case class def do else elsif end ensure false for if in module next nil not or redo rescue retry return
+                 self super then true undef unless until when while yield].freeze
+
       # Raises if no input may be called `name`. Every place that names an input calls it: `input { field … }`, and
       # a flow's renames.
       def self.check_input(name)
@@ -56,6 +60,12 @@ module Pinky
         end
 
         snake(kind.name.split("::").last).name.tr("_", " ")
+      end
+
+      # What an example calls the state of an aggregate, beside the input: "order_line, input".
+      def self.state(kind)
+        name = words(kind).tr(" ", "_")
+        name == "input" || RUBYS.include?(name) ? "state" : name
       end
 
       # Raises unless `sentence` can name a guard or a rule, which are known by their sentences (RFC 0008).

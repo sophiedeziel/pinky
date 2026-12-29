@@ -131,7 +131,7 @@ module Pinky
         Layout.unchecked.clear
         Layout.loaded = folder
         Layout.modules.concat(modules - Layout.modules)
-        modules.each { |mod| mod.__send__(:loaded_from, folder) }
+        modules.each { |mod| mod.__send__(:_loaded_from, folder) }
       end
 
       private
@@ -212,10 +212,8 @@ module Pinky
                       "open the module, then the class: module #{home}, and the class inside it."
                     elsif (misplaced = in_module_file(source, path, missing))
                       misplaced
-                    elsif (written = shared_constant(source, path, missing))
-                      name = missing.split("::").last
-                      "move #{name} from #{written} to the module's file, app/#{source.home}.rb. " \
-                      "Every class of the module then finds it as #{name}."
+                    elsif (shared = shared_constant(source, path, missing))
+                      shared
                     elsif source.kind.is_a?(Symbol)
                       "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
                     else
@@ -244,8 +242,8 @@ module Pinky
         "move #{found}, #{kind.one}, to #{Layout.place(kind, mod.to_s, name.to_s)}." if kind
       end
 
-      # The file of the module's folder that gives the missing constant its value, if one does: classes share it, so it goes
-      # in the module's file (#106). Read from the file, since it may not be loaded yet.
+      # What to do when files of the module's folder give the missing constant a value: classes share it, so it goes in the
+      # module's file (#106). Read from the files, since they may not be loaded yet.
       def shared_constant(source, path, missing)
         *inside, name = missing.split("::")
         return unless name && inside.first && Names.snake(inside.fetch(0)).name == source.home
@@ -255,7 +253,34 @@ module Pinky
         folder = "app/#{source.home}"
         return unless File.directory?("#{@folder}/#{folder}")
 
-        files(folder).find { |file| assigns?(file, name) }
+        found = files(folder).to_h { |file| [file, assigned(file, name)] }.reject { |_, values| values.empty? }
+        return if found.empty?
+
+        # Only one of the classes may have forgotten its own, and would then take another's value without a word (#216).
+        several = found.sum { |_, values| values.size } > 1
+        from = found.keys.join(" and ")
+        classes = found.values.flatten.flat_map { |value| classes_named(value, source.home) }.uniq
+        share = share(name, several ? "one" : "#{name} from #{from}", source.home, classes)
+        return share unless several
+
+        "choose the #{name} that #{path} needs, since #{from} #{found.size > 1 ? "each assign one" : "assigns several"}. " \
+        "For a value of its own, assign #{name} in #{path}, above the line that reads it. To share one, #{share}"
+      end
+
+      # How the module's classes share a constant. The module's file loads before `classes`, which its value names, so a
+      # constant there can't name them, and a method can (RFC 0013).
+      def share(name, what, home, classes)
+        file = "the module's file, app/#{home}.rb"
+        return "move #{what} to #{file}. Every class of the module then finds it as #{name}." if classes.empty?
+
+        mod = module_of(home)
+        method = Names.snake(name).name
+        # `def self.name` would replace Ruby's own.
+        method = "shared_#{method}" if mod.respond_to?(method, true)
+        later = classes.reject { |one| mod&.const_defined?(one, false) }
+        "write #{what} as a method in #{file}: def self.#{method}. A constant there can't name #{classes.join(" and ")}, which #{classes.size > 1 ? "load" : "loads"} later. " \
+        "Every class of the module then calls #{mod}.#{method}" \
+        "#{", but only in code that a call runs, such as decide, since #{later.join(" and ")} #{later.size > 1 ? "aren't" : "isn't"} loaded yet here either" if later.any?}."
       end
 
       def written_in?(constant, path)
@@ -263,29 +288,50 @@ module Pinky
         file ? File.identical?(file, "#{@folder}/#{path}") : false
       end
 
-      # Whether the file's code assigns the constant where the classes of a module could share it: at the top, in a module's
-      # body, or in the body of a class of the module. Not a nested class's own, nor text such as a heredoc or what is
-      # between =begin and =end. A name with a small letter counts only for a Data or a Struct, since
-      # `RecordOffline = recording(:offline)` may be an operation. Not for a file that doesn't parse.
-      def assigns?(path, name)
+      # The values that the file's code assigns to the constant where the classes of a module could share it: at the top, in a
+      # module's body, or in the body of a class of the module. Not a nested class's own, nor text such as a heredoc or what
+      # is between =begin and =end. A name with a small letter counts only for a Data or a Struct, since
+      # `RecordOffline = recording(:offline)` may be an operation. None for a file that doesn't parse.
+      def assigned(path, name)
         text = File.read("#{@folder}/#{path}", encoding: "UTF-8")
-        return false unless text.include?(name)
+        return [] unless text.include?(name)
 
         # Only here, where the load has failed: no app pays for it otherwise.
         require "prism"
         parsed = Prism.parse(text)
-        return false unless parsed.success?
+        return [] unless parsed.success?
 
-        shared_nodes(parsed.value.statements, 0).any? do |node|
+        shared_nodes(parsed.value.statements, 0).filter_map do |node|
           case node
           when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode
-            node.name.name == name && (!name.match?(/[a-z]/) || node.value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/))
+            node.value if node.name.name == name && (!name.match?(/[a-z]/) || data?(node.value))
           when Prism::MultiWriteNode
-            !name.match?(/[a-z]/) && node.lefts.any? { |left| left.is_a?(Prism::ConstantTargetNode) && left.name.name == name }
-          else
-            false
+            node.value if !name.match?(/[a-z]/) && node.lefts.any? { |left| left.is_a?(Prism::ConstantTargetNode) && left.name.name == name }
           end
         end
+      end
+
+      def data?(value) = value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/)
+
+      # The classes of the module's folder that a value names as it is assigned. What a lambda or a method names is looked up later.
+      def classes_named(node, home)
+        return [] if node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
+        unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+          return node.compact_child_nodes.flat_map { |child| classes_named(child, home) }
+        end
+
+        mod = module_of(home)
+        # `Passes::Pass` and `Pass::MOST` both need Pass. `self::MOST` and `shelf::MOST` start with no constant.
+        name = node.slice.delete_prefix("::").delete_prefix("#{mod}::")[/\A[[:upper:]][[:word:]]*/]
+        name && class_of?(mod, name, "app/#{home}") ? [name] : []
+      end
+
+      # An event is found once events.rb is loaded, and any other class by its file too, which has its name.
+      def class_of?(mod, name, folder)
+        return files(folder).any? { |file| File.basename(file, ".rb") == Names.snake(name).name } unless mod&.const_defined?(name, false)
+
+        found = mod.const_get(name, false)
+        found.is_a?(::Class) && KINDS.any? { |kind| found < kind.base }
       end
 
       # The statements of a file, of its module's body and of the bodies of the module's classes. `depth` counts the names
@@ -322,7 +368,7 @@ module Pinky
         Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
-        modules.each { |mod| mod.__send__(:all_exposed).each { |name| mod.__send__(:operation, name) } }
+        modules.each { |mod| mod.__send__(:_all_exposed).each { |name| mod.__send__(:_operation, name) } }
         defining = check_classes(sources, modules.map(&:to_s))
         sources.each { |source| check_defines(source) unless defining.include?(source.path) }
         modules
@@ -330,7 +376,7 @@ module Pinky
 
       # Nothing waits for its first use, since nothing would check it (RFC 0011).
       def check_autoloads(mod)
-        name = mod.__send__(:inside).find { |constant| mod.autoload?(constant, false) }
+        name = mod.__send__(:_inside).find { |constant| mod.autoload?(constant, false) }
         return unless name
 
         Internal.misdeclared "#{mod}::#{name} is left to autoload, and an app is loaded whole",

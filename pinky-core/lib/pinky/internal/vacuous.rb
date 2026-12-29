@@ -8,8 +8,9 @@ module Pinky
     # person.
     #
     # For what was never seen, `problem` is the message without the bounds and the next step, and `cause` what of the search
-    # may have hidden it, so that a report can say one cause once: the bounds that cut runs short, :values for field limits
-    # only, or :texts when a guard refuses every text that is tried. It is empty when nothing of the search is known to.
+    # may have hidden it, so that a report can say one cause once: :inputs when some were left out (RFC 0023), the bounds that
+    # cut runs short, :values for field limits only, or :texts when a guard refuses every text that is tried. It is empty when
+    # nothing of the search is known to.
     Vacuous = Data.define(:what, :on, :subject, :evidence, :message, :problem, :cause) do
       # @implements Vacuous
 

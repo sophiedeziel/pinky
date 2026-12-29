@@ -30,9 +30,16 @@ module Pinky
         attr_reader exhausted: bool
         attr_reader covered: Integer
         attr_reader values: Internal::Search::values
+        attr_reader inputs: Integer
+        attr_reader left_out: Hash[Internal::Search::called, Integer]
 
-        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer, values: Internal::Search::values) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer, values: Internal::Search::values,
+                       inputs: Integer, left_out: Hash[Internal::Search::called, Integer]) -> instance
         def words: () -> String
+
+        private
+
+        def some_inputs: () -> String
       end
 
       class Guarantee < Data
