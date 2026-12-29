@@ -1,0 +1,37 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Records
+          @scope: Scope
+          @values: Hash[[kind, Field], String]
+          @rules: Hash[kind, String]
+          @same_ids: Array[Array[Scope::Origin]]?
+
+          def self.reads?: (tree tree, Symbol field, Symbol? status) -> bool
+          def self.statuses: (Machine machine) -> String
+          def self.unchanged: (Array[Scope::Kind] kinds) -> String
+
+          def initialize: (Scope scope) -> void
+          def write_sets: () -> void
+          def write_invariants: () -> Array[String]
+          def values: (kind aggregate, Field field) -> String
+          def rule: (kind aggregate, Rule rule, String record) -> String
+          def rules: (kind aggregate) -> String?
+          def write_neighbours: (Hash[Rule, bool] levels) -> Hash[Scope::Kind, Array[Config::size]]
+
+          private
+
+          def write_any: (Scope::Kind kind) -> String
+          def sizes: (kind aggregate) -> Array[Config::size]
+          def set: (kind aggregate, Hash[Symbol, String] fields) -> String
+          def hints: (kind aggregate, Field field) -> Values::Hints
+          def kinds_of: (kind aggregate, Field field) -> Array[kind]
+          def same_ids: () -> Array[Array[Scope::Origin]]
+          def invariant: (Scope::Kind kind, Rule rule, Integer at) -> String
+          def neighbours: (Array[Scope::Kind] kinds, Hash[Rule, bool] levels) -> Array[String]
+        end
+      end
+    end
+  end
+end
