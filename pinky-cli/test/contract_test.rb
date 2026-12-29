@@ -137,6 +137,7 @@ class ContractTest < Minitest::Test
 
     class Door < Pinky::Aggregate
       field :coats, Integer
+      invariant("a door has at most three coats", refusal: :too_thick) { |door| door.coats <= 3 }
       evolve do
         creates(Built) { |_| new(coats: 0) }
         on(Painted) { |door, _| door.with(coats: door.coats + 1) }
@@ -164,6 +165,7 @@ class ContractTest < Minitest::Test
     class Paint < Pinky::Operation
       changes Door
       emits Painted
+      requires("there is room for a coat", refusal: :too_thick) { |door, _input| door.coats < 3 }
       def decide(_door, _input) = [Painted.new]
     end
 
@@ -322,13 +324,15 @@ class ContractTest < Minitest::Test
       code = ->(answer) { answer.refusal&.code }
 
       assert_equal [:invalid_input, :not_found, nil], [Paints.again(door_id: 1), Paints.again(door_id: door), Paints.again(door_id: own)].map(&code)
-      assert_equal %i[invalid_input not_found], refusals["again"]
+      # The second coat finds the door that the first one found.
+      assert_equal :too_thick, Paints.again(door_id: own).refusal.code
+      assert_equal %i[invalid_input not_found too_thick], refusals["again"]
       # What isn't an id, a bookmark that isn't found, one of a bookmark, one of a door that isn't found, and one of a door.
-      calls = [1, bookmark, kept[kept[own]], kept[door], kept[own]].map { |id| Paints.twice(bookmark_id: id) }
+      calls = [1, bookmark, kept[kept[own]], kept[door], kept[Paints.build.value[:door_id]]].map { |id| Paints.twice(bookmark_id: id) }
       assert_equal [:invalid_input, :not_found, :invalid_input, :not_found, nil], calls.map(&code)
-      assert_equal %i[invalid_input not_found invalid_input not_found], refusals["twice"]
+      assert_equal %i[invalid_input not_found invalid_input not_found too_thick], refusals["twice"]
       assert_predicate Paints.fresh, :ok?
-      assert_equal %i[invalid_input], refusals["fresh"]
+      assert_equal %i[invalid_input too_thick], refusals["fresh"]
     end
   end
 
