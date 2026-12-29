@@ -40,7 +40,7 @@ module Pinky
         end
 
         def self.gap(aggregate, unknowns, rule, status, solver)
-          paths = Prover::Exploration.paths(*unknowns.names) do |*integers|
+          paths = solver.paths(*unknowns.names) do |*integers|
             values = unknowns.symbolic(integers)
             values && Ending.watched { new(rules: [rule], left_out: {}).allow?(Proof.state(aggregate, values, status)) }
           end

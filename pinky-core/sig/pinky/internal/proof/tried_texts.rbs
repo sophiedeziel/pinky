@@ -1,0 +1,48 @@
+module Pinky
+  module Internal
+    class Proof
+      class TriedTexts
+        class Refused < Data
+          attr_reader operation: singleton(Operation)
+          attr_reader guard: Guard
+          attr_reader field: Field
+
+          def self.new: (operation: singleton(Operation), guard: Guard, field: Field) -> instance
+        end
+
+        @texts: Array[String]
+        @refused: Array[[singleton(Operation), Guard]]
+
+        @vacuity: Vacuity
+        @fields: Hash[[singleton(Operation), Guard], Field?]
+
+        def initialize: (Array[String] texts, Array[[singleton(Operation), Guard]] refused, Vacuity vacuity) -> void
+        def stopping: (singleton(Operation) | singleton(Flow) called, ?Guard? silent) -> Refused?
+        def parts_of: (singleton(Operation) | singleton(Flow) called) -> Array[Part]
+
+        private
+
+        def refused_field: (singleton(Operation) operation, Guard guard) -> Field?
+        def refuses?: (singleton(Operation) operation, Guard guard, Field field, String text) -> bool
+
+        class Only < BasicObject
+          @name: Symbol?
+          @value: String?
+          @read: bool
+          @strayed: bool
+
+          def self.read?: (Only only) -> bool
+          def self.strayed?: (Only only) -> bool
+          def initialize: (Symbol? name, String? value) -> void
+
+          private
+
+          def __read: () -> bool
+          def __strayed: () -> bool
+          # escape: an app's block may call anything on its input.
+          def method_missing: (Symbol name, *untyped) -> String?
+        end
+      end
+    end
+  end
+end

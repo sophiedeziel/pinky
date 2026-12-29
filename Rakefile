@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require "rake/testtask"
+require_relative "tasks/tests"
 require_relative "tasks/types"
 
 # A library is a top-level folder with a gemspec of the same name (RFC 0005).
@@ -9,22 +9,22 @@ abort "No library found: expected a top-level folder with a gemspec." if librari
 
 namespace :test do
   libraries.each do |library|
-    Rake::TestTask.new(library) do |t|
-      t.description = "Run the tests of #{library}"
-      t.libs = ["#{library}/lib", "#{library}/test"]
-      t.pattern = "#{library}/test/**/*_test.rb"
-      t.warning = true
-    end
+    desc "Run the tests of #{library}"
+    task(library) { Tests.new(library).run }
   end
 end
 
 desc "Run the tests of every library"
-task test: libraries.map { |library| "test:#{library}" }
+task(:test) { Tests.new(*libraries).run }
 
 desc "Check the types of every library (RFC 0010)"
 task :types do
   sh "bundle", "exec", "steep", "check", "--no-daemon", "--log-level=fatal"
   libraries.each { |library| Types.new(library).check }
+  # An app's type checker loads what sig/manifest.yaml lists, and nothing that the Steepfile names (#106). pinky-cli's
+  # signatures don't load this way yet.
+  sh "bundle", "exec", "rbs", "-r", "pinky-core", "validate"
+  sh "bundle", "exec", "rbs", "-r", "pinky-tla", "validate"
 end
 
 task default: :test

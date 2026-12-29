@@ -236,6 +236,6 @@ class PnkTest < Minitest::Test
 
   def test_a_command_that_does_not_exist
     assert_no_answer(/pnk needs a command. It has:\n.*pnk new NAME/)
-    assert_no_answer(/pnk has no command check/, "check")
+    assert_no_answer(/pnk has no command chekc/, "chekc")
   end
 end

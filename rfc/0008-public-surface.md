@@ -12,7 +12,8 @@
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
   amended 2026-12-28 by RFC 0016 (the spec comes first) ·
-  amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC)
+  amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC) ·
+  amended 2026-12-29 by RFC 0019 (where a flow's values come from)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -239,6 +240,8 @@ Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
+- **each flow's parts, in order, and where each value in it comes from,** one of its inputs or an earlier part, by what
+  it answered or the id it created: each value that a part takes, and each that the flow answers (RFC 0019);
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
@@ -263,15 +266,16 @@ A change to a module's contract is one of three kinds:
 
 | Kind | When |
 |---|---|
-| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An answered value is gone, or its type changed. A guard is new. A refusal code is new, renamed or judged in a different order. |
+| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An input is gone, or its type no longer accepts what it did. An answered value is gone, or its type changed. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before (RFC 0019). A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
-| **compatible** | Anything else: something new is exposed, a value is added to an answer, a limit is looser, a refusal is gone, a rule is new or stronger. |
+| **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in the module's own flows, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
 seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
 rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences, so a
 reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
-and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk.
+and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk. A
+changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019).
 
 **Across a change of Pinky's version.** When an app's code and its `pinky.yml` are the same on both sides and only Pinky
 differs, Pinky caused every difference between the two contracts. `pnk diff` shows them in two places:

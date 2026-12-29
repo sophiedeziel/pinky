@@ -4,6 +4,7 @@ source "https://rubygems.org"
 
 gem "pinky-core", path: "pinky-core"
 gem "pinky-cli", path: "pinky-cli"
+gem "pinky-tla", path: "pinky-tla"
 
 gem "minitest"
 gem "rake"
