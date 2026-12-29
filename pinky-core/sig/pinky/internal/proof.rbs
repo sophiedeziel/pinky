@@ -65,6 +65,7 @@ module Pinky
       @search: Search::Result
       @judged: Search::Result
       @reached: Reached
+      @watch: _Watch
       @solver: Prover::Solver
       @aggregates: Array[kind]
       @operations: Array[singleton(Operation)]
@@ -73,14 +74,14 @@ module Pinky
       @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
 
-      def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
-      private def self.attempt: (Array[::Module & Pinky::Module] modules, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3) -> Result
+      def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }, ?watch: _Watch) -> Result
+      private def self.attempt: (Array[::Module & Pinky::Module] modules, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3, _Watch watch) -> Result
       private def self.stood_on: () -> Array[top]
-      def self.steadily: [T] () { () -> T } -> T
+      def self.steadily: [T] () { (Integer made) -> T } -> T
       def self.own_making: (kind aggregate) -> Prover::NoTranslation?
       def self.state: (kind aggregate, Hash[Symbol, top] values, Symbol? status) -> Aggregate
 
-      def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver, Search::Result judged) -> void
+      def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver, Search::Result judged, ?watch: _Watch) -> void
       def run: () -> Result
 
       private
@@ -95,7 +96,10 @@ module Pinky
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
       def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
       def unproved: (gap gap) -> Step
+      def writing: (kind aggregate) -> Array[singleton(Operation)]
+      def about: (kind aggregate) -> Array[rule]
       def step: (singleton(Operation) operation, rule rule) -> Step
+      def judge: (singleton(Operation) operation, rule rule) -> Step
       def statuses: (singleton(Operation) operation) -> Array[Symbol?]
       def assumed: (singleton(Operation) operation, Symbol? status) -> Assumed
       def violation: (singleton(Operation) operation, rule rule) -> Search::Finding?
