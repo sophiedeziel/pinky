@@ -246,6 +246,17 @@ class ContractTest < Minitest::Test
     assert_empty input(contract(Shop, bounds: BOUNDS.with(steps: 0)), "checkout", "units").tried
   end
 
+  # From the code to the comparison: an answer that takes the caller's place (#149), and a limit that is raised (#145).
+  def test_two_contracts_written_from_code_are_compared
+    renamed = ->(mod) { Contract.read(contract(mod).to_s.gsub("#{mod.name}::", "ContractTest::Shop::").sub("\"#{mod.name}\"", '"ContractTest::Shop"'), Shop.name) }
+    compared = ->(before, after) { Contract::Comparison.new(before, after).changes.map { |change| [change.kind, change.where.delete_prefix("ContractTest::Shop: ")] } }
+    ten = contract(Shop)
+
+    assert_empty compared[ten, renamed[Shop]]
+    assert_includes compared[ten, renamed[ShopThatAnswersTheRate]], [:not_judged, "checkout"]
+    assert_equal [[:weakening, "checkout"], [:compatible, "checkout"], [:compatible, "place"]], compared[ten, renamed[ShopOfTwenty]]
+  end
+
   # RFC 0016: a limit that goes from 10 to 2, and then to 20.
   def test_a_value_that_a_limit_no_longer_allows_is_remembered_until_it_is_allowed_again
     under = ->(mod, text) { { mod.name => text.gsub("ContractTest::Shop\"", "#{mod.name}\"").gsub("ContractTest::ShopOfTwo\"", "#{mod.name}\"") } }

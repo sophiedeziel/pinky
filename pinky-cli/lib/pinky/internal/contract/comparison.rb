@@ -1,0 +1,396 @@
+# frozen_string_literal: true
+
+# Plain data, without the prover.
+require "pinky/internal/levels"
+
+module Pinky
+  module Internal
+    class Contract
+      # What changed from one contract of a module to another, each change sorted as RFC 0008 says ("Comparing two
+      # contracts"). It reads the two contracts and nothing else, so it can compare any two versions, whichever build of
+      # Pinky wrote them.
+      #
+      # `kind` is
+      # - :breaking, when a call that worked may now fail or mean something else;
+      # - :weakening, when a rule or the search claims less (RFC 0012, RFC 0017);
+      # - :not_judged, when a call may mean something else, and no RFC says yet what that is (#149);
+      # - :shown, for what is never judged: events, constants, fields and moves (RFC 0008, RFC 0016);
+      # - :compatible, for anything else.
+      class Comparison
+        # `where` is the module, with the call, the rule or the part that changed. `related` are the rules that a change may
+        # leave weaker: those that name the code of a guard or a refusal that is gone, or that a search with fewer values
+        # stands for.
+        Change = Data.define(:kind, :where, :message, :related)
+
+        # A rule, with the module that declares it.
+        Related = Data.define(:module, :rule)
+
+        KINDS = %i[breaking weakening not_judged shown compatible].freeze
+
+        # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name").
+        GAP = "A guard made stricter under the same sentence doesn't show here. Only a review of the code can find it."
+
+        # Compares the contracts of an app, by module name. A module on one side only is all gone, or all new.
+        def self.of_app(before, after)
+          (before.keys | after.keys).sort.flat_map do |name|
+            was = before[name]
+            now = after[name]
+            new(was || nothing(name, now), now || nothing(name, was), app: [before, after]).changes
+          end
+        end
+
+        # A module that promises nothing. It has the search of the other side, since a module that isn't there has none.
+        def self.nothing(name, other)
+          search = other&.search or raise ArgumentError, "no contract of #{name} was given.\nNext: give one, before or after."
+          Contract.new(format: FORMAT, module: name, calls: [], rules: [], search:, constants: [], aggregates: [], events: [])
+        end
+        private_class_method :nothing
+
+        # `app` are the contracts of the whole app on each side, by module name: a flow's guards are often another
+        # module's, and so are the rules they protect.
+        def initialize(before, after, app: [{ before.module => before }, { after.module => after }])
+          unless before.module == after.module
+            raise ArgumentError, "#{before.module} and #{after.module} are two modules.\nNext: compare two contracts of one module."
+          end
+
+          @before = before
+          @after = after
+          @app = app
+        end
+
+        # Every change, the breaking ones first.
+        def changes
+          @changes = none
+          compare_calls
+          compare_rules
+          compare_search
+          compare_shown
+          # A difference is never passed over in silence.
+          add(:shown, nil, "something else changed, such as the order of its inputs or its moves") if @changes.empty? && @before != @after
+          @changes.each_with_index.sort_by { |change, at| [KINDS.index(change.kind) || 0, at] }.map(&:first)
+        end
+
+        private
+
+        def none = []
+
+        def add(kind, where, message, related = [])
+          @changes << Change.new(kind:, where: [@after.module, *where].join(": "), message:, related:)
+        end
+
+        # What is on one side only, and what is on both, by what `key` gives.
+        def match(before, after, &key)
+          was = before.to_h { |one| [key.call(one), one] }
+          now = after.to_h { |one| [key.call(one), one] }
+          pairs = was.filter_map do |known, one|
+            other = now[known]
+            pair(one, other) if other
+          end
+          [was.except(*now.keys).values, now.except(*was.keys).values, pairs]
+        end
+
+        def pair(one, other) = [one, other]
+
+        def compare_calls
+          gone, added, both = match(@before.calls, @after.calls) { |one| one.name }
+          gone.each { |call| add(:breaking, call.name, "it is no longer exposed", protected_by(call.guards)) }
+          added.each { |call| add(:compatible, call.name, "it is new, and exposed to #{call.to}") }
+          both.each { |was, now| compare_call(was, now) }
+        end
+
+        def compare_call(was, now)
+          # Flows and callers use it in two ways, and neither can do what the other does.
+          add(:breaking, now.name, "it was exposed to #{was.to}, and is now exposed to #{now.to}") unless was.to == now.to
+          if (was.kind == "listing") != (now.kind == "listing")
+            add(:breaking, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}, which answers in another way")
+          end
+          add(:shown, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}") if [was.kind, now.kind].sort == %w[flow operation]
+          compare_inputs(was, now)
+          compare_answers(was, now)
+          compare_guards(was, now)
+          compare_refusals(was, now)
+          compare_sources(was, now)
+        end
+
+        def article(kind) = kind == "operation" ? "an operation" : "a #{kind}"
+
+        def compare_inputs(was, now)
+          gone, added, both = match(was.inputs, now.inputs) { |one| one.name }
+          # A call that still gives it is refused with :invalid_input.
+          gone.each { |input| add(:breaking, now.name, "the input #{input.name} is gone, so a call that gives it is refused") }
+          added.each { |input| add(:breaking, now.name, "the input #{input.name} is new, and every input is required") }
+          both.each do |before, after|
+            compare_type(now.name, before, after)
+            compare_limits(now.name, before, after)
+            compare_tried(now.name, before, after)
+          end
+        end
+
+        # An id of any aggregate takes more than the id of one. Any other change of type refuses what was given before.
+        def compare_type(name, before, after)
+          return if [before.type, before.of] == [after.type, after.of]
+
+          looser = before.type == after.type && after.of.nil?
+          add(looser ? :compatible : :breaking, name, "the input #{after.name} was #{typed(before)}, and is now #{typed(after)}")
+        end
+
+        def typed(field) = field.of ? "an id of #{field.of}" : field.type
+
+        def compare_limits(name, before, after)
+          return unless before.type == after.type
+
+          { min: [before.min, after.min, 1], max: [before.max, after.max, -1] }.each do |limit, (was, now, tighter)|
+            next if was == now
+
+            # Without a limit, every number is taken.
+            tightened = !now.nil? && (was.nil? || (now <=> was) == tighter)
+            add(tightened ? :breaking : :compatible, name, "the input #{after.name} had #{limited(limit, was)}, and now has #{limited(limit, now)}")
+          end
+        end
+
+        def limited(limit, number) = number ? "#{limit}: #{number}" : "no #{limit}:"
+
+        # A value that was tried once, and that the limits allow, has to be tried still (RFC 0012, "In the contract"; RFC
+        # 0016, "The ratchet"; RFC 0017, "In `pnk diff`"). It is a loss for the rules, though no caller sees it.
+        def compare_tried(name, before, after)
+          # An operation that only flows use now has nothing of its own tried: its new `to` says so already.
+          return if before.tried.nil? || after.tried.nil? || before.type != after.type
+
+          remembered = before.tried + (before.not_allowed || [])
+          lost = (remembered - after.tried).select { |value| allowed?(after, value) }
+          if lost.any?
+            add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow", linked_rules)
+          end
+          forgotten = remembered - after.tried - (after.not_allowed || []) - lost
+          return if forgotten.empty?
+
+          add(:weakening, name, "the file no longer remembers that #{written(forgotten)} was tried for the input #{after.name}, " \
+                                "so nothing would notice if its limits allow it again")
+        end
+
+        def allowed?(field, value)
+          return true unless value.is_a?(Integer)
+
+          (field.min.nil? || value >= field.min.to_i) && (field.max.nil? || value <= field.max.to_i)
+        end
+
+        def written(values) = values.map(&:inspect).join(", ")
+
+        def compare_answers(was, now)
+          gone, added, both = match(was.answers, now.answers) { |one| one.name }
+          gone.each { |answer| add(:breaking, now.name, "it no longer answers #{answer.name}") }
+          added.each { |answer| add(:compatible, now.name, "it now answers #{answer.name}") }
+          both.each do |before, after|
+            next if [before.type, before.of] == [after.type, after.of]
+
+            add(:breaking, now.name, "its answer #{after.name} was #{typed(before)}, and is now #{typed(after)}")
+          end
+        end
+
+        # A guard is known by its operation and its sentence, so a reworded one is one gone and one new. Two parts of a flow
+        # may be one operation: then each guard is there twice, and is counted.
+        def compare_guards(was, now)
+          gone, added, both = match(counted(was.guards), counted(now.guards)) { |guard, nth| [guard.operation, guard.sentence, guard.statuses.nil?, nth] }
+          gone.each { |guard, _| add(:compatible, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is gone", protected_by([guard])) }
+          added.each { |guard, _| add(:breaking, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is new, and refuses with :#{guard.refusal}") }
+          both.each { |(before, _), (after, _)| compare_guard(now.name, before, after) }
+        end
+
+        def counted(guards)
+          seen = Hash.new(0)
+          guards.map { |guard| [guard, seen[[guard.operation, guard.sentence]] += 1] }
+        end
+
+        def compare_guard(name, before, after)
+          unless before.refusal == after.refusal
+            add(:breaking, name, "the guard #{after.sentence.inspect} of #{after.operation} refused with :#{before.refusal}, and now refuses with :#{after.refusal}")
+          end
+          was = before.statuses || []
+          now = after.statuses || []
+          refused = was - now
+          let_through = now - was
+          add(:breaking, name, "#{after.operation} is now refused in the status #{refused.join(", ")}") if refused.any?
+          add(:compatible, name, "#{after.operation} is now accepted in the status #{let_through.join(", ")}") if let_through.any?
+        end
+
+        # The codes, and the order they are judged in, once those that are gone are left out.
+        def compare_refusals(was, now)
+          gone = was.refusals.uniq - now.refusals
+          added = now.refusals.uniq - was.refusals
+          gone.each { |code| add(:compatible, now.name, "it no longer refuses with :#{code}", protected_by(was.guards.select { |guard| guard.refusal == code })) }
+          added.each { |code| add(:breaking, now.name, "it can now refuse with :#{code}") }
+          before = was.refusals - gone
+          after = now.refusals - added
+          return if before == after
+          # One code can be judged at several points of a flow. At fewer of them, in the same order, a call is refused less.
+          return add(:compatible, now.name, "it is judged at fewer points: #{coded(now.refusals)}") if within?(after, before)
+
+          add(:breaking, now.name, "its refusals were judged in the order #{coded(was.refusals)}, and are now judged in the order #{coded(now.refusals)}")
+        end
+
+        # Whether every one of `some` is in `all`, in the same order.
+        def within?(some, all)
+          left = all.dup
+          some.all? { |one| left.shift(left.index(one)&.succ || left.size).last == one }
+        end
+
+        def coded(codes) = codes.map { |code| ":#{code}" }.join(", ")
+
+        # The rules that name the code of one of these guards, in the module of the guard's operation, on either side: a rule
+        # that is gone too was protected by it.
+        def protected_by(guards)
+          guards.flat_map { |guard| rules_of(guard.operation.rpartition("::").first).select { |related| related.rule.refusal == guard.refusal } }.uniq
+        end
+
+        def rules_of(name)
+          both = @app.flat_map { |contracts| contracts[name]&.rules || [] }
+          both.uniq { |rule| identity(rule) }.map { |rule| Related.new(module: name, rule:) }
+        end
+
+        # The rules of every module that was searched with this one: those that flows link it to, directly or through others
+        # (RFC 0012, "One search per module").
+        def linked_rules
+          links = @app.flat_map(&:values).flat_map { |contract| contract.calls.flat_map(&:parts).compact.map { |part| [contract.module, part.operation.rpartition("::").first] } }
+          names = [@after.module]
+          while (more = links.select { |link| link.any? { |name| names.include?(name) } }.flatten - names).any?
+            names |= more
+          end
+          names.sort.flat_map { |name| rules_of(name) }
+        end
+
+        # What its parts are, and where each one's inputs come from (#149). The parts are matched by their operation, in
+        # order.
+        def compare_sources(was, now)
+          return if was.parts.nil? || now.parts.nil?
+
+          before = was.parts.map(&:operation)
+          after = now.parts.map(&:operation)
+          unless before == after
+            add(:not_judged, now.name, "its parts were #{before.join(", ")}, and are now #{after.join(", ")}: the same call may now mean something else")
+          end
+          _, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
+          both.each do |(before, _), (after, _)|
+            _, _, inputs = match(before.takes, after.takes) { |one| one.name }
+            inputs.each do |one, other|
+              next if source(one, was.parts) == source(other, now.parts)
+
+              add(:not_judged, now.name, "#{other.name} of #{after.operation} came from #{sourced(one)}, and now comes from #{sourced(other)}: " \
+                                         "the same call may now mean something else")
+            end
+          end
+        end
+
+        def numbered(parts)
+          seen = Hash.new(0)
+          parts.map { |part| [part, seen[part.operation] += 1] }
+        end
+
+        # A part that only moved in the list is the same source.
+        def source(taken, parts)
+          at = taken.part or return [taken.from, taken.input]
+
+          [taken.from, taken.answer, parts.take(at).count { |part| part.operation == taken.from }]
+        end
+
+        def sourced(taken) = taken.input ? "the caller's #{taken.input}" : "what #{taken.from} answers as #{taken.answer}"
+
+        def identity(rule) = [rule.on, rule.kind, rule.sentence]
+
+        def compare_rules
+          gone, added, both = match(@before.rules, @after.rules) { |rule| identity(rule) }
+          gone.each { |rule| add(:weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is gone") }
+          added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level)}") }
+          both.each { |was, now| compare_rule(was, now) }
+        end
+
+        # A level that this version doesn't know is never a pass (RFC 0007), even when it is the same on both sides.
+        def compare_rule(was, now)
+          about = "the #{now.kind} #{now.sentence.inspect}"
+          if !known?(now.level) || !known?(was.level)
+            add(:weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}, so nothing shows that it isn't weaker")
+          elsif was.level != now.level
+            stronger = Levels.at_least?(now.level.to_sym, was.level.to_sym)
+            add(stronger ? :compatible : :weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}")
+          end
+          unless was.refusal == now.refusal
+            add(:shown, now.on, "#{about} named #{was.refusal ? ":#{was.refusal}" : "no code"}, and now names #{now.refusal ? ":#{now.refusal}" : "no code"}")
+          end
+          return if [was.accept, was.because] == [now.accept, now.because]
+
+          add(:shown, now.on, "#{about} #{accepted(was)}, and now #{accepted(now)}")
+        end
+
+        def known?(level) = Levels::KNOWN.any? { |known| known.name == level }
+        def leveled(level) = known?(level) ? level : "#{level.inspect}, a level this version of Pinky doesn't know"
+        def accepted(rule) = rule.accept ? "accepts #{rule.accept}, because: #{rule.because}" : "accepts no lower level"
+
+        # RFC 0012, "In the contract", and RFC 0017, "In `pnk diff`".
+        def compare_search
+          was = @before.search
+          now = @after.search
+          compare_bound("steps:", was.steps, now.steps)
+          compare_bound("per_kind:", was.per_kind, now.per_kind)
+          compare_bound("states:", was.states, now.states)
+          compare_bound("steps covered", was.steps_covered, now.steps_covered)
+          return if was.values == now.values
+
+          # Only going back to samples is known to try no less.
+          more = [was.values, now.values] == %w[field_limits field_limits_and_samples]
+          add(more ? :compatible : :weakening, "search", "values: went from #{was.values} to #{now.values}")
+        end
+
+        def compare_bound(name, before, after)
+          return if before == after
+
+          add(after < before ? :weakening : :compatible, "search", "#{name} went from #{before} to #{after}")
+        end
+
+        # Shown, and never judged.
+        def compare_shown
+          compare_listed(@before.constants, @after.constants, "the constant") { |constant| constant.value }
+          compare_listed(@before.aggregates, @after.aggregates, "the aggregate") { |_| "" }
+          _, _, both = match(@before.aggregates, @after.aggregates) { |one| one.name }
+          both.each do |was, now|
+            compare_listed(was.fields, now.fields, "the field", now.name) { |field| described(field) }
+            compare_moves(was, now)
+          end
+          compare_events
+        end
+
+        def compare_listed(before, after, what, where = nil, &told)
+          gone, added, both = match(before, after) { |one| one.name }
+          gone.each { |one| add(:shown, where, "#{what} #{one.name} is gone") }
+          added.each { |one| add(:shown, where, "#{what} #{one.name} is new#{said(told.call(one))}") }
+          both.each do |was, now|
+            add(:shown, where, "#{what} #{now.name} was #{told.call(was)}, and is now #{told.call(now)}") unless told.call(was) == told.call(now)
+          end
+        end
+
+        def said(text) = text.empty? ? "" : ": #{text}"
+
+        def described(field) = [typed(field), *("min: #{field.min}" if field.min), *("max: #{field.max}" if field.max)].join(", ")
+
+        def compare_moves(was, now)
+          before = moves(was)
+          after = moves(now)
+          (before - after).each { |move| add(:shown, now.name, "its machine no longer has #{move}") }
+          (after - before).each { |move| add(:shown, now.name, "its machine now has #{move}") }
+        end
+
+        def moves(aggregate)
+          machine = aggregate.machine or return []
+
+          ["machine :#{machine.name}, refusal: :#{machine.refusal}"] + machine.moves.map do |move|
+            ["on #{move.event}", *("from: :#{move.from}" if move.from), *("to: :#{move.to}" if move.to), *("refusal: :#{move.refusal}" if move.refusal)].join(", ")
+          end
+        end
+
+        def compare_events
+          compare_listed(@before.events, @after.events, "the event") { |_| "" }
+          _, _, both = match(@before.events, @after.events) { |one| one.name }
+          both.each { |was, now| compare_listed(was.fields, now.fields, "the field", now.name) { |field| described(field) } }
+        end
+      end
+    end
+  end
+end

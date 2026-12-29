@@ -1,0 +1,275 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky-cli"
+
+# Comparing two contracts (#27; RFC 0008, "Comparing two contracts"; RFC 0012, "In the contract"; RFC 0016, "The ratchet"
+# and "Constants and limits, without a spec"; RFC 0017, "In `pnk diff`"). Each kind of change comes with its control.
+class ContractComparisonTest < Minitest::Test
+  Contract = Pinky::Internal::Contract
+  Comparison = Contract::Comparison
+
+  def field(name, type = "Integer", **more) = Contract::Field.new(name:, type:, of: nil, min: nil, max: nil, tried: nil, not_allowed: nil).with(**more)
+  def guard(sentence, refusal, operation: "Orders::Place", statuses: nil) = Contract::Guard.new(operation:, sentence:, refusal:, statuses:)
+  def rule(sentence, level = "proved", on: "Order", kind: "invariant", **more) = Contract::Rule.new(on:, kind:, sentence:, level:, refusal: nil, accept: nil, because: nil).with(**more)
+
+  PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil }.freeze
+  SEARCH = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
+
+  def place(**more) = Contract::Call.new(**PLACE, **more)
+
+  def orders(calls: [], rules: [], search: SEARCH, constants: [], aggregates: [], events: [], name: "Orders")
+    Contract.new(format: 1, module: name, calls:, rules:, search:, constants:, aggregates:, events:)
+  end
+
+  def changes(before, after) = Comparison.new(before, after).changes
+  def between(before, after) = changes(orders(calls: [before]), orders(calls: [after]))
+  def kinds(changes) = changes.map(&:kind)
+  def searched(**more) = changes(orders, orders(search: SEARCH.with(**more)))
+
+  def test_no_difference_is_no_change
+    same = orders(calls: [place(inputs: [field("units", min: 1, tried: [1, 2])])], rules: [rule("a"), rule("b", "searched")])
+
+    assert_empty changes(same, same)
+    # The words that tell a reader what no contract shows.
+    assert_match(/stricter under the same sentence/, Comparison::GAP)
+  end
+
+  def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
+    assert_equal %i[breaking], kinds(changes(orders(calls: [place]), orders))
+    assert_equal %i[compatible], kinds(changes(orders, orders(calls: [place])))
+    assert_equal %i[breaking compatible], kinds(between(place, place(name: "put")))
+  end
+
+  def test_who_may_use_a_call
+    assert_equal %i[breaking], kinds(between(place, place(to: "flows")))
+    assert_equal %i[breaking], kinds(between(place(to: "flows"), place))
+  end
+
+  def test_an_input_that_is_new_or_gone_breaks
+    one = place(inputs: [field("units")])
+
+    assert_equal %i[breaking], kinds(between(place, one))
+    assert_equal %i[breaking], kinds(between(one, place))
+  end
+
+  def test_a_tighter_limit_breaks_and_a_looser_one_does_not
+    limits = ->(**more) { place(inputs: [field("units", **more)]) }
+
+    [[{ min: 1 }, { min: 2 }], [{ max: 9 }, { max: 8 }], [{}, { min: 1 }], [{}, { max: 9 }]].each do |loose, tight|
+      assert_equal %i[breaking], kinds(between(limits[**loose], limits[**tight])), [loose, tight].inspect
+      assert_equal %i[compatible], kinds(between(limits[**tight], limits[**loose])), [tight, loose].inspect
+    end
+  end
+
+  def test_a_type_that_takes_less_breaks_and_an_id_that_takes_any_kind_does_not
+    id = ->(of) { place(inputs: [field("target", "Pinky::Id", of:)]) }
+
+    assert_equal %i[breaking], kinds(between(place(inputs: [field("units")]), place(inputs: [field("units", "String")])))
+    assert_equal %i[breaking], kinds(between(id[nil], id["Orders::Order"]))
+    assert_equal %i[breaking], kinds(between(id["Orders::Order"], id["Orders::Item"]))
+    assert_equal %i[compatible], kinds(between(id["Orders::Order"], id[nil]))
+  end
+
+  def test_an_answer_that_is_gone_or_of_another_type_breaks_and_a_new_one_does_not
+    one = place(answers: [field("number")])
+
+    assert_equal %i[breaking], kinds(between(one, place))
+    assert_equal %i[breaking], kinds(between(one, place(answers: [field("number", "String")])))
+    assert_equal %i[compatible], kinds(between(place, one))
+  end
+
+  # A new guard under an old code, too.
+  def test_a_new_guard_breaks_and_one_that_is_gone_does_not
+    one = place(guards: [guard("it is open", "closed")], refusals: %w[invalid_input closed])
+    two = place(guards: [guard("it is open", "closed"), guard("it is Monday", "closed")], refusals: %w[invalid_input closed])
+
+    assert_equal %i[breaking], kinds(between(one, two))
+    assert_equal %i[compatible], kinds(between(two, one))
+  end
+
+  def test_a_reworded_guard_or_rule_shows_as_one_gone_and_one_new
+    was, now = ["it is open", "the shop is open"].map { |said| place(guards: [guard(said, "closed")]) }
+
+    assert_equal %i[breaking compatible], kinds(between(was, now))
+    assert_equal %i[weakening compatible], kinds(changes(orders(rules: [rule("a")]), orders(rules: [rule("b")])))
+  end
+
+  def test_the_statuses_that_a_machine_lets_through
+    open, both = [%w[open], %w[held open]].map { |statuses| place(guards: [guard("the order's status allows it", "closed", statuses:)]) }
+
+    assert_equal %i[breaking], kinds(between(both, open))
+    assert_equal %i[compatible], kinds(between(open, both))
+  end
+
+  def test_a_refusal_code_that_is_new_renamed_or_judged_in_another_order_breaks_and_one_that_is_gone_does_not
+    refusing = ->(*codes) { place(refusals: ["invalid_input", *codes]) }
+
+    assert_equal %i[breaking], kinds(between(refusing["full"], refusing["full", "late"]))
+    assert_equal %i[breaking], kinds(between(refusing["full", "late"], refusing["late", "full"]))
+    assert_equal %i[breaking compatible], kinds(between(refusing["full"], refusing["no_place"]))
+    assert_equal %i[compatible], kinds(between(refusing["full", "late"], refusing["late"]))
+  end
+
+  def test_a_code_of_a_flow_that_is_judged_at_fewer_points_does_not_break
+    twice, once = [%w[invalid_input not_found full not_found], %w[invalid_input not_found full]].map { |refusals| place(refusals:) }
+
+    assert_equal %i[compatible], kinds(between(twice, once))
+    assert_equal %i[breaking], kinds(between(once, twice))
+  end
+
+  # The guard is a flow's, and the rule it protected is another module's.
+  def test_a_guard_that_is_gone_shows_the_rules_that_name_its_code
+    guarded = place(kind: "flow", parts: [], guards: [guard("there are rides", "no_rides", operation: "Passes::UseRides")], refusals: %w[invalid_input no_rides])
+    passes = orders(name: "Passes", rules: [rule("never below zero", on: "Pass", refusal: "no_rides"), rule("a pass has a name", on: "Pass", refusal: "no_name")])
+    before = { "Orders" => orders(calls: [guarded], rules: [rule("not its rule", refusal: "no_rides")]), "Passes" => passes }
+    after = { **before, "Orders" => before["Orders"].with(calls: [place(kind: "flow", parts: [])]) }
+    changes = Comparison.of_app(before, after)
+
+    assert_equal %i[compatible compatible], kinds(changes)
+    changes.each { |change| assert_equal [["Passes", "never below zero"]], change.related.map { |related| [related.module, related.rule.sentence] } }
+  end
+
+  def test_a_rule_that_is_gone_or_lower_is_weaker_and_a_new_or_stronger_one_is_not
+    proved, searched, runtime = %w[proved searched runtime].map { |level| orders(rules: [rule("a", level)]) }
+
+    [[proved, searched], [searched, runtime], [proved, runtime], [proved, orders]].each do |strong, weak|
+      assert_equal %i[weakening], kinds(changes(strong, weak))
+      assert_equal %i[compatible], kinds(changes(weak, strong))
+    end
+  end
+
+  # #161: the same sentence on two aggregates is two rules.
+  def test_a_rule_is_known_by_what_declares_it_too
+    both = orders(rules: [rule("never negative", on: "Balance"), rule("never negative", on: "Gift")])
+    change, = changes(both, orders(rules: [rule("never negative", on: "Balance")]))
+
+    assert_equal [:weakening, "Orders: Gift"], [change.kind, change.where]
+  end
+
+  def test_a_level_that_this_version_does_not_know_is_never_a_pass
+    known, unknown = %w[proved blessed].map { |level| orders(rules: [rule("a", level)]) }
+
+    [[known, unknown], [unknown, known], [unknown, unknown], [orders, unknown]].each do |before, after|
+      changes = changes(before, after)
+      assert_equal %i[weakening], kinds(changes)
+      assert_match(/a level this version of Pinky doesn't know/, changes.first.message)
+    end
+  end
+
+  def test_an_accepted_level_is_shown
+    accepting = orders(rules: [rule("a", accept: "searched", because: "for now")])
+
+    assert_equal %i[shown], kinds(changes(orders(rules: [rule("a")]), accepting))
+  end
+
+  def test_a_lower_bound_or_fewer_steps_covered_is_weaker_and_a_higher_one_is_not
+    { steps: [4, 6], per_kind: [1, 3], states: [10, 300_000], steps_covered: [4, 6] }.each do |bound, (lower, higher)|
+      assert_equal %i[weakening], kinds(searched(bound => lower)), bound
+      assert_equal %i[compatible], kinds(searched(bound => higher)), bound
+    end
+    # RFC 0012: raising steps: is no weakening when the search then stops with as many covered.
+    assert_equal %i[compatible], kinds(searched(steps: 6, exhausted: false))
+  end
+
+  # Even when it then covers more steps.
+  def test_field_limits_in_place_of_samples_is_weaker_and_the_other_way_is_not
+    limits = SEARCH.with(values: "field_limits", steps_covered: 8)
+
+    assert_equal %i[weakening compatible], kinds(changes(orders, orders(search: limits)))
+    assert_equal %i[compatible], kinds(changes(orders(search: SEARCH.with(values: "field_limits")), orders))
+    assert_equal %i[weakening], kinds(searched(values: "some later choice"))
+  end
+
+  # #145: the table of RFC 0016, "The ratchet".
+  def test_a_value_that_is_allowed_and_no_longer_tried_is_weaker
+    units = ->(max, tried, not_allowed = nil) { place(inputs: [field("units", min: 1, max:, tried:, not_allowed:)]) }
+    ten = units[10, [1, 2, 9, 10]]
+    changes = changes(orders(calls: [ten], rules: [rule("a")]), orders(calls: [units[20, [1, 2, 19, 20]]], rules: [rule("a")]))
+
+    assert_equal %i[weakening compatible], kinds(changes)
+    assert_match(/no longer tries 9, 10 for the input units/, changes.first.message)
+    assert_equal ["a"], changes.first.related.map { |related| related.rule.sentence }
+    # Every value is kept.
+    assert_equal %i[compatible], kinds(between(ten, units[20, [1, 2, 9, 10, 19, 20]]))
+    # The limits no longer allow them, and the file remembers.
+    two = units[2, [1, 2], [9, 10]]
+    assert_equal %i[breaking], kinds(between(ten, two))
+    assert_equal %i[breaking weakening], kinds(between(ten, units[2, [1, 2]]))
+    # From 10 to 2, and then to 20.
+    assert_equal %i[weakening compatible], kinds(between(two, units[20, [1, 2, 19, 20]]))
+  end
+
+  def test_the_rules_of_every_linked_module_are_named_when_a_value_is_lost
+    linked = place(kind: "flow", parts: [Contract::Part.new(operation: "Passes::UseRides", takes: [])])
+    app = ->(tried) do
+      { "Orders" => orders(calls: [linked], rules: [rule("an order's")]), "Alone" => orders(name: "Alone", rules: [rule("not linked")]),
+        "Passes" => orders(name: "Passes", calls: [place(inputs: [field("rides", tried:)])], rules: [rule("a pass's")]) }
+    end
+    change, = Comparison.of_app(app[[0, 1]], app[[0]])
+
+    assert_equal ["an order's", "a pass's"], change.related.map { |related| related.rule.sentence }
+  end
+
+  # #149: the two cases, and the control. `answers` are those of the look-up, and `inputs` those of the flow.
+  def checkout(inputs, answers, rate)
+    takes = [Contract::Taken.new(name: "rate", input: nil, part: nil, answer: nil, **rate)]
+    place(name: "checkout", kind: "flow", inputs: inputs.map { |name| field(name) }, answers: answers.map { |name| field(name) },
+          parts: [Contract::Part.new(operation: "Quotes::Lookup", takes: []), Contract::Part.new(operation: "Orders::Place", takes:)])
+  end
+
+  CALLER = { from: "caller", input: "rate" }.freeze
+  ANSWERED = { from: "Quotes::Lookup", part: 1, answer: "rate" }.freeze
+
+  def test_an_input_that_an_earlier_part_now_answers_is_gone_and_breaks
+    changes = between(checkout(%w[quote_id rate], %w[merchant], CALLER), checkout(%w[quote_id], %w[merchant rate], ANSWERED))
+
+    assert_equal %i[breaking not_judged compatible], kinds(changes)
+  end
+
+  def test_an_input_that_stays_and_is_no_longer_used_is_not_judged
+    changes = between(checkout(%w[quote_id rate], %w[merchant], CALLER), checkout(%w[quote_id rate], %w[merchant rate], ANSWERED))
+
+    assert_equal %i[not_judged compatible], kinds(changes)
+    assert_equal "rate of Orders::Place came from the caller's rate, and now comes from what Quotes::Lookup answers as rate: " \
+                 "the same call may now mean something else", changes.first.message
+  end
+
+  def test_a_new_answer_that_no_later_part_uses_is_compatible
+    assert_equal %i[compatible], kinds(between(checkout(%w[quote_id rate], [], CALLER), checkout(%w[quote_id rate], %w[merchant], CALLER)))
+  end
+
+  def test_the_parts_of_a_flow_in_another_order_are_not_judged
+    flow = checkout(%w[quote_id rate], [], CALLER)
+
+    assert_equal %i[not_judged], kinds(between(flow, flow.with(parts: flow.parts.reverse)))
+  end
+
+  def test_constants_fields_moves_and_events_are_shown_and_never_judged
+    machine = ->(to) { Contract::Machine.new(name: "status", refusal: "closed", moves: [Contract::Move.new(event: "Sent", from: "open", to:, refusal: nil)]) }
+    order = ->(max, to) { Contract::Aggregate.new(name: "Order", fields: [field("units", max:)], machine: machine[to]) }
+    event = ->(*names) { Contract::Event.new(name: "Placed", fields: names.map { |name| field(name) }) }
+
+    { constants: [[Contract::Constant.new(name: "MOST", value: "10")], [Contract::Constant.new(name: "MOST", value: "20")]],
+      aggregates: [[order[10, "sent"]], [order[20, "sent"]]], events: [[event["units"]], [event["units", "rate"]]] }.each do |part, (before, after)|
+      assert_equal %i[shown], kinds(changes(orders(part => before), orders(part => after))), part
+      assert_equal %i[shown], kinds(changes(orders(part => before), orders)), part
+      assert_empty changes(orders(part => before), orders(part => before)), part
+    end
+    assert_equal %i[shown shown], kinds(changes(orders(aggregates: [order[10, "sent"]]), orders(aggregates: [order[10, "gone"]])))
+  end
+
+  def test_a_difference_that_nothing_else_names_is_shown
+    one, two = field("units"), field("rate")
+
+    assert_equal %i[shown], kinds(between(place(inputs: [one, two]), place(inputs: [two, one])))
+  end
+
+  def test_a_module_that_is_gone_or_new
+    whole = { "Orders" => orders(calls: [place], rules: [rule("a")]) }
+
+    assert_equal %i[breaking weakening], kinds(Comparison.of_app(whole, {}))
+    assert_equal %i[compatible compatible], kinds(Comparison.of_app({}, whole))
+    assert_match(/two modules.*\nNext: /, assert_raises(ArgumentError) { changes(orders, orders(name: "Other")) }.message)
+  end
+end
