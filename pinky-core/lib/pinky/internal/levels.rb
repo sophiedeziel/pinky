@@ -8,8 +8,9 @@ module Pinky
     #
     # `rules` has one Guarantee per rule, `overflows` one Overflow per operation that takes a field past its limit,
     # `vacuous` the findings about what nothing checked, and `search` the bounds of the search that the levels "searched"
-    # rest on.
-    Levels = Data.define(:rules, :overflows, :vacuous, :search) do
+    # rest on. `unsteady` is nil, or why this check may give other levels on another run. Then any level may be wrong, in
+    # either direction: a step isn't proved, or a check that checks nothing goes unseen and its rule reads as proved (#218).
+    Levels = Data.define(:rules, :overflows, :vacuous, :search, :unsteady) do
       # @implements Levels
 
       # Whether every rule passes and no operation takes a field past its limit. A vacuity finding fails nothing by
@@ -35,6 +36,9 @@ module Pinky
         !here.nil? && !there.nil? && here <= there
       end
 
+      # What a clock or another thread did to the check, and what to do about it.
+      Unsteady = Data.define(:reason, :next_step)
+
       # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
       # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was
       # played: that never reads like a search that finished. `covered` is the steps it covered then: every state
@@ -58,8 +62,9 @@ module Pinky
       # Pinky's, not the app's: then it needs no `accept:` (RFC 0008, "A gap in Pinky is not the app's choice").
       # `accept` and `because` are the app's own line, and `search` the bounds that "searched" rests on. `problems` are why
       # the rule fails the check, each with a `Next:` line, and `notes` what else to tell the app: why a rule that is true
-      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs.
-      Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes) do
+      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs. `out_of_time` says that
+      # `level` is below :proved because the time to try the rule ran out: with the same code, another run may give more.
+      Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes, :out_of_time) do
         # @implements Guarantee
 
         def pass? = problems.empty? && Levels.at_least?(level, floor)

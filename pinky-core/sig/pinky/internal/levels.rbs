@@ -14,12 +14,20 @@ module Pinky
       attr_reader overflows: Array[Overflow]
       attr_reader vacuous: Array[Vacuous]
       attr_reader search: Search
+      attr_reader unsteady: Unsteady?
 
-      def self.new: (rules: Array[Guarantee], overflows: Array[Overflow], vacuous: Array[Vacuous], search: Search) -> instance
+      def self.new: (rules: Array[Guarantee], overflows: Array[Overflow], vacuous: Array[Vacuous], search: Search, unsteady: Unsteady?) -> instance
       def self.at_least?: (Symbol level, Symbol floor) -> bool
       def self.counted: (Integer number, String noun) -> String
       def self.grouped: (Integer number) -> String
       def pass?: () -> bool
+
+      class Unsteady < Data
+        attr_reader reason: String
+        attr_reader next_step: String
+
+        def self.new: (reason: String, next_step: String) -> instance
+      end
 
       class Search < Data
         attr_reader steps: Integer
@@ -45,9 +53,10 @@ module Pinky
         attr_reader search: Search
         attr_reader problems: Array[String]
         attr_reader notes: Array[String]
+        attr_reader out_of_time: bool
 
         def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: Rule | Machine, level: Symbol, expected: Symbol, reason: String?, pinkys: bool,
-                       accept: level?, because: String?, search: Search, problems: Array[String], notes: Array[String]) -> instance
+                       accept: level?, because: String?, search: Search, problems: Array[String], notes: Array[String], out_of_time: bool) -> instance
         def pass?: () -> bool
         def floor: () -> Symbol
         def sentence: () -> String

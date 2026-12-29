@@ -30,7 +30,7 @@ module Pinky
         end
 
         def judge
-          paths = Prover::Exploration.paths(*@state.names, *@input.names) do |*integers|
+          paths = @solver.paths(*@state.names, *@input.names) do |*integers|
             Ending.watched { Current.judging { step(integers) } }
           end
           found = paths.filter_map { |path| conclude(path) }
