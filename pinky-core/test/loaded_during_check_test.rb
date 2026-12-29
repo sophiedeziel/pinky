@@ -176,14 +176,57 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_equal ["proved", "kept"], required.values_at(0, 2)
   end
 
-  def test_a_constant_that_pinky_autoloads_itself_is_no_file_of_the_apps_code
-    Dir.mktmpdir do |folder|
-      part = File.join(folder, "part.rb")
-      File.write(part, "module Shop::Part\nend\n")
-      app = format(APP, type: "String", given: '"a"', score: "given.empty? ? 1 : 0", load: "")
-      app = app.sub("exposes :open\n", "exposes :open\n  autoload :Part, #{part.inspect}\n")
+  # printfarm's (#229): Pinky follows an autoload written inside a module, and its file repairs a table. The search came
+  # first, so the break is still shown.
+  def test_a_file_that_pinky_autoloads_leaves_no_answer
+    { "Own::TABLE[:vip] = 5\n" => "-1 to 5", "" => "harmless" }.each do |change, kind|
+      said = autoloaded("#{change}module Shop::Part\nend\n")
 
-      assert_equal ["proved", "kept"], run_in(folder, app).values_at(0, 2)
+      assert_equal "runtime", said[0], kind
+      assert_match(/it read .*part\.rb while it ran/, said[1], kind)
+      assert_equal "[:violation]", said[2], kind
+    end
+  end
+
+  def test_the_same_app_without_the_autoload_has_an_answer
+    said = autoloaded(nil)
+
+    assert_equal ["runtime", "nil", "[:violation]"], [said[0], said[1], said[2]]
+  end
+
+  def test_an_unconfirmed_counterexample_stays_when_there_is_no_answer
+    ["", ", accept: :searched, because: \"sampled\""].each do |accept|
+      app = <<~RUBY
+        require "pinky/internal/proof"
+        module Shop
+          extend Pinky::Module
+          exposes :open, :move
+          class Opened < Pinky::Event; end
+          class Moved < Pinky::Event; field :n, Integer; end
+          class Box < Pinky::Aggregate
+            field :n, Integer
+            invariant("below a hundred"#{accept}) { |box| box.n < 100 }
+            evolve do
+              creates(Opened) { new(n: 0) }
+              on(Moved) { |box, event| box.with(n: event.n) }
+            end
+          end
+          class Open < Pinky::Operation
+            creates Box
+            emits Opened
+            def decide(_input) = [Opened.new]
+          end
+          class Move < Pinky::Operation
+            changes Box
+            emits Moved
+            def decide(box, _input) = [Moved.new(n: box.n == 50 ? 200 : (require("zlib"); box.n))]
+          end
+        end
+        levels = Pinky::Internal::Proof.run(Shop).levels
+        puts !levels.unsteady.nil?, levels.rules.first.problems.any? { |one| one.include?("200") || one.include?("n: 50") }
+      RUBY
+
+      assert_equal ["true", "true"], run_app(app), accept
     end
   end
 
@@ -271,6 +314,22 @@ class LoadedDuringCheckTest < Minitest::Test
   end
 
   private
+
+  # A module that autoloads `file`, or nothing, and a rule that the app breaks until that file repairs its table.
+  def autoloaded(file)
+    Dir.mktmpdir do |folder|
+      part = File.join(folder, "part.rb")
+      File.write(part, file) if file
+      own = "module Own\n  TABLE = { vip: -1 }\nend\n"
+      app = format(APP, type: "String", given: '"a"', score: "Own::TABLE[:vip]", load: own)
+      app = app.sub("exposes :open\n", "exposes :open\n  autoload :Part, #{part.inspect}\n") if file
+      app = app.sub(/^result = Pinky.*\z/m, <<~RUBY)
+        result = Pinky::Internal::Proof.run(Shop)
+        puts result.levels.rules.first.level, result.levels.unsteady&.reason.inspect, result.search.findings.map(&:kind).inspect
+      RUBY
+      run_in(folder, app)
+    end
+  end
 
   def assert_no_answer(said, broken: true)
     level, reason, production = said

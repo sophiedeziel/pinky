@@ -39,8 +39,11 @@ module Pinky
       def unanswered(why)
         said = "No answer: #{why.reason}.\nNext: #{why.next_step}."
         told = rules.map do |rule|
-          # "It is searched …, below …" says a level that the rule no longer has.
-          problems = [said, *rule.problems.reject { |problem| problem.start_with?("It is ") }]
+          # "It is searched …, below …" says a level that the rule no longer has. What follows it is the reason, which stays
+          # whole, also for a rule that passed: an unconfirmed counterexample is in nothing else.
+          reason = rule.reason
+          kept = rule.problems.reject { |problem| problem.start_with?("It is ") || reason.to_s.include?(problem) }
+          problems = [said, *reason, *kept]
           rule.with(level: :runtime, reason: said, problems:, notes: [], out_of_time: false)
         end
         with(rules: told, unsteady: why)

@@ -623,7 +623,10 @@ class ProofTest < Minitest::Test
       self.class.const_set(:DRAINED, bank)
       self.class.const_set(:Early, Module.new { extend Pinky::Module; autoload :Extra, "#{folder}/late.rb" })
 
-      refute claim(self.class.const_get(:DRAINED)).proved?
+      # A check that read a file gives no answer, so that the rule isn't proved says nothing here (#229).
+      steps = claim(self.class.const_get(:DRAINED)).steps
+
+      assert_includes steps.filter_map { |step| step.operation&.name }, "ProofTest::Late::Drain"
     end
   end
 

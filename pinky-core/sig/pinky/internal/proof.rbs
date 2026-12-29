@@ -74,24 +74,21 @@ module Pinky
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
       private def self.none_read: () -> Set[String]
       private def self.unanswered: (Result result, String? file) -> Result
-      # escape: as for read_whole, whose result it passes on.
-      private def self.attempt: (Array[::Module & Pinky::Module] modules, Array[untyped] inside, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3) -> Result
-      # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
-      private def self.read_whole: (Array[::Module & Pinky::Module] modules) -> Array[untyped]
-      # escape: as for read_whole.
-      private def self.constants_of: (::Module & Pinky::Module mod) -> Array[untyped]
+      private def self.attempt: (Array[::Module & Pinky::Module] modules, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3) -> Result
       private def self.stood_on: () -> Array[top]
       def self.own_making: (kind aggregate) -> Prover::NoTranslation?
       def self.state: (kind aggregate, Hash[Symbol, top] values, Symbol? status) -> Aggregate
 
-      # escape: as for read_whole.
-      def initialize: (Array[::Module & Pinky::Module] modules, Array[untyped] inside, Search::Result search, Reached reached, Prover::Solver solver, Search::Result judged) -> void
+      def initialize: (Array[::Module & Pinky::Module] modules, Search::Result search, Reached reached, Prover::Solver solver, Search::Result judged) -> void
       def run: () -> Result
 
       private
 
       def levels: (Array[Claim] claims) -> Levels
-      # escape: as for read_whole. It picks the aggregates and the flows that the proof is about.
+      def load_whole: () -> void
+      # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
+      def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]
+      # escape: as for constants_of. It picks the aggregates and the flows that the proof is about.
       def under: (Array[untyped] constants, ::Class `type`) -> Array[untyped]
       def on_state: (kind aggregate, rule rule, Array[singleton(Operation)] operations) -> Claim
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
