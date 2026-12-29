@@ -214,6 +214,24 @@ class TranslationTest < Minitest::Test
     assert_texts_as_ruby(texts) { |text| text.strip.strip.match?(SPACES) }
   end
 
+  # Where a NUL counts, which `strip` takes from either end, and what isn't a space at all.
+  def test_which_texts_are_blank_after_strip
+    blank = ["", " ", "\u00A0", "\0", "\0 ", " \0", "\0\u00A0", "\u00A0\0", "\0\u3000", "\u2003\0"]
+    other = ["\u00A0\0\u00A0", "\u200B", "a"]
+    (blank + other).each do |text|
+      expected = blank.include?(text)
+      assert_equal expected, text.strip.match?(SPACES), text.dump
+      assert_texts_as_ruby([text]) { |unknown| unknown.strip.match?(SPACES) }
+    end
+  end
+
+  def test_the_list_of_spaces_is_every_character_that_ruby_matches
+    every = [*0..0xD7FF, *0xE000..0x10FFFF].map { |code| [code].pack("U") }
+
+    assert_equal every.grep(/\A[[:space:]]\z/), Pinky::Internal::Spaces::ALL
+    assert_equal Pinky::Internal::Spaces::ONLY, SPACES
+  end
+
   # Every character of Unicode, against plain Ruby, so that a later Ruby with another idea of a space is followed too.
   def test_which_characters_are_spaces
     every = [*0..0xD7FF, *0xE000..0x10FFFF].map { |code| [code].pack("U") }
@@ -226,12 +244,33 @@ class TranslationTest < Minitest::Test
   def test_only_the_pattern_of_spaces_is_followed
     others = [/\A\s*\z/, /\A[[:space:]]+\z/, /\A[[:space:]]*\z/i, /\A[[:space:]]*\z/u, /^[[:space:]]*$/, /[[:space:]]*/, '\A[[:space:]]*\z']
     codes = others.map { |pattern| ->(text) { text.match?(pattern) } } +
-            [->(text) { text.match?(SPACES, 0) }, ->(text) { text.strip.match?(/\A\s*\z/) }, ->(text) { text =~ SPACES }, ->(text) { SPACES.match?(text) },
+            [->(text) { text.match?(SPACES, 0) }, ->(text) { text.strip.match?(SPACES, 0) }, ->(text) { text.match? }, ->(text) { text.strip.match? },
+             ->(text) { text.match?(Regexp.new(SPACES.source, timeout: 1)) }, ->(text) { text.strip.match?(/\A\s*\z/) }, ->(text) { text =~ SPACES }, ->(text) { SPACES.match?(text) },
              ->(text) { case text
                         when SPACES then true
                         end }]
     codes.each do |code|
       assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+    end
+  end
+
+  # String's own error says other words than one that Ruby raises for what stands for a text, and the code can read them.
+  def test_match_with_the_wrong_arguments_stops_before_ruby_can_raise
+    [->(text) { text.match?(*[]) }, ->(text) { text.strip.match?(*[]) }].each do |wrong|
+      code = lambda do |text|
+        wrong.call(text)
+      rescue ArgumentError => e
+        e.message
+      end
+
+      assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+    end
+  end
+
+  # `send` reaches the private methods too, so this branch added none that a String lacks.
+  def test_the_pattern_adds_no_method_that_a_string_lacks
+    %i[spaces? spaces leaves stripped_away nothing_left].each do |name|
+      [SymbolicText, StrippedText].each { |type| refute type.method_defined?(name) || type.private_method_defined?(name), name }
     end
   end
 

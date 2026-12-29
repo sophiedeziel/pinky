@@ -1,0 +1,8 @@
+module Pinky
+  module Internal
+    module Spaces
+      ALL: Array[String]
+      ONLY: Regexp
+    end
+  end
+end

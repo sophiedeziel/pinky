@@ -6,12 +6,14 @@ module Pinky
         include StandIn
 
         CANNOT: String
-        SPACES: Regexp
 
         @length: SymbolicInteger
         @characters: SymbolicInteger
 
         def self.number: (String text) -> Integer
+        def self.spaces?: (Regexp | String | Integer pattern) -> bool
+        def self.leaves: (term characters, Integer left) -> term
+        def self.stripped_away: (term characters) -> term
         def self.numbered: (Integer number) -> String?
 
         attr_reader length: SymbolicInteger
@@ -20,7 +22,7 @@ module Pinky
         def initialize: (SymbolicInteger length, SymbolicInteger characters) -> void
         def strip: (*String selectors) -> StrippedText
         def empty?: () -> bool
-        def match?: (Regexp | String pattern, *Integer position) -> bool
+        def match?: (*Regexp | String | Integer args) -> bool
         def -@: () -> self
         def ==: (Object other) -> bool
         alias === ==
@@ -36,13 +38,9 @@ module Pinky
 
         private
 
-        def spaces?: (Regexp | String pattern) -> bool
-
         def itself?: (Object other) -> bool
         def same_as?: (String known) -> bool
         def outdated?: (String known) -> bool
-        def spaces: (Integer left) -> term
-        def nothing_left: () -> term
         def equal: (SymbolicInteger integer, Integer number) -> term
         def term: (SymbolicInteger integer) -> term
       end
@@ -50,7 +48,7 @@ module Pinky
       class StrippedText < SymbolicText
         def empty?: () -> bool
         def strip: (*String selectors) -> StrippedText
-        def match?: (Regexp | String pattern, *Integer position) -> bool
+        def match?: (*Regexp | String | Integer args) -> bool
         def length: () -> bot
         def size: () -> bot
         def frozen?: () -> bot

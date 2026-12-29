@@ -816,6 +816,31 @@ class ProofTest < Minitest::Test
 
   def test_a_title_trimmed_before_it_is_stored_is_proved_not_blank
     assert_predicate claim(Trimmed, "a task has a title"), :proved?
+    Pinky.from_empty do
+      ["\u00A0", "\0\u3000", "\u2003 \0"].each { |title| refute_predicate Trimmed.add(title:), :ok?, title.dump }
+    end
+  end
+
+  # The check asks about the title as it came, and the trimmed one is stored: a NUL passes the check and is stored as "".
+  def test_a_check_that_disagrees_with_the_trim_is_found
+    mod = self.class.todo(title: proc { |_, i| !i.title.match?(/\A[[:space:]]*\z/) })
+    retitled = mod.const_get(:TaskRenamed)
+    mod.const_get(:RenameTask).define_method(:decide) { |_task, input| [retitled.new(title: input.title.strip)] }
+    claim = claim(mod, "a task has a title")
+
+    refute claim.proved?
+    assert_equal "", findings(claim).first.input[:title].strip
+  end
+
+  # Every blank character doubled is listed, and two different ones still break the rule.
+  def test_a_finding_that_needs_two_different_blank_characters_is_played
+    mod = self.class.todo(title: proc { |_, i| !i.title.empty? })
+    doubled = ["\0", "\t", "\n", "\v", "\f", "\r", " "].map { |one| one * 2 }
+    mod.const_get(:Task).invariant("a blank title of two is doubled") { |t| t.title.length != 2 || !t.title.strip.empty? || doubled.include?(t.title) }
+    finding = findings(claim(mod, "a blank title of two is doubled")).first
+
+    assert_equal [:counterexample, 2], [finding.kind, finding.input[:title].length]
+    refute_includes doubled, finding.input[:title]
   end
 
   # Only a NUL, which `strip` takes, before a space that it leaves, is blank after `strip` and in no other way.

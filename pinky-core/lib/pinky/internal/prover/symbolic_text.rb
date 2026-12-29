@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 require_relative "../../../pinky"
+require_relative "../spaces"
 
 module Pinky
   module Internal
     module Prover
       # Stands for a String nobody knows yet, one that a field can hold (Value.utf8?). Two unknown integers are followed:
       # its length, which is never negative, and the number of its characters (SymbolicText.number). They answer whether it
-      # is equal to a known text, and whether it is blank: to `strip`, to SPACES, or to both, one after the other. Whatever
+      # is equal to a known text, and whether it is blank: to `strip`, to Spaces::ONLY, or to both, one after the other. Whatever
       # else depends on the characters stops the walk.
       class SymbolicText
         include Comparable
@@ -15,23 +16,39 @@ module Pinky
         include Untranslated.methods_of(String)
 
         CANNOT = "compare the text with a known one, or use only its length, size, empty?, strip.empty? or match?(/\\A[[:space:]]*\\z/)"
-        # The one pattern that is followed: nothing but spaces, in Unicode's sense.
-        SPACES = /\A[[:space:]]*\z/
-        private_constant :CANNOT, :SPACES
+        private_constant :CANNOT
 
         # A number for the characters of a real text, one that a field can hold or that is all ASCII. Two such texts have the
         # same one exactly when Ruby's == says that they are equal: when they have the same bytes. It is negative for a text of
-        # which `strip` leaves nothing. Its size, divided by 3, leaves 2 for a text that SPACES matches, and 1 for one that it
-        # matches only after `strip`, which takes the NUL, unlike SPACES, and leaves U+00A0, unlike SPACES again.
+        # which `strip` leaves nothing. Its size, divided by 3, leaves 2 for a text that Spaces::ONLY matches, and 1 for one that it
+        # matches only after `strip`, which takes the NUL, unlike that pattern, and leaves U+00A0, unlike it again.
         def self.number(text)
           text = Value.plain(text)
-          spaces = if text.match?(SPACES) then 2
-                   elsif text.strip.match?(SPACES) then 1
+          spaces = if text.match?(Spaces::ONLY) then 2
+                   elsif text.strip.match?(Spaces::ONLY) then 1
                    else 0
                    end
           number = "1#{text.b.unpack1("H*")}".to_i(16) * 3 + spaces
           text.strip.empty? ? -number : number
         end
+
+        # What match? asks, below. On the class, so that what stands for a text has no method that a String lacks: `send`
+        # reaches the private ones too.
+        def self.spaces?(pattern)
+          # Ruby's own ==, which has no file: one of the app's could say the same of every pattern. It reads the source, the
+          # flags and the encoding, and calls nothing of the other pattern. It says nothing of a time limit, and a match
+          # that runs out of time raises, so a pattern with one isn't followed.
+          Regexp === pattern && Regexp.instance_method(:==).source_location.nil? && Spaces::ONLY == pattern && pattern.timeout.nil?
+        end
+
+        # Whether the size of the number of the characters leaves this much (SymbolicText.number).
+        def self.leaves(characters, left)
+          rest = Term.apply(:mod, Term.apply(:abs, characters), Term::Constant.new(3))
+          Term.apply(:"=", rest, Term::Constant.new(left))
+        end
+
+        # Whether `strip` leaves nothing of the text that has this number.
+        def self.stripped_away(characters) = Term.apply(:<, characters, Term::Constant.new(0))
 
         # The text that has this number, or nil when none has.
         def self.numbered(number)
@@ -57,11 +74,13 @@ module Pinky
         def strip(*selectors) = selectors.empty? ? StrippedText.new(@length, @characters) : no_translation(:strip)
         # Ruby's match? asks nothing of the pattern, so only what Ruby itself reads of it counts. A pattern with flags, or
         # with an encoding of its own, can match other texts.
-        def match?(pattern, *position)
-          return no_translation(:match?) unless position.empty? && spaces?(pattern)
+        # It takes any number of arguments, so that Ruby never raises for this signature: its error would not say what
+        # String's says, and the app's code can read it.
+        def match?(*args)
+          return no_translation(:match?) unless args.size == 1 && SymbolicText.spaces?(args.fetch(0))
 
           # An empty text matches, whatever its number says.
-          @walk.yes?(Term.apply(:or, equal(@length, 0), spaces(2)))
+          @walk.yes?(Term.apply(:or, equal(@length, 0), SymbolicText.leaves(term(@characters), 2)))
         end
 
         # Every value that an app declares keeps its texts this way. The characters stay the same.
@@ -124,20 +143,6 @@ module Pinky
           known.valid_encoding? != fresh.valid_encoding? || known.ascii_only? != fresh.ascii_only?
         end
 
-        def spaces?(pattern)
-          # Ruby's own ==, which has no file: one of the app's could say the same of every pattern. It reads the source, the
-          # flags and the encoding, and calls nothing of the other pattern.
-          Regexp === pattern && Regexp.instance_method(:==).source_location.nil? && SPACES == pattern
-        end
-
-        # Whether the size of the number of the characters leaves this much (SymbolicText.number).
-        def spaces(left)
-          rest = Term.apply(:mod, Term.apply(:abs, term(@characters)), Term::Constant.new(3))
-          Term.apply(:"=", rest, Term::Constant.new(left))
-        end
-
-        def nothing_left = Term.apply(:<, term(@characters), Term::Constant.new(0))
-
         def equal(integer, number) = Term.apply(:"=", term(integer), Term::Constant.new(number))
         def term(integer) = integer.__send__(:term)
 
@@ -148,16 +153,17 @@ module Pinky
       # What `strip` leaves of an unknown text: whether that is nothing, or only spaces, and no more.
       class StrippedText < SymbolicText
         # Nothing is left of a text with a negative number, nor of an empty one, whatever its number says.
-        def empty? = @walk.yes?(Term.apply(:or, equal(@length, 0), nothing_left))
+        def empty? = @walk.yes?(Term.apply(:or, equal(@length, 0), SymbolicText.stripped_away(term(@characters))))
         def strip(*selectors) = selectors.empty? ? self : no_translation(:strip)
 
-        def match?(pattern, *position)
-          return no_translation(:match?) unless position.empty? && spaces?(pattern)
+        def match?(*args)
+          return no_translation(:match?) unless args.size == 1 && SymbolicText.spaces?(args.fetch(0))
 
           # Only spaces are left when nothing is, when the whole text is spaces, or when it is spaces that `strip` leaves
           # between NULs, which takes at least two characters.
-          between = Term.apply(:and, spaces(1), Term.apply(:<=, Term::Constant.new(2), term(@length)))
-          @walk.yes?(Term.apply(:or, equal(@length, 0), nothing_left, spaces(2), between))
+          between = Term.apply(:and, SymbolicText.leaves(term(@characters), 1), Term.apply(:<=, Term::Constant.new(2), term(@length)))
+          @walk.yes?(Term.apply(:or, equal(@length, 0), SymbolicText.stripped_away(term(@characters)),
+                                SymbolicText.leaves(term(@characters), 2), between))
         end
 
         def length = no_translation(:length)

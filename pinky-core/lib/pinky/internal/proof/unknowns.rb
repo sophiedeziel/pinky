@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../spaces"
+
 module Pinky
   module Internal
     class Proof
@@ -11,9 +13,9 @@ module Pinky
         LONGEST = 100_000
         # What a text is made of when the solver leaves it open: spaces that `strip` takes, the NUL, which only it takes,
         # spaces that only the pattern of spaces counts, and letters, which neither does.
-        SPACE = [" ", "\t", "\n", "\v", "\f", "\r"].freeze
+        # The space and the no-break space come first, as the ones that a person is likely to meet.
+        SPACE, WIDE_SPACE = [" ", "\u00A0", *Spaces::ALL].uniq.partition { |space| space.strip.empty? }.map(&:freeze)
         NUL = "\0"
-        WIDE_SPACE = ["\u00A0", "\u3000", "\u0085", "\u1680", *"\u2000".."\u200A", "\u2028", "\u2029", "\u202F", "\u205F"].freeze
         LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
         private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS
 
@@ -117,8 +119,8 @@ module Pinky
         end
 
         # The texts of this length that can be made, one kind after another: made of one character, blank ones first when the
-        # number says blank, or of spaces that `strip` leaves after a NUL, which it takes. Those come first when the number
-        # leaves 1, which asks for them.
+        # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
+        # another. Those after a NUL come first when the number leaves 1, which asks for them.
         def kinds(length, number)
           blank = [SPACE, [NUL]]
           other = [LETTERS, WIDE_SPACE]
@@ -126,7 +128,8 @@ module Pinky
           return made if length < 2
 
           between = WIDE_SPACE.lazy.map { |character| NUL + character * (length - 1) }
-          number.abs % 3 == 1 ? [between, *made] : [*made, between]
+          mixed = [*SPACE, NUL].permutation(2).lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
+          number.abs % 3 == 1 ? [between, *made, mixed] : [*made, between, mixed]
         end
 
         def about?(term, name)
