@@ -128,9 +128,14 @@ harmless file counts too, and so does one of Ruby's own or of a gem, such as `js
 method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
 conversion once when the app loads.
 
-**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, a file that a
-thread is still loading when the check ends, and a file that the code would load after the point where the proof stops
-following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
+**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
+thread is still loading when the check ends.
+
+**Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
+after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It
+still passes, unless the search never reached what it is about. A file that the code would load after that place
+was never read, and could change what the other rules rest on. The reason names the place. Taking out what stops the
+proof there brings proved back.
 
 **What it doesn't see:**
 

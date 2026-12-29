@@ -5,8 +5,8 @@ module Pinky
     class Proof
       # One step of the induction: one operation, from any state in one status, against one rule.
       #
-      # Each rule has a walk of its own. So one that the prover can't follow takes no other down with it, and a step that
-      # breaks two rules is found for both.
+      # Each rule has a walk of its own. So one that the prover can't follow stops no other walk, and a step that breaks two
+      # rules is found for both. The other rules then read searched at most (Leveling#elsewhere).
       class Induction
         # How many states are compared in one question.
         BATCH = 500
@@ -77,6 +77,10 @@ module Pinky
 
           answer = ask(path)
           return if answer.is_a?(Prover::Unsatisfiable)
+
+          # An error after an unknown value was put into words: what would come after was never followed, whatever
+          # finding this path gives (#236).
+          @solver.stopped(path.with(outcome: outcome.written)) if outcome.is_a?(Prover::Raised) && outcome.written
           return outcome if outcome.is_a?(Prover::NoTranslation)
           return answer if answer.is_a?(Prover::Unsettled)
 
