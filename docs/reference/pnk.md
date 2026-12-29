@@ -127,6 +127,10 @@ conversion once when the app loads.
 thread is still loading when the check ends, and a file that the code would load after the point where the proof stops
 following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
 
+**Where the proof stops following the code,** such as at a call that hands something to another thread, no other rule of
+that check reads proved: each reads searched at most, and still passes. A file that the code would load after that place
+was never read, and could change what the other rules rest on. The reason names the place.
+
 **What it doesn't see:**
 
 - **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
