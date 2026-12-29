@@ -1,0 +1,47 @@
+---- MODULE Crossings ----
+\* Written by hand for ConnectionTest. Crew has no spec.
+EXTENDS Integers, TLC
+CONSTANTS SailingIds, SailingIds_elsewhere, Passes_PassIds, Passes_PassIds_elsewhere, Passes_HolderIds, Passes_HolderIds_elsewhere,
+          Crew_MemberIds, Crew_MemberIds_elsewhere, Passes_Renew_rides
+VARIABLES sailing, passes_pass, passes_holder, crew_member
+Passes == INSTANCE Passes WITH pass <- passes_pass, holder <- passes_holder, PassIds <- Passes_PassIds,
+            PassIds_elsewhere <- Passes_PassIds_elsewhere, HolderIds <- Passes_HolderIds,
+            HolderIds_elsewhere <- Passes_HolderIds_elsewhere, Renew_rides <- Passes_Renew_rides
+SailingIds_given == DOMAIN sailing \cup SailingIds_elsewhere
+Init == sailing = <<>> /\ passes_pass = <<>> /\ passes_holder = <<>> /\ crew_member = <<>>
+
+Schedule(sailing_id) ==
+  /\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])
+  /\ UNCHANGED <<passes_pass, passes_holder, crew_member>>
+Board(sailing_id, pass_id) ==
+  LET passes_pass_1 == Passes!UseRide_after(passes_pass, pass_id)
+  IN /\ not_found:: sailing_id \in DOMAIN sailing
+     /\ Passes!UseRide_allowed(passes_pass, pass_id)
+     /\ sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + 1]
+     /\ passes_pass' = passes_pass_1
+     /\ UNCHANGED <<passes_holder, crew_member>>
+\* It reads a sailing, and changes only what another module has.
+Hold(sailing_id, pass_id) ==
+  /\ not_found:: sailing_id \in DOMAIN sailing
+  /\ Passes!UseRide_allowed(passes_pass, pass_id)
+  /\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)
+  /\ UNCHANGED <<sailing, passes_holder, crew_member>>
+Neighbours_change ==
+  /\ \E ids \in SUBSET Crew_MemberIds : crew_member' = [id \in ids |-> [status |-> "active"]]
+  /\ UNCHANGED <<sailing, passes_pass, passes_holder>>
+Passes_Renew(pass_id, rides) == Passes!Renew(pass_id, rides) /\ UNCHANGED <<sailing, crew_member>>
+Passes_Register(holder_id) == Passes!Register(holder_id) /\ UNCHANGED <<sailing, crew_member>>
+Passes_Sell(pass_id, holder_id) == Passes!Sell(pass_id, holder_id) /\ UNCHANGED <<sailing, crew_member>>
+
+Operations ==
+  \/ \E sailing_id \in SailingIds \ DOMAIN sailing : Schedule(sailing_id)
+  \/ \E sailing_id \in SailingIds_given, pass_id \in Passes!PassIds_given : Board(sailing_id, pass_id)
+  \/ \E sailing_id \in SailingIds_given, pass_id \in Passes!PassIds_given : Hold(sailing_id, pass_id)
+Environment ==
+  \/ \E pass_id \in Passes!PassIds_given, rides \in Passes_Renew_rides : Passes_Renew(pass_id, rides)
+  \/ \E holder_id \in Passes_HolderIds \ DOMAIN passes_holder : Passes_Register(holder_id)
+  \/ \E pass_id \in Passes_PassIds \ DOMAIN passes_pass, holder_id \in Passes!HolderIds_given : Passes_Sell(pass_id, holder_id)
+  \/ Neighbours_change
+Next == Operations \/ Environment
+Sailing_1 == \A sailing_id \in DOMAIN sailing : sailing[sailing_id].aboard >= 0
+====

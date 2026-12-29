@@ -1,0 +1,390 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        # The branches of `Operations` and `Environment`: each call that changes a record of this spec is there once, whole, as the
+        # spec of the module that declares it has it (RFC 0016, "Flows"). A call can only be compared with a spec that this one
+        # uses. Everything else is refused, and never taken as right.
+        class Calls
+          # A call: the module that declares it, and its name there.
+          Named = Data.define(:home, :name) do
+            # @implements Named
+
+            def to_s = "#{home}!#{name}"
+          end
+          # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action.
+          Branch = Data.define(:named, :line, :takes, :body, :kept)
+          NEIGHBOURS = "Neighbours_change"
+          LISTS = %w[Operations Environment].freeze
+          LATER = "Pinky can't work this out yet"
+          private_constant :NEIGHBOURS, :LISTS
+
+          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
+          def initialize(spec, links, homes, changed)
+            @spec = spec
+            @links = links
+            @changed = changed
+            @homes = (homes | spec.modules.keys).sort_by { |home| [-home.size, home] }
+            @whole = Expansion.new(spec)
+            @kept = Expansion.new(spec, whole: false)
+            @root = spec.root
+          end
+
+          def problems
+            @problems = []
+            refuse_copies
+            read = LISTS.to_h { |list| [list, branches(list, @whole.root)] }
+            all = read.values.flatten
+            neighbours, all = all.partition { |branch| branch.named.name == NEIGHBOURS }
+            all.group_by(&:named).each { |named, same| wrong(same.fetch(1), "#{shown(named)} is there #{same.size} times, and once is enough") if same.size > 1 }
+            all = all.uniq(&:named)
+            compare_lists(read)
+            all.each { |branch| look(branch) }
+            neighbours.each { |branch| can_run?(branch) && whole_effect(branch) }
+            compare_calls(all)
+            compare_neighbours(neighbours)
+            compare_with_code(all)
+            compare_rules
+            @problems.uniq
+          end
+
+          # The rules of the specs that this one uses which are about records that it doesn't have. It can't check them.
+          def unchecked
+            used.values.flat_map { |place| resting(place).map { |unit, one, _| "#{unit.name}!#{one.name}" } }.uniq
+          end
+
+          private
+
+          # The rules of a spec that read what this one doesn't have, each with what that is.
+          def resting(place)
+            own = place.unit.instances.select { |instance| @links.requirements?(instance.of) }.map { |instance| @whole.inside(instance, place) }
+            [place, *own].flat_map do |at|
+              at.unit.definitions.select { |one| one.parameters.empty? && one.name != "Init" }.filter_map do |one|
+                number = @whole.of(one.body, at)
+                missing = @whole.missing(number)
+                [at.unit, one, missing] if missing.any? && rule?(number)
+              end
+            end
+          end
+
+          # A part of a module that has a spec, written out in another one. Two specs that need each other do that, since TLA+ lets
+          # no two files use each other, and nothing compares it yet.
+          def refuse_copies
+            specs = [@root, *used.keys]
+            specs.each do |unit|
+              copied = unit.definitions.select do |one|
+                one.name.end_with?("_allowed", "_after") && named(unit, one.name).then { |found| found.home != unit.name && specs.any? { |other| other.name == found.home } }
+              end
+              next if copied.empty?
+
+              names = copied.map(&:name)
+              @problems << [unit.name, copied.fetch(0).line, "#{names.first(3).join(", ")}#{" and #{names.size - 3} more" if names.size > 3} #{names.one? ? "is a copy of a part" : "are copies of parts"} " \
+                                                             "that another spec has: use that one. When the two specs need each other, #{LATER}"]
+            end
+          end
+
+          # An empty system keeps every rule, so none of this spec's may read what it doesn't have.
+          def compare_rules
+            resting(@whole.root).each { |unit, one, missing| @problems << [unit.name, one.line, "#{one.name} reads #{missing.join(", ")}, which this spec doesn't have, so it can't check it: take it out"] }
+          end
+
+          # A call of a module whose spec isn't used here is seen only in the code.
+          def compare_with_code(here)
+            specs = [@root.name, *used.keys.map(&:name)]
+            @changed.each do |named, owned|
+              next if specs.include?(named.home) || here.any? { |one| one.named == named }
+
+              held = owned.select { |one| specs.include?(one.home) }.map { |one| @links.called(@root, one) } & @root.variables.keys
+              wrong(environment, "no branch for #{named}, which changes #{held.join(", ")} in the code. #{LATER}") if held.any?
+            end
+          end
+
+          def wrong(at, problem) = @problems << [@root.name, at.is_a?(Integer) ? at : at.line, problem]
+
+          # The line where a branch is missing.
+          def environment = @root.definitions.find { |one| one.name == "Environment" }&.line || 1
+
+          # Every spec that this one uses, directly or not, and one way to it.
+          def used
+            @used ||= begin
+              found = Hash.new
+              places = [@whole.root]
+              places.each do |place|
+                place.unit.instances.each do |instance|
+                  next if found.key?(instance.of) || @links.requirements?(instance.of)
+
+                  inner = @whole.inside(instance, place)
+                  found[instance.of] = inner
+                  places << inner
+                end
+              end
+              found.to_h { |name, place| [@spec.modules.fetch(name), place] }
+            end
+          end
+
+          def named(unit, called)
+            home, bang, name = called.rpartition("!")
+            return Named.new(home: home.split("!").last.to_s, name:) unless bang.empty?
+
+            home = @homes.find { |one| one != unit.name && called.start_with?("#{one}_") }
+            home ? Named.new(home:, name: called.delete_prefix("#{home}_")) : Named.new(home: unit.name, name: called)
+          end
+
+          # In this spec's own words.
+          def shown(named) = named.home == @root.name ? named.name : named.to_s
+
+          def branches(list, place)
+            definition, home = @whole.definition(list, place)
+            unless definition && home
+              @problems << [place.unit.name, 1, "it has no #{list}: write one, or #{list} == FALSE"]
+              return Array.new
+            end
+            split(definition.body).filter_map { |body| branch(body, home, list) }
+          end
+
+          def split(body)
+            return [body] unless body.form == :operator && %w[FALSE \\/].include?(body.value)
+
+            body.parts.flat_map { |part| split(part) } # FALSE has none.
+          end
+
+          def branch(body, place, list)
+            line = body.line
+            # escape: Steep has to be told what an empty list is for.
+            binds = [] #: Array[[String, Spec::Expression]]
+            inner = body
+            while inner.form == :exists
+              binds << [inner.value.to_s, inner.parts.fetch(0)]
+              inner = inner.parts.fetch(1)
+            end
+            inner = inner.parts.fetch(0) if inner.form == :operator && inner.value == "/\\" && inner.parts.size == 1
+            definition, = @whole.definition(inner.value.to_s, place) if inner.form == :call
+            given = inner.parts.map { |part| part.value if part.form == :parameter }
+            unless definition && given.sort_by(&:to_s) == binds.map(&:first).sort
+              @problems << [place.unit.name, line, "Pinky can't tell which call this branch of #{list} is: write \\E for each value it takes, then the action alone"]
+              return
+            end
+            names = given.zip(definition.parameters).to_h
+            takes, body = written(@whole, binds, names, inner, place)
+            _, kept = written(@kept, binds, names, inner, place)
+            Branch.new(named: named(place.unit, inner.value.to_s), line:, takes:, body:, kept:)
+          end
+
+          # The set of each value that a branch takes, and its action. `names` has the action's own name for each.
+          def written(expansion, binds, names, action, place)
+            sets = binds.to_h do |name, set|
+              taken = expansion.of(set, place)
+              place = place.with(names: place.names.merge(name => expansion.number(:taken, names.fetch(name))))
+              [names.fetch(name), taken]
+            end
+            [sets, expansion.of(action, place)]
+          end
+
+          # This module's own calls are in Operations, and what other modules do is in Environment.
+          def compare_lists(read)
+            read.fetch("Operations").each { |one| wrong(one, "#{one.named} is in Operations, and #{one.named.home} declares it: move it to Environment") if one.named.home != @root.name }
+            read.fetch("Environment").each do |one|
+              wrong(one, "#{shown(one.named)} is in Environment, and this module declares it: move it to Operations") if one.named.home == @root.name && one.named.name != NEIGHBOURS
+            end
+          end
+
+          # What is asked of every branch: it can run, it takes ids that are made, and it changes another spec's records by that
+          # spec's own parts.
+          def look(branch)
+            can_run?(branch) or return
+
+            branch.takes.each { |name, set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes #{name} from #{problem}") } }
+            opened = @whole.all(branch.body).select { |node| node.form == :exists }.map { |node| node.parts.fetch(0) }
+            opened.each { |set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes a value from #{problem}") } }
+            whole_effect(branch)
+            by_its_parts(branch) if branch.named.home == @root.name
+          end
+
+          # With an empty system or an empty set in it, TLC never runs a call, or lets each one through, and says nothing.
+          def can_run?(branch)
+            needed = [branch.body, *branch.takes.values]
+            nodes = needed.flat_map { |number| @whole.all(number) }
+            values = nodes.select { |node| node.form == :nothing }.map { |node| node.value.to_s }.uniq.reject { |name| name.match?(Links::IDS) }
+            missing = needed.flat_map { |number| @whole.missing(number) }.uniq - values
+            if missing.any?
+              wrong(branch, "#{shown(branch.named)} needs #{missing.join(", ")}, which this spec doesn't have. #{LATER}")
+            elsif values.any?
+              wrong(branch, "#{shown(branch.named)} never runs, since #{values.join(", ")} is given {}: give it values to try")
+            end
+            missing.empty? && values.empty?
+          end
+
+          # A new id comes from those that its own aggregate doesn't use yet, and any other id from those that are made.
+          def ids(number)
+            node = @whole.node(number)
+            return node.value.to_s.end_with?("Ids") ? ["#{node.value}, which has ids that aren't made yet"] : [] if node.form == :constant
+            return node.parts.flat_map { |part| ids(part) } unless @whole.operator?(number, "\\")
+
+            free = node.parts.fetch(0)
+            taken = node.parts.fetch(1)
+            return ids(free) if @whole.node(taken).form == :set
+
+            name = @whole.node(free).value.to_s
+            wanted = Links.snake(name.delete_suffix("Ids"))
+            from = @whole.node(taken)
+            return [] if @whole.operator?(taken, "DOMAIN") && @whole.node(from.parts.fetch(0)).then { |of| of.form == :variable && of.value == wanted }
+
+            ["#{name} without those of another aggregate: write #{name} \\ DOMAIN #{wanted}"]
+          end
+
+          def effects(expansion, number) = [number, *expansion.node(number).parts.flat_map { |part| inner(expansion, part) }].select { |one| expansion.effect?(one) }.uniq
+
+          # What is under a number, through what binds names and lists conditions.
+          def inner(expansion, number)
+            node = expansion.node(number)
+            listed = node.form == :exists || expansion.operator?(number, "/\\") || expansion.operator?(number, "\\/")
+            [number, *(listed ? node.parts.flat_map { |part| inner(expansion, part) } : [])]
+          end
+
+          # The variables that an action says something of, for each way that it can go.
+          def ways(number)
+            node = @whole.node(number)
+            return [[@whole.changed(number)]] if @whole.effect?(number)
+            return [node.parts.map { |one| @whole.node(one).value.to_s }] if node.form == :unchanged
+            return ways(node.parts.fetch(1)) if node.form == :exists
+            return node.parts.flat_map { |part| ways(part) } if @whole.operator?(number, "\\/") && changes(number).any?
+            return [[]] unless @whole.operator?(number, "/\\")
+
+            node.parts.map { |part| ways(part) }.reduce { |all, more| all.flat_map { |one| more.map { |other| one + other } }.uniq }
+          end
+
+          # The variables of this spec that an action changes. x' = x changes nothing, and what this spec doesn't have isn't its own.
+          def changes(number)
+            effects(@whole, number).reject { |one| @whole.node(one).parts.then { |parts| @whole.node(parts.fetch(0)).parts == parts.drop(1) } }
+                                   .map { |one| @whole.changed(one) }.uniq.sort & @root.variables.keys
+          end
+
+          # TLC stops at a variable that an action says nothing of, and says nothing when an action does it twice.
+          def whole_effect(branch)
+            ways = ways(branch.body)
+            left = ways.flat_map { |said| @root.variables.keys - said }.uniq
+            twice = ways.flat_map { |said| said.tally.select { |_, count| count > 1 }.keys }.uniq
+            wrong(branch, "#{shown(branch.named)} doesn't say what happens to #{left.join(", ")}") if left.any?
+            wrong(branch, "#{shown(branch.named)} says twice what happens to #{twice.join(", ")}") if twice.any?
+          end
+
+          def by_its_parts(branch)
+            specs = used.keys.map(&:name)
+            effects(@kept, branch.kept).each do |effect|
+              variable = @kept.changed(effect)
+              home = @links.owner(@root, variable).home
+              next unless specs.include?(home)
+              next if made_by?(home, variable, @kept.node(effect).parts.fetch(1))
+
+              wrong(branch, "#{shown(branch.named)} changes #{variable} in a way of its own: use the parts that #{home} has for it, such as #{home}!…_after")
+            end
+            calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.size > 1 }
+            allowed, others = calls.partition { |node| node.name.end_with?("_allowed") }
+            allowed &= asked_for(branch.kept) # One inside a ~ or a \/ isn't asked.
+            others.each do |node|
+              asked = allowed.any? { |one| one.home == node.home && node.name.start_with?(one.name.delete_suffix("allowed")) && node.parts.first(one.parts.size) == one.parts }
+              wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} without its _allowed, given the same") unless asked
+            end
+          end
+
+          # What has to hold for a step, each on its own.
+          def asked_for(number)
+            node = @kept.node(number)
+            return node.parts.flat_map { |part| asked_for(part) } if @kept.operator?(number, "/\\")
+
+            node.form == :exists ? asked_for(node.parts.fetch(1)) : [node]
+          end
+
+          def made_by?(home, variable, number)
+            node = @kept.node(number)
+            return node.value == variable if node.form == :variable
+
+            node.form == :call && node.home == home && node.name.end_with?("_after") && made_by?(home, variable, node.parts.fetch(0))
+          end
+
+          # Each call that a spec has for its records is here, as the spec of the module that declares it has it.
+          def compare_calls(here)
+            theirs = used.to_h { |unit, place| [unit.name, LISTS.to_h { |list| [list, branches(list, place)] }] }
+            expected = theirs.flat_map { |name, lists| lists.fetch("Operations").select { |one| one.named.home == name } }.to_h { |one| [one.named, one] }
+            wanted = theirs.values.flat_map(&:values).flatten.reject { |one| one.named.name == NEIGHBOURS }.group_by(&:named)
+            wanted.each do |named, same|
+              changed = same.flat_map { |one| changes(one.body) }.uniq
+              next if changed.empty?
+              next if here.any? { |one| one.named == named }
+
+              wrong(environment, "no branch for #{shown(named)}, which changes #{changed.join(", ")}")
+            end
+            here.each { |one| compare(one, expected[one.named], theirs.key?(one.named.home)) if one.named.home != @root.name }
+          end
+
+          def compare(here, theirs, used)
+            name = here.named.to_s
+            return wrong(here, "#{name} is a call of #{here.named.home}, whose spec this one doesn't use, so there is nothing to compare it with. #{LATER}") unless used
+            return wrong(here, "#{here.named.home} has no #{here.named.name} in its Operations") unless theirs
+            return if @whole.missing(here.body).any? || !can_run?(theirs.with(line: here.line))
+
+            here.takes.each { |taken, set| wrong(here, "#{name} takes #{taken} from another set than in #{here.named.home}") if theirs.takes[taken]&.then { |one| made(one) } != set }
+            (theirs.takes.keys - here.takes.keys).each { |taken| wrong(here, "#{name} doesn't take #{taken}") }
+            return if bare(here.body) == bare(theirs.body)
+
+            wrong(here, "#{name} isn't what #{here.named.home} says it is: write #{name} for it, and UNCHANGED for the other variables")
+          end
+
+          # The set that another spec takes a value from, with the ids of this one that are made. OtherKinds gives it all of them.
+          def made(number)
+            return number unless @whole.operator?(number, "\\cup")
+
+            @whole.union(@whole.node(number).parts.map do |part|
+              name = @whole.node(part).value.to_s
+              variable = Links.snake(name.delete_suffix("Ids"))
+              next part unless @whole.node(part).form == :constant && name.end_with?("Ids") && @root.variables.key?(variable)
+
+              @whole.number(:operator, "DOMAIN", [@whole.number(:variable, variable)])
+            end)
+          end
+
+          # Without what it leaves as it is, since a spec only speaks of its own variables.
+          def bare(number)
+            return @whole.all_of(@whole.node(number).parts.map { |part| bare(part) }.reject { |part| @whole.node(part).form == :unchanged }) if @whole.operator?(number, "/\\")
+
+            node = @whole.node(number)
+            node.form == :exists ? @whole.number(:exists, nil, [node.parts.fetch(0), bare(node.parts.fetch(1))]) : number
+          end
+
+          # The records of modules that have no spec: any of them may change at once.
+          def compare_neighbours(found)
+            specs = [@root.name, *used.keys.map(&:name)]
+            without = (@root.variables.keys - @links.outside(@root)).reject { |variable| specs.include?(@links.owner(@root, variable).home) }
+            if found.empty?
+              wrong(environment, "nothing says what else changes #{without.join(", ")}: #{NEIGHBOURS} does, in Environment, since no spec that this one uses has them") if without.any?
+              return
+            end
+            wrong(found.fetch(1), "#{NEIGHBOURS} is there #{found.size} times, and once is enough") if found.size > 1
+            changed = changes(found.fetch(0).body)
+            left = without - changed
+            more = changed - without
+            wrong(found.fetch(0), "#{NEIGHBOURS} leaves out #{left.join(", ")}") if left.any?
+            wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
+            wrong(found.fetch(0), "#{NEIGHBOURS} stands for no module: take it out") if changed.empty?
+          end
+
+          # A rule about a state or a step: something that is true or false, and that no action is made of.
+          def rule?(number)
+            node = @whole.node(number)
+            nodes = @whole.all(number)
+            nodes.any? { |one| one.form == :always } || (true?(node) && nodes.none? { |one| %i[primed unchanged].include?(one.form) })
+          end
+
+          def true?(node)
+            return true if %i[all exists label always eventually].include?(node.form)
+            return node.parts.drop(1).any? { |part| true?(@whole.node(part)) } if node.form == :if
+
+            node.form == :operator && %w[/\\ \\/ ~ => = /= < > <= >= \\in \\notin \\subseteq].include?(node.value)
+          end
+        end
+      end
+    end
+  end
+end

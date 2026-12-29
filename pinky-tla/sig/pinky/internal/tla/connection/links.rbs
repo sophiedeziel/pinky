@@ -1,0 +1,47 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        class Links
+          class Owned < Data
+            attr_reader home: String
+            attr_reader name: String
+
+            def self.new: (home: String, name: String) -> instance
+          end
+
+          EMPTY: Hash[Symbol, String]
+          IDS: Regexp
+          OTHERS: String
+
+          @spec: Spec
+          @homes: Array[String]
+          @kinds: Array[Owned]
+
+          def self.snake: (String name) -> String
+
+          def initialize: (Spec spec, Array[String] homes, Array[Owned] kinds) -> void
+          def problems: () -> Array[problem]
+          def requirements?: (String name) -> bool
+          def unused: (String folder) -> Array[problem]
+          def outside: (Spec::Unit unit) -> Array[String]
+          def owner: (Spec::Unit unit, String variable) -> Owned
+          def called: (Spec::Unit unit, Owned owned) -> String
+
+          private
+
+          def known?: (Owned owned) -> bool
+          def of: (Spec::Unit unit, Spec::Instance instance) -> Array[problem]
+          def same: (Spec::Instance instance) -> Array[String]
+          def strangers: (Spec::Unit unit) -> Array[problem]
+          def variables: (Spec::Unit unit, Spec::Instance instance, Spec::Unit other) -> Array[String]
+          def ids: (Spec::Unit unit, Spec::Instance instance, Spec::Unit other) -> Array[String]
+          def others: (Spec::Instance instance, Array[String] rest) -> String?
+          def union: (Spec::Expression value) -> Array[String]?
+          def listed: (Array[String] sets) -> String
+          def wrong: (Spec::Instance instance, String name, String wanted) -> String?
+        end
+      end
+    end
+  end
+end

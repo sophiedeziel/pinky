@@ -1,0 +1,68 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        class Expansion
+          # What a name stands for: an expression that is written out, or a definition of a LET and where it is read.
+          type meaning = Integer | [Spec::Definition, Place]
+
+          class Place < Data
+            attr_reader unit: Spec::Unit
+            attr_reader instance: Spec::Instance?
+            attr_reader from: Place?
+            attr_reader names: Hash[String, meaning]
+            attr_reader depth: Integer
+
+            def self.new: (unit: Spec::Unit, instance: Spec::Instance?, from: Place?, names: Hash[String, meaning], depth: Integer) -> instance
+            def with: (?unit: Spec::Unit, ?instance: Spec::Instance?, ?from: Place?, ?names: Hash[String, meaning], ?depth: Integer) -> Place
+          end
+
+          class Node < Data
+            type value = Integer | String | Array[String] | nil
+
+            attr_reader form: Symbol
+            attr_reader value: value
+            attr_reader parts: Array[Integer]
+
+            def self.new: (form: Symbol, value: value, parts: Array[Integer]) -> instance
+            def home: () -> String
+            def name: () -> String
+          end
+
+          @spec: Spec
+          @whole: bool
+          @nodes: Array[Node]
+          @numbers: Hash[[Symbol, Node::value, Array[Integer]], Integer]
+          @found: Hash[Integer, Array[String]]
+
+          def initialize: (Spec spec, ?whole: bool) -> void
+          def root: () -> Place
+          def node: (Integer number) -> Node
+          def number: (Symbol form, ?Node::value value, ?Array[Integer] parts) -> Integer
+          def all: (Integer number) -> Array[Node]
+          def missing: (Integer number) -> Array[String]
+          def of: (Spec::Expression expression, Place place) -> Integer
+          def all_of: (Array[Integer] parts) -> Integer
+          def effect?: (Integer number) -> bool
+          def changed: (Integer number) -> String
+          def unchanged: (Array[Integer] variables) -> Integer
+          def operator?: (Integer number, String value) -> bool
+          def union: (Array[Integer] parts, ?any: bool) -> Integer
+          def definition: (String name, Place place) -> [Spec::Definition, Place]?
+          def inside: (Spec::Instance instance, Place place) -> Place
+
+          private
+
+          def named: (String name, Place place) -> Integer
+          def given: (Spec::Expression expression, Place place) -> Integer
+          def call: (String name, Array[Integer] arguments, Place place) -> Integer
+          def bind: (Spec::Expression expression, Place place) -> Integer
+          def operator: (Spec::Expression expression, Array[Integer] parts) -> Integer
+          def any_kind?: (Spec::Expression expression) -> bool
+          def variables: (Integer number) -> Array[Integer]
+          def domain_of_missing?: (Integer number) -> bool
+        end
+      end
+    end
+  end
+end

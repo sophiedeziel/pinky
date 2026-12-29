@@ -13,10 +13,12 @@ module Pinky
         UNHELD: Regexp
         TEXT: Regexp
         FORM_FEED: Regexp
+        MISSING: Regexp
 
         @tools: Tools
 
         def self.messages: (String text) -> String
+        def self.given: (String name, String of, String root) -> String
 
         def initialize: (Java java, ?tools: Tools) -> void
         def library: () -> String?
@@ -25,6 +27,7 @@ module Pinky
         private
 
         def check_names: (String spec, Integer | Float timeout) -> void
+        def unconnected: (String spec, String said) -> NoAnswer?
         def whole: (String xml, String spec) -> String
         def places: (String spec) -> String?
         def unheld?: (String line) -> bool

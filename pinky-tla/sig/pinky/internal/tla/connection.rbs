@@ -1,0 +1,30 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        # The module, the line, and what is wrong there.
+        type problem = [String, Integer, String]
+
+        MOST: Integer
+
+        @links: Links
+        @calls: Calls
+
+        def self.written: (::Module & Pinky::Module mod) -> String
+        def self.owned: (singleton(Pinky::Aggregate) kind) -> Links::Owned
+        def self.kinds: (Array[::Module & Pinky::Module] modules) -> Array[Links::Owned]
+        def self.changed: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
+
+        def self.changes: (untyped call) -> Array[Links::Owned] # escape: an operation, a flow or a listing, which share no type.
+
+        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
+        def check: (String folder) -> void
+        def unchecked: () -> Array[String]
+
+        private
+
+        def next_step: (Array[problem] problems) -> String
+      end
+    end
+  end
+end
