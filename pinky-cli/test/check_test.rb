@@ -65,16 +65,16 @@ class CheckTest < Minitest::Test
 
   # RFC 0010: a missing file hid nothing, and one that is out of date may have.
   def test_a_check_that_passes_writes_the_signatures_and_a_stale_file_fails_one_run
-    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. }, assert_code(0, /1 proved/))
+    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. No contract}, assert_code(0, /1 proved/))
     assert_equal read_support("passes.rbs"), read(PASSES)
     long_ago = Time.at(0)
     File.utime(long_ago, long_ago, File.join(@folder, PASSES))
-    refute_match(/sig/, assert_code(0, /The check passed/))
+    refute_match(/sig|[Cc]ommit/, assert_code(0, /The check passed/))
     assert_equal long_ago, File.mtime(File.join(@folder, PASSES))
 
     change(AGGREGATE, "field :rides_left, Integer", "field :rides_left, Integer\n    field :bikes, Integer")
     change(AGGREGATE, "new(", "new(bikes: 0, ")
-    said = assert_code(1, /^Problem 1\. The signatures didn't match the app's code, .*:\n  - sig\/pinky\/passes\.rbs: changed\n  Next: review the change/)
+    said = assert_code(1, /^Problem 1\. The signatures didn't match the app's code, .*:\n  - sig\/pinky\/passes\.rbs: written again from the code\n  Next: review it, for example with git diff sig\/pinky, then run pnk check again\.$/)
     assert_match(/^The check failed: 1 problem, listed above\. Every rule passes\.\nNext: review the change in Problem 1, then run pnk check again\.\n\z/, said)
     assert_includes read(PASSES), "attr_reader bikes: Integer"
     assert_equal ["passes.rbs"], Dir.children(File.join(@folder, "sig/pinky"))
@@ -103,9 +103,14 @@ class CheckTest < Minitest::Test
     assert_code(0, %r{Created sig/pinky/passes\.rbs}, "Passes")
     %w[cards gone].each { |name| assert_equal "# Written by Pinky, long ago\n", read("sig/pinky/#{name}.rbs") }
 
-    assert_code(1, /^  - sig\/pinky\/cards\.rbs: changed\n  - sig\/pinky\/gone\.rbs: removed, since its module is gone$/)
+    assert_code(1, /^  - sig\/pinky\/cards\.rbs: written again from the code\n  - sig\/pinky\/gone\.rbs: removed, since its module is gone$/)
     assert_equal %w[cards.rbs mine.rbs passes.rbs], Dir.children(File.join(@folder, "sig/pinky")).sort
     assert_equal "# mine\n", read("sig/pinky/mine.rbs")
+
+    # As when a module is renamed. git diff doesn't show the new file.
+    File.rename(File.join(@folder, "sig/pinky/cards.rbs"), File.join(@folder, "sig/pinky/gone.rbs"))
+    said = assert_code(1, /^  - sig\/pinky\/cards\.rbs: new\n  - sig\/pinky\/gone\.rbs: removed, since its module is gone$/)
+    assert_includes said, "Next: review it, for example with git diff sig/pinky, then run pnk check again. git diff doesn't show a new file, so read sig/pinky/cards.rbs too, and commit it with your code.\n"
   end
 
   def test_a_file_that_a_person_wrote_is_never_written_over

@@ -122,7 +122,7 @@ app declares to `sig/pinky/`, one file per module, in RBS, Ruby's format for the
 **Example:** in the app that `pnk new` creates, the first check ends with:
 
 ```text
-The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. No contract file is written: this version of pnk doesn't write them yet.
+The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code. No contract file is written: this version of pnk doesn't write them yet.
 ```
 
 After `field :holder, String` is added to `Pass`, every rule still passes, but the file is out of date. The check writes
@@ -130,14 +130,16 @@ the new one and fails, since a type checker may have read the old one:
 
 ```text
 Problem 1. The signatures didn't match the app's code, so this check brought them up to date:
-  - sig/pinky/passes.rbs: changed
-  Next: review the change, then run pnk check again.
+  - sig/pinky/passes.rbs: written again from the code
+  Next: review it, for example with git diff sig/pinky, then run pnk check again.
 
 The check failed: 1 problem, listed above. Every rule passes.
 Next: review the change in Problem 1, then run pnk check again.
 ```
 
-- **Commit the folder,** and don't edit the files in it. Run Steep after `pnk check`.
+- **Commit the folder,** and don't edit the files in it: an edit is written over, and that fails a run too. Run Steep after
+  `pnk check`.
+- **`git diff` doesn't show a new file,** such as that of a module you renamed. When there is one, the report says to read it.
 - **A missing file is written, and fails nothing.** A file whose module is gone is removed, and fails that run.
 - **A check that finds another problem, or has no answer, writes nothing.** Correct that first.
 - **With `MODULE`,** only that module's file is compared and written, and none is removed. The files of the other modules

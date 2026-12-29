@@ -123,7 +123,7 @@ module Pinky
           # A missing file fails nothing, since it hid nothing (RFC 0010).
           def created
             files = @verdict.signatures&.created.to_a
-            " Created #{list(files)}, for type checkers and editors." if files.any?
+            " Created #{list(files)}, for type checkers and editors. Commit #{Signatures::FOLDER}/ with your code." if files.any?
           end
 
           # A reader mustn't take "passed" for "everything was tried".
