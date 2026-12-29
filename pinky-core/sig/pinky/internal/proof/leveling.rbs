@@ -28,6 +28,8 @@ module Pinky
         def told: (gap gap, Symbol level) -> String
         def unaccepted: (singleton(Flow) flow) -> String
         def undecided: (Vacuous found) -> Vacuous
+        def unshown: (Claim claim) -> Vacuity::answer?
+        def untold_reason: (Claim claim, Vacuity::answer untold, Symbol level) -> String
         def kept?: (Vacuous found) -> bool
         def justified: (Vacuous found) -> Array[singleton(Operation)]
         def code_of: (Vacuous found) -> Symbol?
@@ -36,7 +38,7 @@ module Pinky
         NO_BOUND: String
         FLOW_VACUITY: String
 
-        def unsearched: (Claim claim) -> String?
+        def unsearched: (Claim claim, proved_steps: bool) -> String?
         def broken_in_search: (Claim claim) -> String?
         def failed_in_search: (Claim claim) -> String?
         def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
