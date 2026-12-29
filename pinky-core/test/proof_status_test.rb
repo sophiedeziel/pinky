@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
 require "pinky/internal/proof"
 
 # Where the status guard refuses a call, the proof asks no invariant of the state (#125; RFC 0004, RFC 0007). The call never
@@ -165,8 +166,10 @@ class ProofStatusTest < Minitest::Test
   end
 
   # An invariant leaves something behind that the reader goes by. Production asks the invariants when it stores a state, so
-  # the closed box is read as open there. Found by chirp.
-  def self.hot
+  # the closed box is read as open there. Found by chirp. `shape` says how the app gets to read it: with a reader of its
+  # own, with a `public_send` of its own, or with Pinky's reader made private and a `method_missing`.
+  def self.hot(shape)
+    lie = proc { $hot_box && @status == :closed ? :open : @status }
     Module.new do
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       closed = const_set(:Closed, Class.new(Pinky::Event))
@@ -178,8 +181,15 @@ class ProofStatusTest < Minitest::Test
           on closed, from: :open, to: :closed
           on pushed, from: :open
         end
-        remove_method(:status)
-        define_method(:status) { $hot_box && @status == :closed ? :open : @status }
+        case shape
+        when :own_reader then remove_method(:status) && define_method(:status, &lie)
+        when :public_send
+          define_method(:public_send) { |name, *rest| name == :status ? instance_exec(&lie) : super(name, *rest) }
+        when :private_reader
+          private :status
+          define_method(:method_missing) { |name, *rest| name == :status ? instance_exec(&lie) : super(name, *rest) }
+          define_method(:respond_to_missing?) { |name, hidden = false| name == :status || super(name, hidden) }
+        end
         invariant("small") { |one| ($hot_box = one.n == 7) || true }
         evolve do
           creates(opened) { |event| new(n: event.n) }
@@ -206,9 +216,71 @@ class ProofStatusTest < Minitest::Test
   end
 
   def test_a_reader_that_goes_by_what_an_invariant_did_is_read_after_it
-    refute_predicate claim(self.class.hot, "a closed box is not pushed"), :proved?
+    %i[own_reader public_send private_reader].each do |shape|
+      $hot_box = nil
+
+      refute_predicate claim(self.class.hot(shape), "a closed box is not pushed"), :proved?, shape.to_s
+    end
   ensure
     $hot_box = nil
+  end
+
+  # An app that wraps `machine`, before the prover loads, to write a reader of its own. It needs a process of its own.
+  WRAPPED = <<~'RUBY'
+    require "pinky"
+    Pinky::Aggregate.singleton_class.prepend(Module.new {
+      def machine(name = nil, **options, &block) = super.tap {
+        next unless name
+
+        remove_method(name)
+        define_method(name) { $hot_box && @status == :closed ? :open : @status }
+      }
+    })
+    module Wrapped
+      extend Pinky::Module
+      class Opened < Pinky::Event; field :n, Integer; end
+      class Closed < Pinky::Event; end
+      class Pushed < Pinky::Event; end
+      class Box < Pinky::Aggregate
+        field :n, Integer
+        machine(:status, refusal: :wrong) do
+          on Opened, to: :open
+          on Closed, from: :open, to: :closed
+          on Pushed, from: :open
+        end
+        invariant("small") { |one| ($hot_box = one.n == 7) || true }
+        evolve do
+          creates(Opened) { |event| new(n: event.n) }
+          on(Closed) { |one, _| one }
+          on(Pushed) { |one, _| one }
+        end
+      end
+      class Open < Pinky::Operation
+        creates Box; emits Opened
+        input { field :n, Integer, min: 0, max: 100 }
+        def decide(input) = [Opened.new(n: input.n)]
+      end
+      class Close < Pinky::Operation
+        changes Box; emits Closed
+        def decide(_box, _input) = [Closed.new]
+      end
+      class Push < Pinky::Operation
+        changes Box; emits Pushed
+        ensures("a closed box is not pushed") { |before, _, _| before.instance_variable_get(:@status) != :closed }
+        def decide(_box, _input) = [Pushed.new]
+      end
+      exposes :open, :close, :push
+    end
+    require "pinky/internal/proof"
+    claim = Pinky::Internal::Proof.run(Wrapped).claims.find { |one| one.rule.respond_to?(:sentence) && one.rule.sentence == "a closed box is not pushed" }
+    puts claim.proved?
+  RUBY
+
+  def test_a_reader_written_by_a_wrapped_machine_is_not_taken_for_pinkys
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", WRAPPED)
+
+    assert status.success?, err
+    assert_equal "false\n", out
   end
 
   # The app writes a status through its own `instance_variable_set`, which swaps the two. Production's door is open after

@@ -8,8 +8,9 @@ module Pinky
       # Each rule has a walk of its own. So one that the prover can't follow stops no other walk, and a step that breaks two
       # rules is found for both. The other rules then read searched at most (Leveling#elsewhere).
       class Induction
-        # The file of Pinky's where `machine` makes a status reader, named as Ruby names it for what it defines.
-        MADE_IN = Aggregate.method(:machine).source_location&.first
+        # The file of Pinky's where `machine` makes a status reader. `machine` isn't asked where it was written: an app
+        # that wraps it before the prover loads would name its own file, and its reader would count as Pinky's.
+        MADE_IN = File.expand_path("../../aggregate.rb", __dir__.to_s)
         private_constant :MADE_IN
 
         # How many states are compared in one question.
@@ -67,7 +68,7 @@ module Pinky
         end
 
         # Whether a state's status is read by the reader that `machine` made, which only gives what the machine wrote: one
-        # made in the same file as `machine` itself, so not one that the app defines, prepends or makes with an
+        # made in Pinky's file, so not one that the app defines, prepends or makes with an
         # `attr_reader` of its own, and reached by Ruby's own `public_send`, as Machine#status_of reaches it. A mistake here
         # only picks which question comes first.
         def own_reader?
