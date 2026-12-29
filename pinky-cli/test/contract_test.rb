@@ -414,6 +414,17 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # The day a part can refuse what an earlier one answers, the comparison says so.
+  def test_a_source_that_goes_past_the_limits_of_a_later_part_breaks
+    %i[event field].each do |from|
+      before, after = [30, 50].map { |most| RATES.fetch([from, most]) }
+      text = contract(after).to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
+      changes = Contract::Comparison.new(contract(before), Contract.read(text, before.name)).changes
+
+      assert_includes changes.select { |change| change.kind == :breaking }.map(&:message).join("\n"), "can now refuse with :invalid_input at more points", from
+    end
+  end
+
   # Its contract would say nothing of the rule.
   def test_a_rule_in_a_module_inside_the_module_is_refused
     error = assert_raises(ArgumentError) { contract(Nesting) }

@@ -27,8 +27,10 @@ module Pinky
 
         KINDS = %i[breaking weakening not_judged shown compatible].freeze
 
-        # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name").
-        GAP = "A guard made stricter under the same sentence doesn't show here. Only a review of the code can find it."
+        # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name"; RFC 0016, "What
+        # conformance can't see").
+        GAP = "A guard made stricter under the same sentence doesn't show here, and neither does a refusal's message or its " \
+              "next step. Only a review of the code can find them."
 
         # Compares the contracts of an app, by module name. A module on one side only is all gone, or all new.
         def self.of_app(before, after)
@@ -239,6 +241,10 @@ module Pinky
           return if before == after
           # One code can be judged at several points of a flow. At fewer of them, in the same order, a call is refused less.
           return add(:compatible, now.name, "it is judged at fewer points: #{coded(now.refusals)}") if within?(after, before)
+          if within?(before, after)
+            more = after.tally.select { |code, times| times > before.count(code) }.keys
+            return add(:breaking, now.name, "it can now refuse with #{coded(more)} at more points: #{coded(now.refusals)}")
+          end
 
           add(:breaking, now.name, "its refusals were judged in the order #{coded(was.refusals)}, and are now judged in the order #{coded(now.refusals)}")
         end

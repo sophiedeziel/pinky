@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    assert_match(/stricter under the same sentence/, Comparison::GAP)
+    assert_match(/stricter under the same sentence.*message.*next step/, Comparison::GAP)
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -124,6 +124,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_equal %i[compatible], kinds(between(twice, once))
     assert_equal %i[breaking], kinds(between(once, twice))
+    assert_match(/can now refuse with :not_found at more points/, between(once, twice).first.message)
   end
 
   # The guard is a flow's, and the rule it protected is another module's.
@@ -282,7 +283,7 @@ class ContractComparisonTest < Minitest::Test
 
   # A file of the ferry company, with what it lacks: remembered values, an accepted level, and two statuses.
   FERRY = JSON.parse(File.read(File.expand_path("support/crossings.contract.json", __dir__))).tap do |held|
-    held["calls"].first["inputs"][1].merge!("min" => 1, "max" => 2, "not_allowed" => [9, 10])
+    held["calls"].first["inputs"][1] = { "name" => "passengers", "type" => "Integer", "min" => 1, "max" => 2, "tried" => [1, 2], "not_allowed" => [9, 10] }
     held["calls"].find { |call| call["name"] == "depart" }["guards"][0]["statuses"] = %w[boarding late]
     held["rules"][0].merge!("level" => "searched", "accept" => "searched", "because" => "for now")
     held["constants"] = [{ "name" => "LEAST", "value" => "1" }, { "name" => "MOST", "value" => "9" }]
@@ -313,14 +314,14 @@ class ContractComparisonTest < Minitest::Test
   end
 
   def read(held)
-    Contract.read(JSON.generate(held), "Crossings")
+    Contract.read("#{Contract::Text.__send__(:written, held, "")}\n", "Crossings")
   rescue Contract::Unreadable
     nil
   end
 
   # No edit that still reads goes unnamed, also beside another one, which alone would hide it.
   def test_every_edit_of_a_file_is_named_alone_and_beside_another
-    before = read(FERRY)
+    before = read(FERRY) || flunk("the file itself can't be read")
     beside = Contract::Event.new(name: "Zed", fields: [])
     seen = edits.filter_map do |what, held|
       after = read(held) or next
