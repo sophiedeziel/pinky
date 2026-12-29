@@ -4,6 +4,7 @@
 # Everything that runs the PR's code is sandboxed: it can't read the bots' keys, SSH keys or the gh config.
 # bundle install may use the network (to fetch gems); the checks have none.
 # A PR that doesn't merge cleanly, or that changes only rfc/ (no test reads it), gets its answer at once, without waiting.
+# A skipped test checked nothing, so any skip is a FAIL. The tests of pinky-tla need Java: JAVA_HOME, or else the one below.
 # The last line always starts with "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
@@ -11,6 +12,8 @@ fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
 trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
 n=${1:?usage: check-pr.sh PR_NUMBER [HEAD]}
 want=${2:-}
+java="$HOME/.cache/pinky-maintainer/probes/0016/jre/jdk-21.0.13.1+2-jre/Contents/Home"
+if [ -z "${JAVA_HOME:-}" ] && [ -d "$java" ]; then export JAVA_HOME="$java"; fi
 repo=sophiedeziel/pinky
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # PINKY_BOT picks whose token reads the repo (default: maintainer), so a lead can run the same check.
@@ -54,6 +57,8 @@ for task in test types; do
   tail -n 25 "$log"
   echo
   summary="$summary${summary:+; }bundle exec rake $task exited $result"
+  skips=$(sed -nE 's/^pinky-[a-z]+: .* ([0-9]+) skips.*$/\1/p' "$log" | awk '{ n += $1 } END { print n + 0 }')
+  if [ "$skips" -gt 0 ]; then code=1; summary="$summary with $skips skipped tests"; fi
   if [ "$task" = test ]; then
     slowest=$(sed -nE 's/^(ok|FAILED) +([0-9.]+) s +(.*)$/\2 s \3/p' "$log" | sort -rn | head -1 || true)
     echo "Tests took $took s; the slowest file: ${slowest:-not known}. Load now:$(uptime | sed 's/.*averages*://')"

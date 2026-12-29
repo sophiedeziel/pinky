@@ -2,12 +2,13 @@
 
 Pinky uses established names where one means the same thing. Where its own word differs, this page gives the usual term,
 so that you can recognise the idea or look it up.
-[Every operation is a contract](../explanation/every-operation-is-a-contract.md) shows the main ones in code.
+[Every operation is a contract](../explanation/every-operation-is-a-contract.md) shows the main ones in code, and
+[The keywords of an app](keywords.md) lists every keyword.
 
 | In Pinky | What it is | Usual term |
 |---|---|---|
 | **aggregate** | A thing with an identity, whose rules hold as a whole, such as a `Pass`. | Aggregate, in Domain-Driven Design (DDD). |
-| **answer** | What a call gives back when it is accepted, named with `answers`. | Result, as in a Result type. |
+| **answer** | What every call gives back: a value, or a refusal. The keyword `answers` names what is in the value. | Result, as in a Result type. |
 | **checked at runtime** | A rule tested on every call that passes its guards, before anything is stored. It is the level `:runtime`. | Runtime check. |
 | **event stream** | All the events of one aggregate, in order. Not event *streaming*, as in Kafka. | The same, in event sourcing. |
 | **exposed to flows** | An operation that only flows may use: `exposes …, to: :flows`. | Qualified export, as in Java's `exports … to …`. |
