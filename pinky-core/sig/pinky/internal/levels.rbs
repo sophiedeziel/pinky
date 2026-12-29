@@ -13,6 +13,7 @@ module Pinky
       def self.counted: (Integer number, String noun) -> String
       def self.grouped: (Integer number) -> String
       def pass?: () -> bool
+      def unanswered: (Unsteady why) -> Levels
 
       class Unsteady < Data
         attr_reader reason: String

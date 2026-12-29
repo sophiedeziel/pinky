@@ -15,11 +15,6 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
-      # How often the search and the proof are made before giving up on code that reads a new file, or changes what they
-      # stand on, each time (`run`). The second time is made with what the first one read, so more are rarely needed.
-      ATTEMPTS = 10
-      private_constant :ATTEMPTS
-
       # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
       Result = Data.define(:claims, :search, :levels)
 
@@ -64,63 +59,63 @@ module Pinky
       # which may go further. By default it is the proof's own search.
       #
       # The app's code can read a file while it runs, by `require`, `autoload` or `load`, and that file can change anything:
-      # what Integer and String do, the app's own methods, a table. It then comes too late for the search and for what was
-      # judged before it. So when an attempt read a file that the check hadn't read before, on any thread, the search and
-      # the proof are made again, with the file loaded (#229). They are made again too when what they stand on changed with
-      # no file read (#198).
+      # what Integer and String do, the app's own methods, a table. Part of the check was then made without it, and it isn't
+      # made again, since the second time would start from what the first one left behind (#229). The result stands for no
+      # answer (`unanswered`), as it does when what the check stands on changed with no file read (#198). Ruby's own files
+      # count too.
       #
       # What isn't seen:
+      # - a second check in the same process, which finds the file read;
+      # - a data file, such as JSON, which is read without being compiled;
+      # - a file read by a thread that isn't done when the check ends;
+      # - a file read after a search given in `levels` was made;
       # - a method or a table changed with no file read, as by `eval` or `define_method`, unless it is what Integer or
       #   String stand on;
-      # - a file rewritten and read again under the same path during one check;
-      # - a file read by a thread that isn't done when the check ends;
-      # - a file read after a search given in `levels` was made, since that search isn't made again;
       # - a method that lies to the prover, such as a Symbol#=== that changes its answer, and a refinement of Module#=== (#92).
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         Ending.refused do
+          # Pinky's own reading of the app comes first: an autoload that Pinky follows is no file that the app's code read.
+          inside = read_whole(modules)
           read = none_read
           # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
           hook = Prover::Watch::Hook.new(:script_compiled) do |event|
             read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
           end
-          last = unread
-          # One solver for every attempt, so that what made a discarded one unsteady is still said (Solver#unsteady).
-          Prover::Solver.open(**solver) do |z3|
-            hook.enable(target_thread: nil) do
-              ATTEMPTS.times do
-                before = stood_on
-                known = read.dup
-                loaded = $LOADED_FEATURES.dup
-                result = attempt(modules, bounds, levels, z3)
-                # A compiled extension is read without being compiled here.
-                read.merge($LOADED_FEATURES - loaded)
-                last = (read - known).first
-                return result if !last && stood_on == before
-              end
-            end
+          loaded = $LOADED_FEATURES.dup
+          # The hook is on for every look at what the check stands on, since a look can run the app's code too.
+          result, changed = hook.enable(target_thread: nil) do
+            before = stood_on
+            made = Prover::Solver.open(**solver) { |z3| attempt(modules, inside, bounds, levels, z3) }
+            [made, stood_on != before]
           end
-          raise Violation, never_settled(last)
+          # A compiled extension is read without being compiled here.
+          read.merge($LOADED_FEATURES - loaded)
+          file = read.first
+          file || changed ? unanswered(result, file) : result
         end
       end
 
-      # The files a check has read before it starts, and the one that an attempt read first before there was one. Methods,
-      # so that the variables they start have their types.
+      # The files that the check read. A method, so that the variable it starts has its type.
       def self.none_read = Set[]
-      def self.unread = nil
 
-      # Why no attempt could be kept, when the last one read `file`, or nil.
-      def self.never_settled(file)
-        if file
-          return "the app's code read a file it hadn't read before in each of #{ATTEMPTS} checks, the last one #{file}, so " \
-                 "no check was made with all of them.\nNext: require those files before the check."
-        end
-
-        "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
-          "Next: take out what reopens them, refines them or mixes into them while the code runs."
+      # The result of a check that read `file` while it ran, or else saw Integer or String change. What it found stays. No
+      # claim is proved and no rule passes, since any of it may have been checked without what changed.
+      def self.unanswered(result, file)
+        reason = "#{file ? "it read #{file}" : "Integer or String changed"} while it ran, so part of it was made without that"
+        next_step = if file
+                      "require #{file} where the app loads its code, so that production has it too, and take out any line " \
+                        "that loads it again while the code runs"
+                    else
+                      "make that change where the app loads its code, so that production has it too"
+                    end
+        gap = Prover::NoTranslation.new(reason:, next_step:, location: file || "an unknown place", unsteady: true)
+        step = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
+        claims = result.claims.map { |claim| Claim.new(on: claim.on, rule: claim.rule, steps: [*claim.steps, step]) }
+        Result.new(claims:, search: result.search, levels: result.levels.unanswered(Levels::Unsteady.new(reason:, next_step:)))
       end
 
       # One search and one proof of the modules.
-      def self.attempt(modules, bounds, levels, z3)
+      def self.attempt(modules, inside, bounds, levels, z3)
         reached = Reached.new
         search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
         judged = case levels
@@ -128,7 +123,35 @@ module Pinky
                  when bounds then search
                  else Search.run(*modules, bounds: levels)
                  end
-        new(modules, search, reached, z3, judged).run
+        new(modules, inside, search, reached, z3, judged).run
+      end
+
+      # Loads every Pinky module there is, and gives what the checked ones define. An operation that no code has named yet,
+      # and that Ruby would load later, can break a rule too.
+      def self.read_whole(modules)
+        # escape: what is loaded already, so that the proof reads every module once. An empty list doesn't say what it will
+        # hold.
+        loaded = [] #: Array[::Module]
+        # Loading one module can define another.
+        while (mod = ObjectSpace.each_object(::Module).find { |one| one.is_a?(Pinky::Module) && !loaded.include?(one) })
+          loaded << mod
+          # escape: the proof finds the modules among all of Ruby's, by what they extend, which Steep doesn't follow.
+          constants_of(_ = mod)
+        end
+        modules.flat_map { |one| constants_of(one) }
+      end
+
+      # What is defined in a module. A constant may have been removed since, as a code reloader does.
+      def self.constants_of(mod)
+        # escape: the proof needs the private constants too, since an operation that no one can call may be a flow's part.
+        # Only a private method of the module knows them.
+        names = mod.__send__(:inside) #: Array[Symbol]
+        names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
+          mod.const_get(name, false)
+        rescue ScriptError, StandardError => e
+          Internal.misdeclared "#{mod}::#{name} can't be loaded (#{e.message}), so nobody knows whether it breaks a rule",
+                               "correct the file, or remove its autoload."
+        end
       end
 
       # What of Ruby's own a check stands on: why no code can be followed, and what answers for Integer and String. A
@@ -141,7 +164,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :none_read, :unread, :never_settled, :stood_on
+      private_class_method :attempt, :none_read, :unanswered, :read_whole, :constants_of, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
@@ -155,13 +178,11 @@ module Pinky
                                   next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
-      def initialize(modules, search, reached, solver, judged)
+      def initialize(modules, inside, search, reached, solver, judged)
         @search = search
         @judged = judged
         @reached = reached
         @solver = solver
-        load_whole
-        inside = modules.flat_map { |mod| constants_of(mod) }
         # Every operation there is on these aggregates, shown by a module or not: one part of a flow can break a rule too.
         # escape: the proof asks Ruby for them all, since a module may not show one. Ruby's signature says only that they are
         # classes.
@@ -199,32 +220,6 @@ module Pinky
                   @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
         Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:,
                      solver: @solver).levels
-      end
-
-      # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
-      def load_whole
-        # escape: what is loaded already, so that the proof reads every module once. An empty list doesn't say what it will
-        # hold.
-        loaded = [] #: Array[::Module]
-        # Loading one module can define another.
-        while (mod = ObjectSpace.each_object(::Module).find { |one| one.is_a?(Pinky::Module) && !loaded.include?(one) })
-          loaded << mod
-          # escape: the proof finds the modules among all of Ruby's, by what they extend, which Steep doesn't follow.
-          constants_of(_ = mod)
-        end
-      end
-
-      # What is defined in a module. A constant may have been removed since, as a code reloader does.
-      def constants_of(mod)
-        # escape: the proof needs the private constants too, since an operation that no one can call may be a flow's part.
-        # Only a private method of the module knows them.
-        names = mod.__send__(:inside) #: Array[Symbol]
-        names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
-          mod.const_get(name, false)
-        rescue ScriptError, StandardError => e
-          Internal.misdeclared "#{mod}::#{name} can't be loaded (#{e.message}), so nobody knows whether it breaks a rule",
-                               "correct the file, or remove its autoload."
-        end
       end
 
       def under(constants, type) = constants.select { |constant| constant.is_a?(Class) && constant < type }
