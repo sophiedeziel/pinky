@@ -1,11 +1,11 @@
 # RFC 0025: Renaming an input of a flow's part is breaking
 
-- **Status:** draft
+- **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#
 - **Amends:** RFC 0019 (how a change to a flow is judged), RFC 0008 (the table of the kinds of change)
-- **History:** draft 2026-12-29
+- **History:** draft 2026-12-29 · discussion 2026-12-29
 
 ## Summary
 
@@ -18,6 +18,21 @@ and is reported all the same, because the contract file can't tell the two apart
 RFC 0019 calls a value that comes from somewhere else breaking. An input is known by its name, so renaming it hides such a
 move: the comparison sees one input gone and one new, and has nothing to compare. A ticket that cost 3 then costs 5, and
 the report says "not judged" (#263). In one app, the same kind of edit let through a call that a block should have refused.
+
+## Scope
+
+**In scope:**
+- how `pnk diff` judges a part of a flow that takes another input in place of one, whether its value moved or not;
+- whether a part whose operation is renamed follows the same rule, which is the open question below.
+
+**Out of scope:**
+- **An input that is only removed, or only added.** It stays "not judged": nothing takes its place, so it isn't a rename.
+- **A flow's own input.** Renaming one is breaking already, since a call that gives the old name is refused.
+- **A way to declare a rename,** which would keep the report quiet. No app has asked for it.
+
+**Follow up:**
+- the code of this rule (#263);
+- the `Next:` line of each change, which comes with the command that prints it (#29).
 
 ## Design
 
@@ -105,12 +120,6 @@ of them would be reported. In the 64 commits of their history that touch `app/`,
 in the same commit. That count reads the operations' own files, so it misses a field that a shared helper declares, and an
 aggregate that was renamed.
 
-### What it leaves out
-
-- **An input that is only removed, or only added,** stays "not judged".
-- **A flow's own input.** Renaming one is breaking already: a call that gives the old name is refused.
-- **A way to declare a rename,** which would keep the report quiet. No app has asked for it.
-
 ## Contract changes
 
 - `pnk diff`: a part of a flow that takes another input in place of one is breaking — a new name can hide another value.
@@ -158,6 +167,9 @@ before and after.
 |---|---|---|
 | **What it gives** | One rule for both kinds of rename. A part that is replaced by another is always reported. | A renamed part that gives nothing to the rest of the flow stays quiet. |
 | **What it costs on the four apps** | 7 more of the 173 renames that are possible, one operation in one flow at a time. | 166 of the 173 are breaking already: a later part, or the flow's answer, takes something from the renamed part, and that reads as moved. |
+
+**If she says yes,** this RFC also changes RFC 0019's paragraph on that gap: a renamed operation is then breaking, and no
+longer a gap that only a reviewer can catch.
 
 **The author's pick is (a).** It changes the verdict of 7 renames in 173, and the report then has one reason for all of them,
 "this part is in place of that one", where today it lists values that didn't move.
