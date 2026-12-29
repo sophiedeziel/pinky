@@ -200,7 +200,7 @@ class ProofOfTextsTest < Minitest::Test
       { title: proc { |_, i| !i.title.empty? } } => ["a task has a title", { title: " " }],
       { title: proc { |_, i| i.title.strip != "" || i.title == "\t\t" } } => ["a task has a title", { title: "\t\t" }]
     }.each do |guards, (sentence, input)|
-      claim = claim(guards.key?(:title) ? self.class.tasks(**guards) : self.class.todo(**guards), sentence)
+      claim = claim(self.class.todo(**guards), sentence)
       finding = findings(claim).first # The search gives no "later", so from there it is unconfirmed.
 
       refute claim.proved?

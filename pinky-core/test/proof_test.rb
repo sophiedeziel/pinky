@@ -379,6 +379,49 @@ class ProofTest < Minitest::Test
     assert_equal :unconfirmed, written(shown: []).kind
   end
 
+  # Two aggregates in one module, with a field of the same name. The first is always 0, and the second counts.
+  def self.counters(guard: nil)
+    Module.new do
+      extend Pinky::Module
+      exposes :start_still, :touch_still, :start_count, :step
+      stilled = const_set(:Stilled, Class.new(Pinky::Event))
+      counted = const_set(:Counted, Class.new(Pinky::Event))
+      stepped = const_set(:Stepped, Class.new(Pinky::Event))
+      still = const_set(:Still, Class.new(Pinky::Aggregate) {
+        field :n, Integer
+        invariant("nothing moves") { |s| s.n == 0 }
+        evolve do
+          creates(stilled) { |_| new(n: 0) }
+          on(stepped) { |s, _| s }
+        end
+      })
+      count = const_set(:Count, Class.new(Pinky::Aggregate) {
+        field :n, Integer
+        invariant("at most 1000") { |c| c.n <= 1000 }
+        evolve do
+          creates(counted) { |_| new(n: 0) }
+          on(stepped) { |c, _| c.with(n: c.n + 1) }
+        end
+      })
+      const_set(:StartStill, Class.new(Pinky::Operation) { creates still; emits stilled; define_method(:decide) { |_| [stilled.new] } })
+      const_set(:TouchStill, Class.new(Pinky::Operation) { changes still; emits stepped; define_method(:decide) { |_, _| [stepped.new] } })
+      const_set(:StartCount, Class.new(Pinky::Operation) { creates count; emits counted; define_method(:decide) { |_| [counted.new] } })
+      const_set(:Step, Class.new(Pinky::Operation) {
+        changes count
+        emits stepped
+        requires("there is room", refusal: :full, &guard) if guard
+        define_method(:decide) { |_, _| [stepped.new] }
+      })
+    end
+  end
+
+  # Else "at most 1000" would be proved from "nothing moves", which holds of the other aggregate. The search is too short to
+  # reach 1000, so nothing else would tell.
+  def test_what_is_assumed_of_one_aggregate_is_never_used_for_another
+    refute_predicate claim(self.class.counters, "at most 1000"), :proved?
+    assert_predicate claim(self.class.counters(guard: proc { |c, _| c.n < 1000 }), "at most 1000"), :proved?
+  end
+
   # The app's own copy code runs in no state that Pinky makes, so the next step finds no trace of it.
   def test_an_aggregates_own_dup_changes_no_state
     mod = bank(guard: nil, exposes: %i[open deposit], more: proc {

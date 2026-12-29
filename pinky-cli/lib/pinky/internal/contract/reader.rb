@@ -1,0 +1,263 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    class Contract
+      # Reads a contract file. Everything in it must be what this version knows, with nothing missing and nothing more: a
+      # part that is skipped would read as "no difference". So its text must be what Pinky writes for it, to the byte: the
+      # versions of JSON differ in what they pass over, such as a comment or a key written twice. Only a rule's level may be unknown, since that list is open (RFC
+      # 0007), and comparing never counts it as a pass.
+      #
+      # What the writer leaves out when there is nothing to say, such as a limit, reads the same when it was taken out by
+      # hand. Where the rest of the file shows that it was there, it is an error too.
+      class Reader
+        # Names a key written twice, as after a bad merge. Some versions of JSON don't ask it, and keep the last one: some of
+        # those know `allow_duplicate_key:`, and `as_written` finds it whatever the version.
+        class Keys < Hash
+          def []=(name, value)
+            raise JSON::ParserError, "#{name} is written twice" if key?(name)
+
+            super
+          end
+        end
+        private_constant :Keys
+
+        def initialize(text, name)
+          @text = text
+          @name = name
+        end
+
+        def contract
+          text = @text.dup.force_encoding(Encoding::UTF_8)
+          wrong "it isn't UTF-8 text" unless text.valid_encoding?
+
+          top = object(JSON.parse(text, object_class: Keys, allow_duplicate_key: false), "the file")
+          format = top["format"]
+          unless format.eql?(FORMAT)
+            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{FORMAT}.",
+                                 "use a version of Pinky that reads it, or move one minor release at a time.")
+          end
+          as_written(read(top), text)
+        rescue JSON::ParserError => e
+          wrong e.message.lines.first.to_s.chomp
+        end
+
+        private
+
+        # Git may have changed the line ends.
+        def as_written(contract, text)
+          written = contract.to_s
+          given = text.gsub("\r\n", "\n")
+          return contract if given == written
+
+          line = given.lines.zip(written.lines).index { |one, other| one != other } || given.lines.size
+          wrong "line #{line + 1} isn't as Pinky wrote it: something is written twice, added or laid out in another way"
+        end
+
+        def read(top)
+          only(top, "the file", %w[format module calls rules search constants aggregates events])
+          name = text(top, "module")
+          wrong "it is of the module #{name}" unless name == @name
+
+          calls = once(list(top, "calls") { |held| call(held) }, "calls") { |held| held.name }
+          check_answers(calls, name)
+          Contract.new(format: FORMAT, module: name, calls:,
+                       rules: once(list(top, "rules") { |held| rule(held) }, "rules") { |rule| [rule.on, rule.kind, rule.sentence] },
+                       search: search(object(top["search"], "search")),
+                       constants: once(list(top, "constants") { |held| constant(held) }, "constants") { |held| held.name },
+                       aggregates: once(list(top, "aggregates") { |held| aggregate(held) }, "aggregates") { |held| held.name },
+                       events: once(list(top, "events") { |held| event(held) }, "events") { |held| held.name })
+        end
+
+        def call(held)
+          kind = one_of(held, "kind", %w[operation flow listing])
+          only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? ["parts"] : []))
+          to = one_of(held, "to", %w[everyone flows])
+          inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
+          parts = parts(held, inputs) if kind == "flow"
+          Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
+                   refusals: texts(held, "refusals"), parts:)
+        end
+
+        # `searched` says that they are the inputs of a call that the search makes.
+        def fields(held, name, searched: false) = once(list(held, name) { |field| field(field, searched) }, name) { |held| held.name }
+
+        # The search gives every input of a call it makes a value, but for an id, and says which.
+        def field(held, searched)
+          tried = searched && held["type"] != "Pinky::Id"
+          only(held, "a field", %w[name type of min max] + (tried ? %w[tried not_allowed] : []))
+          wrong "the input #{held["name"]} doesn't say what was tried" if tried && !held.key?("tried")
+
+          field = Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
+                    tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"))
+          wrong "#{field.name} has a min: above its max:" if field.min && field.max && field.min.to_i > field.max.to_i
+          type = field.type == "Integer" ? Integer : String
+          wrong "the input #{field.name} has a tried value that isn't #{field.type}" unless [*field.tried, *field.not_allowed].all?(type)
+          wrong "the input #{field.name} has a value under not_allowed that its limits allow" if field.not_allowed&.any? { |value| field.allows?(value) }
+
+          field
+        end
+
+        def guard(held)
+          only(held, "a guard", %w[operation sentence refusal statuses])
+          Guard.new(operation: text(held, "operation"), sentence: text(held, "sentence"), refusal: text(held, "refusal"),
+                    statuses: (texts(held, "statuses") if held.key?("statuses")))
+        end
+
+        # What the calls of this module answer is in the file, so a part that is one of them can't give anything else. What
+        # another module's operation answers, or one that isn't exposed, only checking again can tell.
+        def check_answers(calls, name)
+          known = calls.to_h { |call| [call.name, call.answers.map(&:name)] }
+          calls.flat_map { |call| call.parts || [] }.flat_map(&:takes).each do |taken|
+            home, _, own = taken.from.rpartition("::")
+            answers = known[Names.snake(own).name] if home == name
+            wrong "#{taken.name} comes from #{taken.answer} of #{taken.from}, which doesn't answer it" if answers && !answers.include?(taken.answer.to_s)
+          end
+        end
+
+        # What a part takes comes from the flow's own input, or from a part before it.
+        def parts(held, inputs)
+          parts = list(held, "parts") { |part| part(part) }
+          parts.each_with_index do |part, at|
+            part.takes.each do |taken|
+              place = taken.part
+              if place.nil?
+                next if inputs.any? { |input| input.name == taken.input }
+
+                wrong "#{taken.name} of #{part.operation} comes from the input #{taken.input}, which the flow doesn't have"
+              end
+              next if place.between?(1, at) && parts.fetch(place - 1).operation == taken.from
+
+              wrong "#{taken.name} of #{part.operation} comes from #{taken.from}, which isn't part #{place}, or isn't before it"
+            end
+          end
+        end
+
+        def part(held)
+          only(held, "a part", %w[operation takes])
+          Part.new(operation: text(held, "operation"), takes: once(list(held, "takes") { |taken| taken(taken) }, "takes") { |held| held.name })
+        end
+
+        def taken(held)
+          name = text(held, "name")
+          from = text(held, "from")
+          only(held, "what a part takes", from == "caller" ? %w[name from input] : %w[name from part answer])
+          return Taken.new(name:, from:, input: text(held, "input"), part: nil, answer: nil) if from == "caller"
+
+          Taken.new(name:, from:, input: nil, part: number(held, "part"), answer: text(held, "answer"))
+        end
+
+        def rule(held)
+          only(held, "a rule", %w[on kind sentence level refusal accept because])
+          # Pinky expects more than :runtime of every rule, and the app says why it settles for less.
+          wrong "a rule is at the level runtime, and doesn't say that the app accepts it" if held["level"] == "runtime" && !held.key?("accept")
+          wrong "a rule accepts a lower level, and doesn't say why" if held.key?("accept") && !held.key?("because")
+
+          Rule.new(on: text(held, "on"), kind: one_of(held, "kind", %w[invariant machine postcondition]), sentence: text(held, "sentence"),
+                   level: text(held, "level"), refusal: text?(held, "refusal"), accept: text?(held, "accept"), because: text?(held, "because"))
+        end
+
+        def search(held)
+          only(held, "search", %w[steps per_kind states values exhausted steps_covered])
+          exhausted = held["exhausted"]
+          wrong "exhausted isn't true or false" unless exhausted == true || exhausted == false
+
+          steps = number(held, "steps")
+          covered = number(held, "steps_covered")
+          wrong "the search covers #{covered} steps of #{steps}" if covered > steps
+          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps
+
+          Search.new(steps:, per_kind: number(held, "per_kind"), states: number(held, "states"),
+                     values: text(held, "values"), exhausted:, steps_covered: covered)
+        end
+
+        def constant(held)
+          only(held, "a constant", %w[name value])
+          Constant.new(name: text(held, "name"), value: text(held, "value"))
+        end
+
+        def aggregate(held)
+          only(held, "an aggregate", %w[name fields machine])
+          Aggregate.new(name: text(held, "name"), fields: fields(held, "fields"), machine: (machine(object(held["machine"], "machine")) if held.key?("machine")))
+        end
+
+        def machine(held)
+          only(held, "a machine", %w[name refusal moves])
+          Machine.new(name: text(held, "name"), refusal: text(held, "refusal"), moves: list(held, "moves") { |move| move(move) })
+        end
+
+        def move(held)
+          only(held, "a move", %w[event from to refusal])
+          wrong "a move has neither from nor to" unless held.key?("from") || held.key?("to")
+
+          Move.new(event: text(held, "event"), from: text?(held, "from"), to: text?(held, "to"), refusal: text?(held, "refusal"))
+        end
+
+        def event(held)
+          only(held, "an event", %w[name fields])
+          Event.new(name: text(held, "name"), fields: fields(held, "fields"))
+        end
+
+        def object(value, place) = value.is_a?(Hash) ? value : wrong("#{place} isn't an object")
+
+        def only(held, place, known)
+          more = held.keys - known
+          wrong "#{place} has #{more.first}, which this version doesn't know" if more.any?
+        end
+
+        def list(held, name)
+          value = held[name]
+          return wrong("#{name} isn't a list") unless value.is_a?(Array)
+
+          value.map { |one| yield object(one, "an entry of #{name}") }
+        end
+
+        def once(held, name, &known)
+          held.uniq(&known).size == held.size ? held : wrong("#{name} has an entry twice")
+        end
+
+        def text(held, name) = text?(held, name) || wrong("#{name} is missing")
+
+        def text?(held, name)
+          value = held[name]
+          return value if value.is_a?(String)
+          return unless held.key?(name)
+
+          wrong "#{name} isn't a text"
+        end
+
+        def number(held, name) = number?(held, name) || wrong("#{name} is missing")
+
+        def number?(held, name)
+          value = held[name]
+          return value if value.is_a?(Integer)
+          return unless held.key?(name)
+
+          wrong "#{name} isn't a whole number"
+        end
+
+        def one_of(held, name, known)
+          value = text(held, name)
+          known.include?(value) ? value : wrong("#{name} is #{value}, which this version doesn't know")
+        end
+
+        def texts(held, name)
+          value = held[name]
+          value.is_a?(Array) && value.all?(String) ? value : wrong("#{name} isn't a list of texts")
+        end
+
+        def values?(held, name)
+          value = held[name]
+          return unless held.key?(name)
+
+          value.is_a?(Array) && value.all? { |one| one.is_a?(Integer) || one.is_a?(String) } ? value : wrong("#{name} isn't a list of values")
+        end
+
+        def wrong(problem)
+          raise Unreadable.new("The contract file of #{@name} can't be read: #{problem}.",
+                               "take the file from the commit you compare with, and check again. Nobody edits it by hand.")
+        end
+      end
+    end
+  end
+end

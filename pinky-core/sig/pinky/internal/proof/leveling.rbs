@@ -13,6 +13,8 @@ module Pinky
         @flow_parts: Hash[singleton(Flow), Array[singleton(Operation)]]
         @bounds: Levels::Search
         @vacuity: Vacuity
+        @texts: TriedTexts
+        @impassable: Array[Vacuous::on]
         @kept: Hash[Integer, String]
         @vacuous: Array[Vacuous]
 
@@ -54,6 +56,9 @@ module Pinky
         def tried_at_once?: (singleton(Operation) | singleton(Flow) called) -> bool
         def without_ids?: (singleton(Input) input) -> bool
         def emitting: (kind kind, Array[singleton(Event)] events) -> Array[singleton(Operation)]
+        def stopped_text: (Array[singleton(Operation) | singleton(Flow)] calls, ?Guard? silent) -> String?
+        def ways: (Array[singleton(Operation) | singleton(Flow)] calls) -> Array[singleton(Operation) | singleton(Flow)]
+        def uncreated: (singleton(Operation) | singleton(Flow) way, Guard? silent) -> TriedTexts::Refused?
         def further: (Array[singleton(Operation) | singleton(Flow)] calls) -> String
         def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
       end

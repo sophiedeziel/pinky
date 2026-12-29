@@ -1,0 +1,104 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    # What one module promises, and how strongly each of its rules is known to hold (RFC 0008, "The contract file"). Pinky
+    # writes it from the code when a check passes, and reads it back to compare it, or to remember the values that a
+    # search tried before a limit changed (RFC 0016, "The ratchet").
+    #
+    # It holds plain values only: names, sentences, numbers. So the same code and the same `pinky.yml` give the same text
+    # on any machine: no path, no time, and nothing in an order that depends on how files were loaded.
+    Contract = Data.define(:format, :module, :calls, :rules, :search, :constants, :aggregates, :events) do
+      # @implements Contract
+
+      # The file's text.
+      def to_s = Contract::Text.of(self)
+    end
+
+    class Contract
+      # The format of the file, raised when anything in its text changes, the layout too: a file is read only when it is to
+      # the byte what this version writes. It is provisional (RFC 0008), and `pnk diff` reads every one used
+      # since the previous minor release (RFC 0009). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
+      FORMAT = 1
+
+      # Something the module exposes, `to` "everyone" or "flows". `kind` is "operation", "flow" or "listing". `refusals`
+      # are the codes in the order a call is judged, Pinky's own included. `parts` is nil but for a flow.
+      Call = Data.define(:name, :kind, :to, :inputs, :answers, :guards, :refusals, :parts)
+
+      # An input, a value that is answered, or a field that is kept. `of` is the aggregate that an id names, when only one
+      # will do. `tried` are the values the search gave an input, and `not_allowed` those that it gave it once and that
+      # its limits no longer allow. Both are nil where the search gives no value of its own: for an id, for a listing, and
+      # for an operation that only flows use, which is given what its flow is.
+      Field = Data.define(:name, :type, :of, :min, :max, :tried, :not_allowed) do
+        # @implements Field
+
+        # Whether the limits allow a value that was tried. Only whole numbers have limits.
+        def allows?(value)
+          return true unless value.is_a?(Integer)
+
+          (min.nil? || value >= min.to_i) && (max.nil? || value <= max.to_i)
+        end
+      end
+
+      # A guard, known by its sentence and by the operation that has it. `statuses` are those that the machine's own guard
+      # lets through, and nil for a guard that the app wrote.
+      Guard = Data.define(:operation, :sentence, :refusal, :statuses)
+
+      # One operation of a flow, and where each of its inputs comes from.
+      Part = Data.define(:operation, :takes)
+
+      # `from` is "caller", with the flow's own `input`, or else the operation of an earlier part, with its place in the
+      # flow, from 1, and the `answer` that is used. The same call means something else when this changes (#149).
+      Taken = Data.define(:name, :from, :input, :part, :answer)
+
+      # `on` is what declares the rule, and `kind` "invariant", "machine" or "postcondition". `level` may be one that this
+      # version doesn't know. `accept` and `because` are the app's own line.
+      Rule = Data.define(:on, :kind, :sentence, :level, :refusal, :accept, :because)
+
+      # The bounds the module was searched with, which values, and how far the search got (RFC 0012, RFC 0017).
+      Search = Data.define(:steps, :per_kind, :states, :values, :exhausted, :steps_covered)
+
+      # A constant's value is written as text, since it is only shown.
+      Constant = Data.define(:name, :value)
+
+      Aggregate = Data.define(:name, :fields, :machine)
+      Machine = Data.define(:name, :refusal, :moves)
+      Move = Data.define(:event, :from, :to, :refusal)
+      Event = Data.define(:name, :fields)
+
+      # One search that a check ran, and the proof whose levels rest on it. `modules` are those that take their levels from
+      # it (RFC 0012, "One search per module").
+      Check = Data.define(:modules, :search, :proof)
+
+      # A check that didn't pass writes nothing.
+      class NotPassed < StandardError
+      end
+
+      # A file that can't be read. It is never the same as a file with nothing in it, or with no difference.
+      class Unreadable < StandardError
+        def initialize(problem, next_step) = super("#{problem}\nNext: #{next_step}")
+      end
+
+      # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks failed.
+      # `before` has the text of the files there are, by the same names: only the values that they remember are taken.
+      def self.write(checks, before: {})
+        checks.each { |check| Passed.check(check) }
+        checks.flat_map do |check|
+          check.modules.map do |mod|
+            name = mod.name.to_s
+            text = before[name]
+            [name, Declared.new(mod, check, text && read(text, name)).contract]
+          end
+        end.to_h
+      end
+
+      # The contract that a file holds. `name` is the module it should be of.
+      def self.read(text, name) = Reader.new(text, name).contract
+    end
+  end
+end
+
+require_relative "contract/text"
+require_relative "contract/reader"
+require_relative "contract/passed"
+require_relative "contract/declared"

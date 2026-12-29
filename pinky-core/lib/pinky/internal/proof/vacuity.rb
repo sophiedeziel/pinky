@@ -200,6 +200,9 @@ module Pinky
                    "correct or remove #{rules.size == 1 ? "it" : "one of them"}.")]
         end
 
+        # What the block gives, or nil when it takes longer than one guard may.
+        def in_guard_time(&) = in_time(now + GUARD_SECONDS, &)
+
         private
 
         def invariant_falsified(aggregate, rule)

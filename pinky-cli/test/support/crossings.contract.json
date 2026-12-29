@@ -1,0 +1,211 @@
+{
+  "format": 1,
+  "module": "Crossings",
+  "calls": [
+    {
+      "name": "board_with_pass",
+      "kind": "flow",
+      "to": "everyone",
+      "inputs": [
+        {"name": "pass_id", "type": "Pinky::Id", "of": "Passes::Pass"},
+        {"name": "passengers", "type": "Integer", "min": 1, "tried": [1, 2]},
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"}
+      ],
+      "answers": [
+        {"name": "pass_id", "type": "Pinky::Id", "of": "Passes::Pass"},
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"}
+      ],
+      "guards": [
+        {"operation": "Passes::UseRides", "sentence": "the pass has enough rides", "refusal": "not_enough_rides"},
+        {"operation": "Crossings::Board", "sentence": "the sailing's status allows it", "refusal": "not_boarding", "statuses": ["boarding"]},
+        {"operation": "Crossings::Board", "sentence": "everyone boarding has a place", "refusal": "full"}
+      ],
+      "refusals": ["invalid_input", "not_found", "not_enough_rides", "not_found", "not_boarding", "full"],
+      "parts": [
+        {
+          "operation": "Passes::UseRides",
+          "takes": [
+            {"name": "pass_id", "from": "caller", "input": "pass_id"},
+            {"name": "rides", "from": "caller", "input": "passengers"}
+          ]
+        },
+        {
+          "operation": "Crossings::Board",
+          "takes": [
+            {"name": "sailing_id", "from": "caller", "input": "sailing_id"},
+            {"name": "passengers", "from": "caller", "input": "passengers"},
+            {"name": "pass_id", "from": "caller", "input": "pass_id"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "depart",
+      "kind": "operation",
+      "to": "everyone",
+      "inputs": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"}
+      ],
+      "answers": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"}
+      ],
+      "guards": [
+        {"operation": "Crossings::Depart", "sentence": "the sailing's status allows it", "refusal": "not_boarding", "statuses": ["boarding"]}
+      ],
+      "refusals": ["invalid_input", "not_found", "not_boarding"]
+    },
+    {
+      "name": "open_with_pass",
+      "kind": "flow",
+      "to": "everyone",
+      "inputs": [
+        {"name": "name", "type": "String", "tried": ["", "a"]},
+        {"name": "places", "type": "Integer", "min": 1, "tried": [1, 2]},
+        {"name": "pass_id", "type": "Pinky::Id", "of": "Passes::Pass"},
+        {"name": "passengers", "type": "Integer", "min": 1, "tried": [1, 2]}
+      ],
+      "answers": [
+        {"name": "first_sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"},
+        {"name": "places", "type": "Integer"},
+        {"name": "pass_id", "type": "Pinky::Id", "of": "Passes::Pass"}
+      ],
+      "guards": [
+        {"operation": "Crossings::Schedule", "sentence": "the sailing has a name", "refusal": "no_name"},
+        {"operation": "Passes::UseRides", "sentence": "the pass has enough rides", "refusal": "not_enough_rides"},
+        {"operation": "Crossings::Board", "sentence": "the sailing's status allows it", "refusal": "not_boarding", "statuses": ["boarding"]},
+        {"operation": "Crossings::Board", "sentence": "everyone boarding has a place", "refusal": "full"}
+      ],
+      "refusals": ["invalid_input", "no_name", "not_found", "not_enough_rides", "not_boarding", "full"],
+      "parts": [
+        {
+          "operation": "Crossings::Schedule",
+          "takes": [
+            {"name": "name", "from": "caller", "input": "name"},
+            {"name": "capacity", "from": "caller", "input": "places"}
+          ]
+        },
+        {
+          "operation": "Passes::UseRides",
+          "takes": [
+            {"name": "pass_id", "from": "caller", "input": "pass_id"},
+            {"name": "rides", "from": "caller", "input": "passengers"}
+          ]
+        },
+        {
+          "operation": "Crossings::Board",
+          "takes": [
+            {"name": "sailing_id", "from": "Crossings::Schedule", "part": 1, "answer": "sailing_id"},
+            {"name": "passengers", "from": "caller", "input": "passengers"},
+            {"name": "pass_id", "from": "caller", "input": "pass_id"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sailings",
+      "kind": "listing",
+      "to": "everyone",
+      "inputs": [],
+      "answers": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"},
+        {"name": "name", "type": "String"},
+        {"name": "status", "type": "Symbol"}
+      ],
+      "guards": [],
+      "refusals": ["invalid_input"]
+    },
+    {
+      "name": "sailings_with_room",
+      "kind": "listing",
+      "to": "everyone",
+      "inputs": [
+        {"name": "passengers", "type": "Integer", "min": 1}
+      ],
+      "answers": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"},
+        {"name": "capacity", "type": "Integer"},
+        {"name": "places_left", "type": "Integer"}
+      ],
+      "guards": [],
+      "refusals": ["invalid_input"]
+    },
+    {
+      "name": "schedule",
+      "kind": "operation",
+      "to": "everyone",
+      "inputs": [
+        {"name": "name", "type": "String", "tried": ["", "a"]},
+        {"name": "capacity", "type": "Integer", "min": 1, "tried": [1, 2]}
+      ],
+      "answers": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"},
+        {"name": "capacity", "type": "Integer"}
+      ],
+      "guards": [
+        {"operation": "Crossings::Schedule", "sentence": "the sailing has a name", "refusal": "no_name"}
+      ],
+      "refusals": ["invalid_input", "no_name"]
+    },
+    {
+      "name": "show_sailing",
+      "kind": "operation",
+      "to": "everyone",
+      "inputs": [
+        {"name": "sailing_id", "type": "Pinky::Id", "of": "Crossings::Sailing"}
+      ],
+      "answers": [
+        {"name": "status", "type": "Symbol"},
+        {"name": "places_left", "type": "Integer"}
+      ],
+      "guards": [],
+      "refusals": ["invalid_input", "not_found"]
+    }
+  ],
+  "rules": [
+    {"on": "Board", "kind": "postcondition", "sentence": "everyone boarding is aboard", "level": "proved"},
+    {"on": "BoardWithPass", "kind": "postcondition", "sentence": "every passenger who boards uses one ride", "level": "searched"},
+    {"on": "OpenWithPass", "kind": "postcondition", "sentence": "the first passengers are aboard", "level": "searched"},
+    {"on": "Sailing", "kind": "invariant", "sentence": "a sailing has a name", "level": "proved", "refusal": "no_name"},
+    {"on": "Sailing", "kind": "invariant", "sentence": "nobody boards beyond the capacity", "level": "proved", "refusal": "full"},
+    {"on": "Sailing", "kind": "machine", "sentence": "the machine status", "level": "proved", "refusal": "not_boarding"},
+    {"on": "Schedule", "kind": "postcondition", "sentence": "a new sailing is empty", "level": "proved"}
+  ],
+  "search": {"steps": 3, "per_kind": 2, "states": 200000, "values": "field_limits_and_samples", "exhausted": true, "steps_covered": 3},
+  "constants": [],
+  "aggregates": [
+    {
+      "name": "Sailing",
+      "fields": [
+        {"name": "name", "type": "String"},
+        {"name": "capacity", "type": "Integer", "min": 1},
+        {"name": "aboard", "type": "Integer", "min": 0}
+      ],
+      "machine": {
+        "name": "status",
+        "refusal": "not_boarding",
+        "moves": [
+          {"event": "SailingScheduled", "to": "boarding"},
+          {"event": "PassengersBoarded", "from": "boarding"},
+          {"event": "SailingDeparted", "from": "boarding", "to": "departed"}
+        ]
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "PassengersBoarded",
+      "fields": [
+        {"name": "passengers", "type": "Integer"},
+        {"name": "last_pass_id", "type": "Pinky::Id"}
+      ]
+    },
+    {"name": "SailingDeparted", "fields": []},
+    {
+      "name": "SailingScheduled",
+      "fields": [
+        {"name": "name", "type": "String"},
+        {"name": "capacity", "type": "Integer"}
+      ]
+    }
+  ]
+}
