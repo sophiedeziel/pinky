@@ -64,10 +64,13 @@ Passes.issue(rides: "4")
 - the path, a header or the body of a request can arrive as binary text (`ASCII-8BIT`), even when its bytes are UTF-8;
 - a form field can be marked as UTF-8 and hold bytes that aren't.
 
-Which ones depends on the server. This method handles both. It gives a UTF-8 copy, or `nil`:
+Which ones depends on the server. This method handles both. It gives a UTF-8 copy, or `nil` when there is no text, as for
+a field that wasn't sent, or when it isn't valid:
 
 ```ruby
 def utf8(text)
+  return unless text.is_a?(String)
+
   copy = text.dup.force_encoding(Encoding::UTF_8)
   copy if copy.valid_encoding?
 end
@@ -87,8 +90,13 @@ broken rule by accident. At the edge of your program, where you turn any error i
 rescue StandardError, Pinky::Violation => e
 ```
 
-Without it, a visitor gets an empty page. Some servers even send it with the status 200, which monitoring counts as a
-success. WEBrick is one (seen with WEBrick 1.9.2 and Rack 3.2.9).
+Without it, the server decides what the visitor gets. Seen with Rack 3.2.9:
+
+| Server | What it sends |
+|---|---|
+| Puma 8.2.1, in development, as `rackup` starts it | Status 500, with the error and its backtrace |
+| Puma 8.2.1, in production | Status 500, and an empty page |
+| WEBrick 1.9.2 | Status 200, and an empty page. Monitoring counts it as a success. |
 
 Log the error there, and don't go on as if the call had worked.
 
@@ -119,6 +127,8 @@ class Web
     return page(201, "The pass is ready.") if answer.ok?
 
     page(422, [answer.refusal.message, answer.refusal.next].compact.join(". "))
+  rescue Rack::BadRequest
+    page(400, "The form can't be read.")
   rescue StandardError, Pinky::Violation => e
     warn e.full_message
     page(500, "Something went wrong.")
