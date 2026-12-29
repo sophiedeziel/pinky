@@ -18,7 +18,7 @@ speed are left to later RFCs.
 
 ## Motivation
 
-RFC 0004 (in discussion) defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
+RFC 0004 defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
 things of every store: a call or a flow is kept whole or not at all, and it takes effect as if it ran alone. Verification
 comes next, and its claims are only as good as those two promises. So this RFC says how a store keeps them.
 
