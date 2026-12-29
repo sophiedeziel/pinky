@@ -12,7 +12,7 @@
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
-  #193)
+  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out)
 
 ## Summary
 
@@ -1314,8 +1314,9 @@ ratchet:
 
 A constant can change under a sentence that doesn't: `MAX_TEXT = 280`, `HOTEND_CAP_C = 500`, `FREE_SHIPPING_FROM = 10`.
 With a spec, conformance finds it. Without one, the contract file records the value of each constant of the module that
-is a number, a text, or a list of those, with the limits of its fields and the moves of its machines. **`pnk diff` shows
-what changed, and never judges it,** with or without `--ratchet`.
+is a number, a text, or a list of those, when the code writes that value out, and only the name of any other (RFC 0022).
+It also records the limits of its fields and the moves of its machines. **`pnk diff` shows what changed, and never judges
+it,** with or without `--ratchet`.
 
 #### What conformance can't see
 
