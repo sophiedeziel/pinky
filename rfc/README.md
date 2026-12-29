@@ -27,4 +27,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0019](0019-where-a-flows-values-come-from.md) | A flow's contract says where each value comes from | accepted |
 | [0020](0020-what-a-caller-passes.md) | A module says what a caller passes | accepted |
 | [0021](0021-pnk-help-and-shared-constants.md) | `pnk help`, and a shared constant left in one class's file | accepted |
-| [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | discussion |
+| [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
