@@ -8,8 +8,9 @@ module Pinky
     # and what those writers need. It is read from the declarations, and no code of the app runs for it.
     #
     # `aggregates` are those inside: the aggregate it starts from, and every other one of the same module that a flow of the
-    # slice reads or writes. `operations` are those that write one of them, and the reads of one that are a part of a flow
-    # of the slice. `flows` are those that write one of them, whichever module declares them, and those of this module that
+    # slice reads or writes. `operations` are those that write one of them, and the reads of one that are a part of any flow
+    # of the app: the spec of the module that declares such a flow uses the read from this one, also when the flow itself
+    # isn't in this slice. `flows` are those that write one of them, whichever module declares them, and those of this module that
     # read one and write only other modules' aggregates: a flow is in the spec of the module that declares it (RFC 0016,
     # "Flows"), and no other slice of the module would have such a flow. `outside` is the boundary: the aggregates of other
     # modules that these flows touch. Nothing is followed further from there.
@@ -88,7 +89,7 @@ module Pinky
           held = touched(own)
           outside = (held | touched(others)) - inside
           Slice.new(
-            aggregate:, aggregates: sorted(inside), operations: operations(inside, flows),
+            aggregate:, aggregates: sorted(inside), operations: operations(inside),
             flows: flows.map { |flow| Flow.new(flow:, own: own.include?(flow), callable: @callable.include?(flow), parts: parts(flow, inside)) }.freeze,
             outside: sorted(outside).map { |kind| Outside.new(aggregate: kind, held: held.include?(kind)) }.freeze
           )
@@ -117,8 +118,8 @@ module Pinky
 
         def touched(flows) = flows.flat_map { |flow| flow.parts.map { |part| part.operation.aggregate } }.uniq
 
-        def operations(inside, flows)
-          parts = flows.flat_map { |flow| flow.parts.map(&:operation) }
+        def operations(inside)
+          parts = @flows.flat_map { |flow| flow.parts.map(&:operation) }
           @operations.select { |operation| writes?(operation, inside) || (inside.include?(operation.aggregate) && parts.include?(operation)) }
                      .map { |operation| Operation.new(operation:, callable: @callable.include?(operation)) }.freeze
         end

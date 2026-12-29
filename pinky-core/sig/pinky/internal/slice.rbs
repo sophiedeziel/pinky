@@ -76,7 +76,7 @@ module Pinky
         def concerning: (Array[kind] inside, ::Module home) -> Array[singleton(Pinky::Flow)]
         def writes?: (singleton(Pinky::Operation) operation, Array[kind] kinds) -> bool
         def touched: (Array[singleton(Pinky::Flow)] flows) -> Array[kind]
-        def operations: (Array[kind] inside, Array[singleton(Pinky::Flow)] flows) -> Array[Operation]
+        def operations: (Array[kind] inside) -> Array[Operation]
         def parts: (singleton(Pinky::Flow) flow, Array[kind] inside) -> Array[Part]
         def source: (Array[Internal::Part] earlier, Symbol name) -> source
         def answer: (Internal::Part part, Symbol name) -> Symbol?

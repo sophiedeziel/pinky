@@ -196,14 +196,22 @@ class SliceTest < Minitest::Test
   end
 
   # RFC 0016: "every operation and flow that writes it", which is narrower than #186's "touch".
-  def test_a_flow_that_only_reads_the_aggregate_is_left_out
+  # The read itself is there, since the spec that has the flow uses it from this one (chirp's CheckNoBlock).
+  def test_another_modules_flow_that_only_reads_is_left_out_and_its_read_is_not
     ferry
     @app.flow(@crossings, :BoardChecked, @check_pass, @board)
     slice = @app.slice(@pass)
 
     assert_empty slice.flows
     assert_empty slice.outside
-    assert_equal [@issue, @use_rides], slice.operations.map(&:operation)
+    assert_equal({ @check_pass => false, @issue => true, @use_rides => false }, callable(slice))
+  end
+
+  # Its twin.
+  def test_a_read_that_no_flow_uses_is_left_out
+    ferry
+
+    assert_equal [@issue, @use_rides], @app.slice(@pass).operations.map(&:operation)
   end
 
   # Its twin: from the aggregate that the same flow writes, the one it reads comes in, by point 3 of the RFC's list.
