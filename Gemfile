@@ -2,9 +2,10 @@
 
 source "https://rubygems.org"
 
-gem "pinky-core", path: "pinky-core"
-gem "pinky-cli", path: "pinky-cli"
-gem "pinky-tla", path: "pinky-tla"
+# Each in a group of its own name, so that rake alone can load one without the others.
+gem "pinky-core", path: "pinky-core", group: "pinky-core"
+gem "pinky-cli", path: "pinky-cli", group: "pinky-cli"
+gem "pinky-tla", path: "pinky-tla", group: "pinky-tla"
 
 gem "minitest"
 gem "rake"
