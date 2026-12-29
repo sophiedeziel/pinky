@@ -46,6 +46,13 @@ module Exported
 
   def tools(java) = TLA::Tools.new(java, library: LIBRARY)
 
+  # Pinky reads each of these back, and TLC has an answer about it, whether a rule is broken or not. For a test that looks at
+  # the text: a spec that nothing can read would pass it.
+  def assert_checked(*exports)
+    java = real_java
+    exports.each { |export| assert_includes [nil, :invariant], broken(java, export, steps: 2) }
+  end
+
   # What TLC finds in the export, read back by Pinky first. `more` are definitions that end the spec, and each `rules` is one of
   # them for TLC to check. `values` takes the place of constants.
   def broken(java, export, more: "", rules: [], values: {}, steps: nil)
