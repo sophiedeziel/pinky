@@ -411,6 +411,7 @@ class ContractTest < Minitest::Test
       "an allowed value that isn't" => change.() { |held| held["calls"][0]["inputs"][1]["not_allowed"] = [3] },
       "an unaccepted runtime" => change.() { |held| held["rules"][0]["level"] = "runtime" },
       "a level accepted for no reason" => change.() { |held| held["rules"][0]["accept"] = "searched" },
+      "a source that is the part itself" => change.() { |held| held["calls"][0]["parts"][0]["takes"][0] = { "name" => "quote_id", "from" => "ContractTest::Shop::Lookup", "part" => 1, "answer" => "merchant" } },
       "a key twice" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"')
     }
 

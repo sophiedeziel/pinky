@@ -62,7 +62,7 @@ module Pinky
           to = one_of(held, "to", %w[everyone flows])
           inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
           Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
-                   refusals: texts(held, "refusals"), parts: (list(held, "parts") { |part| part(part) } if kind == "flow"))
+                   refusals: texts(held, "refusals"), parts: (parts(held) if kind == "flow"))
         end
 
         # `searched` says that they are the inputs of a call that the search makes.
@@ -85,6 +85,19 @@ module Pinky
           only(held, "a guard", %w[operation sentence refusal statuses])
           Guard.new(operation: text(held, "operation"), sentence: text(held, "sentence"), refusal: text(held, "refusal"),
                     statuses: (texts(held, "statuses") if held.key?("statuses")))
+        end
+
+        # What a part takes comes from the caller, or from a part before it.
+        def parts(held)
+          parts = list(held, "parts") { |part| part(part) }
+          parts.each_with_index do |part, at|
+            part.takes.each do |taken|
+              place = taken.part or next
+              next if place.between?(1, at) && parts.fetch(place - 1).operation == taken.from
+
+              wrong "#{taken.name} of #{part.operation} comes from #{taken.from}, which isn't part #{place}, or isn't before it"
+            end
+          end
         end
 
         def part(held)

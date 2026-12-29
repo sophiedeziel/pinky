@@ -21,6 +21,7 @@ module Pinky
         def fields: (held held, String name, ?searched: bool) -> Array[Field]
         def field: (held held, bool searched) -> Field
         def guard: (held held) -> Guard
+        def parts: (held held) -> Array[Part]
         def part: (held held) -> Part
         def taken: (held held) -> Taken
         def rule: (held held) -> Rule
