@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        type operation = singleton(Pinky::Operation)
+        type flow = singleton(Pinky::Flow)
+        # What is written in a list: the text, and the sentence of the app above it.
+        type line = [String, String?]
+
+        attr_reader name: String
+        attr_reader tla: String
+        attr_reader cfg: String
+        attr_reader gaps: Array[Scope::Gap]
+        attr_reader remarks: Array[String]
+        attr_reader untried: Array[String]
+
+        def self.new: (name: String, tla: String, cfg: String, gaps: Array[Scope::Gap], remarks: Array[String], untried: Array[String]) -> instance
+        def self.of: (kind aggregate, Array[::Module & Pinky::Module] modules, folder: String, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Export
+      end
+    end
+  end
+end

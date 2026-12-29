@@ -1,0 +1,51 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Config
+          # How many values a call takes one from: a number, a constant's name, an aggregate for its ids, or nil for any id.
+          type size = Integer | String | kind | nil
+
+          MOST: Integer
+          MOST_CHANGES: Integer
+          PLAIN: Regexp
+
+          @scope: Scope
+          @chooser: Values
+          @branches: Array[Actions::Branch]
+          @any: Hash[Scope::Kind, Array[size]]
+          @bounds: Search::Bounds
+          @values: Hash[String, Array[Values::Value]]
+          @left_out: Array[[String, Values::Value?]]
+          @fewer: Array[Scope::Kind]
+          @tried: Hash[String, String]
+
+          def self.id: (Scope::Kind kind, Integer number) -> String
+
+          def initialize: (Scope scope, Array[Actions::Branch] branches, Hash[Scope::Kind, Array[size]] any, Search::Bounds bounds) -> void
+          def definitions: () -> Array[String]
+          def text: (Array[String] invariants) -> String
+          def left_out: () -> Array[String]
+          def calls: () -> Hash[String, Integer]
+          def changes: () -> Integer
+
+          private
+
+          def never_refuse: () -> Array[String]
+          def per_kind: (Scope::Kind kind) -> Integer
+          def at_once: (Scope::Kind kind) -> Integer
+          def tried: (String name) -> String
+          def plain?: (Values::value value) -> bool
+          def written: (Array[Values::Value] values) -> String
+          def constant: (size size) -> String?
+          def count: (size size) -> Integer
+          def records_of: (Array[size] fields) -> Integer
+          def calls_of: (Actions::Branch branch) -> Integer
+          def trim: () -> void
+          def leave_one_out: (Array[String] names) -> bool
+          def ids: () -> Array[String]
+        end
+      end
+    end
+  end
+end

@@ -20,8 +20,10 @@ module Pinky
     # Each list is in the order of the names, so the order in which an app's files are loaded doesn't show. Any other read,
     # and a listing, changes no state and is left out.
     #
+    # `links` has, for each operation that is a part of any flow of the app, what other parts have to do with it.
+    #
     # `require "pinky"` doesn't load it: an app in production doesn't need it.
-    Slice = Data.define(:aggregate, :aggregates, :operations, :flows, :outside) do
+    Slice = Data.define(:aggregate, :aggregates, :operations, :flows, :outside, :links) do
       # @implements Slice
 
       # The slice of `aggregate`. `modules` are all those of the app, since any of them may have a flow that changes it.
@@ -67,6 +69,10 @@ module Pinky
       # needs its records. Otherwise only other modules' flows reach it.
       Outside = Data.define(:aggregate, :held)
 
+      # Between an operation and the other parts of the flows it is in: `answers` are those of its answers that a later part
+      # takes in some flow, and `answered` those of its own inputs, its id among them, that an earlier part answers in one.
+      Link = Data.define(:answers, :answered)
+
       # Finds slices in the declarations of an app.
       class Finder
         # `modules` has to be every module of the app: for one that load_app loaded, Layout.modules. Raises ArgumentError
@@ -91,7 +97,7 @@ module Pinky
           Slice.new(
             aggregate:, aggregates: sorted(inside), operations: operations(inside),
             flows: flows.map { |flow| Flow.new(flow:, own: own.include?(flow), callable: @callable.include?(flow), parts: parts(flow, inside)) }.freeze,
-            outside: sorted(outside).map { |kind| Outside.new(aggregate: kind, held: held.include?(kind)) }.freeze
+            outside: sorted(outside).map { |kind| Outside.new(aggregate: kind, held: held.include?(kind)) }.freeze, links:
           )
         end
 
@@ -122,6 +128,20 @@ module Pinky
           parts = @flows.flat_map { |flow| flow.parts.map(&:operation) }
           @operations.select { |operation| writes?(operation, inside) || (inside.include?(operation.aggregate) && parts.include?(operation)) }
                      .map { |operation| Operation.new(operation:, callable: @callable.include?(operation)) }.freeze
+        end
+
+        def links
+          @links ||= begin
+            flows = @flows.map { |flow| parts(flow, []) }
+            used = flows.flat_map do |parts|
+              parts.flat_map { |part| part.takes.values.filter_map { |source| [parts.fetch(source.at).operation, source.name] if source.is_a?(Answered) } }
+            end
+            taken = flows.flatten.flat_map { |part| part.takes.select { |_, source| source.is_a?(Answered) }.keys.map { |name| [part.operation, name] } }
+            flows.flatten.map(&:operation).uniq.to_h do |operation|
+              of = ->(pairs) { pairs.filter_map { |one, name| name if one == operation }.uniq.sort.freeze }
+              [operation, Link.new(answers: of.call(used), answered: of.call(taken))]
+            end.freeze
+          end
         end
 
         # Each part, with the source of what it takes.

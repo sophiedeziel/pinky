@@ -1,0 +1,320 @@
+# frozen_string_literal: true
+
+require "pinky/internal/proof"
+
+module Pinky
+  module Internal
+    module TLA
+      class Export
+        # What the prover found out about a piece of the app's code, as a tree: a Choice for each question that the code asks
+        # of an unknown value, and at the end of each path what the code gives there, or Unfollowed.
+        Choice = Data.define(:condition, :yes, :no)
+
+        # The condition that the status of `owner` is one of these. The prover follows each status apart.
+        InStatus = Data.define(:owner, :statuses)
+
+        # The condition that two states have the same status.
+        SameStatus = Data.define(:owner, :other)
+
+        # Where the export can't say what the code does, and why. It is never left out: the spec has a NotFollowed there
+        # (RFC 0016, "Exporting a slice").
+        Unfollowed = Data.define(:where, :reason)
+
+        # A known text, in a condition or as a value.
+        Text = Data.define(:value)
+
+        # What the code is given, with unknown values: a state of `kind`, in one of `statuses`, or an input.
+        Subject = Data.define(:owner, :kind, :statuses) do
+          # @implements Subject
+
+          def self.state(owner, aggregate, statuses = Subject.statuses(aggregate)) = new(owner:, kind: aggregate, statuses:)
+          def self.input(input) = new(owner: "input", kind: input, statuses: [nil])
+          def self.statuses(aggregate) = aggregate.machine&.statuses.then { |all| all.nil? || all.empty? ? [nil] : all }
+
+          def fields = kind.fields
+          # escape: Steep doesn't narrow a class by a comparison.
+          def aggregate = kind < Aggregate ? (_ = kind) : nil
+
+          # Whether these values are within their fields' limits. It asks as evolve does, so that the same question isn't new.
+          def within?(values)
+            fields.all? do |field|
+              value = values.fetch(field.name)
+              (field.min.nil? || value >= field.min) && (field.max.nil? || value <= field.max)
+            end
+          end
+
+          # Made without its own `new`, which would ask whether each value is within its limits. A guard that asks the same
+          # again would then look as if it asked nothing.
+          def make(values, status)
+            aggregate = self.aggregate
+            return Proof.state(aggregate, values, status) if aggregate
+
+            input = kind.allocate
+            values.each { |name, value| input.instance_variable_set(:"@#{name}", value) }
+            input.freeze
+          end
+        end
+
+        # What a tree holds, and trees made from it.
+        module Tree
+          def self.leaves(tree) = tree.is_a?(Choice) ? leaves(tree.yes) + leaves(tree.no) : [tree]
+          def self.conditions(tree) = tree.is_a?(Choice) ? [tree.condition, *conditions(tree.yes), *conditions(tree.no)] : []
+
+          # The tree with what the block makes of each leaf, without the questions that no longer matter.
+          def self.map(tree, &)
+            return yield(tree) unless tree.is_a?(Choice)
+
+            yes = map(tree.yes, &)
+            no = map(tree.no, &)
+            yes == no ? yes : Choice.new(condition: tree.condition, yes:, no:)
+          end
+        end
+
+        # Follows the app's code with the prover (RFC 0007), and keeps what it does on each path that some value takes.
+        class Following
+          # More paths than this would give a formula that nobody can read.
+          MAX_PATHS = 20_000
+          MAX_STATUSES = 1_000
+          WHICH = :"which statuses"
+          OUTSIDE = Object.new.freeze
+          TRUE = Prover::Term.apply(:"=", Prover::Term::Constant.new(0), Prover::Term::Constant.new(0))
+          FALSE = Prover::Term.apply(:not, TRUE)
+          # No value gets here. It is written as any other place that wasn't followed, and listed: a rule that contradicts another
+          # one can lead to it.
+          IMPOSSIBLE = Unfollowed.new(where: "the app", reason: "no state and no input that the rules allow get here")
+          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :OUTSIDE, :TRUE
+
+          # What was followed: a tree for each combination of the subjects' statuses.
+          Result = Data.define(:owners, :trees) do
+            # @implements Result
+
+            # One tree for all of them, which asks for a status only where it matters. A status in which nothing can happen says
+            # nothing.
+            def tree
+              possible = trees.reject { |_, tree| tree.equal?(IMPOSSIBLE) }
+              return IMPOSSIBLE if possible.empty?
+
+              same_status(possible) || join(owners, possible)
+            end
+
+            # What holds of the unknowns when the code gives true, in these statuses. It says nothing where the code wasn't
+            # followed.
+            def holds(statuses) = Following.term(trees.fetch(statuses))
+
+            private
+
+            # What only asks whether two states have the same status, and not which one.
+            def same_status(trees)
+              first, second = owners
+              return unless first && second && trees.size > 1
+
+              same = trees.select { |statuses, _| statuses.fetch(0) == statuses.fetch(1) }.values.uniq
+              other = trees.reject { |statuses, _| statuses.fetch(0) == statuses.fetch(1) }.values.uniq
+              return unless same.size == 1 && other.size == 1 && same != other
+
+              Choice.new(condition: SameStatus.new(owner: first, other: second), yes: same.fetch(0), no: other.fetch(0))
+            end
+
+            def join(owners, trees)
+              owner, *rest = owners
+              return trees.fetch([]) unless owner
+
+              under = trees.keys.map(&:first).uniq.to_h do |status|
+                [status, join(rest, trees.select { |statuses, _| statuses.first == status }.transform_keys { |statuses| statuses.drop(1) })]
+              end
+              # What most of them have in common comes last, as what is left.
+              *groups, last = under.keys.group_by { |status| under.fetch(status) }.sort_by.with_index { |group, at| [group.last.size, at] }
+              raise ArgumentError, "no status" unless last
+
+              groups.reverse.reduce(last.first) do |no, group|
+                yes, statuses = group
+                Choice.new(condition: InStatus.new(owner:, statuses: statuses.compact), yes:, no:)
+              end
+            end
+          end
+
+          # A tree of true and false as a condition of the solver's.
+          def self.term(tree)
+            case tree
+            when Choice
+              asked = tree.condition
+              raise ArgumentError, "a tree that is already joined" unless asked.is_a?(Prover::Term::Application)
+
+              Prover::Term.apply(:ite, asked, term(tree.yes), term(tree.no))
+            when false then FALSE
+            else TRUE
+            end
+          end
+
+          # `folder` is the app's, for the places in its code.
+          def initialize(solver, folder)
+            @solver = solver
+            @folder = folder
+            @impossible = Hash.new
+          end
+
+          # Runs the block with what stands for each subject: a state, or the values of its fields by name. `place` is where
+          # the code is, for a path that doesn't say, and `result` turns what the block gives into what the tree keeps.
+          #
+          # `knowing` gives what holds then, by the statuses. With the fields' limits, it only rules out a path that can't be
+          # followed. It simplifies nothing: a rule that says the same as a limit would come back as TRUE, and be lost for
+          # whoever changes the limit in the spec. With `limited`, the code only gets values within the limits. An effect needs
+          # it: evolve looks at the limits of every field again.
+          def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, &code)
+            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) }.first
+            many = too_many(subjects, place)
+            combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
+            gap ||= many
+            unknowns = subjects.map { |subject| Proof::Vacuity::Limited.new(subject.owner, subject.fields) }
+            found = gap ? combinations.map { [] } : explore(subjects, unknowns, combinations, limited, &code)
+            limits = unknowns.flat_map(&:limits)
+            trees = combinations.zip(found).to_h do |statuses, paths|
+              tree = gap ? unfollowed(gap, place) : grow(paths.to_a, 0, place, result)
+              [statuses, prune(tree, limited ? limits : [], limits + knowing.call(statuses))]
+            end
+            Result.new(owners: subjects.map(&:owner), trees:)
+          end
+
+          # A place in the app's code, from its folder.
+          def written(place) = place.to_s.delete_prefix("#{@folder}/")
+
+          private
+
+          # Each status of each state is followed apart, so a rule about many states can't be followed.
+          def too_many(subjects, place)
+            count = subjects.map { |subject| subject.statuses.size }.reduce(1, :*)
+            Prover::NoTranslation.new(reason: "it is about states that can be in #{count} combinations of statuses", location: place) if count > MAX_STATUSES
+          end
+
+          def combine(lists)
+            first, *rest = lists
+            first ? first.product(*rest) : [[]]
+          end
+
+          # The paths for each combination of statuses, from one exploration: starting one takes longer than most walks. An
+          # unknown number says which combination a walk is about, and its first questions settle it.
+          def explore(subjects, unknowns, combinations, limited)
+            paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
+              statuses = combinations.fetch(Following.settle(which, 0...combinations.size))
+              values = unknowns.map { |unknown| unknown.symbolic(integers.shift(unknown.names.size)) || raise(ArgumentError, "limits were asked for") }
+              next OUTSIDE if limited && !subjects.each_with_index.all? { |subject, at| subject.within?(values.fetch(at)) }
+
+              given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at)) }
+              Proof::Ending.watched { Current.judging { yield(*given) } }
+            end
+            # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
+            stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
+            stopped ||= paths.last if paths.size > MAX_PATHS
+            return combinations.map { [stopped.with(conditions: [])] } if stopped
+
+            settled = paths.group_by { |path| Following.settled(path.conditions, 0...combinations.size) }
+            combinations.each_index.map do |at|
+              settled.fetch(at).map { |path| path.with(conditions: path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }) }
+            end
+          end
+
+          # The place in `range` that a walk is about, asked by halves.
+          def self.settle(which, range)
+            return range.first if range.size == 1
+
+            middle = range.first + (range.size.to_i / 2)
+            settle(which, which < middle ? range.first...middle : middle...range.end)
+          end
+
+          # The same, from what a walk was answered.
+          def self.settled(conditions, range)
+            conditions.each do |condition|
+              return range.first if range.size == 1
+
+              middle = range.first + (range.size.to_i / 2)
+              range = question(condition) == condition ? range.first...middle : middle...range.end
+            end
+            range.first
+          end
+
+          # What a walk was asked, whatever it answered.
+          def self.question(condition)
+            raise ArgumentError, "#{condition} is no question" unless condition.is_a?(Prover::Term::Application)
+            return condition unless condition.function == :not
+
+            asked = condition.arguments.first
+            asked.is_a?(Prover::Term::Application) ? asked : raise(ArgumentError, "#{condition} is no question")
+          end
+
+          # The paths that share their first `depth` answers, as one tree.
+          def grow(paths, depth, place, result)
+            ended = paths.select { |path| path.conditions.size == depth }
+            if ended.any?
+              last = paths.size == 1 ? paths.fetch(0) : ended.find { |path| path.outcome.is_a?(Prover::NoTranslation) }
+              raise ArgumentError, "a path ends where another goes on" unless last
+
+              return outcome(last.outcome, place, result)
+            end
+
+            asked = Following.question(paths.fetch(0).conditions.fetch(depth))
+            yes, no = paths.partition { |path| path.conditions.fetch(depth) == asked }
+            Choice.new(condition: asked, yes: grow(yes, depth + 1, place, result), no: grow(no, depth + 1, place, result))
+          end
+
+
+          def outcome(outcome, place, result)
+            case outcome
+            when Prover::Returned then OUTSIDE.equal?(outcome.value) ? IMPOSSIBLE : result.call(outcome.value)
+            when Prover::Raised
+              line = outcome.error.backtrace.to_a.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
+              said = outcome.error.message.lines.first.to_s.strip
+              Unfollowed.new(where: written(line || place), reason: "it fails there, with #{outcome.error.class}: #{said}")
+            else unfollowed(outcome, place)
+            end
+          end
+
+          def unfollowed(gap, place)
+            Unfollowed.new(where: written(gap.location.start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)
+          end
+
+          # The tree without the answers that no value gives.
+          def prune(tree, known, knowing)
+            case tree
+            when Choice
+              asked = tree.condition
+              raise ArgumentError, "a tree that is already joined" unless asked.is_a?(Prover::Term::Application)
+
+              no = [*known, Prover::Term.apply(:not, asked)]
+              return prune(tree.no, no, knowing) if impossible?(related(asked, known))
+              return prune(tree.yes, [*known, asked], knowing) if impossible?(related(no.fetch(-1), known))
+
+              sides = [prune(tree.yes, [*known, asked], knowing), prune(tree.no, no, knowing)]
+              left = sides.reject { |side| side.equal?(IMPOSSIBLE) }
+              return left.empty? ? IMPOSSIBLE : left.fetch(0) if left.uniq.size < 2
+
+              Choice.new(condition: asked, yes: sides.fetch(0), no: sides.fetch(1))
+            when Unfollowed then impossible?(known + knowing) ? IMPOSSIBLE : tree
+            else tree
+            end
+          end
+
+          # The condition with those of `known` that can have to do with it, through the unknowns that they share. The others can
+          # hold whatever it says, since those of `known` can all hold at once.
+          def related(asked, known)
+            names = Formula.unknowns(asked).uniq
+            left = known
+            loop do
+              near, left = left.partition { |condition| Formula.unknowns(condition).intersect?(names) }
+              return [*(known - left), asked] if near.empty?
+
+              names |= near.flat_map { |condition| Formula.unknowns(condition) }
+            end
+          end
+
+          # The same questions come back for each status.
+          def impossible?(conditions)
+            @impossible.fetch(conditions) do
+              names = conditions.flat_map { |condition| Formula.unknowns(condition) }.uniq
+              @impossible[conditions] = @solver.ask(conditions, names).is_a?(Prover::Unsatisfiable)
+            end
+          end
+        end
+      end
+    end
+  end
+end
