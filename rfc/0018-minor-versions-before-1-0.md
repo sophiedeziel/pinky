@@ -50,8 +50,9 @@ Work that changes nothing an app can observe has no line, so it never calls for 
   fix, so it needs an RFC like any breaking change.
 
 RFC 0008 and RFC 0009 have Pinky's CI refuse a pull request that lowers a level in an example app, unless an accepted
-RFC lists it. That would make such a fix wait. So there is now one exception: the pull request has a test that shows the
-old answer was wrong, and its line under Breaking. CI still reports the lower level, and whoever merges judges the test.
+RFC lists it. That would make such a fix wait. So there is now one exception: for each rule whose level drops, the pull
+request has a test that shows its old level was wrong, and the change has its line under Breaking. CI still reports each
+lower level, and whoever merges judges the tests.
 
 **A change to a provisional format always has a changelog line, under Fixed.** RFC 0008 lets the contract file,
 `--json` output and signatures change in any release, a patch included, and that stays. The line starts with
@@ -160,3 +161,8 @@ Three app leads reviewed it. All three found that the minor bump, the window and
   "Unreleased" section is for #32.
 - **Does `1.0.0` count as a minor release?** (one lead). Left open, above.
 - **Must `pnk diff` read formats that existed only on `main`?** (one lead). It is older than this RFC, and goes to #27.
+
+### Second round
+
+- **One test for each pull request could have hidden a real weakening beside a corrected level** (one lead, not a
+  blocker). Taken: CI's exception asks for a test for each rule whose level drops.
