@@ -24,6 +24,7 @@ task :types do
   # An app's type checker loads what sig/manifest.yaml lists, and nothing that the Steepfile names (#106). pinky-cli's
   # signatures don't load this way yet.
   sh "bundle", "exec", "rbs", "-r", "pinky-core", "validate"
+  sh "bundle", "exec", "rbs", "-r", "pinky-tla", "validate"
 end
 
 task default: :test

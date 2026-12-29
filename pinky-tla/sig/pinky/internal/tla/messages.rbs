@@ -1,0 +1,39 @@
+module Pinky
+  module Internal
+    module TLA
+      class Messages
+        class Message < Data
+          attr_reader code: Integer
+          attr_reader severity: Integer
+          attr_reader lines: Array[String]
+
+          def self.new: (code: Integer, severity: Integer, lines: Array[String]) -> instance
+          def text: () -> String
+        end
+
+        class Unreadable < StandardError
+        end
+
+        START: Regexp
+        STOP: Regexp
+        ERRORS: Array[Integer]
+        WARNING: Integer
+
+        attr_reader all: Array[Message]
+        attr_reader others: Array[String]
+
+        @open: Array[Message]
+
+        def initialize: (String text) -> void
+        def with: (Integer code) -> Array[Message]
+        def errors: () -> Array[Message]
+        def warnings: () -> Array[Message]
+
+        private
+
+        def read: (String line) -> void
+        def close: (Integer code) -> void
+      end
+    end
+  end
+end

@@ -10,6 +10,12 @@ PATH
   specs:
     pinky-core (0.1.0.dev)
 
+PATH
+  remote: pinky-tla
+  specs:
+    pinky-tla (0.1.0.dev)
+      pinky-core (= 0.1.0.dev)
+
 GEM
   remote: https://rubygems.org/
   specs:
@@ -118,6 +124,7 @@ DEPENDENCIES
   minitest
   pinky-cli!
   pinky-core!
+  pinky-tla!
   rake
   rbs (= 4.4.0)
   steep (= 2.2.0)
