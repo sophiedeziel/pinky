@@ -23,12 +23,20 @@ module Pinky
         def message: (singleton(Operation) operation) -> String
       end
 
-      class BrokenRule < Violation
+      # What the violation itself has, which Steep doesn't take from the module's self type.
+      interface _Message
+        def message: () -> String
+      end
+
+      module BrokenRule : Violation
+        include _Message
+
         attr_reader rule: Rule | Machine
         attr_reader by: singleton(Operation) | singleton(Flow)
         attr_reader rules: Array[Rule | Machine]
 
-        def initialize: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow), ?rules: Array[Rule | Machine]) -> void
+        def self.violation: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow), rules: Array[Rule | Machine]) -> (Violation & BrokenRule)
+        def broken: (Rule | Machine rule, singleton(Operation) | singleton(Flow) by, Array[Rule | Machine] rules) -> self
       end
 
       @operation: singleton(Operation)

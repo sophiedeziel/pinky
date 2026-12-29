@@ -19,17 +19,25 @@ module Pinky
         def message(operation) = "#{operation} #{problem}.\nNext: #{next_step}"
       end
 
-      # What `run` raises for a Broken, so that a replay can tell a broken rule from the app's other bugs (RFC 0007). It
-      # is a Pinky::Violation like the others, so an app sees nothing new.
-      class BrokenRule < Violation
+      # What marks the Pinky::Violation that `run` raises for a Broken, so that a replay can tell a broken rule from the
+      # app's other bugs (RFC 0007). A module and not a class of its own, so that the error's class is Pinky::Violation,
+      # the only one that RFC 0008 makes public (#107).
+      module BrokenRule
         # The rule, the operation or the flow that breaks it, and every rule it breaks.
         attr_reader :rule, :by, :rules
 
-        def initialize(message, rule:, by:, rules: [rule])
-          super(message)
+        # The Pinky::Violation to raise.
+        def self.violation(message, rule:, by:, rules:)
+          # escape: Steep doesn't know that extend adds a module's methods.
+          violation = _ = Violation.new(message).extend(self)
+          violation.broken(rule, by, rules)
+        end
+
+        def broken(rule, by, rules)
           @rule = rule
           @by = by
           @rules = rules
+          self
         end
       end
 
@@ -42,7 +50,7 @@ module Pinky
       # yes, as in `unguarded`, so that the search can play a flow with one of its parts unguarded (#74).
       def run(before, input, guarded: true)
         outcome = guarded ? judge(before, input) : unguarded(before, input)
-        raise BrokenRule.new(outcome.message(@operation), rule: outcome.rule, by: @operation, rules: outcome.rules) if outcome.is_a?(Broken)
+        raise BrokenRule.violation(outcome.message(@operation), rule: outcome.rule, by: @operation, rules: outcome.rules) if outcome.is_a?(Broken)
 
         outcome
       end

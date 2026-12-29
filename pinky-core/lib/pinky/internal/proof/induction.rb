@@ -161,8 +161,8 @@ module Pinky
 
           # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
           input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
-          message = case raised
-                    when Transition::BrokenRule then raised.message if raised.by == @operation && raised.rule.equal?(@rule)
+          message = if raised.is_a?(Transition::BrokenRule)
+                      raised.message if raised.by == @operation && raised.rule.equal?(@rule)
                     else
                       expected = Plain.raised(@operation, @rule, input)
                       Plain.error(@operation, raised) if expected && Plain.same?(expected, raised)
