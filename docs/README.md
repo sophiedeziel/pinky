@@ -21,6 +21,7 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 - [The keywords of an app](reference/keywords.md)
 - [The settings in `pinky.yml`](reference/settings.md)
 - [The `pnk` command](reference/pnk.md)
+- [`inputs`: what a caller passes to a call](reference/inputs.md)
 - [Glossary: Pinky's words and their usual terms](reference/glossary.md)
 
 **Explanation**
