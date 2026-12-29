@@ -207,6 +207,14 @@ class OperationTest < Minitest::Test
     assert_match(/no more passengers are aboard/, violation(overload, scheduled(2)))
   end
 
+  # assert_raises takes a subclass too, and an app would see its name, so the class itself is compared (#107).
+  def test_a_broken_rule_raises_the_public_class_itself
+    overload = self.class.operation(:changes, PassengersBoarded) { |_, _| [PassengersBoarded.new(passengers: 3)] }
+    error = assert_raises(Pinky::Violation) { call(overload, sailing_id: scheduled(2)) }
+
+    assert_equal Pinky::Violation, error.class
+  end
+
   def test_a_broken_postcondition_is_a_violation
     lose_one = self.class.operation(:changes, PassengersBoarded) { |_, _| [PassengersBoarded.new(passengers: 1)] }
     lose_one.ensures("nobody boards") { |before, after, _| after.aboard == before.aboard }
