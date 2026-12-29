@@ -30,12 +30,16 @@ module Pinky
             @whole = Expansion.new(spec)
             @kept = Expansion.new(spec, whole: false)
             @root = spec.root
+            @shapes = Shapes.new(@whole, links, @root)
           end
 
           def problems
             @problems = []
             refuse_copies
-            read = LISTS.to_h { |list| [list, branches(list, @whole.root)] }
+            read = lists(@whole.root)
+            theirs = used.to_h { |unit, place| [unit.name, lists(place)] }
+            return @problems.uniq if @problems.any? # What can't be read has no other answer.
+
             all = read.values.flatten
             neighbours, all = all.partition { |branch| branch.named.name == NEIGHBOURS }
             all.group_by(&:named).each { |named, same| wrong(same.fetch(1), "#{shown(named)} is there #{same.size} times, and once is enough") if same.size > 1 }
@@ -43,7 +47,7 @@ module Pinky
             compare_lists(read)
             all.each { |branch| look(branch) }
             neighbours.each { |branch| can_run?(branch) && whole_effect(branch) }
-            compare_calls(all)
+            compare_calls(all, theirs)
             compare_neighbours(neighbours)
             compare_with_code(all)
             compare_rules
@@ -135,6 +139,19 @@ module Pinky
           # In this spec's own words.
           def shown(named) = named.home == @root.name ? named.name : named.to_s
 
+          def lists(place)
+            check_next(place)
+            LISTS.to_h { |list| [list, branches(list, place)] }
+          end
+
+          # A call beside the two lists would be compared with nothing, and a filter hides mistakes (RFC 0016, "Checking a spec").
+          def check_next(place)
+            found = place.unit.definitions.find { |one| one.name == "Next" }
+            return if found && found.body.value == "\\/" && found.body.parts.map { |part| [part.form, part.value] }.sort == LISTS.sort.map { |list| [:call, list] }
+
+            @problems << [place.unit.name, found&.line || 1, "Next has to be Operations \\/ Environment, and nothing else"]
+          end
+
           def branches(list, place)
             definition, home = @whole.definition(list, place)
             unless definition && home
@@ -168,6 +185,9 @@ module Pinky
             end
             names = given.zip(definition.parameters).to_h
             takes, body = written(@whole, binds, names, inner, place)
+            strange = @shapes.effects(body)
+            return (@problems << [place.unit.name, line, "#{inner.value} #{strange}. #{LATER}"]) && nil if strange
+
             _, kept = written(@kept, binds, names, inner, place)
             Branch.new(named: named(place.unit, inner.value.to_s), line:, takes:, body:, kept:)
           end
@@ -199,7 +219,13 @@ module Pinky
             opened = @whole.all(branch.body).select { |node| node.form == :exists }.map { |node| node.parts.fetch(0) }
             opened.each { |set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes a value from #{problem}") } }
             whole_effect(branch)
-            by_its_parts(branch) if branch.named.home == @root.name
+            return if branch.named.home != @root.name
+
+            by_its_parts(branch)
+            branch.takes.each do |name, set|
+              problem = @shapes.take(name, branch) if ids(set).empty?
+              wrong(branch, "#{shown(branch.named)} takes #{name} #{problem}") if problem
+            end
           end
 
           # With an empty system or an empty set in it, TLC never runs a call, or lets each one through, and says nothing.
@@ -249,16 +275,15 @@ module Pinky
             return [[@whole.changed(number)]] if @whole.effect?(number)
             return [node.parts.map { |one| @whole.node(one).value.to_s }] if node.form == :unchanged
             return ways(node.parts.fetch(1)) if node.form == :exists
-            return node.parts.flat_map { |part| ways(part) } if @whole.operator?(number, "\\/") && changes(number).any?
+            return node.parts.flat_map { |part| ways(part) } if @whole.operator?(number, "\\/") && @shapes.says?(number)
             return [[]] unless @whole.operator?(number, "/\\")
 
             node.parts.map { |part| ways(part) }.reduce { |all, more| all.flat_map { |one| more.map { |other| one + other } }.uniq }
           end
 
-          # The variables of this spec that an action changes. x' = x changes nothing, and what this spec doesn't have isn't its own.
+          # The variables of this spec that an action changes. What this spec doesn't have isn't its own.
           def changes(number)
-            effects(@whole, number).reject { |one| @whole.node(one).parts.then { |parts| @whole.node(parts.fetch(0)).parts == parts.drop(1) } }
-                                   .map { |one| @whole.changed(one) }.uniq.sort & @root.variables.keys
+            effects(@whole, number).map { |one| @whole.changed(one) }.uniq.sort & @root.variables.keys
           end
 
           # TLC stops at a variable that an action says nothing of, and says nothing when an action does it twice.
@@ -272,6 +297,8 @@ module Pinky
 
           def by_its_parts(branch)
             specs = used.keys.map(&:name)
+            hidden = changes(branch.body) - effects(@kept, branch.kept).map { |one| @kept.changed(one) }
+            wrong(branch, "#{shown(branch.named)} changes #{hidden.join(", ")} by a whole call of another spec: use the parts that it has for a flow") if hidden.any?
             effects(@kept, branch.kept).each do |effect|
               variable = @kept.changed(effect)
               home = @links.owner(@root, variable).home
@@ -280,13 +307,27 @@ module Pinky
 
               wrong(branch, "#{shown(branch.named)} changes #{variable} in a way of its own: use the parts that #{home} has for it, such as #{home}!…_after")
             end
-            calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.size > 1 }
+            calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
+            calls.each do |node|
+              variable = part_of(node)
+              next if variable && made_by?(node.home, variable, node.parts.fetch(0))
+
+              wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than #{variable || "the records of one aggregate, which its second parameter names, such as pass_id for pass"}")
+            end
             allowed, others = calls.partition { |node| node.name.end_with?("_allowed") }
             allowed &= asked_for(branch.kept) # One inside a ~ or a \/ isn't asked.
             others.each do |node|
               asked = allowed.any? { |one| one.home == node.home && node.name.start_with?(one.name.delete_suffix("allowed")) && node.parts.first(one.parts.size) == one.parts }
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} without its _allowed, given the same") unless asked
             end
+          end
+
+          # The variable that a part of another spec is about. Its second parameter is the id of its aggregate, by which the export and
+          # RFC 0016 name it: UseRide_after(before, pass_id) is about pass.
+          def part_of(node)
+            unit = @spec.modules.fetch(node.home)
+            id = unit.definitions.find { |one| one.name == node.name }&.parameters&.at(1).to_s
+            @links.called(@root, Links::Owned.new(home: unit.name, name: id.delete_suffix("_id"))) if id.end_with?("_id") && unit.variables.key?(id.delete_suffix("_id"))
           end
 
           # What has to hold for a step, each on its own.
@@ -305,8 +346,7 @@ module Pinky
           end
 
           # Each call that a spec has for its records is here, as the spec of the module that declares it has it.
-          def compare_calls(here)
-            theirs = used.to_h { |unit, place| [unit.name, LISTS.to_h { |list| [list, branches(list, place)] }] }
+          def compare_calls(here, theirs)
             expected = theirs.flat_map { |name, lists| lists.fetch("Operations").select { |one| one.named.home == name } }.to_h { |one| [one.named, one] }
             wanted = theirs.values.flat_map(&:values).flatten.reject { |one| one.named.name == NEIGHBOURS }.group_by(&:named)
             wanted.each do |named, same|
@@ -366,6 +406,8 @@ module Pinky
             more = changed - without
             wrong(found.fetch(0), "#{NEIGHBOURS} leaves out #{left.join(", ")}") if left.any?
             wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
+            strange = @shapes.neighbours(found.fetch(0).body, without) if left.empty? && more.empty?
+            wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{LATER}") if strange
           end
 
           # A rule about a state or a step: something that is true or false, and that no action is made of.

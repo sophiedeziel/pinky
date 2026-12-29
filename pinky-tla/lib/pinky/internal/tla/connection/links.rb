@@ -26,7 +26,7 @@ module Pinky
 
           # What is wrong, each with the module and the line.
           def problems
-            @spec.modules.values.flat_map { |unit| unit.instances.flat_map { |instance| of(unit, instance) } + strangers(unit) }.uniq
+            @spec.modules.values.flat_map { |unit| unit.instances.flat_map { |instance| of(unit, instance) } + strangers(unit) + extended(unit) }.uniq
           end
 
           # The requirements of a module are in a file of their own, and about the same variables. It is no module of the app.
@@ -83,6 +83,13 @@ module Pinky
 
           # A module's requirements are about its own variables.
           def same(instance) = instance.with.keys.filter_map { |name| wrong(instance, name, name) }
+
+          # What EXTENDS brings in is as if it were written here, and nothing here would name it.
+          def extended(unit)
+            unit.extends.filter_map { |name| @spec.modules[name] }.reject { |other| other.variables.empty? && other.constants.empty? }.map do |other|
+              [unit.name, 1, "it EXTENDS #{other.name}, which declares #{[*other.variables.keys, *other.constants.keys].join(", ")}: declare them here, or use it with INSTANCE"]
+            end
+          end
 
           # A variable for an aggregate of another module that has no such aggregate, by its spec or else by its code. Such as a second
           # one for the same aggregate, of which a rule may look at the wrong one.

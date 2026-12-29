@@ -2,6 +2,7 @@
 
 require_relative "connection/links"
 require_relative "connection/expansion"
+require_relative "connection/shapes"
 require_relative "connection/calls"
 
 module Pinky

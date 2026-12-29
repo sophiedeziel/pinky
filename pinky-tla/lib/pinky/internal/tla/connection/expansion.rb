@@ -44,11 +44,13 @@ module Pinky
           end
 
           # Every node of this one, itself first, each once.
-          def all(number)
+          def all(number) = reached(number).map { |one| node(one) }
+
+          def reached(number)
             seen = [number]
             known = { number => true }
             seen.each { |one| node(one).parts.each { |part| seen << part unless known[part] || !(known[part] = true) } }
-            seen.map { |one| node(one) }
+            seen
           end
 
           # What this is about that the spec doesn't have, by name.
@@ -166,9 +168,13 @@ module Pinky
             case expression.value
             when "/\\" then all_of(parts)
             when "\\cup" then union(parts, any: any_kind?(expression))
+            when "=" then same?(parts) ? unchanged(variables(parts.fetch(1))) : number(:operator, "=", parts)
             else number(:operator, expression.value, parts)
             end
           end
+
+          # x' = x, which is UNCHANGED x.
+          def same?(parts) = node(parts.fetch(0)).form == :primed && node(parts.fetch(0)).parts == parts.drop(1)
 
           def any_kind?(expression)
             return expression.parts.any? { |part| any_kind?(part) } if expression.form == :operator && expression.value == "\\cup"
