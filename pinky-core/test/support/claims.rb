@@ -12,6 +12,12 @@ module Claims
   def words(state, input) = Pinky::Internal::Proof::Words.new(state, input)
   def nobody(number) = Pinky::Internal.id(Pinky::Aggregate, "no. #{number}")
 
+  # Whether every operation's step is proved. The claim itself isn't, where another walk of the check stopped (#236).
+  def every_step_proved?(claim)
+    steps = claim.steps.select(&:operation)
+    steps.any? && steps.all?(&:proved?)
+  end
+
   def refute_proved(claim, gap = nil)
     refute claim.proved?
     assert_includes gaps(claim).map(&:reason).join("\n"), gap if gap
