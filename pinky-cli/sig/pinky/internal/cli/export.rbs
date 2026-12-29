@@ -10,9 +10,15 @@ module Pinky
         private def self.require_tla: () -> void
         private def self.modules: () -> Array[::Module & Pinky::Module]
         private def self.find: (String name) -> kind
-        private def self.refuse: (Array[String] files, String name, String folder) -> void
+        private def self.refuse: (Array[String] files, String name) -> void
+        private def self.exists: (String file, String name, ?String? alone) -> Failure
+        private def self.free: (String home) -> String
+        private def self.there?: (String file) -> bool
+        private def self.full: (String path) -> String
         private def self.written_by_pinky: () { () -> TLA::Export } -> TLA::Export
-        private def self.write: (String folder, Hash[String, String] files) -> void
+        private def self.write: (String folder, Hash[String, String] files, String name) -> void
+        private def self.create: (String file, String text, Hash[String, File::Stat] made) -> bool
+        private def self.take_away: (String path, File::Stat stat, String text) -> bool
         private def self.report: (Array[String] files, TLA::Export export) -> void
       end
     end

@@ -19,10 +19,10 @@ module Pinky
           aggregate = find(name)
           home = name.rpartition("::").first.gsub("::", "_")
           files = %w[tla cfg].map { |type| File.join(folder, "#{home}.#{type}") }
-          refuse(files, name, folder)
+          refuse(files, name)
           bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
-          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: File.realpath(Dir.pwd), bounds:) }
-          write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg })
+          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:) }
+          write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
           report(files, export)
         end
 
@@ -45,7 +45,7 @@ module Pinky
           raise unless e.path == "pinky-tla"
 
           raise Failure.new("pnk export needs the gem pinky-tla, which isn't in this app's bundle.",
-                            'add gem "pinky-tla", group: :development, require: false to the Gemfile, beside pinky-cli, then run bundle install.')
+                            'add gem "pinky-tla", group: :development, require: false to the Gemfile, in the git block that has pinky-cli, then run bundle install.')
         end
 
         # escape: Steep doesn't know that what extends Pinky::Module is a Ruby module.
@@ -66,12 +66,32 @@ module Pinky
           raise Failure.new("The app has no aggregate #{name}.#{" Did you mean #{meant}?" if meant}", "write the full name of one: #{names.join(", ")}.")
         end
 
-        def self.refuse(files, name, folder)
-          there = files.find { |file| File.exist?(file) || File.symlink?(file) } or return
+        def self.refuse(files, name)
+          there = files.select { |file| there?(file) }
+          return if there.empty?
 
-          raise Failure.new("#{there} exists already, and an export never writes over a spec.",
-                            "change that file by hand. To copy from a new export, write one elsewhere: pnk export tla #{name} --to #{folder == "tmp/spec" ? "tmp/spec2" : "tmp/spec"}.")
+          # A run that was killed between the two files leaves this, and so can a person.
+          alone = ", without #{files.last}. A run that was stopped can leave that" if there == files.take(1)
+          raise exists(there.fetch(0), name, alone)
         end
+
+        def self.exists(file, name, alone = nil)
+          Failure.new("#{file} exists already#{alone}, and an export never writes over a spec.",
+                      "change that file by hand. To copy from a new export, write one elsewhere: pnk export tla #{name} --to #{free(File.basename(file, ".*"))}.")
+        end
+
+        # A folder that has no spec of this module, whatever the one that was asked for is called.
+        def self.free(home)
+          (1..).each do |number|
+            folder = "tmp/spec#{number if number > 1}"
+            return folder if %w[tla cfg].none? { |type| there?("#{folder}/#{home}.#{type}") }
+          end
+        end
+
+        def self.there?(file) = full(file).then { |path| File.exist?(path) || File.symlink?(path) }
+
+        # From the folder that pnk started in: the app may have changed the current one since.
+        def self.full(path) = File.expand_path(path, App.folder)
 
         # What stops an export is no answer: exit code 2. Pinky's own messages end with a next step.
         def self.written_by_pinky
@@ -83,12 +103,42 @@ module Pinky
           raise Failure.new(problem.to_s, next_step)
         end
 
-        def self.write(folder, files)
-          FileUtils.mkdir_p(folder)
-          # Only a new file is written, also when someone made one since.
-          files.each { |file, text| File.write(file, text, mode: File::WRONLY | File::CREAT | File::EXCL) }
-        rescue SystemCallError => e
-          raise Failure.new("The spec can't be written: #{e.message}.", "correct that, remove what was written of #{files.keys.join(" and ")}, and try again.")
+        def self.write(folder, files, name)
+          made = {} #: Hash[String, File::Stat]
+          FileUtils.mkdir_p(full(folder))
+          files.each { |file, text| create(file, text, made) or raise exists(file, name) }
+        rescue Failure, SystemCallError => e
+          left = made.to_h.reject { |file, stat| take_away(full(file), stat, files.fetch(file)) }.keys
+          said = " #{left.join(" and ")} was made by this run and has changed since, so it was left." if left.any?
+          raise Failure.new("The spec can't be written: #{e.message}.#{said}", "correct that, and try again.") unless e.is_a?(Failure)
+          raise e unless said
+
+          problem, next_step = e.message.split("\nNext: ", 2)
+          raise Failure.new("#{problem}#{said}", next_step.to_s)
+        end
+
+        # Only a new file is written, also when someone made one since: then this is false.
+        def self.create(file, text, made)
+          File.open(full(file), File::WRONLY | File::CREAT | File::EXCL) do |io|
+            made[file] = io.stat
+            io.write(text)
+          end
+          true
+        rescue Errno::EEXIST
+          false
+        end
+
+        # Removes a file that this run made, as long as it is that file and holds nothing but what this run wrote. Whether it did.
+        def self.take_away(path, stat, text)
+          now = File.lstat(path)
+          return false unless [now.dev, now.ino] == [stat.dev, stat.ino] && text.b.start_with?(File.binread(path))
+
+          File.delete(path)
+          true
+        rescue Errno::ENOENT
+          true
+        rescue SystemCallError
+          false
         end
 
         def self.report(files, export)
@@ -101,7 +151,7 @@ module Pinky
             puts "Next: read #{files.first}, and correct what isn't what you meant."
           end
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse, :written_by_pinky, :write, :report
+        private_class_method :read, :require_tla, :modules, :find, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :take_away, :report
       end
     end
   end

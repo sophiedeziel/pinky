@@ -220,7 +220,7 @@ runs none of the app's calls. A person then corrects what isn't what they meant,
 | `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
 | `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
 
-**What it needs:** the gem `pinky-tla`, in the app's `Gemfile`, and Z3. It doesn't need Java.
+**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It doesn't need Java.
 
 **Example,** in an app with a module `Crossings`:
 
@@ -238,7 +238,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 | File | What it holds |
 |---|---|
 | `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
-| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. How far it goes comes from `pinky.yml`. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that the code compares with and that isn't tried, since there would be too many calls. How far it goes comes from `pinky.yml`. |
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
@@ -250,7 +250,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 **What it refuses,** each with exit code 2:
 
 - anything else after `export`, or a name that isn't an aggregate of the app;
-- a spec that exists already. It is left as it was:
+- a spec that exists already, or that someone saves while the export runs. It is left as it was:
 
   ```text
   spec/Crossings.tla exists already, and an export never writes over a spec.
