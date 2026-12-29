@@ -10,9 +10,10 @@ module Pinky
         attr_reader reason: String
         attr_reader next_step: String
         attr_reader location: String
+        attr_reader unsteady: bool
 
-        def self.new: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String) -> instance
-        def initialize: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String) -> void
+        def self.new: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> instance
+        def initialize: (reason: String, location: String, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> void
         def message: () -> String
       end
 

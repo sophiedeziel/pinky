@@ -10,15 +10,17 @@ module Pinky
       # The two reasons the prover can't follow. They are reported apart, because their remedies differ (RFC 0007).
 
       # The Ruby has no translation the solver understands. `kind` says which remedy fits: `:not_yet`, for a method that
-      # a later version could translate, or `:cannot`, for code that has to be written in another way.
-      NoTranslation = Data.define(:kind, :reason, :next_step, :location) do
+      # a later version could translate, or `:cannot`, for code that has to be written in another way. `unsteady` says that a
+      # clock or another thread stopped the walk, so that the same code may be followed on another run.
+      NoTranslation = Data.define(:kind, :reason, :next_step, :location, :unsteady) do
         # @implements NoTranslation
 
-        def initialize(reason:, location:, kind: :cannot, next_step: REWRITE) = super
+        def initialize(reason:, location:, kind: :cannot, next_step: REWRITE, unsteady: false) = super
 
+        # No accept: for one that another run may follow, since no contract is written then, whatever the app accepts.
         def message = <<~TEXT.chomp
           The prover can't follow this code: #{reason}, at #{location}.
-          Next: #{next_step}, or #{ACCEPT}#{", until it is translated" if kind == :not_yet}.
+          Next: #{next_step}#{", or #{ACCEPT}" unless unsteady}#{", until it is translated" if kind == :not_yet}.
         TEXT
       end
 

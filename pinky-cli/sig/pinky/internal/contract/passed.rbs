@@ -3,7 +3,7 @@ module Pinky
     class Contract
       module Passed
         def self.check: (Check check) -> void
-        private def self.told: (Levels::Guarantee rule) -> String
+        private def self.told: (Levels::Guarantee rule, Levels levels) -> String
         private def self.judged_on: (Check check) -> void
       end
     end

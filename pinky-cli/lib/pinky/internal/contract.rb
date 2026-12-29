@@ -84,7 +84,7 @@ module Pinky
       # it (RFC 0012, "One search per module").
       Check = Data.define(:modules, :search, :proof)
 
-      # A check that didn't pass writes nothing, nor does one in which the time to try a rule, or Z3's, ran out.
+      # A check that didn't pass writes nothing, nor does one that may give other levels on another run.
       class NotPassed < StandardError
       end
 

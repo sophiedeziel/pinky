@@ -377,7 +377,7 @@ module Pinky
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         def paths(unknowns)
-          Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
+          @solver.paths(*unknowns.flat_map(&:names)) do |*integers|
             values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(*values) } }
           end

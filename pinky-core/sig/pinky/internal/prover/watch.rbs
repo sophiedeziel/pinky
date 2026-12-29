@@ -11,6 +11,7 @@ module Pinky
         HOOKS: Hash[::Module, Array[Symbol]?]
         HOOK_NAMES: Array[Symbol]
         HOOKED: String
+        OFF: String
         PURE: String
         HANDS_OVER: Hash[::Module, Array[Symbol]?]
         IN_RUBY: Array[UnboundMethod]

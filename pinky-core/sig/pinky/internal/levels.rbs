@@ -6,13 +6,20 @@ module Pinky
       attr_reader rules: Array[Guarantee]
       attr_reader vacuous: Array[Vacuous]
       attr_reader search: Search
-      attr_reader timed_out_after: Numeric?
+      attr_reader unsteady: Unsteady?
 
-      def self.new: (rules: Array[Guarantee], vacuous: Array[Vacuous], search: Search, timed_out_after: Numeric?) -> instance
+      def self.new: (rules: Array[Guarantee], vacuous: Array[Vacuous], search: Search, unsteady: Unsteady?) -> instance
       def self.at_least?: (Symbol level, Symbol floor) -> bool
       def self.counted: (Integer number, String noun) -> String
       def self.grouped: (Integer number) -> String
       def pass?: () -> bool
+
+      class Unsteady < Data
+        attr_reader reason: String
+        attr_reader next_step: String
+
+        def self.new: (reason: String, next_step: String) -> instance
+      end
 
       class Search < Data
         attr_reader steps: Integer

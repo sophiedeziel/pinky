@@ -63,8 +63,9 @@ module Pinky
         KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
+        OFF = "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler"
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -133,8 +134,7 @@ module Pinky
           return unless @hooked || Watch.others_hook?
 
           NoTranslation.new(reason: "a TracePoint, set_trace_func or Ractor is on, and what it does can't be seen",
-                            next_step: "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler",
-                            location: "an unknown place")
+                            next_step: OFF, location: "an unknown place", unsteady: true)
         end
 
         # Ruby lists the TracePoints, and only counts the rest.
@@ -174,7 +174,7 @@ module Pinky
           @calls_since = 0
           @stopped = false
           @raising_at = nil
-          walk.stop(HOOKED, next_step: PURE) if @hooked
+          walk.stop(HOOKED, next_step: OFF, unsteady: true) if @hooked # By another thread: here, it stops before it is on.
           yield
         ensure
           @walk = nil
@@ -225,7 +225,7 @@ module Pinky
         def too_long(walk)
           return if now < @deadline
 
-          walk.stop("it waited for more than #{LONGEST_WAIT} seconds, maybe for a thread that ended", next_step: PURE)
+          walk.stop("it waited for more than #{LONGEST_WAIT} seconds, maybe for a thread that ended", next_step: PURE, unsteady: true)
         end
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -312,7 +312,10 @@ module Pinky
           end
           return if by_the_code || !error.instance_of?(TypeError)
 
-          walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})")
+          return walk.note("Ruby raises a TypeError, maybe only for an unknown value (#{error.message})") if here
+
+          walk.note("while the code runs, another thread raises a TypeError, maybe only for an unknown value (#{error.message})",
+                    next_step: "don't run that thread during the check")
         end
 
         # Tells `raise` in the code from an error inside the exception that it makes.

@@ -7,10 +7,10 @@ module Pinky
     # so that a command can print it without the prover: `pnk check` (#29), and the contract (#27).
     #
     # `rules` has one Guarantee per rule, `vacuous` the findings about what nothing checked, and `search` the bounds of
-    # the search that the levels "searched" rest on. `timed_out_after` is nil, or the seconds that Z3 was given for a question
-    # it didn't answer in time. Then any level may be wrong, in either direction: a step isn't proved, or a check that checks
-    # nothing goes unseen and its rule reads as proved (#218).
-    Levels = Data.define(:rules, :vacuous, :search, :timed_out_after) do
+    # the search that the levels "searched" rest on. `unsteady` is nil, or why this check may give other levels on another run.
+    # Then any level may be wrong, in either direction: a step isn't proved, or a check that checks nothing goes unseen and
+    # its rule reads as proved (#218).
+    Levels = Data.define(:rules, :vacuous, :search, :unsteady) do
       # @implements Levels
 
       # Whether every rule passes. A vacuity finding fails nothing by itself: the rules it is about drop to a lower level,
@@ -30,6 +30,9 @@ module Pinky
         there = KNOWN.index(floor)
         !here.nil? && !there.nil? && here <= there
       end
+
+      # What a clock or another thread did to the check, and what to do about it.
+      Unsteady = Data.define(:reason, :next_step)
 
       # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
       # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was

@@ -35,8 +35,7 @@ module Pinky
 
         def levels
           rules = @claims.map { |claim| guarantee(claim) }
-          # Looked at last, since each guarantee may ask Z3 too.
-          Levels.new(rules:, vacuous: @vacuous, search: @bounds, timed_out_after: @solver.timed_out_after)
+          Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end
 
         private
@@ -44,6 +43,13 @@ module Pinky
         def bounds_of(search)
           Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
                              exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
+        end
+
+        # Looked at last, since each guarantee may walk through the code and ask Z3 too.
+        def unsteady
+          found = @solver.unsteady or return
+          reason = found.is_a?(Prover::NoTranslation) ? "the prover stopped following the code at #{found.location}: #{found.reason}" : found.reason
+          Levels::Unsteady.new(reason:, next_step: found.next_step)
         end
 
         # A rule is proved when every step proves it and nothing shows it checks nothing; searched when no run broke it and

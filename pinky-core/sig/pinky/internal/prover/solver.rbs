@@ -25,10 +25,12 @@ module Pinky
         @timeout: Numeric
         @z3: IO?
 
-        attr_reader timed_out_after: Numeric?
+        attr_reader unsteady: Unsettled | NoTranslation | nil
 
         def self.open: [T] (?command: String, ?max_work: Integer, ?timeout: Numeric) { (Solver) -> T } -> T
         def initialize: (?command: String, ?max_work: Integer, ?timeout: Numeric) -> void
+        # escape: as for Exploration.paths.
+        def paths: (*Symbol unknowns) { (*untyped) -> top } -> Array[Path]
         def ask: (Array[term] conditions, Array[Symbol] unknowns) -> answer
         def close: () -> void
 

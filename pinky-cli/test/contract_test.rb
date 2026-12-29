@@ -239,7 +239,7 @@ class ContractTest < Minitest::Test
 
   # A counter that starts at 1, and that each bump changes by `by`. Z3 is asked whether it stays above 0. `guard` is Bump's,
   # with the invariant's code, and `ensured` its postcondition.
-  def self.counter(by:, level: {}, guard: nil, ensured: nil)
+  def self.counter(by:, level: {}, guard: nil, ensured: nil, ensured_level: { accept: :runtime, because: "it is only a trial" })
     Module.new do
       started = const_set(:Started, Class.new(Pinky::Event))
       bumped = const_set(:Bumped, Class.new(Pinky::Event))
@@ -256,7 +256,7 @@ class ContractTest < Minitest::Test
         changes counter
         emits bumped
         requires("it may be bumped", refusal: :too_low, next: "Start another.", &guard) if guard
-        ensures("the count changes", accept: :runtime, because: "it is only a trial", &ensured) if ensured
+        ensures("the count changes", **ensured_level, &ensured) if ensured
         define_method(:decide) { |_counter, _input| [bumped.new] }
       })
       extend Pinky::Module
@@ -268,6 +268,11 @@ class ContractTest < Minitest::Test
   CountingThatSettles = counter(by: 1, level: { accept: :searched, because: "it is only a trial" })
   # No counter is below 0, so no call gets past the guard, and the postcondition holds of nothing.
   CountingThatNeverBumps = counter(by: -5, guard: proc { |one, _| one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
+  # The same, with a guard that isn't pure.
+  CountingThatWaits = counter(by: -5, guard: proc { |one, _| Thread.pass; one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
+  # No run gets a counter above 5. The step is proved, and only a sample can show that the postcondition may be false.
+  CountingThatIsNeverHigh = counter(by: -5, guard: proc { |one, _| one.count > 5 }, ensured_level: {},
+                                    ensured: proc { |before, after, _| after.count == before.count - 5 || after.count.bit_length < 0 })
 
   # Constants of every sort, one in a class inside, one with another name for a module, and one that isn't recorded.
   module Printers
@@ -430,6 +435,44 @@ class ContractTest < Minitest::Test
     solver.send(:private, :answer_to)
   end
 
+  # The check of `mod` once for each walk that the prover makes, with the block run at the start of that one.
+  def on_each_walk(mod, &disturb)
+    walks = 0
+    on_walks(->(_watch) { walks += 1 }) { check(mod) }
+    assert_operator walks, :>, 5
+    found = (1..walks).map do |number|
+      walk = 0
+      on_walks(->(watch) { disturb.call(watch) if (walk += 1) == number }) { check(mod) }
+    end
+    found.each { |one| assert_raises(Contract::NotPassed) { Contract.write([one]) } if one.proof.levels.unsteady }
+  end
+
+  def on_walks(first)
+    watch = Internal::Prover::Watch
+    usual = watch.instance_method(:over)
+    watch.send(:remove_method, :over)
+    watch.define_method(:over) { |walk, &code| usual.bind_call(self, walk) { first.call(self); code.call } }
+    yield
+  ensure
+    watch.send(:remove_method, :over)
+    watch.define_method(:over, usual)
+  end
+
+  # Before any walk, since code that starts a thread is stopped on every run.
+  def another_thread = @others = Thread.new { loop { (@asked.call; @asked = nil) if @asked; sleep 0.001 } }
+
+  # Runs the block in that thread, and goes on once it is done. It waits without a call, since the prover sees each one.
+  def meanwhile(&block)
+    @asked = block
+    nil while @asked
+  end
+
+  def teardown = @others&.kill&.join
+
+  # The level of the postcondition, and why another run may give another.
+  def outcome(check) = [check.proof.levels.rules.find { |rule| rule.sentence == "the count changes" }.level, check.proof.levels.unsteady&.reason]
+  def refusal(check) = assert_raises(Contract::NotPassed) { Contract.write([check]) }.message
+
   def call(contract, name) = contract.calls.find { |call| call.name == name }
   def input(contract, called, name) = call(contract, called).inputs.find { |input| input.name == name }
 
@@ -521,7 +564,8 @@ class ContractTest < Minitest::Test
     refute_match(/accept:/, message)
   end
 
-  UNANSWERED = /\AZ3 gave no answer to a question within .+ seconds, so a level may be too low or too high, and no contract is written\.\nNext: run the check again when the machine is less busy\.\z/
+  UNSTEADY = "A level may be too low or too high, so no contract is written: "
+  UNANSWERED = /\A#{UNSTEADY}Z3 took more than .+ seconds\.\nNext: run the check again when the machine is less busy\.\z/
 
   # #218: Z3's clock is the other one that a busy machine can run out.
   def test_a_check_in_which_z3_does_not_answer_in_time_gets_no_contract
@@ -529,14 +573,14 @@ class ContractTest < Minitest::Test
       silent = "#{folder}/z3"
       File.write(silent, "#!/bin/sh\nexec sleep 60\n", perm: 0o755)
       late = check(CountingThatSettles, solver: { command: silent, timeout: 0.1 })
-      assert_equal 0.1, late.proof.levels.timed_out_after
+      assert_equal "Z3 took more than 0.1 seconds", late.proof.levels.unsteady.reason
       assert_match(UNANSWERED, assert_raises(Contract::NotPassed) { Contract.write([late]) }.message)
 
       # A rule that doesn't pass comes first, and isn't told to accept a level that gives no contract.
       failed = assert_raises(Contract::NotPassed) { contract(Counting, solver: { command: silent, timeout: 0.1 }) }.message
       assert_match(/doesn't pass.*Z3 took more than 0\.1 seconds.*\nNext: run the check again when the machine is less busy\.\z/m, failed)
     end
-    assert_nil check(CountingThatSettles).proof.levels.timed_out_after
+    assert_nil check(CountingThatSettles).proof.levels.unsteady
     assert_equal "proved", contract(CountingThatSettles).rules.first.level
   end
 
@@ -563,6 +607,43 @@ class ContractTest < Minitest::Test
     assert raised, "no unanswered question raised the level"
     assert raised.proof.levels.pass?
     assert_match(UNANSWERED, assert_raises(Contract::NotPassed) { Contract.write([raised]) }.message)
+  end
+
+  # The prover stops code that waits for more than 5 seconds. Here one walk at a time is late, however fast the machine is.
+  def test_a_check_in_which_a_walk_waits_too_long_gets_no_contract
+    late = ->(watch) { watch.instance_variable_set(:@deadline, 0.0) }
+    assert_equal [:runtime, nil], outcome(check(CountingThatWaits))
+    found = on_each_walk(CountingThatWaits, &late)
+
+    raised = found.find { |one| outcome(one).first == :proved }
+    assert raised, "no late walk raised the level"
+    assert raised.proof.levels.pass?
+    assert_match(/\A#{UNSTEADY}the prover stopped following the code at .+contract_test\.rb:\d+: it waited for more than 5 seconds.*\nNext: take it out: .+ are pure\.\z/, refusal(raised))
+    # Its twin never waits, so no clock is looked at.
+    on_each_walk(CountingThatNeverBumps, &late).each { |one| assert_equal [:runtime, nil], outcome(one) }
+  end
+
+  # The rules are pure, and a thread of the app does something at the same time.
+  def test_a_check_in_which_another_thread_ends_a_walk_gets_no_contract
+    another_thread
+    known = { 7 => 1 }.compare_by_identity
+    found = on_each_walk(CountingThatNeverBumps) { meanwhile { known.key?(7) } }
+
+    raised = found.find { |one| outcome(one).first == :proved }
+    assert raised, "no walk that ended raised the level"
+    assert_match(/\A#{UNSTEADY}the prover stopped following the code at .+: while the code runs, another thread .* by identity\.\nNext: don't run that thread during the check/, refusal(raised))
+    on_each_walk(CountingThatNeverBumps) { meanwhile { { 7 => 1 }.key?(7) } }.each { |one| assert_equal [:runtime, nil], outcome(one) }
+  end
+
+  # Accepting a lower level would only lead to the other refusal.
+  def test_a_rule_that_fails_by_chance_is_not_told_to_accept_a_lower_level
+    late = with_guard_seconds(0) { check(CountingThatIsNeverHigh) }
+    assert_match(/doesn't pass.*No run of the search accepted .*Bump.*\nNext: change the code so that the rule reaches its level\.\z/m, refusal(late))
+
+    # The same rule with a reason that no clock gave.
+    guarantee = late.proof.levels.rules.map { |rule| rule.with(out_of_time: false) }
+    steady = late.with(proof: late.proof.with(levels: late.proof.levels.with(rules: guarantee)))
+    assert_match(/, or accept a lower one beside the rule\.\z/, refusal(steady))
   end
 
   def test_a_level_that_this_version_does_not_know_never_passes

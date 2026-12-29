@@ -27,6 +27,7 @@ module Pinky
 
         def bounds_of: (Search::Result search) -> Levels::Search
         def with_values: (String next_step) -> String
+        def unsteady: () -> Levels::Unsteady?
         def guarantee: (Claim claim) -> Levels::Guarantee
         def told: (gap gap, Symbol level) -> String
         def unaccepted: (singleton(Flow) flow) -> String

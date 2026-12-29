@@ -19,13 +19,12 @@ module Pinky
 
           rules = check.proof.levels.rules.select { |rule| check.modules.any? { |mod| Contract.in?(rule.on, mod) } }
           failed = rules.find { |rule| !rule.pass? }
-          raise NotPassed, "A rule of #{failed.on} doesn't pass, so no contract is written: #{failed.sentence}\n#{told(failed)}" if failed
+          raise NotPassed, "A rule of #{failed.on} doesn't pass, so no contract is written: #{failed.sentence}\n#{told(failed, check.proof.levels)}" if failed
 
           # Any level may be wrong then, also one that reads as proved, so no rule is named.
-          seconds = check.proof.levels.timed_out_after
-          if seconds
-            raise NotPassed, "Z3 gave no answer to a question within #{seconds} seconds, so a level may be too low or too high, and no " \
-                             "contract is written.\nNext: run the check again when the machine is less busy."
+          unsteady = check.proof.levels.unsteady
+          if unsteady
+            raise NotPassed, "A level may be too low or too high, so no contract is written: #{unsteady.reason}.\nNext: #{unsteady.next_step}."
           end
 
           # It passes when the app accepts the lower level, but the same code would give another file on a less loaded machine
@@ -40,9 +39,13 @@ module Pinky
         end
 
         # A level that this version doesn't know comes with no problem of its own, and some reasons have no next step.
-        def self.told(rule)
+        # Nor is a lower one accepted when only chance made it lower: that gives no contract either.
+        def self.told(rule, levels)
           said = rule.problems.empty? ? "It is #{rule.words}." : rule.problems.join("\n")
-          said.lines.last.to_s.start_with?("Next: ") ? said : "#{said}\nNext: change the code so that the rule reaches its level, or accept a lower one beside the rule."
+          return said if said.lines.last.to_s.start_with?("Next: ")
+
+          lower = ", or accept a lower one beside the rule" unless rule.out_of_time || levels.unsteady
+          "#{said}\nNext: change the code so that the rule reaches its level#{lower}."
         end
         private_class_method :told
 

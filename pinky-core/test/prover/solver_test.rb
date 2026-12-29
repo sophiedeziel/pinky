@@ -55,17 +55,17 @@ class SolverTest < Minitest::Test
   def test_the_solver_answers_again_after_an_unsettled_question
     Solver.open(max_work: 1_000) do |solver|
       solver.ask(cubes, %i[x y z])
-      assert_nil solver.timed_out_after
+      assert_nil solver.unsteady
       assert_equal Unsatisfiable.new, solver.ask([less(X, X)], [:x])
     end
   end
 
   def test_a_solver_that_stops_responding_leaves_the_question_unsettled
     with_program("exec sleep 60") do |command|
-      answer, seconds = Solver.open(command:, timeout: 0.2) { |solver| [solver.ask([], []), solver.timed_out_after] }
+      answer, unsteady = Solver.open(command:, timeout: 0.2) { |solver| [solver.ask([], []), solver.unsteady] }
       assert_equal "Z3 took more than 0.2 seconds", answer.reason
       assert_match(/^Next: run the check again when the machine is less busy\.\z/, answer.message)
-      assert_equal 0.2, seconds
+      assert_equal answer, unsteady
     end
   end
 

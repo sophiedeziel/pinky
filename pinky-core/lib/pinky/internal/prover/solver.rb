@@ -24,9 +24,9 @@ module Pinky
         OUT_OF_WORK = /canceled|resource limit/
         private_constant :CHECK, :OUT_OF_WORK
 
-        # How many seconds Z3 was given for a question that it didn't answer in time, or nil when there was none. Only the
-        # clock counts: Z3 reaches its limit of work, or gives up, on the same questions on every machine.
-        attr_reader :timed_out_after
+        # The first failure that another run may not have, or nil: Z3's clock ran out, or a clock or another thread stopped a
+        # walk. Z3's limit of work isn't one, nor that it gives up: it does so on the same questions on every machine.
+        attr_reader :unsteady
 
         def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
           solver = new(command:, max_work:, timeout:)
@@ -41,7 +41,16 @@ module Pinky
           @command = command
           @max_work = max_work
           @timeout = timeout
-          @timed_out_after = nil
+          @unsteady = nil
+        end
+
+        # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
+        # only want a yes or a no.
+        def paths(*unknowns, &code)
+          Exploration.paths(*unknowns, &code).each do |path|
+            outcome = path.outcome
+            @unsteady ||= outcome if outcome.is_a?(NoTranslation) && outcome.unsteady
+          end
         end
 
         # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
@@ -52,8 +61,9 @@ module Pinky
             answered = true
             answer
           rescue Timeout::Error
-            @timed_out_after = @timeout
-            Unsettled.new(reason: "Z3 took more than #{@timeout} seconds", next_step: AGAIN)
+            late = Unsettled.new(reason: "Z3 took more than #{@timeout} seconds", next_step: AGAIN)
+            @unsteady ||= late
+            late
           ensure
             # What Z3 still has to say must never be read as the answer to the next question.
             close unless answered
