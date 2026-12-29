@@ -43,13 +43,15 @@ module Pinky
           end
 
           # At once, and not only every few seconds: all these calls are made before the next state is reached.
-          def trying(called, calls)
+          # The bound to lower is `per_kind:` when only the number of aggregates makes the calls so many.
+          def trying(called, calls, inputs)
             return if calls <= MANY || !@many.add?(called)
 
+            bound = inputs > [@bounds.inputs, MANY].min ? :inputs : :per_kind
             other = @others.first
-            warn "The search makes #{Levels.grouped(calls)} calls of #{called} from one state, with inputs: #{Levels.grouped(@bounds.inputs)}. " \
+            warn "The search makes #{Levels.grouped(calls)} calls of #{called} from one state, with #{bound}: #{Levels.grouped(@bounds.public_send(bound))}. " \
                  "This can take very long.\n" \
-                 "Next: press Ctrl-C to stop it, and lower inputs: in pinky.yml#{", or check another module by its name, such as pnk check #{other.name}" if other}."
+                 "Next: press Ctrl-C to stop it, and lower #{bound}: in pinky.yml#{", or check another module by its name, such as pnk check #{other.name}" if other}."
           end
 
           def called(called, calls, seconds)

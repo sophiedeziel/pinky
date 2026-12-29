@@ -246,6 +246,17 @@ class SearchInputsTest < Minitest::Test
     assert_match(/The search then no longer stops early\.\z/, stopped.stopped_early)
   end
 
+  # printfarm, on #289: of 1 step, only some states, and each with the inputs tried.
+  def test_with_no_step_covered_both_blocks_say_with_the_inputs_tried
+    stopped = search(Cabins, steps: 2, states: 1, inputs: 1_000)
+
+    assert_equal 0, stopped.steps_covered
+    [stopped.in_part, stopped.stopped_early].each do |said|
+      assert_match(/No step was covered: only some of the states reachable in 1 step with the inputs tried were checked, /, said)
+    end
+    refute_match(/inputs tried/, search(Fleet, steps: 2, states: 1).stopped_early)
+  end
+
   def test_every_searched_rule_says_which_inputs_were_left_out
     proved, searched = levels(Cabins, steps: 1).rules
 

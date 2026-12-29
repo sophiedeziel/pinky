@@ -610,13 +610,13 @@ class CheckTest < Minitest::Test
   # printfarm's RegisterPrinter has 14 fields (#232). With the default, 10,000 of its inputs are tried (RFC 0023), so only
   # an app that raises inputs: is warned.
   def test_very_many_calls_are_said_before_they_are_made
-    told = nil
     watch = Internal::Unwatched.dup
-    watch.define_singleton_method(:trying) { |called, calls| throw :told, told = [called, calls] }
+    watch.define_singleton_method(:trying) { |*told| throw :told, told }
     { 10_000 => 10_000, 300_000_000 => 4**14 }.each do |inputs, calls|
-      catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS.with(inputs:), watch:) }
-      assert_equal [Wide::Register, calls], told
+      told = catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS.with(inputs:), watch:) }
+      assert_equal [Wide::Register, calls, 4**14], told
     end
+    told = [Wide::Register, 4**14, 4**14]
 
     planned = Internal::CLI::Settings.new("search:\n  inputs: 300_000_000\n", [Wide]).searches.first
     _, err = capture_io { 2.times { Check::Progress.new(planned, [Counted]).tap { |progress| 2.times { progress.trying(*told) } } } }
@@ -626,7 +626,7 @@ class CheckTest < Minitest::Test
 
     _, alone = capture_io { Check::Progress.new(planned).trying(*told) }
     assert_match(/\nNext: press Ctrl-C to stop it, and lower inputs: in pinky\.yml\.\n\z/, alone)
-    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000) }
+    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000, 100_000) }
   end
 
   def test_the_slowest_operation_comes_first
@@ -650,6 +650,16 @@ class CheckTest < Minitest::Test
     assert_match(/raise steps: above 1 in pinky\.yml\.$/, said)
     # A reader mustn't take "passed" for "everything was tried" (tickoff, on #232).
     assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
+  end
+
+  # printfarm, on #289: with no call over the limit, 33 aggregates make the calls so many, and lowering inputs: is no help.
+  def test_the_warning_names_the_bound_that_makes_the_calls_so_many
+    { [103_125, 3_125] => ["per_kind", "33"], [330_000, 15_625] => ["inputs", "10,000"] }.each do |(calls, inputs), (bound, now)|
+      planned = Internal::CLI::Settings.new("search:\n  per_kind: 33\n", [Wide]).searches.first
+      _, err = capture_io { Check::Progress.new(planned).trying(Wide::Register, calls, inputs) }
+
+      assert_match(/ from one state, with #{bound}: #{now}\. This can take very long\.\nNext: press Ctrl-C to stop it, and lower #{bound}: in pinky\.yml\.\n\z/, err)
+    end
   end
 
   # RFC 0023's example, and what it says of the two checks.
@@ -717,6 +727,8 @@ class CheckTest < Minitest::Test
     write("pinky.yml", "search:\n  steps: 1\n  inputs: 1\n")
     said = assert_code(1, /^The check failed: \d+ problems?, listed above\..* 1 call was searched in part, listed above too\.$/, "Cabins")
 
+    # The signatures come right after, since #275.
+    assert_match(/listed above too\.\nThe signatures weren't compared with the code, .*\.\nNext: correct Problem 1/, said)
     # Several things that no run reached, for one cause, and the flow whose rule nothing checked.
     assert_equal 1, said.scan("Never seen").size
     assert_equal 2, said.scan(/^ *Next: raise inputs: above 1 in pinky\.yml, since Cabins::Reserve was tried in part\.$/).size

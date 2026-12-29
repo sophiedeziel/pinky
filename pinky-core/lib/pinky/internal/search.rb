@@ -116,9 +116,10 @@ module Pinky
         def reached
           kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
           kinds += " and #{FIELD_LIMITS}" if bounds.field_limits?
-          return "No step was covered: only some of the states reachable in 1 step were checked, #{kinds}." if steps_covered.zero?
+          tried = " with the inputs tried" if left_out.any?
+          return "No step was covered: only some of the states reachable in 1 step#{tried} were checked, #{kinds}." if steps_covered.zero?
 
-          "Every state reachable in up to #{Result.counted(steps_covered, "step")} #{"with the inputs tried " if left_out.any?}was checked, #{kinds}."
+          "Every state reachable in up to #{Result.counted(steps_covered, "step")}#{tried} was checked, #{kinds}."
         end
       end
 
@@ -319,7 +320,7 @@ module Pinky
       def inputs(called, fields, system, ids)
         given = Inputs.new(fields.to_h { |field| [field.name, choices(field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
         @record.left_out(called, given.count) if given.left_out?
-        @watch.trying(called, given.size)
+        @watch.trying(called, given.size, given.count)
         given
       end
 

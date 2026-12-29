@@ -287,11 +287,14 @@ module Pinky
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
         def unconfirmed_creation(problem, input)
+          short = too_short
+          # A flow ran, but the input that shows this may be among those left out (RFC 0023).
+          left_out = values_to_see if short.nil? && calling_flows.any? && @search.raise_inputs
           [
             problem.split("\nNext: ").first,
             "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",
-            too_short,
-            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it."
+            short,
+            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it#{left_out}."
           ].compact.join("\n")
         end
 
