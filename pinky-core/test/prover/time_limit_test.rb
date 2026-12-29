@@ -41,6 +41,13 @@ class TimeLimitTest < Minitest::Test
     Watch.const_set(:LONGEST_WAIT, usual)
   end
 
+  # Waits, as code does for a thread that ended. Only so long, since Timeout can't stop a walk.
+  def wait_for_nothing
+    from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    Thread.pass while Process.clock_gettime(Process::CLOCK_MONOTONIC) - from < 30
+    @waited_out = true
+  end
+
   def hooks_on = ObjectSpace.each_object(TracePoint).count(&:enabled?)
 
   # A stand-in for the app's code that rescues what stops it.
@@ -77,10 +84,10 @@ class TimeLimitTest < Minitest::Test
 
   # The hooks are on again by then: only Watch stops code that waits.
   def test_code_that_rescues_the_stop_and_then_waits_is_stopped
-    ended = Thread.new { nil }.tap(&:join)
     rescued = false
 
-    with_longest_wait(0.2) { assert_nil(stopped { rescuing { (rescued = true) && (Thread.pass while ended) } }) }
+    with_longest_wait(0.2) { assert_nil(stopped { rescuing { (rescued = true) && wait_for_nothing } }) }
+    refute @waited_out
     assert rescued
     assert_equal 0, hooks_on
   end
@@ -131,51 +138,98 @@ class TimeLimitTest < Minitest::Test
     assert_equal ends.keys.map { |name| "#{name}: #{refused.fetch(name, name)}" }, out.lines(chomp: true)
   end
 
-  # The timer leaves on what it doesn't know of yet.
-  def test_no_walk_starts_when_the_time_runs_out_while_its_hooks_go_on
+  # The timer doesn't know of hooks that are still going on, and leaves them on.
+  def test_no_walk_starts_when_the_time_ran_out_while_its_hooks_went_on
     walked = false
-    asked = Watch.instance_method(:with)
-    Watch.define_method(:with) { |hooks, &walks| asked.bind_call(self, hooks) { sleep 0.001 until TimeLimit.here.instance_variable_get(:@late); walks.call } }
+    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + SECONDS)
+    late = -> { limit.instance_variable_get(:@late) }
 
-    assert_nil(TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2).run { Exploration.paths(:a) { walked = true } })
+    assert_nil(limit.run do
+      TimeLimit.held do
+        sleep 0.001 until late.call
+        TimeLimit.hearing([]) { walked = true }
+      end
+    end)
     refute walked
-    assert_equal 0, hooks_on
-  ensure
-    Watch.define_method(:with, asked)
-    Watch.send(:private, :with)
   end
 
-  # An app's error with a `backtrace` of its own: Ruby asks it inside `raise`, and there a stop ends Ruby in any hook, also
-  # in one on a method that Ruby writes in Ruby, as Queue#pop.
-  def test_a_stop_in_a_hook_on_one_method_does_no_harm
+  # Else the code could go into another one between the timer's last look and the stop.
+  def test_every_hook_is_off_when_the_timer_looks_whether_the_code_is_in_one
+    on = []
+    looked = Watch.method(:hearing?)
+    count = -> { on << hooks_on }
+    Watch.define_singleton_method(:hearing?) { |thread| count.call && looked.call(thread) }
+    stopped { nil while true }
+
+    assert_equal [0], on.uniq
+  ensure
+    Watch.define_singleton_method(:hearing?, looked)
+  end
+
+  # The hooks on one method count too: inside an error's own `backtrace`, which Ruby asks for as it raises, a stop that lands
+  # in one ends Ruby as well.
+  def test_no_stop_lands_in_a_hook_on_one_method
     out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
       require "pinky/internal/proof"
       include Pinky::Internal::Prover
       $looks = 0
-      $endless = false
+      $reached = false
+      $landed = "no stop landed in the hook"
       Watch.singleton_class.prepend(Module.new { def hearing?(...) = super.tap { $looks += 1 } })
-      Watch::OneMethod.prepend(Module.new { def method_id = ((sleep 0.001 until $looks >= 2 if $endless); super) })
-      asks = Watch.class_eval("IN_RUBY").find { |method| method.owner == Queue && method.arity <= 0 }
-      mine = Class.new(StandardError) { define_method(:backtrace) { $endless = true; asks.bind_call(Queue.new([1])); super() } }
-      Watch.prepend(Module.new { private def called(event) = event.is_a?(Watch::OneMethod) ? event.method_id : nil })
-      until $endless
+      # Holds the code in the hook until the timer has looked for it twice.
+      Watch::OneMethod.prepend(Module.new do
+        def method_id
+          sleep 0.001 until $looks >= 2 if $reached
+          super
+        rescue Interrupt
+          $landed = "a stop landed in the hook"
+          raise
+        end
+      end)
+      Watch.prepend(Module.new { private def called(event) = (event.method_id if event.is_a?(Watch::OneMethod)) })
+      mine = Class.new(StandardError) { define_method(:backtrace) { ($reached = true) && Queue.new([1]).pop && super() } }
+      until $reached
         TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + #{SECONDS}).run do
           Exploration.paths(:a) { loop { raise mine rescue nil } }
         end
       end
-      puts "went on"
+      puts $landed
     RUBY
 
     assert status.success?, err
-    assert_equal "went on\n", out
+    assert_equal "no stop landed in the hook\n", out
+  end
+
+  # The walk may end before the timer turns its hooks on again.
+  def test_the_hooks_of_a_walk_that_has_ended_stay_off
+    ended = false
+    done = false
+    late = Module.new do
+      define_method(:stop) { @waits = 0 and super().tap { done = true } }
+      define_method(:wait) { |&ready| (@waits += 1) == 2 ? (sleep 0.001 until ended) : super(&ready) }
+    end
+    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.5)
+    limit.singleton_class.prepend(late)
+    on = nil
+    limit.run do
+      Exploration.paths(:a) { nil while true }
+    rescue Interrupt
+      ended = true
+      sleep 0.001 until done
+      on = hooks_on
+    end
+
+    assert_equal 0, on
+  ensure
+    ObjectSpace.each_object(Watch::Hook).select(&:enabled?).each(&:disable)
   end
 
   # The code holds the stop back itself, so it never arrives in there. The timer must not wait for it for ever: the hooks go
   # on again, and Watch stops the code where it waits.
   def test_code_that_holds_the_stop_back_is_still_stopped_where_it_waits
-    ended = Thread.new { nil }.tap(&:join)
 
-    with_longest_wait(0.2) { assert_nil(stopped { Thread.handle_interrupt(Interrupt => :never) { Thread.pass while ended } }) }
+    with_longest_wait(0.2) { assert_nil(stopped { Thread.handle_interrupt(Interrupt => :never) { wait_for_nothing } }) }
+    refute @waited_out
     assert_equal 0, hooks_on
     refute(Thread.list.any? { |thread| thread != Thread.current && thread.backtrace.to_a.any? { |line| line.include?("time_limit.rb") } })
   end
