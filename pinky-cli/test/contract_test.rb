@@ -247,6 +247,71 @@ class ContractTest < Minitest::Test
   ChangeThenRate = sourced([:Change, :Lookup, :Place], lookup: %i[rate])
   Renamed = sourced([:Lookup, :Order2], lookup: %i[merchant rate], place: :Order2)
 
+  # A flow of `Look`, which answers a rate and an id of any kind, then `parts`. `Ship` takes a rate of at least 5 and
+  # `Bill` and `Tax` one of at most 10, and `Pack` any. `Tax` limits another value too. `Paint` and `Clean` take the id as that of a door and of a car. Each may be refused by a
+  # guard too, and all with one code. `Shut` and `Lock` each have a machine that refuses with that code.
+  def self.asking(parts, look: {})
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event) { field :rate, Integer; field :other, Integer; field :thing, Pinky::Id })
+      built = const_set(:Built, Class.new(Pinky::Event))
+      used = const_set(:Used, Class.new(Pinky::Event))
+      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
+        field :rate, Integer
+        field :other, Integer
+        field :thing, Pinky::Id
+        evolve { creates(made) { |event| new(**event.to_h) } }
+      })
+      const_set(:MakeQuote, Class.new(Pinky::Operation) {
+        creates quote
+        emits made
+        input { field :rate, Integer; field :other, Integer; field :thing, Pinky::Id }
+        define_method(:decide) { |input| [made.new(**input.to_h)] }
+      })
+      const_set(:Look, Class.new(Pinky::Operation) { reads quote; answers :rate, :other, :thing })
+      { Ship: { min: 5 }, Bill: { max: 10 }, Tax: { max: 10 }, Pack: {} }.each do |name, limit|
+        kind = const_set("#{name}ment", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
+        count = :"#{name.downcase}_count"
+        const_set(name, Class.new(Pinky::Operation) {
+          creates kind
+          emits built
+          input { field :rate, Integer, **limit; field count, Integer; field :other, Integer, max: 10 if name == :Tax }
+          requires("there are few", refusal: :full) { |input| input.public_send(count) < 3 }
+          define_method(:decide) { |_input| [built.new] }
+        })
+      end
+      { Door: %i[Paint Shut], Car: %i[Clean Lock] }.each do |name, (change, close)|
+        closed = const_set("#{name}Closed", Class.new(Pinky::Event))
+        kind = const_set(name, Class.new(Pinky::Aggregate) {
+          machine(:status, refusal: :full, accept: :runtime, because: "the search is too short for it") { on built, to: :open; on used, from: :open; on closed, from: :open, to: :closed }
+          evolve { creates(built) { |_| new }; on(used); on(closed) }
+        })
+        const_set("Build#{name}", Class.new(Pinky::Operation) { creates kind; emits built; define_method(:decide) { |_input| [built.new] } })
+        const_set("Close#{name}", Class.new(Pinky::Operation) { changes kind; emits closed; define_method(:decide) { |_, _| [closed.new] } })
+        count = :"#{change.downcase}_count"
+        const_set(change, Class.new(Pinky::Operation) {
+          changes kind
+          emits used
+          input { field count, Integer }
+          requires("there are few", refusal: :full) { |_, input| input.public_send(count) < 3 }
+          define_method(:decide) { |_, _| [used.new] }
+        })
+        const_set(close, Class.new(Pinky::Operation) { changes kind; emits closed; define_method(:decide) { |_, _| [closed.new] } })
+      end
+      renames = { Look: look, Paint: { door_id: :thing }, Clean: { car_id: :thing } }
+      all = [:Look, *parts].map { |name| [const_get(name), renames.fetch(name, {})] }
+      const_set(:Run, Class.new(Pinky::Flow) { all.each { |one, names| part one, **names } })
+      extend Pinky::Module
+      exposes :make_quote, :build_door, :build_car, :close_door, :close_car, :run
+    end
+  end
+
+  ShipBill, BillShip, PaintClean, CleanPaint, ShutLock, LockShut =
+    [%i[Ship Bill], %i[Bill Ship], %i[Paint Clean], %i[Clean Paint], %i[Shut Lock], %i[Lock Shut]].map { |parts| asking(parts) }
+  # `Bill` and `Tax` ask for the same rate, so only the first of them can refuse it. `Tax` still refuses the other value.
+  BillPackTax, PackBillTax = [%i[Bill Pack Tax], %i[Pack Bill Tax]].map { |parts| asking(parts) }
+  OtherRate = asking(%i[Ship], look: { rate: :other, other: :rate })
+  ShipAlone = asking(%i[Ship])
+
   # A flow of `Take`, whose guards are `names` of GUARDS, and `Leave`, which has none.
   def self.guarded_part(names)
     Module.new do
@@ -786,6 +851,59 @@ class ContractTest < Minitest::Test
     assert_empty changes.map(&:kind) - %i[not_judged shown]
   end
 
+  # The code of `run` for a quote of this rate, whose thing is a door, a car or a quote.
+  def run_code(mod, rate: 7, other: 7, thing: :door, shut: [], **given)
+    Pinky.from_empty do
+      door, car = mod.build_door.value[:door_id], mod.build_car.value[:car_id]
+      mod.close_door(door_id: door) if shut.include?(:door)
+      mod.close_car(car_id: car) if shut.include?(:car)
+      quote = mod.make_quote(rate:, other:, thing: { door:, car: }.fetch(thing)).value[:quote_id]
+      counts = { ship_count: 0, bill_count: 0, tax_count: 0, pack_count: 0, paint_count: 0, clean_count: 0, **given }
+      takes = mod::Run.plan.input.fields.map(&:name)
+      mod.run(**{ quote_id: quote, door_id: door, car_id: car, **counts }.slice(*takes)).refusal&.code
+    end
+  end
+
+  # The flow's own list of codes is the same on both sides of each.
+  def test_parts_that_ask_different_things_of_one_value_and_change_places_break
+    calls = { [ShipBill, BillShip] => [{ rate: 20, ship_count: 9 }, %i[full invalid_input]], [BillShip, ShipBill] => [{ rate: 2, bill_count: 9 }, %i[full invalid_input]],
+              [PaintClean, CleanPaint] => [{ thing: :door, paint_count: 9 }, %i[full invalid_input]] }
+    calls.each do |(before, after), (given, codes)|
+      assert_equal codes, [run_code(before, **given), run_code(after, **given)]
+      [[before, after], [after, before]].each do |was, now|
+        assert(breaking(was, now).any? { |message| message.include?("changed places") }, "#{was} to #{now}")
+      end
+    end
+  end
+
+  # One value is refused by the first part that asks the same of it: `Tax` never does.
+  def test_the_first_part_that_asks_the_same_of_a_value_is_the_one_that_refuses_it
+    assert_equal %i[invalid_input full], [BillPackTax, PackBillTax].map { |mod| run_code(mod, rate: 20, pack_count: 9) }
+    assert(breaking(BillPackTax, PackBillTax).any? { |message| message.include?("changed places") })
+  end
+
+  # A machine's own guard refuses here, and a door that isn't there is refused before its status is looked at.
+  def test_parts_whose_machines_refuse_break_when_a_call_gets_another_code
+    far = ->(mod, given) { Thread.new { Pinky.from_empty { mod.public_send(:"build_#{given}").value.values.first } }.value }
+    codes = [ShutLock, LockShut].map do |mod|
+      car = far[mod, :car]
+      Pinky.from_empty do
+        door = mod.build_door.value[:door_id]
+        mod.close_door(door_id: door)
+        mod.run(quote_id: mod.make_quote(rate: 7, other: 7, thing: door).value[:quote_id], door_id: door, car_id: car).refusal.code
+      end
+    end
+
+    assert_equal %i[full not_found], codes
+    assert(breaking(ShutLock, LockShut).any? { |message| message.include?("changed places") })
+  end
+
+  # The part is the same, and another of its answers is used.
+  def test_a_value_that_comes_from_another_answer_of_the_same_part_breaks
+    assert_equal [nil, :invalid_input], [ShipAlone, OtherRate].map { |mod| run_code(mod, rate: 7, other: 2) }
+    assert(breaking(ShipAlone, OtherRate).any? { |message| message.match?(/Ship takes rate from what .* answers as other, and it came from what .* answers as rate/) })
+  end
+
   # RFC 0019 names this gap: what comes from the renamed part reads as moved, although a call does the same.
   def test_a_part_whose_operation_is_renamed_is_one_gone_and_one_new
     assert_equal [[7, 1], [7, 1]], [kept(MerchantAndRate, units: 1), kept(Renamed, units: 1)]
@@ -917,7 +1035,7 @@ class ContractTest < Minitest::Test
       taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
       taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
       taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/, taken.(from: lookup, part: 1, answer: "merchant", min: 2, max: 1) => /min: above its max:/,
-      checkout.() { |call| call.delete("answered") } => /answered isn't a list/, checkout.() { |call| call["answered"].pop } => /doesn't name the flow's answers/,
+      checkout.() { |call| call.delete("answered") } => /doesn't say where the answers of checkout come from.*\nNext: remove the file, and check again/m, checkout.() { |call| call["answered"].pop } => /doesn't name the flow's answers/,
       checkout.() { |call| call["answered"].reverse! } => /in their order/, checkout.() { |call| call["answered"][0]["part"] = 2 } => /isn't part 2/,
       checkout.() { |call| call["answered"][0]["max"] = 2 } => /has max/, checkout.() { |call| call["answered"][0]["answer"] = "rate" } => /doesn't answer it/,
       checkout.() { |call| call["answered"][0] = { "name" => "merchant", "from" => "caller", "input" => "nothing" } } => /the flow doesn't have/,

@@ -248,15 +248,19 @@ module Pinky
         end
 
         # Where each refusal of a flow's parts is judged: the part's place, then its input, whether its aggregate exists, and
-        # its guards. A value is judged by the first part that takes it, whichever that is. So :invalid_input and
-        # :not_found are known by where the value comes from, and a guard's code by its part.
+        # its guards. A value is judged by the first part that asks the same of it, whichever that is. So :invalid_input is
+        # known by where the value comes from and by what is asked, since two parts may ask for other limits, :not_found by
+        # where the id comes from, and a guard's code by its part.
         def places(parts)
           found = Hash.new
           numbered(parts).each_with_index do |(part, nth), at|
             part.refusals.each do |code|
               case code
               when "invalid_input"
-                part.takes.select(&:refusable?).each { |taken| found[[source(taken, parts).inspect, code]] ||= [at, 0] }
+                part.takes.each do |taken|
+                  asked = { type: taken.type, of: taken.of, min: taken.min, max: taken.max }.compact
+                  asked.each { |ask, limit| found[["#{source(taken, parts).inspect} #{ask}: #{limit}", code]] ||= [at, 0] }
+                end
               when "not_found"
                 # A part that looks for an aggregate takes its id first.
                 part.takes.first(1).each { |taken| found[[source(taken, parts).inspect, code]] ||= [at, 1] }

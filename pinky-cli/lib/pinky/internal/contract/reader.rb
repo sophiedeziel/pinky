@@ -72,6 +72,7 @@ module Pinky
         def call(held)
           kind = one_of(held, "kind", %w[operation flow listing])
           only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? %w[parts answered] : []))
+          written_before(text(held, "name")) if kind == "flow" && !held.key?("answered")
           to = one_of(held, "to", %w[everyone flows])
           inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
           parts = parts(held, inputs) if kind == "flow"
@@ -272,6 +273,14 @@ module Pinky
           return unless held.key?(name)
 
           value.is_a?(Array) && value.all? { |one| one.is_a?(Integer) || one.is_a?(String) } ? value : wrong("#{name} isn't a list of values")
+        end
+
+        # Any earlier version of the file is the same, so taking another one wouldn't help.
+        def written_before(flow)
+          raise Unreadable.new("The contract file of #{@name} doesn't say where the answers of #{flow} come from: a version of Pinky that " \
+                               "didn't record it wrote it.",
+                               "remove the file, and check again. To compare with an earlier commit, check that commit with this version " \
+                               "of Pinky first. A new file doesn't remember the values that were tried under other limits.")
         end
 
         def wrong(problem)

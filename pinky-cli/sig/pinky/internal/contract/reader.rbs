@@ -46,6 +46,7 @@ module Pinky
         def one_of: (held held, String name, Array[String] known) -> String
         def texts: (held held, String name) -> Array[String]
         def values?: (held held, String name) -> Array[tried]?
+        def written_before: (String flow) -> bot
         def wrong: (String problem) -> bot
       end
     end
