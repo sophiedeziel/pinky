@@ -65,7 +65,10 @@ class ReaderTest < Minitest::Test
   def test_with_java_sany_gives_what_was_recorded
     java = real_java
     sany = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky"))
-    File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla"))) if ENV["RECORD"]
+    if ENV["RECORD"]
+      File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla")))
+      Reading.forget
+    end
 
     assert_equal read_recorded, TLA::Reader.new(java, sany:).read("#{SPECS}/Forms.tla")
   end
@@ -217,7 +220,8 @@ class ReaderTest < Minitest::Test
   def test_a_proof_gives_the_same_after_a_spec_was_read
     Object.class_eval(TALLY) unless defined?(Tally)
     before = proved
-    read_recorded
+    # A later read of the same spec gives the same as the first.
+    assert_equal recorded, read_recorded
 
     assert_equal [true], before.uniq
     assert_equal before, proved
