@@ -33,7 +33,7 @@ module Pinky
         private def self.calls?: (Pinky::Module mod) -> bool
         private def self.check: (Settings::Planned planned) -> Checked
         private def self.undisturbed: () { () -> Array[Checked] } -> Array[Checked]
-        private def self.told: (Exception error, String otherwise) -> [String, String]
+        def self.told: (Exception error, String otherwise) -> [String, String]
       end
     end
   end

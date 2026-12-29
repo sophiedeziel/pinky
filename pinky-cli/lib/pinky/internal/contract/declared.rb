@@ -51,8 +51,7 @@ module Pinky
         end
 
         def operation(name, to, operation)
-          Declaration.check(operation)
-          needs = Internal::Part.new(operation:, renames: {}).needs
+          needs = Internal.inputs(operation)
           # The search calls it only inside a flow, whose own inputs say what was tried.
           inputs = to == "flows" ? needs.map { |field| field(field) } : inputs(name, operation, needs)
           Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil, answered: nil,

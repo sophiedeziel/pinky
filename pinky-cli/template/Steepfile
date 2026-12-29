@@ -6,10 +6,10 @@
 #
 #   gem "steep", require: false
 #
-# 2. Write the signatures of what the app declares, in sig/pinky/. Run this again after each change to a declaration.
-#    Later, pnk check will do it (https://github.com/sophiedeziel/pinky/issues/29).
+# 2. Check the app. A check that passes also writes the signatures of what the app declares, in sig/pinky/. Run it again
+#    after each change to a declaration, before Steep.
 #
-#   bundle exec ruby -rpinky-cli -r./app -e "Pinky::Internal::Signatures.write(Dir.pwd)"
+#   bundle exec pnk check
 #
 # 3. Look for mistakes:
 #

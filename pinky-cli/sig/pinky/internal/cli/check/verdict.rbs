@@ -25,8 +25,12 @@ module Pinky
 
           attr_reader checks: Array[Checked]
           attr_reader problems: Array[Problem]
+          attr_reader signatures: Signatures::Written?
+          attr_reader unwritten: String?
 
           def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
+          def wrote: (Signatures::Written signatures) -> void
+          def not_written: (String reason) -> void
           def code: () -> Integer
           def no_answer: () -> String?
           def never_seen: () -> Array[Vacuous]
@@ -35,6 +39,8 @@ module Pinky
 
           private
 
+          def outdated: (Signatures::Written signatures) -> Problem
+          def unseen: (Array[String] created) -> String?
           def forgotten: (String path) -> Problem
           def found: (Checked check) -> Array[Problem]
           def named: (Rule | Machine rule) -> String
