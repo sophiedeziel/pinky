@@ -454,12 +454,12 @@ class CheckTest < Minitest::Test
 
   # printfarm's (#243): what the module exposes is looked up before any proof starts, and that reads the file, which sets a
   # table that another operation reads. Only an app that requires its files by hand can leave one to autoload.
-  def left_to_autoload(rides: 0, required: false)
+  def left_to_autoload(rides: 0, first: -1, sets: "RIDES[:first] = 5")
     FileUtils.rm_rf(File.join(@folder, "app"))
     FileUtils.mkdir_p(File.join(@folder, "lib"))
     write("app.rb", <<~RUBY)
       require "pinky"
-      RIDES = { first: -1 }
+      RIDES = { first: #{first} }
       module Cards
         extend Pinky::Module
         exposes :open, :make
@@ -476,10 +476,9 @@ class CheckTest < Minitest::Test
           def decide(_input) = [Made.new(rides: RIDES[:first])]
         end
       end
-      #{'require_relative "lib/open"' if required}
     RUBY
     write("lib/open.rb", <<~RUBY)
-      RIDES[:first] = 5
+      #{sets}
       module Cards
         class Open < Pinky::Operation
           creates Card
@@ -504,11 +503,14 @@ class CheckTest < Minitest::Test
     assert_match(%r{it read lib/open\.rb while it ran}, said)
   end
 
-  # Ruby reads files of its own for the encodings of pinky.yml, and they are none of the app's.
-  def test_a_file_that_the_app_requires_and_the_settings_leave_an_answer
-    left_to_autoload(required: true)
+  # Pinky can't tell a file that changes nothing from one that does. What it says to do gives the answer. Ruby reads files
+  # of its own for the encodings of pinky.yml, and they are none of the app's.
+  def test_a_harmless_file_is_no_answer_too_until_the_app_requires_it
+    left_to_autoload(first: 0, sets: "")
     write("pinky.yml", "search:\n  steps: 2 # d\u00e9j\u00e0 vu\n")
+    assert_code(2, %r{^Next: require lib/open\.rb where the app loads its code})
 
+    write("app.rb", "#{read("app.rb")}require_relative \"lib/open\"\n")
     [{}, { "LC_ALL" => "C" }].each do |env|
       assert_match(/^Cards: 1 rule, 1 proved$/, assert_code(0, /^The check passed\./, env:))
     end
