@@ -95,7 +95,7 @@ module Pinky
 
       private
 
-      def pinky_keywords = %i[on]
+      def _pinky_keywords = %i[on]
 
       def check_refusal(move)
         Names.check_refusal(move.refusal) if move.refusal

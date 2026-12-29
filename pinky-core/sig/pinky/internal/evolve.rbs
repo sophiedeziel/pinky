@@ -27,7 +27,7 @@ module Pinky
 
       private
 
-      def pinky_keywords: () -> Array[Symbol]
+      def _pinky_keywords: () -> Array[Symbol]
       def add: (Line line) -> void
       def change: (Line line, Aggregate? state, Event event) -> Aggregate
       def whole: (Aggregate state, Event event) -> Aggregate

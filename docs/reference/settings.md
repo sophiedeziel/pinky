@@ -23,6 +23,7 @@ search:
 | `steps:` | The most calls in a run. | `5` | A whole number, from 1 |
 | `per_kind:` | The most aggregates of each kind that exist at once, such as 2 passes and 2 sailings. | `2` | A whole number, from 1 |
 | `states:` | The most states that the search explores. When it gets there, it stops early. | `200_000` | A whole number, from 1 |
+| `inputs:` | The most inputs that are tried of one call from one state, for each aggregate that the call is made on. A call that has more is [searched in part](pnk.md#a-call-searched-in-part). | `10_000` | A whole number, from 1 |
 | `values:` | Which whole numbers an input is given: see [`values:`](#values). | `field_limits_and_samples` | `field_limits_and_samples` or `field_limits` |
 
 One more key goes under `search:` only:
@@ -31,10 +32,11 @@ One more key goes under `search:` only:
 |---|---|
 | `modules:` | The full Ruby name of a module, such as `Crossings`, with its own keys from the first table. |
 
-`steps:`, `per_kind:` and `values:` say what a finished search has covered. `states:` is a cap, which can stop it before
-that. None of them limits the time.
+`steps:`, `per_kind:` and `values:` say what a finished search has covered. `states:` and `inputs:` are caps: `states:` can
+stop the search before that, and `inputs:` can leave out some inputs of a call on the way. The report then says so. None of
+them limits the time.
 
-**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## Which value counts
 
@@ -75,7 +77,7 @@ aggregate in the run, and ids that name none.
 - A number is written without quotes. Underscores are allowed: `300_000`.
 - Everything is plain YAML. Pinky runs nothing in the file, and refuses quotes around a key or a value, tags and anchors.
 - `search:`, `modules:` or a module's name with nothing under it changes nothing.
-- `steps:`, `per_kind:`, `states:` or `values:` without a value is a mistake. To go back to the default, remove the line.
+- `steps:`, `per_kind:`, `states:`, `inputs:` or `values:` without a value is a mistake. To go back to the default, remove the line.
 
 ## Who reads it
 
@@ -90,7 +92,7 @@ message gives the line:
 
 ```text
 pinky.yml, line 2: Pinky knows no key step: under search:. Did you mean steps:?
-Next: write one of steps:, per_kind:, states:, values:, modules:, or remove the line.
+Next: write one of steps:, per_kind:, states:, inputs:, values:, modules:, or remove the line.
 ```
 
 | Mistake | What Pinky says |

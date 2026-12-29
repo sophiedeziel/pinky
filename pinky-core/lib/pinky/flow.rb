@@ -63,7 +63,7 @@ module Pinky
 
       private
 
-      def pinky_keywords = %i[part ensures]
+      def _pinky_keywords = %i[part ensures]
 
       def forget = @plan = nil
 

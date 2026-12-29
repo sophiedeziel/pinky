@@ -83,7 +83,7 @@ module Pinky
           @operations = defined(Pinky::Operation).each { |operation| Declaration.check(operation) }
           @flows = defined(Pinky::Flow).each(&:plan)
           # escape: a module says what a name stands for in a private method, as its calls do.
-          @callable = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
+          @callable = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
           @flows.each { |flow| check_parts(flow) }
         end
 
@@ -177,7 +177,7 @@ module Pinky
         def defined(base)
           found = @modules.flat_map do |mod|
             # escape: only a private method of the module knows its private constants.
-            mod.__send__(:inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
+            mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
           end
           found.select { |constant| constant.is_a?(Class) && constant < base }.uniq.sort_by(&:to_s)
         end

@@ -75,7 +75,8 @@ module Pinky
 
         def bounds_of(search)
           Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
-                             exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
+                             exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values,
+                             inputs: search.bounds.inputs, left_out: search.left_out)
         end
 
         # Looked at last, since each guarantee may walk through the code and ask Z3 too.
@@ -417,8 +418,18 @@ module Pinky
         end
 
         # The next step where no text is what stops the calls: with field limits only, it names `values:` first (RFC 0017).
-        # `values:` changes integers alone, so it can't help where a text is.
-        def with_values(next_step, calls, last: "") = @search.bounds.next_step(next_step, bound: short_of(calls).any?, last:)
+        # `values:` changes integers alone, so it can't help where a text is. When inputs were left out, the one that shows it
+        # may be among them, so `inputs:` comes before all else, and neither `last` nor that no bound helps is known (RFC 0023,
+        # "When something was never seen").
+        def with_values(next_step, calls, last: "")
+          short = short_of(calls).any?
+          inputs = raise_inputs(calls) or return @search.bounds.next_step(next_step, bound: short, last:)
+
+          @search.bounds.next_step("#{inputs}#{" If that doesn't help, #{further(calls)}." if short}", bound: true)
+        end
+
+        # What to do when a left-out input may be what hides these calls, or nil. None hides what the search never calls.
+        def raise_inputs(calls) = (@search.raise_inputs(ways(calls)) if (calls & (@called | @exposed)).any?)
 
         # What the search calls to make one of these calls: itself, or each flow it is a part of.
         def ways(calls)
@@ -441,8 +452,10 @@ module Pinky
         def cause(calls, silent = nil)
           return [:texts] if stopped_text(calls, silent)
 
-          short = short_of(calls)
-          @search.bounds.field_limits? ? [:values, *short] : short
+          causes = short_of(calls)
+          causes.unshift(:values) if @search.bounds.field_limits?
+          causes.unshift(:inputs) if raise_inputs(calls)
+          causes
         end
 
         # The bounds that can have cut a run of these calls short. A search that stopped at its cap is short of states. Calls
@@ -453,7 +466,7 @@ module Pinky
           calls &= @called | @exposed
           # An operation that the search never calls isn't helped by any bound.
           return [] if calls.empty? || (@search.steps_covered >= 1 && (calls + flows_of(calls)).all? { |called| tried_at_once?(called) })
-          return [:states] unless @search.exhausted
+          return [:states] if @search.stopped?
 
           full = @coverage.full.any?
           return @coverage.deeper ? %i[steps per_kind] : [:per_kind] if full

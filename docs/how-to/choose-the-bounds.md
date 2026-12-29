@@ -8,8 +8,8 @@ check says when they matter.
 
 ## Start without a file
 
-Don't create `pinky.yml` until a check gives you a reason to. The defaults are 5 steps, 2 aggregates of each kind and
-200,000 states. Run the check:
+Don't create `pinky.yml` until a check gives you a reason to. The defaults are 5 steps, 2 aggregates of each kind,
+200,000 states and 10,000 inputs of one call. Run the check:
 
 ```sh
 bundle exec pnk check
@@ -20,6 +20,7 @@ Then look in its report for one of these:
 | It says | Go to |
 |---|---|
 | `stopped early` | [The search stopped early](#the-search-stopped-early) |
+| `searched in part` | [A call was searched in part](#a-call-was-searched-in-part) |
 | `Never seen` | [Something was never seen](#something-was-never-seen) |
 | `The search didn't reach that state` | [A case isn't confirmed](#a-case-isnt-confirmed) |
 
@@ -64,6 +65,45 @@ pass, so read this line even when it does.
    | Set `values: field_limits` | The numbers between an input's `min:` and `max:`. It helps only if some inputs have both. |
    | Keep `states:` as it is | Nothing, but the report goes on saying that it stopped early. |
 
+## A call was searched in part
+
+A call had more inputs than the search tries from one state, so it tried only some of them. This flow books a cabin for six
+kinds of travellers, each a number from 0 to 9:
+
+```text
+searched in part: some inputs were left out
+  Cabins::Reserve: 10,000 of 15,625 inputs were tried.
+  Every state reachable in up to 5 steps with the inputs tried was checked, with at most 2 aggregates of each kind.
+  Next: to try more, raise inputs: above 10,000 in pinky.yml.
+```
+
+**What it means:** no run with the inputs that were tried breaks a rule. A bug that only another input shows isn't found.
+The check can still pass, so read this line even when it does.
+
+**What to do:**
+
+1. **Look at the call first.** The search multiplies the values of all its inputs: here five values for each of six, which
+   makes 15,625. The rules of this app only look at how many people there are, so the call can ask for just that:
+
+   ```ruby
+   input { field :people, Integer, min: 0, max: 54 }
+   ```
+
+   Every input is then tried, with no setting. [RFC 0023](../../rfc/0023-inputs-tried-per-call.md) shows another way,
+   which adds one kind of traveller at a time.
+2. **If the call needs them all, raise `inputs:` for that module** to the number in the message:
+
+   ```yaml
+   search:
+     modules:
+       Cabins:
+         inputs: 15_625 # six kinds of travellers, five values each
+   ```
+
+   It takes more time: every one of them is tried from every state.
+
+[A call searched in part](../reference/pnk.md#a-call-searched-in-part) says how the inputs are chosen.
+
 ## Something was never seen
 
 The search never saw something happen, such as a call being accepted. So the search
@@ -83,7 +123,10 @@ Never seen within the search's bounds: no run had Cards::Redeem accepted, so wha
 Next: check its guards and its input's limits, or raise steps: or per_kind: in pinky.yml.
 ```
 
-**What to do:**
+**If `Next:` starts with `raise inputs:`,** some inputs of a call were left out, and the one that shows it may be among them.
+Don't remove a guard because of such a message. See [A call was searched in part](#a-call-was-searched-in-part).
+
+**Otherwise:**
 
 1. **Look for a mistake first.** A guard that is too strict, or an operation that nothing exposes, gives the same
    message.
@@ -136,7 +179,8 @@ The proof starts from any value, so a field that doesn't matter can look odd too
 - **It can happen:** it is a bug. Correct the operation or its guard. If you want to see the calls that lead there,
   raise `steps:`.
 - **You can't tell:** raise `steps:` by one or two. If a run gets there, the report shows its calls. But the search
-  may try no input that leads there, and then no number of steps shows it.
+  may try no input that leads there, and then no number of steps shows it. If the message names `inputs:`, some were left
+  out: see [A call was searched in part](#a-call-was-searched-in-part).
 
 If the app [accepts a lower level](../explanation/how-strongly-a-rule-holds.md#accepting-a-lower-level) for the rule,
 with `accept:` beside it in the code, the check passes. The case is still in the report, marked `UNCONFIRMED`.
@@ -156,3 +200,4 @@ with `accept:` beside it in the code, the check passes. The case is still in the
 - [How strongly a rule holds](../explanation/how-strongly-a-rule-holds.md): what "searched" and "proved" tell you
 - [RFC 0012](../../rfc/0012-search-bounds.md): why the bounds are in a file, and how the defaults were chosen
 - [RFC 0017](../../rfc/0017-search-limit-values.md): `values: field_limits`, and what it can miss
+- [RFC 0023](../../rfc/0023-inputs-tried-per-call.md): `inputs:`, and how the inputs are chosen
