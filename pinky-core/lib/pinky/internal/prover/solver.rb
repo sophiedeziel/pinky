@@ -28,6 +28,10 @@ module Pinky
         # walk. Z3's limit of work isn't one, nor that it gives up: it does so on the same questions on every machine.
         attr_reader :unsteady
 
+        # The paths that stopped a walk, each with what the walk was about (`about`), or nil for a step of the induction
+        # (#236).
+        attr_reader :stops
+
         def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
           solver = new(command:, max_work:, timeout:)
           begin
@@ -42,14 +46,32 @@ module Pinky
           @max_work = max_work
           @timeout = timeout
           @unsteady = nil
+          @about = nil
+          @stops = []
         end
+
+        # Notes that the walks of the block are about this operation or aggregate, and no step of the induction: they look
+        # for what checks nothing.
+        def about(subject)
+          @about = subject
+          yield
+        ensure
+          @about = nil
+        end
+
+        # A walk that stopped, or one that was never started. What comes after wasn't followed (#236).
+        def stopped(path) = @stops << [@about, path]
 
         # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
         # only want a yes or a no.
         def paths(*unknowns, &code)
           Exploration.paths(*unknowns, &code).each do |path|
             outcome = path.outcome
-            @unsteady ||= outcome if outcome.is_a?(NoTranslation) && outcome.unsteady
+            next unless outcome.is_a?(NoTranslation)
+
+            @unsteady ||= outcome if outcome.unsteady
+            # Whether any values take it is asked later: a walk may be inside a time limit, and a question to Z3 mustn't be.
+            stopped(path)
           end
         end
 

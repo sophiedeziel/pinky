@@ -187,7 +187,10 @@ module Pinky
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
         @watch.leveling
-        Result.new(claims:, search: @search, levels: levels(claims))
+        levels, elsewhere = levels(claims)
+        # No claim is proved where no rule reads proved (#236).
+        claims = claims.map { |claim| elsewhere && claim.proved? ? claim.with(steps: [*claim.steps, unproved(elsewhere)]) : claim }
+        Result.new(claims:, search: @search, levels:)
       end
 
       private
@@ -198,15 +201,21 @@ module Pinky
       # The rules about an aggregate's state.
       def about(aggregate) = [*aggregate.invariants, aggregate.machine].compact
 
-      # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26).
+      # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26), and why
+      # no rule is proved when a walk stopped, or nil (Leveling#elsewhere).
       def levels(claims)
         flows = @flows.select { |flow| @exposed.include?(flow) }
         operations = @operations.select { |operation| @exposed.include?(operation) }
         vacuity = Vacuity.new(@solver)
-        vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
-                  @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
-        Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:,
-                     solver: @solver).levels
+        vacuous = @aggregates.flat_map do |aggregate|
+          @solver.about(aggregate) { vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) }
+        end
+        vacuous += @operations.flat_map do |operation|
+          @solver.about(operation) { vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
+        end
+        leveling = Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations,
+                                vacuity:, vacuous:, solver: @solver)
+        [leveling.levels, leveling.elsewhere]
       end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
@@ -262,7 +271,11 @@ module Pinky
 
       def judge(operation, rule)
         gap = Proof.own_making(operation.aggregate) if operation.verb != :creates
-        return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
+        if gap
+          # No walk of it was started, so what it would load was never followed either (#236).
+          @solver.stopped(Prover::Path.new(unknowns: [], conditions: [], outcome: gap))
+          return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0)
+        end
 
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,

@@ -33,12 +33,39 @@ module Pinky
           @vacuous = vacuous.map { |found| undecided(found) } + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
+        # Why no rule is proved when a walk stopped, or nil: a gap of Pinky's (#236). Known once `levels` was asked.
+        attr_reader :elsewhere
+
         def levels
+          # Before the rules are leveled, so that every one of them hears it.
+          @elsewhere = stopped_elsewhere
           rules = @claims.map { |claim| guarantee(claim) }
           Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end
 
         private
+
+        # What comes after the place where a walk stopped was never followed, and a file that it would load can change what
+        # any rule of the check rests on (#236). A walk that only looks for what checks nothing is left out when the proof
+        # followed that operation, or an operation of that aggregate: the steps of the induction say where it stopped.
+        def stopped_elsewhere
+          followed = @claims.flat_map(&:steps).select { |step| step.paths.positive? }.filter_map(&:operation)
+          followed += followed.map(&:aggregate)
+          places = @solver.stops.reject { |about, _| followed.include?(about) }.filter_map { |_, path| place(path) }.uniq
+          return if places.empty?
+
+          others = places.size - 1
+          PinkyGap.new("Not proved: Pinky stopped following the code at #{places.first}" \
+                       "#{", and at #{Levels.counted(others, "other place")}" if others.positive?}. A file that the code would load " \
+                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, so the app has " \
+                       "nothing to change.")
+        end
+
+        # Where a walk stopped, unless no values take that path.
+        def place(path)
+          outcome = path.outcome
+          outcome.location if outcome.is_a?(Prover::NoTranslation) && !@solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+        end
 
         def bounds_of(search)
           Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
@@ -68,14 +95,18 @@ module Pinky
           broken = broken_in_search(claim) if wrong.empty?
           proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
           untold = unshown(claim) if proved
-          unseen = unsearched(claim, proved_steps: !untold) || broken || failed_in_search(claim)
-          level = if proved && !untold then :proved
+          elsewhere = @elsewhere if proved && !untold
+          pinkys ||= !elsewhere.nil?
+          # Where the proof doesn't count, the search must have accepted every operation.
+          unseen = unsearched(claim, proved_steps: !untold && !elsewhere) || broken || failed_in_search(claim)
+          level = if proved && !untold && !elsewhere then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
           reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
           reasons << untold_reason(claim, untold, level) if untold
+          reasons << told(elsewhere, level) if elsewhere
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -129,7 +160,7 @@ module Pinky
           rule = found.subject
           return false unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
 
-          !justified(found).empty? && @vacuity.restates_limits?(on, rule)
+          !justified(found).empty? && @solver.about(on) { @vacuity.restates_limits?(on, rule) }
         end
 
         # Such a rule with a guard's code may name a real limit in a way that the prover can't settle. Then removing it
@@ -138,7 +169,7 @@ module Pinky
           on = found.on
           rule = found.subject
           return found unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
-          return found if justified(found).empty? || @vacuity.true_without_limits?(on, rule)
+          return found if justified(found).empty? || @solver.about(on) { @vacuity.true_without_limits?(on, rule) }
 
           found.with(message: "may protect nothing: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
                               "the fields' limits allow, and Pinky couldn't tell whether the limits are what make it true.\n" \
@@ -334,7 +365,7 @@ module Pinky
         # rule can refuse, though the search's few values never made it: it isn't a finding.
         def never_refuses
           @called.flat_map do |operation|
-            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
+            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @solver.about(operation) { @vacuity.keeps_a_rule?(operation, guard) } }
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
                    stopped_text([operation], guard) ||
