@@ -143,6 +143,28 @@ class CheckTest < Minitest::Test
     assert_code(1, /accept: :searched needs a reason/, "Passes")
   end
 
+  # Only the check of Cards judges its rule, and the case that no run confirms is said all the same (storefront, on #232).
+  def test_an_unconfirmed_case_of_a_linked_module_is_said
+    linked(", accept: :searched, because: \"a test\"", holds: "card.n != 1000")
+    said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. Cards is only linked, so this isn't judged here: pnk check Cards does\.$/, "Passes")
+
+    assert_match(/^The check passed, with .*1 unconfirmed case, listed above\./, said)
+    [[], ["Cards"]].each do |asked|
+      said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. It passes because the app accepts :searched\.$/, *asked)
+      assert_equal 1, said.scan("UNCONFIRMED").size
+    end
+  end
+
+  # With field limits set already, going back to samples isn't what leads out (storefront, on #232).
+  def test_with_field_limits_the_next_step_names_the_steps_first
+    write("pinky.yml", "search:\n  steps: 1\n  values: field_limits\n")
+    said = assert_code(0, /^Never seen/)
+
+    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries those too, and the search then goes less far\.$/, said)
+    write("pinky.yml", "search:\n  steps: 2\n  values: field_limits\n")
+    refute_match(/no run had/, assert_code(0, /The check passed/))
+  end
+
   # The search of Cards stops at once, and that of Passes reaches what the proof found: it isn't unconfirmed any more.
   def test_a_case_that_another_search_reaches_fails_the_check
     linked(", accept: :runtime, because: \"a test\"")

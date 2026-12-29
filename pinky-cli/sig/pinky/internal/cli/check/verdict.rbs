@@ -16,8 +16,9 @@ module Pinky
             attr_reader check: Checked
             attr_reader rule: Levels::Guarantee
             attr_reader finding: Proof::Finding
+            attr_reader judged: bool
 
-            def self.new: (check: Checked, rule: Levels::Guarantee, finding: Proof::Finding) -> instance
+            def self.new: (check: Checked, rule: Levels::Guarantee, finding: Proof::Finding, judged: bool) -> instance
           end
 
           KINDS: Hash[Symbol, String]
@@ -43,6 +44,7 @@ module Pinky
           def runs: () -> Array[Problem]
           def wrong: (Proof::Claim claim) -> Array[Problem]
           def level: (Array[Levels::Guarantee] rules, String message) -> Problem
+          def not_judged: (Checked check) -> Array[Levels::Guarantee]
           def linked: (Checked check) -> Array[[String, Array[Levels::Guarantee]]]
           def hidden_by: (Checked check, Levels::Guarantee rule) -> Array[Vacuous::cause]?
           def never_accepted: (Checked check, Array[Vacuous::cause] cause, Array[Levels::Guarantee] rules) -> String

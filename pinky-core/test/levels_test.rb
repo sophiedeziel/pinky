@@ -489,8 +489,12 @@ class LevelsTest < Minitest::Test
     end
 
     assert_nil silent.call
-    assert_match(/\nNext: set values: field_limits_and_samples for this module in pinky\.yml, .+ Otherwise, if it protects a rule/,
-                 silent.call(values: :field_limits).message)
+    # A bound comes first: more steps may build the value, and going back to samples makes the search go less far
+    # (storefront, on #232). That nothing can make it refuse is only known once both were tried.
+    message = silent.call(values: :field_limits).message
+    assert_match(/\nNext: if it protects a rule, a run should show it refuse: raise steps: in pinky\.yml\. If that doesn't help, .+ values: field_limits_and_samples for this module .+ less far\. If nothing can make it refuse, remove it\.\z/, message)
+    # The rule that no search checked says it with one full stop.
+    refute_match(/\.\./, levels(mod, levels: Pinky::Internal::Search::BOUNDS.with(steps: 1, values: :field_limits)).rules.map { |rule| rule.reason.to_s }.join)
   end
 
   # A creation given no id is tried at once with every value the search has: no bound would change that.

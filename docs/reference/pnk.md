@@ -95,11 +95,11 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 |---|---|
 | A run that breaks a rule, or code that fails, also in a module that is only linked to the one you name | 1 |
 | A guard that refuses a call for no rule, also when every rule passes | 1 |
-| A rule below the level that is expected, or that the app accepts | 1 |
+| A rule below the level that is expected, or that the app accepts. With `MODULE`, only that module's rules are judged by their level, and not those of the modules linked to it. | 1 |
 | A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
-| An unconfirmed case, for a rule whose lower level the app accepts | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+| An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.

@@ -170,7 +170,7 @@ module Pinky
           bound = @search.exhausted ? :steps : :states
           least = " It needs at least #{needed} steps." if needed > @bounds.steps
           "#{flow} has it as a part, but the search accepted no run of it within #{@bounds.public_send(bound)} #{bound}.#{least}\n" \
-            "Next: #{@bounds.next_step("to find a run, raise #{bound}: in pinky.yml.")} If a part refuses all that the search gives, this won't help."
+            "Next: #{@bounds.next_step("to find a run, raise #{bound}: in pinky.yml.", bound: true)} If a part refuses all that the search gives, this won't help."
         end
 
         # The fewest steps of a run in which `flow` gets to the creation: one for the flow, after those that create the
