@@ -57,6 +57,14 @@ class ConnectionTest < Minitest::Test
   # Written in another way, and right.
   RIGHT = {
     HALF_THERE => [],
+    "a part that is given the id that a record of its own names" => [
+      ["\nOperations ==", "Hold_named(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n#{ASKS_AND_USES.gsub("pass_id", "sailing[sailing_id].pass_id")}  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
+      ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_named(sailing_id)\nEnvironment =="]
+    ],
+    "a part that is given an id that is left open" => [
+      ["\nOperations ==", "Hold_any(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n  /\\ \\E one \\in Passes!PassIds_given : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
+      ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_any(sailing_id)\nEnvironment =="]
+    ],
     "as the export writes it" => [],
     "x' = x in place of UNCHANGED" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "Passes!Renew(pass_id, rides) /\\ sailing' = sailing /\\ crew_member' = crew_member"]],
     "UNCHANGED first" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "UNCHANGED <<sailing, crew_member>> /\\ Passes!Renew(pass_id, rides)"]],
@@ -134,11 +142,19 @@ class ConnectionTest < Minitest::Test
     "a rule about records given as empty, in a CASE" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_case == CASE sailing = <<>> -> TRUE [] OTHER -> Passes!Holder_1\n====\n"]], /Holders_case reads Passes!holder/],
     "a rule about records given as empty, asked by an IF" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_if == IF Passes!Holder_1 THEN TRUE ELSE FALSE\n====\n"]], /Holders_if reads Passes!holder/],
     "a rule about records given as empty, not followed" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_open == NotFollowed(\"x\", Passes!Holder_1)\n====\n"]], /Holders_open reads Passes!holder/],
+    "a rule about records given as empty, asked by a LET" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_let == LET all == Passes!Holder_1 IN all\n====\n"]], /Holders_let reads Passes!holder/],
+    "a rule about records given as empty, not compared" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_apart == NotCompared(\"x\", Passes!Holder_1)\n====\n"]], /Holders_apart reads Passes!holder/],
+    "a count of records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_count == Count(Passes!HolderIds_given)\n====\n"]], /Holders_count reads .*Passes!holder/],
+    "a rule about every step of records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_step == [][Passes!Holder_1]_sailing\n====\n"]], /Holders_step reads Passes!holder/],
+    "a definition with parameters about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_for(one) == one = 1 => Passes!Holder_1\n====\n"]], /Holders_for reads Passes!holder/],
     "a postcondition about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Board_ensures(before, after) == Passes!Holder_1\n====\n"]], /Board_ensures reads Passes!holder/],
     "a new record that takes the place of one that is there" => [[["sailing' = sailing @@ (sailing_id :> [aboard |-> 0])", "sailing' = (sailing_id :> [aboard |-> 0]) @@ sailing"]],
                                                                  /Schedule takes sailing_id and Pinky can't see what it does with it: a new record is sailing' = sailing @@ \(sailing_id :> …\)/],
     "a part that is given a fixed id" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "7")]], /Hold gives Passes!UseRide_after something else than one id/],
     "a part that is given every id" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "Passes!PassIds_given")]], /Hold gives Passes!UseRide_after something else than one id/],
+    "a part that is given a fixed id by an IF" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "(IF TRUE THEN 7 ELSE pass_id)")]], /Hold gives Passes!UseRide_after something else than one id/],
+    "a part that is given an id of a list" => [[[ASKS_AND_USES, "  /\\ \\E one \\in {7} : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n"]], /Hold gives Passes!UseRide_after something else than one id/],
+    "a part that is given what a fixed record names" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "sailing[7].pass_id")]], /Hold gives Passes!UseRide_after something else than one id/],
     "an id that nothing uses" => [[["\\in DOMAIN sailing\n  /\\ sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + cars]", "\\in DOMAIN sailing \\/ TRUE\n  /\\ sailing' = [sailing EXCEPT ![1].aboard = @ + cars]"], ["Load(sailing_id, cars) ==\n  /\\ not_found:: sailing_id", "Load(sailing_id, cars) ==\n  /\\ 1"]],
                                   /Load takes sailing_id and Pinky can't see what it does with it/],
     "a value under another name" => [[["Passes_Renew(pass_id, rides) == Passes!Renew(pass_id, rides)", "Passes_Renew(id, rides) == Passes!Renew(id, rides)"]], /Passes!Renew calls its values id, rides, and Passes calls them pass_id, rides: use those names/],

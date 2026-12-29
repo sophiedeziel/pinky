@@ -21,9 +21,9 @@ module Pinky
           OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
           FORM = "Pinky can't work out this form yet"
-          # What no id is: a value that is written out, or every id at once.
-          FIXED = %i[number text set tuple constant variable operator].freeze
-          private_constant :FIXED, :NEIGHBOURS, :LISTS, :OWN_WORDS
+          # What a run starts from, which isn't a rule. pnk spec compares Spec with its one form.
+          STARTS = %w[Init Spec].freeze
+          private_constant :STARTS, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
           # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
           def initialize(spec, links, homes, changed)
@@ -97,12 +97,29 @@ module Pinky
           def resting(place)
             own = place.unit.instances.select { |instance| @links.requirements?(instance.of) }.map { |instance| @whole.inside(instance, place) }
             [place, *own].flat_map do |at|
-              at.unit.definitions.select { |one| (one.parameters.empty? || one.name.end_with?("_ensures")) && one.name != "Init" }.filter_map do |one|
-                number = @whole.of(one.body, at.with(names: one.parameters.to_h { |name| [name, @whole.number(:taken, name)] }))
+              found = at.unit.definitions.reject { |one| STARTS.include?(one.name) }.to_h do |one|
+                [one, @whole.of(one.body, at.with(names: one.parameters.to_h { |name| [name, @whole.number(:taken, name)] }))]
+              end
+              actions, others = found.partition { |_, number| action?(number) }
+              parts = used_by(at.unit, actions.map(&:first))
+              others.filter_map do |one, number|
                 missing = @whole.missing(number)
-                [at.unit, one, missing] if missing.any? && rule?(number)
+                [at.unit, one, missing] unless missing.empty? || set?(number) || (one.parameters.any? && parts.include?(one.name))
               end
             end
+          end
+
+          # The definitions that these use, directly or not. What an action takes from them is asked of the action.
+          def used_by(unit, definitions)
+            names = definitions.flat_map { |one| calls_in(one.body) }.uniq
+            names.each { |name| names.concat(calls_in(unit.definitions.find { |one| one.name == name }&.body) - names) }
+          end
+
+          def calls_in(expression)
+            return [] unless expression
+
+            inner = (expression.parts + expression.definitions.map(&:body)).flat_map { |part| calls_in(part) }
+            (expression.form == :call ? [expression.value.to_s, *inner] : inner).uniq
           end
 
           # A part of a module that has a spec, written out in another one. Two specs that need each other do that, since TLA+ lets
@@ -379,8 +396,7 @@ module Pinky
             calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
             calls.each do |node|
               variable = part_of(node)
-              fixed = @kept.node(node.parts.fetch(1)) if node.parts.size > 1
-              wrong(branch, "#{shown(branch.named)} gives #{node.home}!#{node.name} something else than one id that it takes or was answered") if fixed && (FIXED.include?(fixed.form) || (fixed.form == :call && fixed.parts.empty?))
+              wrong(branch, "#{shown(branch.named)} gives #{node.home}!#{node.name} something else than one id that it takes or was answered") if node.parts.size > 1 && !one_id?(node.parts.fetch(1))
               next if variable && made_by?(node.home, variable, node.parts.fetch(0))
 
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than #{variable || "the records of one aggregate, which its second parameter names, such as pass_id for pass"}")
@@ -395,6 +411,24 @@ module Pinky
               asked = allowed.any? { |one| one.home == node.home && node.name.start_with?(one.name.delete_suffix("allowed")) && node.parts.first(one.parts.size) == one.parts }
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} without its _allowed, given the same") unless asked
             end
+          end
+
+          # Whether this is one id that the branch takes, that it was answered, or that is left open.
+          def one_id?(number)
+            node = @kept.node(number)
+            case node.form
+            when :taken then true
+            when :bound then open?(node.parts.fetch(0))
+            when :field then @kept.node(node.parts.fetch(0)).then { |record| record.form == :apply && one_id?(record.parts.fetch(1)) }
+            when :call then node.parts.size > 1 && one_id?(node.parts.fetch(1))
+            else false
+            end
+          end
+
+          # Ids that are left open come from all those that there are, and not from a list.
+          def open?(number)
+            node = @kept.node(number)
+            node.form == :constant || (node.form == :call && node.parts.empty?) || @kept.operator?(number, "\\cup") || @kept.operator?(number, "DOMAIN")
           end
 
           # The variable that a part of another spec is about. Its second parameter is the id of its aggregate, by which the export and
@@ -495,19 +529,16 @@ module Pinky
             @remarks.concat(said.map { |one| "#{NEIGHBOURS} #{one}" })
           end
 
-          # A rule about a state or a step: something that is true or false, and that no action is made of.
-          def rule?(number)
-            node = @whole.node(number)
-            nodes = @whole.all(number)
-            nodes.any? { |one| one.form == :always } || (true?(node) && nodes.none? { |one| %i[primed unchanged].include?(one.form) })
+          # What says what happens in a step. A rule about every step has it inside a [].
+          def action?(number)
+            forms = @whole.all(number).map(&:form)
+            forms.intersect?(%i[primed unchanged]) && !forms.include?(:always)
           end
 
-          def true?(node)
-            return true if %i[all exists label always eventually].include?(node.form)
-            return node.parts.drop(1).any? { |part| true?(@whole.node(part)) } if %i[if case].include?(node.form)
-            return true?(@whole.node(node.parts.fetch(1))) if node.form == :operator && OWN_WORDS.include?(node.value)
-
-            node.form == :operator && %w[/\\ \\/ ~ => = /= < > <= >= \\in \\notin \\subseteq TRUE FALSE Blank].include?(node.value)
+          # A set of ids or of records, or the list of the variables. With nothing in it, it says nothing that is true or false.
+          def set?(number)
+            node = @whole.node(number)
+            %i[set record_set functions tuple missing nothing].include?(node.form) || (node.form == :operator && %w[\\cup \\cap \\ DOMAIN SUBSET].include?(node.value))
           end
         end
       end

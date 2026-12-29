@@ -25,7 +25,7 @@ module Pinky
           LISTS: Array[String]
           LATER: String
           FORM: String
-          FIXED: Array[Symbol]
+          STARTS: Array[String]
           OWN_WORDS: Array[String]
 
           @spec: Spec
@@ -86,8 +86,12 @@ module Pinky
           def made: (Integer number) -> Integer
           def bare: (Integer number) -> Integer
           def compare_neighbours: (Array[Branch] found) -> void
-          def rule?: (Integer number) -> bool
-          def true?: (Expansion::Node node) -> bool
+          def action?: (Integer number) -> bool
+          def set?: (Integer number) -> bool
+          def used_by: (Spec::Unit unit, Array[Spec::Definition] definitions) -> Array[String]
+          def calls_in: (Spec::Expression? expression) -> Array[String]
+          def one_id?: (Integer number) -> bool
+          def open?: (Integer number) -> bool
         end
       end
     end
