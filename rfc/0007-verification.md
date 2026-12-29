@@ -87,11 +87,37 @@ sequenceDiagram
   Proof->>Z3: can any path break a rule?
   Z3-->>Proof: yes, with this state and this input
   Proof->>App: play them again as plain Ruby
+  Note over Proof,App: Z3 saw only Pinky's translation.<br/>This checks the real code.
   App-->>Proof: the rule breaks
+  Note over Proof,App: Had it not broken: a fault in Pinky.
   Proof->>Search: did a run reach this state?
   Search-->>Proof: yes or no
   Note over Search,Proof: Yes: a counterexample, with its run.<br/>No: an unconfirmed case.
 ```
+
+**What crosses each boundary,** in a run of this example where a sailing has at least 1 place and never fewer than 0
+aboard. The weak guard is `passengers <= capacity`:
+
+| Boundary | What goes in | What comes out |
+|---|---|---|
+| Search → the app's code | `schedule(capacity: 1)`, `board(passengers: 1)`, `board(passengers: 1)` | accepted, accepted, then the rule breaks: 2 aboard, 1 place |
+| Proof → the app's code | `Board`, with unknown `capacity`, `aboard` and `passengers` | each path through the code, as conditions on those three |
+| Proof → Z3 | one path's conditions, and "the rule is broken" (below) | yes: `capacity = 1`, `aboard = 1`, `passengers = 1` |
+| Proof → plain Ruby | a sailing with 1 place and 1 aboard, and `board(passengers: 1)` | the rule breaks |
+| Proof → Search | did a run reach 1 place and 1 aboard? | yes, after `schedule(capacity: 1)` and `board(passengers: 1)`: a counterexample |
+
+**What Z3 is asked** is whether any values fit all of these lines. They are rewritten here to be read, and the form of
+the question isn't promised:
+
+```text
+capacity >= 1,  aboard >= 0,  passengers >= 1    the fields' limits
+aboard <= capacity                               the rule holds before
+passengers <= capacity                           the guard lets the call in
+aboard + passengers > capacity                   the rule is broken after
+```
+
+With the correct guard, the third line is `aboard + passengers <= capacity`. It contradicts the fourth, so no values
+fit, and the rule holds for every state and input.
 
 **The proof works one step at a time.** It shows that creation satisfies the invariants, and that a step from any state
 that satisfies them leads to another that does. By induction, the rule holds in every run. The proof may assume all the

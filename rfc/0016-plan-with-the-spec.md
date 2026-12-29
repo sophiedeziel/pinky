@@ -323,7 +323,7 @@ sequenceDiagram
   participant Pnk as pnk
   participant TLC
   Person->>Pnk: pnk spec Crossings, with ChangeFerry added
-  Pnk->>TLC: play every run of the actions, the shortest first
+  Pnk->>TLC: play every run, within the values of the .cfg, the shortest first
   TLC-->>Pnk: Schedule, Board, ChangeFerry breaks Sailing_1
   Pnk-->>Person: that run. Exit code 1
   Person->>Pnk: pnk spec Crossings, with the line too_small
