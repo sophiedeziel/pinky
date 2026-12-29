@@ -1,0 +1,90 @@
+module Pinky
+  module Internal
+    class Slice < Data
+      # Where a value that a part takes comes from.
+      type source = Given | Answered
+      type declaring = kind | singleton(Pinky::Operation) | singleton(Pinky::Flow)
+
+      attr_reader aggregate: kind
+      attr_reader aggregates: Array[kind]
+      attr_reader operations: Array[Operation]
+      attr_reader flows: Array[Flow]
+      attr_reader outside: Array[Outside]
+
+      def self.new: (aggregate: kind, aggregates: Array[kind], operations: Array[Operation], flows: Array[Flow], outside: Array[Outside]) -> instance
+      def self.of: (kind aggregate, Array[::Module & Pinky::Module] modules) -> Slice
+      def holds?: (kind kind) -> bool
+      def whole?: (Flow flow) -> bool
+      def rules: () -> Hash[declaring, Array[Rule | Machine]]
+
+      class Operation < Data
+        attr_reader operation: singleton(Pinky::Operation)
+        attr_reader callable: bool
+
+        def self.new: (operation: singleton(Pinky::Operation), callable: bool) -> instance
+      end
+
+      class Flow < Data
+        attr_reader flow: singleton(Pinky::Flow)
+        attr_reader own: bool
+        attr_reader callable: bool
+        attr_reader parts: Array[Part]
+
+        def self.new: (flow: singleton(Pinky::Flow), own: bool, callable: bool, parts: Array[Part]) -> instance
+      end
+
+      class Part < Data
+        attr_reader operation: singleton(Pinky::Operation)
+        attr_reader inside: bool
+        attr_reader takes: Hash[Symbol, source]
+
+        def self.new: (operation: singleton(Pinky::Operation), inside: bool, takes: Hash[Symbol, source]) -> instance
+      end
+
+      class Given < Data
+        attr_reader name: Symbol
+
+        def self.new: (name: Symbol) -> instance
+      end
+
+      class Answered < Data
+        attr_reader at: Integer
+        attr_reader name: Symbol
+
+        def self.new: (at: Integer, name: Symbol) -> instance
+      end
+
+      class Outside < Data
+        attr_reader aggregate: kind
+        attr_reader held: bool
+
+        def self.new: (aggregate: kind, held: bool) -> instance
+      end
+
+      class Finder
+        @modules: Array[::Module & Pinky::Module]
+        @operations: Array[singleton(Pinky::Operation)]
+        @flows: Array[singleton(Pinky::Flow)]
+        @callable: Array[singleton(Pinky::Operation) | singleton(Pinky::Flow) | singleton(Listing)]
+
+        def initialize: (Array[::Module & Pinky::Module] modules) -> void
+        def slice: (kind aggregate) -> Slice
+
+        private
+
+        def grow: (Array[kind] inside, ::Module home) -> Array[kind]
+        def concerning: (Array[kind] inside, ::Module home) -> Array[singleton(Pinky::Flow)]
+        def writes?: (singleton(Pinky::Operation) operation, Array[kind] kinds) -> bool
+        def touched: (Array[singleton(Pinky::Flow)] flows) -> Array[kind]
+        def operations: (Array[kind] inside) -> Array[Operation]
+        def parts: (singleton(Pinky::Flow) flow, Array[kind] inside) -> Array[Part]
+        def source: (Array[Internal::Part] earlier, Symbol name) -> source
+        def answer: (Internal::Part part, Symbol name) -> Symbol?
+        def defined: [T < ::Class] (T base) -> Array[T]
+        def check_parts: (singleton(Pinky::Flow) flow) -> void
+        def home_of: (::Module kind) -> ::Module
+        def sorted: (Array[kind] kinds) -> Array[kind]
+      end
+    end
+  end
+end
