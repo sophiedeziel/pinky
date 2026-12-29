@@ -1,13 +1,13 @@
 # RFC 0018: Before 1.0, a new feature bumps the minor version
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#197
 - **Amends:** RFC 0001 (which number a release bumps before 1.0, and what a changelog entry says), RFC 0008 and RFC 0009
   (Pinky's CI lets a fix correct a wrong level without an RFC)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of comments,
-  2026-12-29)
+  2026-12-29, and after the second round, 2026-12-29) · accepted 2026-12-29 (merged as PR #197)
 
 ## Summary
 
