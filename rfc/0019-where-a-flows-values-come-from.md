@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#205
 - **Amends:** RFC 0008 (what the contract file records for a flow, and how a change to a flow is judged)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #205)
+  accepted 2026-12-29 (merged as PR #205) ·
+  amended 2026-12-29 by RFC 0025 (renames inside a flow)
 
 ## Summary
 
@@ -63,7 +64,7 @@ These lines join RFC 0008's table:
 
 | Kind | When |
 |---|---|
-| **breaking** | An input is gone, or its type no longer accepts what it did. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before. |
+| **breaking** | An input is gone, or its type no longer accepts what it did. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before, or a part takes another input in place of one (RFC 0025). |
 | **compatible** | A value is added to an answer, and every value in the module's own flows comes from where it did. |
 
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
@@ -131,6 +132,7 @@ The reasons are under Alternatives, with what each refusal would cost.
 | A part between the two starts answering `rate` too | breaking: `Place` takes it from another part |
 | A part after `Place` starts answering `rate` too | breaking: the flow answers it from another part |
 | The flow swaps two of its inputs at a `part` line | breaking: the part takes each one from the other input |
+| An input of a part is renamed, moved or not | breaking: one input is gone, and another is in its place (RFC 0025) |
 | `Lookup` starts answering `merchant`, which no part takes and the flow didn't answer | compatible |
 | Two parts change places, every value comes from where it did, and the refusal codes keep their order | not judged: the new order is shown |
 
