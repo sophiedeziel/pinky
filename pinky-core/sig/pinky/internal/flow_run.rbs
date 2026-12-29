@@ -7,9 +7,10 @@ module Pinky
         attr_reader split: Array[Symbol]
         # escape: as for Answer#value.
         attr_reader value: Hash[Symbol, untyped]
+        attr_reader created: Array[Id]
 
         # escape: as for Answer#value.
-        def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], split: Array[Symbol], value: Hash[Symbol, untyped]) -> instance
+        def self.new: (before: Hash[Symbol, Aggregate?], after: Hash[Symbol, Aggregate], split: Array[Symbol], value: Hash[Symbol, untyped], created: Array[Id]) -> instance
       end
 
       class Step < Data

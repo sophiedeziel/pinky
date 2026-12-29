@@ -8,8 +8,10 @@ module Pinky
     class FlowRun
       # An accepted flow: the state of each aggregate before the first part that touched it and after the last one, under
       # its id's name without `_id`, and the values it answers with. Two names of one id show the same two states. A name
-      # in `split` stood for two aggregates, so it is in neither.
-      Accepted = Data.define(:before, :after, :split, :value)
+      # in `split` stood for two aggregates, so it is in neither. `created` are the ids of the aggregates its parts
+      # created, in their order: a later part may answer another id under the name of one, so `value` doesn't tell them
+      # (#164).
+      Accepted = Data.define(:before, :after, :split, :value, :created)
       # A refused flow: the part that refused, its refusal, what the part was given, by its own names, and its place in
       # the flow's parts, so that the search can judge the refusal against the part (#62) and the flow's rules (#74).
       Refused = Data.define(:part, :refusal, :given, :at) do
@@ -82,7 +84,8 @@ module Pinky
         before = one.to_h { |name, under| [name, first.fetch(under.fetch(0))] }
         after = one.to_h { |name, under| [name, last.fetch(under.fetch(0))] }
         value = steps.flat_map { |step| step.done.value.map { |theirs, answered| [step.part.ours(theirs), answered] } }.to_h
-        Accepted.new(before:, after:, split: two.map { |name, _| name }, value:)
+        created = steps.select { |step| step.part.operation.verb == :creates }.map { |step| step.done.id }
+        Accepted.new(before:, after:, split: two.map { |name, _| name }, value:, created:)
       end
 
       # One part, judged as a call of it would be: its input, whether its aggregate exists, then its guards, unless
