@@ -75,6 +75,9 @@ module Pinky
           # What no run reached, in the modules judged here.
           def never_seen = @checks.flat_map(&:vacuous).select { |found| found.evidence == :never_seen }
 
+          # The calls that some search made with only some of their inputs (RFC 0023), once each.
+          def in_part = @checks.flat_map { |check| check.search.left_out.keys }.uniq
+
           # The cases that the proof found and no run confirms, of the rules that pass and of those that aren't judged here,
           # each with its check, its rule and its finding. One search may reach what another one, with other bounds, doesn't:
           # then it is a problem, said with its run.

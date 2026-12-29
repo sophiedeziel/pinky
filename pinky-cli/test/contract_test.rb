@@ -635,6 +635,81 @@ class ContractTest < Minitest::Test
     assert_equal "field_limits", contract(Shop, bounds: limits).search.values
   end
 
+  # RFC 0023: the same of a search with another `inputs:`, and of one that left inputs out.
+  def test_levels_that_rest_on_a_search_of_other_inputs_are_refused
+    levels = check(Shop)
+    search = levels.search
+    others = [search.with(bounds: search.bounds.with(inputs: 20_000)),
+              search.with(coverage: search.coverage.with(left_out: { Shop => 20_000 }))]
+
+    others.each do |other|
+      assert_match(/another search.*\nNext: /, assert_raises(ArgumentError) { Contract.write([levels.with(search: other)]) }.message)
+    end
+  end
+
+  # chirp's (#289), made small: with 2 steps, the search calls Weigh with one crate, where it has 4 inputs. Only the proof
+  # calls it with two, where it has 9, to look for a run that breaks the rule.
+  module Scales
+    class Packed < Pinky::Event
+      field :kilos, Integer
+    end
+
+    class Weighed < Pinky::Event
+      field :left, Integer
+      field :right, Integer
+    end
+
+    class Crate < Pinky::Aggregate
+      field :kilos, Integer
+      evolve { creates(Packed) { |event| new(kilos: event.kilos) } }
+    end
+
+    class Weighing < Pinky::Aggregate
+      field :left, Integer
+      field :right, Integer
+      invariant("both sides weigh the same", accept: :searched, because: "a trial") { |weighing| weighing.left == weighing.right }
+      evolve { creates(Weighed) { |event| new(left: event.left, right: event.right) } }
+    end
+
+    class Pack < Pinky::Operation
+      creates Crate
+      emits Packed
+      input { field :kilos, Integer, min: 1, max: 2 }
+      def decide(input) = [Packed.new(kilos: input.kilos)]
+    end
+
+    class Lift < Pinky::Operation
+      reads Crate
+      answers :kilos
+    end
+
+    class Note < Pinky::Operation
+      creates Weighing
+      emits Weighed
+      input { %i[left right].each { |side| field side, Integer } }
+      def decide(input) = [Weighed.new(left: input.left, right: input.right)]
+    end
+
+    class Weigh < Pinky::Flow
+      part Lift, kilos: :left
+      part Lift, crate_id: :other_id, kilos: :right
+      part Note
+    end
+
+    extend Pinky::Module
+    exposes :pack, :weigh
+    exposes :lift, :note, to: :flows
+  end
+
+  # The check that is given has the search as it was before the proof, which knows nothing of the proof's own calls.
+  def test_what_only_the_proof_left_out_is_no_other_search_and_did_not_finish
+    checked = check(Scales, bounds: BOUNDS.with(per_kind: 2, inputs: 4))
+
+    assert_equal [{}, true], [checked.search.left_out, checked.search.exhausted]
+    assert_equal({ Scales::Weigh => 9 }, checked.proof.levels.search.left_out)
+    refute Contract.write([checked]).fetch(Scales.name).search.exhausted
+  end
+
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
     whole = contract(Shop).search
     assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values

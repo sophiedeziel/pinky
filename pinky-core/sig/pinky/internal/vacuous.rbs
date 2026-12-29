@@ -2,7 +2,7 @@ module Pinky
   module Internal
     class Vacuous < Data
       type what = :never_passes | :always_true | :contradictory | :never_created | :never_reached | :never_accepted | :never_refuses | :never_moves
-      type cause = :steps | :per_kind | :states | :values | :texts
+      type cause = :inputs | :steps | :per_kind | :states | :values | :texts
       type evidence = :shown_impossible | :never_seen
       type on = kind | singleton(Operation) | singleton(Flow)
       type subject = Rule | Guard | Machine | Machine::Move | Symbol | nil
