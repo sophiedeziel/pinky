@@ -310,6 +310,14 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
   shows its old level was wrong, and the change needs a line under Breaking in the changelog (RFC 0018). Any other drop
   needs an RFC, as before.
 
+On a branch that updates Pinky and nothing else, that is two commands. On 2026-12-29, `pnk diff` isn't built yet, and
+`pnk check` doesn't write the contract files yet:
+
+```sh
+bundle exec pnk check       # passes, and writes the contract files
+bundle exec pnk diff main   # compares them with those of main, which still has the old Pinky
+```
+
 A check can pass after an upgrade while a promise got weaker, and `pnk diff` is what shows it. Here, the new Pinky's
 search covers fewer steps within the same bounds:
 

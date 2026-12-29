@@ -98,8 +98,16 @@ counter never moved, so no number is lost.
 Each operation runs in a transaction, and so does each read or listing. A flow is a single transaction, and its steps
 join it. When `BoardWithPass` finds the ferry full, the rides it had just used were never kept.
 
-The store hands out events and keeps new ones only if the whole flow is accepted. Here, 2 passengers use the pass above,
-and the ferry is full:
+For the app, that is one call. Pass 1 has 7 rides left, and `sailing` is full:
+
+```ruby
+answer = Crossings.board_with_pass(sailing_id: sailing, pass_id: pass, passengers: 2)
+answer.ok?                                     # false
+answer.refusal.code                            # :full
+Passes.show_pass(pass_id: pass).value          # {rides_left: 7}, as before the call
+```
+
+The store hands out events and keeps new ones only if the whole flow is accepted. Here is what that call asks of it:
 
 ```mermaid
 sequenceDiagram

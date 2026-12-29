@@ -48,8 +48,32 @@ with it. "Every module has its file under `app/`" would then be true only of the
 requires next would escape the check. While `load_app` runs, Pinky only notes each module and its file, and it checks
 them all at the end.
 
+For example, someone writes a module in `lib/shipping.rb`:
+
+```ruby
+module Shipping
+  extend Pinky::Module
+end
+```
+
+And `app.rb` requires it:
+
+```ruby
+require "pinky"
+require_relative "lib/shipping"
+
+Pinky.load_app(__dir__)
+```
+
+The app doesn't load, and says why:
+
+```text
+lib/shipping.rb makes Shipping a Pinky module, and Shipping's file is app/shipping.rb.
+Next: write module Shipping in app/shipping.rb, with extend Pinky::Module, and put its classes in app/shipping/. A module that only tests use goes in a file under test/.
+```
+
 The module is refused whenever it is loaded, and only the moment differs. Here, `app.rb` requires `lib/shipping.rb`
-before `load_app`, or after it:
+before `load_app`, as above, or after it:
 
 ```mermaid
 sequenceDiagram

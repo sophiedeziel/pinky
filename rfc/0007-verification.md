@@ -70,8 +70,47 @@ Take RFC 0004's ferry, where nobody boards without a place. A small sketch tried
 
 The last row is why a proof isn't enough: a ferry that turns everyone away is never overloaded.
 
-The search and the proof run the same code, and only the search can say whether a broken state is reached. Here is the
-second row, the guard that is too weak:
+Here is the second row in code, with the rule and the guard that is too weak:
+
+```ruby
+class Sailing < Pinky::Aggregate
+  field :capacity, Integer, min: 1
+  field :aboard, Integer, min: 0
+
+  invariant("no more passengers are aboard than the ferry carries", refusal: :full) { |s| s.aboard <= s.capacity }
+  # evolve is left out. It adds the passengers of each boarding to aboard.
+end
+
+class Board < Pinky::Operation
+  changes Sailing
+  emits PassengersBoarded
+  input { field :passengers, Integer, min: 1 }
+
+  # Too weak: it ignores who is already aboard.
+  requires("everyone boarding has a place", refusal: :full) { |sailing, input| input.passengers <= sailing.capacity }
+
+  def decide(_sailing, input) = [PassengersBoarded.new(passengers: input.passengers)]
+end
+```
+
+These calls break the rule:
+
+```ruby
+sailing = Crossings.schedule(capacity: 1).value[:sailing_id]
+Crossings.board(sailing_id: sailing, passengers: 1)   # accepted: 1 aboard
+Crossings.board(sailing_id: sailing, passengers: 1)   # raises Pinky::Violation: 2 aboard, for 1 place
+```
+
+The corrected guard counts them, and refuses the last call with `:full`:
+
+```ruby
+requires("everyone boarding has a place", refusal: :full) do |sailing, input|
+  sailing.aboard + input.passengers <= sailing.capacity
+end
+```
+
+The search and the proof run the same code, and only the search can say whether a broken state is reached. With the
+guard that is too weak:
 
 ```mermaid
 sequenceDiagram
@@ -95,8 +134,7 @@ sequenceDiagram
   Note over Search,Proof: Yes: a counterexample, with its run.<br/>No: an unconfirmed case.
 ```
 
-**What crosses each boundary,** in a run of this example where a sailing has at least 1 place and never fewer than 0
-aboard. The weak guard is `passengers <= capacity`:
+**What crosses each boundary,** in a run of this example:
 
 | Boundary | What goes in | What comes out |
 |---|---|---|

@@ -158,6 +158,18 @@ Pinky loads one place at a time, **across all modules**:
 6. every module's flows
 7. every module's listings
 
+For example, `app/crossings/flows/board_with_pass.rb` names an operation of the other module, and requires nothing:
+
+```ruby
+module Crossings
+  class BoardWithPass < Pinky::Flow
+    part Passes::UseRides, rides: :passengers
+    part Board
+    # Its ensures is left out.
+  end
+end
+```
+
 Pinky goes through the places in order, across both modules of the ferry company, and compares classes with their places
 at the end:
 

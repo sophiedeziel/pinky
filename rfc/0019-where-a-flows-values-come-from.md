@@ -43,8 +43,42 @@ The same thing happens in two more places, and no caller's value is involved in 
 
 This RFC adds no new name.
 
-The caller sends the same call, and `Place` gets its `rate` from somewhere else. This is the second row of the
-motivation:
+### An example
+
+This is the second row of the motivation, in code. The quote, the order, their events, the read `ShowOrder` and the
+`exposes` line are left out:
+
+```ruby
+module Shop
+  class Lookup < Pinky::Operation
+    reads Quote
+    input { field :rate, Integer, min: 1 }
+    requires("the rate is no higher than the quote's", refusal: :too_high) { |quote, input| input.rate <= quote.rate }
+    answers :merchant # the change: answers :merchant, :rate
+  end
+
+  class Place < Pinky::Operation
+    creates Order
+    emits OrderPlaced
+    input { field :rate, Integer, min: 1 }
+    def decide(input) = [OrderPlaced.new(rate: input.rate)]
+  end
+
+  class Checkout < Pinky::Flow
+    part Lookup
+    part Place
+  end
+end
+```
+
+The call is the same before and after the change, and is accepted both times:
+
+```ruby
+order = Shop.checkout(quote_id: quote, rate: 3).value[:order_id]
+Shop.show_order(order_id: order).value # {rate: 3} before the change, {rate: 7} after it
+```
+
+The caller sends the same call, and `Place` gets its `rate` from somewhere else:
 
 ```mermaid
 sequenceDiagram
