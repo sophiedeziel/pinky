@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class SignatureFiles
+          @whole: bool
+          @modules: Array[Pinky::Module]
+
+          def initialize: (String? name) -> void
+          def update: (Verdict verdict) -> void
+        end
+      end
+    end
+  end
+end
