@@ -25,6 +25,7 @@ module Pinky
           end
           @expressions = Expressions.new(entries)
           @unread = []
+          @nodes = entries.values.select { |entry| entry.name == "ModuleNode" }.to_h { |entry| [entry.called, entry] }
           units = entries.values.select { |entry| entry.name == "ModuleNode" && !theirs?(entry.called) }.to_h { |entry| [entry.called, unit(entry)] }
           refuse(File.dirname(spec)) if @unread.any?
           units.each_key { |unit| check_encoding(File.join(File.dirname(spec), "#{unit}.tla")) }
@@ -58,6 +59,7 @@ module Pinky
           found = found.select { |part| part.name == "UserDefinedOpKind" ? own?(part, name) : part.file == name || part.name == "ModuleNode" }
           kinds = found.group_by(&:name)
           kinds.each { |kind, parts| parts.each { |part| note(name) { @expressions.unread(WRITTEN.fetch(kind, kind), part) } } unless READ.include?(kind) }
+          note_clashes(node, kinds.fetch("InstanceNode", []))
           declared = kinds.fetch("OpDeclNode", []).group_by { |part| Expressions.variable?(part) }
 
           Spec::Unit.new(name:, extends: about.flat_map(&:children).select { |part| part.name == "uniquename" }.map(&:text),
@@ -66,6 +68,46 @@ module Pinky
                          definitions: each(name, kinds["UserDefinedOpKind"]) { |part| @expressions.definition(part) },
                          instances: each(name, kinds["InstanceNode"]) { |part| instance(part) })
         end
+
+        # When a module takes one name from two others that each define it in their own way, SANY keeps one, and says so only
+        # for EXTENDS, and never in its XML. So the order of two names would decide what the spec means.
+        def note_clashes(node, instances)
+          extended = node.child("extends").children.flat_map { |from| offered(from.text, node) }
+          unnamed = instances.reject { |instance| instance.child?("uniquename") }.sort_by(&:line)
+          taken = extended + unnamed.flat_map { |instance| offered(instance.child("module").text, instance) }
+          taken.group_by(&:name).each do |name, ways|
+            first = ways.fetch(0)
+            other = ways.find { |way| way.meaning != first.meaning } or next
+            note(node.called) { @expressions.unread("#{name}, which #{first.from} and #{other.from} each define in their own way", other.place) }
+          end
+        end
+
+        # A name that a module takes from another one, at `place`. Two with the same meaning are one definition.
+        Taken = Data.define(:name, :from, :place, :meaning)
+        private_constant :Taken
+
+        # INSTANCE gives no declaration, and puts something in the place of each one: that is a part of the meaning.
+        def offered(from, place)
+          instance = place.name == "InstanceNode"
+          listed(from).filter_map do |reference|
+            part = @expressions.entry(reference)
+            next if part.name == "OpDeclNode" ? instance : part.name != "UserDefinedOpKind" || part.child?("local")
+
+            meaning = part.name == "OpDeclNode" ? reference.uid : meaning(reference, part)
+            Taken.new(name: part.called, from:, place:, meaning: instance && !fixed?(part) ? "#{meaning} at line #{place.line}" : meaning)
+          end
+        end
+
+        # A definition that came through INSTANCE is a copy, and means the same as the original only when nothing was replaced.
+        def meaning(reference, part)
+          copied = part.child("body").only.name == "SubstInNode"
+          copied && !fixed?(part) ? reference.uid : part.child("originalOperator").only.uid
+        end
+
+        # Whether its module declares nothing that could be replaced, as Integers.
+        def fixed?(definition) = listed(@expressions.home(definition)).none? { |reference| reference.name == "OpDeclNodeRef" }
+
+        def listed(name) = @nodes.fetch(name) { raise XML::Unexpected, "no module #{name}" }.children.select { |part| part.name.end_with?("Ref") }
 
         # Not what it takes through EXTENDS or INSTANCE.
         def own?(definition, name)

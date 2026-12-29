@@ -160,6 +160,24 @@ class ReaderTest < Minitest::Test
     assert_equal "(+ 1 2)", written(definition(read(java, "A == 1 + 2"), "A").body)
   end
 
+  # SANY keeps the first, so the order of two names would decide. The controls take one definition by two ways.
+  def test_with_java_a_name_that_two_modules_define_is_refused
+    java = real_java
+    write("A.tla", "---- MODULE A ----\nLimit == 9\n====\n")
+    write("B.tla", "---- MODULE B ----\nLimit == 0\n====\n")
+    write("C.tla", "---- MODULE C ----\nEXTENDS A, Integers\n====\n")
+    write("Lengths.tla", "---- MODULE Lengths ----\nLen(a) == 7\n====\n")
+    write("Rule.tla", "---- MODULE Rule ----\nEXTENDS Integers\nVARIABLE x\nOne == x = 1\n====\n")
+
+    { "EXTENDS A, B" => "1: Limit, which A and B each", "EXTENDS C, B" => "1: Limit, which B and C each", "EXTENDS A\nINSTANCE B" => "3: Limit, which A and B each",
+      "INSTANCE A\nINSTANCE B" => "3: Limit, which A and B each", "EXTENDS Sequences, Lengths" => "1: Len, which Lengths and Sequences each",
+      "VARIABLES y, z\nINSTANCE Rule WITH x <- y\nINSTANCE Rule WITH x <- z" => "4: One, which Rule and Rule each" }.each do |start, words|
+      assert_no_answer(/Ferry\.tla:#{words} define in their own way$/) { read(java, "D == 1", start:) }
+    end
+    ["EXTENDS A, C, Integers, Naturals, Sequences, FiniteSets, TLC", "EXTENDS A\nINSTANCE A", "A1 == INSTANCE A\nB1 == INSTANCE B",
+     "EXTENDS Integers\nVARIABLE x\nINSTANCE Rule\nINSTANCE C", "VARIABLES x, z\nINSTANCE Rule\nZ == INSTANCE Rule WITH x <- z"].each { |start| assert_equal "1", written(definition(read(java, "D == 1", start:), "D").body) }
+  end
+
   def test_with_java_a_file_that_is_not_utf8_is_refused_with_its_line
     java = real_java
 

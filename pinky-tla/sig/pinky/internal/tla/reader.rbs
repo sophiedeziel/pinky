@@ -6,8 +6,19 @@ module Pinky
         READ: Array[String]
         WRITTEN: Hash[String, String]
 
+        class Taken < Data
+          attr_reader name: String
+          attr_reader from: String
+          attr_reader place: XML
+          attr_reader meaning: String
+
+          def self.new: (name: String, from: String, place: XML, meaning: String) -> instance
+        end
+
         @sany: SANY
         @expressions: Expressions
+        # The modules, by name.
+        @nodes: Hash[String, XML]
         # The module, the line, and what is there that Pinky doesn't read.
         @unread: Array[[String, Integer, String]]
 
@@ -20,6 +31,11 @@ module Pinky
         def refuse: (String folder) -> bot
         def check_encoding: (String file) -> void
         def unit: (XML node) -> Spec::Unit
+        def note_clashes: (XML node, Array[XML] instances) -> void
+        def offered: (String from, XML place) -> Array[Taken]
+        def meaning: (XML reference, XML part) -> String
+        def fixed?: (XML definition) -> bool
+        def listed: (String name) -> Array[XML]
         def own?: (XML definition, String name) -> bool
         def each: [T] (String unit, Array[XML]? parts) { (XML part) -> T } -> Array[T]
         def note: [T] (String unit) { () -> T } -> T?
