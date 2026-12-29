@@ -30,6 +30,7 @@ module Reading
   # The same, read once for all the tests of a file. Each test gets a copy of its own, so none can change another's.
   def recorded = Marshal.load(Reading.once { Marshal.dump(read_recorded) })
   def self.once = @once ||= yield
+  def self.forget = @once = nil
 
   def definition(spec, name) = spec.root.definitions.find { |one| one.name == name }
 
