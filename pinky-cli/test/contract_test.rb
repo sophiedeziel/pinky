@@ -215,7 +215,61 @@ class ContractTest < Minitest::Test
   ShopOfTwo = shop(most: 2)
   ShopOfTwenty = shop(most: 20)
   ShopThatSettles = shop(level: { accept: :searched, because: "it is only a trial" }, rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
+  ShopThatMaySettle = shop(level: { accept: :searched, because: "it is only a trial" })
   ShopThatIsUnfollowed = shop(rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
+
+  # A note that is only created, with a revision of 1. The steps of these rules are proved, and only a sample can show that
+  # one is false: "0" does for the first rule, and nothing does for the second.
+  def self.note(level: { accept: :searched, because: "it is only a trial" }, &rule)
+    Module.new do
+      written = const_set(:Written, Class.new(Pinky::Event))
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :revision, Integer
+        invariant("the note is numbered", **level, &rule)
+        evolve { creates(written) { |_| new(revision: 1) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) { creates note; emits written; define_method(:decide) { |_input| [written.new] } })
+      extend Pinky::Module
+      exposes :write
+    end
+  end
+
+  NoteThatIsNumbered = note { |note| note.revision.to_s != "0" }
+  NoteThatNothingBreaks = note { |note| note.revision.to_s.length > 0 }
+  NoteThatAcceptsNothing = note(level: {}) { |note| note.revision.to_s != "0" }
+
+  # Every counter is at 1, so no call gets past Bump's guard, and its postcondition holds of nothing. The guard is justified:
+  # each call that it refuses would break the invariant.
+  module Counters
+    extend Pinky::Module
+    exposes :start, :bump
+
+    class Started < Pinky::Event; end
+    class Bumped < Pinky::Event; end
+
+    class Counter < Pinky::Aggregate
+      field :count, Integer
+      invariant("a counter is at 1", refusal: :full) { |counter| counter.count == 1 }
+      evolve do
+        creates(Started) { |_| new(count: 1) }
+        on(Bumped) { |counter, _| counter.with(count: counter.count + 1) }
+      end
+    end
+
+    class Start < Pinky::Operation
+      creates Counter
+      emits Started
+      def decide(_input) = [Started.new]
+    end
+
+    class Bump < Pinky::Operation
+      changes Counter
+      emits Bumped
+      requires("the counter isn't at 1", refusal: :full, next: "Start another.") { |counter, _| counter.count != 1 }
+      ensures("the count goes up", accept: :runtime, because: "it is only a trial") { |before, after, _| after.count > before.count }
+      def decide(_counter, _input) = [Bumped.new]
+    end
+  end
 
   # Constants of every sort, one in a class inside, one with another name for a module, and one that isn't recorded.
   module Printers
@@ -341,12 +395,43 @@ class ContractTest < Minitest::Test
     end
   end
 
-  def check(mod, bounds: BOUNDS)
+  def check(mod, bounds: BOUNDS, solver: {})
     search = Internal::Search.run(mod, bounds:)
-    Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(mod, bounds:, levels: search))
+    Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(mod, bounds:, levels: search, solver:))
   end
 
   def contract(mod, before: {}, **) = Contract.write([check(mod, **)], before:).fetch(mod.name)
+
+  # How long Pinky tries a rule, for as long as the block runs.
+  def with_guard_seconds(seconds)
+    vacuity = Internal::Proof::Vacuity
+    usual = vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, seconds)
+    yield
+  ensure
+    vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, usual)
+  end
+
+  # Z3's time runs out on the question of this number, for as long as the block runs, without waiting for it.
+  def unanswered(number, count: -> {})
+    solver = Internal::Prover::Solver
+    usual = solver.instance_method(:answer_to)
+    asked = 0
+    solver.send(:remove_method, :answer_to)
+    solver.define_method(:answer_to) do |*question|
+      count.call
+      raise Timeout::Error if (asked += 1) == number
+
+      usual.bind_call(self, *question)
+    end
+    yield
+  ensure
+    solver.send(:remove_method, :answer_to)
+    solver.define_method(:answer_to, usual)
+    solver.send(:private, :answer_to)
+  end
+
   def call(contract, name) = contract.calls.find { |call| call.name == name }
   def input(contract, called, name) = call(contract, called).inputs.find { |input| input.name == name }
 
@@ -409,6 +494,77 @@ class ContractTest < Minitest::Test
     rule = contract(ShopThatSettles).rules.first
     assert_equal ["Order", "invariant", "searched", "searched", "it is only a trial"], [rule.on, rule.kind, rule.level, rule.accept, rule.because]
     assert_equal ["proved", nil], contract(Shop).rules.first.then { |proved| [proved.level, proved.accept] }
+  end
+
+  # #218: the same code gave `proved` on a quiet machine and `searched` on a busy one. With no seconds at all the time
+  # always runs out, and with 600 it never does, however busy the machine is.
+  def test_a_rule_whose_time_ran_out_gets_no_contract_whatever_the_app_accepts
+    { NoteThatIsNumbered => "proved", NoteThatNothingBreaks => "searched" }.each do |mod, level|
+      error = assert_raises(Contract::NotPassed) { with_guard_seconds(0) { contract(mod) } }
+      assert_match(/\AThe time to try a rule of #{mod}::Note ran out, so no contract is written: the note is numbered\n/, error.message)
+      assert_match(/^Next: run the check again .* make the rule quicker, .+\z/, error.message)
+
+      rule = with_guard_seconds(600) { contract(mod) }.rules.first
+      assert_equal [level, "searched"], [rule.level, rule.accept]
+    end
+  end
+
+  # The prover can't follow this rule, so it is searched on any machine.
+  def test_a_rule_that_is_searched_for_another_reason_gets_a_contract_with_no_time_left
+    assert_equal contract(ShopThatSettles), with_guard_seconds(0) { contract(ShopThatSettles) }
+    assert_equal "searched", contract(ShopThatSettles).rules.first.level
+  end
+
+  # `accept: :searched` would only lead to the other refusal.
+  def test_a_rule_whose_time_ran_out_and_that_does_not_pass_is_not_told_to_accept_it
+    message = assert_raises(Contract::NotPassed) { with_guard_seconds(0) { contract(NoteThatAcceptsNothing) } }.message
+
+    assert_match(/doesn't pass.*ran past the 0 seconds.*\nNext: make the rule quicker, or write it/m, message)
+    refute_match(/accept:/, message)
+  end
+
+  UNANSWERED = /\AZ3 gave no answer to a question within .+ seconds, so a level may be too low or too high, and no contract is written\.\nNext: run the check again when the machine is less busy\.\z/
+
+  # #218: Z3's clock is the other one that a busy machine can run out.
+  def test_a_check_in_which_z3_does_not_answer_in_time_gets_no_contract
+    Dir.mktmpdir do |folder|
+      silent = "#{folder}/z3"
+      File.write(silent, "#!/bin/sh\nexec sleep 60\n", perm: 0o755)
+      late = check(ShopThatMaySettle, solver: { command: silent, timeout: 0.1 })
+      assert_equal 0.1, late.proof.levels.timed_out_after
+      assert_match(UNANSWERED, assert_raises(Contract::NotPassed) { Contract.write([late]) }.message)
+
+      # A rule that doesn't pass comes first, and isn't told to accept a level that gives no contract.
+      failed = assert_raises(Contract::NotPassed) { contract(Shop, solver: { command: silent, timeout: 0.1 }) }.message
+      assert_match(/doesn't pass.*Z3 took more than 0\.1 seconds.*\nNext: run the check again when the machine is less busy\.\z/m, failed)
+    end
+    assert_nil check(ShopThatMaySettle).proof.levels.timed_out_after
+    assert_equal "proved", contract(ShopThatMaySettle).rules.first.level
+  end
+
+  # Z3 counts its own work, so it stops at the same question on every machine.
+  def test_a_check_in_which_z3_reaches_its_limit_of_work_gets_a_contract
+    stopped = check(ShopThatMaySettle, solver: { max_work: 1 })
+
+    assert_match(/Z3 reached its limit of 1 units of work/, stopped.proof.levels.rules.first.reason)
+    assert_equal "searched", Contract.write([stopped]).values.first.rules.first.level
+  end
+
+  # Whichever question it is. One of them would have shown that no call gets past the guard, so without its answer the
+  # rule reads as proved, which is more than it is.
+  def test_a_level_that_an_unanswered_question_raises_gets_no_contract
+    level = ->(check) { check.proof.levels.rules.find { |rule| rule.sentence == "the count goes up" }.level }
+    asked = 0
+    whole = unanswered(nil, count: -> { asked += 1 }) { check(Counters) }
+    assert_equal :runtime, level[whole]
+    assert_equal "runtime", Contract.write([whole]).values.first.rules.find { |rule| rule.on == "Bump" }.level
+
+    late = (1..asked).map { |number| unanswered(number) { check(Counters) } }
+    late.each { |one| assert_raises(Contract::NotPassed) { Contract.write([one]) } }
+    raised = late.find { |one| level[one] == :proved }
+    assert raised, "no unanswered question raised the level"
+    assert raised.proof.levels.pass?
+    assert_match(UNANSWERED, assert_raises(Contract::NotPassed) { Contract.write([raised]) }.message)
   end
 
   def test_a_level_that_this_version_does_not_know_never_passes

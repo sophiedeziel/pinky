@@ -9,9 +9,11 @@ module Pinky
       class Leveling
         # `claims` are the proof's, `search` the one that the levels are judged on and `seeds` the proof's own, which may be
         # the same. `operations` and `flows` are those that the modules expose, which the search calls, `vacuous` what the
-        # prover showed checks nothing, and `vacuity` the prover that is asked whether a guard can refuse.
-        def initialize(claims:, search:, seeds:, aggregates:, operations:, flows:, writing:, vacuity:, vacuous:)
+        # prover showed checks nothing, `vacuity` the prover that is asked whether a guard can refuse, and `solver` the one Z3
+        # that the proof and `vacuity` ask.
+        def initialize(claims:, search:, seeds:, aggregates:, operations:, flows:, writing:, vacuity:, vacuous:, solver:)
           @claims = claims
+          @solver = solver
           @search = search
           @searches = [search, seeds].uniq(&:object_id)
           @coverage = search.coverage
@@ -32,7 +34,11 @@ module Pinky
           @vacuous = vacuous.map { |found| undecided(found) } + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
-        def levels = Levels.new(rules: @claims.map { |claim| guarantee(claim) }, vacuous: @vacuous, search: @bounds)
+        def levels
+          rules = @claims.map { |claim| guarantee(claim) }
+          # Looked at last, since each guarantee may ask Z3 too.
+          Levels.new(rules:, vacuous: @vacuous, search: @bounds, timed_out_after: @solver.timed_out_after)
+        end
 
         private
 
@@ -67,7 +73,7 @@ module Pinky
           Levels::Guarantee.new(on: claim.on, rule:, level:, expected:, reason: (reasons.uniq.join("\n") unless level == :proved),
                                 pinkys:, accept:, because:, search: @bounds,
                                 problems: problems(rule, level, expected, [*wrong, *broken].compact, reasons),
-                                notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
+                                notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)], out_of_time: untold == :out_of_time)
         end
 
         # Why nothing shows that a rule which would be proved checks anything, or nil when something does: it may be true
@@ -90,14 +96,15 @@ module Pinky
           own = Proof.own_making(kind) if kind < Aggregate
           return "#{lead}: #{own.reason}.\nNext: #{own.next_step}." if own
 
-          follows = "write it with what the prover follows, such as a comparison like n.revision > 0, or keep it with " \
-                    "accept: #{level.inspect} and a because:."
+          follows = "write it with what the prover follows, such as a comparison like n.revision > 0"
+          # No accept: here, since a level that the time lowered gives no contract, whatever the app accepts.
           if untold == :out_of_time
             return "#{lead}: trying it ran past the #{Vacuity::GUARD_SECONDS} seconds that Pinky gives a rule, " \
-                   "so on a less loaded machine the level may differ.\nNext: make the rule quicker, #{follows}"
+                   "so on a less loaded machine the level may differ.\nNext: make the rule quicker, or #{follows}."
           end
 
-          "#{lead}: it found no state that breaks it, and can't follow it far enough to say that none does.\nNext: #{follows}"
+          "#{lead}: it found no state that breaks it, and can't follow it far enough to say that none does.\n" \
+            "Next: #{follows}, or keep it with accept: #{level.inspect} and a because:."
         end
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even

@@ -17,11 +17,16 @@ module Pinky
         # In seconds, for one question. Only for a Z3 that stops responding. IO#timeout would do, but it can crash
         # Ruby 3.3 ("[BUG] rb_sys_fail_path_in").
         TIMEOUT = 120
+        AGAIN = "run the check again when the machine is less busy"
         # Replaces what an equality defines before solving. In the prototype, two questions about a refund went from
         # unfinished after 20 seconds to settled at once (docs/design/proofs.md, "A deterministic limit").
         CHECK = "(check-sat-using (then simplify solve-eqs smt))"
         OUT_OF_WORK = /canceled|resource limit/
         private_constant :CHECK, :OUT_OF_WORK
+
+        # How many seconds Z3 was given for a question that it didn't answer in time, or nil when there was none. Only the
+        # clock counts: Z3 reaches its limit of work, or gives up, on the same questions on every machine.
+        attr_reader :timed_out_after
 
         def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
           solver = new(command:, max_work:, timeout:)
@@ -36,6 +41,7 @@ module Pinky
           @command = command
           @max_work = max_work
           @timeout = timeout
+          @timed_out_after = nil
         end
 
         # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
@@ -46,7 +52,8 @@ module Pinky
             answered = true
             answer
           rescue Timeout::Error
-            Unsettled.new("Z3 took more than #{@timeout} seconds")
+            @timed_out_after = @timeout
+            Unsettled.new(reason: "Z3 took more than #{@timeout} seconds", next_step: AGAIN)
           ensure
             # What Z3 still has to say must never be read as the answer to the next question.
             close unless answered

@@ -6,8 +6,9 @@ module Pinky
       attr_reader rules: Array[Guarantee]
       attr_reader vacuous: Array[Vacuous]
       attr_reader search: Search
+      attr_reader timed_out_after: Numeric?
 
-      def self.new: (rules: Array[Guarantee], vacuous: Array[Vacuous], search: Search) -> instance
+      def self.new: (rules: Array[Guarantee], vacuous: Array[Vacuous], search: Search, timed_out_after: Numeric?) -> instance
       def self.at_least?: (Symbol level, Symbol floor) -> bool
       def self.counted: (Integer number, String noun) -> String
       def self.grouped: (Integer number) -> String
@@ -36,9 +37,10 @@ module Pinky
         attr_reader search: Search
         attr_reader problems: Array[String]
         attr_reader notes: Array[String]
+        attr_reader out_of_time: bool
 
         def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: Rule | Machine, level: Symbol, expected: Symbol, reason: String?, pinkys: bool,
-                       accept: level?, because: String?, search: Search, problems: Array[String], notes: Array[String]) -> instance
+                       accept: level?, because: String?, search: Search, problems: Array[String], notes: Array[String], out_of_time: bool) -> instance
         def pass?: () -> bool
         def floor: () -> Symbol
         def sentence: () -> String

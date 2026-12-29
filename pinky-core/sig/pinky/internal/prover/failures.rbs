@@ -3,6 +3,7 @@ module Pinky
     module Prover
       ACCEPT: String
       REWRITE: String
+      SIMPLIFY: String
 
       class NoTranslation < Data
         attr_reader kind: :not_yet | :cannot
@@ -17,8 +18,11 @@ module Pinky
 
       class Unsettled < Data
         attr_reader reason: String
+        attr_reader next_step: String
 
         def self.new: (String reason) -> instance
+                    | (reason: String, ?next_step: String) -> instance
+        def initialize: (reason: String, ?next_step: String) -> void
         def message: () -> String
       end
 

@@ -22,13 +22,17 @@ module Pinky
         TEXT
       end
 
+      SIMPLIFY = "simplify the arithmetic (multiplying two unknown amounts is the usual cause), or #{ACCEPT}"
+
       # The question was translated, and the solver has no answer.
-      Unsettled = Data.define(:reason) do
+      Unsettled = Data.define(:reason, :next_step) do
         # @implements Unsettled
+
+        def initialize(reason:, next_step: SIMPLIFY) = super
 
         def message = <<~TEXT.chomp
           The solver can't settle the question: #{reason}.
-          Next: simplify the arithmetic (multiplying two unknown amounts is the usual cause), or #{ACCEPT}.
+          Next: #{next_step}.
         TEXT
       end
 

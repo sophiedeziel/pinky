@@ -84,7 +84,7 @@ module Pinky
       # it (RFC 0012, "One search per module").
       Check = Data.define(:modules, :search, :proof)
 
-      # A check that didn't pass writes nothing.
+      # A check that didn't pass writes nothing, nor does one in which the time to try a rule, or Z3's, ran out.
       class NotPassed < StandardError
       end
 
@@ -93,7 +93,7 @@ module Pinky
         def initialize(problem, next_step) = super("#{problem}\nNext: #{next_step}")
       end
 
-      # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks failed.
+      # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks may write none.
       # `before` has the text of the files there are, by the same names: only the values that they remember are taken.
       def self.write(checks, before: {})
         checks.each { |check| Passed.check(check) }

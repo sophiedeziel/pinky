@@ -7,8 +7,10 @@ module Pinky
     # so that a command can print it without the prover: `pnk check` (#29), and the contract (#27).
     #
     # `rules` has one Guarantee per rule, `vacuous` the findings about what nothing checked, and `search` the bounds of
-    # the search that the levels "searched" rest on.
-    Levels = Data.define(:rules, :vacuous, :search) do
+    # the search that the levels "searched" rest on. `timed_out_after` is nil, or the seconds that Z3 was given for a question
+    # it didn't answer in time. Then any level may be wrong, in either direction: a step isn't proved, or a check that checks
+    # nothing goes unseen and its rule reads as proved (#218).
+    Levels = Data.define(:rules, :vacuous, :search, :timed_out_after) do
       # @implements Levels
 
       # Whether every rule passes. A vacuity finding fails nothing by itself: the rules it is about drop to a lower level,
@@ -51,8 +53,9 @@ module Pinky
       # Pinky's, not the app's: then it needs no `accept:` (RFC 0008, "A gap in Pinky is not the app's choice").
       # `accept` and `because` are the app's own line, and `search` the bounds that "searched" rests on. `problems` are why
       # the rule fails the check, each with a `Next:` line, and `notes` what else to tell the app: why a rule that is true
-      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs.
-      Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes) do
+      # whatever the state is kept, or that it may remove an `accept:` the rule no longer needs. `out_of_time` says that
+      # `level` is below :proved because the time to try the rule ran out: with the same code, another run may give more.
+      Guarantee = Data.define(:on, :rule, :level, :expected, :reason, :pinkys, :accept, :because, :search, :problems, :notes, :out_of_time) do
         # @implements Guarantee
 
         def pass? = problems.empty? && Levels.at_least?(level, floor)
