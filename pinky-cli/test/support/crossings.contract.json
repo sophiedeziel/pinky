@@ -27,7 +27,8 @@
           "takes": [
             {"name": "pass_id", "from": "caller", "input": "pass_id"},
             {"name": "rides", "from": "caller", "input": "passengers"}
-          ]
+          ],
+          "refusals": ["not_found", "not_enough_rides"]
         },
         {
           "operation": "Crossings::Board",
@@ -35,7 +36,8 @@
             {"name": "sailing_id", "from": "caller", "input": "sailing_id"},
             {"name": "passengers", "from": "caller", "input": "passengers"},
             {"name": "pass_id", "from": "caller", "input": "pass_id"}
-          ]
+          ],
+          "refusals": ["not_found", "not_boarding", "full"]
         }
       ]
     },
@@ -82,14 +84,16 @@
           "takes": [
             {"name": "name", "from": "caller", "input": "name"},
             {"name": "capacity", "from": "caller", "input": "places"}
-          ]
+          ],
+          "refusals": ["no_name"]
         },
         {
           "operation": "Passes::UseRides",
           "takes": [
             {"name": "pass_id", "from": "caller", "input": "pass_id"},
             {"name": "rides", "from": "caller", "input": "passengers"}
-          ]
+          ],
+          "refusals": ["not_found", "not_enough_rides"]
         },
         {
           "operation": "Crossings::Board",
@@ -97,7 +101,8 @@
             {"name": "sailing_id", "from": "Crossings::Schedule", "part": 1, "answer": "sailing_id"},
             {"name": "passengers", "from": "caller", "input": "passengers"},
             {"name": "pass_id", "from": "caller", "input": "pass_id"}
-          ]
+          ],
+          "refusals": ["not_boarding", "full"]
         }
       ]
     },

@@ -68,12 +68,12 @@ module Pinky
 
         def flow(name, to, flow)
           plan = flow.plan
-          parts = parts(flow)
+          parts = with_refusals(flow, parts(flow))
           answers = flow.parts.flat_map { |part| answers(part.operation).map { |field| field.with(name: part.ours(field.name.to_sym).name) } }
           Call.new(name:, kind: "flow", to:, inputs: inputs(name, flow, plan.input.fields),
                    # Of two parts that answer one name, the later one gives its value.
                    answers: answers.to_h { |field| [field.name, field] }.values,
-                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: ["invalid_input", *part_refusals(flow, parts)], parts:)
+                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: ["invalid_input", *parts.flat_map(&:refusals)], parts:)
         end
 
         # Where each part's inputs come from. A value that a part answers takes the place of any other of that name, the
@@ -85,62 +85,68 @@ module Pinky
             operation = part.operation
             takes = part.needs.map do |field|
               ours = part.ours(field.name)
-              source = answered[ours] || Taken.new(name: "", from: "caller", input: ours.name, part: nil, answer: nil)
-              source.with(name: field.name.name)
+              taken = answered[ours] || Taken.new(name: "", from: "caller", input: ours.name)
+              asked(taken.with(name: field.name.name), field, sources_of(flow, taken))
             end
             answers(operation).each do |field|
               next if operation.verb == :changes && field.name == operation.id_name.name
 
-              answered[part.ours(field.name.to_sym)] = Taken.new(name: "", from: operation.name.to_s, input: nil, part: at + 1, answer: field.name)
+              answered[part.ours(field.name.to_sym)] = Taken.new(name: "", from: operation.name.to_s, part: at + 1, answer: field.name)
             end
-            Part.new(operation: operation.name.to_s, takes:)
+            Part.new(operation: operation.name.to_s, takes:, refusals: [])
           end
         end
 
-        # What the parts can refuse with, once the flow's own input is judged. A part judges again what an earlier part
-        # answered, and that can only fail when it may not fit, and no earlier part has judged the same value as strictly. An
-        # aggregate that an earlier part has found or made exists.
-        def part_refusals(flow, parts)
-          exist = nothing_found
-          passed = nothing_passed
-          flow.parts.zip(parts).flat_map do |part, recorded|
-            operation = part.operation
-            sources = part.needs.zip(recorded&.takes || []).to_h
-            misfit = false
-            sources.each do |field, taken|
-              next unless taken&.part
+        # What a part takes, with what `field` asks of it that a value could fail. `kept` are the fields it was kept in, each
+        # of which it may come from. An earlier part that judges the same value changes nothing here: else the day that part
+        # asks for less, this one would seem to ask for more.
+        def asked(taken, field, kept)
+          return taken unless taken.part
 
-              value = taken.with(name: "")
-              misfit ||= !fits?(flow, taken, field) && passed.none? { |known, one| one == value && as_strict?(known, field) }
-              passed << [field, value]
-            end
-            own = sources[operation.id_field]&.with(name: "")
-            known = own.nil? || made?(flow, own, operation.id_field) || exist.include?([operation.aggregate, own])
-            exist << [operation.aggregate, own] if own
-            [*(misfit ? ["invalid_input"] : []), *(known ? [] : ["not_found"]), *codes(operation)]
+          kind = field.kind
+          min = field.min
+          max = field.max
+          taken.with(type: (field.type.to_s unless sure?(kept) { |one| one.type == field.type }),
+                     of: (kind.name if kind && !sure?(kept) { |one| one.kind == kind }),
+                     min: (min if min && !sure?(kept) { |one| (least = one.min) && least >= min }),
+                     max: (max if max && !sure?(kept) { |one| (most = one.max) && most <= max }))
+        end
+
+        def sure?(kept, &test) = kept.any? && kept.all?(&test)
+
+        # What the parts can refuse with, once the flow's own input is judged. A part judges again what an earlier part
+        # answered. It refuses it only when it asks for something that the value may not have, and that no part has asked for
+        # already. An aggregate that an earlier part has found or made exists.
+        def with_refusals(flow, parts)
+          exist = nothing_found
+          judged = nothing_judged
+          parts.zip(flow.parts).filter_map do |recorded, part|
+            next unless part
+
+            operation = part.operation
+            takes = recorded.takes
+            misfit = takes.any? { |taken| taken.refusable? && judged.none? { |one| one.source == taken.source && as_strict?(one, taken) } }
+            judged.concat(takes)
+            own = takes.find { |taken| taken.name == operation.id_name.name } unless operation.verb == :creates
+            made = own && sources_of(flow, own).any? { |field| field.kind == operation.aggregate }
+            known = own.nil? || made || exist.include?([operation.aggregate, own.source])
+            exist << [operation.aggregate, own.source] if own
+            recorded.with(refusals: [*(misfit ? ["invalid_input"] : []), *(known ? [] : ["not_found"]), *codes(operation)])
           end
+        end
+
+        # Whether a value that `one` lets through is never refused by `other`, which takes it from the same place.
+        def as_strict?(one, other)
+          least = one.min
+          most = one.max
+          [nil, one.type].include?(other.type) && [nil, one.of].include?(other.of) &&
+            ((min = other.min).nil? || (!least.nil? && least >= min)) && ((max = other.max).nil? || (!most.nil? && most <= max))
         end
 
         # Before the first part. Each is a method, so that the variable it starts has its type.
         def nothing_answered = {}
+        def nothing_judged = []
         def nothing_found = []
-        def nothing_passed = []
-
-        # Whether every value that fits `known` fits `field` too.
-        def as_strict?(known, field)
-          known.type == field.type && (field.kind.nil? || known.kind == field.kind) &&
-            (field.min.nil? || (!known.min.nil? && known.min >= field.min)) && (field.max.nil? || (!known.max.nil? && known.max <= field.max))
-        end
-
-        # Whether what an earlier part answers always fits this field: it has the type, is of the right kind, and was kept
-        # within limits that are as strict.
-        def fits?(flow, taken, field)
-          sources = sources_of(flow, taken)
-          sources.any? && sources.all? { |source| as_strict?(source, field) }
-        end
-
-        # Whether this id is the one an earlier part answers of its own aggregate, which exists then.
-        def made?(flow, taken, field) = !taken.part.nil? && fits?(flow, taken, field)
 
         # The fields that the value was kept in before it was answered, which no value past their limits gets into: of each
         # event that may have it, or of the aggregate for a read. What a method computes has a type and no known limit, and
