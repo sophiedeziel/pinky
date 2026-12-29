@@ -76,11 +76,12 @@ class LevelsTest < Minitest::Test
   def test_a_level_reached_with_field_limits_never_reads_like_the_default_s
     bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, values: :field_limits)
     finished = level(bank(rule: UNFOLLOWED), levels: bounds)
-    stopped = level(bank(rule: UNFOLLOWED), levels: bounds.with(states: 8))
+    # One state short of the whole search: enough for every call to be accepted, in whatever order they are tried.
+    stopped = level(bank(rule: UNFOLLOWED), levels: bounds.with(states: finished.search.states - 1))
 
     assert_equal [:searched, :searched], [finished.level, stopped.level]
     assert_equal "searched up to 3 steps, with 2 of each kind and each input with two limits tried at those limits only", finished.words
-    assert_match(/\Asearched, stopped early: at 8 states, .+ with 2 of each kind and each input with two limits tried at those limits only\z/, stopped.words)
+    assert_match(/\Asearched, stopped early: at 10 states, .+ with 2 of each kind and each input with two limits tried at those limits only\z/, stopped.words)
     [finished, stopped].each { |rule| refute_match(/sample values/, [rule.to_s, *rule.problems].join) }
   end
 
