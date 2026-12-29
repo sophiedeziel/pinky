@@ -26,7 +26,7 @@ class StoppedWalkTest < Minitest::Test
       open.define_method(:decide) { |_input| [opened.new(n: 0)] }
     end
     mod.module_eval(&more) if more
-    mod.exposes(*%i[open add].select { |name| mod.const_defined?(name.capitalize, false) })
+    mod.exposes(*%i[open add touch].select { |name| mod.const_defined?(name.capitalize, false) })
     mod
   end
 
@@ -286,6 +286,59 @@ class StoppedWalkTest < Minitest::Test
     end
 
     assert_match(/\ANot proved: .*::Folder has its own initialize, so the prover/, levels(mod).fetch("n is not negative").reason)
+  end
+
+  # storefront's (#261): the look for what checks nothing gives the limits to the solver, not to the code, so that past one
+  # the input raises for it with the unknown number in words. No call gives such a number.
+  def test_a_limit_of_an_input_is_no_stop
+    { both: { min: 0, max: 100 }, min: { min: 0 }, max: { max: 100 } }.each do |which, limits|
+      mod = app do
+        StoppedWalkTest.folder(self) do |add, filed|
+          add.input { field :size, Integer, **limits }
+          add.requires("the size is not 5", refusal: :no) { |input| input.size != 5 }
+          add.define_method(:decide) { |_input| [filed.new(n: 0)] }
+        end
+      end
+
+      assert_equal :proved, levels(mod).fetch("n is not negative").level, which
+    end
+  end
+
+  # A guard that stops only for a number past a limit of the state: no state has it.
+  def test_a_stop_that_only_a_number_past_a_limit_reaches_takes_nothing
+    assert_equal :proved, levels(stopping_at_state(11)).fetch("n is not negative").level
+  end
+
+  def test_a_stop_that_a_number_at_a_limit_reaches_is_still_one
+    [0, 10].each do |number|
+      assert_equal :searched, levels(stopping_at_state(number)).fetch("n is not negative").level, number
+    end
+  end
+
+  # An operation on an aggregate with no rules, whose guard stops for one number of its state, which has limits.
+  def stopping_at_state(number)
+    app do
+      added = const_set(:Added, Class.new(Pinky::Event))
+      touched = const_set(:Touched, Class.new(Pinky::Event))
+      tally = const_set(:Tally, Class.new(Pinky::Aggregate))
+      tally.field :count, Integer, min: 0, max: 10
+      tally.evolve do
+        creates(added) { new(count: 0) }
+        on(touched) { |one, _| one }
+      end
+      add = const_set(:Add, Class.new(Pinky::Operation))
+      add.creates tally
+      add.emits added
+      add.define_method(:decide) { |_| [added.new] }
+      touch = const_set(:Touch, Class.new(Pinky::Operation))
+      touch.changes tally
+      touch.emits touched
+      touch.requires("it is queued", refusal: :no) do |one, _|
+        JOBS << 1 if one.count == number
+        true
+      end
+      touch.define_method(:decide) { |_, _| [touched.new] }
+    end
   end
 
   def test_a_stop_in_one_check_says_nothing_about_another
