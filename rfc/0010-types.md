@@ -116,7 +116,7 @@ sequenceDiagram
 | a state's or an event's fields | a reader for each, and the arguments of `new` and `with` |
 | `evolve` | for each event's line, the state and the event its block receives, and the state it returns |
 | `input` | a reader for each input |
-| `renamed_from` | the old name too, for as long as it works (RFC 0025) |
+| `deprecated_by` | the old name too, for as long as the code has it (RFC 0025) |
 | `requires`, `ensures`, `invariant` | what the block receives, and that it returns `true` or `false` |
 | `emits` | what `decide` takes, and that it returns a list of those events |
 
