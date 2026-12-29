@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# check-pr.sh N: runs Pinky's checks on PR N, merged with the current main, in a throwaway clone.
+# check-pr.sh N [HEAD]: runs Pinky's checks on PR N, merged with the current main, in a throwaway clone.
+# With HEAD, the commit you mean to check, it fails at once when the PR is at another one.
 # Everything that runs the PR's code is sandboxed: it can't read the bots' keys, SSH keys or the gh config.
 # bundle install may use the network (to fetch gems); the checks have none.
 # A PR that doesn't merge cleanly, or that changes only rfc/ (no test reads it), gets its answer at once, without waiting.
@@ -8,7 +9,8 @@
 set -euo pipefail
 fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
 trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
-n=${1:?usage: check-pr.sh PR_NUMBER}
+n=${1:?usage: check-pr.sh PR_NUMBER [HEAD]}
+want=${2:-}
 repo=sophiedeziel/pinky
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # PINKY_BOT picks whose token reads the repo (default: maintainer), so a lead can run the same check.
@@ -20,6 +22,9 @@ cd "$dir"
 git remote set-url origin "https://github.com/$repo.git"
 git fetch -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "pull/$n/head:pr"
 head=$(git rev-parse --short pr); base=$(git rev-parse --short main)
+if [ -n "$want" ] && [ "$(git rev-parse -q --verify "$want^{commit}" || true)" != "$(git rev-parse pr)" ]; then
+  echo "Next: push first, then start this in a later step, with the head you pushed."; done=1; fail "PR #$n is at $head, not at $want"
+fi
 git -c user.name=check -c user.email=check@localhost merge -q --no-edit pr || { echo "Next: ask the author to merge main into the branch."; done=1; fail "PR #$n ($head) does not merge cleanly into main ($base)"; }
 if [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
   changed=$(git diff --name-only "$base...$head")

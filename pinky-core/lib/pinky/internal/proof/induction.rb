@@ -8,6 +8,11 @@ module Pinky
       # Each rule has a walk of its own. So one that the prover can't follow stops no other walk, and a step that breaks two
       # rules is found for both. The other rules then read searched at most (Leveling#elsewhere).
       class Induction
+        # The file of Pinky's where `machine` makes a status reader. `machine` isn't asked where it was written: an app
+        # that wraps it before the prover loads would name its own file, and its reader would count as Pinky's.
+        MADE_IN = File.expand_path("../../aggregate.rb", __dir__.to_s)
+        private_constant :MADE_IN
+
         # How many states are compared in one question.
         BATCH = 500
 
@@ -47,6 +52,12 @@ module Pinky
           unless creates?
             fields = @state.symbolic(integers.first(@state.names.size)) or return true
             before = Proof.state(@operation.aggregate, fields, @status)
+            # A call that the status guard refuses reaches no other guard and no `decide`, so no rule can break, whatever
+            # the invariants say of the state: they aren't asked, which is most of what a walk costs (#125). The guard
+            # itself is asked, as production asks it. It is asked first only for the reader that Pinky wrote: one of the
+            # app's own may raise on a state that the invariants exclude, or answer by what an invariant did before it, so
+            # there the invariants come first, as when production stores a state and then judges a call.
+            return true if own_reader? && Transition.new(@operation).refuses?(before)
             return true unless @assumed.allow?(before)
           end
 
@@ -54,6 +65,18 @@ module Pinky
           outcome = Transition.new(@operation).judge(before, @operation.input.new(**values), only: @rule)
           # A step that the machine stops goes no further, so it breaks the machine and no other rule.
           !(outcome.is_a?(Transition::Broken) && outcome.rule.equal?(@rule))
+        end
+
+        # Whether a state's status is read by the reader that `machine` made, which only gives what the machine wrote: one
+        # made in Pinky's file, so not one that the app defines, prepends or makes with an
+        # `attr_reader` of its own, and reached by Ruby's own `public_send`, as Machine#status_of reaches it. A mistake here
+        # only picks which question comes first.
+        def own_reader?
+          aggregate = @operation.aggregate
+          machine = aggregate.machine or return false
+
+          aggregate.public_method_defined?(machine.name) && aggregate.instance_method(:public_send).owner == Kernel &&
+            aggregate.instance_method(machine.name).source_location&.first == MADE_IN
         end
 
         # What one path shows: a finding, the reason why the prover can't say, or nil when nothing goes wrong on it.

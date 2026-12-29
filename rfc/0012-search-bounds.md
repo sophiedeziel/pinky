@@ -73,7 +73,7 @@ search:
 - **Only `pnk` reads it.** The core doesn't, and an app in production doesn't need the file.
 
 The bounds go from the file to the search, and then into the contract, beside what the search covered. With the file
-above, for `Crossings`:
+above, for `Crossings`. On 2026-12-29, `pnk check` doesn't write the contract file yet:
 
 ```mermaid
 sequenceDiagram
