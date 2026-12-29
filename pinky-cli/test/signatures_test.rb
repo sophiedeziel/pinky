@@ -99,6 +99,20 @@ class SignaturesTest < Minitest::Test
     assert_path_exists path("sig/crossings.rbs")
   end
 
+  # Half a file could be too short to be known as Pinky's, and the next run would refuse it.
+  def test_a_run_that_is_killed_while_it_writes_leaves_the_old_file_whole
+    app
+    write_signatures
+    old = read("sig/pinky/passes.rbs")
+    edit "app/passes/events.rb", "class PassIssued < Pinky::Event\n", "class PassIssued < Pinky::Event\n    field :holder, String\n"
+    _, _, status = generate("def File.binwrite(file, text) = (super(file, text[0, 5]); Process.kill(:KILL, Process.pid); sleep)")
+
+    assert_equal Signal.list["KILL"], status.termsig
+    assert_equal old, read("sig/pinky/passes.rbs")
+    assert_equal ["sig/pinky/passes.rbs"], write_signatures[:updated]
+    assert_includes read("sig/pinky/passes.rbs"), "holder: String"
+  end
+
   def test_a_file_that_pinky_did_not_write_is_never_written_over
     app
     FileUtils.mkdir_p(path("sig/pinky"))

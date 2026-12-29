@@ -60,16 +60,21 @@ module Pinky
           load_app
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          signatures = nil #: SignatureFiles?
           checks = listening do
             planned = planned(name)
             unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
               raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
                                 "name one after exposes, in the module's file.")
             end
+            # Before the search, since it refuses a file that Pinky didn't write.
+            signatures = SignatureFiles.new(name)
             results(planned)
           end
 
           verdict = Verdict.new(checks, unloaded)
+          signatures&.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -159,7 +164,6 @@ module Pinky
           problem, next_step = error.message.split("\nNext: ", 2)
           [problem.to_s, next_step || otherwise]
         end
-        private_class_method :told
       end
     end
   end
@@ -169,3 +173,4 @@ require_relative "check/progress"
 require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
+require_relative "check/signature_files"
