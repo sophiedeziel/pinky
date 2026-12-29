@@ -175,7 +175,7 @@ place among the parts, and what others take from it all follow `renamed_from`:
 
 | `Price` becomes `SetPrice`, with two guards and two postconditions | Without `renamed_from` | With it |
 |---|---|---|
-| nothing else changes | 3 breaking, 2 weakening | nothing but the new name |
+| nothing else changes | breaking: the part and its guards; weakening: its postconditions | nothing but the new name |
 | one guard is new | | breaking |
 | one postcondition is gone | | weakening |
 | it changes places with a part that refuses with another code | | breaking (RFC 0024) |
@@ -202,8 +202,9 @@ place among the parts, and what others take from it all follow `renamed_from`:
   :post_id`.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
 - **After the old name is gone,** a line that wasn't changed no longer names the input. The flow takes `price` from an
-  earlier part that answers it, and else asks its caller. The flow still loads, and `pnk diff` calls both breaking.
-  #278 may have a line that still says `cents:` refused at load.
+  earlier part that answers it, and else asks its caller. A bare line still loads, and `pnk diff` calls both breaking.
+  A line that still says `cents:` is refused when the flow is first used, once #278 is built, unless `cents` is also
+  an answer.
 
 | A bare `part Sell`, and a call that gives `cents: 7` | With `renamed_from:` | After it is gone |
 |---|---|---|
@@ -245,7 +246,8 @@ every `part` line, since it has to go on loading once the old name is gone:
 
 1. The input is `count`, with `renamed_from: :copies`, and the line has both names.
 2. `renamed_from:` is removed, once nobody gives `copies`.
-3. The answer is renamed to `count` too. The line can now be `count: :wanted`.
+3. The answer is renamed to `count` too, and the line becomes `count: :wanted`. Once #278 is built, the line of step 2
+   is refused here, since nothing is called `copies` any more.
 
 7 is stored after each step. Step 3 is breaking, as renaming an answer is today: `pnk diff` can't tell that it is the
 same value. A flow with a bare `part TakeCopies` writes `count: :copies` from step 1 on, and keeps it. **A slip to
