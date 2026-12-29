@@ -17,8 +17,8 @@ constant that several classes share was left in one class's file, the `Next:` li
 - `pnk help` and `pnk -h` are what people type to find the commands. They were unknown commands, with exit code 2, while
   `pnk --help` answered. RFC 0008's table lists none of the three, and says each new command needs an RFC (#108).
 - RFC 0013 puts what a module's classes share in the module's file. Left in one class's file, a shared constant can make
-  another file fail to load, and the `Next:` said to move the class or correct the name. Neither works, and RFC 0008
-  wants every failure to end with a `Next:` line that says what to do (#106).
+  another file fail to load, and the `Next:` said to move the class or correct the name. Neither works, and RFC 0008 wants
+  every failure to end with a `Next:` line that says what to do (#106).
 
 ## Design
 
@@ -56,7 +56,9 @@ line. So does one asked of another module.
 line, such as a constant made with `const_set`, an assignment written with the module's name in front
 (`Passes::MAX_RIDES = 9`), or one inside an `if`. Pinky can't tell a shared constant from one that a class keeps for
 itself. If another class forgot to write its own, an app that follows the line loads, and that class takes the first
-one's value. When several classes have a constant of that name, Pinky names the first it finds. The other classes keep their own.
+one's value. When several classes have a constant of that name, Pinky names the first it finds. The other classes keep
+their own.
+
 A constant read only inside a block, such as a rule's, is looked up when the block runs. The app then loads, and the
 first call that needs it raises Ruby's `NameError`. A constant whose value names a class of the module can't go in the
 module's file, which loads first. The line still says to move it there.
