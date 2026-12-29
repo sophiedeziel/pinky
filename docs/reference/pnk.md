@@ -10,7 +10,7 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
-| `pnk --help` | Lists the commands. |
+| [`pnk help`](#pnk-help) | Lists the commands. |
 
 Only `pnk export` takes an option. `pnk diff` is coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
@@ -275,6 +275,21 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - a folder without an app, or an app that doesn't load: see below.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
+## `pnk help`
+
+Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
+
+```text
+pnk new NAME              Create an app with one small module.
+pnk check [MODULE]        Search and prove the app's rules, and say what was found.
+pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+pnk console               Open a Ruby prompt with the app loaded, on an empty store.
+pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+pnk help                  List the commands. Also -h and --help.
+```
+
+**Decided in:** [RFC 0021](../../rfc/0021-pnk-help-and-shared-constants.md)
 
 ## How `pnk` finds the app
 
