@@ -42,7 +42,7 @@ module Pinky
 
       # What a module says of it to a caller (RFC 0020). An aggregate's class is private to its module, so its name is text.
       def to_caller
-        # escape: Steep reads a hash that starts with its type alone as one that can hold nothing else.
+        # escape: from its first value, Steep takes this for a hash whose values are all types.
         said = { type: } #: Pinky::Module::input
         said[:of] = kind.name if kind
         said[:min] = min if min
