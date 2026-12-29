@@ -43,7 +43,7 @@ So the app tests its other calls through an operation that exists only for the t
 - **A bound for one operation or for one field.** `inputs:` is set for the app or for a module, and it changes nothing for
   the calls under it. No app has shown that it needs a finer one.
 - **Values that an app adds for one field.** They would change which values are tried, and this RFC is about how many
-  combinations of them are. RFC 0012 leaves them to a later RFC.
+  combinations of them are.
 
 **Follow up:**
 - An app names the inputs that one call is searched with (#257).
@@ -587,5 +587,5 @@ called it a weakening. Corrected: it is shown, and the contract file records wha
 **Second look:** the shop's lead approves, by reading: the blocker is settled.
 
 **Sophie (decider)** asked for an example of someone using what is proposed, and for a diagram of the calls. Both are at the
-start of Design. They change no decision. She also asked for a Scope section. It
-takes in what "Unresolved questions" listed as not decided here.
+start of Design. They change no decision. She also asked for a Scope section (RFC 0026). It takes in what "Unresolved
+questions" listed as not decided here.
