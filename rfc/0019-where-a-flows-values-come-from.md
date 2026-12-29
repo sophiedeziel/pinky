@@ -8,7 +8,7 @@
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
   accepted 2026-12-29 (merged as PR #205) ·
   amended 2026-12-29 by RFC 0024 (when a new order of the parts is breaking) ·
-  amended 2026-12-29 by RFC 0025 (renames inside a flow)
+  amended 2026-12-29 by RFC 0025 (what is gone from a flow, and renames)
 
 ## Summary
 
@@ -123,7 +123,7 @@ These lines join RFC 0008's table:
 
 | Kind | When |
 |---|---|
-| **breaking** | An input is gone, or its type no longer accepts what it did. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before, or a part takes another input in place of one (RFC 0025). |
+| **breaking** | An input is gone, or its type no longer accepts what it did. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before, an input that a part took is gone, or a part is gone (RFC 0025). |
 | **compatible** | A value is added to an answer, and every value in the module's own flows comes from where it did. |
 
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
@@ -144,10 +144,10 @@ the operation's own module, the change only adds an answer, which is compatible.
 can use it. The declarations don't say that the two are equal, so `pnk diff` reports the move as breaking. In an app's
 own changes that is a report, and the app decides (RFC 0008).
 
-**A gap to name:** a part whose operation was renamed counts as one gone and one new, as a reworded rule does. If what
-it takes also comes from somewhere else, the two can't be compared, and only a reviewer can catch it. What later parts
-and the flow's answer take from the renamed part is reported as moved, although nothing changed. And when one of several
-parts with the same operation is added or removed, the others change place, so a move can be reported that isn't one.
+**A part whose operation was renamed counts as one gone and one new,** so it is breaking, unless the new one says
+`renamed_from` (RFC 0025). Without it, what later parts and the flow's answer take from the renamed part is reported as
+moved too, although nothing changed. And when one of several parts with the same operation is added or removed, the
+others change place, so a move can be reported that isn't one.
 
 **A source doesn't tell what the value is:** an operation can decide another value under the same name, and only a rule
 catches that.
@@ -192,7 +192,7 @@ The reasons are under Alternatives, with what each refusal would cost.
 | A part between the two starts answering `rate` too | breaking: `Place` takes it from another part |
 | A part after `Place` starts answering `rate` too | breaking: the flow answers it from another part |
 | The flow swaps two of its inputs at a `part` line | breaking: the part takes each one from the other input |
-| An input of a part is renamed, moved or not | breaking: one input is gone, and another is in its place (RFC 0025) |
+| An input of a part, or a part, is gone or renamed | breaking, unless the new name says `renamed_from` and the value comes from where it did (RFC 0025) |
 | `Lookup` starts answering `merchant`, which no part takes and the flow didn't answer | compatible |
 | Two parts change places, every value comes from where it did, and no two refusals with different codes changed places (RFC 0024) | not judged: the new order is shown |
 

@@ -1,212 +1,285 @@
-# RFC 0025: Renaming an input of a flow's part is breaking
+# RFC 0025: Renaming an input or an operation without breaking its callers
 
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#267
-- **Amends:** RFC 0019 (how a change to a flow is judged), RFC 0008 (the table of the kinds of change)
-- **History:** draft 2026-12-29 · discussion 2026-12-29
+- **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, and one keyword), RFC 0020 (one
+  key in `inputs`)
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29)
 
 ## Summary
 
-When a part of a flow stops taking one input and starts taking another in the same change, `pnk diff` calls it breaking.
-That covers an input that only got a new name, and one that got a new name and another value. The first changes no call,
-and is reported all the same, because the contract file can't tell the two apart.
+A name that goes is a breaking change, inside a flow too. `renamed_from:` makes it a smooth one: the new name is there first,
+the old one still works and warns, and it goes in a later version. While both are there, giving both is refused. Since the
+code says which name replaces which, `pnk diff` can also tell a plain rename from one that moves a value.
 
 ## Motivation
 
-RFC 0019 calls a value that comes from somewhere else breaking. An input is known by its name, so renaming it hides such a
-move: the comparison sees one input gone and one new, and has nothing to compare. A ticket that cost 3 then costs 5, and
-the report says "not judged" (#263). In one app, the same kind of edit let through a call that a block should have refused.
+**A rename breaks every caller at once.** Rename an input, and each call that gives the old name is refused from that moment.
+Nothing told anyone before.
+
+**And inside a flow it can hide a mistake.** An input is known by its name, so `pnk diff` sees one gone and one new, both "not
+judged" (#263). A ticket that cost 3 can then cost 5, with no breaking line. In one app, the same kind of edit let through a
+call that a block should have refused.
 
 ## Scope
 
 **In scope:**
-- how `pnk diff` judges a part of a flow that takes another input in place of one, whether its value moved or not;
-- whether a part whose operation is renamed is judged in the same way, which is the open question below.
+- what `pnk diff` says of an input or a part that is gone from a flow;
+- renaming an input, an operation, a flow or a listing in steps, with a warning in between.
 
 **Out of scope:**
-- **An input that is only removed, or only added.** It stays "not judged". An input that was there already can take over
-  what the removed one did, and that is a limit: see "What it costs".
-- **A flow's own input.** Renaming one is breaking already, since a call that gives the old name is refused.
-- **A way to declare a rename,** which would keep the report quiet. No app has asked for it.
+- **Renaming an answer.** Both names can be answered for a while, since a new one breaks nobody. No app has asked for a warning.
+- **Renaming an aggregate,** which renames its id. An id also holds its aggregate's name, so that is about stored data.
+- **An operation that acts on another aggregate.** It takes another id, so nothing is only renamed.
+- **How long an old name stays.** The app decides, since only it knows its callers.
 
-**Follow up:** the `Next:` line of each change, which comes with the command that prints it (#29).
+**Follow up:** the wording of each `Next:` line, which comes with `pnk diff` itself (#29).
 
 ## Design
 
 ### An example, from start to end
 
-**A new name can hide another value, so both are reported.**
-
-A ferry company sells a crossing. The caller gives the `fare`, and the `total` with the tip. `Sell` writes a price on the
-ticket:
+A ferry company sells a crossing. `Sell` takes `cents`, and everyone can call it. `SellCrossing` uses it too:
 
 ```ruby
+class Sell < Pinky::Operation
+  creates Ticket
+  emits TicketSold
+  input { field :cents, Integer, min: 1 }
+
+  def decide(input) = [TicketSold.new(cost: input.cents)]
+end
+
 class SellCrossing < Pinky::Flow
-  part WriteReceipt         # takes fare and total
-  part Sell, cents: :fare   # takes cents, and the ticket costs that
+  part WriteReceipt       # takes fare and total
+  part Sell, cents: :fare
 end
 ```
 
-Someone renames `cents` to `price` in `Sell`, and has to correct the flow. The right line:
+**1. The new name is there, and says which one it replaces.** This is the version to publish first:
 
 ```ruby
-  part Sell, price: :fare
+input { field :price, Integer, min: 1, renamed_from: :cents }
+
+def decide(input) = [TicketSold.new(cost: input.price)]
 ```
 
-The slip:
+What a caller gets, with that version:
 
-```ruby
-  part Sell, price: :total
-```
-
-The call stays the same, `sell_crossing(fare: 3, total: 5)`:
-
-| The edit | The ticket costs | Today | With this RFC |
-|---|---|---|---|
-| only renamed: `price: :fare` | 3 → 3 | not judged | **breaking** |
-| renamed and moved: `price: :total` | 3 → 5 | not judged | **breaking** |
-| only moved: `cents: :total` | 3 → 5 | breaking | breaking |
-
-"Today" is what the comparison says of the flow when `Sell` is exposed to flows only. When everyone can call `Sell`, a
-rename is breaking already, for `sell` itself: a call that gives `cents` is refused.
-
-`pnk diff` isn't built yet. For the slip, this is what it will say, and the wording may change:
+| The call | The answer |
+|---|---|
+| `Crossings.sell(price: 3)` | ok |
+| `Crossings.sell(cents: 3)` | ok, and a warning, once |
+| `Crossings.sell(cents: 3, price: 3)` | refused, `:invalid_input` |
 
 ```text
-breaking  Crossings: sell_crossing: Sell takes price from the caller's total, in place of cents from the caller's fare:
-          the same call may now mean something else
-Next: if price is only the new name of cents, give it the same value: part Sell, price: :fare. A rename alone is
-reported too, so say in the pull request that it is one.
+warning: Crossings.sell was given cents, which is now price.
+Next: write price: in place of cents:. The old name goes in a later version.
 ```
 
-*`pnk diff` reads two files and runs no call, so a rename and another value look alike:*
+**2. The callers change,** the flow's `part` line among them:
+
+```ruby
+part Sell, price: :fare
+```
+
+**3. In a later version, the old name goes:** remove `renamed_from: :cents`. A call that still gives `cents` is refused.
+
+**The mistake to catch** is a slip in step 2:
+
+```ruby
+part Sell, price: :total
+```
+
+`sell_crossing(fare: 3, total: 5)` now sells a ticket for 5. `pnk diff` isn't built yet. This is what it will say, and the
+wording may change:
+
+```text
+breaking  Crossings.sell_crossing: Sell takes price, renamed from cents, from the caller's total. It came from the caller's
+          fare. The same call may now mean something else.
+Next: give it the value it had: part Sell, price: :fare.
+```
+
+*What happens to each call, while both names are there:*
 
 ```mermaid
 sequenceDiagram
-  actor Person
-  participant Pnk as pnk
-  participant Before as the contract at BASE
-  participant Now as the contract now
-  Person->>Pnk: pnk diff BASE
-  Pnk->>Before: what does Sell take?
-  Before-->>Pnk: cents, from the caller's fare
-  Pnk->>Now: what does Sell take?
-  Now-->>Pnk: price, from the caller's total
-  Pnk-->>Person: breaking, price in place of cents
+  actor Caller
+  participant Crossings
+  participant Sell
+  Caller->>Crossings: sell(cents: 3)
+  Crossings-->>Caller: warning, cents is now price
+  Crossings->>Sell: price: 3
+  Sell-->>Caller: ok
+  Caller->>Crossings: sell(price: 3)
+  Crossings->>Sell: price: 3
+  Sell-->>Caller: ok
+  Caller->>Crossings: sell(cents: 3, price: 3)
+  Crossings-->>Caller: refused, both were given
 ```
 
-### When it is breaking
+### New names
 
-The parts are matched as RFC 0019 says, by their operation. **It is breaking when a part has at least one input that is
-gone and at least one that is new.** The report names them all, each with where its value comes from.
-
-| A part, in one change | A real call | Judged |
+| Name | Meaning | Source |
 |---|---|---|
-| an input is renamed | 3 → 3 | breaking |
-| an input is renamed, and its value comes from somewhere else | 3 → 5 | breaking |
-| `tip` is removed, and `days` is added | 3 → 3 | breaking |
-| it acts on another aggregate: `Stamp` stamps the receipt, and no longer the ticket | ok → ok, with the stamp elsewhere | breaking |
-| `tip` is removed | 3 → 3 | not judged, as today |
+| **`renamed_from:`**, on a `field` of an `input` | The input's name before. A call may still give it. | TypeSpec's `@renamedFrom` |
+| **`renamed_from`**, a line of an operation, a flow or a listing | The name of its call before: `renamed_from :price` in `SetPrice`. | The same |
+| **`renamed_from`** with names, in a flow | An input of the flow itself, which no `field` declares: `renamed_from price: :cents`. | The same |
+
+### Gone is breaking
+
+**An input that a part no longer takes is breaking, and so is a part that is gone from a flow.** What is new beside it doesn't
+matter. Parts are matched by their operation, and several with one operation by their place among them (RFC 0019).
+
+| In one change | A real call | Judged |
+|---|---|---|
+| `cents` is renamed to `price`, without `renamed_from:` | 3 → 3 | breaking |
+| the same, and its value comes from `total` | 3 → 5 | breaking |
+| `cents` is removed, and `tip`, which was there already, is now the price | 3 → 5 | breaking |
+| `tip` is removed | 3 → 3 | breaking |
 | `tip` is added | 3 → 3 | not judged, as today |
-| Any of the first four, undone | | breaking |
+| `Price` becomes `SetPrice`, without `renamed_from` | 3 → 3 | breaking |
+| the same, and its value comes from `total` | 3 → 5 | breaking |
+| the part `Stamp` is removed | 3 → 3 | breaking |
+| the part `Stamp` is added | 3 → 3 | not judged, as today |
 
-**An input that is really removed while another is added reads as a rename.** That is on purpose. The part takes one value
-in place of another, so a call may mean something else. Nothing in the file says which of the two the person meant.
+### With `renamed_from`, the two names are compared
 
-**The id of the part's own aggregate follows the same rule.** It is named after the aggregate, so renaming the aggregate
-renames that input too, and so does an operation that acts on another aggregate.
+`pnk diff` takes the two names for one input, and compares where its value comes from:
+
+| In one change | A real call | The flow | A call to `Sell` alone |
+|---|---|---|---|
+| `price` is renamed from `cents`, and comes from `fare` | 3 → 3 | compatible | compatible: `cents` still works |
+| the same, and the `part` line isn't changed | 3 → 3 | compatible | compatible |
+| `price` is renamed from `cents`, and comes from `total` | 3 → 5 | breaking | compatible |
+| `renamed_from: :cents` is removed, and BASE had it | 3 → 3 | nothing to say | **breaking,** and it says that it was announced |
+| the same, and `price` now comes from `total` | 3 → 5 | breaking | the same |
+
+**Removing the old name is breaking even when it was announced,** with exit code 1: a caller who didn't change is refused. The
+report says "announced" when BASE has `renamed_from`, so a reviewer sees which of the two it is. An operation that isn't
+exposed has no caller outside the module, so nothing is reported for it.
+
+### The call
+
+- **The old name is turned into the new one first,** before anything is judged. So the operation, its guards and its rules only
+  know `price`. A refusal says `price` too: "price must be at least 1, got 0".
+- **The input is still required.** Giving neither is refused: "price is missing". So the old and the new name never have to be
+  made optional.
+- **Its limits are those of the new field.** A tighter one is breaking, as today: with `min: 1` added, `sell(cents: 0)` goes from
+  ok to `:invalid_input`.
+- **Both at once is refused with `:invalid_input`,** even with equal values: "cents is the old name of price, and both were
+  given". It is refused and not raised, like any input that doesn't fit (RFC 0004).
+
+### The `part` line
+
+- **A line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the fare. A bare `part Sell` still asks for
+  `cents`, also when an earlier part answers `price`. Both warn, when the flow is first used, with the line to write.
+- **Both names on one line** raise `ArgumentError`.
+- **After the old name is gone,** a line that still says `cents:` renames nothing, as any unknown name there does today. The flow
+  then asks its caller for `price`, which `pnk diff` calls breaking.
+
+### An operation, a flow or a listing
+
+`SetPrice` says `renamed_from :price`, and its module exposes `:set_price`. `Tickets.price(…)` still works, and warns. For
+another module's flow, the constant `Tickets::Price` still names the class, with Ruby's own `deprecate_constant` for the warning.
+`exposes` lists only the new name.
+
+### The warning
+
+- **It goes through Ruby's `warn` with `category: :deprecated`,** to standard error, once per process for each call and old name.
+- **So it shows in tests and not in production.** Ruby leaves that category out unless it is asked for. `-w` and Minitest ask for
+  it. An app turns it on with `Warning[:deprecated] = true`, and can send it elsewhere by defining `Warning.warn`.
+- **`pnk check` turns it on,** since a flow's `part` lines are read there.
+- **It never changes an answer.**
+
+### What is refused at load
+
+- **The old name is still an input,** or still a call of the module: nothing was renamed.
+- **So two inputs can't each be renamed from the other.** An exchange takes a third name.
+
+### The search, the proof and the files
+
+- **The search and the proof only use the new name,** since both names give the same call once the old one is turned into the new.
+  So a rename adds no input to try (RFC 0023).
+- **The contract file** records `renamed_from` beside the input, or beside the call. Its format is provisional (RFC 0008).
+- **`inputs`** (RFC 0020) names the new input, with one more key: `price: {type: Integer, min: 1, renamed_from: :cents}`.
 
 ### What it costs
 
-**A rename that changes no call is reported as breaking,** and `pnk diff` ends with exit code 1. In an app's own changes that
-is a report, and the app decides (RFC 0008). There is no way to tell Pinky that it is only a rename.
+- **A harmless change to a flow is reported more often.** Removing a part that nobody would miss is breaking. In an app's own
+  changes that is a report, and the app decides (RFC 0008).
+- **How often:** in the 64 commits of four apps that touch `app/`, two have such an edit. One moved five operations to another
+  aggregate: 11 parts in 8 flows lost an input, and none of 558 real calls differed. The other renamed an operation in two
+  flows. In no commit was an input or a part only removed.
+- **Two inputs that exchange names inside the operation are missed,** when the `part` line is forgotten: 3 → 5, and `pnk diff` says
+  nothing at all. No name is gone, and the file doesn't say what an operation does with a value.
+- **An old name can stay for good.** Nothing in Pinky says that it is time to remove it.
 
-**How often:** the four apps that use Pinky have 56 flows with 185 parts. Those parts take 321 values, and renaming any one
-of them would be reported. In the 64 commits of their history that touch `app/`, one has such an edit. Five operations moved
-to another aggregate, so each lost one id and gained another. The rule reports 11 parts in 8 flows. None of the 558 real calls
-that were made before and after differs, and all 8 flows had a breaking line already.
+### When it is built
 
-**It misses three edits that change a call.** In each, no part has both an input that is gone and one that is new:
+**"Gone is breaking" comes first, in v0.1.0:** it is a small change to the comparison, and `renamed_from` can't be judged without
+it. `renamed_from` comes right after. Until then a rename is breaking, with no smooth way.
 
-| The edit | The ticket costs | Shown |
-|---|---|---|
-| `Sell` takes `cents` and `tip`. The two exchange names inside it, and the `part` line is forgotten | 3 → 5 | nothing at all |
-| `cents` is removed, and `tip`, which was there already, is now the price | 3 → 5 | not judged |
-| A rename in two changes: `price` is added in the first, and `cents` is removed in the second | 3 → 3, then 3 → 5 | not judged, twice |
+### Pinky's own names
 
-The file holds the names that a part takes, and not what it does with them. Only a rule of the flow, a test or a reviewer
-finds these.
+RFC 0001 has the same steps for Pinky's keywords and commands: announce, deprecate, remove, with at least two minor releases in
+between. That is a promise of Pinky to its apps. It doesn't bind an app, which may have no releases at all: there, "a later
+version" is any later deploy, once its callers have changed. The tools for Pinky's own names (#85) can use the same warning.
 
 ## Contract changes
 
-- `pnk diff`: a part of a flow that takes another input in place of one is breaking — a new name can hide another value.
-  *Compatible*: the command isn't built yet.
+- `pnk diff`: an input that a part no longer takes, and a part gone from a flow, are breaking — the old rule hid values that
+  moved. *Compatible*: the command isn't built yet.
+- `renamed_from:` on a `field` of an `input`, and `renamed_from` in an operation, a flow or a listing: new — a rename in steps.
+  *Compatible*.
+- `Pinky::Module#inputs`: a key `renamed_from`, when there is one. *Compatible* (RFC 0020).
+- The contract file: `renamed_from`. Its format is provisional.
 
 ## Rule changes
 
-None. How a flow runs doesn't change.
+None. How a call is decided doesn't change.
 
 ## Migration path
 
-None. No app has a contract file yet.
+None. No app has a contract file yet, and `renamed_from` is new.
 
 ## Prior art
 
-- **RFC 0008** treats a reworded rule or guard in the same way: one gone and one new, since a sentence is all that names it.
-- **Protocol Buffers** [identify a field by its number](https://protobuf.dev/programming-guides/proto3/) in their
-  binary format, and not by its name. A Pinky input has only its name. A number would be one more thing to write in
-  every operation, for a report that the apps would have met in one commit of 64.
+- **[Parallel change](https://martinfowler.com/bliki/ParallelChange.html),** also called expand and contract: first both the old and
+  the new, then the callers move, then the old one goes. These are the steps here.
+- **[TypeSpec](https://typespec.io/docs/libraries/versioning/reference/decorators/)** has `@renamedFrom`, with the version and the old
+  name. Pinky takes the word, and has no version to give.
+- **[Rails](https://api.rubyonrails.org/classes/ActiveSupport/Deprecation/MethodWrapper.html)** takes `deprecate_methods(Fred, bbb:
+  :zzz)`. The old method works, and warns "use zzz instead".
+- **[GraphQL](https://spec.graphql.org/draft/)** doesn't allow `@deprecated` on a required argument: it has to be made optional first.
+  **[Terraform](https://developer.hashicorp.com/terraform/plugin/sdkv2/best-practices/deprecations)** makes both names of a required
+  attribute optional for a while. Pinky's inputs are all required, and one input with two names stays required.
 
 ## Grounding
 
-- **Evans, *Domain-Driven Design*, ubiquitous language.** A name is part of the model, and changing one is a change to the
-  model. **Departure:** inside a module, he would have names improve freely. Here that has a cost, which is a line in a
-  report.
-- **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 20 (static analysis).** An analysis that is often
-  wrong is soon ignored. That is why the counts are above: one commit of 64, and it had a breaking line already.
+- **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 15 (deprecation).** A warning has to say what to do, and reach
+  someone who can do it. Hence the new name in the message, and Ruby's own channel, which test runs already show.
+- **Evans, *Domain-Driven Design*, ubiquitous language.** Names improve as the model is understood better. A rename that costs less is
+  made more often.
+- **Ousterhout, *A Philosophy of Software Design*, information hiding.** Only the edge of the operation knows the old name. `decide`,
+  the guards and the rules don't.
 
 ## Alternatives
 
-1. **Do nothing: "not judged" for both.** The slip in the example stays a line among others, and exit code 0.
-2. **Judge only a rename that also moves.** It would keep the report quiet for a plain rename. But with two inputs gone and
-   two new, the file doesn't say which one became which.
-3. **Take the pair with the same source for a rename, and call the rest breaking.** In the example it would tell the two
-   edits apart. But an input that is replaced by another of the same source, such as `tip` by `days` from the caller's
-   `total`, would pass for a rename, and the part may use it in another way.
+1. **Do nothing.** A rename breaks every caller at once, and a moved value inside a flow stays "not judged".
+2. **Judge only a name that is gone beside one that is new.** That was this RFC's first design. It misses an input that takes over
+   from a removed one, and a rename split over two changes. "Gone is breaking" is simpler, and catches both.
+3. **Two inputs, both optional, and `deprecated:` on the old one,** as elsewhere. Pinky has no optional input. The operation would
+   have to choose between two values, and nothing would say that one replaces the other.
+4. **Let the new name win when both are given.** A caller who gives two different values would never learn that one was dropped.
+5. **Raise when both are given.** A web form that sends both would make a page fail, where a refusal can be shown.
+6. **Pinky decides when the old name goes,** with a date or a version. An app may have no versions, and Pinky doesn't know its callers.
 
 ## Unresolved questions
 
-**One question for Sophie: is a part whose operation is renamed breaking too?** RFC 0019 names it as a gap: one part gone and
-one new, "not judged".
-
-**The rule, if it is (a).** Parts are matched by their operation, and the second part with one operation by its place among
-them, as RFC 0019 says. **It is breaking when a flow has at least one part that is gone and at least one that is new.** The
-report names them all, and doesn't say which became which. So a part that is removed while an unrelated one is added counts
-too. A part that is only removed, or only added, is judged as today.
-
-| | (a) Yes, breaking | (b) No, it stays "not judged" |
-|---|---|---|
-| **What it gives** | One rule for both kinds of rename. | A renamed part that gives nothing to the rest of the flow stays quiet. |
-| **What it costs** | A rename that changes no call is reported. In the four apps, 7 more of the 173 renames that are possible, one operation in one flow at a time. | It hides a value that moved, when nothing later uses the part (below). |
-
-The other 166 of the 173 are breaking with both answers: a later part, or the flow's answer, takes something from the renamed
-part, and that reads as moved. The apps' history has one renamed operation, in two flows.
-
-**What (b) hides.** `Price` sets the price of a ticket that the caller names, and nothing later uses what it answers:
-
-| The edit | The ticket costs | (a) | (b) |
-|---|---|---|---|
-| `Price` becomes `SetPrice` | 3 → 3 | breaking | not judged |
-| the same, and `cents` comes from `total` | 3 → 5 | breaking | not judged |
-| the same, and `cents` also becomes `price` | 3 → 5 | breaking | not judged |
-
-**If she says yes,** this RFC also changes RFC 0019's paragraph on that gap: a renamed operation is then breaking, and no
-longer a gap that only a reviewer can catch.
-
-**The author's pick is (a),** and both leads who reviewed this RFC pick it too. The renames that (b) keeps quiet are of parts
-that nothing later uses, so no other line of the report would show their slip.
+None that block acceptance.
 
 ## Discussion
 
@@ -216,11 +289,13 @@ that nothing later uses, so no other line of the report would show their slip.
   and moved. She asked for an RFC of its own on renames.
 - **A lead** found the gap while reviewing the code of RFC 0019 (#263), with an edit in its own app that let a call through.
 
-### First round
+### First round, on the first design
 
-- **A print farm's lead** ran the rule on its own flows, and found no harmless edit in its history that is reported. It asked
-  for two gaps to be named: two inputs that exchange names, and what (b) hides. Taken, with the rename in two changes, and
-  what "today" means when everyone can call the operation.
-- **A social network's lead** corrected the count: one commit in its history has such an edit, and the first count, which read
-  only `field` lines, said none. Taken: the count includes the id of an operation's own aggregate, in all four apps. Also
-  taken: the input that takes over from a removed one, the rule for (a), and the right line and the slip in two blocks.
+The first design called an input breaking when it was gone beside a new one, and left renamed operations as a question.
+
+- **A print farm's lead** found that two inputs can exchange names unseen, and what is hidden when renamed operations aren't
+  judged. The first is still a named limit.
+- **A social network's lead** corrected the count, and found the input that takes over from a removed one.
+- **Sophie (decider)** decided that a renamed operation is breaking too. Then she took the design further: what is gone is what
+  breaks, so nothing new needs to be looked for. And the RFC should be about making the change smooth: the new name first, a
+  warning that says what to move to, an error when both are given, and the old name gone in the next version. That is this design.

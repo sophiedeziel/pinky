@@ -30,5 +30,5 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0022](0022-what-a-contract-file-holds.md) | Which constants a contract file records, and where the files go | accepted |
 | [0023](0023-inputs-tried-per-call.md) | A call with too many inputs is tried in part | accepted |
 | [0024](0024-when-a-new-order-of-parts-breaks.md) | A new order of a flow's parts is breaking when two of their refusals change places | accepted |
-| [0025](0025-renames-inside-a-flow.md) | Renaming an input of a flow's part is breaking | discussion |
+| [0025](0025-renames-inside-a-flow.md) | Renaming an input or an operation without breaking its callers | discussion |
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
