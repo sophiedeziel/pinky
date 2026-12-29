@@ -1,12 +1,13 @@
 # RFC 0023: A call with too many inputs is tried in part
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#255
 - **Amends:** RFC 0012 (a new bound, what "exhausted" and "steps covered" mean, and what the contract records), RFC 0017
   (which values count as tried), RFC 0008 (one more weakening), RFC 0016 (what `search:` and `keep:` under `ratchet:` do)
-- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29)
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
+  accepted 2026-12-29 (merged as PR #255)
 
 ## Summary
 
@@ -459,3 +460,5 @@ only blocker.
 
 **The maintainer:** a higher `steps:` or `per_kind:` that takes a call over the limit loses no run. The revised draft
 called it a weakening. Corrected: it is shown, and the contract file records what tells it apart.
+
+**Second look:** storefront approves, by reading: its blocker is settled.

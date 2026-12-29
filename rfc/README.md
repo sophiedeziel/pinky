@@ -24,4 +24,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0016](0016-plan-with-the-spec.md) | The spec comes first: requirements, behaviour, conformance | accepted |
 | [0017](0017-search-limit-values.md) | An app can search a field's limits only | accepted |
 | [0019](0019-where-a-flows-values-come-from.md) | A flow's contract says where each value comes from | accepted |
-| [0023](0023-inputs-tried-per-call.md) | A call with too many inputs is tried in part | discussion |
+| [0023](0023-inputs-tried-per-call.md) | A call with too many inputs is tried in part | accepted |
