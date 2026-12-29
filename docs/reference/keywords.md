@@ -707,7 +707,7 @@ invariant("the digits of a card's number add up to a multiple of 10", refusal: :
 Searched, and not proved:
   - the digits of a card's number add up to a multiple of 10 (Cards::Card)
   The app accepts it, because: the proof can't follow digits
-  The prover can't follow this code: Integer#digits can't be translated for an unknown value, at app/cards/operations/register.rb:8.
+  The prover can't follow this code: Integer#digits can't be translated for an unknown value, at app/cards/operations/register.rb:10.
   To raise it: write it with +, -, *, /, %, abs and comparisons, or accept the lower level beside the rule, with accept: :searched and because: "your reason".
 ```
 
