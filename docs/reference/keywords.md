@@ -155,7 +155,8 @@ invariant("no more passengers are aboard than the ferry carries", refusal: :full
           next: "Choose a later sailing.") { |sailing| sailing.aboard <= sailing.capacity }
 ```
 
-**Refuses:** a blank sentence, a missing block, and the same sentence twice in one aggregate. A block that gives anything
+**Refuses:** a blank sentence, a missing block, a block that needs a second value, and the same sentence twice in one
+aggregate. To compare with the state before, write an [`ensures`](#ensures) in the operation. A block that gives anything
 other than `true` or `false` raises `Pinky::Violation` during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
@@ -522,8 +523,7 @@ Adds an operation to the flow. The parts run in the order they are written.
 | operation | The operation's class: one of the flow's own module, or one that another module exposes to flows. |
 | `theirs: :ours` | Optional, once per name. Gives a value of the part another name in the flow. `theirs` is something the part takes or answers, its id included. |
 
-Two parts that ask for the same name get the same value. A name that the part doesn't have is ignored, without a message:
-if a rename seems to do nothing, check its spelling.
+Two parts that ask for the same name get the same value.
 
 **Example:** the flow's `passengers` is the `rides` of `UseRides`:
 
@@ -543,6 +543,7 @@ end
 - something that isn't an operation;
 - a new name that isn't a Symbol, that is `:pinky`, or that another rename of the same part uses;
 - (first use) a flow without a part;
+- (first use) a rename of a name that the part neither takes nor answers;
 - (first use) another module's operation that isn't exposed to flows;
 - (first use) two parts that ask for one name with different types or limits;
 - (first use) two parts that create an aggregate under the same id name. Rename one, such as
@@ -573,8 +574,8 @@ See [`refusal:`](#refusal).
 - (first use) a block that asks for more than three values;
 - (first use) a rule about another module's aggregate that no exposed read answers about.
 
-A block that asks for an aggregate that isn't in the flow, or gives anything other than `true` or `false`, raises
-`Pinky::Violation` during the call.
+A block raises `Pinky::Violation` during the call when it asks for an aggregate that isn't in the flow, or for a value of
+another module's aggregate that no exposed read answers, and when it gives anything other than `true` or `false`.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
 
@@ -704,8 +705,8 @@ Searched, and not proved:
 - **A rule below the level you accept fails the check.** One above it passes, and the check says to remove the two options.
 - **A flow's `ensures` doesn't need them.** Pinky can't prove one yet, so it expects only `:searched`.
 
-**Refuses:** any other level. `pnk check` fails on an `accept:` whose `because:` is missing or empty, even when the rule
-reaches a higher level.
+**Refuses:** any other level, and `because:` without `accept:`. `pnk check` fails on an `accept:` whose `because:` is
+missing or empty, even when the rule reaches a higher level.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
