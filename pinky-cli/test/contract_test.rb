@@ -215,7 +215,6 @@ class ContractTest < Minitest::Test
   ShopOfTwo = shop(most: 2)
   ShopOfTwenty = shop(most: 20)
   ShopThatSettles = shop(level: { accept: :searched, because: "it is only a trial" }, rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
-  ShopThatMaySettle = shop(level: { accept: :searched, because: "it is only a trial" })
   ShopThatIsUnfollowed = shop(rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
 
   # A note that is only created, with a revision of 1. The steps of these rules are proved, and only a sample can show that
@@ -238,38 +237,37 @@ class ContractTest < Minitest::Test
   NoteThatNothingBreaks = note { |note| note.revision.to_s.length > 0 }
   NoteThatAcceptsNothing = note(level: {}) { |note| note.revision.to_s != "0" }
 
-  # Every counter is at 1, so no call gets past Bump's guard, and its postcondition holds of nothing. The guard is justified:
-  # each call that it refuses would break the invariant.
-  module Counters
-    extend Pinky::Module
-    exposes :start, :bump
-
-    class Started < Pinky::Event; end
-    class Bumped < Pinky::Event; end
-
-    class Counter < Pinky::Aggregate
-      field :count, Integer
-      invariant("a counter is at 1", refusal: :full) { |counter| counter.count == 1 }
-      evolve do
-        creates(Started) { |_| new(count: 1) }
-        on(Bumped) { |counter, _| counter.with(count: counter.count + 1) }
-      end
-    end
-
-    class Start < Pinky::Operation
-      creates Counter
-      emits Started
-      def decide(_input) = [Started.new]
-    end
-
-    class Bump < Pinky::Operation
-      changes Counter
-      emits Bumped
-      requires("the counter isn't at 1", refusal: :full, next: "Start another.") { |counter, _| counter.count != 1 }
-      ensures("the count goes up", accept: :runtime, because: "it is only a trial") { |before, after, _| after.count > before.count }
-      def decide(_counter, _input) = [Bumped.new]
+  # A counter that starts at 1, and that each bump changes by `by`. Z3 is asked whether it stays above 0. `guard` is Bump's,
+  # with the invariant's code, and `ensured` its postcondition.
+  def self.counter(by:, level: {}, guard: nil, ensured: nil)
+    Module.new do
+      started = const_set(:Started, Class.new(Pinky::Event))
+      bumped = const_set(:Bumped, Class.new(Pinky::Event))
+      counter = const_set(:Counter, Class.new(Pinky::Aggregate) {
+        field :count, Integer
+        invariant("a counter is above 0", refusal: :too_low, **level) { |one| one.count > 0 }
+        evolve do
+          creates(started) { |_| new(count: 1) }
+          on(bumped) { |one, _| one.with(count: one.count + by) }
+        end
+      })
+      const_set(:Start, Class.new(Pinky::Operation) { creates counter; emits started; define_method(:decide) { |_input| [started.new] } })
+      const_set(:Bump, Class.new(Pinky::Operation) {
+        changes counter
+        emits bumped
+        requires("it may be bumped", refusal: :too_low, next: "Start another.", &guard) if guard
+        ensures("the count changes", accept: :runtime, because: "it is only a trial", &ensured) if ensured
+        define_method(:decide) { |_counter, _input| [bumped.new] }
+      })
+      extend Pinky::Module
+      exposes :start, :bump
     end
   end
+
+  Counting = counter(by: 1)
+  CountingThatSettles = counter(by: 1, level: { accept: :searched, because: "it is only a trial" })
+  # No counter is below 0, so no call gets past the guard, and the postcondition holds of nothing.
+  CountingThatNeverBumps = counter(by: -5, guard: proc { |one, _| one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
 
   # Constants of every sort, one in a class inside, one with another name for a module, and one that isn't recorded.
   module Printers
@@ -530,21 +528,21 @@ class ContractTest < Minitest::Test
     Dir.mktmpdir do |folder|
       silent = "#{folder}/z3"
       File.write(silent, "#!/bin/sh\nexec sleep 60\n", perm: 0o755)
-      late = check(ShopThatMaySettle, solver: { command: silent, timeout: 0.1 })
+      late = check(CountingThatSettles, solver: { command: silent, timeout: 0.1 })
       assert_equal 0.1, late.proof.levels.timed_out_after
       assert_match(UNANSWERED, assert_raises(Contract::NotPassed) { Contract.write([late]) }.message)
 
       # A rule that doesn't pass comes first, and isn't told to accept a level that gives no contract.
-      failed = assert_raises(Contract::NotPassed) { contract(Shop, solver: { command: silent, timeout: 0.1 }) }.message
+      failed = assert_raises(Contract::NotPassed) { contract(Counting, solver: { command: silent, timeout: 0.1 }) }.message
       assert_match(/doesn't pass.*Z3 took more than 0\.1 seconds.*\nNext: run the check again when the machine is less busy\.\z/m, failed)
     end
-    assert_nil check(ShopThatMaySettle).proof.levels.timed_out_after
-    assert_equal "proved", contract(ShopThatMaySettle).rules.first.level
+    assert_nil check(CountingThatSettles).proof.levels.timed_out_after
+    assert_equal "proved", contract(CountingThatSettles).rules.first.level
   end
 
   # Z3 counts its own work, so it stops at the same question on every machine.
   def test_a_check_in_which_z3_reaches_its_limit_of_work_gets_a_contract
-    stopped = check(ShopThatMaySettle, solver: { max_work: 1 })
+    stopped = check(CountingThatSettles, solver: { max_work: 1 })
 
     assert_match(/Z3 reached its limit of 1 units of work/, stopped.proof.levels.rules.first.reason)
     assert_equal "searched", Contract.write([stopped]).values.first.rules.first.level
@@ -553,13 +551,13 @@ class ContractTest < Minitest::Test
   # Whichever question it is. One of them would have shown that no call gets past the guard, so without its answer the
   # rule reads as proved, which is more than it is.
   def test_a_level_that_an_unanswered_question_raises_gets_no_contract
-    level = ->(check) { check.proof.levels.rules.find { |rule| rule.sentence == "the count goes up" }.level }
+    level = ->(check) { check.proof.levels.rules.find { |rule| rule.sentence == "the count changes" }.level }
     asked = 0
-    whole = unanswered(nil, count: -> { asked += 1 }) { check(Counters) }
+    whole = unanswered(nil, count: -> { asked += 1 }) { check(CountingThatNeverBumps) }
     assert_equal :runtime, level[whole]
     assert_equal "runtime", Contract.write([whole]).values.first.rules.find { |rule| rule.on == "Bump" }.level
 
-    late = (1..asked).map { |number| unanswered(number) { check(Counters) } }
+    late = (1..asked).map { |number| unanswered(number) { check(CountingThatNeverBumps) } }
     late.each { |one| assert_raises(Contract::NotPassed) { Contract.write([one]) } }
     raised = late.find { |one| level[one] == :proved }
     assert raised, "no unanswered question raised the level"
