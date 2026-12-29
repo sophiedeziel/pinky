@@ -56,7 +56,8 @@ So the app tests its other calls through an operation that exists only for the t
 
 A ferry company sells cabins on its night ferry. In the app that `pnk new` creates, someone adds a module, `Cabins`. Its
 flow has one part, and a rule that says the same as the part's first guard. Not shown are the module's own file, the event,
-and the aggregate `Booking`, which has the rule "a cabin holds four people":
+and the aggregate `Booking`, which has the rule "a cabin holds four people". The example is here because it is small, and
+not as a model: "Before raising `inputs:`" shows two better ways to write this call.
 
 ```ruby
 module Cabins
@@ -202,6 +203,64 @@ one module.
 **Raising it only adds inputs to a call.** The first 10,000 of 50,000 are the same 10,000, because each
 draw below depends on the count and on the draws before it, and never on the limit. But more inputs can reach more
 states, so the search may meet `states:` sooner and cover fewer steps. The report then says so.
+
+### Before raising `inputs:`
+
+The search multiplies the values of all the fields in one call. So a call over the limit may be asking for too much at
+once. Look at the call first. The cabin example can be written in two other ways, and neither comes near the limit.
+
+**1. Ask only for what the rules need.** A booking keeps only the number of people, so the call can take just that:
+
+```ruby
+class Book < Pinky::Operation
+  creates Booking
+  emits CabinBooked
+  input { field :people, Integer, min: 0, max: 54 }
+
+  requires("someone travels", refusal: :nobody, next: "Add a traveller.") { |input| input.people.positive? }
+  requires("the cabin is large enough", refusal: :cabin_full, next: "Book a second cabin.") { |input| input.people <= 4 }
+
+  def decide(input) = [CabinBooked.new(people: input.people)]
+end
+```
+
+**2. If each kind of traveller matters, add one kind at a time.** The booking then keeps the six counts, and `people` is
+their sum. It is opened with one adult, and each kind has a call like this one. The search adds up the values of the six
+calls, and no longer multiplies them:
+
+```ruby
+class AddSeniors < Pinky::Operation
+  changes Booking
+  emits SeniorsJoined
+  input { field :count, Integer, min: 1, max: 9 }
+
+  requires("the cabin is large enough", refusal: :cabin_full, next: "Book a second cabin.") do |booking, input|
+    booking.people + input.count <= 4
+  end
+
+  def decide(_booking, input) = [SeniorsJoined.new(count: input.count)]
+end
+```
+
+Without the flow, with 5 steps and 2 of each kind, every input tried, and the rule "a cabin holds four people" proved in all
+three:
+
+| Design | Inputs of the largest call | Calls in the whole search | The guard loosened to 5 people |
+|---|---|---|---|
+| six fields in one call | 15,625 | 78,125 | found by the search |
+| one field | 5 | 15 | found by the proof only |
+| one kind at a time | 4 | 15,109 | found by the search, with the calls that lead to it |
+
+**What each one costs:**
+- **One field gives the search fewer numbers.** It tries 0, 1, 2, 53 and 54 people, and never 5. The proof covers the
+  others for a rule of the aggregate. It doesn't cover a rule of a flow: with the rule about four people on `Reserve` only,
+  and the guard loosened, the check passed. So such a rule needs a test at its limit.
+- **One kind at a time creates a booking before everyone is in it.** That has to make sense in the domain. A run also takes
+  more steps to reach the same booking.
+
+**When neither fits, raise `inputs:`.** The printer in the Motivation is such a case. Its 14 fields describe one thing and
+arrive together, and its rules compare some of them. Splitting the call would create printers that aren't complete, only to
+suit the checker (Alternative 8).
 
 ### Which inputs are chosen
 
@@ -589,3 +648,6 @@ called it a weakening. Corrected: it is shown, and the contract file records wha
 **Sophie (decider)** asked for an example of someone using what is proposed, and for a diagram of the calls. Both are at the
 start of Design. They change no decision. She also asked for a Scope section (RFC 0026). It takes in what "Unresolved
 questions" listed as not decided here.
+
+She then asked how the app could be written to avoid so many inputs, since the example looks like a bad design. Taken:
+"Before raising `inputs:`" shows two ways, with what each costs, and the example says that it isn't a model. No rule changes.
