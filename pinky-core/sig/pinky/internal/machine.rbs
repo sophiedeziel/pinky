@@ -17,12 +17,9 @@ module Pinky
       attr_reader accept: level?
       attr_reader because: String?
       attr_reader moves: Array[Move]
-      @reader: UnboundMethod
 
       def initialize: (Symbol? name, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> void
       def on: (event_class event, ?from: Symbol?, ?to: Symbol?, ?refusal: Symbol?, ?next: String?) -> void
-      def reads_with: (UnboundMethod reader) -> void
-      def own_reader?: (singleton(Aggregate) aggregate) -> bool
       def refusal_for: (event_class event) -> [Symbol, String?]
       def statuses: () -> Array[Symbol]
       def statuses_for: (Array[event_class] events) -> Array[Symbol]

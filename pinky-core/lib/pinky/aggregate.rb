@@ -41,7 +41,6 @@ module Pinky
 
         machine.instance_eval(&moves)
         attr_reader machine.name
-        machine.reads_with(instance_method(machine.name))
         @machine = machine
       end
 

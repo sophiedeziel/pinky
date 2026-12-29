@@ -25,6 +25,7 @@ module Pinky
 
         def creates?: () -> bool
         def step: (Array[Prover::SymbolicInteger] integers) -> bool
+        def refused?: (Aggregate before) -> bool
         def conclude: (Prover::Path path) -> (Finding | gap | nil)
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)

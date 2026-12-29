@@ -47,6 +47,10 @@ module Pinky
           unless creates?
             fields = @state.symbolic(integers.first(@state.names.size)) or return true
             before = Proof.state(@operation.aggregate, fields, @status)
+            # A call that the status guard refuses reaches no other guard and no `decide`, so no rule can break, whatever
+            # the invariants say of the state: they aren't asked, which is most of what a walk costs (#125). It is the
+            # guard itself that is asked, as production asks it, so it doesn't matter how the app reads a status.
+            return true if refused?(before)
             return true unless @assumed.allow?(before)
           end
 
@@ -54,6 +58,14 @@ module Pinky
           outcome = Transition.new(@operation).judge(before, @operation.input.new(**values), only: @rule)
           # A step that the machine stops goes no further, so it breaks the machine and no other rule.
           !(outcome.is_a?(Transition::Broken) && outcome.rule.equal?(@rule))
+        end
+
+        # Whether the status guard refuses the call from this state. It is asked before the invariants are, so also of a
+        # state that they exclude, which an app's own status reader may not expect. When it raises, they are asked first.
+        def refused?(before)
+          Transition.new(@operation).refuses?(before)
+        rescue Violation, StandardError
+          false
         end
 
         # What one path shows: a finding, the reason why the prover can't say, or nil when nothing goes wrong on it.
