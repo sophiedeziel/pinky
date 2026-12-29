@@ -53,6 +53,7 @@ module Pinky
         def written: (Symbol level) -> String
         def article: (kind aggregate) -> String
         def never_created: () -> Array[Vacuous]
+        def to_create: (Array[singleton(Operation)] creating) -> String
         def never_reached: () -> Array[Vacuous]
         def never_accepted: () -> Array[Vacuous]
         def never_refuses: () -> Array[Vacuous]

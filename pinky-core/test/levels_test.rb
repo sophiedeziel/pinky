@@ -165,6 +165,16 @@ class LevelsTest < Minitest::Test
     assert(found.rules.none? { |g| g.level == :proved })
   end
 
+  # No bound and no value changes what isn't exposed, and the next step says it once.
+  def test_a_kind_that_nothing_exposed_creates_has_one_next_step
+    [{}, { values: :field_limits }].each do |given|
+      found = levels(bank(exposes: %i[deposit]), levels: Pinky::Internal::Search::BOUNDS.with(**given))
+      message = found.vacuous.find { |v| v.what == :never_created }.message
+
+      assert_match(/\nNext: expose an operation or a flow that creates one\.\z/, message)
+    end
+  end
+
   # RFC 0004: every guard can refuse, and every move of a machine can happen.
   def test_a_guard_that_never_refuses_is_a_finding_never_seen
     found = levels(bank(guard: proc { |_a, i| i.amount >= 1 }))
