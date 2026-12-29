@@ -33,7 +33,25 @@ module Pinky
 
         # The app's settings, from the `pinky.yml` beside `app.rb`, once the app is loaded. It looks nowhere else, and no
         # option or environment variable changes a bound, so every machine reads the same ones (RFC 0012).
-        def self.settings = Settings.read(Dir.pwd, Layout.modules)
+        def self.settings = Settings.read(Dir.pwd, modules)
+
+        # Every Pinky module of the app, those that load_app loaded first. An app.rb may require its files itself (RFC 0011),
+        # and then only Ruby knows them all. A module that a test made for itself isn't the app's (RFC 0014).
+        def self.modules
+          tests = "#{File.realpath(Dir.pwd)}/test/"
+          # escape: Steep doesn't narrow a Ruby module by the module it extends.
+          others = ObjectSpace.each_object(::Module).select do |mod|
+            mod.is_a?(Pinky::Module) && mod.name && !Layout.defining_file(_ = mod).to_s.start_with?(tests)
+          end
+          # escape: the same.
+          Layout.modules | (_ = others.sort_by { |mod| mod.name.to_s })
+        end
+
+        # The Ruby files under app/ that nothing has required, by their paths from the app's folder (RFC 0011).
+        def self.unloaded
+          loaded = $LOADED_FEATURES.to_set { |file| File.exist?(file) ? File.realpath(file) : file }
+          Dir.glob("app/**/*.rb").sort.reject { |file| loaded.include?(File.realpath(file)) }
+        end
 
         # What went wrong, with paths from the app's folder. Ruby's own suggestion is only in detailed_message, beside an
         # excerpt of the code, which may be Pinky's and is left out.

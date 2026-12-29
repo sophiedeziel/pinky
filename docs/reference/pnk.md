@@ -6,10 +6,11 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
+| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, and says what it found. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk --help` | Lists the commands. |
 
-No command takes an option. `pnk check`, `pnk explain` and `pnk diff` are coming
+No command takes an option. `pnk explain` and `pnk diff` are coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 ## `pnk new NAME`
@@ -60,6 +61,50 @@ Next: cd ferry, then bundle install, then bundle exec rake test.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0013](../../rfc/0013-how-an-apps-files-are-laid-out.md)
+
+## `pnk check [MODULE]`
+
+Loads the app in the current folder, plays runs of calls to look for one that breaks a rule (the search), and tries to
+show that no call can break one (the proof). It needs [Z3](https://github.com/Z3Prover/z3), the program that settles the
+proof's questions.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is checked.
+A module is always searched together with those that flows link it to.
+
+**Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
+
+```text
+Problem 1. A rule breaks: a pass never has fewer than zero rides left (Passes::UseRides)
+  1. Passes.issue(rides: 1) # creates pass_1
+  2. Passes.use_rides(pass_id: pass_1, rides: 2)
+  Passes::UseRides broke the rule "a pass never has fewer than zero rides left".
+  Next: the guard "the pass has enough rides" let this call through: tighten it.
+
+The check failed: 1 problem, listed above.
+Next: correct the first one, then run pnk check again.
+```
+
+**What it prints before that,** for each search: how many rules reached each level, how far the search went, what each
+operation and flow cost, and what no run reached. A check of more than a few seconds shows how far it is, on standard
+error.
+
+| What it finds | Exit code |
+|---|---|
+| A run that breaks a rule, or code that fails | 1 |
+| A guard that refuses a call for no rule, also when every rule passes | 1 |
+| A rule below the level that is expected, or that the app accepts | 1 |
+| A Ruby file under `app/` that wasn't loaded | 1 |
+| A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
+| A search that stopped early | 0, when nothing else is wrong |
+| An unconfirmed case, for a rule whose lower level the app accepts | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app with nothing to check, and a machine without Z3.
+
+**It writes no contract file yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
+[RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)
 
 ## `pnk console`
 
@@ -114,13 +159,13 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | Not used yet. It will mean that `pnk check` or `pnk diff` found a problem. |
-| 2 | The command couldn't do it: a wrong argument, or an app that doesn't load. |
+| 1 | `pnk check` found a problem. |
+| 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
   release. The exit codes and the line itself are public.
 - **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
-  which end or replace the process before `pnk` can act.
+  which end or replace the process before `pnk` can act. During a check, `pnk` stops those too.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)

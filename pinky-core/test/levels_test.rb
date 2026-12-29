@@ -700,6 +700,22 @@ class LevelsTest < Minitest::Test
     assert_match(/raise states: in pinky\.yml/, stopped.vacuous.find { |v| v.what == :never_accepted }.message)
   end
 
+  # What a report groups by (#29): the same reason as the message has, as data.
+  def test_a_never_seen_finding_has_its_cause
+    bounds = Pinky::Internal::Search::BOUNDS
+    causes = lambda do |mod, **given|
+      levels(mod, levels: bounds.with(**given)).vacuous.select { |found| found.evidence == :never_seen }.map(&:cause).uniq
+    end
+
+    assert_equal [[:states]], causes.call(TASKS, states: 2)
+    assert_includes causes.call(TASKS, steps: 1), [:steps]
+    assert_includes causes.call(TASKS, steps: 1, values: :field_limits), %i[values steps]
+    assert_includes causes.call(LABELS), [:texts]
+    levels(TASKS, levels: bounds.with(steps: 1)).vacuous.each do |found|
+      assert_equal found.evidence == :never_seen, found.message.include?(found.problem.to_s) && !found.problem.nil?
+    end
+  end
+
   # A subtask is added under a task, by a flow that needs one to exist: 2 steps at least.
   module Tasks
     extend Pinky::Module

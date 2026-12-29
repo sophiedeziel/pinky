@@ -300,7 +300,7 @@ module Pinky
             rules = kind.invariants.size + (kind.machine ? 1 : 0)
             creating = @writing.select { |operation| operation.aggregate == kind && operation.verb == :creates }
             seen(:never_created, kind, nil, "no run created #{article(kind)}, so #{rules == 1 ? "its rule wasn't" : "its #{rules} rules weren't"} searched",
-                 stopped_text(creating) || with_values("expose an operation or a flow that creates one, or #{further(creating)}."))
+                 stopped_text(creating) || with_values("expose an operation or a flow that creates one, or #{further(creating)}."), cause(creating))
           end
         end
 
@@ -312,7 +312,7 @@ module Pinky
               leading = machine.moves.select { |move| move.to == status }.map(&:event)
               calls = emitting(kind, leading)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}."))
+                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}."), cause(calls))
             end
           end
         end
@@ -320,7 +320,7 @@ module Pinky
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
             seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
-                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}."))
+                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}."), cause([called]))
           end
         end
 
@@ -332,7 +332,8 @@ module Pinky
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
                    stopped_text([operation], guard) ||
-                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it."))
+                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it."),
+                   cause([operation], guard))
             end
           end
         end
@@ -347,7 +348,7 @@ module Pinky
               line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
               calls = emitting(kind, [move.event])
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}."))
+                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}."), cause(calls))
             end
           end
         end
@@ -389,25 +390,48 @@ module Pinky
           stops.first if stops.all?
         end
 
-        # What to do to search further for these calls (#26). A bound is named only when it can have cut a run short. A search
-        # that stopped at its cap is short of states. Calls that only create, and are given no id, are tried from the start
-        # with every value they will ever get, so no bound changes what they are given. Else a kind that was full where a flow that has one of the calls wasn't made is named,
-        # with the steps too when they also cut runs short: the search can't tell which one the missing run needed.
-        def further(calls)
-          # An operation that the search never calls isn't helped by any bound.
-          calls &= @called | @exposed
-          return "expose one that does" if calls.empty?
-          flows = @flow_parts.filter_map { |flow, parts| flow if calls.include?(flow) || !(parts & calls).empty? }
-          # They are tried in the first step, so a search that covered it gave them all it has.
-          return NO_BOUND if @search.steps_covered >= 1 && (calls + flows).all? { |called| tried_at_once?(called) }
-          return "raise states: in pinky.yml" unless @search.exhausted
+        # What of the search may have hidden these calls, as `stopped_text`, `with_values` and `further` say it in words.
+        def cause(calls, silent = nil)
+          return [:texts] if stopped_text(calls, silent)
 
+          short = short_of(calls)
+          @search.bounds.field_limits? ? [:values, *short] : short
+        end
+
+        # The bounds that can have cut a run of these calls short. A search that stopped at its cap is short of states. Calls
+        # that only create, and are given no id, are tried from the start with every value they will ever get, so no bound
+        # changes what they are given: a search that covered the first step gave them all it has. When `per_kind` left some
+        # call unmade and `steps` cut runs short too, the search can't tell which one the missing run needed.
+        def short_of(calls)
+          calls &= @called | @exposed
+          # An operation that the search never calls isn't helped by any bound.
+          return [] if calls.empty? || (@search.steps_covered >= 1 && (calls + flows_of(calls)).all? { |called| tried_at_once?(called) })
+          return [:states] unless @search.exhausted
+
+          full = @coverage.full.any?
+          return @coverage.deeper ? %i[per_kind steps] : [:per_kind] if full
+
+          @coverage.deeper ? [:steps] : []
+        end
+
+        # The flows among these calls, and those that have one as a part.
+        def flows_of(calls) = @flow_parts.filter_map { |flow, parts| flow if calls.include?(flow) || !(parts & calls).empty? }
+
+        # What to do to search further for these calls (#26), with the bounds that can have cut a run short. A kind that was
+        # full where a flow that has one of the calls wasn't made is named.
+        def further(calls)
+          return "expose one that does" if (calls & (@called | @exposed)).empty?
+
+          short = short_of(calls)
+          return NO_BOUND if short.empty?
+          return "raise #{short.first}: in pinky.yml" unless short.include?(:per_kind)
+
+          flows = flows_of(calls & (@called | @exposed))
           full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
           unless full.empty?
             steps = ", or steps:," if @coverage.deeper
             return "raise per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")}#{steps} in pinky.yml"
           end
-          return @coverage.deeper ? "raise steps: in pinky.yml" : NO_BOUND if @coverage.full.empty?
 
           # A kind was full, but not where these calls are made: whether more of it would give them other states, the search
           # can't tell.
@@ -428,8 +452,8 @@ module Pinky
 
         def without_ids?(input) = input.fields.none? { |field| field.type == Id }
 
-        def seen(what, on, subject, problem, next_step)
-          Vacuous.new(what:, on:, subject:, evidence: :never_seen,
+        def seen(what, on, subject, problem, next_step, cause)
+          Vacuous.new(what:, on:, subject:, evidence: :never_seen, problem:, cause:,
                       message: "Never seen within the search's bounds: #{problem}, #{@bounds.words}.\nNext: #{next_step}")
         end
       end

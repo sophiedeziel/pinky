@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Calls
+          @run: Run
+          @names: Hash[Id, String]
+          @counts: Hash[String, Integer]
+
+          def self.of: (Run run) -> Array[String]
+          def initialize: (Run run) -> void
+          def lines: () -> Array[String]
+
+          private
+
+          def created: (called called) -> Array[String]
+          def written: (field_value value) -> String
+        end
+      end
+    end
+  end
+end

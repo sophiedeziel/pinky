@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "unwatched"
 require_relative "search/coverage"
 
 module Pinky
@@ -101,8 +102,9 @@ module Pinky
       # and changes no state (RFC 0006), so it isn't a step.
       #
       # The block, if any, is given each state that is reached, with the steps that lead to it, the shortest runs first.
-      def self.run(*modules, bounds: BOUNDS, &reached)
-        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds).run(&reached)
+      # `watch` is told how far the search is, and what each call costs (Unwatched).
+      def self.run(*modules, bounds: BOUNDS, watch: Unwatched, &reached)
+        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds, watch:).run(&reached)
       end
 
       # The modules in groups that are searched together: a module goes with every module that flows link it to, directly
@@ -133,12 +135,13 @@ module Pinky
       end
       private_class_method :shown
 
-      def initialize(operations, flows, bounds)
+      def initialize(operations, flows, bounds, watch: Unwatched)
         operations.each { |operation| Declaration.check(operation) }
         flows.each(&:plan)
         @operations = operations
         @flows = flows
         @bounds = bounds
+        @watch = watch
         @attempts = Hash.new
         @played = Hash.new.compare_by_identity
         @flow_steps = Hash.new
@@ -173,6 +176,7 @@ module Pinky
               return result(seen.size, covered) if seen.size >= @bounds.states
 
               seen << after
+              @watch.reached(seen.size, covered)
               yield after, run if block_given?
               reached << [after, kept, run]
             end
@@ -216,6 +220,7 @@ module Pinky
         scratch = unseeded
         changed = unchanged
         @operations.each do |operation|
+          from = Unwatched.now
           given = calls(operation, system)
           given.each do |values|
             id, accepted = play(operation, system, streams, values, steps)
@@ -231,8 +236,10 @@ module Pinky
             yield after(system, streams, id, accepted), taken(steps, operation, values)
           end
           @record.tried(operation, given)
+          @watch.called(operation, given.size, Unwatched.now - from)
         end
         @flows.each do |flow|
+          from = Unwatched.now
           given = flow_calls(flow, system)
           given.each do |values|
             run = taken(steps, flow, values)
@@ -243,6 +250,7 @@ module Pinky
             yield change.from(system, streams), run
           end
           @record.tried(flow, given)
+          @watch.called(flow, given.size, Unwatched.now - from)
         end
       end
 
