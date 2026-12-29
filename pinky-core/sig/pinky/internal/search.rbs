@@ -69,6 +69,7 @@ module Pinky
       @operations: Array[singleton(Operation)]
       @flows: Array[singleton(Flow)]
       @bounds: Bounds
+      @watch: _Watch
       @kinds: Array[kind]
       WEIGHED_EVERY: Integer
 
@@ -84,12 +85,12 @@ module Pinky
       @record: Recorder
       @accepted: Set[singleton(Flow)]
 
-      def self.run: (*Pinky::Module modules, ?bounds: Bounds) ?{ (system, Array[Run::Step]) -> void } -> Result
+      def self.run: (*Pinky::Module modules, ?bounds: Bounds, ?watch: _Watch) ?{ (system, Array[Run::Step]) -> void } -> Result
       def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
       private def self.shown: (Pinky::Module mod, singleton(Operation) kind) -> Array[singleton(Operation)]
                             | (Pinky::Module mod, singleton(Flow) kind) -> Array[singleton(Flow)]
 
-      def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds) -> void
+      def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds, ?watch: _Watch) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
       def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
@@ -102,6 +103,7 @@ module Pinky
       def coverage: () -> Coverage
       def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
+      def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, ?Integer ids) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]

@@ -56,7 +56,7 @@ module Pinky
 
       # `bounds` are those of the proof's own search, which gives the runs that show a counterexample. The levels are judged
       # on `levels`: a search of the same modules that was already run, or the bounds of one to run, such as the app's own,
-      # which may go further. By default it is the proof's own search.
+      # which may go further. By default it is the proof's own search. `watch` is told how far the check is (Unwatched).
       #
       # The app's code can read a file while it runs, by `require`, `autoload` or `load`, and that file can change anything:
       # what Integer and String do, the app's own methods, a table. Part of the check was then made without it, and it isn't
@@ -74,7 +74,7 @@ module Pinky
       # - a method or a table changed with no file read, unless it is what Integer or String stand on;
       # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement
       #   of Module#===, and turning Pinky's hook off (#92).
-      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
+      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {}, watch: Unwatched)
         Ending.refused do
           read = none_read
           # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
@@ -86,7 +86,7 @@ module Pinky
           # an autoload that Pinky follows.
           result, changed = hook.enable(target_thread: nil) do
             before = stood_on
-            made = Prover::Solver.open(**solver) { |z3| attempt(modules, bounds, levels, z3) }
+            made = Prover::Solver.open(**solver) { |z3| attempt(modules, bounds, levels, z3, watch) }
             [made, stood_on != before]
           end
           # A compiled extension is read without being compiled here.
@@ -120,15 +120,15 @@ module Pinky
       end
 
       # One search and one proof of the modules.
-      def self.attempt(modules, bounds, levels, z3)
+      def self.attempt(modules, bounds, levels, z3, watch)
         reached = Reached.new
-        search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
+        search = Search.run(*modules, bounds:, watch:) { |system, steps| reached.add(system, steps) }
         judged = case levels
                  when Search::Result then levels
                  when bounds then search
-                 else Search.run(*modules, bounds: levels)
+                 else Search.run(*modules, bounds: levels, watch:)
                  end
-        new(modules, search, reached, z3, judged).run
+        new(modules, search, reached, z3, judged, watch:).run
       end
 
       # What of Ruby's own a check stands on: why no code can be followed, and what answers for Integer and String. A
@@ -155,7 +155,8 @@ module Pinky
                                   next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
-      def initialize(modules, search, reached, solver, judged)
+      def initialize(modules, search, reached, solver, judged, watch: Unwatched)
+        @watch = watch
         @search = search
         @judged = judged
         @reached = reached
@@ -178,17 +179,24 @@ module Pinky
 
       def run
         @assumed = {}
+        @watch.proving(@aggregates.sum { |aggregate| writing(aggregate).sum { |o| about(aggregate).size + o.postconditions.size } })
         claims = @aggregates.flat_map do |aggregate|
-          # A read changes nothing, so it can't break a rule.
-          writing = @operations.select { |o| o.aggregate == aggregate && o.verb != :reads }
-          about_state = [*aggregate.invariants, aggregate.machine].compact.map { |rule| on_state(aggregate, rule, writing) }
+          writing = writing(aggregate)
+          about_state = about(aggregate).map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
+        @watch.leveling
         Result.new(claims:, search: @search, levels: levels(claims))
       end
 
       private
+
+      # A read changes nothing, so it can't break a rule.
+      def writing(aggregate) = @operations.select { |operation| operation.aggregate == aggregate && operation.verb != :reads }
+
+      # The rules about an aggregate's state.
+      def about(aggregate) = [*aggregate.invariants, aggregate.machine].compact
 
       # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26).
       def levels(claims)
@@ -248,6 +256,11 @@ module Pinky
       def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
 
       def step(operation, rule)
+        from = Unwatched.now
+        judge(operation, rule).tap { |step| @watch.judged(operation, step.paths, Unwatched.now - from) }
+      end
+
+      def judge(operation, rule)
         gap = Proof.own_making(operation.aggregate) if operation.verb != :creates
         return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
 
