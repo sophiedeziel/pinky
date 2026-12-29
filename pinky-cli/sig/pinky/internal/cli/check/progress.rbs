@@ -30,7 +30,7 @@ module Pinky
 
           def initialize: (Settings::Planned planned, ?Array[Pinky::Module] others) -> void
           def reached: (Integer states, Integer covered) -> void
-          def trying: (called called, Integer calls) -> void
+          def trying: (called called, Integer calls, Integer inputs) -> void
           def called: (called called, Integer calls, Float seconds) -> void
           def proving: (Integer steps) -> void
           def judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void

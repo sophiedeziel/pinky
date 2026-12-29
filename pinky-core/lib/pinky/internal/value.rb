@@ -88,7 +88,7 @@ module Pinky
 
         private
 
-        def pinky_keywords = %i[field]
+        def _pinky_keywords = %i[field]
 
         # Adds a field that was judged fit. Every list of fields made before is made again when it is next asked for.
         def add(field)

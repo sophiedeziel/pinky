@@ -6,6 +6,8 @@ module Pinky
     # What `inputs` says of one input. A key may be added later (RFC 0020).
     type input = { type: Internal::field_type, ?of: String?, ?min: Integer, ?max: Integer }
 
+    RUBYS: Array[Symbol]
+
     @exposes: Array[Symbol]?
     @to_flows: Array[Symbol]?
     @inside: Array[Symbol]?
@@ -19,22 +21,22 @@ module Pinky
 
     private
 
-    def refuse_inputs: (Symbol name) -> bot
+    def _refuse_inputs: (Symbol name) -> bot
 
-    def expose_to_everyone: (Array[Symbol] names) -> Array[Symbol]
-    def expose_to_flows: (Array[Symbol] names) -> Array[Symbol]
+    def _expose_to_everyone: (Array[Symbol] names) -> Array[Symbol]
+    def _expose_to_flows: (Array[Symbol] names) -> Array[Symbol]
     def offers: (*Symbol names) -> bot
-    def all_exposed: () -> Array[Symbol]
-    def pinky_keywords: () -> Array[Symbol]
-    def pinky_body: () -> String
-    def show: (String says, String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
-    def check_shown: (String says, Symbol name) -> void
-    def loaded_from: (String folder) -> String
-    def inside: () -> Array[Symbol]
+    def _all_exposed: () -> Array[Symbol]
+    def _pinky_keywords: () -> Array[Symbol]
+    def _pinky_body: () -> String
+    def _show: (String says, String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
+    def _check_shown: (String says, Symbol name) -> void
+    def _loaded_from: (String folder) -> String
+    def _inside: () -> Array[Symbol]
     def const_added: (Symbol constant) -> void
-    def operation: (Symbol name) -> (singleton(Operation) | singleton(Flow) | singleton(Listing))
-    def refuse_listing_to_flows: (singleton(Listing) listing) -> bot
-    def refuse_flow_to_flows: (singleton(Flow) flow) -> bot
+    def _operation: (Symbol name) -> (singleton(Operation) | singleton(Flow) | singleton(Listing))
+    def _refuse_listing_to_flows: (singleton(Listing) listing) -> bot
+    def _refuse_flow_to_flows: (singleton(Flow) flow) -> bot
     # escape: Ruby hands over whatever the unknown call was given.
     def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
   end

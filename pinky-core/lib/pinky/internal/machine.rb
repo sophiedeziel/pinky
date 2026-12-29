@@ -5,6 +5,8 @@ module Pinky
     # A rule about an aggregate's status: which events may happen in which status, and where each one leads (RFC 0004).
     # It alone writes the status. The status guards are derived from it.
     class Machine
+      include Keywords
+
       # One line. `from` is nil for an event that creates, and `to` is nil when the status stays as it is.
       # `refusal` and `next` are the line's own, or nil.
       Move = Data.define(:event, :from, :to, :refusal, :next)
@@ -20,6 +22,7 @@ module Pinky
         end
         Names.check_refusal(refusal)
         Rule.check_level(accept)
+        Rule.check_reason("the machine #{name}", accept, because)
 
         @name = name
         @refusal = refusal
@@ -56,6 +59,9 @@ module Pinky
         @moves << move
       end
 
+      # What an error calls it.
+      def to_s = "the machine #{name}"
+
       # The code and the next step for a call refused because `event` may not happen. A line with a code of its own
       # never takes the machine's next step, which was written for another reason.
       def refusal_for(event)
@@ -88,6 +94,8 @@ module Pinky
       end
 
       private
+
+      def _pinky_keywords = %i[on]
 
       def check_refusal(move)
         Names.check_refusal(move.refusal) if move.refusal
