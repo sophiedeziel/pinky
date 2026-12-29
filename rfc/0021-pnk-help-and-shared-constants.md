@@ -34,7 +34,7 @@ constant that several classes share was left in one class's file, the `Next:` li
 |---|---|
 | `pnk help` | Lists the commands on standard output, with exit code 0. It needs no app. Also `pnk -h` and `pnk --help`. |
 
-Words after `help`, `-h` or `--help` are ignored: `pnk help check` prints the same list, and exits 0.
+Today, words after `help`, `-h` or `--help` are ignored: `pnk help check` prints the same list, and exits 0.
 
 **Left out:** help for a single command. `pnk new -h` and `pnk console --help` stay wrong arguments, with exit code 2.
 A later RFC may give a command help of its own, and then `pnk help <command>` would show it.
@@ -48,18 +48,22 @@ A later RFC may give a command help of its own, and then `pnk help <command>` wo
 "Assigns" means in that file's code, where the module's classes could share it: at the top of the file, in the module's
 body or in the body of one of its classes. Text in a heredoc isn't an assignment, and neither is a constant of a class
 nested in another.
-A qualified name such as `Order::MAX_LINES`, read from another file than `Order`'s, keeps the earlier `Next:`, since
-it asks `Order` for the constant.
+
+A constant asked of a class, such as `Order::MAX_LINES`, read from another file than `Order`'s, keeps the earlier
+line. So does one asked of another module.
 
 **What it doesn't promise.** This is advice from reading files that haven't all run, so some cases keep the earlier
-line, such as a constant made with `const_set`. When two classes each have a constant of that name and a third has
-none, Pinky names the first it finds. An app that follows the line then loads, and the third class takes the other's
-value.
+line, such as a constant made with `const_set`, an assignment written with the module's name in front
+(`Passes::MAX_RIDES = 9`), or one inside an `if`. Pinky can't tell a shared constant from one that a class keeps for
+itself. If another class forgot to write its own, an app that follows the line loads, and that class takes the first
+one's value. When several classes have a constant of that name, Pinky names the first it finds.
 
 ## Contract changes
 
 - `pnk help`, `pnk -h`, `pnk --help`: listed in the command table, so an app may rely on the command and its exit
   code. The wording of the list isn't promised. **Compatible.**
+  The promise is for `help`, `-h` and `--help` alone. What words after them do may change when a command gets help of
+  its own.
 - The `Next:` line for a shared constant: different wording. RFC 0008 doesn't promise the wording. **Compatible.**
 
 ## Rule changes
@@ -96,4 +100,13 @@ None.
 
 ## Discussion
 
-None yet.
+**Round 1,** from the reviews of the pull request:
+
+- **What becomes a promise.** Promising exit code 0 with words after `help` would get in the way once commands have help
+  of their own, when an unknown one may have to fail. Taken: the promise is for `help`, `-h` and `--help` alone.
+- **A qualified name.** Saying that every qualified name keeps the earlier line would be wrong: the module's own name in
+  front gets the new one. Taken: the sentence speaks of a constant asked of a class, or of another module.
+- **More cases that keep the earlier line.** Taken: an assignment with the module's name in front, and one inside an
+  `if`, are named beside `const_set`.
+- **The same name in two classes.** One class with the constant is enough for the advice to mislead, not two. Taken: the
+  paragraph says so.
