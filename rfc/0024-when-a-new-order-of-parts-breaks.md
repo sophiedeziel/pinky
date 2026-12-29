@@ -163,10 +163,10 @@ None. No app has a contract file yet.
 - **RFC 0008** already calls a refusal code "judged in a different order" breaking. This says how to see it in a flow.
 - **Orders of small sets of parts were compared,** with real calls on both sides: 2,592 pairs of orders with parts
   that ask different things of one value, and 3,080 without. With this rule, no pair where a call got another code
-  went without a breaking line. None of those sets had a part that changes what another part's guard
-  reads, which is the case that this rule misses. When what is asked of a value was left out of the comparison, 32 of the 2,592 did. The
-  rule called 62 of the first and 84 of the second breaking where no call that was tried got another code. The counts
-  are in #260.
+  went without a breaking line. None of those sets had a part that changes what another part's guard reads, which is
+  the case that this rule misses. When what is asked of a value was left out of the comparison, 32 of the 2,592 did.
+  The rule called 62 of the first and 84 of the second breaking where no call that was tried got another code. The
+  counts are in #260.
 
 ## Grounding
 
