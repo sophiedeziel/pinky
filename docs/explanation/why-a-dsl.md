@@ -107,7 +107,7 @@ Each declaration makes a check possible, and a plain method would hide what that
 
 **Each line is written once, and every part of Pinky reads the same one:** the runtime, the search and the proof.
 Later, `pnk check` will also use these lines to write each module's **contract file**, a record of what the module
-promises, so that you can compare two versions of it ([#27](https://github.com/sophiedeziel/pinky/issues/27)).
+promises, so that you can compare two versions of it ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 There were two other ways to get that information:
 
@@ -194,6 +194,7 @@ Pinky doesn't know that it is a rule, so nothing checks it.
 
 ## Read more
 
+- [The keywords of an app](../reference/keywords.md): each one's arguments, and what it refuses
 - [RFC 0004](../../rfc/0004-domain-model.md): what each concept means, and why a tool has to be able to follow it
 - [RFC 0007](../../rfc/0007-verification.md): the search and the proof, over the code that runs
 - [RFC 0008](../../rfc/0008-public-surface.md): every keyword, and why each word was chosen
