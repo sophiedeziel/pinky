@@ -7,6 +7,9 @@ module Pinky
       # no answer (#229). What stops one of these walks takes nothing away, and what comes after the stop isn't seen
       # (#272). Only the limit on the paths of one walk does (`past`): it is a count, and no clock ends them.
       #
+      # Whether any code can be followed (Exploration.refusal) is asked once, by who makes these walks, and not before each:
+      # that look was half their time, and a check whose answer to it changes has none in the end (#198).
+      #
       # It runs the app's code, so it is called inside Ending.refused, as the proof is.
       class FileWalks
         # What an aggregate of a flow looks like before or after it, made when a rule first asks for it, for FlowRun::Seen.
@@ -133,7 +136,7 @@ module Pinky
 
         # The block is given what stands for each list of unknowns, and for each of the `chosen` numbers.
         def walk(subject, unknowns, chosen = [])
-          paths = @solver.paths(*unknowns.flat_map(&:names), *chosen) do |*integers|
+          paths = @solver.paths(*unknowns.flat_map(&:names), *chosen, looked: true) do |*integers|
             values = unknowns.map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(values, integers) } } if values.none?(&:nil?)
           end

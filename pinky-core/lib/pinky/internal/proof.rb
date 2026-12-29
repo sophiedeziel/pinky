@@ -253,6 +253,9 @@ module Pinky
       # A file that the app's code reads in a walk that no rule makes leaves no answer too (FileWalks). What has more
       # paths than one walk follows, or nil.
       def walk_for_files
+        # No walk can be made: each rule's own walks have said why.
+        return if Prover::Exploration.refusal
+
         walks = FileWalks.new(@solver)
         @solver.unnoted do
           @operations.select { |operation| unwalked?(operation) }.each { |operation| walks.operation(operation) }
