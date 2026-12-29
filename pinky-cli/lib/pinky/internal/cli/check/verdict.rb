@@ -56,7 +56,8 @@ module Pinky
           def never_seen = @checks.flat_map(&:vacuous).select { |found| found.evidence == :never_seen }
 
           # The cases that the proof found and no run confirms, of the rules that pass and of those that aren't judged here,
-          # each with its check, its rule and its finding. One search may reach what another one, with other bounds, doesn't: then it is a problem, said with its run.
+          # each with its check, its rule and its finding. One search may reach what another one, with other bounds, doesn't:
+          # then it is a problem, said with its run.
           def unconfirmed
             @checks.flat_map do |check|
               (check.rules.select(&:pass?) + not_judged(check)).flat_map do |rule|
@@ -142,7 +143,8 @@ module Pinky
           # wrong whatever the bounds. Where the module is judged in this check too, it is said there.
           def linked(check)
             rules = not_judged(check).select { |rule| unexplained?(rule) && !broken?(rule.rule) }
-            rules.map { |rule| [rule.problems.fetch(0), [rule]] }
+            # A check without an answer puts that first among a rule's problems, and it is said for the whole report (#229).
+            rules.map { |rule| [rule.problems.find { |problem| problem.start_with?("accept: ") } || rule.problems.fetch(0), [rule]] }
           end
 
           # The rules of the modules that are linked to those of this check, and that no search of this run judges.

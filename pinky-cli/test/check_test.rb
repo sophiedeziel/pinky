@@ -386,6 +386,15 @@ class CheckTest < Minitest::Test
     assert_match(%r{it read lib/lazy\.rb while it ran}, said)
   end
 
+  # What is wrong with the linked module's rule is said, and not the missing answer in its place (#234).
+  def test_a_linked_accept_without_its_reason_is_said_beside_a_file_read_during_the_check
+    linked(", accept: :searched", holds: "card.n >= 1")
+    loads_during_the_proof
+    said = assert_code(1, /^Problem 1\. A rule doesn't reach its level: n is allowed \(Cards::Card\)\n  accept: :searched needs a reason, and because: is missing\.\n  Next: write why/, "Passes")
+
+    assert_match(%r{^No level in this report can be trusted: it read lib/lazy\.rb}, said)
+  end
+
   # Two modules that no flow links are two searches in one process: the first reads the file, and the second finds it read.
   # The rule of the one that read it accepts checking at runtime, which no answer is below too.
   def test_a_file_read_in_one_of_two_checks_never_passes_the_command
