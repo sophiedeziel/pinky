@@ -476,4 +476,18 @@ class SliceTest < Minitest::Test
     assert_equal first, printed(%w[crossings passes two one], parts)
     refute_equal first, printed(%w[passes crossings one two], parts.reverse), "the order of a flow's parts does show"
   end
+
+  # What the spec of a module writes for a part depends on every flow of the app: another module's spec may use it.
+  def test_what_the_parts_of_every_flow_have_to_do_with_each_other
+    hold_owed
+    @app.flow(@sales, :HoldOwed, [@owed_now, { owed: :cents }], @hold)
+    @app.flow(@payments, :HoldAndCheck, @hold, @check_hold)
+    links = @app.slice(@order).links
+
+    assert_equal [[:owed], []], links.fetch(@owed_now).to_h.values
+    assert_equal [[:payment_id], [:cents]], links.fetch(@hold).to_h.values
+    assert_equal [[], [:payment_id]], links.fetch(@check_hold).to_h.values
+    refute links.key?(@last_number)
+    assert_equal links, @app.slice(@payment).links
+  end
 end

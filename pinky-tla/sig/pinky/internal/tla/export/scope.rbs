@@ -1,0 +1,94 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Scope
+          class Constant < Data
+            attr_reader name: String
+            attr_reader field: Field
+            attr_reader hints: Values::Hints
+            attr_reader within: bool
+
+            def self.new: (name: String, field: Field, hints: Values::Hints, within: bool) -> instance
+          end
+
+          class Gap < Data
+            attr_reader what: String
+            attr_reader names: Array[Symbol]
+            attr_reader where: String
+            attr_reader reason: String
+
+            def self.new: (what: String, names: Array[Symbol], where: String, reason: String) -> instance
+            def to_s: () -> String
+          end
+
+          class Origin < Data
+            attr_reader aggregate: kind
+            attr_reader field: Symbol
+
+            def self.new: (aggregate: kind, field: Symbol) -> instance
+          end
+
+          class Kind < Data
+            attr_reader aggregate: kind
+            attr_reader variable: String
+            attr_reader records: String
+            attr_reader ids: String
+            attr_reader elsewhere: String
+            attr_reader given: String
+            attr_reader id: String
+
+            def self.new: (aggregate: kind, variable: String, records: String, ids: String, elsewhere: String, given: String, id: String) -> instance
+            def with: (?id: String) -> instance
+          end
+
+          # What tells where a part takes a value from: a part of a slice, or one that is made for a single operation.
+          interface _Taking
+            def operation: () -> operation
+            def takes: () -> Hash[Symbol, Slice::source]
+          end
+
+          @home: String
+          @plain: bool
+
+          attr_reader names: Names
+          attr_reader numbers: Numbers
+          attr_reader constants: Array[Constant]
+          attr_reader gaps: Array[Gap]
+          attr_reader slice: Slice
+          attr_reader code: Code
+          attr_reader kinds: Hash[kind, Kind]
+          attr_reader remarks: Array[String]
+          attr_reader definitions: Array[String]
+
+          def initialize: (Slice slice, Code code) -> void
+          def outside: () -> Array[kind]
+          def called: (::Module named) -> String
+          def name_for: (::Module named) -> String
+          def origin: (Array[_Taking] parts, Slice::source source) -> (Slice::source | Origin | nil)
+          def define: (String name, Array[String] parameters, String body, ?comment: Array[String]) -> String
+          def given: (Field field) -> String
+          def plain?: () -> bool
+          def plain!: () -> void
+          def any_id: () -> String
+          def constant: (String name, Field field, Values::Hints hints, ?within: bool) -> String
+          def sayable: (tree tree, Array[Subject] subjects, String what, String place, ?Symbol? name) -> tree
+          def gap: (String what, Unfollowed leaf, Symbol? name) -> void
+          def remark: (String text) -> void
+          def tried: (String constant, Field field) -> String
+          def range: (Field field) -> String
+          def limits: (Array[Field] fields, Hash[Symbol, String] texts) -> Array[Operations::Condition]
+          def rules: (Hash[Rule, Following::Result] followed, Array[Subject] subjects, Formula formula, String what) -> String
+
+          private
+
+          def kind: (kind aggregate) -> Kind
+          def bound: (Integer number) -> String
+          def from: (Integer min) -> String
+          def up_to: (Integer max) -> String
+          def interval: (Integer low, Integer high) -> String
+        end
+      end
+    end
+  end
+end
