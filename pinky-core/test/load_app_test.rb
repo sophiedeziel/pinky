@@ -628,6 +628,19 @@ class LoadAppTest < Minitest::Test
     assert_refused(%r{\Aapp/passes/flows/refund\.rb names Passes::Refund::Nope}, "app/passes/flows/refund.rb")
   end
 
+  # Ruby lists constants in an order that depends on its version and on which name it saw first (#238). Of modules whose
+  # names have one file, the app gets the same one all the same.
+  def test_of_modules_that_have_one_file_the_same_one_is_found
+    names = %w[ABTest AB_Test AbTest Ab_Test]
+    found = names.permutation.first(12).map do |order|
+      write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::Module\nend\n" }.join)
+      out, = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
+      out
+    end
+
+    assert_equal ["ABTest"], found.uniq
+  end
+
   def test_limits_are_a_plain_module
     write "app/limits.rb", "module Limits\n  extend Pinky::Module\nend\n"
     assert_refused(/no module can be called Limits/, "make it a plain Ruby module")

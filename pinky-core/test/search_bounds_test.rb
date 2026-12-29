@@ -160,13 +160,13 @@ class SearchBoundsTest < Minitest::Test
     end
   end
 
-  def integers(**limits)
+  def integers(bounds: Search::BOUNDS, **limits)
     field = Pinky::Internal::Field.declare(:number, Integer, **limits)
-    Search.new([], [], Search::BOUNDS).__send__(:integers, field)
+    Search.new([], [], bounds).__send__(:integers, field)
   end
 
-  def result(steps:, states:, covered:, per_kind: 2)
-    bounds = Search::BOUNDS.with(steps:, per_kind:, states:)
+  def result(steps:, states:, covered:, per_kind: 2, values: :field_limits_and_samples)
+    bounds = Search::BOUNDS.with(steps:, per_kind:, states:, values:)
     Search::Result.new(findings: [], bounds:, states:, exhausted: covered == steps, steps_covered: covered,
                        accepted: Set[], coverage: Search::Recorder.new.coverage)
   end
@@ -197,6 +197,83 @@ class SearchBoundsTest < Minitest::Test
     assert_equal [1, 2], integers(min: 1, max: 2)
   end
 
+  # The table of RFC 0017, "What is tried": only a field with both limits is given fewer.
+  def test_with_field_limits_a_field_with_both_is_given_those_two_only
+    bounds = FIELD_LIMITS
+
+    assert_equal [1, 1000], integers(bounds:, min: 1, max: 1000)
+    assert_equal [-5, 5], integers(bounds:, min: -5, max: 5)
+    assert_equal [7], integers(bounds:, min: 7, max: 7)
+    [{ min: 0 }, { min: 1 }, { max: 10 }, {}].each { |limits| assert_equal integers(**limits), integers(bounds:, **limits) }
+  end
+  FIELD_LIMITS = Search::BOUNDS.with(values: :field_limits)
+
+  # RFC 0017's shop: the reserve guard compares the order with all the units, not with those still free. An item is
+  # stocked with 0 or the most it can hold, so with field limits only, the oversell first needs a restock of 1.
+  module Shop
+    extend Pinky::Module
+    exposes :stock, :restock, :reserve
+
+    class Stocked < Pinky::Event
+      field :units, Integer
+    end
+
+    class Restocked < Pinky::Event
+      field :units, Integer
+    end
+
+    class Reserved < Pinky::Event
+      field :units, Integer
+    end
+
+    class Item < Pinky::Aggregate
+      field :on_hand, Integer, min: 0
+      field :reserved, Integer, min: 0
+
+      invariant("no more units are reserved than are on hand", refusal: :out_of_stock) { |item| item.reserved <= item.on_hand }
+
+      evolve do
+        creates(Stocked) { |event| new(on_hand: event.units, reserved: 0) }
+        on(Restocked) { |item, event| item.with(on_hand: item.on_hand + event.units) }
+        on(Reserved) { |item, event| item.with(reserved: item.reserved + event.units) }
+      end
+    end
+
+    class Stock < Pinky::Operation
+      creates Item
+      emits Stocked
+      input { field :units, Integer, min: 0, max: 1000 }
+      def decide(input) = [Stocked.new(units: input.units)]
+    end
+
+    class Restock < Pinky::Operation
+      changes Item
+      emits Restocked
+      input { field :units, Integer, min: 1, max: 1000 }
+      def decide(_item, input) = [Restocked.new(units: input.units)]
+    end
+
+    class Reserve < Pinky::Operation
+      changes Item
+      emits Reserved
+      input { field :units, Integer, min: 1, max: 5 }
+      requires("enough units are free", refusal: :out_of_stock, next: "Order less.") { |item, input| input.units <= item.on_hand }
+      def decide(_item, input) = [Reserved.new(units: input.units)]
+    end
+  end
+
+  def test_field_limits_can_miss_a_bug_that_samples_find_until_one_more_step_builds_the_value
+    oversell = lambda do |**bounds|
+      result = Search.run(Shop, bounds: Search::BOUNDS.with(per_kind: 1, **bounds))
+      assert result.exhausted
+      result.findings.find { |finding| finding.kind == :violation }&.run&.steps&.map { |step| step.values[:units] }
+    end
+
+    assert_equal [1, 1, 1], oversell.call(steps: 3)
+    assert_nil oversell.call(steps: 3, values: :field_limits)
+    assert_equal [0, 1, 1, 1], oversell.call(steps: 4, values: :field_limits)
+  end
+
   # The limit and its neighbour alone, 0 and 1, miss it: two is the first number that a guard written for one gets wrong.
   def test_the_union_finds_the_print_farm_s_overload
     overload = Search.run(PrintFarm).findings.find { |finding| finding.kind == :violation }
@@ -207,6 +284,59 @@ class SearchBoundsTest < Minitest::Test
     without_two = Search.run(PrintFarm, bounds: Search::BOUNDS.with(integers: [0, 1]))
     refute_includes without_two.findings.map(&:kind), :violation
     assert without_two.exhausted
+  end
+
+  # A module with four operations and four flows, exposed in the order of `names`. Each flow has its own states to reach.
+  def self.in_order(names)
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event) { field :size, Integer })
+      thing = const_set(:Thing, Class.new(Pinky::Aggregate) { field :size, Integer; evolve { creates(made) { |event| new(size: event.size) } } })
+      %w[Gift Award Grant Prize].each_with_index do |name, at|
+        make = const_set(:"Make#{name}", Class.new(Pinky::Operation) {
+          creates thing
+          emits made
+          define_method(:decide) { |_input| [made.new(size: at)] }
+        })
+        const_set(name, Class.new(Pinky::Flow) { part make })
+      end
+      extend Pinky::Module
+      exposes(*names)
+    end
+  end
+
+  CALLS = %i[make_gift gift make_award award make_grant grant make_prize prize].freeze
+  FLOWS = CALLS.grep_v(/make_/).freeze
+  # Each is a constant, since a flow finds its parts' module by name.
+  ORDERS = [CALLS, CALLS.reverse, CALLS.rotate(3), FLOWS, FLOWS.reverse].each_with_index.to_h { |names, at| [const_set("InOrder#{at}", in_order(names)), names] }.freeze
+
+  # Ruby lists constants in another order on each version, and a search that stops early would then reach other states and
+  # give other levels (#238). One Ruby has one order, so the same calls exposed the other way round have to be made that
+  # way round.
+  def test_the_calls_are_made_in_the_order_the_module_exposes_them
+    ORDERS.each do |mod, names|
+      made = Search.run(mod, bounds: Search::BOUNDS.with(steps: 1)).coverage.tried.keys.map { |called| Pinky::Internal::Names.snake(called.name.split("::").last) }
+
+      # The operations come first, and then the flows.
+      assert_equal names.partition { |name| name.start_with?("make_") }.flatten, made
+    end
+  end
+
+  # A module may be extended once its constants are there.
+  def test_the_constants_that_a_module_had_before_it_was_one_are_in_one_order
+    mod = Module.new
+    %i[Prize Gift Award Grant].each { |name| mod.const_set(name, Module.new) }
+    mod.extend(Pinky::Module)
+
+    assert_equal %i[Award Gift Grant Prize], mod.__send__(:inside)
+  end
+
+  def test_which_flow_a_stopped_search_reaches_follows_that_order
+    ORDERS.select { |_, names| names.size == FLOWS.size }.each do |mod, names|
+      stopped = Search.run(mod, bounds: Search::BOUNDS.with(states: 2))
+
+      refute stopped.exhausted
+      assert_equal names.first(2), stopped.accepted.map { |flow| Pinky::Internal::Names.snake(flow.name.split("::").last) }
+    end
   end
 
   def test_a_module_is_searched_with_the_modules_its_flows_link_it_to
@@ -266,6 +396,13 @@ class SearchBoundsTest < Minitest::Test
         Next: to look further, raise states: in pinky.yml.
               If 5 steps are enough for this module, set steps: to 5, to claim only what was covered. The search then finishes.
     TEXT
+  end
+
+  # RFC 0017, "The level says it": after the count of aggregates.
+  def test_a_stopped_search_with_field_limits_says_so
+    text = result(steps: 6, states: 200_000, covered: 5, values: :field_limits).stopped_early
+
+    assert_includes text, "was checked, with at most 2 aggregates of each kind and each input with two limits tried at those limits only. Some of"
   end
 
   def test_a_stopped_search_never_says_exhausted_and_counts_one_step_as_one

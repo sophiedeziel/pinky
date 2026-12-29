@@ -1,0 +1,47 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Progress
+          class Cost < Data
+            attr_reader calls: Integer
+            attr_reader searching: Float
+            attr_reader paths: Integer
+            attr_reader proving: Float
+
+            def self.new: (calls: Integer, searching: Float, paths: Integer, proving: Float) -> instance
+            def seconds: () -> Float
+          end
+
+          FIRST: Integer
+          EVERY: Integer
+          MANY: Integer
+          NOTHING: Cost
+
+          @names: String
+          @bounds: Search::Bounds
+          @next: Float
+          @steps: Integer
+          @judged: Integer
+          @others: Array[Pinky::Module]
+          @many: Set[called]
+
+          attr_reader costs: Hash[called, Cost]
+
+          def initialize: (Settings::Planned planned, ?Array[Pinky::Module] others) -> void
+          def reached: (Integer states, Integer covered) -> void
+          def trying: (called called, Integer calls) -> void
+          def called: (called called, Integer calls, Float seconds) -> void
+          def proving: (Integer steps) -> void
+          def judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void
+          def leveling: () -> void
+
+          private
+
+          def cost: (called called) -> Cost
+          def say: () { () -> String } -> void
+        end
+      end
+    end
+  end
+end

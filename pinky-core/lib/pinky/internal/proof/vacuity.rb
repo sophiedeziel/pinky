@@ -200,6 +200,9 @@ module Pinky
                    "correct or remove #{rules.size == 1 ? "it" : "one of them"}.")]
         end
 
+        # What the block gives, or nil when it takes longer than one guard may.
+        def in_guard_time(&) = in_time(now + GUARD_SECONDS, &)
+
         private
 
         def invariant_falsified(aggregate, rule)
@@ -374,7 +377,7 @@ module Pinky
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         def paths(unknowns)
-          Prover::Exploration.paths(*unknowns.flat_map(&:names)) do |*integers|
+          @solver.paths(*unknowns.flat_map(&:names)) do |*integers|
             values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(*values) } }
           end

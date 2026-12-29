@@ -56,19 +56,92 @@ module Pinky
 
       # `bounds` are those of the proof's own search, which gives the runs that show a counterexample. The levels are judged
       # on `levels`: a search of the same modules that was already run, or the bounds of one to run, such as the app's own,
-      # which may go further. By default it is the proof's own search.
-      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
-        reached = Reached.new
+      # which may go further. By default it is the proof's own search. `watch` is told how far the check is (Unwatched).
+      #
+      # The app's code can read a file while it runs, by `require`, `autoload` or `load`, and that file can change anything:
+      # what Integer and String do, the app's own methods, a table. Part of the check was then made without it, and it isn't
+      # made again, since the second time would start from what the first one left behind (#229). The result stands for no
+      # answer (`unanswered`), as it does when what the check stands on changed with no file read (#198). Ruby's own files
+      # count too.
+      #
+      # What isn't seen:
+      # - a second check in the same process, which finds the file read;
+      # - a table filled from a data file, such as JSON or YAML, which is read without being compiled;
+      # - a text that is read and given to `eval`, and an instruction sequence that the app compiles itself;
+      # - a file that a thread began to `load` before the check, and a file read by a thread that isn't done when it ends;
+      # - a file that the code would require after the point where the prover stops following it (#236);
+      # - a file read after a search given in `levels` was made;
+      # - a method or a table changed with no file read, unless it is what Integer or String stand on;
+      # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement
+      #   of Module#===, and turning Pinky's hook off (#92).
+      def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {}, watch: Unwatched)
         Ending.refused do
-          search = Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) }
-          judged = case levels
-                   when Search::Result then levels
-                   when bounds then search
-                   else Search.run(*modules, bounds: levels)
-                   end
-          Prover::Solver.open(**solver) { |z3| new(modules, search, reached, z3, judged).run }
+          read = none_read
+          # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
+          hook = Prover::Watch::Hook.new(:script_compiled) do |event|
+            read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+          end
+          loaded = $LOADED_FEATURES.dup
+          # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
+          # an autoload that Pinky follows.
+          result, changed = hook.enable(target_thread: nil) do
+            before = stood_on
+            made = Prover::Solver.open(**solver) { |z3| attempt(modules, bounds, levels, z3, watch) }
+            [made, stood_on != before]
+          end
+          # A compiled extension is read without being compiled here.
+          read.merge($LOADED_FEATURES - loaded)
+          file = read.first
+          file || changed ? unanswered(result, file) : result
         end
       end
+
+      # The files that the check read. A method, so that the variable it starts has its type.
+      def self.none_read = Set[]
+
+      # The result of a check that read `file` while it ran, or else saw Integer or String change. What it found stays. No
+      # claim is proved and no rule passes, since any of it may have been checked without what changed.
+      def self.unanswered(result, file)
+        reason = if file
+                   "it read #{file} while it ran, so part of it was made without that file"
+                 else
+                   "Integer or String changed while it ran, so part of it was made before that change"
+                 end
+        next_step = if file
+                      "require #{file} where the app loads its code, so that production has it too, and take out any line " \
+                        "that loads it again while the code runs"
+                    else
+                      "make that change where the app loads its code, so that production has it too"
+                    end
+        gap = Prover::NoTranslation.new(reason:, next_step:, location: file || "an unknown place", unsteady: true)
+        step = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
+        claims = result.claims.map { |claim| Claim.new(on: claim.on, rule: claim.rule, steps: [*claim.steps, step]) }
+        Result.new(claims:, search: result.search, levels: result.levels.unanswered(Levels::Unsteady.new(reason:, next_step:)))
+      end
+
+      # One search and one proof of the modules.
+      def self.attempt(modules, bounds, levels, z3, watch)
+        reached = Reached.new
+        search = Search.run(*modules, bounds:, watch:) { |system, steps| reached.add(system, steps) }
+        judged = case levels
+                 when Search::Result then levels
+                 when bounds then search
+                 else Search.run(*modules, bounds: levels, watch:)
+                 end
+        new(modules, search, reached, z3, judged, watch:).run
+      end
+
+      # What of Ruby's own a check stands on: why no code can be followed, and what answers for Integer and String. A
+      # module that was mixed in, and a method that was added or that one of them now has for itself, change no method
+      # that is looked at, and what was walked before didn't stop at them.
+      def self.stood_on
+        types = [Integer, String].map do |type|
+          owners = (type.instance_methods + type.private_instance_methods).to_h { |name| [name, type.instance_method(name).owner] }
+          [type.ancestors, owners]
+        end
+        [Prover::Exploration.refusal, *types]
+      end
+      private_class_method :attempt, :none_read, :unanswered, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
@@ -82,7 +155,8 @@ module Pinky
                                   next_step: "take it out, and compute the fields in evolve", location: aggregate.name || "an aggregate")
       end
 
-      def initialize(modules, search, reached, solver, judged)
+      def initialize(modules, search, reached, solver, judged, watch: Unwatched)
+        @watch = watch
         @search = search
         @judged = judged
         @reached = reached
@@ -105,17 +179,24 @@ module Pinky
 
       def run
         @assumed = {}
+        @watch.proving(@aggregates.sum { |aggregate| writing(aggregate).sum { |o| about(aggregate).size + o.postconditions.size } })
         claims = @aggregates.flat_map do |aggregate|
-          # A read changes nothing, so it can't break a rule.
-          writing = @operations.select { |o| o.aggregate == aggregate && o.verb != :reads }
-          about_state = [*aggregate.invariants, aggregate.machine].compact.map { |rule| on_state(aggregate, rule, writing) }
+          writing = writing(aggregate)
+          about_state = about(aggregate).map { |rule| on_state(aggregate, rule, writing) }
           about_state + writing.flat_map { |o| o.postconditions.map { |rule| Claim.new(on: o, rule:, steps: [step(o, rule)]) } }
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
+        @watch.leveling
         Result.new(claims:, search: @search, levels: levels(claims))
       end
 
       private
+
+      # A read changes nothing, so it can't break a rule.
+      def writing(aggregate) = @operations.select { |operation| operation.aggregate == aggregate && operation.verb != :reads }
+
+      # The rules about an aggregate's state.
+      def about(aggregate) = [*aggregate.invariants, aggregate.machine].compact
 
       # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26).
       def levels(claims)
@@ -124,7 +205,8 @@ module Pinky
         vacuity = Vacuity.new(@solver)
         vacuous = @aggregates.flat_map { |aggregate| vacuity.contradictory(aggregate) + vacuity.true_invariants(aggregate) } +
                   @operations.flat_map { |operation| vacuity.never_passes(operation) + vacuity.true_postconditions(operation) }
-        Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:).levels
+        Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations, vacuity:, vacuous:,
+                     solver: @solver).levels
       end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
@@ -174,6 +256,11 @@ module Pinky
       def unproved(gap) = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
 
       def step(operation, rule)
+        from = Unwatched.now
+        judge(operation, rule).tap { |step| @watch.judged(operation, step.paths, Unwatched.now - from) }
+      end
+
+      def judge(operation, rule)
         gap = Proof.own_making(operation.aggregate) if operation.verb != :creates
         return Step.new(operation:, findings: [violation(operation, rule)].compact.map { |found| searched(found) }, gaps: [gap], paths: 0, questions: 0) if gap
 
@@ -246,4 +333,5 @@ require_relative "proof/reached"
 require_relative "proof/induction"
 require_relative "proof/samples"
 require_relative "proof/vacuity"
+require_relative "proof/tried_texts"
 require_relative "proof/leveling"

@@ -1,0 +1,40 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        type called = singleton(Operation) | singleton(Flow)
+
+        class Checked < Data
+          attr_reader modules: Array[Pinky::Module]
+          attr_reader together: Array[Pinky::Module]
+          attr_reader proof: Proof::Result
+          attr_reader progress: Progress
+
+          def self.new: (modules: Array[Pinky::Module], together: Array[Pinky::Module], proof: Proof::Result, progress: Progress) -> instance
+          def levels: () -> Levels
+          def search: () -> Search::Result
+          def rules: () -> Array[Levels::Guarantee]
+          def vacuous: () -> Array[Vacuous]
+          def claims: () -> Array[Proof::Claim]
+          def further: (Array[Vacuous::cause] cause) -> String
+          def bounds: () -> Search::Bounds
+          def limits_only: () -> String?
+          def two_limits?: (called called) -> bool
+          def own?: (Class declared) -> bool
+        end
+
+        def self.run: (Array[String] arguments) -> Integer
+        def self.short: (String text) -> String
+        def self.load_app: () -> void
+        def self.results: (Array[Settings::Planned] planned) -> Array[Checked]
+        def self.planned: (String? name, ?String command) -> Array[Settings::Planned]
+        private def self.no_module: (String name, Array[Pinky::Module] modules, String command) -> bot
+        def self.called: (Pinky::Module mod) -> Array[called]
+        private def self.calls?: (Pinky::Module mod) -> bool
+        private def self.check: (Settings::Planned planned) -> Checked
+        private def self.undisturbed: () { () -> Array[Checked] } -> Array[Checked]
+        private def self.told: (Exception error, String otherwise) -> [String, String]
+      end
+    end
+  end
+end
