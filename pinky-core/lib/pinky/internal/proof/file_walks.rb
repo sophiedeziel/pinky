@@ -4,17 +4,33 @@ module Pinky
   module Internal
     class Proof
       # Walks what no rule's walk covers, only so that a file which that code reads is heard (#244): the check then gives
-      # no answer (#229). Nothing else comes of these walks, so what stops one takes nothing away, and what comes after the
-      # stop isn't seen (#272). No clock ends them: the paths of a walk and the combinations of a flow are counted.
+      # no answer (#229). What stops one of these walks takes nothing away, and what comes after the stop isn't seen
+      # (#272). Only the limit on the paths of one walk does (`past`): it is a count, and no clock ends them.
       #
       # It runs the app's code, so it is called inside Ending.refused, as the proof is.
       class FileWalks
-        # How many combinations of its aggregates' statuses, before and after, one rule of a flow is walked with. The ones
-        # past that aren't walked (#272).
-        MAX_COMBINATIONS = 1_000
+        # What an aggregate of a flow looks like before or after it, made when a rule first asks for it, for FlowRun::Seen.
+        class Side
+          def initialize(names, &make)
+            @names = names
+            @make = make
+            @made = {}
+          end
+
+          def key?(name) = @names.include?(name)
+          def keys = @names
+
+          def fetch(name)
+            @made.fetch(name) { @made[name] = @make.call(name) }
+          end
+        end
+
+        # What has more paths than one walk follows, or nil.
+        attr_reader :past
 
         def initialize(solver)
           @solver = solver
+          @past = nil
         end
 
         # Its guards, `decide`, `evolve` and computed answers, from each status.
@@ -23,7 +39,7 @@ module Pinky
           creates = operation.verb == :creates
           (creates ? [nil] : statuses(kind)).each do |status|
             state = Unknowns.new("state", creates ? [] : kind.fields)
-            walk([state, Unknowns.new("input", operation.input.fields)]) do |fields, values|
+            walk(operation.to_s, [state, Unknowns.new("input", operation.input.fields)]) do |(fields, values)|
               before = Proof.state(kind, fields, status) unless creates
               Transition.new(operation).judge(before, operation.input.new(**values))
             end
@@ -37,7 +53,7 @@ module Pinky
           return if where.nil? && listing.answers.values.compact.empty?
 
           statuses(kind).each do |status|
-            walk([Unknowns.new("state", kind.fields), Unknowns.new("input", listing.input.fields)]) do |fields, values|
+            walk(listing.to_s, [Unknowns.new("state", kind.fields), Unknowns.new("input", listing.input.fields)]) do |(fields, values)|
               state = Proof.state(kind, fields, status)
               next if where && !where.holds?(*[state, (listing.input.new(**values) if listing.input.fields.any?)].compact)
 
@@ -46,9 +62,10 @@ module Pinky
           end
         end
 
-        # Each of its `ensures`, with every combination of the statuses that its aggregates can have before and after. The
-        # limits of the fields go to the solver: asked by the code, each is a path of its own, and a flow has the fields of
-        # all its aggregates twice.
+        # Each of its `ensures`, in one walk. Which status an aggregate has, before and after, is a question of the walk,
+        # asked when the rule first reads it: only the statuses that the code reads multiply its paths. The limits of the
+        # fields go unasked: asked by the code, each is a path of its own, and a flow has the fields of all its aggregates
+        # twice.
         def flow(flow)
           return if flow.postconditions.empty?
 
@@ -56,36 +73,47 @@ module Pinky
           kinds = flow.parts.to_h { |part| [part.aggregate_name, part.operation.aggregate] }
           created = flow.parts.select { |part| part.operation.verb == :creates }.map(&:aggregate_name)
           hidden, names = kinds.keys.partition { |name| plan.sights.fetch(name).hidden? }
-          sides = names.flat_map { |name| [created.include?(name) ? [nil] : statuses(kinds.fetch(name)), statuses(kinds.fetch(name))] }
-          flow.postconditions.each do |rule|
-            combinations(sides).each do |statuses|
-              states = names.flat_map do |name|
-                fields = kinds.fetch(name).fields
-                [Limited.new("before_#{name}", created.include?(name) ? [] : fields), Limited.new("after_#{name}", fields)]
-              end
-              walk([*states, Limited.new("input", plan.input.fields)]) do |*values|
-                given = input_of(plan, values.pop)
-                before, after = [0, 1].map do |side|
-                  names.each_with_index.to_h do |name, at|
-                    [name, side == 0 && created.include?(name) ? nil : sight_of(plan, kinds.fetch(name), name, values.fetch(at * 2 + side), statuses.fetch(at * 2 + side))]
-                  end
-                end
-                rule.holds?(Seen.new(before.to_h, hidden, []), Seen.new(after.to_h, hidden, []), given)
-              end
-            end
-          end
+          names.each { |name| sight(flow, plan, kinds.fetch(name), name) }
+          flow.postconditions.each { |rule| ensures(flow, rule, kinds, names, hidden, created) }
         end
 
         private
 
-        # The first MAX_COMBINATIONS of one value from each list, made as they are asked for.
-        def combinations(lists)
-          first, *rest = lists
-          return [[]] unless first
+        # What the reads of another module answer is computed in every call, whether a rule asks for it or not.
+        def sight(flow, plan, kind, name)
+          return if plan.sights.fetch(name).own?
 
-          rest.reduce(first.map { |one| [one] }.lazy) do |made, list|
-            made.flat_map { |some| list.map { |one| [*some, one] } }
-          end.first(MAX_COMBINATIONS)
+          statuses(kind).each do |status|
+            walk(flow.to_s, [Limited.new("sight_#{name}", kind.fields)]) { |(fields)| sight_of(plan, kind, name, fields, status) }
+          end
+        end
+
+        def ensures(flow, rule, kinds, names, hidden, created)
+          plan = flow.plan
+          states = names.flat_map do |name|
+            fields = kinds.fetch(name).fields
+            [Limited.new("before_#{name}", created.include?(name) ? [] : fields), Limited.new("after_#{name}", fields)]
+          end
+          chosen = names.flat_map { |name| [:"status_before_#{name}", :"status_after_#{name}"] }
+          walk(flow.to_s, [*states, Limited.new("input", plan.input.fields)], chosen) do |values, choices|
+            given = input_of(plan, values.fetch(states.size))
+            sides = [0, 1].map do |side|
+              Side.new(names) do |name|
+                next if side == 0 && created.include?(name)
+
+                at = names.index(name).to_i * 2 + side
+                kind = kinds.fetch(name)
+                sight_of(plan, kind, name, values.fetch(at), one_of(statuses(kind), choices.fetch(at)))
+              end
+            end
+            rule.holds?(Seen.new(sides.fetch(0), hidden, []), Seen.new(sides.fetch(1), hidden, []), given)
+          end
+        end
+
+        # One of the statuses, asked of the walk: every one of them takes a path.
+        def one_of(statuses, choice)
+          at = (0...(statuses.size - 1)).find { |index| choice == index }
+          statuses.fetch(at || (statuses.size - 1))
         end
 
         # One aggregate of a flow, with these fields in this status, as the flow's rules see it.
@@ -103,11 +131,13 @@ module Pinky
           named.empty? ? [nil] : named
         end
 
-        def walk(unknowns)
-          @solver.paths(*unknowns.flat_map(&:names)) do |*integers|
+        # The block is given what stands for each list of unknowns, and for each of the `chosen` numbers.
+        def walk(subject, unknowns, chosen = [])
+          paths = @solver.paths(*unknowns.flat_map(&:names), *chosen) do |*integers|
             values = unknowns.map { |one| one.symbolic(integers.shift(one.names.size)) }
-            Ending.watched { Current.judging { yield(*values) } } if values.none?(&:nil?)
+            Ending.watched { Current.judging { yield(values, integers) } } if values.none?(&:nil?)
           end
+          @past ||= subject if paths.size > Prover::Exploration::MAX_PATHS
         end
       end
     end

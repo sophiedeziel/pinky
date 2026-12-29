@@ -36,9 +36,10 @@ module Pinky
         # Why no rule is proved when a walk stopped, or nil: a gap of Pinky's (#236). Known once `levels` was asked.
         attr_reader :elsewhere
 
-        def levels
+        # `past` is the gap of a walk for files that was left at its limit (FileWalks), or nil.
+        def levels(past = nil)
           # Before the rules are leveled, so that every one of them hears it.
-          @elsewhere = stopped_elsewhere
+          @elsewhere = stopped_elsewhere || past
           rules = @claims.map { |claim| guarantee(claim) }
           Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end

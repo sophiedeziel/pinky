@@ -47,12 +47,19 @@ module Pinky
       def seen: (Hash[Symbol, Aggregate?] states, Array[Symbol] split) -> Seen
     end
 
+    # What Seen asks its aggregates of: a Hash, or what makes each one when a rule asks (Proof::FileWalks::Side).
+    interface _States
+      def key?: (Symbol name) -> bool
+      def fetch: (Symbol name) -> Object?
+      def keys: () -> Array[Symbol]
+    end
+
     class Seen < BasicObject
-      @states: Hash[Symbol, Object?]
+      @states: _States
       @hidden: Array[Symbol]
       @split: Array[Symbol]
 
-      def initialize: (Hash[Symbol, Object?] states, Array[Symbol] hidden, Array[Symbol] split) -> void
+      def initialize: (_States states, Array[Symbol] hidden, Array[Symbol] split) -> void
       def method_missing: (Symbol name, *top args) -> Object?
     end
   end

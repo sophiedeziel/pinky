@@ -235,11 +235,21 @@ module Pinky
                                 vacuity:, vacuous:, solver: @solver)
         made = leveling.levels
         # Last, so that nothing which these walks leave behind in the app's objects reaches a level.
-        walk_for_files
+        past = walk_for_files
+        # A walk that was left at its limit takes proved away, as a stop in a rule's walk does.
+        made = leveling.levels(past_limit(past)) if past
         [made, leveling.elsewhere]
       end
 
-      # A file that the app's code reads in a walk that no rule makes leaves no answer too (FileWalks).
+      def past_limit(subject)
+        PinkyGap.new("Not proved: #{subject} has more than the #{Prover::Exploration::MAX_PATHS} paths that one walk " \
+                     "follows. A file that the code would load on the paths left was never read, and could change what " \
+                     "this rule rests on. This is a gap in Pinky, so the rule still passes: asking fewer questions of " \
+                     "values there brings proved back.")
+      end
+
+      # A file that the app's code reads in a walk that no rule makes leaves no answer too (FileWalks). What has more
+      # paths than one walk follows, or nil.
       def walk_for_files
         walks = FileWalks.new(@solver)
         @solver.unnoted do
@@ -247,6 +257,7 @@ module Pinky
           @listings.each { |listing| walks.listing(listing) }
           @flows.each { |flow| walks.flow(flow) }
         end
+        walks.past
       end
 
       # Whether no rule's walk runs the operation: a read, one on an aggregate with no rules that has no postcondition, or
