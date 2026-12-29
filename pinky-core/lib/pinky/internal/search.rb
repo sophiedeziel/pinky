@@ -195,9 +195,7 @@ module Pinky
         over.each_key { |kind| @record.full(flow, kind) }
         return [] unless over.empty?
 
-        flow.plan.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
-        end
+        inputs(flow, flow.plan.input.fields, system)
       end
 
       private
@@ -266,10 +264,17 @@ module Pinky
               else
                 system.keys.select { |id| id.kind == operation.aggregate }.map { |id| { operation.id_name => id } }
               end
-        inputs = operation.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        own.product(inputs(operation, operation.input.fields, system, own.size)).map { |id, input| { **id, **input } }
+      end
+
+      # Every input there is with the values that each field is given. How many calls that makes, one for each of `ids` too,
+      # is told before the list is made: with many fields it can take all the memory there is.
+      def inputs(called, fields, system, ids = 1)
+        given = fields.map { |field| choices(field, system) }
+        @watch.trying(called, given.map(&:size).reduce(ids, :*))
+        fields.zip(given).reduce([no_values]) do |all, (field, values)|
+          all.flat_map { |input| (values || []).map { |value| { **input, field.name => value } } }
         end
-        own.product(inputs).map { |id, input| { **id, **input } }
       end
 
       def no_values = {}

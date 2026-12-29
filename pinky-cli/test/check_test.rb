@@ -280,6 +280,26 @@ class CheckTest < Minitest::Test
     assert_match(/states so far.*\n.*so all of CheckTest::Counted is checked again\.\n\z/, err)
   end
 
+  # printfarm's RegisterPrinter has 14 fields (#232). The list of its inputs is never made here: what is told of it stops
+  # the search first.
+  def test_a_call_with_too_many_inputs_is_said_before_they_are_made
+    told = nil
+    watch = Internal::Unwatched.dup
+    watch.define_singleton_method(:trying) { |called, calls| throw :told, told = [called, calls] }
+    catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS, watch:) }
+    assert_equal [Wide::Register, 4**14], told
+
+    planned = Internal::CLI::Settings.new("", [Wide]).searches.first
+    _, err = capture_io { 2.times { Check::Progress.new(planned, [Counted]).tap { |progress| 2.times { progress.trying(*told) } } } }
+    assert_equal 2, err.scan("Next: ").size
+    assert_match(/\ACheckTest::Wide::Register can be called in 268,435,456 ways from one state.* very long, and a lot of memory\.\n/, err)
+    assert_match(/\nNext: press Ctrl-C to stop it, then check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
+
+    _, alone = capture_io { Check::Progress.new(planned).trying(*told) }
+    assert_match(/\nNext: press Ctrl-C to stop it\.\n\z/, alone)
+    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000) }
+  end
+
   def test_the_slowest_operation_comes_first
     planned = Internal::CLI::Settings.new("", [Counted]).searches.first
     progress = Check::Progress.new(planned)
@@ -318,6 +338,24 @@ class CheckTest < Minitest::Test
 
     _, err = capture_io { 2.times { progress.reached(12_345, 3) } }
     assert_equal "Searching CheckTest::Counted: 12,345 states so far, 3 of 5 steps covered.\n", err
+  end
+
+  module Wide
+    extend Pinky::Module
+    exposes :register
+
+    class Registered < Pinky::Event; end
+
+    class Printer < Pinky::Aggregate
+      evolve { creates(Registered) { |_| new } }
+    end
+
+    class Register < Pinky::Operation
+      creates Printer
+      emits Registered
+      input { 14.times { |at| field :"size_#{at}", Integer } }
+      def decide(_input) = [Registered.new]
+    end
   end
 
   module Counted

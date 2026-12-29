@@ -82,7 +82,7 @@ module Pinky
         # `levels:` is left out, so that the proof makes every search itself: when the app's code changes what a check stands
         # on, it makes them all again (#198).
         def self.check(planned)
-          progress = Progress.new(planned)
+          progress = Progress.new(planned, (App.modules - planned.together).select { |mod| calls?(mod) })
           # escape: Steep doesn't narrow a Ruby module by the module it extends.
           proof = Proof.run(*(_ = planned.together), bounds: planned.bounds, watch: progress)
           Checked.new(modules: planned.modules, together: planned.together, proof:, progress:)
