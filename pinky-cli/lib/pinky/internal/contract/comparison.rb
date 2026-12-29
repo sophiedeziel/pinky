@@ -58,15 +58,14 @@ module Pinky
           @app = app
         end
 
-        # Every change, the breaking ones first.
+        # Every change, the breaking ones first. Each difference has a line of its own, whatever else changed: one that no
+        # line named would be hidden by any other.
         def changes
           @changes = none
           compare_calls
           compare_rules
           compare_search
           compare_shown
-          # A difference is never passed over in silence.
-          add(:shown, nil, "something else changed, such as the order of its inputs or its moves") if @changes.empty? && @before != @after
           @changes.each_with_index.sort_by { |change, at| [KINDS.index(change.kind) || 0, at] }.map(&:first)
         end
 
@@ -91,11 +90,19 @@ module Pinky
 
         def pair(one, other) = [one, other]
 
+        # The order of what is on both sides, which nothing else says.
+        def compare_order(where, what, before, after)
+          was = before & after
+          now = after & before
+          add(:shown, where, "the order of #{what} was #{was.join(", ")}, and is now #{now.join(", ")}") unless was == now
+        end
+
         def compare_calls
           gone, added, both = match(@before.calls, @after.calls) { |one| one.name }
           gone.each { |call| add(:breaking, call.name, "it is no longer exposed", protected_by(call.guards)) }
           added.each { |call| add(:compatible, call.name, "it is new, and exposed to #{call.to}") }
           both.each { |was, now| compare_call(was, now) }
+          compare_order(nil, "its calls", @before.calls.map(&:name), @after.calls.map(&:name))
         end
 
         def compare_call(was, now)
@@ -124,6 +131,7 @@ module Pinky
             compare_limits(now.name, before, after)
             compare_tried(now.name, before, after)
           end
+          compare_order(now.name, "its inputs", was.inputs.map(&:name), now.inputs.map(&:name))
         end
 
         # An id of any aggregate takes more than the id of one. Any other change of type refuses what was given before.
@@ -157,21 +165,21 @@ module Pinky
           return if before.tried.nil? || after.tried.nil? || before.type != after.type
 
           remembered = before.tried + (before.not_allowed || [])
-          lost = (remembered - after.tried).select { |value| allowed?(after, value) }
+          lost = (remembered - after.tried).select { |value| after.allows?(value) }
           if lost.any?
             add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow", linked_rules)
           end
           forgotten = remembered - after.tried - (after.not_allowed || []) - lost
-          return if forgotten.empty?
-
-          add(:weakening, name, "the file no longer remembers that #{written(forgotten)} was tried for the input #{after.name}, " \
-                                "so nothing would notice if its limits allow it again")
-        end
-
-        def allowed?(field, value)
-          return true unless value.is_a?(Integer)
-
-          (field.min.nil? || value >= field.min.to_i) && (field.max.nil? || value <= field.max.to_i)
+          if forgotten.any?
+            add(:weakening, name, "the file no longer remembers that #{written(forgotten)} was tried for the input #{after.name}, " \
+                                  "so nothing would notice if its limits allow it again")
+          end
+          more = after.tried - before.tried
+          add(:compatible, name, "the search now tries #{written(more)} for the input #{after.name}") if more.any?
+          unheard = (after.not_allowed || []) - remembered
+          add(:shown, name, "the file remembers #{written(unheard)} for the input #{after.name}, which the one before doesn't have") if unheard.any?
+          compare_order(name, "the values tried for the input #{after.name}", before.tried, after.tried)
+          compare_order(name, "the values remembered for the input #{after.name}", before.not_allowed || [], after.not_allowed || [])
         end
 
         def written(values) = values.map(&:inspect).join(", ")
@@ -185,6 +193,7 @@ module Pinky
 
             add(:breaking, now.name, "its answer #{after.name} was #{typed(before)}, and is now #{typed(after)}")
           end
+          compare_order(now.name, "its answers", was.answers.map(&:name), now.answers.map(&:name))
         end
 
         # A guard is known by its operation and its sentence, so a reworded one is one gone and one new. Two parts of a flow
@@ -194,6 +203,8 @@ module Pinky
           gone.each { |guard, _| add(:compatible, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is gone", protected_by([guard])) }
           added.each { |guard, _| add(:breaking, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is new, and refuses with :#{guard.refusal}") }
           both.each { |(before, _), (after, _)| compare_guard(now.name, before, after) }
+          before, after = [was, now].map { |call| counted(call.guards).map { |guard, nth| "#{guard.sentence.inspect} of #{guard.operation}#{" (#{nth})" if nth > 1}" } }
+          compare_order(now.name, "its guards", before || [], after || [])
         end
 
         def counted(guards)
@@ -214,6 +225,7 @@ module Pinky
           let_through = now - was
           add(:breaking, name, "#{after.operation} is now refused in the status #{refused.join(", ")}") if refused.any?
           add(:compatible, name, "#{after.operation} is now accepted in the status #{let_through.join(", ")}") if let_through.any?
+          compare_order(name, "the statuses of #{after.operation}", was, now)
         end
 
         # The codes, and the order they are judged in, once those that are gone are left out.
@@ -273,7 +285,10 @@ module Pinky
           end
           _, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
           both.each do |(before, _), (after, _)|
-            _, _, inputs = match(before.takes, after.takes) { |one| one.name }
+            gone, added, inputs = match(before.takes, after.takes) { |one| one.name }
+            gone.each { |one| add(:shown, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one)}") }
+            added.each { |one| add(:shown, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one)}") }
+            compare_order(now.name, "what #{after.operation} takes", before.takes.map(&:name), after.takes.map(&:name))
             inputs.each do |one, other|
               next if source(one, was.parts) == source(other, now.parts)
 
@@ -304,6 +319,8 @@ module Pinky
           gone.each { |rule| add(:weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is gone") }
           added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level)}") }
           both.each { |was, now| compare_rule(was, now) }
+          before, after = [@before, @after].map { |contract| contract.rules.map { |rule| "#{rule.sentence.inspect} of #{rule.on} (#{rule.kind})" } }
+          compare_order(nil, "its rules", before || [], after || [])
         end
 
         # A level that this version doesn't know is never a pass (RFC 0007), even when it is the same on both sides.
@@ -335,12 +352,16 @@ module Pinky
           compare_bound("per_kind:", was.per_kind, now.per_kind)
           compare_bound("states:", was.states, now.states)
           compare_bound("steps covered", was.steps_covered, now.steps_covered)
+          # Not judged by itself: a search with more steps can stop early and have covered as many (RFC 0012).
+          add(:shown, "search", "it #{finished(was)}, and now it #{finished(now)}") unless was.exhausted == now.exhausted
           return if was.values == now.values
 
           # Only going back to samples is known to try no less.
           more = [was.values, now.values] == %w[field_limits field_limits_and_samples]
           add(more ? :compatible : :weakening, "search", "values: went from #{was.values} to #{now.values}")
         end
+
+        def finished(search) = search.exhausted ? "finished" : "stopped early"
 
         def compare_bound(name, before, after)
           return if before == after
@@ -367,6 +388,7 @@ module Pinky
           both.each do |was, now|
             add(:shown, where, "#{what} #{now.name} was #{told.call(was)}, and is now #{told.call(now)}") unless told.call(was) == told.call(now)
           end
+          compare_order(where, "#{what.delete_prefix("the ")}s", before.map { |one| one.name }, after.map { |one| one.name })
         end
 
         def said(text) = text.empty? ? "" : ": #{text}"
@@ -378,6 +400,7 @@ module Pinky
           after = moves(now)
           (before - after).each { |move| add(:shown, now.name, "its machine no longer has #{move}") }
           (after - before).each { |move| add(:shown, now.name, "its machine now has #{move}") }
+          compare_order(now.name, "its machine's lines", before, after)
         end
 
         def moves(aggregate)

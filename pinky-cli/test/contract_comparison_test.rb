@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "json"
 require "pinky-cli"
 
 # Comparing two contracts (#27; RFC 0008, "Comparing two contracts"; RFC 0012, "In the contract"; RFC 0016, "The ratchet"
@@ -176,7 +177,7 @@ class ContractComparisonTest < Minitest::Test
       assert_equal %i[compatible], kinds(searched(bound => higher)), bound
     end
     # RFC 0012: raising steps: is no weakening when the search then stops with as many covered.
-    assert_equal %i[compatible], kinds(searched(steps: 6, exhausted: false))
+    assert_equal %i[shown compatible], kinds(searched(steps: 6, exhausted: false))
   end
 
   # Even when it then covers more steps.
@@ -194,17 +195,17 @@ class ContractComparisonTest < Minitest::Test
     ten = units[10, [1, 2, 9, 10]]
     changes = changes(orders(calls: [ten], rules: [rule("a")]), orders(calls: [units[20, [1, 2, 19, 20]]], rules: [rule("a")]))
 
-    assert_equal %i[weakening compatible], kinds(changes)
+    assert_equal %i[weakening compatible compatible], kinds(changes)
     assert_match(/no longer tries 9, 10 for the input units/, changes.first.message)
     assert_equal ["a"], changes.first.related.map { |related| related.rule.sentence }
     # Every value is kept.
-    assert_equal %i[compatible], kinds(between(ten, units[20, [1, 2, 9, 10, 19, 20]]))
+    assert_equal %i[compatible compatible], kinds(between(ten, units[20, [1, 2, 9, 10, 19, 20]]))
     # The limits no longer allow them, and the file remembers.
     two = units[2, [1, 2], [9, 10]]
     assert_equal %i[breaking], kinds(between(ten, two))
     assert_equal %i[breaking weakening], kinds(between(ten, units[2, [1, 2]]))
     # From 10 to 2, and then to 20.
-    assert_equal %i[weakening compatible], kinds(between(two, units[20, [1, 2, 19, 20]]))
+    assert_equal %i[weakening compatible compatible], kinds(between(two, units[20, [1, 2, 19, 20]]))
   end
 
   def test_the_rules_of_every_linked_module_are_named_when_a_value_is_lost
@@ -266,10 +267,70 @@ class ContractComparisonTest < Minitest::Test
     assert_equal %i[shown shown], kinds(changes(orders(aggregates: [order[10, "sent"]]), orders(aggregates: [order[10, "gone"]])))
   end
 
-  def test_a_difference_that_nothing_else_names_is_shown
+  # The inputs in another order and a constant, each alone and then together.
+  def test_an_order_that_changed_is_named_beside_another_change
     one, two = field("units"), field("rate")
+    before = orders(calls: [place(inputs: [one, two])])
+    turned = before.with(calls: [place(inputs: [two, one])])
+    constant = { constants: [Contract::Constant.new(name: "MOST", value: "10")] }
+    order, most = changes(before, turned), changes(before, before.with(**constant))
 
-    assert_equal %i[shown], kinds(between(place(inputs: [one, two]), place(inputs: [two, one])))
+    assert_equal ["the order of its inputs was units, rate, and is now rate, units"], order.map(&:message)
+    assert_equal %i[shown], kinds(most)
+    assert_equal order + most, changes(before, turned.with(**constant))
+  end
+
+  # A file of the ferry company, with what it lacks: remembered values, an accepted level, and two statuses.
+  FERRY = JSON.parse(File.read(File.expand_path("support/crossings.contract.json", __dir__))).tap do |held|
+    held["calls"].first["inputs"][1].merge!("min" => 1, "max" => 2, "not_allowed" => [9, 10])
+    held["calls"].find { |call| call["name"] == "depart" }["guards"][0]["statuses"] = %w[boarding late]
+    held["rules"][0].merge!("level" => "searched", "accept" => "searched", "because" => "for now")
+    held["constants"] = [{ "name" => "LEAST", "value" => "1" }, { "name" => "MOST", "value" => "9" }]
+  end
+
+  # Every place in the file: the path to each value, and to each list.
+  def places(held, path = [])
+    inside = held.is_a?(Hash) ? held.keys : (held.is_a?(Array) ? held.each_index.to_a : [])
+    [path, *inside.flat_map { |key| places(held[key], [*path, key]) }]
+  end
+
+  # The file with one edit at each place: a value changed, a key or an entry taken out, two entries turned around.
+  def edits
+    places(FERRY).reject(&:empty?).flat_map do |path|
+      *above, key = path
+      %i[change remove turn].filter_map do |edit|
+        copy = Marshal.load(Marshal.dump(FERRY))
+        home = above.reduce(copy) { |held, step| held[step] }
+        value = home[key]
+        case edit
+        when :remove then home.is_a?(Hash) ? home.delete(key) : home.delete_at(key)
+        when :turn then value.is_a?(Array) && value.uniq.size > 1 ? value.rotate!(1) : next
+        else home[key] = { String => "other", Integer => value.is_a?(Integer) ? value + 1 : 0, TrueClass => false }[value.class] || next
+        end
+        [[edit, *path].join(" "), copy]
+      end
+    end
+  end
+
+  def read(held)
+    Contract.read(JSON.generate(held), "Crossings")
+  rescue Contract::Unreadable
+    nil
+  end
+
+  # No edit that still reads goes unnamed, also beside another one, which alone would hide it.
+  def test_every_edit_of_a_file_is_named_alone_and_beside_another
+    before = read(FERRY)
+    beside = Contract::Event.new(name: "Zed", fields: [])
+    seen = edits.filter_map do |what, held|
+      after = read(held) or next
+      refute_equal before, after, what
+      refute_empty changes(before, after), what
+      assert_operator changes(before, after.with(events: [*after.events, beside])).size, :>, 1, what
+      what
+    end
+
+    assert_operator seen.size, :>, 200
   end
 
   def test_a_module_that_is_gone_or_new

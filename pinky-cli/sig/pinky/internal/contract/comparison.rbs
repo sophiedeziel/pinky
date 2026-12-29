@@ -47,6 +47,7 @@ module Pinky
         def add: (change_kind kind, String? where, String message, ?Array[Related] related) -> void
         def match: [T] (Array[T] before, Array[T] after) { (T) -> Object } -> [Array[T], Array[T], Array[[T, T]]]
         def pair: [T] (T one, T other) -> [T, T]
+        def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after) -> void
         def compare_calls: () -> void
         def compare_call: (Call was, Call now) -> void
         def article: (String kind) -> String
@@ -56,7 +57,6 @@ module Pinky
         def compare_limits: (String name, Field before, Field after) -> void
         def limited: (Symbol limit, Integer? number) -> String
         def compare_tried: (String name, Field before, Field after) -> void
-        def allowed?: (Field field, tried value) -> bool
         def written: (Array[tried] values) -> String
         def compare_answers: (Call was, Call now) -> void
         def compare_guards: (Call was, Call now) -> void
@@ -80,6 +80,7 @@ module Pinky
         def leveled: (String level) -> String
         def accepted: (Rule rule) -> String
         def compare_search: () -> void
+        def finished: (Search search) -> String
         def compare_bound: (String name, Integer before, Integer after) -> void
         def compare_shown: () -> void
         def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where) { (T) -> String } -> void
