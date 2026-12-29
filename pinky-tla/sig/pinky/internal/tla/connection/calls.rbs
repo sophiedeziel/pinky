@@ -24,6 +24,8 @@ module Pinky
           NEIGHBOURS: String
           LISTS: Array[String]
           LATER: String
+          FORM: String
+          OWN_WORDS: Array[String]
 
           @spec: Spec
           @links: Links
@@ -32,16 +34,21 @@ module Pinky
           @whole: Expansion
           @kept: Expansion
           @root: Spec::Unit
+          @shapes: Shapes
+          @remarks: Array[String]
           @problems: Array[problem]
           @used: Hash[Spec::Unit, Expansion::Place]
 
           def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed) -> void
           def problems: () -> Array[problem]
           def unchecked: () -> Array[String]
+          def remarks: () -> Array[String]
 
           private
 
           def resting: (Expansion::Place place) -> Array[[Spec::Unit, Spec::Definition, Array[String]]]
+          def refuse_own_words: () -> void
+          def name_absent_flows: (Hash[String, Array[Branch]] read, Hash[String, Hash[String, Array[Branch]]] theirs) -> void
           def refuse_copies: () -> void
           def compare_rules: () -> void
           def compare_with_code: (Array[Branch] here) -> void
@@ -50,6 +57,8 @@ module Pinky
           def used: () -> Hash[Spec::Unit, Expansion::Place]
           def named: (Spec::Unit unit, String called) -> Named
           def shown: (Named named) -> String
+          def lists: (Expansion::Place place) -> Hash[String, Array[Branch]]
+          def check_next: (Expansion::Place place) -> void
           def branches: (String list, Expansion::Place place) -> Array[Branch]
           def split: (Spec::Expression body) -> Array[Spec::Expression]
           def branch: (Spec::Expression body, Expansion::Place place, String list) -> Branch?
@@ -64,9 +73,10 @@ module Pinky
           def changes: (Integer number) -> Array[String]
           def whole_effect: (Branch branch) -> void
           def by_its_parts: (Branch branch) -> void
+          def part_of: (Expansion::Node node) -> String?
           def asked_for: (Integer number) -> Array[Expansion::Node]
           def made_by?: (String home, String variable, Integer number) -> bool
-          def compare_calls: (Array[Branch] here) -> void
+          def compare_calls: (Array[Branch] here, Hash[String, Hash[String, Array[Branch]]] theirs) -> void
           def compare: (Branch here, Branch? theirs, bool used) -> void
           def made: (Integer number) -> Integer
           def bare: (Integer number) -> Integer

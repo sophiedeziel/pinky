@@ -20,6 +20,7 @@ module Pinky
         def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
         def check: (String folder) -> void
         def unchecked: () -> Array[String]
+        def remarks: () -> Array[String]
 
         private
 

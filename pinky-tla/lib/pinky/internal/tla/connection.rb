@@ -43,6 +43,10 @@ module Pinky
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.
         def unchecked = @calls.unchecked
 
+        # What the connection rests on and nobody has checked: a rule that isn't written yet, an environment that is narrower than it may
+        # be, a flow that no spec has whole.
+        def remarks = @calls.remarks
+
         # A module's name as a spec writes it.
         def self.written(mod) = mod.name.to_s.gsub("::", "_")
 
@@ -82,7 +86,9 @@ module Pinky
         private
 
         def next_step(problems)
-          return "correct these lines, then run this again." unless problems.all? { |_, _, problem| problem.include?(Calls::LATER) }
+          said = problems.map { |_, _, problem| problem }
+          return "write these the way that pnk export tla does, then run this again." if said.all? { |one| one.include?(Calls::FORM) }
+          return "correct these lines, then run this again." unless said.all? { |one| one.include?(Calls::LATER) }
 
           "check these in the spec of the module that declares them, which has all their records."
         end

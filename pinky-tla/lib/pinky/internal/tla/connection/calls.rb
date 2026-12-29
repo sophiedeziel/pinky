@@ -18,8 +18,10 @@ module Pinky
           Branch = Data.define(:named, :line, :takes, :body, :kept)
           NEIGHBOURS = "Neighbours_change"
           LISTS = %w[Operations Environment].freeze
+          OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
-          private_constant :NEIGHBOURS, :LISTS
+          FORM = "Pinky can't work out this form yet"
+          private_constant :NEIGHBOURS, :LISTS, :OWN_WORDS
 
           # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
           def initialize(spec, links, homes, changed)
@@ -35,6 +37,8 @@ module Pinky
 
           def problems
             @problems = []
+            @remarks = []
+            refuse_own_words
             refuse_copies
             read = lists(@whole.root)
             theirs = used.to_h { |unit, place| [unit.name, lists(place)] }
@@ -50,6 +54,7 @@ module Pinky
             compare_calls(all, theirs)
             compare_neighbours(neighbours)
             compare_with_code(all)
+            name_absent_flows(read, theirs)
             compare_rules
             @problems.uniq
           end
@@ -59,7 +64,31 @@ module Pinky
             used.values.flat_map { |place| resting(place).map { |unit, one, _| "#{unit.name}!#{one.name}" } }.uniq
           end
 
+          # What isn't wrong, and isn't checked either. The report names it.
+          def remarks
+            problems
+            @remarks.uniq
+          end
+
           private
+
+          # These two say what Pinky can't see, so they have to mean the same everywhere.
+          def refuse_own_words
+            @spec.modules.each_value do |unit|
+              unit.definitions.select { |one| OWN_WORDS.include?(one.name) }.each do |one|
+                @problems << [unit.name, one.line, "it has a #{one.name} of its own: take Pinky's, with EXTENDS Pinky, or give this one another name"]
+              end
+            end
+          end
+
+          # A flow that only changes what other modules have is in the spec of the module that declares it, or in none whole.
+          def name_absent_flows(read, theirs)
+            { @root.name => read, **theirs }.each do |home, lists|
+              has = lists.values.flatten.map(&:named)
+              absent = @changed.select { |named, owned| named.home == home && !has.include?(named) && owned.none? { |one| one.home == home } }
+              @remarks.concat(absent.map { |named, _| "#{named} is in the code and not in #{home}.tla, which is the one that can have it whole" })
+            end
+          end
 
           # The rules of a spec that read what this one doesn't have, each with what that is.
           def resting(place)
@@ -186,7 +215,7 @@ module Pinky
             names = given.zip(definition.parameters).to_h
             takes, body = written(@whole, binds, names, inner, place)
             strange = @shapes.effects(body)
-            return (@problems << [place.unit.name, line, "#{inner.value} #{strange}. #{LATER}"]) && nil if strange
+            return (@problems << [place.unit.name, line, "#{inner.value} #{strange}. #{FORM}"]) && nil if strange
 
             _, kept = written(@kept, binds, names, inner, place)
             Branch.new(named: named(place.unit, inner.value.to_s), line:, takes:, body:, kept:)
@@ -406,8 +435,11 @@ module Pinky
             more = changed - without
             wrong(found.fetch(0), "#{NEIGHBOURS} leaves out #{left.join(", ")}") if left.any?
             wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
-            strange = @shapes.neighbours(found.fetch(0).body, without) if left.empty? && more.empty?
-            wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{LATER}") if strange
+            return if left.any? || more.any?
+
+            strange, said = @shapes.neighbours(found.fetch(0).body, without)
+            wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{FORM}") if strange
+            @remarks.concat(said.map { |one| "#{NEIGHBOURS} #{one}" })
           end
 
           # A rule about a state or a step: something that is true or false, and that no action is made of.

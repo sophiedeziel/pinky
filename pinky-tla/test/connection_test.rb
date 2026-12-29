@@ -34,7 +34,27 @@ class ConnectionTest < Minitest::Test
     [" \\cup Passes!HolderIds_given", ""]
   ].freeze
 
-  # Each has what is planted in Crossings, and what the answer has to name.
+  FORGOTTEN = [/^  .*Passes_Renew\(pass_id, rides\)\n/, ""].freeze
+  HOLDS = "  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n"
+  BOARDS = "pass_id \\in Passes!PassIds_given : Board"
+  RULED = "      /\\ \\A member_id \\in crew_member_ids : Crew_Member_rules(new_crew_member[member_id])"
+  ANY_PASS = /Board takes pass_id from another set than the ids that a caller can give: write DOMAIN passes_pass \\cup Passes_PassIds_elsewhere/
+  ON_HOLDERS = [["  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n  /\\ UNCHANGED <<sailing, passes_holder",
+                 "  /\\ Passes!UseRide_allowed(passes_holder, pass_id)\n  /\\ passes_holder' = Passes!UseRide_after(passes_holder, pass_id)\n  /\\ UNCHANGED <<sailing, passes_pass"]].freeze
+
+  # Written in another way, and right.
+  RIGHT = {
+    "as the export writes it" => [],
+    "x' = x in place of UNCHANGED" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "Passes!Renew(pass_id, rides) /\\ sailing' = sailing /\\ crew_member' = crew_member"]],
+    "UNCHANGED first" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "UNCHANGED <<sailing, crew_member>> /\\ Passes!Renew(pass_id, rides)"]],
+    "the values in another order" => [["\\E pass_id \\in Passes!PassIds_given, rides \\in Passes_Renew_rides", "\\E rides \\in Passes_Renew_rides, pass_id \\in Passes!PassIds_given"]],
+    "the values under other names" => [["\\E pass_id \\in Passes!PassIds_given, rides \\in Passes_Renew_rides : Passes_Renew(pass_id, rides)", "\\E one \\in Passes!PassIds_given, two \\in Passes_Renew_rides : Passes_Renew(one, two)"]],
+    "an effect in a LET" => [[HOLDS, "  /\\ (LET used == passes_pass' = Passes!UseRide_after(passes_pass, pass_id) IN used)\n"]],
+    "two ways to go, each whole" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ (sailing' = sailing @@ (sailing_id :> [aboard |-> 0]) \\/ sailing' = sailing @@ (sailing_id :> [aboard |-> 1]))\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>"]],
+    "one neighbour at a time" => [[/^  \\E crew_member_ids .*?(?=^      .. UNCHANGED)/m, "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"]]
+  }.freeze
+
+  # Each has what is planted in Crossings, what the answer has to name, and what is planted in Passes.
   PLANTED = {
     "a call that is forgotten" => [[[/^  .*Passes_Renew\(pass_id, rides\)\n/, ""]], /no branch for Passes!Renew, which changes passes_pass/],
     "a call that is there twice" => [[["  \\/ Neighbours_change\n", "  \\/ \\E pass_id \\in Passes!PassIds_given, rides \\in Passes_Renew_rides : Passes_Renew(pass_id, rides)\n  \\/ Neighbours_change\n"]], /Passes!Renew is there 2 times/],
@@ -61,13 +81,59 @@ class ConnectionTest < Minitest::Test
     "its own call in Environment" => [[[/^  .* : Schedule\(sailing_id\)\n/, ""], ["  \\/ Neighbours_change\n", "  \\/ Neighbours_change\n  \\/ \\E sailing_id \\in SailingIds \\ DOMAIN sailing : Schedule(sailing_id)\n"]], /Schedule is in Environment, and this module declares it/],
     "no Environment" => [[[/^Environment ==.*?(?=^Next)/m, ""]], /it has no Environment/],
     "an answer that can be an id that isn't made yet" => [[["Hold(sailing_id, pass_id) ==\n", "Hold(sailing_id, pass_id) ==\n  /\\ \\E answered \\in Passes_PassIds : answered = pass_id\n"]], /Hold takes a value from Passes_PassIds, which has ids that aren't made yet/],
-    "a flow that says two things of a variable" => [[["UNCHANGED <<sailing, passes_holder, crew_member>>", "UNCHANGED <<sailing, passes_pass, passes_holder, crew_member>>"]], /Hold says twice what happens to passes_pass/],
+    "a flow that says two things of a variable" => [[["UNCHANGED <<sailing, passes_holder, crew_member>>", "UNCHANGED <<sailing, passes_pass, passes_holder, crew_member>>"]], /(?:Hold|Issue) says twice what happens to passes_pass/],
     "neighbours that are there twice" => [[["  \\/ Neighbours_change\n", "  \\/ Neighbours_change\n  \\/ Neighbours_change\n"]], /Neighbours_change is there 2 times/],
+    # What changes is written where Pinky doesn't look for it.
+    "a forgotten call, whose change is in an IF" => [[FORGOTTEN], /Renew says what happens to a variable inside an IF/, [["pass' = [pass EXCEPT ![pass_id].rides = rides]\n  /\\ UNCHANGED holder", "IF rides > 0 THEN pass' = [pass EXCEPT ![pass_id].rides = rides] /\\ UNCHANGED holder ELSE UNCHANGED <<pass, holder>>"]]],
+    "a forgotten call, whose change is one of a set" => [[FORGOTTEN], /Renew says what happens to a variable inside a \\in/, [["pass' = [pass EXCEPT ![pass_id].rides = rides]", "pass' \\in {[pass EXCEPT ![pass_id].rides = rides]}"]]],
+    "a second change inside an IF" => [[[HOLDS, "  /\\ (IF TRUE THEN passes_pass' = <<>> ELSE TRUE)\n#{HOLDS}"]], /Hold says what happens to a variable inside an IF/],
+    "a second change inside a \\A" => [[[HOLDS, "  /\\ (\\A one \\in {1} : passes_pass' = <<>>)\n#{HOLDS}"]], /Hold says what happens to a variable inside a \\A/],
+    "a second change inside a CASE" => [[[HOLDS, "  /\\ (CASE TRUE -> passes_pass' = <<>>)\n#{HOLDS}"]], /Hold says what happens to a variable inside a CASE/],
+    "a second change inside a ~" => [[[HOLDS, "  /\\ ~(passes_pass' = <<>>)\n#{HOLDS}"]], /Hold says what happens to a variable inside a ~/],
+    "a change that a condition has a name for" => [[[HOLDS, "  /\\ gone:: passes_pass' = <<>>\n#{HOLDS}"]], /Hold says what happens to a variable inside a condition/],
+    "a change that depends on another one" => [[["sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + 1]", "sailing' = [sailing EXCEPT ![sailing_id].aboard = Cardinality_of(passes_pass')]"], ["\nBoard(", "Cardinality_of(all) == IF all = <<>> THEN 0 ELSE 1\n\nBoard("]], /Board says what happens to a variable inside the new value of another variable/],
+    "a change in a LET" => [[[HOLDS, "  /\\ (LET gone == passes_pass' = <<>> IN gone)\n#{HOLDS}"]], /Hold says twice what happens to passes_pass/],
+    "a change in one way of two" => [[[HOLDS, "  /\\ (sailing_id = 1 \\/ crew_member' = <<>>)\n#{HOLDS}"]], /Hold says twice what happens to crew_member/],
+    # Whose id it is, and every one of them.
+    "only ids that no pass has yet" => [[[BOARDS, "pass_id \\in Passes_PassIds \\ DOMAIN passes_pass : Board"]], ANY_PASS],
+    "only ids from elsewhere" => [[[BOARDS, "pass_id \\in Passes_PassIds_elsewhere : Board"]], ANY_PASS],
+    "a holder's id as the pass" => [[[BOARDS, "pass_id \\in Passes!HolderIds_given : Board"]], ANY_PASS],
+    "only the passes that are there" => [[[BOARDS, "pass_id \\in DOMAIN passes_pass : Board"]], ANY_PASS],
+    "an id that is narrowed in its set" => [[[BOARDS, "pass_id \\in (Passes!PassIds_given \\cap DOMAIN passes_holder) : Board"]], ANY_PASS],
+    "a new id among those that are given" => [[["pass_id \\in Passes_PassIds \\ DOMAIN passes_pass : Issue", "pass_id \\in Passes!PassIds_given : Issue"]], /Issue takes pass_id from another set than the ids that no record has: write Passes_PassIds \\ DOMAIN passes_pass/],
+    "fewer new ids than there are" => [[["pass_id \\in Passes_PassIds \\ DOMAIN passes_pass : Issue", "pass_id \\in Passes_PassIds \\ (DOMAIN passes_pass \\cup {1}) : Issue"]], /Issue takes pass_id from/],
+    "one value for an input" => [[["cars \\in Load_cars", "cars \\in {1}"]], /Load takes cars from a set that Pinky can't work out/],
+    "an input that is narrowed" => [[["cars \\in Load_cars", "cars \\in Load_cars \\ {500}"]], /Load takes cars from a set that Pinky can't work out/],
+    "an input from a set of ids" => [[["cars \\in Load_cars", "cars \\in Crew_MemberIds_elsewhere"]], /Load takes cars from a set that Pinky can't work out/],
+    # A part, and the aggregate that it is about.
+    "a pass's part used on the holders" => [ON_HOLDERS, /Hold uses Passes!UseRide_after on something else than passes_pass/],
+    "a part whose second parameter names nothing" => [[], /Hold uses Passes!UseRide_after on something else than the records of one aggregate/, [["UseRide_after(before, pass_id) == [before EXCEPT ![pass_id]", "UseRide_after(before, card_id) == [before EXCEPT ![card_id]"]]],
+    "a part without a second parameter" => [[["  /\\ Passes!Print_allowed(passes_pass, pass_id)\n", "  /\\ Passes!Print_allowed(passes_pass, pass_id)\n  /\\ Passes!Open_allowed(passes_pass)\n"]], /Issue uses Passes!Open_allowed on something else than the records of one aggregate/, [["\nRenew(", "Open_allowed(before) == before = <<>>\n\nRenew("]]],
+    "a part that names the wrong aggregate" => [[], /Hold uses Passes!UseRide_after on something else than passes_holder/, [["UseRide_after(before, pass_id) == [before EXCEPT ![pass_id]", "UseRide_after(before, holder_id) == [before EXCEPT ![holder_id]"]]],
+    "a part that creates, used on the holders" => [[["passes_pass' = Passes!Print_after(passes_pass, pass_id)\n  /\\ UNCHANGED <<sailing, passes_holder", "passes_holder' = Passes!Print_after(passes_holder, pass_id)\n  /\\ UNCHANGED <<sailing, passes_pass"]], /Issue uses Passes!Print_after on something else than passes_pass/],
+    "a whole call of another spec in a flow" => [[["  /\\ passes_pass' = Passes!Print_after(passes_pass, pass_id)\n  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>", "  /\\ Passes!Renew(pass_id, 1)\n  /\\ UNCHANGED <<sailing, crew_member>>"]], /Issue changes passes_pass by a whole call of another spec/],
+    # The neighbours: any record, and nothing that narrows them.
+    "neighbours that never run" => [[[RULED, "#{RULED}\n      /\\ FALSE"]], /Neighbours_change has a condition that isn't about the new records/],
+    "neighbours that wait for a sailing" => [[[RULED, "#{RULED}\n      /\\ sailing # <<>>"]], /Neighbours_change has a condition that isn't about the new records/],
+    "neighbours that leave the others alone" => [[[RULED, "#{RULED}\n      /\\ \\A id \\in crew_member_ids : new_crew_member[id].holder_id \\in DOMAIN passes_holder"]], /Neighbours_change has a condition that isn't about the new records/],
+    "a condition beside a rule about the new records" => [[["  /\\ record.name # \"\"", "  /\\ record.name # \"\"\n  /\\ FALSE"]], /Neighbours_change has a condition that isn't about the new records/],
+    "neighbours with no ids" => [[["SUBSET Crew_MemberIds", "SUBSET {}"]], /Neighbours_change changes crew_member in another form: write/],
+    "neighbours with a record that can't be" => [[["status: {\"active\", \"left\"}", "status: {}"]], /Neighbours_change changes crew_member in another form: write/],
+    "neighbours that lose their records" => [[["new_crew_member @@ crew_member", "new_crew_member"]], /Neighbours_change changes crew_member in another form: write/],
+    "neighbours that take from an empty set too" => [[["\\E crew_member_ids \\in SUBSET Crew_MemberIds :", "\\E crew_member_ids \\in SUBSET Crew_MemberIds, none \\in {} :"]], /Neighbours_change takes a value from a set that no change uses/],
+    "a rule that isn't written, and is false" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", FALSE)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "a rule that isn't written, and says something" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", sailing = <<>>)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "a rule that isn't written, and says nowhere" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(12, TRUE)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "a NotFollowed of its own" => [[], /Passes\.tla:\d+: it has a NotFollowed of its own/, [["\nRenew(", "NotFollowed(where, value) == FALSE\n\nRenew("]]],
+    # Next.
+    "a filter in Next" => [[["Next == Operations \\/ Environment", "Next == (Operations \\/ Environment) /\\ sailing = <<>>"]], /Next has to be Operations \\\/ Environment, and nothing else/],
+    "a call beside the lists in Next" => [[["Next == Operations \\/ Environment", "Next == Operations \\/ Environment \\/ Neighbours_change"]], /Next has to be Operations \\\/ Environment, and nothing else/],
+    "a filter in the Next of the other spec" => [[], /Passes\.tla:\d+: Next has to be Operations \\\/ Environment/, [["Next == Operations \\/ Environment", "Next == Operations"]]],
     "values that are never tried" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- {}"]], /Passes!Renew never runs, since Passes!Renew_rides is given {}/],
     "a variable that a flow is silent about" => [[["UNCHANGED <<passes_holder, crew_member>>", "UNCHANGED passes_holder"]], /Board doesn't say what happens to crew_member/],
     "no neighbours" => [[["  \\/ Neighbours_change\n", ""]], /nothing says what else changes crew_member/],
-    "neighbours that leave their records alone" => [[["crew_member' = [id \\in ids |-> [status |-> \"active\"]]", "crew_member' = crew_member"]], /Neighbours_change leaves out crew_member/],
-    "neighbours that change what has a spec" => [[["  /\\ UNCHANGED <<sailing, passes_pass, passes_holder>>", "  /\\ passes_pass' = <<>>\n  /\\ UNCHANGED <<sailing, passes_holder>>"]], /Neighbours_change changes passes_pass, whose own spec says/],
+    "neighbours that leave their records alone" => [[["crew_member' = new_crew_member @@ crew_member", "crew_member' = crew_member"]], /Neighbours_change leaves out crew_member/],
+    "neighbours that change what has a spec" => [[["      /\\ UNCHANGED <<sailing, passes_pass, passes_holder>>", "      /\\ passes_pass' = <<>>\n      /\\ UNCHANGED <<sailing, passes_holder>>"]], /Neighbours_change changes passes_pass, whose own spec says/],
     "neighbours that are silent about a variable" => [[["UNCHANGED <<sailing, passes_pass, passes_holder>>", "UNCHANGED <<sailing, passes_pass>>"]], /Neighbours_change doesn't say what happens to passes_holder/],
     "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="]], /Passes_UseRide_allowed is a copy of a part/],
     "a call that needs records given as empty" => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder.*which this spec doesn't have/],
@@ -75,25 +141,63 @@ class ConnectionTest < Minitest::Test
   }.freeze
 
   def test_the_connection_is_worked_out_and_each_mistake_is_named
-    read = variants("right" => [], **PLANTED.transform_values(&:first))
+    read = variants(**RIGHT.transform_values { |mine| [mine, []] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
     modules = app(APP)
-
-    assert_nil TLA::Connection.new(read.fetch("right"), modules).check("spec")
-    assert_empty TLA::Connection.new(read.fetch("right"), modules).unchecked
-    PLANTED.each do |name, (_, words)|
-      message = assert_no_answer(words) { TLA::Connection.new(read.fetch(name), modules).check("spec") }
-      assert_match(%r{^  spec/Crossings\.tla:\d+: }, message, name)
+    connections = read.transform_values { |spec| TLA::Connection.new(spec, modules) }
+    RIGHT.each_key do |name|
+      connections.fetch(name).check("spec")
+      assert_empty connections.fetch(name).unchecked, name
+      assert_includes connections.fetch(name).remarks, "Neighbours_change keeps a rule that nobody has written yet, at app/crew.rb:12", name
     end
-    without = TLA::Connection.new(read.fetch("a call that needs records given as empty"), modules)
+    PLANTED.each do |name, (_, words)|
+      message = assert_no_answer(words) { connections.fetch(name).check("spec") }
+      assert_match(%r{^  spec/\w+\.tla:\d+: }, message, name)
+    end
+    single = "Neighbours_change changes one record of crew_member at a time, and one call may change several"
+
+    assert_equal(["one neighbour at a time"], RIGHT.keys.select { |name| connections.fetch(name).remarks.include?(single) })
+    without = connections.fetch("a call that needs records given as empty")
 
     assert_equal ["Passes!Holder_1"], without.unchecked
     refute_match(/Register/, assert_no_answer(/Sell/) { without.check("spec") }, "it changes holders alone, which aren't here")
+    assert_no_answer(/Next: write these the way that pnk export tla does/) { connections.fetch("neighbours with no ids").check("spec") }
+  end
+
+  # Desk sells a pass and touches nothing of its own, so no other spec can have its flow whole.
+  def test_a_flow_that_only_changes_what_others_have_is_named
+    text = "---- MODULE Desk ----\nVARIABLE till\nOperations == FALSE\nEnvironment == FALSE\nNext == Operations \\/ Environment\n====\n"
+    read = TLA::Reader.new(real_java).read(write("Desk.tla", text))
+    modules = app(<<~RUBY)
+      module Passes
+        extend Pinky::Module
+        exposes :lose_pass
+        class PassLost < Pinky::Event; end
+        class Pass < Pinky::Aggregate; end
+        class LosePass < Pinky::Operation
+          changes Pass
+          emits PassLost
+          def decide(_pass, _input) = [PassLost.new]
+        end
+      end
+      module Desk
+        extend Pinky::Module
+        exposes :take_back
+        class Till < Pinky::Aggregate; end
+        class TakeBack < Pinky::Flow
+          part Passes::LosePass
+        end
+      end
+    RUBY
+    connection = TLA::Connection.new(read, modules)
+
+    assert_nil connection.check("spec")
+    assert_equal ["Desk!TakeBack is in the code and not in Desk.tla, which is the one that can have it whole"], connection.remarks
   end
 
   # A module's requirements are about its own variables, and Outside lists what stands for something that isn't in the app.
   def test_requirements_and_what_is_outside_the_app
     write("CrossingsRequirements.tla", "---- MODULE CrossingsRequirements ----\nVARIABLES sailing, passes_letter\nSent == DOMAIN passes_letter = DOMAIN sailing\n====\n")
-    text = "---- MODULE Crossings ----\nVARIABLES sailing, passes_letter\nINSTANCE CrossingsRequirements\nOutside == <<passes_letter>>\nOperations == FALSE\nEnvironment == FALSE\n====\n"
+    text = "---- MODULE Crossings ----\nVARIABLES sailing, passes_letter\nINSTANCE CrossingsRequirements\nOutside == <<passes_letter>>\nOperations == FALSE\nEnvironment == FALSE\nNext == Operations \\/ Environment\n====\n"
     read = TLA::Reader.new(real_java).read(write("Crossings.tla", text))
     modules = app(APP)
     checked = ->(**changed) { TLA::Connection.new(read.with(modules: read.modules.merge("Crossings" => read.root.with(**changed))), modules).check("spec") }
@@ -181,13 +285,13 @@ class ConnectionTest < Minitest::Test
   def chain
     crossings = File.read("#{SPECS}/Crossings.tla")
     others = "crossings_sailing, passes_pass, passes_holder, crew_member"
-    ids = crossings[/^CONSTANTS (.*?)^VARIABLES/m, 1].strip.sub("SailingIds, SailingIds_elsewhere", "Crossings_SailingIds, Crossings_SailingIds_elsewhere")
+    ids = crossings[/^CONSTANTS (.*?)^ASSUME/m, 1].strip.sub("SailingIds, SailingIds_elsewhere", "Crossings_SailingIds, Crossings_SailingIds_elsewhere")
     named = crossings.scan(/^Passes_\w+\(.*$/).map { |line| line.sub("<<sailing,", "<<desk, crossings_sailing,") }
     write("Crossings.tla", crossings)
     write("Passes.tla", File.read("#{SPECS}/Passes.tla"))
-    TLA::Reader.new(real_java).read(write("Desks.tla", <<~TLA))
+    TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(write("Desks.tla", <<~TLA))
       ---- MODULE Desks ----
-      EXTENDS Integers, TLC
+      EXTENDS Integers, TLC, Pinky
       CONSTANTS DeskIds, DeskIds_elsewhere, #{ids}
       VARIABLES desk, #{others}
       Crossings == INSTANCE Crossings WITH sailing <- crossings_sailing, SailingIds <- Crossings_SailingIds,
@@ -199,16 +303,18 @@ class ConnectionTest < Minitest::Test
       Crossings_Schedule(sailing_id) == Crossings!Schedule(sailing_id) /\\ UNCHANGED desk
       Crossings_Board(sailing_id, pass_id) == Crossings!Board(sailing_id, pass_id) /\\ UNCHANGED desk
       Crossings_Hold(sailing_id, pass_id) == Crossings!Hold(sailing_id, pass_id) /\\ UNCHANGED desk
+      Crossings_Load(sailing_id, cars) == Crossings!Load(sailing_id, cars) /\\ UNCHANGED desk
+      Crossings_Issue(pass_id) == Crossings!Issue(pass_id) /\\ UNCHANGED desk
       #{named.join("\n")}
-      Neighbours_change ==
-        /\\ \\E ids \\in SUBSET Crew_MemberIds : crew_member' = [id \\in ids |-> [status |-> "active"]]
-        /\\ UNCHANGED <<desk, crossings_sailing, passes_pass, passes_holder>>
+      #{crossings[/^Crew_Member_any ==.*?(?=^Passes_Renew)/m].sub("<<sailing,", "<<desk, crossings_sailing,")}
       Operations == \\E desk_id \\in DeskIds \\ DOMAIN desk : Open(desk_id)
       Environment ==
         \\/ \\E sailing_id \\in Crossings_SailingIds \\ DOMAIN crossings_sailing : Crossings_Schedule(sailing_id)
         \\/ \\E sailing_id \\in Crossings!SailingIds_given, pass_id \\in Passes!PassIds_given : Crossings_Board(sailing_id, pass_id)
         \\/ \\E sailing_id \\in Crossings!SailingIds_given, pass_id \\in Passes!PassIds_given : Crossings_Hold(sailing_id, pass_id)
-      #{crossings[/^Environment ==\n(.*?)^Next/m, 1]}====
+        \\/ \\E sailing_id \\in Crossings!SailingIds_given, cars \\in Load_cars : Crossings_Load(sailing_id, cars)
+        \\/ \\E pass_id \\in Passes_PassIds \\ DOMAIN passes_pass : Crossings_Issue(pass_id)
+      #{crossings[/^Environment ==\n(.*?)(?=^Sailing_1)/m, 1]}====
     TLA
   end
 
@@ -228,11 +334,19 @@ class ConnectionTest < Minitest::Test
   # A definition or an INSTANCE of a spec, from the start of a line to the next one.
   DEFINED = /^(\w+)(?:\([^)]*\))? ==.*?(?=^\w+(?:\([^)]*\))? ==|^====|\n\n)/m
 
-  # Each variant of the two specs, as Spec data, from one start of SANY. What a variant changes is at the end of the file, under a
+  # Each variant of the two specs, as Spec data, from one start of SANY. What a variant changes is at the end of its file, under a
   # name with its number, and takes the place of the right one in what was read.
   def variants(planted)
-    write("Passes.tla", File.read("#{SPECS}/Passes.tla"))
-    right = File.read("#{SPECS}/Crossings.tla")
+    texts = %w[Crossings Passes].each_with_index.to_h { |file, at| [file, changed(file, planted.transform_values { |changes| changes.fetch(at) })] }
+    read = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(path("Crossings.tla"))
+    planted.keys.each_with_index.to_h do |name, at|
+      [name, read.with(modules: read.modules.to_h { |file, unit| [file, variant(unit, texts.fetch(file).fetch(name), at)] })]
+    end
+  end
+
+  # What each variant makes of this file. Writes one with the definitions of them all.
+  def changed(file, planted)
+    right = File.read("#{SPECS}/#{file}.tla")
     texts = planted.transform_values do |changes|
       changes.reduce(right) { |text, (from, to)| text.gsub(from) { to }.tap { |changed| refute_equal text, changed, "#{from.inspect} isn't there" } }
     end
@@ -240,9 +354,8 @@ class ConnectionTest < Minitest::Test
       (defined(text).to_a - defined(right).to_a).map { |name, written| defined(right).key?(name) ? written.sub(name) { "#{name}__#{at}" } : written }
     end
     declared = texts.values.flat_map { |text| variables(text) }.uniq
-    all = right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.join("\n")}\n====" }
-    read = TLA::Reader.new(real_java).read(write("Crossings.tla", all))
-    texts.each_with_index.to_h { |(name, text), at| [name, read.with(modules: read.modules.merge("Crossings" => variant(read.root, text, at)))] }
+    write("#{file}.tla", right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.join("\n")}\n====" })
+    texts
   end
 
   def defined(text) = text.scan(DEFINED).flatten.zip(text.to_enum(:scan, DEFINED).map { Regexp.last_match(0) }).to_h
@@ -253,7 +366,7 @@ class ConnectionTest < Minitest::Test
       found = unit.public_send(kind).to_h { |one| [one.name, one] }
       [kind, defined(text).keys.filter_map { |name| (found["#{name}__#{number}"] || found[name])&.then { |one| one.class.new(**one.to_h, name:) } }]
     end
-    constants = text[/^CONSTANTS (.*?)^VARIABLES/m, 1].scan(/\w+/)
+    constants = text[/^CONSTANTS (.*?)^(?:ASSUME|VARIABLES)/m, 1].scan(/\w+/)
     unit.with(constants: unit.constants.slice(*constants), variables: unit.variables.slice(*variables(text)), **parts)
   end
 end

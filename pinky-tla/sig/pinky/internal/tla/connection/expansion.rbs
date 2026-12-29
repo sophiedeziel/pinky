@@ -40,6 +40,7 @@ module Pinky
           def node: (Integer number) -> Node
           def number: (Symbol form, ?Node::value value, ?Array[Integer] parts) -> Integer
           def all: (Integer number) -> Array[Node]
+          def reached: (Integer number) -> Array[Integer]
           def missing: (Integer number) -> Array[String]
           def of: (Spec::Expression expression, Place place) -> Integer
           def all_of: (Array[Integer] parts) -> Integer
@@ -58,6 +59,7 @@ module Pinky
           def call: (String name, Array[Integer] arguments, Place place) -> Integer
           def bind: (Spec::Expression expression, Place place) -> Integer
           def operator: (Spec::Expression expression, Array[Integer] parts) -> Integer
+          def same?: (Array[Integer] parts) -> bool
           def any_kind?: (Spec::Expression expression) -> bool
           def variables: (Integer number) -> Array[Integer]
           def domain_of_missing?: (Integer number) -> bool

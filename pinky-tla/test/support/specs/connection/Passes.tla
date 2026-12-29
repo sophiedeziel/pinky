@@ -12,6 +12,8 @@ UseRide_allowed(before, pass_id) ==
   /\ not_found:: pass_id \in DOMAIN before
   /\ no_rides:: before[pass_id].rides > 0
 UseRide_after(before, pass_id) == [before EXCEPT ![pass_id].rides = @ - 1]
+Print_allowed(before, pass_id) == TRUE
+Print_after(before, pass_id) == before @@ (pass_id :> [rides |-> 1])
 
 Renew(pass_id, rides) ==
   /\ not_found:: pass_id \in DOMAIN pass

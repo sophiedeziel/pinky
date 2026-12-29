@@ -12,6 +12,7 @@ module Pinky
           NEVER = %i[always eventually weak_fairness strong_fairness call].freeze
           TYPES = %w[Int Nat STRING].freeze
           WORDS = { if: "an IF", all: "a \\A", case: "a CASE", label: "a condition" }.freeze
+          OPEN = "NotFollowed"
           private_constant :SAYS, :NEVER, :TYPES, :WORDS
 
           def initialize(whole, links, root)
@@ -44,32 +45,40 @@ module Pinky
             return new_id(name, set, created.fetch(0), branch) if created.any?
             return if set == any_id || (asked.empty? && value?(set))
 
-            kinds = asked.empty? ? [name.delete_suffix("_id")].select { |kind| @root.variables.key?(kind) } : asked
-            wanted = given(kinds.fetch(0)) if kinds.size == 1
-            return if wanted && wanted == set
-            return "from another set than the ids that a caller can give: write DOMAIN #{kinds.first} \\cup #{ids(kinds.first)}_elsewhere" if wanted
+            kinds = asked.empty? ? named(name) : asked
+            return if kinds.any? { |kind| given(kind) == set } && (asked.empty? || kinds.size == 1)
+            if kinds.size == 1 && ids(kinds.fetch(0))
+              return "from another set than the ids that a caller can give: write DOMAIN #{kinds.first} \\cup #{ids(kinds.first)}_elsewhere"
+            end
 
             "from a set that Pinky can't work out: an input comes from a constant with its ASSUME, such as #{branch.named.name}_#{name} \\subseteq Int, and an id of any kind from AnyId_given"
           end
 
           # `Neighbours_change`, for these variables: any of their records change at once, or one at a time, each to any record of a set
-          # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it.
+          # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it. Gives what is wrong, or nil, and
+          # what the report has to name although it isn't wrong.
           def neighbours(number, variables)
-            opened = []
+            # escape: Steep has to be told what an empty list is for.
+            opened = [] #: Array[Integer]
             while @whole.node(number).form == :exists
               opened << @whole.node(number).parts.fetch(0)
               number = @whole.node(number).parts.fetch(1)
             end
-            parts = @whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]
-            effects, others = parts.reject { |part| @whole.node(part).form == :unchanged }.partition { |part| @whole.effect?(part) }
+            effects, others = listed_all(number).reject { |part| @whole.node(part).form == :unchanged }.partition { |part| @whole.effect?(part) }
             changes = effects.to_h { |part| [@whole.changed(part), change(part)] }
-            strange = variables.find { |variable| changes.key?(variable) && !changes[variable] }
-            return "changes #{strange} in a form that Pinky doesn't know: write #{strange}' = new @@ #{strange}, with ids \\in SUBSET #{ids(strange) || "…Ids"} and new \\in [ids -> …]" if strange
+            strange = variables.find { |variable| !changes[variable] }
+            return ["changes #{strange} in another form: write #{strange}' = new @@ #{strange}, with ids \\in SUBSET #{ids(strange) || "…Ids"} and new \\in [ids -> …]", []] if strange
 
             used = changes.values.compact
-            return "takes a value from a set that no change uses" if opened.sort != used.flat_map { |_, _, sets| sets }.sort
+            return ["takes a value from a set that no change uses", []] if opened.sort != used.flat_map { |_, _, sets| sets }.sort
 
-            "has a condition that isn't about the new records" unless others.all? { |part| about?(part, used) }
+            open = others.flat_map { |part| @whole.reached(part) }.select { |part| @whole.operator?(part, OPEN) }.uniq
+            return ["has a #{OPEN} that isn't #{OPEN}(\"where\", TRUE)", []] unless open.all? { |part| unwritten?(part) }
+            return ["has a condition that isn't about the new records", []] unless others.all? { |part| about?(part, used) }
+
+            single = changes.filter_map { |variable, made| variable if made && one?(made.fetch(0)) }
+            [nil, open.map { |part| "keeps a rule that nobody has written yet, at #{@whole.node(@whole.node(part).parts.fetch(0)).value}" } +
+                  single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" }]
           end
 
           private
@@ -83,11 +92,16 @@ module Pinky
             "has a form that no action has" if nodes.any? { |node| NEVER.include?(node.form) }
           end
 
+          # The variables that an id can be of by its name, when the action looks for it nowhere.
+          def named(name) = name.end_with?("_id") ? @root.variables.keys.select { |one| "_#{one}".end_with?("_#{name.delete_suffix("_id")}") } : []
+
           # The variables that an action creates a record of with this id, and those that it looks for the id in.
           def uses(name, body)
             taken = @whole.number(:taken, name)
-            created = []
-            asked = []
+            # escape: Steep has to be told what an empty list is for.
+            created = [] #: Array[String]
+            # escape: the same.
+            asked = [] #: Array[String]
             @whole.reached(body).each do |number|
               node = @whole.node(number)
               state = node.parts.first
@@ -140,7 +154,7 @@ module Pinky
             node = @whole.node(set)
             node.form == :constant && @root.assumptions.any? do |one|
               of, type = one.body.parts
-              one.body.value == "\\subseteq" && of&.value == node.value && of.form == :constant && TYPES.include?(type&.value)
+              one.body.value == "\\subseteq" && of && of.value == node.value && of.form == :constant && TYPES.include?(type&.value)
             end
           end
 
@@ -151,13 +165,14 @@ module Pinky
             return unless @whole.operator?(state, "@@")
 
             new, old = @whole.node(state).parts.then { |parts| [parts.fetch(0), @whole.node(parts.fetch(1))] }
-            every = @whole.number(:constant, ids(variable))
+            name = ids(variable) or return
+            every = @whole.number(:constant, name)
             return unless old.form == :variable && old.value == variable
             return one_record(new, every) if @whole.operator?(new, ":>")
 
             records = @whole.node(new).parts.first if @whole.node(new).form == :bound
             changed, record = @whole.node(records).parts if records && @whole.node(records).form == :functions
-            return unless changed && record && record_set?(record) && @whole.node(changed).form == :bound
+            return unless records && changed && record && record_set?(record) && @whole.node(changed).form == :bound
 
             subset = @whole.node(changed).parts.fetch(0)
             [new, changed, [records, subset]] if @whole.operator?(subset, "SUBSET") && @whole.node(subset).parts == [every]
@@ -180,10 +195,33 @@ module Pinky
           # A condition about each new record: \A id \in ids : …, or about the one that there is.
           def about?(condition, used)
             node = @whole.node(condition)
-            return listed_all(node.parts.fetch(1)).all? { |part| used.any? { |new, ids, _| ids == node.parts.first && @whole.reached(part).include?(new) } } if node.form == :all
+            return true if unwritten?(condition)
+            return used.any? { |new, _, _| one?(new) && only?(condition, new) } unless node.form == :all
 
-            used.any? { |new, _, _| @whole.node(@whole.node(new).parts.fetch(0)).form == :record_set && @whole.reached(condition).include?(new) }
+            listed_all(node.parts.fetch(1)).all? { |part| unwritten?(part) || used.any? { |new, ids, _| ids == node.parts.first && only?(part, new) } }
           end
+
+          # Whether this is about a new record alone. The rest of the system counts for one thing: an id in it is one that is made.
+          def only?(condition, new)
+            return false unless @whole.reached(condition).include?(new)
+            return true if @whole.all(condition).none? { |node| node.form == :variable }
+
+            field, made = @whole.node(condition).parts
+            any = any_id
+            return false unless any && field && made && @whole.operator?(condition, "\\in") && @whole.node(field).form == :field && @whole.operator?(made, "\\cup")
+
+            (@whole.node(any).parts - @whole.node(made).parts).empty?
+          end
+
+          # NotFollowed("app/crew.rb:12", TRUE), by which the export says that it couldn't write a rule. It is always true.
+          def unwritten?(number)
+            where, value = @whole.node(number).parts
+            return false unless @whole.operator?(number, OPEN) && where && value
+
+            @whole.node(where).form == :text && @whole.operator?(value, "TRUE")
+          end
+
+          def one?(new) = @whole.node(@whole.node(new).parts.fetch(0)).form == :record_set
 
           def listed_all(number) = @whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]
         end
