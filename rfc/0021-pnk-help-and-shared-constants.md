@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#207
 - **Amends:** RFC 0008 (one row in the command table), RFC 0013 (one row in "A file in the wrong place")
-- **History:** draft 2026-12-29 · discussion 2026-12-29 · accepted 2026-12-29 (merged as PR #207)
+- **History:** draft 2026-12-29 · discussion 2026-12-29 · accepted 2026-12-29 (merged as PR #207) ·
+  corrected what `Next:` says for several constants of one name, and for a value that names a class (PR #286)
 
 ## Summary
 
@@ -165,7 +166,7 @@ A later RFC may give a command help of its own, and then `pnk help <command>` wo
 
 | Case | What Pinky says | `Next:` |
 |---|---|---|
-| A file that names a constant which a file of the module's folder assigns | The file, the constant, and what was loaded so far | Move it from that file to the module's file, `app/passes.rb` |
+| A file that names a constant which a file of the module's folder assigns | The file, the constant, and what was loaded so far | Move it from that file to the module's file, `app/passes.rb`. Two cases below differ |
 
 "Assigns" means in that file's code, where the module's classes could share it: at the top of the file, in the module's
 body or in the body of one of its classes. Text in a heredoc isn't an assignment, and neither is a constant of a class
@@ -178,12 +179,17 @@ line. So does one asked of another module.
 line, such as a constant made with `const_set`, an assignment written with the module's name in front
 (`Passes::MAX_RIDES = 9`), or one inside an `if`. Pinky can't tell a shared constant from one that a class keeps for
 itself. If another class forgot to write its own, an app that follows the line loads, and that class takes the first
-one's value. When several classes have a constant of that name, Pinky names the first it finds. The other classes keep
-their own.
+one's value.
+
+**When several files assign a constant of that name,** the `Next:` names each of them and says to choose: assign a value of
+its own in the file that failed, or move one to the module's file. The other classes keep their own.
 
 A constant read only inside a block, such as a rule's, is looked up when the block runs. The app then loads, and the
-first call that needs it raises Ruby's `NameError`. A constant whose value names a class of the module can't go in the
-module's file, which loads first. The line still says to move it there.
+first call that needs it raises Ruby's `NameError`.
+
+**When the constant's value names a class of the module,** it can't go in the module's file, which loads first. The `Next:`
+says to write it as a method there, such as `def self.most`. When the value reaches the class only through another
+method, Pinky doesn't see it, and the line still says to move the constant.
 
 ## Contract changes
 
