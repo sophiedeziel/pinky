@@ -6,13 +6,15 @@ module Pinky
   module Internal
     module CLI
       # The app's settings file, `pinky.yml`, beside `app.rb`: how far Pinky searches the app and single modules (RFC
-      # 0012). It is optional, and so is every line in it. Only pnk reads it, as plain values: nothing in it is run. A
-      # mistake in it raises Failure, so that it never reads as the defaults.
+      # 0012), and which integers it tries (RFC 0017). It is optional, and so is every line in it. Only pnk reads it, as
+      # plain values: nothing in it is run. A mistake in it raises Failure, so that it never reads as the defaults.
       class Settings
         FILE = "pinky.yml"
 
         # The bounds an app can set. Each is a whole number, at least 1.
         BOUNDS = %w[steps per_kind states].freeze
+        # What an app can set for itself and for one module: the bounds, and which integers are tried (RFC 0017).
+        KEYS = [*BOUNDS, "values"].freeze
 
         # One search to run: `modules` get the level of their rules from it, and are searched `together` with every
         # module that flows link them to, under `bounds`.
@@ -68,9 +70,9 @@ module Pinky
 
         def read_search(search)
           entries(search, "search:", "the bounds, such as states: 300_000").each do |key, value|
-            next @app[key.value.to_sym] = bound(key, value) if BOUNDS.include?(key.value)
+            next set(@app, key, value) if KEYS.include?(key.value)
 
-            unknown(key, [*BOUNDS, "modules"], "search:") unless key.value == "modules"
+            unknown(key, [*KEYS, "modules"], "search:") unless key.value == "modules"
             read_modules(value)
           end
         end
@@ -85,10 +87,10 @@ module Pinky
                     "write a module's full Ruby name#{": the app has #{names.join(", ")}" if names.any?}."
             end
 
-            set = @single[name] = no_bounds
-            entries(value, "#{name}:", "the bounds, such as steps: 6").each do |bound, number|
-              unknown(bound, BOUNDS, "#{name}:") unless BOUNDS.include?(bound.value)
-              set[bound.value.to_sym] = bound(bound, number)
+            single = @single[name] = no_bounds
+            entries(value, "#{name}:", "the bounds, such as steps: 6").each do |bound, given|
+              unknown(bound, KEYS, "#{name}:") unless KEYS.include?(bound.value)
+              set(single, bound, given)
             end
           end
         end
@@ -118,9 +120,29 @@ module Pinky
           end
         end
 
+        def set(bounds, key, node)
+          name = key.value.to_sym
+          bounds[name] = name == :values ? values(node) : bound(key, node)
+        end
+
+        # A scalar written without quotes, a tag or an anchor, or nil.
+        def plain(node)
+          node.value if node.is_a?(Psych::Nodes::Scalar) && node.plain && node.tag.nil? && node.anchor.nil?
+        end
+
+        def values(node)
+          case plain(node)
+          when "field_limits_and_samples" then :field_limits_and_samples
+          when "field_limits" then :field_limits
+          else
+            wrong node, "values: is #{written(node)}, and it can only be field_limits_and_samples or field_limits",
+                  "write values: field_limits to try each field's min: and max: only, or remove the line."
+          end
+        end
+
         def bound(key, node)
-          plain = node.is_a?(Psych::Nodes::Scalar) && node.plain && node.tag.nil? && node.anchor.nil?
-          return node.value.delete("_").to_i if plain && node.is_a?(Psych::Nodes::Scalar) && node.value.match?(/\A[1-9](_?\d)*\z/)
+          number = plain(node)
+          return number.delete("_").to_i if number&.match?(/\A[1-9](_?\d)*\z/)
 
           wrong node, "#{key.value}: is #{written(node)}, and a bound is a whole number, at least 1",
                 "write a number such as #{key.value}: #{Search::BOUNDS.to_h.fetch(key.value.to_sym)}."

@@ -581,6 +581,16 @@ class ContractTest < Minitest::Test
     assert_match(/another search.*\nNext: /, assert_raises(ArgumentError) { Contract.write([check(Shop).with(search: wider)]) }.message)
   end
 
+  # RFC 0017: everything else about the two searches is the same, so only `values` tells them apart.
+  def test_levels_that_rest_on_a_search_of_other_values_are_refused
+    limits = BOUNDS.with(values: :field_limits)
+    levels = check(Shop, bounds: limits)
+    samples = levels.search.with(bounds: BOUNDS)
+
+    assert_match(/another search.*\nNext: /, assert_raises(ArgumentError) { Contract.write([levels.with(search: samples)]) }.message)
+    assert_equal "field_limits", contract(Shop, bounds: limits).search.values
+  end
+
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
     whole = contract(Shop).search
     assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values

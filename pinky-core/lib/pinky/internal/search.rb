@@ -14,11 +14,30 @@ module Pinky
     # once (#117), so impure code can give other findings than a run in production.
     class Search
       # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
-      # these three in its settings file, which only pnk reads (RFC 0012). `integers` are the small numbers that every
-      # Integer field is given, beside the ones at its own limits, and `strings` the texts: no app sets those.
-      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states)
+      # these three in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
+      # with both a `min:` and a `max:` is given (RFC 0017): `:field_limits_and_samples`, or `:field_limits` for those two
+      # numbers only. `integers` are the small numbers that an Integer field is given, beside the ones at its own limits,
+      # and `strings` the texts: no app sets those.
+      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :values) do
+        # @implements Bounds
+
+        def field_limits? = values == :field_limits
+
+        # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
+        # and no higher bound gives it: without this, an app could be told to remove a guard that works (RFC 0017, "A
+        # finding names `values:`").
+        def next_step(otherwise)
+          return otherwise unless field_limits?
+
+          "set values: field_limits_and_samples for this module in pinky.yml, since a value between an input's two limits " \
+            "may be what is missing. Otherwise, #{otherwise}"
+        end
+      end
+      # How a search with field limits only says so, wherever it says how far it went (RFC 0017, "The level says it").
+      FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
-      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000)
+      BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000,
+                          values: :field_limits_and_samples)
 
       # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
       # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
@@ -34,6 +53,7 @@ module Pinky
           return if exhausted
 
           kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
+          kinds += " and #{FIELD_LIMITS}" if bounds.field_limits?
           covered = Result.counted(steps_covered, "step")
           lines = ["stopped early: at #{Result.grouped(states)} states, before the search was finished"]
           if steps_covered.zero?
@@ -275,10 +295,14 @@ module Pinky
 
       # The integers an Integer field is given, in order: the union of the bounds' own, each of the field's limits, and
       # the value one inside each limit, all kept within the limits (RFC 0012, "The values it tries"). A value past a
-      # limit isn't tried: the call would be refused as :invalid_input before any guard runs.
+      # limit isn't tried: the call would be refused as :invalid_input before any guard runs. With field limits only, a
+      # field with both limits is given those two (RFC 0017). Any other is given the same as before: its limits alone would
+      # be one value or none, and a call that takes it would never be played.
       def integers(field)
         min = field.min
         max = field.max
+        return [min, max].uniq if min && max && @bounds.field_limits?
+
         tried = [*@bounds.integers]
         tried.push(min, min + 1) if min
         tried.push(max - 1, max) if max
