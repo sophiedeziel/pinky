@@ -1,0 +1,15 @@
+module Pinky
+  module Internal
+    class Contract
+      module Text
+        type json = String | Integer | bool | Array[json] | Hash[String, json]
+
+        def self.of: (Contract contract) -> String
+        private def self.plain: (Object value) -> json
+        private def self.written: (json value, String indent) -> String
+        private def self.entries?: (json value) -> bool
+        private def self.wrap: (String open, Array[String] held, String close, String indent, bool long) -> String
+      end
+    end
+  end
+end

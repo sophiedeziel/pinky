@@ -1,0 +1,61 @@
+module Pinky
+  module Internal
+    class Contract
+      class Declared
+        type on = singleton(Pinky::Aggregate) | singleton(Pinky::Operation) | singleton(Pinky::Flow)
+
+        class Written < Data
+          attr_reader on: on
+          attr_reader kind: String
+          attr_reader rule: Internal::Rule | Internal::Machine
+
+          def self.new: (on: on, kind: String, rule: Internal::Rule | Internal::Machine) -> instance
+        end
+
+        VALUES: String
+        NUMBERS: Array[String]
+
+        @module: ::Module & Pinky::Module
+        @check: Check
+        @remembered: Hash[String, Array[Field]]
+
+        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before) -> void
+        def contract: () -> Contract
+
+        private
+
+        def classes: [K < ::Class] (K base) -> Array[K]
+        def calls: () -> Array[Call]
+        def call: (Symbol name, String to) -> Call
+        def operation: (String name, String to, singleton(Pinky::Operation) operation) -> Call
+        def listing: (String name, String to, singleton(Pinky::Listing) listing) -> Call
+        def flow: (String name, String to, singleton(Pinky::Flow) flow) -> Call
+        def parts: (singleton(Pinky::Flow) flow) -> Array[Part]
+        def asked: (Taken taken, Internal::Field field, Array[Internal::Field] kept) -> Taken
+        def sure?: (Array[Internal::Field] kept) { (Internal::Field) -> boolish } -> bool
+        def as_strict?: (Taken one, Taken other) -> bool
+        def nothing_judged: () -> Array[Taken]
+        def nothing_found: () -> Array[[kind, [String, String?, Integer?, String?]]]
+        def with_refusals: (singleton(Pinky::Flow) flow, Array[Part] parts) -> Array[Part]
+        def nothing_answered: () -> Hash[Symbol, Taken]
+        def sources_of: (singleton(Pinky::Flow) flow, Taken taken) -> Array[Internal::Field]
+        def codes: (singleton(Pinky::Operation) operation) -> Array[String]
+        def guards: (singleton(Pinky::Operation) operation) -> Array[Guard]
+        def answers: (singleton(Pinky::Operation) operation) -> Array[Field]
+        def shown: (kind aggregate, Internal::answers answers) -> Array[Field]
+        def answered: (Symbol name, String `type`) -> Field
+        def field: (Internal::Field field) -> Field
+        def inputs: (String name, singleton(Pinky::Operation) | singleton(Pinky::Flow) called, Array[Internal::Field] fields) -> Array[Field]
+        def rules: () -> Array[Rule]
+        def declared: () -> Array[Written]
+        def search: () -> Search
+        def aggregate: (kind kind) -> Aggregate
+        def machine: (Internal::Machine machine) -> Machine
+        def constants: (::Module home, Array[Symbol] names) -> Array[Constant]
+        def constant: (Object value) -> String?
+        def single: (Object value) -> String?
+        def short: (::Module named) -> String
+      end
+    end
+  end
+end

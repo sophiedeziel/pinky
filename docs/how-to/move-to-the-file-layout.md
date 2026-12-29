@@ -170,14 +170,24 @@ Next: move it to app/passes/operations/show_pass.rb.
 
 ### The class is still in the module's file
 
-Pinky says that the module's file, such as `app/crossings.rb`, names something that "isn't loaded yet", and to take out
-what needs it. That is the class. Move it as in step 1. Its name is correct, so leave it.
+Here, `Issue` was left in `app/passes.rb`. That file loads first, so `Pass` isn't there yet. Pinky names the class, and the
+file it goes in:
 
-### The class is already in the right folder
+```text
+The app doesn't load: app/passes.rb names Passes::Issue::Pass, which isn't loaded yet. (ArgumentError, at app/passes.rb:5)
+Loaded before it: nothing.
+Next: move Passes::Issue, an operation, to app/passes/operations/issue.rb.
+```
 
-Pinky may say that a file names something that "isn't loaded yet", although its class is in the right folder and the
-name is spelled right. Then look at the name itself. If it is a constant that several classes share, such as `PLACES`,
-it was left in the file of one of them. Move it to the module's file.
+### A shared constant was left in one class's file
+
+Here, `Again` and `Issue` both use `MAX_RIDES`, which is in the file of `Issue`:
+
+```text
+The app doesn't load: app/passes/operations/again.rb names Passes::Again::MAX_RIDES, which isn't loaded yet. (ArgumentError, at app/passes/operations/again.rb:5)
+Loaded before it: each module's file, events, aggregates.
+Next: move MAX_RIDES from app/passes/operations/issue.rb to the module's file, app/passes.rb. Every class of the module then finds it as MAX_RIDES.
+```
 
 ## See also
 

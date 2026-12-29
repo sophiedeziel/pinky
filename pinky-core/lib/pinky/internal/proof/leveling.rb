@@ -20,9 +20,11 @@ module Pinky
           @flow_parts = flows.to_h { |flow| [flow, flow.parts.map(&:operation)] }
           # A flow's parts are called by the search too, inside it.
           @called = (operations + flows.flat_map { |flow| flow.parts.map(&:operation) }).uniq
-          @bounds = Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
-                                       exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
+          @bounds = bounds_of(search)
           @writing = writing
+          @texts = TriedTexts.new(search.bounds.strings, @coverage.refused, vacuity)
+          # What the prover shows no call gets past, whatever the text.
+          @impassable = vacuous.select { |found| found.what == :never_passes }.map(&:on)
           @vacuity = vacuity
           kept, vacuous = vacuous.partition { |found| kept?(found) }
           @kept = kept.to_h { |found| [found.subject.object_id, justification(found)] }
@@ -32,6 +34,11 @@ module Pinky
         def levels = Levels.new(rules: @claims.map { |claim| guarantee(claim) }, vacuous: @vacuous, search: @bounds)
 
         private
+
+        def bounds_of(search)
+          Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
+                             exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
+        end
 
         # A rule is proved when every step proves it and nothing shows it checks nothing; searched when no run broke it and
         # the search reached what it is about; else it is only checked at runtime (RFC 0004, "Levels of guarantee").
@@ -156,18 +163,21 @@ module Pinky
         # Why the rule isn't searched though no finding names it: a step broke it together with an earlier rule, which the
         # finding names alone.
         def broken_in_search(claim)
-          return unless @searches.any? { |search| search.coverage.broken.any? { |rule| rule.equal?(claim.rule) } }
+          search = @searches.find { |one| one.coverage.broken.any? { |rule| rule.equal?(claim.rule) } } or return
 
-          "A run of the search broke this rule, beside an earlier one that its finding names, #{@bounds.words}.\n" \
+          "A run of the search broke this rule, beside an earlier one that its finding names, #{bounds_of(search).words}.\n" \
             "Next: correct the guards that let this run through: the finding for the earlier rule shows the run."
         end
 
         # Why the rule isn't searched: a run ended in an error, or in a fault of Pinky's, in a call that could break it, so
         # the rule wasn't checked in that run.
         def failed_in_search(claim)
-          failed = found_by_search.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
-          called = failed.compact.find { |one| could_break?(one, claim.on) }
-          "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{@bounds.words}." if called
+          @searches.each do |search|
+            failed = search.findings.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
+            called = failed.compact.find { |one| could_break?(one, claim.on) } or next
+            return "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{bounds_of(search).words}."
+          end
+          nil
         end
 
         # Whether a call to an operation or a flow can break a rule declared on `on`. A read changes nothing, so it breaks
@@ -213,8 +223,10 @@ module Pinky
 
         def unaccepted(flow)
           # The search never calls a flow that isn't exposed, so no value it left out is the reason.
-          next_step = if @exposed.include?(flow) then @search.bounds.next_step("check its guards and its input's limits, or #{further([flow])}")
-                      else "expose it, so that the search calls it"
+          next_step = if @exposed.include?(flow)
+                        stopped_text([flow])&.delete_suffix(".") || with_values("check its guards and its input's limits, or #{further([flow])}")
+                      else
+                        "expose it, so that the search calls it"
                       end
           "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
         end
@@ -275,7 +287,7 @@ module Pinky
             rules = kind.invariants.size + (kind.machine ? 1 : 0)
             creating = @writing.select { |operation| operation.aggregate == kind && operation.verb == :creates }
             seen(:never_created, kind, nil, "no run created #{article(kind)}, so #{rules == 1 ? "its rule wasn't" : "its #{rules} rules weren't"} searched",
-                 "expose an operation or a flow that creates one, or #{further(creating)}.")
+                 stopped_text(creating) || with_values("expose an operation or a flow that creates one, or #{further(creating)}."))
           end
         end
 
@@ -285,8 +297,9 @@ module Pinky
 
             machine.statuses.reject { |status| @coverage.statuses.include?([kind, status]) }.map do |status|
               leading = machine.moves.select { |move| move.to == status }.map(&:event)
+              calls = emitting(kind, leading)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   "check that an operation leads there and that its guards let a call through, or #{further(emitting(kind, leading))}.")
+                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}."))
             end
           end
         end
@@ -294,7 +307,7 @@ module Pinky
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
             seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
-                 "check its guards and its input's limits, or #{further([called])}.")
+                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}."))
           end
         end
 
@@ -305,7 +318,8 @@ module Pinky
             silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
-                   "if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it.")
+                   stopped_text([operation], guard) ||
+                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it."))
             end
           end
         end
@@ -318,14 +332,48 @@ module Pinky
             machine.moves.reject { |move| @coverage.moves.include?([kind, move]) }.map do |move|
               event = move.event.name.to_s.split("::").last
               line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
+              calls = emitting(kind, [move.event])
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   "check that an operation emits #{event} from that status, or #{further(emitting(kind, [move.event]))}.")
+                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}."))
             end
           end
         end
 
         def emitting(kind, events)
           @writing.select { |operation| operation.aggregate == kind && !(operation.emits & events).empty? }
+        end
+
+        # What to do when a guard refuses every text that the search tries in each way there is to make these calls, or nil
+        # when that isn't what stops them (#143). With `silent`, the guard must come before that one.
+        def stopped_text(calls, silent = nil)
+          stops = ways(calls).map { |way| @texts.stopping(way, silent) || uncreated(way, silent) }
+          stop = stops.first
+          return unless stop && stops.all? && !@impassable.include?(stop.operation)
+
+          tried = @search.bounds.strings.map(&:inspect).join(" and ")
+          "no text the search tries gets past the guard #{stop.guard.sentence.inspect} of #{stop.operation} (#{stop.field.name}). " \
+            "The search tries #{tried}, and no bound changes that: write a test in test/ that makes the call with a text the guard allows."
+        end
+
+        # The next step where no text is what stops the calls: with field limits only, it names `values:` first (RFC 0017).
+        # `values:` changes integers alone, so it can't help where a text is.
+        def with_values(next_step) = @search.bounds.next_step(next_step)
+
+        # What the search calls to make one of these calls: itself, or each flow it is a part of.
+        def ways(calls)
+          flows = @flow_parts.filter_map { |flow, parts| flow unless (parts & calls).empty? }
+          ((calls & @exposed) + flows).uniq
+        end
+
+        # The guard that keeps every creation from making an aggregate that this call needs, when no run made one.
+        def uncreated(way, silent)
+          parts = @texts.parts_of(way).map(&:operation)
+          last = parts.index { |part| part.guards.any? { |guard| guard.equal?(silent) } }
+          needing = parts.take(last ? last + 1 : parts.size).find { |part| part.verb != :creates && !@coverage.created.include?(part.aggregate) }
+          return unless needing
+
+          stops = ways(@writing.select { |one| one.verb == :creates && one.aggregate == needing.aggregate }).map { |creating| @texts.stopping(creating) }
+          stops.first if stops.all?
         end
 
         # What to do to search further for these calls (#26). A bound is named only when it can have cut a run short. A search
@@ -369,7 +417,7 @@ module Pinky
 
         def seen(what, on, subject, problem, next_step)
           Vacuous.new(what:, on:, subject:, evidence: :never_seen,
-                      message: "Never seen within the search's bounds: #{problem}, #{@bounds.words}.\nNext: #{@search.bounds.next_step(next_step)}")
+                      message: "Never seen within the search's bounds: #{problem}, #{@bounds.words}.\nNext: #{next_step}")
         end
       end
     end
