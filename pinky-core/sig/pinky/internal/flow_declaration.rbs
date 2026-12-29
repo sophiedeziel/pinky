@@ -35,7 +35,6 @@ module Pinky
       def take: (Hash[Symbol, Field] fields, Field field, Part part) -> void
       def rename_step: (Field known, Field field, Part part) -> String
       def one_value: (Field known, Field field) -> Field?
-      def answers_of: (Part part) -> Array[Symbol]
       def sights: () -> Hash[Symbol, Sight]
       def sight: (kind kind) -> Sight
       def exposed_reads: ((::Module & Pinky::Module)? home, kind kind) -> Array[singleton(Operation)]

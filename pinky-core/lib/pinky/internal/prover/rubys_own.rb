@@ -24,9 +24,13 @@ module Pinky
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
+          # Both can run code of the app, such as a `method_added`, and that code can load a file with a refinement. So they
+          # come first, for both types.
           STANDS_FOR.each do |symbolic, type|
             recognise(symbolic, type)
             Untranslated.catch_up(symbolic, type)
+          end
+          STANDS_FOR.each do |symbolic, type|
             name = redefined(symbolic, type) || renamed(type)
             return not_rubys("#{type}##{name}", place(type, name)) if name
             return not_rubys("#{type}.===", "an unknown place") if recognised_otherwise?(type)
@@ -87,13 +91,19 @@ module Pinky
         # A refinement holds only in the files that use it. An unknown value sees the one of a class or a module that it
         # shares with the type, such as Object, and never the one of the type itself. Gives the method's full name, or nil.
         def self.refined(symbolic, type)
-          all = ObjectSpace.each_object(Refinement).select { |one| type <= one.target }
-          shared, own = all.partition { |one| symbolic <= one.target }
+          # Asked before the look, since an app's own `instance_methods` could load a refinement too.
+          names = type.instance_methods
+          in_both = names.select { |name| symbolic <= type.instance_method(name).owner }
+          # One look for each type, because it goes through every object that Ruby holds (#93). `each.select` and not
+          # `select`, so that an app's own Array#select hides none. A refinement has no target once that is gone.
+          looked = ObjectSpace.each_object(Refinement).select { |one| one.target }
+          of_class = looked.each.select { |one| one.target == type.singleton_class }
+          all = looked.each.select { |one| (target = one.target) && type <= target }
+          shared, own = all.partition { |one| (target = one.target) && symbolic <= target }
           in_shared = shared.flat_map { |one| one.instance_methods(false) }
           # Any other method of the type itself stops the walk, unless the unknown value finds one of the same name.
-          found = answering(symbolic) + in_shared + type.instance_methods.select { |name| symbolic <= type.instance_method(name).owner }
-          first_of(own, found - WORDS) || first_of(shared, answering(symbolic) + type.instance_methods - WORDS) ||
-            first_of(ObjectSpace.each_object(Refinement).select { |one| one.target == type.singleton_class }, [:===])
+          first_of(own, answering(symbolic) + in_shared + in_both - WORDS) ||
+            first_of(shared, answering(symbolic) + names - WORDS) || first_of(of_class, [:===])
         end
 
         def self.first_of(refinements, names)

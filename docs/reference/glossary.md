@@ -11,6 +11,7 @@ so that you can recognise the idea or look it up.
 | **checked at runtime** | A rule tested on every call that passes its guards, before anything is stored. It is the level `:runtime`. | Runtime check. |
 | **event stream** | All the events of one aggregate, in order. Not event *streaming*, as in Kafka. | The same, in event sourcing. |
 | **exposed to flows** | An operation that only flows may use: `exposes …, to: :flows`. | Qualified export, as in Java's `exports … to …`. |
+| **field limits only** | `values: field_limits` in `pinky.yml`: the search gives an integer field that has a `min:` and a `max:` those two numbers only. It can then go more steps, and can miss a bug that needs a number in between. | Close to boundary values, in testing, which usually include the numbers beside each boundary. |
 | **flow** | Several operations run as one transaction. | None exact. A saga runs separate transactions, and undoes them if it stops halfway. A flow is one transaction, so there is nothing to undo. |
 | **guard** | The condition, written with `requires`, under which a call may go ahead. Failing it is a normal answer. | Guard, as in Dijkstra's guarded commands. Close to a precondition in Design by Contract, where failing one is a bug in the caller. |
 | **invariant** | A rule about one aggregate, which holds after every call. | Invariant, in Design by Contract. |

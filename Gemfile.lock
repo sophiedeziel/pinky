@@ -10,6 +10,13 @@ PATH
   specs:
     pinky-core (0.1.0.dev)
 
+PATH
+  remote: pinky-tla
+  specs:
+    pinky-tla (0.1.0.dev)
+      pinky-core (= 0.1.0.dev)
+      rexml (>= 3.3.9)
+
 GEM
   remote: https://rubygems.org/
   specs:
@@ -76,6 +83,7 @@ GEM
       tsort
     reline (0.8.0)
       io-console (~> 0.9)
+    rexml (3.5.3)
     securerandom (0.4.1)
     steep (2.2.0)
       concurrent-ruby (>= 1.1.10)
@@ -118,6 +126,7 @@ DEPENDENCIES
   minitest
   pinky-cli!
   pinky-core!
+  pinky-tla!
   rake
   rbs (= 4.4.0)
   steep (= 2.2.0)

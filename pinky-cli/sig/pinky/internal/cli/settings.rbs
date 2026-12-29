@@ -3,10 +3,11 @@ module Pinky
     module CLI
       class Settings
         # The bounds written for the app or for one module, by name.
-        type set = Hash[Symbol, Integer]
+        type set = Hash[Symbol, Integer | Search::values]
 
         FILE: String
         BOUNDS: Array[String]
+        KEYS: Array[String]
 
         class Planned < Data
           attr_reader modules: Array[Pinky::Module]
@@ -34,6 +35,9 @@ module Pinky
         def read_search: (Psych::Nodes::Node search) -> void
         def read_modules: (Psych::Nodes::Node modules) -> void
         def entries: (Psych::Nodes::Node node, String place, String holds) -> Array[[Psych::Nodes::Scalar, Psych::Nodes::Node]]
+        def set: (set bounds, Psych::Nodes::Scalar key, Psych::Nodes::Node node) -> void
+        def plain: (Psych::Nodes::Node node) -> String?
+        def values: (Psych::Nodes::Node node) -> Search::values
         def bound: (Psych::Nodes::Scalar key, Psych::Nodes::Node node) -> Integer
         def unknown: (Psych::Nodes::Scalar key, Array[String] known, String place) -> bot
         def written: (Psych::Nodes::Node node) -> String

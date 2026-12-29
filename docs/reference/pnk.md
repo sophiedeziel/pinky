@@ -6,10 +6,12 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
+| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, and says what it found. |
+| [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk --help` | Lists the commands. |
 
-No command takes an option. `pnk check`, `pnk explain` and `pnk diff` are coming
+No command takes an option. `pnk diff` is coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 ## `pnk new NAME`
@@ -60,6 +62,127 @@ Next: cd ferry, then bundle install, then bundle exec rake test.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0013](../../rfc/0013-how-an-apps-files-are-laid-out.md)
+
+## `pnk check [MODULE]`
+
+Loads the app in the current folder, plays runs of calls to look for one that breaks a rule (the search), and tries to
+show that no call can break one (the proof). It needs [Z3](https://github.com/Z3Prover/z3), the program that settles the
+proof's questions.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is checked.
+A module is always searched together with those that flows link it to.
+
+**Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
+
+```text
+Problem 1. A rule breaks: a pass never has fewer than zero rides left (Passes::UseRides)
+  1. Passes.issue(rides: 1) # creates pass_1
+  2. Passes.use_rides(pass_id: pass_1, rides: 2)
+  Passes::UseRides broke the rule "a pass never has fewer than zero rides left".
+  Next: the guard "the pass has enough rides" let this call through: tighten it.
+
+The check failed: 1 problem, listed above.
+Next: correct Problem 1, then run pnk check again.
+```
+
+**What it prints before that,** for each search: how many rules reached each level, how far the search went, what each
+operation and flow cost, what no run reached, and the rules that pass without being proved, with the reason. What no run
+reached may come from the same mistake as a problem, so start with Problem 1.
+
+**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it tries a very large
+number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
+
+| What it finds | Exit code |
+|---|---|
+| A run that breaks a rule, or code that fails, also in a module that is only linked to the one you name | 1 |
+| A guard that refuses a call for no rule, also when every rule passes | 1 |
+| A rule below the level that is expected, or that the app accepts. With `MODULE`, only that module's rules are judged by their level, and not those of the modules linked to it. | 1 |
+| A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
+| A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
+| A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
+| A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
+| An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+
+**A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
+`exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
+holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app with nothing to check, and a machine without Z3.
+
+### A file read while the check runs
+
+The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
+was already checked without it, so the check then gives no answer: every rule reads as checked at runtime only, and the
+report names the file. It is the same when `Integer` or `String` change while the check runs. What broke a rule is still
+listed, but a break that only the file brings about, or takes away, may not be found.
+
+```text
+No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
+Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads
+it again while the code runs.
+```
+
+**What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
+harmless file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a
+method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
+conversion once when the app loads.
+
+**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, a file that a
+thread is still loading when the check ends, and a file that the code would load after the point where the proof stops
+following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
+
+**What it doesn't see:**
+
+- **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
+- **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
+
+**It writes no contract file yet,** and `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
+[RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)
+
+## `pnk explain [MODULE]`
+
+Says in plain language what each module does: what can be called, with which inputs, what a call answers and what it
+refuses, the statuses that a machine allows, and how strongly each rule is known to hold. The first lines of a module
+count what follows, and say what `:invalid_input` is for.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is explained.
+
+**Example,** a part of what it says of the app that `pnk new` creates:
+
+```text
+  Passes.use_rides(pass_id:, rides:): changes a pass
+    pass_id: the id of a pass
+    rides: a whole number, at least 1
+    It answers pass_id.
+    It refuses, in this order:
+      :invalid_input
+      :not_found when there is no such pass
+      :not_enough_rides unless the pass has enough rides
+        Next: Buy more rides.
+```
+
+- **For a flow, it lists every refusal of each part,** as the contract does. An earlier part may already rule some of them
+  out, and it doesn't work out which.
+- **It takes as long as `pnk check`,** and needs Z3 too: how strongly a rule holds is only known once it is searched and
+  proved.
+- **For a flow, it says where each value comes from:** the caller, or a part. A part that changes something answers the
+  id that it was given, so that id is said to come from where it was first. When a part answers another id under
+  a name that an earlier part used, this is where it shows. `pnk check` says nothing of it.
+
+| What happens | Exit code |
+|---|---|
+| The app is explained, also when `pnk check` would fail on it. The last lines then say how many problems it finds. | 0 |
+| How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
 ## `pnk console`
 
@@ -114,13 +237,15 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | Not used yet. It will mean that `pnk check` or `pnk diff` found a problem. |
-| 2 | The command couldn't do it: a wrong argument, or an app that doesn't load. |
+| 1 | `pnk check` found a problem. |
+| 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
   release. The exit codes and the line itself are public.
 - **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
-  which end or replace the process before `pnk` can act.
+  which end or replace the process before `pnk` can act. `pnk check` stops them only in the code
+  that it tries, such as a guard. With `exit!(0)` at the end of `app.rb`, in its `at_exit`, or in a thread that it
+  started, the check prints nothing and gives 0.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)

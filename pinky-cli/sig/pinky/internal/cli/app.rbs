@@ -5,7 +5,12 @@ module Pinky
         FILE: String
 
         def self.load: () -> void
+        self.@folder: String?
+
+        def self.folder: () -> String
         def self.settings: () -> Settings
+        def self.modules: () -> Array[Pinky::Module]
+        def self.unloaded: () -> Array[String]
         private def self.problem: (String message, Exception error, String folder) -> String
         private def self.place: (Exception error, String folder) -> String?
       end
