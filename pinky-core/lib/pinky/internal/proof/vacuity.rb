@@ -240,8 +240,14 @@ module Pinky
         end
 
         def sampled(lists, small:)
-          in_time(now + GUARD_SECONDS) do
-            Samples.each(*lists, small:) { |*values| return :shown if yield(*values) }
+          deadline = now + GUARD_SECONDS
+          in_time(deadline) do
+            Samples.each(*lists, small:) do |*values|
+              shown = yield(*values)
+              # Before the answer is looked at: a rule that rescues the Interrupt may give any, after its time ran out.
+              return :out_of_time if now >= deadline
+              return :shown if shown
+            end
             :not_found
           end || :out_of_time
         end
@@ -342,7 +348,8 @@ module Pinky
         end
 
         # What the block gives, or nil when the deadline passes first. Only the app's code is run inside: the solver must
-        # never be stopped in the middle of a question.
+        # never be stopped in the middle of a question. The app's code can rescue what stops it, so the time is looked at
+        # again when it returns, and a late answer is none.
         def in_time(deadline)
           left = deadline - now
           return if left <= 0
@@ -354,7 +361,8 @@ module Pinky
               walking.raise(OutOfTime)
             end
             begin
-              Thread.handle_interrupt(OutOfTime => :immediate) { yield }
+              value = Thread.handle_interrupt(OutOfTime => :immediate) { yield }
+              value if now < deadline
             ensure
               timer.kill.join
             end

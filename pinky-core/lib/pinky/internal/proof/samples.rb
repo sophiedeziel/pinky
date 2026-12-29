@@ -10,7 +10,7 @@ module Pinky
         # A larger one is tried only when a field's limits leave nothing smaller: one call such as 10**n then takes minutes
         # and gigabytes, and nothing can stop it in the middle.
         HUGEST = 100_000
-        TEXTS = ["", "a", "b", " ", "A", "1", "-1", "a b", " a ", "a@b.co", "a,b.c/d", "é", "\n", "a" * 300, "a" * 10_001,
+        TEXTS = ["", "a", "b", " ", "A", "1", "-1", "a b", " a ", "a@b.co", "a,b.c/d", "é", "\n", "<", "a\nb", "a" * 300, "a" * 10_001,
                  "a" * 100_001].freeze
         # How many of each come first: small ones, so that a rule that loops over a number is shown false before it is
         # given a huge one.
@@ -29,12 +29,18 @@ module Pinky
           end
         end
 
-        def self.combinations(choices, random)
-          size = choices.map(&:size).reduce(1, :*)
-          if size <= TRIES
-            size.times { |number| yield choices.map { |all| all.fetch(number % all.size).tap { number /= all.size } } }
-          else
-            TRIES.times { yield choices.map { |all| all.sample(random:) } }
+        def self.combinations(choices, random, &)
+          return every(choices, &) if choices.map(&:size).reduce(1, :*) <= TRIES
+
+          # All of the first few values of each field, before any is drawn, so that what is small doesn't depend on a draw.
+          few = (2..SMALL).take_while { |count| count**choices.size <= TRIES / 2 }.last
+          every(choices.map { |all| all.first(few) }, &) if few
+          TRIES.times { yield choices.map { |all| all.sample(random:) } }
+        end
+
+        def self.every(choices)
+          choices.map(&:size).reduce(1, :*).times do |number|
+            yield choices.map { |all| all.fetch(number % all.size).tap { number /= all.size } }
           end
         end
 
@@ -52,7 +58,7 @@ module Pinky
           # A field whose limits are both beyond it is tried with what is near them.
           small.empty? ? inside : small
         end
-        private_class_method :combinations, :of
+        private_class_method :combinations, :every, :of
       end
     end
   end

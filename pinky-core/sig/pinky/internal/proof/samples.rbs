@@ -10,6 +10,7 @@ module Pinky
 
         def self.each: (*Array[Field] lists, ?small: bool) { (*Proof::values values) -> void } -> void
         def self.combinations: (Array[Array[field_value]] choices, Random random) { (Array[field_value] values) -> void } -> void
+        def self.every: (Array[Array[field_value]] choices) { (Array[field_value] values) -> void } -> void
         def self.of: (Field field) -> Array[field_value]
       end
     end

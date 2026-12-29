@@ -90,7 +90,7 @@ module Pinky
           follows = "write it with what the prover follows, such as a comparison like n.revision > 0, or keep it with " \
                     "accept: #{level.inspect} and a because:."
           if untold == :out_of_time
-            return "#{lead}: it ran out of its #{Vacuity::GUARD_SECONDS} seconds before it had tried every sample value, " \
+            return "#{lead}: trying it ran past the #{Vacuity::GUARD_SECONDS} seconds that Pinky gives a rule, " \
                    "so on a less loaded machine the level may differ.\nNext: make the rule quicker, #{follows}"
           end
 
