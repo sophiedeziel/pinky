@@ -30,9 +30,7 @@ the report says "not judged" (#263). In one app, the same kind of edit let throu
 - **A flow's own input.** Renaming one is breaking already, since a call that gives the old name is refused.
 - **A way to declare a rename,** which would keep the report quiet. No app has asked for it.
 
-**Follow up:**
-- the code of this rule (#263);
-- the `Next:` line of each change, which comes with the command that prints it (#29).
+**Follow up:** the `Next:` line of each change, which comes with the command that prints it (#29).
 
 ## Design
 
