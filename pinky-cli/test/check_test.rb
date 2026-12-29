@@ -735,6 +735,39 @@ class CheckTest < Minitest::Test
     refute_match(/in part|Never seen|left out/, whole)
   end
 
+  IN_PART = "a call was searched in part, and a contract can't record that yet."
+
+  # Until the contract has a place for what a search left out (RFC 0023, #233).
+  def test_a_search_in_part_passes_and_writes_no_contract_until_every_input_is_tried
+    cabins
+    said = assert_code(0, /No contract is written for Cabins: #{IN_PART}$/)
+    # Passes has a search of its own, which left nothing out.
+    assert_match(%r{Created contracts/passes\.json\. Commit}, said)
+    refute_match(/compared|bug in Pinky/, said)
+    assert_equal ["passes.json"], Dir.children(File.join(@folder, "contracts"))
+
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    refute_match(/No contract/, assert_code(0, %r{Created contracts/cabins\.json\. Commit}))
+    search = Internal::Contract.read(read("contracts/cabins.json"), "Cabins").search
+    assert_equal [true, 5], [search.exhausted, search.steps_covered]
+  end
+
+  def test_a_search_in_part_leaves_an_older_contract_as_it_is
+    cabins
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n      steps: 1\n")
+    assert_code(0, %r{Created contracts/cabins\.json})
+    before = read("contracts/cabins.json")
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      steps: 1\n")
+    2.times { assert_code(0, %r{No contract is written for Cabins: #{IN_PART} contracts/cabins\.json is from before, and wasn't compared or updated\.$}) }
+    assert_equal before, read("contracts/cabins.json")
+
+    # Also when the search stopped early, which a contract could record: it would hide the rest.
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
+    said = assert_code(0, /^stopped early: at 2 states/)
+    assert_match(/No contract is written for Cabins: #{IN_PART}/, said)
+    assert_equal before, read("contracts/cabins.json")
+  end
+
   # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
   # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
   DESK = {
@@ -819,6 +852,9 @@ class CheckTest < Minitest::Test
     assert_match(/^  Searched in part, up to 2 steps, .*, and 100 of the 225 inputs of Desk::OpenBox\.$/, said)
     assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
     assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
+
+    assert_match(/No contract is written for Desk: #{IN_PART}/, said)
+    refute_path_exists File.join(@folder, "contracts/desk.json")
 
     # What Next: says to do.
     write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")

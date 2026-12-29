@@ -148,6 +148,10 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 - **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
   [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
   passes and writes the contract.
+- **When a call was [searched in part](#a-call-searched-in-part), the check passes and writes no contract** for the modules
+  of that search. The file can't record yet what was left out ([#233](https://github.com/sophiedeziel/pinky/issues/233)).
+  The last lines name those modules. A file that one of them has already isn't compared or updated. Raise `inputs:` until
+  every input is tried, and the contract is written.
 - **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
   of a module that is gone.
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
