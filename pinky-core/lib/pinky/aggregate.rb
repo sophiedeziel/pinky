@@ -18,6 +18,11 @@ module Pinky
       # Declares a rule about one state, which must hold after every step.
       def invariant(sentence, refusal: nil, next: nil, accept: nil, because: nil, &condition)
         rule = Internal::Rule.new(sentence:, condition:, refusal:, next:, accept:, because:)
+        # A second value would always be nil. One with a default, or a splat, has a value of its own.
+        if rule.condition.parameters(lambda: true).count { |kind, _| kind == :req } > 1
+          Internal.misdeclared "#{self} gives 1 value to the block of #{sentence.inspect}, which asks for more",
+                               "write { |state| … }. To compare the state after with the one before, write an ensures in the operation."
+        end
         if invariants.any? { |r| r.sentence == sentence }
           Internal.misdeclared "the invariant #{sentence.inspect} is declared twice",
                                "remove one, or say how they differ: a sentence names its rule."

@@ -172,6 +172,40 @@ class AggregateTest < Minitest::Test
     assert_misdeclared { aggregate { invariant("a rule", next: "Buy more rides.") { true } } }
   end
 
+  # A second value would always be nil (#278).
+  def test_an_invariant_is_given_one_state
+    [proc { |state, other| state && other }, proc { _1 && _2 }, proc { |state, *_rest, last| state && last }, ->(state, other) { state && other }].each do |block|
+      error = assert_misdeclared { aggregate { invariant("two", &block) } }
+      assert_match(/gives 1 value to the block of "two", which asks for more\.\nNext: write \{ \|state\| … \}\./, error.message)
+    end
+  end
+
+  def test_an_invariant_s_other_values_may_have_a_sense_in_ruby
+    state = Pass.new(rides_left: 4)
+    [proc { |pass| pass.rides_left == 4 }, proc { _1.rides_left == 4 }, proc { |pass,| pass.rides_left == 4 }, proc { true },
+     proc { |pass, most = 4| pass.rides_left == most }, proc { |most = 4, pass| pass.rides_left == most },
+     proc { |pass, *others| pass.rides_left == 4 && others.empty? }, proc { |*all| all.first.rides_left == 4 },
+     proc { |pass, most: 4| pass.rides_left == most }, proc { |pass; left| left = pass.rides_left; left == 4 },
+     ->(pass, most = 4) { pass.rides_left == most }, :frozen?.to_proc].each do |block|
+      rule = aggregate { invariant("one", &block) }.invariants.first
+      assert rule.holds?(state), block.parameters.inspect
+    end
+  end
+
+  # The reason of a lower level that nobody accepted would never be used (#278).
+  def test_a_reason_goes_with_an_accepted_level
+    declared = [->(**options) { aggregate { invariant("a rule", **options) { true } } },
+                ->(**options) { Class.new(Pinky::Operation) { ensures("a rule", **options) { true } } },
+                ->(**options) { Class.new(Pinky::Flow) { ensures("a rule", **options) { true } } },
+                ->(**options) { aggregate { machine(:status, refusal: :no, **options) { nil } } }]
+    declared.each do |declare|
+      error = assert_misdeclared { declare.call(because: "digits") }
+      assert_match(/(?:"a rule"|the machine status) has a because: but no accept: to go with it\.\nNext: add accept: /, error.message)
+      assert declare.call(accept: :searched, because: "digits")
+      assert declare.call
+    end
+  end
+
   def test_an_accepted_level_is_one_pinky_knows
     assert_misdeclared { aggregate { invariant("a rule", accept: :hoped, because: "…") { true } } }
   end
