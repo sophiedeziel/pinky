@@ -56,7 +56,7 @@ class CheckTest < Minitest::Test
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
     assert_match(/^The check passed\. No contract file is written: /, said)
-    refute_match(/Problem|Next: /, said)
+    refute_match(/Problem|Next: |never|Searched, and/, said)
     assert_equal %w[Rakefile Steepfile app app.rb test], Dir.children(@folder).sort
   end
 
@@ -68,7 +68,7 @@ class CheckTest < Minitest::Test
       1. Passes.issue(rides: 1) # creates pass_1
       2. Passes.use_rides(pass_id: pass_1, rides: 2)
     TEXT
-    assert_match(/^The check failed: 1 problem, listed above\.\nNext: .+\.\n\z/, said)
+    assert_match(/^The check failed: 1 problem, listed above\.\nNext: correct Problem 1, then run pnk check again\..*\n\z/, said)
   end
 
   # From building #27: a refusal that no rule names is part of no rule's level.
@@ -104,13 +104,115 @@ class CheckTest < Minitest::Test
     assert_match(/oops/, assert_code(1, /The code fails: Passes::Ride/))
   end
 
+  # A flow joins Passes to Cards, whose rule breaks only with 7, which the proof finds and no search tries (storefront, on
+  # #232). `rule` is what follows its sentence.
+  def linked(rule = "", holds: "card.n != 8")
+    FileUtils.mkdir_p(%w[aggregates operations].map { |kind| File.join(@folder, "app/cards", kind) } + [File.join(@folder, "app/passes/flows")])
+    write("app/cards.rb", "module Cards\n  extend Pinky::Module\n  exposes :bump\n  exposes :make, to: :flows\nend\n")
+    write("app/cards/events.rb", "module Cards\n  class Made < Pinky::Event; field :n, Integer; end\n  class Bumped < Pinky::Event; field :by, Integer; end\nend\n")
+    write("app/cards/aggregates/card.rb", <<~RUBY)
+      module Cards
+        class Card < Pinky::Aggregate
+          field :n, Integer
+          invariant("n is allowed"#{rule}) { |card| #{holds} }
+          evolve do
+            creates(Made) { |event| new(n: event.n) }
+            on(Bumped) { |card, event| card.with(n: card.n + event.by) }
+          end
+        end
+      end
+    RUBY
+    { "bump" => ["changes Card\n    emits Bumped\n    input { field :by, Integer, min: 5, max: 9 }", "_card, input", "Bumped.new(by: input.by)"],
+      "make" => ["creates Card\n    emits Made\n    input { field :n, Integer, min: 1, max: 1 }", "input", "Made.new(n: input.n)"] }.each do |name, (lines, given, event)|
+      write("app/cards/operations/#{name}.rb", "module Cards\n  class #{name.capitalize} < Pinky::Operation\n    #{lines}\n    def decide(#{given}) = [#{event}]\n  end\nend\n")
+    end
+    write("app/passes/flows/both.rb", "module Passes\n  class Both < Pinky::Flow\n    part Issue\n    part Cards::Make\n  end\nend\n")
+    change(MODULE, "exposes :issue", "exposes :both, :issue") unless read(MODULE).include?(":both")
+  end
+
+  def test_a_run_that_breaks_a_linked_module_s_rule_fails_the_check_of_one_module
+    linked
+    [[], ["Cards"], ["Passes"]].each do |asked|
+      said = assert_code(1, /^Problem 1\. A rule breaks: n is allowed \(Cards::Card\)\n  1\. Passes\.both.*\n  2\. Cards\.bump\(card_id: card_1, by: 7\)$/, *asked)
+      assert_match(/^The check failed: 1 problem,/, said)
+    end
+
+    linked(holds: "card.n >= 1")
+    assert_match(/how strongly those hold isn't judged here/, assert_code(0, /The check passed/, "Passes"))
+    linked(", accept: :searched", holds: "card.n >= 1")
+    assert_code(1, /accept: :searched needs a reason/, "Passes")
+  end
+
+  # The search of Cards stops at once, and that of Passes reaches what the proof found: it isn't unconfirmed any more.
+  def test_a_case_that_another_search_reaches_fails_the_check
+    linked(", accept: :runtime, because: \"a test\"")
+    write("pinky.yml", "search:\n  modules:\n    Cards:\n      states: 1\n")
+    said = assert_code(1, /^Problem 1\. A rule breaks: n is allowed/)
+
+    refute_match(/UNCONFIRMED|may be impossible/, said)
+    assert_match(/^The check failed: 1 problem,/, said)
+  end
+
+  # With bounds of its own, Cards has a search beside that of Passes, and each finds the run.
+  def test_a_run_that_two_searches_find_is_one_problem
+    linked(holds: "card.n != 6")
+    write("pinky.yml", "search:\n  modules:\n    Cards:\n      steps: 3\n")
+    said = assert_code(1, /^The check failed: 1 problem,/)
+
+    assert_equal 2, said.scan(/^  Searched up to \d steps/).size
+  end
+
+  # Each check reads the folder that pnk started in, whatever app.rb does (storefront, on #232).
+  def test_an_app_that_changes_folder_is_checked_all_the_same
+    files = Dir.glob("app/passes/**/*.rb", base: @folder).sort_by { |file| [file.include?("events") ? 0 : 1, file] }
+    write("app.rb", "require \"pinky\"\n#{["app/passes.rb", *files].map { |file| "require_relative #{file.inspect}\n" }.join}Dir.chdir(\"/\")\n")
+    assert_code(0, /1 rule, 1 proved/)
+    # A place in the code is still short.
+    change(AGGREGATE, "pass.rides_left >= 0", "pass.rides_left.to_s[0] != \"-\"")
+    assert_code(1, /, at app\/passes\/aggregates\/pass\.rb:\d+\.$/)
+    change(AGGREGATE, "pass.rides_left.to_s[0] != \"-\"", "pass.rides_left >= 0")
+
+    write("app/extra.rb", "module Extra\nend\n")
+    assert_code(1, /app\/extra\.rb wasn't required/)
+    write("pinky.yml", "search:\n  stepz: 2\n")
+    assert_code(2, /knows no key stepz/)
+  end
+
+  # Two flows that need 2 steps, with 1: the cause is the search, and not each flow.
+  def test_flows_that_no_run_accepts_for_the_same_bounds_are_one_problem
+    FileUtils.mkdir_p(File.join(@folder, "app/passes/flows"))
+    %w[Ride Walk].each do |name|
+      write("app/passes/flows/#{name.downcase}.rb", "module Passes\n  class #{name} < Pinky::Flow\n    part UseRides\n    ensures(\"#{name} uses rides\") { |before, after, _| after.pass.rides_left < before.pass.rides_left }\n  end\nend\n")
+    end
+    change(MODULE, "exposes :issue", "exposes :ride, :walk, :issue")
+    change(USE, "min: 1", "min: 1, max: 9")
+    write("pinky.yml", "search:\n  steps: 1\n")
+    said = assert_code(1, /^Problem 1\. 2 rules don't reach their level:\n  - Ride uses rides \(Passes::Ride\)\n  - Walk uses rides/)
+
+    assert_match(/^The check failed: 1 problem,/, said)
+    assert_match(/Next: .*raise steps: above 1 in pinky\.yml\. If the search then stops early, values: field_limits .* gives up the values between an input's two limits\.$/, said)
+    # tickoff, on #232: what was never seen comes first on the screen, and isn't what to correct first.
+    assert_match(/^Next: correct Problem 1, then run pnk check again\. What was never seen may come from the same mistake, so look at it after\.\n\z/, said)
+
+    File.delete(File.join(@folder, "pinky.yml"))
+    said = assert_code(0, /^Searched, and not proved:\n  - Ride uses rides \(Passes::Ride\)\n  - Walk uses rides/)
+    assert_match(/Pinky can't prove the postcondition of a flow yet\./, said)
+  end
+
+  def test_an_id_that_names_nothing_can_be_typed
+    FileUtils.rm_rf(@folder)
+    FileUtils.cp_r("#{ROOT}/pinky-cli/test/support/ferry", @folder)
+
+    assert_match(/pass_id: missing_pass, passengers: 1\) # missing_pass names no pass, as an id made in Pinky\.from_empty/, check.first)
+  end
+
   def test_a_file_that_was_not_loaded_fails_the_check
     files = Dir.glob("app/passes/**/*.rb", base: @folder).sort_by { |file| [file.include?("events") ? 0 : 1, file] }
     write("app.rb", "require \"pinky\"\n#{["app/passes.rb", *files].map { |file| "require_relative #{file.inspect}\n" }.join}")
     assert_code(0, /1 rule, 1 proved/)
 
     write("app/extra.rb", "module Extra\nend\n")
-    assert_code(1, /Problem 1\. app\/extra\.rb wasn't loaded.*\n  Next: require the file from app\.rb, or remove it\./)
+    assert_code(1, /Problem 1\. app\/extra\.rb wasn't required.*\n  Next: require the file from app\.rb, or remove it\./)
     write("app.rb", "#{read("app.rb")}require_relative \"app/extra\"\n")
     assert_code(0, /The check passed/)
   end
@@ -218,7 +320,7 @@ class CheckTest < Minitest::Test
     change(USE, GUARD, "#{GUARD} || (pass.rides_left >= 50 && input.rides == pass.rides_left + 1)")
     said = assert_code(0, /^UNCONFIRMED: a pass never has fewer than zero rides left/)
 
-    assert_match(/^The check passed, with 1 unconfirmed case to look at, above\./, said)
+    assert_match(/^The check passed, with 1 unconfirmed case, listed above\./, said)
   end
 
   def test_a_place_in_the_code_is_a_short_path
@@ -280,6 +382,26 @@ class CheckTest < Minitest::Test
     assert_match(/states so far.*\n.*so all of CheckTest::Counted is checked again\.\n\z/, err)
   end
 
+  # printfarm's RegisterPrinter has 14 fields (#232). The list of its inputs is never made here: what is told of it stops
+  # the search first.
+  def test_a_call_with_too_many_inputs_is_said_before_they_are_made
+    told = nil
+    watch = Internal::Unwatched.dup
+    watch.define_singleton_method(:trying) { |called, calls| throw :told, told = [called, calls] }
+    catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS, watch:) }
+    assert_equal [Wide::Register, 4**14], told
+
+    planned = Internal::CLI::Settings.new("", [Wide]).searches.first
+    _, err = capture_io { 2.times { Check::Progress.new(planned, [Counted]).tap { |progress| 2.times { progress.trying(*told) } } } }
+    assert_equal 2, err.scan("Next: ").size
+    assert_match(/\ACheckTest::Wide::Register can be called in 268,435,456 ways from one state.* very long, and a lot of memory\.\n/, err)
+    assert_match(/\nNext: press Ctrl-C to stop it, then check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
+
+    _, alone = capture_io { Check::Progress.new(planned).trying(*told) }
+    assert_match(/\nNext: press Ctrl-C to stop it\.\n\z/, alone)
+    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000) }
+  end
+
   def test_the_slowest_operation_comes_first
     planned = Internal::CLI::Settings.new("", [Counted]).searches.first
     progress = Check::Progress.new(planned)
@@ -299,6 +421,8 @@ class CheckTest < Minitest::Test
 
     assert_equal 1, said.scan("Never seen").size
     assert_match(/raise steps: above 1 in pinky\.yml\.$/, said)
+    # A reader mustn't take "passed" for "everything was tried" (tickoff, on #232).
+    assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
   end
 
   # One guard that no tried text gets past hides the creation, and all that needs a pass (tickoff's attachments).
@@ -318,6 +442,24 @@ class CheckTest < Minitest::Test
 
     _, err = capture_io { 2.times { progress.reached(12_345, 3) } }
     assert_equal "Searching CheckTest::Counted: 12,345 states so far, 3 of 5 steps covered.\n", err
+  end
+
+  module Wide
+    extend Pinky::Module
+    exposes :register
+
+    class Registered < Pinky::Event; end
+
+    class Printer < Pinky::Aggregate
+      evolve { creates(Registered) { |_| new } }
+    end
+
+    class Register < Pinky::Operation
+      creates Printer
+      emits Registered
+      input { 14.times { |at| field :"size_#{at}", Integer } }
+      def decide(_input) = [Registered.new]
+    end
   end
 
   module Counted

@@ -1,0 +1,129 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "pinky-cli"
+require "pinky/internal/proof"
+
+# `pnk explain` (#29; RFC 0008, "The command line").
+class ExplainTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  RUBY = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib"].freeze
+
+  def setup = @folder = Dir.mktmpdir("pnk-explain")
+  def teardown = FileUtils.remove_entry(@folder)
+
+  def app(from) = FileUtils.cp_r("#{ROOT}/pinky-cli/#{from}/.", @folder)
+  def read(file) = File.read(File.join(@folder, file))
+  def write(file, text) = File.write(File.join(@folder, file), text)
+
+  def change(file, from, to)
+    assert_includes read(file), from
+    write(file, read(file).sub(from) { to })
+  end
+
+  def explain(*arguments)
+    out, err, status = Open3.capture3({ "HOME" => @folder }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "explain", *arguments, chdir: @folder)
+    [out, err, status.exitstatus]
+  end
+
+  def test_it_says_what_a_call_takes_answers_and_refuses
+    app("template")
+    out, err, code = explain
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out, <<~TEXT.gsub(/^(?=.)/, "  ")
+      Passes.use_rides(pass_id:, rides:): changes a pass
+        pass_id: the id of a pass
+        rides: a whole number, at least 1
+        It answers pass_id.
+        It refuses, in this order:
+          :invalid_input when an input is missing, unknown, of another type or past its limits
+          :not_found when there is no such pass
+          :not_enough_rides unless the pass has enough rides. Next: Buy more rides.
+    TEXT
+    assert_match(/^  Proved: no call can break these.*\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
+    refute_match(/pnk check fails/, out)
+  end
+
+  def test_it_says_where_the_values_of_a_flow_come_from
+    app("test/support/ferry")
+    out, _, code = explain("Crossings")
+
+    assert_equal 0, code
+    refute_match(/^Passes$/, out)
+    # A part takes from the caller, or from an earlier part under the part's own name.
+    assert_match(/3\. Crossings::Board takes sailing_id from part 1, as sailing_id, passengers from the caller's passengers/, out)
+    # Two parts answer the first sailing's id, and the later one gives it (RFC 0019).
+    assert_match(/^      first_sailing_id, from part 3, Crossings::Board$/, out)
+    assert_match(/^      part 3: :not_boarding unless the status of the sailing is boarding$/, out)
+    # The first part made the sailing, so the third can't miss it.
+    refute_match(/part 3: :not_found/, out)
+    assert_match(/^The status of a sailing:\n  when it is created, sailing scheduled leads to boarding\n  from boarding, passengers boarded leaves it there\n/, out)
+    assert_match(/lists every sailing that meets its condition, in no promised order/, out)
+    assert_match(/^  Searched up to 5 steps, .* No run broke these\..*\n    every passenger who boards uses one ride \(BoardWithPass\)$/, out)
+  end
+
+  # What it refuses with, and what to do next, are what a call is given.
+  def test_what_it_says_of_a_refusal_is_what_a_call_gives
+    app("template")
+    # The guard has no next step of its own, and takes the rule's.
+    change("app/passes/operations/use_rides.rb", ', next: "Buy more rides."', "")
+    change("app/passes/aggregates/pass.rb", "refusal: :not_enough_rides", 'refusal: :not_enough_rides, next: "Top the pass up."')
+    given, = Open3.capture2(*RUBY, "-e", 'require "./app.rb"; r = Passes.use_rides(pass_id: Passes.issue(rides: 1).value[:pass_id], rides: 9).refusal; print r.code, "|", r.next', chdir: @folder)
+
+    assert_equal "not_enough_rides|Top the pass up.", given
+    assert_includes explain.first, ":not_enough_rides unless the pass has enough rides. Next: Top the pass up."
+  end
+
+  # It explains a wrong app too, and a reader mustn't take that for a check that passed.
+  def test_an_app_that_a_check_fails_on_is_explained_and_said
+    app("template")
+    change("app/passes/operations/use_rides.rb", "input.rides <= pass.rides_left", "input.rides <= pass.rides_left + 1")
+    out, err, code = explain
+
+    assert_equal [0, ""], [code, err]
+    assert_match(/^  Checked at runtime only: .*\n    a pass never has fewer than zero rides left/, out)
+    assert_match(/^pnk check fails on this app now: .*\nNext: run pnk check, which says what to correct\.\n\z/, out)
+  end
+
+  def test_a_module_that_exposes_nothing_is_explained
+    app("template")
+    write("app/other.rb", "module Other\n  extend Pinky::Module\nend\n")
+    out, _, code = explain("Other")
+
+    assert_equal 0, code
+    assert_equal "Other exposes nothing, so nobody can call it.\n\nIt has no rule.\n", out
+  end
+
+  def test_there_is_no_answer
+    app("template")
+    [[["Pases"], /has no module Pases\. Did you mean Passes\?/], [%w[Passes Passes], /takes the name of one module/],
+     [["--json"], /\Apnk explain --json isn't built yet\./]].each do |asked, words|
+      out, err, code = explain(*asked)
+
+      assert_equal [2, ""], [code, out]
+      assert_match(words, err)
+      assert_match(/\nNext: .+\.\n\z/, err)
+    end
+  end
+
+  # What a clock changed can't be made to happen on purpose here, so the solver says that it did.
+  def test_levels_that_may_be_others_on_another_run_are_no_answer
+    app("template")
+    write("unsteady.rb", <<~RUBY)
+      require "pinky/internal/proof"
+      failed = Pinky::Internal::Prover::Unsettled.new("Z3 took more than 120 seconds", "run the check again")
+      Pinky::Internal::Prover::Solver.define_method(:unsteady) { failed }
+    RUBY
+    change("app.rb", 'require "pinky"', "require \"pinky\"\nrequire_relative \"unsteady\"")
+    out, err, code = explain
+
+    assert_equal 2, code
+    assert_match(/^Passes\.use_rides|Passes\.use_rides/, out)
+    assert_match(/No level in this report can be trusted: Z3 took more than 120 seconds\.\nNext: run the check again\./, err)
+  end
+end

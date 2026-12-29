@@ -19,8 +19,10 @@ module Pinky
           end
 
           Check.load_app
+          # Before anything runs, as in a check.
+          unloaded = App.unloaded
           checks = Check.results(Check.planned(name))
-          verdict = Check::Verdict.new(checks, [])
+          verdict = Check::Verdict.new(checks, unloaded)
           puts Check.short([*about(checks), *judged(verdict)].join("\n\n"))
           unsure = verdict.no_answer or return DONE
 

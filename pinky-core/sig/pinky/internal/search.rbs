@@ -103,6 +103,7 @@ module Pinky
       def coverage: () -> Coverage
       def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
+      def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, ?Integer ids) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]

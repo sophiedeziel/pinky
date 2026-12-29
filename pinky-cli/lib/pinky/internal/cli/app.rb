@@ -11,7 +11,7 @@ module Pinky
         # `exit 0`, a check of nothing would look like a pass. An Interrupt goes through, since it comes from the person.
         # `exit!` can't be caught.
         def self.load
-          folder = Dir.pwd
+          @folder = folder = File.realpath(Dir.pwd)
           file = "#{folder}/#{FILE}"
           unless File.file?(file)
             raise Failure.new("There is no #{FILE} in this folder.", "go to the app's folder, or create an app with pnk new NAME.")
@@ -31,14 +31,17 @@ module Pinky
           end
         end
 
+        # The folder that pnk started in. The app may have changed the current one since.
+        def self.folder = @folder || File.realpath(Dir.pwd)
+
         # The app's settings, from the `pinky.yml` beside `app.rb`, once the app is loaded. It looks nowhere else, and no
         # option or environment variable changes a bound, so every machine reads the same ones (RFC 0012).
-        def self.settings = Settings.read(Dir.pwd, modules)
+        def self.settings = Settings.read(folder, modules)
 
         # Every Pinky module of the app, those that load_app loaded first. An app.rb may require its files itself (RFC 0011),
         # and then only Ruby knows them all. A module that a test made for itself isn't the app's (RFC 0014).
         def self.modules
-          tests = "#{File.realpath(Dir.pwd)}/test/"
+          tests = "#{folder}/test/"
           others = ObjectSpace.each_object(::Module).select do |mod|
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
             mod.is_a?(Pinky::Module) && mod.name && !Layout.defining_file(_ = mod).to_s.start_with?(tests)
@@ -47,10 +50,11 @@ module Pinky
           Layout.modules | (_ = others.sort_by { |mod| mod.name.to_s })
         end
 
-        # The Ruby files under app/ that nothing has required, by their paths from the app's folder (RFC 0011).
+        # The Ruby files under app/ that nothing has required, by their paths from the app's folder (RFC 0011). One that was
+        # read with `load` is among them: Ruby keeps no list of those.
         def self.unloaded
           loaded = $LOADED_FEATURES.to_set { |file| File.exist?(file) ? File.realpath(file) : file }
-          Dir.glob("app/**/*.rb").sort.reject { |file| loaded.include?(File.realpath(file)) }
+          Dir.glob("app/**/*.rb", base: folder).sort.reject { |file| loaded.include?(File.realpath(file, folder)) }
         end
 
         # What went wrong, with paths from the app's folder. Ruby's own suggestion is only in detailed_message, beside an

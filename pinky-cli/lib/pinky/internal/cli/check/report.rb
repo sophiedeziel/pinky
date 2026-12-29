@@ -15,7 +15,7 @@ module Pinky
           private
 
           def about(check)
-            [summary(check), check.search.stopped_early, cost(check), *notes(check), *nothing(check), *never_seen(check), *unconfirmed(check)].compact
+            [summary(check), check.search.stopped_early, cost(check), *notes(check), *nothing(check), *never_seen(check), *not_proved(check), *unconfirmed(check)].compact
           end
 
           def summary(check)
@@ -23,7 +23,8 @@ module Pinky
             levels = check.rules.group_by(&:level).map { |level, rules| "#{rules.size} #{level == :runtime ? "checked at runtime only" : level}" }
             lines = ["#{list(check.modules.map(&:name))}: #{Levels.counted(check.rules.size, "rule")}#{", #{levels.join(", ")}" if levels.any?}"]
             lines << "  #{sentence(check.levels.search.words)}."
-            lines << "  Searched together with #{list(linked.map(&:name))}, which flows link to #{check.modules.size == 1 ? "it" : "them"}." if linked.any?
+            lines << "  Searched together with #{list(linked.map(&:name))}, which flows link to #{check.modules.size == 1 ? "it" : "them"}. " \
+                     "A run that breaks one of their rules counts, and how strongly those hold isn't judged here." if linked.any?
             lines.join("\n")
           end
 
@@ -60,7 +61,7 @@ module Pinky
             seen = check.vacuous.select { |found| found.evidence == :never_seen }
             by_bounds, others = seen.partition { |found| found.cause.any? && found.cause != [:texts] }
             by_bounds.group_by(&:cause).map do |cause, found|
-              found.size == 1 ? unseen(found, next_step(found.fetch(0))) : unseen(found, "check the guards and the limits of the inputs. If they are right, #{raise_bound(check, cause)}.")
+              found.size == 1 ? unseen(found, next_step(found.fetch(0))) : unseen(found, check.further(cause))
             end + others.group_by { |found| next_step(found) }.map { |said, found| unseen(found, said) }
           end
 
@@ -73,21 +74,23 @@ module Pinky
             ["Never seen within the search's bounds, #{found.size} times:", *found.map { |one| "  #{one.problem}" }, "Next: #{next_step}"].join("\n")
           end
 
-          def raise_bound(check, cause)
-            bounds = check.search.bounds
-            now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
-            raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
-            [*("set values: field_limits_and_samples for this module" if cause.include?(:values)), *("raise #{raised.join(" or ")}" if raised.any?)].join(", or ") + " in pinky.yml"
+          # The rules that pass below proved, by the reason why they are no higher (RFC 0007, "Guarantee levels"). One with an
+          # unconfirmed case is said with it, and one that a run breaks is among the problems.
+          def not_proved(check)
+            cases = @verdict.unconfirmed.map(&:rule)
+            rules = check.rules.select { |rule| rule.pass? && rule.level != :proved && !cases.include?(rule) && !@verdict.broken?(rule.rule) }
+            rules.group_by { |rule| [rule.level, rule.reason, rule.accept && rule.because] }.map do |_, same|
+              first = same.fetch(0)
+              because = first.because if first.accept
+              ["#{first.level == :searched ? "Searched, and not proved" : "Checked at runtime only"}:", *same.map { |rule| "  - #{rule.sentence} (#{rule.on})" },
+               *("  The app accepts it, because: #{because}" if because), indented(first.reason.to_s.gsub("\nNext: ", "\nTo raise it: "))].join("\n")
+            end
           end
 
           # A case that the proof found and no run confirms, for a rule that passes: nothing else would show it.
           def unconfirmed(check)
-            passing = check.rules.select(&:pass?)
-            check.claims.flat_map do |claim|
-              rule = passing.find { |one| one.on == claim.on && one.rule.equal?(claim.rule) } or next []
-
-              cases = claim.steps.flat_map(&:findings).select { |finding| finding.kind == :unconfirmed }
-              cases.map { |finding| "UNCONFIRMED: #{rule.sentence} (#{rule.on}) may break. It passes because the app accepts #{rule.accept.inspect}.\n#{indented(finding.message)}" }
+            @verdict.unconfirmed.select { |one| one.check.equal?(check) }.map do |one|
+              "UNCONFIRMED: #{one.rule.sentence} (#{one.rule.on}) may break. It passes because the app accepts #{one.rule.accept.inspect}.\n#{indented(one.finding.message)}"
             end
           end
 
@@ -103,14 +106,21 @@ module Pinky
             found = @verdict.problems
             unsure = @verdict.no_answer
             if found.any?
+              after = " What was never seen may come from the same mistake, so look at it after." if @verdict.never_seen.any?
               return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}",
-                      "Next: correct the first one, then run pnk check again."].join("\n")
+                      "Next: correct Problem 1, then run pnk check again.#{after}"].join("\n")
             end
             return "The check has no answer." if unsure
 
-            cases = @verdict.checks.sum { |check| unconfirmed(check).size }
-            "The check passed#{", with #{Levels.counted(cases, "unconfirmed case")} to look at, above" if cases.positive?}. " \
-              "No contract file is written: this version of pnk doesn't write them yet."
+            "The check passed#{to_look_at}. No contract file is written: this version of pnk doesn't write them yet."
+          end
+
+          # A reader mustn't take "passed" for "everything was tried".
+          def to_look_at
+            never = @verdict.never_seen.size
+            cases = @verdict.unconfirmed.size
+            said = [*("#{Levels.counted(never, "thing")} that no run reached" if never.positive?), *(Levels.counted(cases, "unconfirmed case") if cases.positive?)]
+            ", with #{said.join(" and ")}, listed above" if said.any?
           end
 
           # Which modules hold the others back.

@@ -7,10 +7,11 @@ it through Bundler: `bundle exec pnk`.
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, and says what it found. |
+| [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk --help` | Lists the commands. |
 
-No command takes an option. `pnk explain` and `pnk diff` are coming
+No command takes an option. `pnk diff` is coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 ## `pnk new NAME`
@@ -81,31 +82,75 @@ Problem 1. A rule breaks: a pass never has fewer than zero rides left (Passes::U
   Next: the guard "the pass has enough rides" let this call through: tighten it.
 
 The check failed: 1 problem, listed above.
-Next: correct the first one, then run pnk check again.
+Next: correct Problem 1, then run pnk check again.
 ```
 
 **What it prints before that,** for each search: how many rules reached each level, how far the search went, what each
-operation and flow cost, and what no run reached. A check of more than a few seconds shows how far it is, on standard
-error.
+operation and flow cost, what no run reached, and the rules that pass without being proved, with the reason. What no run
+reached may come from the same mistake as a problem, so start with Problem 1.
+
+**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it tries a very large
+number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 
 | What it finds | Exit code |
 |---|---|
-| A run that breaks a rule, or code that fails | 1 |
+| A run that breaks a rule, or code that fails, also in a module that is only linked to the one you name | 1 |
 | A guard that refuses a call for no rule, also when every rule passes | 1 |
 | A rule below the level that is expected, or that the app accepts | 1 |
-| A Ruby file under `app/` that wasn't loaded | 1 |
+| A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
-| A search that stopped early | 0, when nothing else is wrong |
+| A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
 | An unconfirmed case, for a rule whose lower level the app accepts | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
+
+**What it doesn't see:**
+
+- **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
+- **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
 **It writes no contract file yet,** and `--json` isn't built yet
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)
+
+## `pnk explain [MODULE]`
+
+Says in plain language what each module does: what can be called, with which inputs, what a call answers and what it
+refuses, the statuses that a machine allows, and how strongly each rule is known to hold.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is explained.
+
+**Example,** a part of what it says of the app that `pnk new` creates:
+
+```text
+  Passes.use_rides(pass_id:, rides:): changes a pass
+    pass_id: the id of a pass
+    rides: a whole number, at least 1
+    It answers pass_id.
+    It refuses, in this order:
+      :invalid_input when an input is missing, unknown, of another type or past its limits
+      :not_found when there is no such pass
+      :not_enough_rides unless the pass has enough rides. Next: Buy more rides.
+```
+
+- **It takes as long as `pnk check`,** and needs Z3 too: how strongly a rule holds is only known once it is searched and
+  proved.
+- **For a flow, it says where each value comes from:** the caller, or an earlier part. When a part answers another id under
+  a name that an earlier part used, this is where it shows. `pnk check` says nothing of it.
+
+| What happens | Exit code |
+|---|---|
+| The app is explained, also when `pnk check` would fail on it. The last lines then say so. | 0 |
+| A level may be another one on the next run, since time ran out or another thread got in the way | 2 |
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
 ## `pnk console`
 
@@ -166,8 +211,9 @@ Next: correct it, then run this again.
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
   release. The exit codes and the line itself are public.
 - **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
-  which end or replace the process before `pnk` can act. While `pnk check` tries the app's code, it stops those too. It
-  can't when they run later: with `at_exit { exit!(0) }` in `app.rb`, a check that failed prints nothing and gives 0.
+  which end or replace the process before `pnk` can act. `pnk check` stops them only in the code
+  that it tries, such as a guard. With `exit!(0)` at the end of `app.rb`, in its `at_exit`, or in a thread that it
+  started, the check prints nothing and gives 0.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)

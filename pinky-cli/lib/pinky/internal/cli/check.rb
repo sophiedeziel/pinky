@@ -19,6 +19,31 @@ module Pinky
           def claims = proof.claims.select { |claim| own?(claim.on) }
 
           def own?(declared) = modules.any? { |mod| Contract.in?(declared, mod) }
+
+          # What to do about calls that no run accepted or made, when `cause` may have hidden them (Vacuous). More steps come
+          # first: they show longer runs, where more of a kind makes every step larger. Trying only the limits of the inputs
+          # lets a search go further, at a price, so the price is said (RFC 0017).
+          def further(cause)
+            now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
+            raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
+            ways = [*("set values: field_limits_and_samples for this module" if cause.include?(:values)), *("raise #{raised.join(" or ")}" if raised.any?)]
+            "check the guards and the limits of the inputs. If they are right, #{ways.join(", or ")} in pinky.yml.#{limits_only if raised.any?}"
+          end
+
+          def bounds = search.bounds
+
+          # Only where some input has two limits does it leave any value out.
+          def limits_only
+            return if bounds.field_limits? || together.none? { |mod| Check.called(mod).any? { |called| two_limits?(called) } }
+
+            " If the search then stops early, values: field_limits lets it go further, and gives up the values between an input's two limits."
+          end
+
+          def two_limits?(called)
+            # escape: Steep doesn't narrow the union by the comparison.
+            fields = called < Flow ? (_ = called).plan.input.fields : (_ = called).input.fields
+            fields.any? { |field| field.min && field.max }
+          end
         end
 
         # Returns the exit code.
@@ -48,7 +73,7 @@ module Pinky
         end
 
         # The app's own files by their paths from its folder, as when it doesn't load.
-        def self.short(text) = text.gsub("#{File.realpath(Dir.pwd)}/", "")
+        def self.short(text) = text.gsub("#{App.folder}/", "")
 
         # Loads the app, and the prover, which only the commands that check it need.
         def self.load_app
@@ -79,17 +104,20 @@ module Pinky
         end
         private_class_method :no_module
 
-        def self.calls?(mod)
+        # The operations and the flows that a module exposes to everyone, which the search calls. It never calls a listing.
+        def self.called(mod)
           # escape: a module says what a name stands for in a private method, as its calls do.
           home = _ = mod
-          mod.exposes.any? { |name| !(home.__send__(:operation, name) < Listing) }
+          mod.exposes.map { |name| home.__send__(:operation, name) }.reject { |called| called < Listing }
         end
+
+        def self.calls?(mod) = called(mod).any?
         private_class_method :calls?
 
         # `levels:` is left out, so that the proof makes every search itself: when the app's code changes what a check stands
         # on, it makes them all again (#198).
         def self.check(planned)
-          progress = Progress.new(planned)
+          progress = Progress.new(planned, (App.modules - planned.together).select { |mod| calls?(mod) })
           # escape: Steep doesn't narrow a Ruby module by the module it extends.
           proof = Proof.run(*(_ = planned.together), bounds: planned.bounds, watch: progress)
           Checked.new(modules: planned.modules, together: planned.together, proof:, progress:)

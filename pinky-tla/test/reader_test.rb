@@ -3,15 +3,12 @@
 require "minitest/autorun"
 require "zlib"
 require "pinky/internal/proof"
-require_relative "support/programs"
+require_relative "support/reading"
 
 # Reading a spec into plain data. Where there is no Java, what SANY gave for support/specs/Forms.tla is read from a file,
 # and with one, SANY has to give the same.
 class ReaderTest < Minitest::Test
-  include Programs
-
-  SPECS = File.join(__dir__, "support/specs")
-  RECORDED = "#{SPECS}/Forms.xml.gz"
+  include Reading
 
   # Each definition of Forms.tla, as `written` writes it. In TLA+, - binds before +.
   FORMS = {
@@ -35,30 +32,6 @@ class ReaderTest < Minitest::Test
     "Fairness" => "(/\\ (weak_fairness (call vars) (call Same)) (strong_fairness (call vars) (call Same)))",
     "Spec" => "(/\\ (/\\ (call Required) (always (call Same) (call vars))) (call Fairness))", "Ends" => "(all id SailingIds (eventually (\\in id (DOMAIN sailing))))"
   }.freeze
-
-  # An expression in one line: a name, a number or a text as it is, and anything else as (form value parts).
-  def written(expression)
-    value = expression.value
-    parts = expression.parts.map { |part| written(part) }
-    case expression.form
-    when :number, :text then return value.inspect
-    when :constant, :variable, :parameter then return value
-    when :primed then return "#{value}'"
-    when :operator then return "(#{[value, *parts].join(" ")})"
-    end
-    inside = expression.definitions.map { |inner| "#{inner.name}(#{inner.parameters.join(" ")})=#{written(inner.body)}" }
-    named = value.is_a?(Array) ? "[#{value.join(" ")}]" : value
-    "(#{[expression.form, named, *inside, *parts].compact.join(" ")})"
-  end
-
-  def recorded = @recorded ||= TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}")).read("#{SPECS}/Forms.tla")
-  def definition(spec, name) = spec.root.definitions.find { |one| one.name == name }
-
-  # Reads a spec with this body, through a real SANY.
-  def read(java, body, start: "EXTENDS Integers, Sequences, FiniteSets, TLC\nVARIABLES x, y")
-    write("Ferry.tla", "---- MODULE Ferry ----\n#{start}\n#{body}\n====\n")
-    TLA::Reader.new(java).read(path("Ferry.tla"))
-  end
 
   def test_each_form_of_the_rfc_is_read
     assert_equal(FORMS, recorded.root.definitions.to_h { |one| [one.name, written(one.body)] })
@@ -92,9 +65,12 @@ class ReaderTest < Minitest::Test
   def test_with_java_sany_gives_what_was_recorded
     java = real_java
     sany = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky"))
-    File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla"))) if ENV["RECORD"]
+    if ENV["RECORD"]
+      File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla")))
+      Reading.forget
+    end
 
-    assert_equal recorded, TLA::Reader.new(java, sany:).read("#{SPECS}/Forms.tla")
+    assert_equal read_recorded, TLA::Reader.new(java, sany:).read("#{SPECS}/Forms.tla")
   end
 
   # What it says of each, and a line of TLA+ that SANY accepts. The twins are in Forms.tla.
@@ -160,75 +136,6 @@ class ReaderTest < Minitest::Test
     assert_equal "(+ 1 2)", written(definition(read(java, "A == 1 + 2"), "A").body)
   end
 
-  # The modules that the tests of names use.
-  def modules
-    { "A" => "Limit == 9", "B" => "Limit == 0", "C" => "EXTENDS A, Integers", "P" => "Named == INSTANCE A",
-      "Rule" => "EXTENDS Integers\nVARIABLE x\nOne == x = 1" }.each { |name, body| write("#{name}.tla", "---- MODULE #{name} ----\n#{body}\n====\n") }
-  end
-
-  # SANY takes one of the two by their order, and its XML doesn't say so.
-  def test_with_java_a_name_with_two_definitions_is_refused_with_its_line
-    java = real_java
-    modules
-    # With the place of both, in SANY's words. For EXTENDS and INSTANCE, that is where each one is defined.
-    { "EXTENDS A, B" => ["Limit", "2 A", "2 B"], "EXTENDS C, B" => ["Limit", "2 A", "2 B"], "EXTENDS A\nINSTANCE B" => ["Limit", "2 A", "2 B"],
-      "INSTANCE A\nINSTANCE B" => ["Limit", "2 A", "2 B"], "Limit == 5\nINSTANCE A" => ["Limit", "2 Ferry", "2 A"],
-      "EXTENDS P\nNamed == INSTANCE B" => ["Named!Limit", "2 P", "3 Ferry"], "EXTENDS P\nNamed == INSTANCE A" => ["Named", "2 P", "3 Ferry"],
-      "Q == INSTANCE A\nQ == INSTANCE B" => ["Q!Limit", "2 Ferry", "3 Ferry"],
-      "VARIABLES y, z\nINSTANCE Rule WITH x <- y\nINSTANCE Rule WITH x <- z" => ["One", "3 Ferry", "4 Ferry"] }.each do |start, (name, *places)|
-      message = assert_no_answer(/One name has two definitions in .*Ferry\.tla/) { read(java, "D == 1", start:) }
-      assert_match(/#{name}\b/, message)
-      places.map(&:split).each { |line, unit| assert_match(/line #{line}, col \d+ of module #{unit}\b/, message) }
-    end
-    # SANY itself refuses these.
-    ["INSTANCE A\nLimit == 5", "VARIABLE Limit\nINSTANCE A", "INSTANCE A\nCONSTANT Limit", "EXTENDS P\nVARIABLE Named"].each do |start|
-      assert_no_answer(/SANY can't read/) { read(java, "D == 1", start:) }
-    end
-  end
-
-  def test_with_java_a_name_with_one_definition_is_read_whatever_its_way
-    java = real_java
-    modules
-
-    ["EXTENDS A, C, Integers, Naturals, Sequences, FiniteSets, TLC", "INSTANCE A", "EXTENDS A\nINSTANCE A", "A1 == INSTANCE A\nB1 == INSTANCE B",
-     "EXTENDS Integers\nVARIABLE x\nINSTANCE Rule", "VARIABLES x, z\nINSTANCE Rule\nZ == INSTANCE Rule WITH x <- z"].each do |start|
-      assert_equal "1", written(definition(read(java, "D == 1", start:), "D").body)
-    end
-  end
-
-  # TLC stops at a false ASSUME or ASSUMPTION, and says nothing of a false AXIOM.
-  def test_with_java_an_axiom_is_refused_with_its_line
-    java = real_java
-    body = <<~'TLA'
-      ASSUME 0 = 0
-      AXIOM Named == 1 = 1
-      A == 1 AXIOM 2 = 2
-      (* a (* nested *) comment 🚢 *) AXIOM 3 = 3
-      ASSUMPTION
-        4 = 4
-    TLA
-    message = assert_no_answer(/Pinky doesn't read/) { read(java, body) }
-    assert_equal [5, 6, 7].map { |line| "  #{path("Ferry.tla")}:#{line}: AXIOM, which TLC never checks: write ASSUME" }, message.lines(chomp: true)[1..-2]
-
-    write("Other.tla", "---- MODULE Other ----\n\nAXIOM 1 = 2\n====\n")
-    assert_no_answer(%r{/Other\.tla:3: AXIOM}) { read(java, "A == 1", start: "EXTENDS Other") }
-    assert_no_answer(%r{/Other\.tla:3: AXIOM}) { read(java, "A == 1", start: "O == INSTANCE Other") }
-  end
-
-  def test_with_java_the_word_axiom_elsewhere_is_read
-    java = real_java
-    body = <<~'TLA'
-      \* AXIOM 1 = 1
-      ASSUME (* AXIOM (* AXIOM *) AXIOM *) 1 = 1 \* AXIOM "
-      A == "AXIOM \" AXIOM (*"
-      AXIOMS == 2
-      ASSUMPTION Named == 2 = 2
-    TLA
-    write("Ferry.tla", "An AXIOM (* before.\n---- MODULE Ferry ----\nEXTENDS Integers\n#{body}\n====\nAXIOM 1 = 2\n")
-
-    assert_equal [[nil, 5], ["Named", 8]], TLA::Reader.new(java).read(path("Ferry.tla")).root.assumptions.map { |one| [one.name, one.line] }
-  end
-
   def test_with_java_a_module_in_the_folder_of_pinkys_is_read_there
     java = real_java
     write("theirs/Shared.tla", "---- MODULE Shared ----\nOne == 1\n====\n")
@@ -245,6 +152,16 @@ class ReaderTest < Minitest::Test
     FileUtils.cp("#{SPECS}/Forms.tla", @folder)
 
     assert_no_answer(/no file for the module Forms(Passes|Requirements)/) { TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}")).read(path("Forms.tla")) }
+  end
+
+  # SANY's part is the recorded one, which has the two assumptions of Forms.tla. Its file here has them, and then a third.
+  def test_an_assumption_that_is_in_the_file_and_not_in_what_sany_gave_is_no_answer
+    FileUtils.cp(Dir["#{SPECS}/Forms*.tla"], @folder)
+    reader = TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}"))
+    assert_equal 2, reader.read(path("Forms.tla")).root.assumptions.size
+
+    write("Forms.tla", File.read(path("Forms.tla")).sub(/^={4,}/) { |ending| "ASSUME 1 = 2\n#{ending}" })
+    assert_no_answer(/other assumptions than in Forms\.tla/) { reader.read(path("Forms.tla")) }
   end
 
   def test_with_java_a_file_that_is_not_utf8_is_refused_with_its_line
@@ -303,7 +220,8 @@ class ReaderTest < Minitest::Test
   def test_a_proof_gives_the_same_after_a_spec_was_read
     Object.class_eval(TALLY) unless defined?(Tally)
     before = proved
-    recorded
+    # A later read of the same spec gives the same as the first.
+    assert_equal recorded, read_recorded
 
     assert_equal [true], before.uniq
     assert_equal before, proved

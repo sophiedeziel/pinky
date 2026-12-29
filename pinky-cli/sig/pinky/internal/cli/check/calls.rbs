@@ -14,6 +14,8 @@ module Pinky
           private
 
           def created: (called called) -> Array[String]
+          def missing: (Run::Step step) -> String
+          def word: (kind kind) -> String
           def written: (field_value value) -> String
         end
       end
