@@ -120,7 +120,8 @@ module Pinky
 
         # The texts of this length that can be made, one kind after another: made of one character, blank ones first when the
         # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
-        # another. Those after a NUL come first when the number leaves 1, which asks for them.
+        # another, without a NUL or with one. Those after a NUL come first when the number leaves 1, which asks for them.
+        # The texts of one kind answer alike to all but which known ones they are.
         def kinds(length, number)
           blank = [SPACE, [NUL]]
           other = [LETTERS, WIDE_SPACE]
@@ -128,8 +129,10 @@ module Pinky
           return made if length < 2
 
           between = WIDE_SPACE.lazy.map { |character| NUL + character * (length - 1) }
-          mixed = [*SPACE, NUL].permutation(2).lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
-          number.abs % 3 == 1 ? [between, *made, mixed] : [*made, between, mixed]
+          mixed = [SPACE.permutation(2).to_a, SPACE.product([NUL]) + [NUL].product(SPACE)].map do |pairs|
+            pairs.lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
+          end
+          number.abs % 3 == 1 ? [between, *made, *mixed] : [*made, between, *mixed]
         end
 
         def about?(term, name)

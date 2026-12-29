@@ -36,7 +36,8 @@ module Pinky
         # reaches the private ones too.
         def self.spaces?(pattern)
           # Ruby's own ==, which has no file: one of the app's could say the same of every pattern. It reads the source, the
-          # flags and the encoding, and calls nothing of the other pattern. It says nothing of a time limit, and a match
+          # flags that change what matches, and the encoding, and calls nothing of the other pattern. /n passes it, and
+          # matches the same. It says nothing of a time limit, and a match
           # that runs out of time raises, so a pattern with one isn't followed.
           Regexp === pattern && Regexp.instance_method(:==).source_location.nil? && Spaces::ONLY == pattern && pattern.timeout.nil?
         end

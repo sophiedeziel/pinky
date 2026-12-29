@@ -825,22 +825,32 @@ class ProofTest < Minitest::Test
   def test_a_check_that_disagrees_with_the_trim_is_found
     mod = self.class.todo(title: proc { |_, i| !i.title.match?(/\A[[:space:]]*\z/) })
     retitled = mod.const_get(:TaskRenamed)
-    mod.const_get(:RenameTask).define_method(:decide) { |_task, input| [retitled.new(title: input.title.strip)] }
+    mod.const_get(:RenameTask).class_eval do
+      remove_method(:decide)
+      define_method(:decide) { |_task, input| [retitled.new(title: input.title.strip)] }
+    end
     claim = claim(mod, "a task has a title")
 
     refute claim.proved?
     assert_equal "", findings(claim).first.input[:title].strip
   end
 
-  # Every blank character doubled is listed, and two different ones still break the rule.
+  # Each blank character doubled is listed, and two different ones still break the rule, as " \t" does.
   def test_a_finding_that_needs_two_different_blank_characters_is_played
-    mod = self.class.todo(title: proc { |_, i| !i.title.empty? })
     doubled = ["\0", "\t", "\n", "\v", "\f", "\r", " "].map { |one| one * 2 }
-    mod.const_get(:Task).invariant("a blank title of two is doubled") { |t| t.title.length != 2 || !t.title.strip.empty? || doubled.include?(t.title) }
-    finding = findings(claim(mod, "a blank title of two is doubled")).first
+    rules = {
+      "a blank title of two is doubled" => proc { |t| t.title.length != 2 || !t.title.strip.empty? || doubled.include?(t.title) },
+      # Only a NUL with a space breaks this one.
+      "a blank title of two is spaces or NULs" => proc { |t| t.title.length != 2 || !t.title.strip.empty? || t.title.match?(/\A[[:space:]]*\z/) || t.title == "\0\0" }
+    }
+    rules.each do |sentence, rule|
+      mod = self.class.todo(title: proc { |_, i| !i.title.empty? })
+      mod.const_get(:Task).invariant(sentence, &rule)
+      finding = findings(claim(mod, sentence)).first
 
-    assert_equal [:counterexample, 2], [finding.kind, finding.input[:title].length]
-    refute_includes doubled, finding.input[:title]
+      assert_equal :counterexample, finding.kind, sentence
+      assert_equal :violation, finding.run.replay.last.verdict
+    end
   end
 
   # Only a NUL, which `strip` takes, before a space that it leaves, is blank after `strip` and in no other way.
