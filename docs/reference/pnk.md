@@ -169,6 +169,9 @@ searched in part: some inputs were left out
   Next: to try more, raise inputs: above 10,000 in pinky.yml.
 ```
 
+When a rule breaks inside a flow, the proof looks for a run that shows it, and calls the flow by itself. If only those calls
+had too many inputs, the report says that too, and that the search itself left none out.
+
 A bug that only a left-out input shows isn't found. So every rule that is searched, and not proved, says it too, and what
 no run reached may come from a left-out input. That is why its `Next:` names `inputs:` first.
 
@@ -181,8 +184,8 @@ search:
       inputs: 15_625
 ```
 
-A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need
-([RFC 0023](../../rfc/0023-inputs-tried-per-call.md), "Before raising `inputs:`").
+A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
+bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
 
 ### A file read while the check runs
 
