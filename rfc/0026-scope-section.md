@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#268
 - **Amends:** RFC 0001 (the sections of an RFC)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
