@@ -4,16 +4,14 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#266
-- **Amends:** RFC 0019 (when a changed order of the parts is "not judged", and one more gap), RFC 0008 (the sentence on
-  that order)
+- **Amends:** RFC 0019 (when a changed order of the parts is "not judged"), RFC 0008 (the sentence on that order)
 - **History:** draft 2026-12-29
 
 ## Summary
 
 Two parts of a flow change places. If a call that both would refuse can now get another refusal code, `pnk diff` calls
 the change breaking, even when the flow's list of codes looks the same. Otherwise the new order is shown and not
-judged, as RFC 0019 says. This RFC also names a gap: an input of a part that is renamed and moved in one edit is not
-judged.
+judged, as RFC 0019 says.
 
 ## Motivation
 
@@ -26,6 +24,8 @@ shows one message for `:full` and another for `:invalid_input` now shows the wro
 
 ### An example, from start to end
 
+**A call stops at the first part that refuses it, so the order of the parts picks the code.**
+
 A ferry company takes group bookings. `ConfirmBooking` reads how many passengers a booking has, reserves the deck, and
 orders the meals:
 
@@ -37,9 +37,19 @@ class ConfirmBooking < Pinky::Flow
 end
 ```
 
-Someone puts `OrderMeals` before `ReserveDeck`. Each part is as it was, and the flow's codes are the same list before
-and after: `invalid_input`, `not_found`, `invalid_input`, `full`, `invalid_input`, `full`. Two calls get another
-answer:
+`ShowBooking` answers `passengers`. Each later part takes that number with its own limit, and refuses one past it with
+`:invalid_input`.
+
+Someone puts `OrderMeals` before `ReserveDeck`. Each part is as it was, and the flow's list of codes looks the same:
+
+| | Before | After |
+|---|---|---|
+| the caller's own values | `:invalid_input` | `:invalid_input` |
+| the first part | `ShowBooking`: `:not_found` | `ShowBooking`: `:not_found` |
+| the second | `ReserveDeck`: `:invalid_input`, `:full` | `OrderMeals`: `:invalid_input`, `:full` |
+| the third | `OrderMeals`: `:invalid_input`, `:full` | `ReserveDeck`: `:invalid_input`, `:full` |
+
+Two calls get another answer:
 
 | The booking | The call | Before | After |
 |---|---|---|---|
@@ -57,7 +67,7 @@ not_judged  Crossings: confirm_booking: its parts were ShowBooking, ReserveDeck,
             OrderMeals, ReserveDeck: the same call may now mean something else
 ```
 
-*A call stops at the first part that refuses it, so the order of the parts picks the code:*
+The first of these calls, before and after:
 
 ```mermaid
 sequenceDiagram
@@ -91,8 +101,14 @@ judged part by part, and the first refusal is its answer. So the comparison foll
 
 When several parts would refuse the same thing, the first one does.
 
-**The new order is breaking** when two of these have different codes, are in two different parts, are there both
-before and after, and have changed places. **Otherwise it is shown as "not judged":** no refusal has moved past
+**The new order is breaking** when two of these:
+
+- have different codes;
+- are in two different parts;
+- are there both before and after;
+- have changed places.
+
+**Otherwise it is shown as "not judged":** no refusal has moved past
 another, and the new order may still change what a call does.
 
 | Two parts change places | A real call | Judged |
@@ -106,21 +122,6 @@ another, and the new order may still change what a call does.
 
 The other rules of RFC 0019 stay: a value that comes from somewhere else is breaking, whatever the order.
 
-### A gap to name
-
-RFC 0019 names a part whose operation was renamed. **An input of a part that is renamed and moved in one edit is the
-same gap.** Say that `Sell` took `cents` from the caller's `fare`, and now takes `price` from the caller's `total`:
-
-| The edit | The ticket costs | Judged |
-|---|---|---|
-| only moved, to `total` | 3 → 5 | breaking |
-| only renamed, to `price` | 3 → 3 | not judged |
-| both | 3 → 5 | not judged |
-
-The comparison sees one input gone and one new. It can't tell a rename from a new input, so it doesn't call the pair
-breaking. It says for each that the same call may now mean something else, and only a reviewer can tell. Two edits,
-each with its own `pnk diff`, show the move.
-
 ### What it costs
 
 **It can report a swap that changes no call.** The file doesn't hold what a guard's block says. When a stricter guard
@@ -128,6 +129,9 @@ on the same aggregate comes first, the later part never refuses, and moving it p
 breaking. In an app's own changes that is a report, and the app decides (RFC 0008).
 
 ### What it leaves out
+
+**A part's input that is renamed.** The comparison shows it today as one input gone and one new, both "not judged", also
+when its value comes from somewhere else in the same edit (#263). How a rename is judged is for an RFC of its own.
 
 **The flow's own meaning.** That the ticket costs 4887 and not 4250 is for a rule of the flow, or a test. The
 comparison only says that the order changed.
@@ -168,8 +172,6 @@ None. No app has a contract file yet.
 2. **Call every new order breaking.** Simpler, and nothing is missed. But RFC 0019 chose not to, since many swaps
    change nothing, and a report that is often wrong is soon ignored.
 3. **Compare only the flow's list of codes.** It is the same list in the example.
-4. **Call an input that is gone beside one that is new breaking.** It would close the gap, and report each plain
-   rename of a part's input, which changes no call.
 
 ## Unresolved questions
 
@@ -180,5 +182,11 @@ None that block acceptance.
 ### Before this RFC opened
 
 - **The lead who wrote RFC 0019** found the swap while reviewing the code that builds it (#260), and said that the
-  sentence meant the order in which a call is judged. A second lead rebuilt it in another app. The same review found
-  the gap (#263).
+  sentence meant the order in which a call is judged. A second lead rebuilt it in another app.
+
+### First round
+
+- **Sophie (decider)** wants renames to be breaking, and asked for an RFC of its own on them, to keep the scope of this one.
+  Taken: the section that named a renamed input as a gap is gone, with its alternative.
+- **The to-do app's lead** approves, and read the example without knowing RFC 0019. Taken: the sentence that explains it comes
+  first, the parts are beside their codes, what each part does with `passengers` is said, and the four conditions are a list.

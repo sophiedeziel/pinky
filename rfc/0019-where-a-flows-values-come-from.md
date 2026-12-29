@@ -86,10 +86,9 @@ can use it. The declarations don't say that the two are equal, so `pnk diff` rep
 own changes that is a report, and the app decides (RFC 0008).
 
 **A gap to name:** a part whose operation was renamed counts as one gone and one new, as a reworded rule does. If what
-it takes also comes from somewhere else, the two can't be compared, and only a reviewer can catch it. The same goes for
-an input of a part that is renamed and moved in one edit (RFC 0024). What later parts and the flow's answer take from
-the renamed part is reported as moved, although nothing changed. And when one of several parts with the same operation
-is added or removed, the others change place, so a move can be reported that isn't one.
+it takes also comes from somewhere else, the two can't be compared, and only a reviewer can catch it. What later parts
+and the flow's answer take from the renamed part is reported as moved, although nothing changed. And when one of several
+parts with the same operation is added or removed, the others change place, so a move can be reported that isn't one.
 
 **A source doesn't tell what the value is:** an operation can decide another value under the same name, and only a rule
 catches that.
