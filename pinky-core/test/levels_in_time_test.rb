@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
 require "pinky/internal/proof"
 require_relative "support/levels"
 
@@ -49,6 +50,51 @@ class LevelsInTimeTest < Minitest::Test
 
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "the size is at most 1000" })
   end
+
+  # Ruby ends a thread with "exception reentered (fatal)" when an error from another thread lands in a hook on :raise or
+  # :c_call. A walk has both on, so stopping it must not do that (#220). In a process of its own, since nothing can rescue
+  # it. The deep calls make the hook on :raise slow, so that nearly all the time is spent in it: most timeouts land there.
+  def test_a_walk_that_raises_when_its_time_runs_out_doesnt_crash_ruby
+    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", RAISING)
+
+    assert status.success?, err
+    assert_equal "20 checks\n", out
+  end
+
+  RAISING = <<~'RUBY'
+    require "pinky/internal/proof"
+    require "support/levels"
+    include LevelsHelp
+    vacuity = Pinky::Internal::Proof::Vacuity
+    vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, 0.05)
+    def deep(calls, &code) = calls.zero? ? code.call : deep(calls - 1, &code)
+    checks = Array.new(20) do
+      mod = bank(exposes: %i[open deposit withdraw spread])
+      account = mod.const_get(:Account)
+      moved = mod.const_get(:Moved)
+      mod.const_set(:Spread, Class.new(Pinky::Operation) {
+        changes account
+        emits moved
+        input { field :size, Integer, min: 0 }
+        requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
+        define_method(:decide) do |_account, input|
+          if input.size > 1000
+            deep(1000) do
+              loop do
+                raise ArgumentError
+              rescue ArgumentError
+                nil
+              end
+            end
+          end
+          [moved.new(amount: 0)]
+        end
+      })
+      levels(mod)
+    end
+    puts "#{checks.size} checks"
+  RUBY
 
   # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
   def test_a_rule_whose_samples_ran_out_of_time_says_so
