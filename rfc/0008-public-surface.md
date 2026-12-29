@@ -14,6 +14,7 @@
   amended 2026-12-28 by RFC 0016 (the spec comes first) ·
   amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC) ·
   amended 2026-12-29 by RFC 0019 (where a flow's values come from) ·
+  amended 2026-12-29 by RFC 0020 (what a caller passes) ·
   amended 2026-12-29 by RFC 0021 (`pnk help`)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
@@ -206,6 +207,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 |---|---|
 | **The DSL** | Every spelling above, and what RFC 0004 says it means |
 | **Calls** | `ok?`, `value`, `refusal` with its `code`, `message` and `next`, `Pinky::Violation`, `Pinky.from_empty` |
+| **A call's inputs** | `inputs`, on every module: what a caller passes to a call that it exposes (RFC 0020) |
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
 | **The contract file** | What it records. Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
