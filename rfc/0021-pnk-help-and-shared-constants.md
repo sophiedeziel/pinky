@@ -43,7 +43,7 @@ A later RFC may give a command help of its own, and then `pnk help <command>` wo
 
 | Case | What Pinky says | `Next:` |
 |---|---|---|
-| A file that names a constant which another file of the module's folder assigns | The file, the constant, and what was loaded so far | Move it from that file to the module's file, `app/passes.rb` |
+| A file that names a constant which a file of the module's folder assigns | The file, the constant, and what was loaded so far | Move it from that file to the module's file, `app/passes.rb` |
 
 "Assigns" means in that file's code, where the module's classes could share it: at the top of the file, in the module's
 body or in the body of one of its classes. Text in a heredoc isn't an assignment, and neither is a constant of a class
