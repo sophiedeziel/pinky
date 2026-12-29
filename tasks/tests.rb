@@ -69,7 +69,7 @@ class Tests
     abort "No test file found." if files.empty?
 
     cut = files.map(&:last).select { |file| ends_early?(file) }
-    abort "Ruby may not read these test files to their end:\n  #{cut.join("\n  ")}\nNext: take out the __END__, or the return outside a method." if cut.any?
+    abort "Ruby may not read these test files to their end:\n  #{cut.join("\n  ")}\nNext: take out the __END__, the return outside a method, or the raw ^D, ^Z or NUL character (write \\x04, \\x1a or \\0)." if cut.any?
 
     $stdout.sync = true # Each file's line at once, on a pipe too.
     puts "#{files.size} test files, #{Etc.nprocessors} at once, with SEED=#{@seed}"
@@ -94,8 +94,11 @@ class Tests
   end
 
   # Whether a file has an __END__, or a `return` outside any method. The tests after it would never be defined, and nothing
-  # would say so. A `return` in a block ends the file too, unless the block is a method's or a lambda's body.
+  # would say so. A `return` in a block ends the file too, unless the block is a method's or a lambda's body. So does a raw
+  # ^D, ^Z or NUL, outside a string or a comment: Prism doesn't tell, so the file has none at all.
   def ends_early?(file)
+    return true if File.binread(file).match?(/[\x00\x04\x1a]/n)
+
     parsed = Prism.parse_file(file)
     return true if parsed.data_loc
 
