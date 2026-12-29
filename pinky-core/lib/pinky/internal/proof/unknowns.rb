@@ -72,9 +72,9 @@ module Pinky
         def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
 
         # Says that every text is short enough to be made.
-        def short
+        def short(longest = LONGEST)
           @named.select { |_, field| field.type == String }.keys.map do |name|
-            Prover::Term.apply(:<=, Prover::Term::Unknown.new(name), Prover::Term::Constant.new(LONGEST))
+            Prover::Term.apply(:<=, Prover::Term::Unknown.new(name), Prover::Term::Constant.new(longest))
           end
         end
 
