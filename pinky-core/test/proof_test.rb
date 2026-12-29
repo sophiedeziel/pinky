@@ -543,6 +543,52 @@ class ProofTest < Minitest::Test
     assert_equal [:counterexample], findings(rule).map(&:kind)
   end
 
+  # Z3 passes a limit with a value that an earlier part of the flow answers otherwise. The run it gives breaks the rule, so
+  # the finding stays the rule's, whatever level the app accepts (#125).
+  def test_a_run_through_a_flow_that_breaks_a_rule_is_no_limit
+    stocks = Module.new do
+      extend Pinky::Module
+      exposes :stock
+      exposes :check_shelf, to: :flows
+      stocked = const_set(:Stocked, Class.new(Pinky::Event))
+      shelf = const_set(:Shelf, Class.new(Pinky::Aggregate) {
+        field :boxes, Integer, min: 0
+        evolve { creates(stocked) { |_| new(boxes: 4) } }
+      })
+      const_set(:Stock, Class.new(Pinky::Operation) { creates shelf; emits stocked; define_method(:decide) { |_| [stocked.new] } })
+      const_set(:CheckShelf, Class.new(Pinky::Operation) { reads shelf; answers :boxes })
+    end
+    Object.const_set(:ProofStocks, stocks)
+    orders = Module.new do
+      extend Pinky::Module
+      exposes :place_order
+      exposes :place, to: :flows
+      placed = const_set(:Placed, Class.new(Pinky::Event) { field :quantity, Integer; field :boxes, Integer })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) {
+        field :quantity, Integer, min: 1
+        field :left, Integer, min: 0
+        invariant("boxes are left in pairs", accept: :runtime, because: "checked by hand") { |o| o.left.even? }
+        evolve { creates(placed) { |e| new(quantity: e.quantity, left: e.boxes - e.quantity) } }
+      })
+      place = const_set(:Place, Class.new(Pinky::Operation) {
+        creates order
+        emits placed
+        input { field :quantity, Integer; field :boxes, Integer, min: 0 }
+        requires("an order is of 3 boxes or more", refusal: :too_small) { |i| i.quantity >= 3 }
+        define_method(:decide) { |i| [placed.new(quantity: i.quantity, boxes: i.boxes)] }
+      })
+      const_set(:PlaceOrder, Class.new(Pinky::Flow) { part stocks.const_get(:CheckShelf); part place })
+    end
+    Object.const_set(:ProofOrders, orders)
+    result = Proof.run(stocks, orders)
+    rule = result.claims.find { |claim| claim.rule.sentence == "boxes are left in pairs" }
+
+    assert_equal [:counterexample], findings(rule).map(&:kind)
+    refute result.levels.rules.find { |one| one.rule.equal?(rule.rule) }.pass?
+  ensure
+    %i[ProofStocks ProofOrders].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name) }
+  end
+
   # A door that only opens when shut. The machine refuses it in the other status, so that one isn't walked (#125).
   def self.gate(more: proc {})
     Module.new do

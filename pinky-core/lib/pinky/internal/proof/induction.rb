@@ -167,7 +167,16 @@ module Pinky
                       expected = Plain.raised(@operation, @rule, input)
                       Plain.error(@operation, raised) if expected && Plain.same?(expected, raised)
                     end
-          told(path, Finding.new(kind: :counterexample, state: nil, input: values, run:, message:), input, values) if message
+          return unless message
+
+          finding = Finding.new(kind: :counterexample, state: nil, input: values, run:, message:)
+          # The values that ran aren't all Z3's: an earlier part answers some. So only what the replay raised says whether
+          # this is a limit, and a run that breaks the rule stays the rule's.
+          return finding unless raised.is_a?(PastLimit) && raised.of_state?
+
+          # escape: a PastLimit of a state always names its field.
+          field = raised.field #: Symbol
+          over(finding, field, values)
         end
 
         # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.
@@ -208,13 +217,16 @@ module Pinky
           past_limit(path) && Plain.past_limit(@operation, before, input)&.field
         end
 
-        # A counterexample, told as one past a limit when it is one: then about the operation, and saying from what, since
-        # no rule says it. `input` is what the operation was given, and `shown` what the run's last step was, which a flow's
-        # differs in.
-        def told(path, finding, input, shown = input)
+        # A counterexample of this operation alone, told as one past a limit when it is one. `input` is what it was given.
+        def told(path, finding, input)
           field = passed(path, finding.state, input) or return finding
 
-          message = Words.past_limit(@operation, finding.message, field, finding.state, shown)
+          over(finding, field, input)
+        end
+
+        # A finding about the operation, saying from what, since no rule says it.
+        def over(finding, field, input)
+          message = Words.past_limit(@operation, finding.message, field, finding.state, input)
           finding.with(kind: :past_limit, field:, message:)
         end
 
