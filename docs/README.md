@@ -15,6 +15,8 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 
 **How-to**
 - [Choose the bounds of the search](how-to/choose-the-bounds.md)
+- [Test an app](how-to/test-an-app.md)
+- [Call an app from other code](how-to/call-an-app.md)
 - [Move an app to the file layout](how-to/move-to-the-file-layout.md)
 
 **Reference**
@@ -35,8 +37,6 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 | Page | Folder | Waits for |
 |---|---|---|
 | Getting started | tutorials | [#31](https://github.com/sophiedeziel/pinky/issues/31) |
-| Testing an app | how-to | Being written |
-| Calling an app from other code | how-to | Being written |
 | Writing a spec, and reading what the checks say of it | how-to | [#185](https://github.com/sophiedeziel/pinky/issues/185) |
 | `pnk diff` | reference | [#29](https://github.com/sophiedeziel/pinky/issues/29) |
 
