@@ -1,4 +1,6 @@
-# Standard libraries whose signatures these refer to.
+# Standard libraries whose signatures these refer to. Not pinky-core, whose signatures they need too: rbs collection takes
+# each name here for a standard library, so an app loads both (docs/reference/pnk.md).
 dependencies:
   - name: fileutils
   - name: json
+  - name: psych
