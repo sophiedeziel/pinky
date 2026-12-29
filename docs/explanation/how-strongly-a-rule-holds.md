@@ -16,6 +16,10 @@ or an `ensures`. This page says what each level tells you, what lowers one, and 
 **"Searched" always comes with its bounds,** since they are part of what it says. "Searched up to 5 steps" says more than
 "searched up to 3 steps". The proof has no bounds.
 
+**It can also be "searched in part".** A call then had too many inputs to try them all, and the level says how many were
+tried. A bug that only another input shows may be left. See [A call was searched in
+part](../how-to/choose-the-bounds.md#a-call-was-searched-in-part).
+
 ## Why the proof is stronger than the search
 
 The search plays real runs from an empty store, so whatever it finds really happens. But it can only play so many.

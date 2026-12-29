@@ -14,6 +14,7 @@ module Pinky
 
       def self.new: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> instance
       def self.check_level: (level? level) -> void
+      def self.check_reason: (String rule, level? level, String? because) -> void
       def initialize: (sentence: String, condition: Proc?, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> void
     end
   end

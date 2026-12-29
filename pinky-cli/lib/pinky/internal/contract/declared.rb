@@ -253,7 +253,7 @@ module Pinky
         def search
           found = @check.search
           bounds = found.bounds
-          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: found.exhausted,
+          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: @check.proof.levels.search.exhausted,
                      steps_covered: found.steps_covered)
         end
 

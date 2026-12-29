@@ -5,6 +5,8 @@ module Pinky
     # What each event does to an aggregate's state: one line per event (RFC 0004). It is pure, and the only place where
     # a state changes. Production, the checker and the prover all go through `apply`.
     class Evolve
+      include Keywords
+
       # One line of the table. A line with no `change` leaves the fields as they are.
       Line = Data.define(:event, :creation, :change)
 
@@ -27,6 +29,9 @@ module Pinky
       # An event of an aggregate that exists. The block makes the next state from the state and the event.
       def on(event, &change) = add(Line.new(event:, creation: false, change:))
 
+      # What an error calls it.
+      def to_s = "the evolve of #{@aggregate}"
+
       # The lines as declared, in order.
       def lines = @lines.values
 
@@ -48,6 +53,8 @@ module Pinky
       def fold(events, from: nil) = events.reduce(from) { |state, event| apply(state, event) }
 
       private
+
+      def pinky_keywords = %i[creates on]
 
       def add(line)
         event = line.event

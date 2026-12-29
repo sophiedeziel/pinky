@@ -6,6 +6,7 @@ module Pinky
         type set = Hash[Symbol, Integer | Search::values]
 
         FILE: String
+        MISNAMED: String
         BOUNDS: Array[String]
         KEYS: Array[String]
 

@@ -1,6 +1,8 @@
 module Pinky
   module Internal
     class Machine
+      include Keywords
+
       class Move < Data
         attr_reader event: event_class
         attr_reader from: Symbol?
@@ -20,6 +22,7 @@ module Pinky
 
       def initialize: (Symbol? name, ?refusal: Symbol?, ?next: String?, ?accept: level?, ?because: String?) -> void
       def on: (event_class event, ?from: Symbol?, ?to: Symbol?, ?refusal: Symbol?, ?next: String?) -> void
+      def to_s: () -> String
       def refusal_for: (event_class event) -> [Symbol, String?]
       def statuses: () -> Array[Symbol]
       def statuses_for: (Array[event_class] events) -> Array[Symbol]
@@ -30,6 +33,7 @@ module Pinky
 
       private
 
+      def pinky_keywords: () -> Array[Symbol]
       def check_refusal: (Move move) -> void
       def move: (Symbol? status, event_class event) -> Move?
     end

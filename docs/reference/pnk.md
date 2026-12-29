@@ -91,8 +91,8 @@ Next: correct Problem 1, then run pnk check again.
 operation and flow cost, what no run reached, and the rules that pass without being proved, with the reason. What no run
 reached may come from the same mistake as a problem, so start with Problem 1.
 
-**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it tries a very large
-number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
+**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it makes a very large
+number of calls from one state, which can take very long. Ctrl-C stops it.
 
 | What it finds | Exit code |
 |---|---|
@@ -104,17 +104,18 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
 | A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
+| A call [searched in part](#a-call-searched-in-part) | 0, when nothing else is wrong. The last lines count these calls. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
 **A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
 `exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
 holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
 
-**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
-doesn't have, an app with nothing to check, a machine without Z3, a file in `sig/pinky/` that Pinky didn't write, where
-it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`, since what is behind it may be another app's,
-and two modules whose signatures would be in one file, such as `PDFExport` and `PdfExport`. That is refused with `MODULE`
-too, whichever two they are.
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
+`pinky.yaml`, a module that the app doesn't have, an app with nothing to check, a machine without Z3, a file in
+`sig/pinky/` that Pinky didn't write, where it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`,
+since what is behind it may be another app's, and two modules whose signatures would be in one file, such as `PDFExport`
+and `PdfExport`. That is refused with `MODULE` too, whichever two they are.
 
 ### The signatures it writes
 
@@ -155,6 +156,37 @@ Next: review the change in Problem 1, then run pnk check again.
 - **No file is ever half written.** A run that is killed can leave one such as `passes.rbs.0123456789abcdef.new`, which you
   can remove.
 
+### A call searched in part
+
+The search tries at most 10,000 inputs of one call from one state, for each aggregate that the call is made on. An input
+is one value for each field, so the count is the product: six fields with five values each make 15,625. A call that has
+more gets 10,000 of them, always the same ones, on every machine. The report says so:
+
+```text
+searched in part: some inputs were left out
+  Cabins::Reserve: 10,000 of 15,625 inputs were tried.
+  Every state reachable in up to 5 steps with the inputs tried was checked, with at most 2 aggregates of each kind.
+  Next: to try more, raise inputs: above 10,000 in pinky.yml.
+```
+
+When a rule breaks inside a flow, the proof looks for a run that shows it, and calls the flow by itself. If only those calls
+had too many inputs, the report says that too, and that the search itself left none out.
+
+A bug that only a left-out input shows isn't found. So every rule that is searched, and not proved, says it too, and what
+no run reached may come from a left-out input. That is why its `Next:` names `inputs:` first.
+
+**To try more,** set the bound in `pinky.yml`, for the app or for one module:
+
+```yaml
+search:
+  modules:
+    Cabins:
+      inputs: 15_625
+```
+
+A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
+bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
@@ -191,7 +223,7 @@ proof there brings proved back.
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0010](../../rfc/0010-types.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md),
-[RFC 0012](../../rfc/0012-search-bounds.md)
+[RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## `pnk explain [MODULE]`
 
@@ -228,8 +260,8 @@ count what follows, and say what `:invalid_input` is for.
 | The app is explained, also when `pnk check` would fail on it. The last lines then say how many problems it finds. | 0 |
 | How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
-**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
-doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
+`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)

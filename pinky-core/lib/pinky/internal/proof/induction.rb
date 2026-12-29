@@ -16,7 +16,7 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
           @status = status
@@ -26,6 +26,7 @@ module Pinky
           @flows = flows
           @solver = solver
           @search = search
+          @plays = plays
           @bounds = search.bounds
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
           @input = Unknowns.new("input", operation.input.fields)
@@ -146,11 +147,14 @@ module Pinky
 
         # Each run that ends with a flow given what Z3 found, with the part it is for. An id that Z3 found names nothing,
         # so the ids are those of the run.
+        #
+        # It is lazy, and `plays` notes what is left out of each call when the runs of its state are asked for. When no run
+        # goes wrong, that is what every state left out. When one does, the states after it are never asked for: the run is
+        # the finding, and what is noted by then was left out too. The same when the most runs are reached, which nothing says.
         def flow_runs(found)
-          search = Search.new([], @flows, @bounds)
           @reached.systems.lazy.flat_map do |steps, system|
             calling_flows.flat_map do |flow|
-              calls = search.flow_calls(flow, system)
+              calls = @plays.flow_calls(flow, system)
               flow.parts.select { |part| part.operation == @operation }.flat_map do |part|
                 given = found.reject { |_, value| value.is_a?(Id) }.transform_keys { |name| part.ours(name) }
                 runs = calls.map { |call| call.merge(given.slice(*call.keys)) }.uniq.map do |values|
@@ -194,13 +198,16 @@ module Pinky
 
           flow = calling_flows.min_by { |one| steps_needed(one) } or return
           needed = steps_needed(flow)
-          bound = @search.exhausted ? :steps : :states
+          bound = @search.stopped? ? :states : :steps
           least = " It needs at least #{needed} steps." if needed > @bounds.steps
           # Whether a guard waits for a longer run or for a value that no run gives can't be told from here. So a bound comes
           # before `values:` only where it is known to be short.
-          short = !@search.exhausted || !least.nil?
+          short = @search.stopped? || !least.nil?
+          raised = "to find a run, raise #{bound}: in pinky.yml."
+          inputs = raise_inputs([flow])
+          raised = "#{inputs} If that doesn't help, #{raised}" if inputs
           "#{flow} has it as a part, but the search accepted no run of it within #{@bounds.public_send(bound)} #{bound}.#{least}\n" \
-            "Next: #{@bounds.next_step("to find a run, raise #{bound}: in pinky.yml.", bound: short)} If a part refuses all that the search gives, this won't help."
+            "Next: #{@bounds.next_step(raised, bound: short || !inputs.nil?)} If a part refuses all that the search gives, this won't help."
         end
 
         # The fewest steps of a run in which `flow` gets to the creation: one for the flow, after those that create the
@@ -267,24 +274,38 @@ module Pinky
         # More steps show the run only when the search tries every input on the way.
         def further_to_see
           ", or search further than #{@bounds.steps} steps to see that run. The search may try no input that leads there, " \
-            "and then no number of steps shows it#{": values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?}"
+            "and then no number of steps shows it#{more_to_try&.then { |more| ": #{more}" }}"
         end
 
-        # Of an operation that only a flow calls. How many steps show the run isn't known, but a value that field limits leave
-        # out may be what is missing (RFC 0017, "A finding names `values:`").
-        def values_to_see
-          return unless @bounds.field_limits?
-
-          ". The search may give a flow no input that leads there: values: field_limits_and_samples for this module in pinky.yml tries more"
+        # What to do when a left-out input may be what hides the run, or nil: one that the search left out, or, of a creation,
+        # one that this left out when it called the flows itself.
+        def raise_inputs(calls)
+          search = creates? ? @search.played(@plays.left_out.slice(*calling_flows)) : @search
+          search.raise_inputs(calls, among: search.left_out)
         end
+
+        # What gives the search other inputs, or nil when no setting does: those that were left out (RFC 0023), and the values
+        # that field limits leave out (RFC 0017, "A finding names `values:`").
+        def more_to_try
+          inputs = raise_inputs(creates? ? calling_flows : [])&.delete_suffix(".")
+          values = "values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?
+          [inputs, values].compact.join(", and ") if inputs || values
+        end
+
+        # Of an operation that only a flow calls. How many steps show the run isn't known, but an input that the search doesn't
+        # try may be what is missing.
+        def values_to_see = more_to_try&.then { |more| ". The search may give a flow no input that leads there: #{more}" }
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
         def unconfirmed_creation(problem, input)
+          short = too_short
+          # A flow ran, but the input that shows this may be among those left out (RFC 0023).
+          left_out = values_to_see if short.nil? && calling_flows.any? && raise_inputs(calling_flows)
           [
             problem.split("\nNext: ").first,
             "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",
-            too_short,
-            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it."
+            short,
+            "Next: correct its decide or evolve, or refuse this input with a guard. It is judged by itself, whatever a flow gives it#{left_out}."
           ].compact.join("\n")
         end
 
