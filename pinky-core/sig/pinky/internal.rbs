@@ -16,6 +16,7 @@ module Pinky
     def self.misdeclared: (String problem, String next_step) -> bot
     def self.call: (singleton(Operation) operation, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
     def self.run_flow: (singleton(Flow) flow, given values, ?unnamed: Array[top], ?store: _Store) ?{ (Array[Id] created) -> void } -> Answer
+    def self.inputs: (singleton(Operation) | singleton(Flow) | singleton(Listing) called) -> Array[Field]
     def self.list: (singleton(Listing) listing, given values, ?unnamed: Array[top], ?store: _Store) -> Answer
   end
 end

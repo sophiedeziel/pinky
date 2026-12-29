@@ -40,6 +40,16 @@ module Pinky
         new(name:, type:, min:, max:, kind: nil)
       end
 
+      # What a module says of it to a caller (RFC 0020). An aggregate's class is private to its module, so its name is text.
+      def to_caller
+        # escape: Steep reads a hash that starts with its type alone as one that can hold nothing else.
+        said = { type: } #: Pinky::Module::input
+        said[:of] = kind.name if kind
+        said[:min] = min if min
+        said[:max] = max if max
+        said.freeze
+      end
+
       # What is wrong with `value` for this field, as a sentence, or nil when nothing is.
       def problem(value)
         return "#{name} must be #{article} #{type_name}, got #{written(value)}" unless value.is_a?(type)
