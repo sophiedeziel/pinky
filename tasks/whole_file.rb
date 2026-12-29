@@ -8,7 +8,7 @@ module WholeFile
   def run(...)
     return super unless $!
 
-    warn "The test file ended before its last line (#{$!.class}), so none of its tests were run."
+    warn "The test file ended before its last line, or an at_exit of its own called exit (#{$!.class}). None of its tests were run."
     false
   end
 end

@@ -2,6 +2,7 @@
 
 require "etc"
 require "open3"
+require "prism"
 require "rbconfig"
 require "shellwords"
 
@@ -14,6 +15,11 @@ class Tests
   COUNTS = %w[runs assertions failures errors skips].freeze
   SUMMARY = /^#{COUNTS.map { |name| "(\\d+) #{name}" }.join(", ")}/
   FAILED = /^ +\d+\) (?:Failure|Error):\n(\S+#\S+?)(?: \[|:$)/
+  # The files that take longest, first. A name that is missing or out of date only costs time.
+  SLOWEST = %w[
+    levels_in_time unknown_argument proof text_translation pnk load_app unknown_argument_in_a_collection exploration
+    proof_of_texts signatures translation_with_a_known_value levels
+  ].freeze
   # So that the end of the output fits in the last 25 lines.
   LISTED = 10
 
@@ -21,11 +27,13 @@ class Tests
     # Minitest's five numbers, or nil when it didn't get to its summary.
     def counts = output.scan(SUMMARY).last&.map(&:to_i)
     # The exit code isn't enough: a test file can set its own once the tests are done.
-    def passed? = status.success? && !counts.nil? && counts.first.positive? && counts[2, 2].sum.zero?
+    def passed? = status.success? && !interrupted? && !counts.nil? && counts.first.positive? && counts[2, 2].sum.zero?
+    # Minitest then drops the tests that are left, and still prints its summary.
+    def interrupted? = output.include?("Interrupted. Exiting...")
 
     def problem
       return "didn't finish its tests (#{status.to_s.sub(/\Apid \d+ /, "")})" unless counts
-      return "was interrupted during its tests" if output.include?("Interrupted. Exiting...")
+      return "was interrupted during its tests" if interrupted?
       return "ran no test" if counts.first.zero?
 
       names = output.scan(FAILED).flatten
@@ -45,11 +53,14 @@ class Tests
   end
 
   def run
-    given = OPTIONS.find { |name| ENV[name] }
+    given = OPTIONS.find { |name| !ENV[name].to_s.strip.empty? }
     abort "#{given} isn't read here.\nNext: set SEED=n for the order, or run one file with --name, as in #{command("LIBRARY", "FILE")} --name NAME." if given
 
     files = picked(@libraries.flat_map { |library| Dir["#{library}/test/**/*_test.rb"].map { |file| [library, file] } })
     abort "No test file found." if files.empty?
+
+    cut = files.map(&:last).select { |file| ends_early?(file) }
+    abort "Ruby may not read these test files to their end:\n  #{cut.join("\n  ")}\nNext: take out the __END__, or the return outside a method." if cut.any?
 
     $stdout.sync = true # Each file's line at once, on a pipe too.
     puts "#{files.size} test files, #{Etc.nprocessors} at once, with SEED=#{@seed}"
@@ -73,10 +84,27 @@ class Tests
     end.uniq
   end
 
-  # The slowest first, since one started last would run alone at the end: the prover's, then the longest files.
+  # Whether a file has an __END__, or a `return` outside any method or block. The tests after it would never be defined, and
+  # nothing would say so.
+  def ends_early?(file)
+    parsed = Prism.parse_file(file)
+    return true if parsed.data_loc
+
+    nodes = [parsed.value]
+    while (node = nodes.pop)
+      case node
+      when Prism::ReturnNode then return true
+      when Prism::DefNode, Prism::BlockNode, Prism::LambdaNode then next
+      end
+      nodes.concat(node.compact_child_nodes)
+    end
+    false
+  end
+
+  # The slowest first, since one started last would run alone at the end: those of SLOWEST, then the longest files.
   def run_all(files)
     queue = Queue.new
-    files.sort_by { |_, file| [file.include?("/prover/") ? 0 : 1, -File.size(file)] }.each { |file| queue << file }
+    files.sort_by { |_, file| [SLOWEST.index(File.basename(file, "_test.rb")) || SLOWEST.size, -File.size(file)] }.each { |file| queue << file }
     queue.close
     workers = Array.new(Etc.nprocessors) do
       Thread.new do
