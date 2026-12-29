@@ -23,4 +23,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0015](0015-use-the-established-names.md) | Use the established names | accepted |
 | [0016](0016-plan-with-the-spec.md) | The spec comes first: requirements, behaviour, conformance | accepted |
 | [0017](0017-search-limit-values.md) | An app can search a field's limits only | accepted |
-| [0022](0022-what-a-contract-file-holds.md) | No secret in a contract file, and where the files go | discussion |
+| [0022](0022-what-a-contract-file-holds.md) | Which constants a contract file records, and where the files go | discussion |

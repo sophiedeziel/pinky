@@ -1,4 +1,4 @@
-# RFC 0022: No secret in a contract file, and where the files go
+# RFC 0022: Which constants a contract file records, and where the files go
 
 - **Status:** discussion
 - **Author:** Pinky maintainer
@@ -11,9 +11,9 @@
 ## Summary
 
 A contract file records the value of a constant only when the app's code writes that value out. Any other constant is
-listed by its name, without its value, so a key read from the environment never gets into a committed file. The files go
-in `contracts/`, one per module, such as `contracts/passes.json`. `pnk diff` keeps reading a format that existed only on
-`main`.
+listed by its name, so no constant's value gets in from outside the code. A value can still get in by other ways, such
+as a field's limit: see "The gaps". The files go in `contracts/`, one per module, such as `contracts/passes.json`.
+`pnk diff` keeps reading a format that existed only on `main`.
 
 No command writes these files yet. All three have to be settled before the first one does.
 
@@ -67,7 +67,7 @@ release had stays readable.
 | any of them with `.freeze` | `%w[kg g].freeze` |
 
 **Everything else isn't,** whatever it gives: any other method call, a text with `#{…}`, a condition, `||=`, two
-constants assigned at once, or a constant of Ruby's or of a library, such as `Float::MAX`.
+constants assigned at once, `__FILE__`, or a constant of Ruby's or of a library, such as `Float::MAX`.
 
 Three more conditions keep it safe:
 
@@ -96,30 +96,43 @@ A text is recorded with its quotes, so a constant that holds those very words ca
 
 - **A changed value may never show.** When a constant isn't written out, `pnk diff` can't say that its value changed. It
   shows that the constant is new, is gone, or stopped being written out. This gap joins the ones that `pnk diff` always
-  prints.
+  prints. The first time a constant isn't written out, `pnk diff` says that its value may come from outside the code,
+  and that there is nothing to do unless it should be written out.
 - **Some harmless constants lose their value.** `ALL = (1 << MATERIALS.size) - 1` is listed by its name, because of
-  `.size`.
+  `.size`. So is a constant that names one from `lib/`. Shared limits keep theirs in `app/limits.rb` (RFC 0013).
 
 In four apps, 39 constants have their value recorded today. **38 keep it,** and the one above doesn't. Another 16, such
 as hashes and blocks, aren't in the file today and would be listed by name.
 
-### A gap: limits and sentences
+### The gaps
 
-**`field :rides, Integer, min: Integer(ENV.fetch("PIN"))` still puts that number in the file.** So does a guard, a rule
-or a `because:` whose sentence has a value inserted in it. This RFC doesn't change that, for three reasons:
+**A module that reads the environment can still put a value in the file in other ways:**
 
-- **Callers are told most of these.** For an input: `rides must be at least 4321, got 1`. A guard's sentence is in its
-  refusal. But nobody is told the limit of an aggregate's or an event's field, or a `because:`. A secret there would
-  reach the file with no other sign.
-- **The comparison needs them.** A tighter limit of an input is a breaking change, and rules and guards are known by
-  their sentences (RFC 0008). Without the number, `pnk diff` would miss a tighter limit, or call every such limit
-  breaking.
-- **The same rule could cover limits, at a price.** Pinky doesn't know today where a limit was written. It would have to
-  find each `field` line and follow what it's given: a constant, a hash shared with `**RIDES`, a method. A limit it
-  couldn't follow would then be missing from the contract.
+| In the code | In the file |
+|---|---|
+| a field's `min:` or `max:` | the limit, and the values the search tried: `"min": 4321, "tried": [4321, 4322]` |
+| the same, corrected to `min: 5000` | `"not_allowed": [4321, 4322]`, for as long as the new limits don't allow them |
+| a sentence or a `because:` with a value inserted, a refusal code, or the name given to `const_set` | that text |
+| `KEY = "sk_live_A"` in a file under `app/` that isn't committed as it is | the key: it is written out |
 
-Such an app also gives another file on another machine, and `pnk diff` shows the limit as changed. **The guide has to
-say plainly that a module reads nothing from outside.** RFC 0011 asks that already of what `app.rb` loads.
+**The rule isn't extended to limits and sentences.** The comparison needs them: a tighter limit is a breaking change,
+and rules and guards are known by their sentences (RFC 0008). Pinky also doesn't know where a limit was written, so it
+would have to follow what each `field` line is given. A limit it couldn't follow would be missing from the contract.
+
+**Pinky doesn't ask Git about a file under `app/`.** The same code has to give the same file outside a repository too.
+And Git's answer isn't enough: after `git update-index --skip-worktree`, a changed file is neither shown as changed nor
+called ignored.
+
+**The guide has to say that a module reads nothing from outside,** as RFC 0011 asks of what `app.rb` loads, and that
+what isn't committed stays out of `app/`.
+
+**To take such a number out,** correct the code first. Then:
+
+- **If the base commit's contract file doesn't have it,** take that file and run `pnk check` again. Nothing is lost.
+- **If it does,** delete the module's contract file and run `pnk check` again. The file then forgets every value it
+  remembered (RFC 0016, "The ratchet"). `pnk diff BASE --ratchet` fails on that change, and its way out, `lose: [4321]`,
+  would write the number in `pinky.yml`. So a person has to let that one change through without `--ratchet`.
+- **Replace a secret that was committed.** Git keeps it either way.
 
 ### Where the files go
 
@@ -135,7 +148,8 @@ say plainly that a module reads nothing from outside.** RFC 0011 asks that alrea
   in small letters, so no two files differ only by case, which some disks ignore.
 - **Two modules that would share a file are refused.** `PDFExport` and `PdfExport` are both `pdf_export`. `pnk check`
   then gives exit code 2 before it searches anything, and `Next:` says to rename one.
-- **Commit the folder.** `pnk diff BASE` reads it from the other commit.
+- **Commit the folder.** `pnk diff BASE` reads it from the other commit. A tool that merges first and checks after has
+  to land the files of the merged result (RFC 0016, "The ratchet").
 - **A passing check of the whole app removes the file of a module that is gone.** Otherwise `pnk diff` would still see
   its promises. `pnk check MODULE` writes that module's file and removes none.
 - **Only `.json` files count there.** One that isn't a contract is never removed or overwritten: it gives exit code 2.
@@ -146,19 +160,22 @@ RFC 0008 says that `pnk diff` reads every format "used since the previous minor 
 `main` wrote counts as one of the next release,** even if no release ever had it. So an app that tracks `main` can
 always compare with its last commit, and has as long to move on as one that pins releases.
 
+**`pnk check` reads the same formats,** for the values that the file remembers, and writes the newest one. An older
+format isn't an error there.
+
 The count starts with the first commit on `main` whose `pnk check` writes files. Shapes from before that were never in
 an app, so nothing reads them.
 
 ## Contract changes
 
-- The contract file: a constant that isn't written out in the code is recorded by its name, without its value — a secret
-  must not reach a committed file. *Compatible*: no command writes the file yet.
+- The contract file: a constant that isn't written out in the code is recorded by its name, without its value — no
+  constant's value may get in from outside the code. *Compatible*: no command writes the file yet.
 - `contracts/`, and the names of the files in it: new, public — apps commit them, and scripts will name them.
   *Compatible.* Moving them later would be breaking.
 - `pnk check`: exit code 2 when two modules would have the same file, or when a `.json` file in `contracts/` isn't a
   contract — nothing is overwritten. *Compatible*: the command isn't built yet.
-- `pnk diff`: also reads each format that a command on `main` wrote before the next release — RFC 0009 protects an app
-  that tracks `main` in the same way. *Compatible*: the command isn't built yet.
+- `pnk check` and `pnk diff`: also read each format that a command on `main` wrote before the next release — RFC 0009
+  protects an app that tracks `main` in the same way. *Compatible*: neither command is built yet.
 
 ## Rule changes
 
@@ -220,3 +237,14 @@ None that block acceptance.
 
 - **The shop's lead** found that a constant read from the environment is written into the file.
 - **Issue #29** asked where the files go, and which formats stay readable, before the first command writes one.
+
+### First round
+
+- **The shop's lead** asked for changes. Taken:
+  - the title and the Summary promised that no secret gets in, and the rule only keeps out the value of a constant;
+  - a number from the environment stays under `not_allowed` after the code is corrected, and `lose:` would write it
+    again;
+  - Git's own answer about a file isn't enough;
+  - `__FILE__`, a constant from `lib/`, the formats that `pnk check` reads, and what a landing tool commits.
+- **The to-do app's lead** approves. Taken: `pnk diff` says whether there is anything to do.
+- **The maintainer** found that a file under `app/` can be ignored by Git too. It is a named limit.
