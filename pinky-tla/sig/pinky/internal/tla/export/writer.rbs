@@ -1,0 +1,38 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Writer
+          @slice: Slice
+          @modules: Array[::Module & Pinky::Module]
+          @bounds: Search::Bounds
+          @scope: Scope
+          @records: Records
+          @operations: Operations
+          @actions: Actions
+          @name: String
+
+          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds) -> void
+          def export: () -> Export
+
+          private
+
+          def write_operations: () -> void
+          def branches: (Array[Slice::Flow] flows, Array[Slice::Operation] operations) -> Array[Actions::Branch]
+          def write_next: (Array[Actions::Branch] own, Array[Actions::Branch] others, bool neighbours) -> void
+          def any: (Array[String] branches) -> String
+          def branch: (Actions::Branch branch) -> String
+          def remark_on_what_isnt_whole: (Array[kind] outside) -> void
+          def levels: (Array[kind] kinds) -> Hash[Rule, bool]
+          def text: (Array[String] tried) -> String
+          def uses: () -> Array[String]
+          def assumptions: (Array[String] sets) -> Array[String]
+          def any_id: (Array[String] sets) -> Array[String]
+          def of_type: (field_type `type`, String set) -> Array[String]
+          def header: () -> Array[String]
+          def check_names: () -> void
+        end
+      end
+    end
+  end
+end

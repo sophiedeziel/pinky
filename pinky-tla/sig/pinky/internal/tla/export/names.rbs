@@ -1,0 +1,21 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Names
+          WORDS: Array[String]
+          TAKEN: Array[String]
+          NAME: Regexp
+
+          @taken: Array[String]
+
+          def self.check: (String name) -> String
+          def self.short: (::Module named) -> String
+          def initialize: (?Array[String] taken) -> void
+          def inside: () -> Names
+          def take: (String name) -> String
+        end
+      end
+    end
+  end
+end
