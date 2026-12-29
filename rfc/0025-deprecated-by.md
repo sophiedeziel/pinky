@@ -5,7 +5,7 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#267
 - **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, one keyword, and what a
-  `part` line may name), RFC 0010 (the old names in the generated signatures)
+  `part` line may name), RFC 0010 (the old names in the generated signatures), RFC 0020 (one key in `inputs`)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29;
   the mark moved to the old name after Sophie's review, 2026-12-29)
 
@@ -147,8 +147,9 @@ sequenceDiagram
   same. To change a limit, change both lines. A tighter one is breaking, as today.
 - **Giving both is refused with `:invalid_input`,** even with equal values: "cents is deprecated by price, and both
   were given".
-- **Several old names can have one new name.** If `price` later becomes `amount`, both `cents` and `price` say
-  `deprecated_by: :amount`, and no caller breaks.
+- **A second rename only marks one more line.** When `price` becomes `amount`, `price` says `deprecated_by: :amount`,
+  and the line of `cents` stays as it is. A call that gives any of the three works, and the warning names `amount`.
+  Each name replaces one other, and the oldest goes first: deleting `price` while `cents` still names it is refused.
 
 ### An operation, a flow or a listing
 
@@ -184,7 +185,7 @@ breaking.
 
 - **While the old name is there, a line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the
   fare. A bare `part Sell` still asks for `cents`, also when an earlier part answers `price`. Both warn, with the
-  whole line to write. When two old names are left, a bare line is refused, since it doesn't say which one it meant.
+  whole line to write. When two old names are left, a bare line still asks for the oldest.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
 - **After the old name is gone,** a line that still says `cents:` is refused when the flow is first used, unless
   `cents` is also an answer. A bare line loads. The flow then takes `price` from an earlier part that answers it, or
@@ -235,9 +236,10 @@ stores 2, and `pnk diff` calls it breaking.
 
 | When | What |
 |---|---|
-| the app loads | an input that is replaced by one that isn't there, or that is itself deprecated |
+| the app loads | an input that is replaced by one that isn't there |
+| | two inputs that are replaced by the same one, or by each other |
 | | an input whose type or limits differ from those of its new name |
-| | an old class that names a class that isn't there, is of another kind, or is itself deprecated |
+| | an old class that names a class that isn't there or is of another kind, or two that name each other |
 | | an old class with lines of its own |
 | | an old call that is exposed, while the new one isn't |
 | the operation or the flow is first used | a new name that the operation answers already: one name on a `part` line would then rename both, and no line could keep what the old one meant |
@@ -301,8 +303,10 @@ guards, postconditions, levels and place of a renamed operation, are compared wi
 - **The generated signatures** (RFC 0010) have the old names for as long as the code does: the class, the call, and a
   second form of a call whose input has two names. Without them, Steep reports each caller that hasn't changed. With
   them, it still reports a call that gives both.
-- **`inputs`** (RFC 0020) gives the new name only, also for the old call. So a form that is built from it moves by
-  itself, and a test that compares its names fails at step 1, and says which one to change.
+- **`inputs`** (RFC 0020) gives the new name, also for the old call, with one more key: `price: {type: Integer, min:
+  1, deprecated: [:cents]}`. So a form that is built from it moves by itself, and a test that compares its names fails
+  at step 1. Code that keeps only what a call takes, from what a client sent, has to keep the names in `deprecated`
+  too. With the keys alone, `cents` is dropped, and the call is refused: "price is missing".
 
 ### What it costs
 
@@ -346,6 +350,7 @@ all: there, "a later version" is any later deploy, once its callers have changed
 - `part`: several inputs, and one answer, may be given one name — a renamed input can need it. *Compatible*: it was
   refused.
 - The generated signatures: the old names, while they work. *Compatible*.
+- `Pinky::Module#inputs`: a key `deprecated`, with the old names of an input that has any. *Compatible* (RFC 0020).
 - The contract file: the old names. Its format is provisional.
 
 ## Rule changes
@@ -442,4 +447,7 @@ question.
 - **Sophie (decider)** read the accepted text, and would rather have the mark on the field that is going to be
   removed: `field :cents, Integer, min: 1, deprecated_by: :price`. Taken, and carried through: an old class, a flow's
   old input, the `part` line, `pnk diff`, the signatures and `inputs` all start from what goes away. Several old names
-  can now be left at once, an old class's warning says the new name, and `inputs` needs no new key.
+  can now be left at once, and an old class's warning says the new name.
+- **The maintainer,** reading that text, found that a bare `part` line stopped working at a second rename, and that
+  code which filters by `inputs` would drop an old name. Taken: a mark names what replaced that name, and not always
+  the last one, and `inputs` lists the old names.
