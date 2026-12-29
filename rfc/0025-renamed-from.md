@@ -155,26 +155,29 @@ doesn't matter. Parts are matched by their operation, and several with one opera
 
 | In one change | A real call | The flow | A call to `Sell` alone |
 |---|---|---|---|
-| `price` is renamed from `cents`, and comes from `fare` | 3 → 3 | compatible | compatible: `cents` still works |
-| the same, and the `part` line isn't changed | 3 → 3 | compatible | compatible |
-| `price` is renamed from `cents`, and comes from `total` | 3 → 5 | breaking | compatible |
+| `price` is renamed from `cents`, whether the `part` line changed or not | 3 → 3 | compatible | compatible: `cents` still works |
+| the same, and it comes from `total` | 3 → 5 | breaking | compatible |
 | `renamed_from: :cents` is removed, and BASE had it | 3 → 3 | nothing to say | **breaking,** and it says that it was announced |
 | the same, and `price` now comes from `total` | 3 → 5 | breaking | the same |
+| `SetPrice` is renamed from `Price` | 3 → 3 | compatible | compatible: `price` still works |
+| the same, and its value comes from `total` | 3 → 5 | breaking | compatible |
 
 **Removing the old name is breaking even when it was announced,** with exit code 1: a caller who didn't change is
-refused. The report says "announced" when BASE has `renamed_from`, so a reviewer sees which of the two it is. An
-operation that isn't exposed has no caller outside the module, so nothing is reported for it.
+refused. An operation that isn't exposed has no caller outside the module, so nothing is reported for it.
+
+**One old name at a time.** `price` was renamed from `cents`, and is now renamed to `amount`, with `renamed_from:
+:price`. A call that gives `price` works and warns. One that still gives `cents` is refused, "amount is missing", and
+`pnk diff` calls that breaking. So wait until nobody gives `cents` before the second rename.
 
 ### The call
 
-- **The old name is turned into the new one first,** before anything is judged. So the operation, its guards and its
-  rules only know `price`. A refusal says `price` too: "price must be at least 1, got 0".
-- **The input is still required.** Giving neither is refused: "price is missing". So the old and the new name never
-  have to be made optional.
-- **Its limits are those of the new field.** A tighter one is breaking, as today: with `min: 1` added, `sell(cents:
-  0)` goes from ok to `:invalid_input`.
+- **The old name is turned into the new one first,** before anything is judged. The operation, its guards, its rules
+  and its refusals only know `price`: "price must be at least 1, got 0".
+- **The input is still required,** so neither name has to be made optional. Giving neither is refused: "price is
+  missing".
+- **Its limits are those of the new field.** A tighter one is breaking, as today.
 - **Both at once is refused with `:invalid_input`,** even with equal values: "cents is the old name of price, and both
-  were given". It is refused and not raised, like any input that doesn't fit (RFC 0004).
+  were given".
 
 ### The `part` line
 
@@ -183,7 +186,8 @@ operation that isn't exposed has no caller outside the module, so nothing is rep
   line to write.
 - **Both names on one line** raise `ArgumentError`.
 - **After the old name is gone,** a line that still says `cents:` renames nothing, as any unknown name there does
-  today. The flow then asks its caller for `price`, which `pnk diff` calls breaking.
+  today. The flow then asks its caller for `price`, which `pnk diff` calls breaking. #278 may have such a line refused
+  at load.
 
 ### An operation, a flow or a listing
 
@@ -198,7 +202,7 @@ for the warning. `exposes` lists only the new name.
 - **So it shows in tests and not in production.** Ruby leaves that category out unless it is asked for. `-w` and
   Minitest ask for it. An app turns it on with `Warning[:deprecated] = true`, and can send it elsewhere by defining
   `Warning.warn`.
-- **`pnk check` turns it on,** since a flow's `part` lines are read there.
+- **`pnk check` is to turn it on,** since a flow's `part` lines are read there.
 - **It never changes an answer.**
 
 ### What is refused at load
@@ -208,8 +212,8 @@ for the warning. `exposes` lists only the new name.
 
 ### The search, the proof and the files
 
-- **The search and the proof only use the new name,** since both names give the same call once the old one is turned
-  into the new. So a rename adds no input to try (RFC 0023).
+- **The search and the proof only use the new name,** since both names give the same call. So a rename adds no input
+  to try (RFC 0023), and changes no level.
 - **The contract file** records `renamed_from` beside the input, or beside the call. Its format is provisional (RFC
   0008).
 - **`inputs`** (RFC 0020) names the new input, with one more key: `price: {type: Integer, min: 1, renamed_from:
@@ -224,12 +228,17 @@ for the warning. `exposes` lists only the new name.
   operation in two flows. In no commit was an input or a part only removed.
 - **Two inputs that exchange names inside the operation are missed,** when the `part` line is forgotten: 3 → 5, and
   `pnk diff` says nothing at all. No name is gone, and the file doesn't say what an operation does with a value.
+- **Pinky believes `renamed_from`.** It compares where the two values come from, and can't see that `price` means
+  something else than `cents` did inside the operation.
 - **An old name can stay for good.** Nothing in Pinky says that it is time to remove it.
 
 ### When it is built
 
 **"Gone is breaking" comes first, in v0.1.0:** it is a small change to the comparison, and `renamed_from` can't be
 judged without it. `renamed_from` comes right after. Until then a rename is breaking, with no smooth way.
+
+**None of this is built yet.** A throwaway version gave the answers in the tables. It had no part of three things:
+what the contract file records, "announced" in the report, and `pnk check` turning the warning on.
 
 ### Pinky's own names
 
