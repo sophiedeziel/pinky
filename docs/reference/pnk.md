@@ -140,7 +140,8 @@ Next: review the change in Problem 1, then run pnk check again.
 - **Commit the folder,** and don't edit the files in it. Run Steep after `pnk check`.
 - **A missing file is written, and fails nothing.** A file whose module is gone is removed, and fails that run.
 - **A check that finds another problem, or has no answer, writes nothing.** Correct that first.
-- **With `MODULE`,** only that module's file is compared and written, and none is removed.
+- **With `MODULE`,** only that module's file is compared and written, and none is removed. The files of the other modules
+  may then be out of date, and the check doesn't say so. Run `pnk check` without `MODULE` before Steep.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
 - **When a file can't be written,** such as in a folder without permission, the exit code is 2.
