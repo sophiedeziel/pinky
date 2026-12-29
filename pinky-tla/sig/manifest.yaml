@@ -1,6 +1,6 @@
-# The libraries whose signatures these refer to: Pinky's own core, and standard ones.
+# Standard libraries whose signatures these refer to. Not pinky-core, whose signatures they need too: rbs collection takes
+# each name here for a standard library, so an app loads both (docs/reference/pnk.md).
 dependencies:
-  - name: pinky-core
   - name: digest
   - name: fileutils
   - name: net-http
