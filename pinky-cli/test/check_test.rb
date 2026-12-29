@@ -56,7 +56,7 @@ class CheckTest < Minitest::Test
   def test_an_app_whose_rules_hold_passes
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
-    assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with the code\.$}, said)
+    assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with your code\.$}, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
     assert_equal %w[Rakefile Steepfile app app.rb contracts sig test], Dir.children(@folder).sort
   end
@@ -65,7 +65,7 @@ class CheckTest < Minitest::Test
 
   # RFC 0010: a missing file hid nothing, and one that is out of date may have.
   def test_a_check_that_passes_writes_the_signatures_and_a_stale_file_fails_one_run
-    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. No contract}, assert_code(0, /1 proved/))
+    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. Created contracts/}, assert_code(0, /1 proved/))
     assert_equal read_support("passes.rbs"), read(PASSES)
     long_ago = Time.at(0)
     File.utime(long_ago, long_ago, File.join(@folder, PASSES))

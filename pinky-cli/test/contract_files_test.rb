@@ -69,7 +69,7 @@ class ContractFilesTest < Minitest::Test
     refute_match(/contracts/, check(0, env: { "HELP_EMAIL" => "boss@ferry.example" }))
     assert_equal before, read(FILE)
     change(MODULE, "MOST_RIDES = 100", "MOST_RIDES = 120")
-    assert_match(%r{^The check passed\. Updated contracts/passes\.json\. Review what changed there, and commit contracts/ with the code\.$}, check(0))
+    assert_match(%r{^The check passed\. Updated contracts/passes\.json\. Review what changed there, and commit contracts/ with your code\.$}, check(0))
     assert_equal %w[1200 120], constants.values_at("MOST_GROUP_RIDES", "MOST_RIDES")
   end
 
