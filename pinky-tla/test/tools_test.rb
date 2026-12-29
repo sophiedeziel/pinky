@@ -27,7 +27,7 @@ class ToolsTest < Minitest::Test
   def test_a_file_named_as_a_module_of_tla_is_refused
     write("naturals.tla", "")
 
-    assert_no_answer(/naturals\.tla takes the place of a module that comes with TLA\+/) { run_with(TLA::Tools::JAR) }
+    assert_no_answer(/naturals\.tla takes the place of a module that comes with TLA\+ or Pinky/) { run_with(TLA::Tools::JAR) }
   end
 
   def test_every_module_in_the_jar_is_known

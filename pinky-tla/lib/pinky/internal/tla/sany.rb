@@ -26,7 +26,8 @@ module Pinky
 
         # The spec as SANY's XML. Raises NoAnswer when SANY can't read it.
         def xml(spec, timeout: 120)
-          done = @tools.run(PROGRAM, spec, timeout:) { OPTIONS }
+          library = @tools.library # TLC takes it from a property that this program doesn't read.
+          done = @tools.run(PROGRAM, spec, timeout:) { library ? [*OPTIONS, "-I", library] : OPTIONS }
           case done.status.exitstatus
           when READ then whole(done.out, spec)
           when MISTAKE then raise NoAnswer.new("SANY can't read #{spec}:\n#{SANY.messages(done.out + done.err)}", "correct the spec, then run this again.")

@@ -1,0 +1,32 @@
+module Pinky
+  module Internal
+    module TLA
+      class Reader
+        MOST: Integer
+        READ: Array[String]
+        WRITTEN: Hash[String, String]
+
+        @sany: SANY
+        @expressions: Expressions
+        # The module, the line, and what is there that Pinky doesn't read.
+        @unread: Array[[String, Integer, String]]
+
+        def initialize: (Java java, ?sany: SANY) -> void
+        def read: (String spec, ?timeout: Integer | Float) -> Spec
+
+        private
+
+        def theirs?: (String name) -> bool
+        def refuse: (String folder) -> bot
+        def check_encoding: (String file) -> void
+        def unit: (XML node) -> Spec::Unit
+        def own?: (XML definition, String name) -> bool
+        def each: [T] (String unit, Array[XML]? parts) { (XML part) -> T } -> Array[T]
+        def note: [T] (String unit) { () -> T } -> T?
+        def names: (String unit, Array[XML] declarations) -> Hash[String, Integer]
+        def assumption: (XML node) -> Spec::Assumption
+        def instance: (XML node) -> Spec::Instance
+      end
+    end
+  end
+end

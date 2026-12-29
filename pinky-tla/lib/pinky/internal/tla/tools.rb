@@ -15,12 +15,19 @@ module Pinky
           _CBORTrace _DotTrace _JsonTrace _Possible _TLAPlusCounterExample _TLCActionTrace _TLCTESpec _TLCTrace _TLCTracePlain
         ].freeze
 
+        # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed. #180 writes it.
+        PINKYS = "Pinky"
+
         # Java 11 to 18 take the encoding of what they write from the first two, and later ones from the third.
         UTF8 = %w[-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8].freeze
         private_constant :UTF8
 
-        def initialize(java, jar: JAR)
+        # The folder of the module that comes with Pinky, or nil.
+        attr_reader :library
+
+        def initialize(java, jar: JAR, library: nil)
           @java = java
+          @library = library
           @jar = jar
         end
 
@@ -29,9 +36,10 @@ module Pinky
         def run(program, spec, timeout:)
           check_jar
           check_spec(spec)
+          options = library ? [*UTF8, "-DTLA-Library=#{library}"] : UTF8
           Dir.mktmpdir("pinky-tla") do |scratch|
-            Command.run(@java.program, *UTF8, "-Djava.io.tmpdir=#{scratch}", "-XX:+UseParallelGC", "-cp", @jar, program, *yield(scratch),
-                        File.basename(spec), timeout:, folder: File.dirname(spec))
+            Command.run(@java.program, *options, "-Djava.io.tmpdir=#{scratch}", "-XX:+UseParallelGC", "-cp", @jar, program,
+                        *yield(scratch), File.basename(spec), timeout:, folder: File.dirname(spec))
           end
         rescue Command::TookTooLong
           raise NoAnswer.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.",
@@ -51,10 +59,10 @@ module Pinky
         def check_spec(spec)
           raise NoAnswer.new("There is no spec #{spec}.", "correct the name, or write that file.") unless File.file?(spec) && spec.end_with?(".tla")
 
-          taken = Dir.children(File.dirname(spec)).find { |file| STANDARD.any? { |name| "#{name}.tla".casecmp?(file) } }
+          taken = Dir.children(File.dirname(spec)).find { |file| [*STANDARD, PINKYS].any? { |name| "#{name}.tla".casecmp?(file) } }
           return unless taken
 
-          raise NoAnswer.new("#{File.join(File.dirname(spec), taken)} takes the place of a module that comes with TLA+.", "give it another name.")
+          raise NoAnswer.new("#{File.join(File.dirname(spec), taken)} takes the place of a module that comes with TLA+ or Pinky.", "give it another name.")
         end
       end
     end
