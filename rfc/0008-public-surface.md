@@ -28,7 +28,7 @@ change breaks a caller or weakens a guarantee. The command line, `pnk`, starts w
 two. Exact formats are left to later RFCs.
 
 The concepts are those of RFC 0004 (the domain model), RFC 0005 (repository and versions), and RFC 0006 (the store) and
-RFC 0007 (verification), both in discussion. If a name changes in the last two, this RFC follows.
+RFC 0007 (verification). If a name changes in the last two, this RFC follows.
 
 ## Motivation
 
