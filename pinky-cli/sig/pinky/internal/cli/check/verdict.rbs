@@ -1,0 +1,61 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Verdict
+          class Problem < Data
+            attr_reader where: Array[String]
+            attr_reader about: String
+            attr_reader run: Run?
+            attr_reader message: String
+
+            def self.new: (where: Array[String], about: String, run: Run?, message: String) -> instance
+          end
+
+          class Unconfirmed < Data
+            attr_reader check: Checked
+            attr_reader rule: Levels::Guarantee
+            attr_reader finding: Proof::Finding
+
+            def self.new: (check: Checked, rule: Levels::Guarantee, finding: Proof::Finding) -> instance
+          end
+
+          KINDS: Hash[Symbol, String]
+
+          attr_reader checks: Array[Checked]
+          attr_reader problems: Array[Problem]
+
+          def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
+          def code: () -> Integer
+          def no_answer: () -> String?
+          def never_seen: () -> Array[Vacuous]
+          def unconfirmed: () -> Array[Unconfirmed]
+          def broken?: (Rule | Machine rule) -> bool
+
+          private
+
+          def forgotten: (String path) -> Problem
+          def found: (Checked check) -> Array[Problem]
+          def named: (Rule | Machine rule) -> String
+          def below: (Checked check) -> Array[Problem]
+          def confirmed?: (Rule | Machine rule, singleton(Operation)? operation) -> bool
+          def confirmed: (Proof::Step step) -> Array[Proof::Finding]
+          def runs: () -> Array[Problem]
+          def wrong: (Proof::Claim claim) -> Array[Problem]
+          def level: (Array[Levels::Guarantee] rules, String message) -> Problem
+          def linked: (Checked check) -> Array[[String, Array[Levels::Guarantee]]]
+          def hidden_by: (Checked check, Levels::Guarantee rule) -> Array[Vacuous::cause]?
+          def never_accepted: (Checked check, Array[Vacuous::cause] cause, Array[Levels::Guarantee] rules) -> String
+          def unsure?: (Checked check, Levels::Guarantee rule) -> bool
+          def unexplained?: (Levels::Guarantee rule) -> bool
+          def told: (Checked check, Levels::Guarantee rule) -> String
+          def missed: (Checked check, Levels::Guarantee rule) -> Array[called]
+          def calls: (Vacuous::on called) -> Array[Vacuous::on]
+          def ending?: (String text) -> bool
+          def ending: (String text) -> String
+          def home: (Class? declared) -> String
+        end
+      end
+    end
+  end
+end
