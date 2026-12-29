@@ -36,6 +36,7 @@ class CheckTest < Minitest::Test
 
   def write(file, text) = File.write(File.join(@folder, file), text)
   def read(file) = File.read(File.join(@folder, file))
+  def read_support(file) = File.read("#{ROOT}/pinky-cli/test/support/#{file}")
 
   def change(file, from, to)
     text = read(file)
@@ -55,9 +56,80 @@ class CheckTest < Minitest::Test
   def test_an_app_whose_rules_hold_passes
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
-    assert_match(/^The check passed\. No contract file is written: /, said)
+    assert_match(/^The check passed\. .*No contract file is written: /, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
-    assert_equal %w[Rakefile Steepfile app app.rb test], Dir.children(@folder).sort
+    assert_equal %w[Rakefile Steepfile app app.rb sig test], Dir.children(@folder).sort
+  end
+
+  PASSES = "sig/pinky/passes.rbs"
+
+  # RFC 0010: a missing file hid nothing, and one that is out of date may have.
+  def test_a_check_that_passes_writes_the_signatures_and_a_stale_file_fails_one_run
+    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. }, assert_code(0, /1 proved/))
+    assert_equal read_support("passes.rbs"), read(PASSES)
+    long_ago = Time.at(0)
+    File.utime(long_ago, long_ago, File.join(@folder, PASSES))
+    refute_match(/sig/, assert_code(0, /The check passed/))
+    assert_equal long_ago, File.mtime(File.join(@folder, PASSES))
+
+    change(AGGREGATE, "field :rides_left, Integer", "field :rides_left, Integer\n    field :bikes, Integer")
+    change(AGGREGATE, "new(", "new(bikes: 0, ")
+    said = assert_code(1, /^Problem 1\. The signatures didn't match the app's code, .*:\n  - sig\/pinky\/passes\.rbs: changed\n  Next: review the change/)
+    assert_match(/^The check failed: 1 problem, listed above\. Every rule passes\.\nNext: review the change in Problem 1, then run pnk check again\.\n\z/, said)
+    assert_includes read(PASSES), "attr_reader bikes: Integer"
+    assert_equal ["passes.rbs"], Dir.children(File.join(@folder, "sig/pinky"))
+    assert_code(0, /The check passed\. No/)
+  end
+
+  # Neither a check that finds something nor one without an answer writes.
+  def test_a_check_that_does_not_pass_leaves_the_signatures_alone
+    FileUtils.mkdir_p(File.join(@folder, "sig/pinky"))
+    write(PASSES, "# Written by Pinky, long ago\n")
+    whole = read(USE)
+    change(USE, GUARD, "#{GUARD} + 1")
+    refute_match(/signatures/, assert_code(1, /The check failed: 1 problem/))
+    write(USE, whole)
+    loads_during_the_proof
+    assert_code(2, /No level in this report can be trusted/)
+    assert_equal "# Written by Pinky, long ago\n", read(PASSES)
+  end
+
+  # As RFC 0022 says for contracts: one module's check writes its file, and removes none.
+  def test_a_check_of_one_module_leaves_the_files_of_the_others
+    linked(holds: "card.n >= 1")
+    FileUtils.mkdir_p(File.join(@folder, "sig/pinky"))
+    %w[cards gone].each { |name| write("sig/pinky/#{name}.rbs", "# Written by Pinky, long ago\n") }
+    write("sig/pinky/mine.rbs", "# mine\n")
+    assert_code(0, %r{Created sig/pinky/passes\.rbs}, "Passes")
+    %w[cards gone].each { |name| assert_equal "# Written by Pinky, long ago\n", read("sig/pinky/#{name}.rbs") }
+
+    assert_code(1, /^  - sig\/pinky\/cards\.rbs: changed\n  - sig\/pinky\/gone\.rbs: removed, since its module is gone$/)
+    assert_equal %w[cards.rbs mine.rbs passes.rbs], Dir.children(File.join(@folder, "sig/pinky")).sort
+    assert_equal "# mine\n", read("sig/pinky/mine.rbs")
+  end
+
+  def test_a_file_that_a_person_wrote_is_never_written_over
+    FileUtils.mkdir_p(File.join(@folder, "sig/pinky"))
+    write(PASSES, "# mine\n")
+    out, err, code = check
+    # Before the search, which can be long.
+    assert_equal [2, ""], [code, out]
+    assert_match(%r{\Asig/pinky/passes\.rbs isn't a file that Pinky wrote.*\nNext: move it to sig/}, err)
+    assert_equal "# mine\n", read(PASSES)
+
+    # A link is a person's too, wherever it leads.
+    write("elsewhere.rbs", "# Written by Pinky\n")
+    File.delete(File.join(@folder, PASSES))
+    File.symlink("../../elsewhere.rbs", File.join(@folder, PASSES))
+    assert_code(2, /isn't a file that Pinky wrote/)
+    assert_equal "# Written by Pinky\n", read("elsewhere.rbs")
+  end
+
+  def test_signatures_that_cannot_be_written_are_no_answer
+    write("sig", "a file\n")
+
+    assert_code(2, %r{Every rule passes, but the signatures in sig/pinky/ can't be written: .*\.\nNext: correct that})
+    assert_equal "a file\n", read("sig")
   end
 
   # Three rules lose proved for one place (#236), and the reason is said once. The place is in a guard of an aggregate

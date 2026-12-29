@@ -97,9 +97,8 @@ Each declaration makes a check possible, and a plain method would hide what that
   operation needs them.
 - **At the first use** of an operation or a flow: the other declarations that agree, and what a flow's rule may see.
 - **On every call:** the rules, the status and the input.
-- **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
-  runs them yet. That is the job of `pnk check`, which is coming
-  ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+- **Before any user calls:** the search and the proof, when you run [`pnk check`](../reference/pnk.md#pnk-check-module). It
+  writes the signatures too.
 
 [Every operation is a contract](every-operation-is-a-contract.md) says what each one can and can't find.
 
@@ -176,8 +175,7 @@ expose a read only for that rule. [#83](https://github.com/sophiedeziel/pinky/is
 
 **Editors and type checkers can't see what a keyword creates.** No line of your app defines the method `input.rides`:
 `field` does, when the app loads. So a type checker can't tell you that you wrote `input.rids`. Pinky's answer is to
-write the type signatures itself, from the same declarations. The code for that exists, but no command runs it yet:
-`pnk check` will.
+write the type signatures itself, from the same declarations: a `pnk check` that passes puts them in `sig/pinky/`.
 
 ## When to write plain Ruby
 

@@ -15,8 +15,14 @@ module Pinky
       end
 
       def self.write: (String folder) -> Written
-      private def self.ours?: (String text) -> bool
-      private def self.check_ours: (String path, String? text) -> void
+      def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> Written
+      def self.check_names: (Array[Pinky::Module] modules) -> void
+      def self.check: (String folder, Array[Pinky::Module] modules) -> void
+      def self.gone: (String folder, Array[Pinky::Module] modules) -> Array[String]
+      private def self.path: (Pinky::Module mod) -> String
+      private def self.there?: (String file) -> bool
+      private def self.ours?: (String file) -> bool
+      private def self.replace: (String file, String text) -> void
     end
   end
 end

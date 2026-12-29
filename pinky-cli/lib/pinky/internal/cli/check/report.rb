@@ -107,6 +107,9 @@ module Pinky
           def verdict
             found = @verdict.problems
             unsure = @verdict.no_answer
+            if @verdict.signatures&.stale?
+              return "The check failed: 1 problem, listed above. Every rule passes#{to_look_at}.\nNext: review the change in Problem 1, then run pnk check again."
+            end
             if found.any?
               after = " What was never seen may come from the same mistake, so look at it after." if @verdict.never_seen.any?
               return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}",
@@ -114,7 +117,13 @@ module Pinky
             end
             return "The check has no answer." if unsure
 
-            "The check passed#{to_look_at}. No contract file is written: this version of pnk doesn't write them yet."
+            "The check passed#{to_look_at}.#{created} No contract file is written: this version of pnk doesn't write them yet."
+          end
+
+          # A missing file fails nothing, since it hid nothing (RFC 0010).
+          def created
+            files = @verdict.signatures&.created.to_a
+            " Created #{list(files)}, for type checkers and editors." if files.any?
           end
 
           # A reader mustn't take "passed" for "everything was tried".

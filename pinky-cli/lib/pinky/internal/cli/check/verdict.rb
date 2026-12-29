@@ -24,10 +24,22 @@ module Pinky
 
           attr_reader :checks, :problems
 
+          # What the check wrote in sig/pinky/, or nil when it didn't pass.
+          attr_reader :signatures
+
           def initialize(checks, unloaded)
             @checks = checks
             @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
           end
+
+          # A file that was out of date fails a check that passes otherwise (RFC 0010).
+          def wrote(signatures)
+            @signatures = signatures
+            @problems += [outdated(signatures)] if signatures.stale?
+          end
+
+          # Says why the files of a check that passes couldn't be written: the command didn't do what was asked.
+          def unwritten(reason) = @unwritten = reason
 
           def code
             return FOUND if @problems.any?
@@ -38,6 +50,8 @@ module Pinky
           # Why the levels, or some of them, may be others on another run, with what to do. Nil when they are the same on
           # every run.
           def no_answer
+            return @unwritten if @unwritten
+
             unsteady = @checks.filter_map { |check| check.levels.unsteady }.first
             if unsteady
               return "No level in this report can be trusted: #{unsteady.reason}.\nNext: #{unsteady.next_step}."
@@ -91,6 +105,13 @@ module Pinky
 
           # What a step goes wrong with in a run played as plain Ruby, or that shows a fault in Pinky.
           def confirmed(step) = step.findings.select { |finding| %i[counterexample fault].include?(finding.kind) }
+
+          def outdated(signatures)
+            files = [*signatures.updated.map { |path| "#{path}: changed" }, *signatures.created.map { |path| "#{path}: new" },
+                     *signatures.removed.map { |path| "#{path}: removed, since its module is gone" }]
+            Problem.new(where: [], about: "The signatures didn't match the app's code, so this check brought them up to date:\n#{files.join("\n")}", run: nil,
+                        message: "Next: review the change, then run pnk check again.")
+          end
 
           def forgotten(path)
             Problem.new(where: [], about: "#{path} wasn't required, so what is in it may not have been checked", run: nil,
