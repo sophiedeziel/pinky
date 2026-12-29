@@ -97,6 +97,98 @@ class ContractTest < Minitest::Test
 
   RATES = %i[event field method].product([20, 30, 50]).to_h { |from, most| [[from, most], const_set("Rates#{from.capitalize}#{most}", rates(from, most))] }
 
+  # An operation with the guards of `names`, in that order. Two of them refuse with one code.
+  GUARDS = { small: [:over, proc { |input| input.n <= 10 }], tiny: [:units, proc { |input| input.n <= 5 }], not_three: [:over, proc { |input| input.n != 3 }] }.freeze
+
+  def self.guarded(names)
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event))
+      thing = const_set(:Thing, Class.new(Pinky::Aggregate) { evolve { creates(made) { |_| new } } })
+      const_set(:Make, Class.new(Pinky::Operation) {
+        creates thing
+        emits made
+        input { field :n, Integer }
+        names.each { |name| requires(name.name, refusal: GUARDS[name].first, &GUARDS[name].last) }
+        define_method(:decide) { |_input| [made.new] }
+      })
+      extend Pinky::Module
+      exposes :make
+    end
+  end
+
+  OverUnitsOver = guarded(%i[small tiny not_three])
+  UnitsOverOver = guarded(%i[tiny small not_three])
+  OverUnitsOverTurned = guarded(%i[not_three tiny small])
+  OverOverUnits = guarded(%i[small not_three tiny])
+  OverOverUnitsTurned = guarded(%i[not_three small tiny])
+  OverUnits = guarded(%i[small tiny])
+
+  # A flow of `parts`. Each kind is built empty. `Take` and `Fill` refuse one that is, with one code, `Rate` reads and
+  # `Note` and `Stamp` only create.
+  def self.flowing(parts)
+    Module.new do
+      built = const_set(:Built, Class.new(Pinky::Event))
+      used = const_set(:Used, Class.new(Pinky::Event))
+      %i[Shelf Region].each do |name|
+        kind = const_set(name, Class.new(Pinky::Aggregate) {
+          field :left, Integer
+          evolve { creates(built) { |_| new(left: 0) }; on(used) }
+        })
+        const_set("Build#{name}", Class.new(Pinky::Operation) { creates kind; emits built; define_method(:decide) { |_input| [built.new] } })
+        const_set({ Shelf: :Take, Region: :Fill }[name], Class.new(Pinky::Operation) {
+          changes kind
+          emits used
+          requires("there is some left", refusal: :empty) { |one, _| one.left > 0 }
+          define_method(:decide) { |_, _| [used.new] }
+        })
+      end
+      region, shelf = const_get(:Region), const_get(:Shelf)
+      const_set(:Rate, Class.new(Pinky::Operation) { reads region; answers :left })
+      const_set(:Note, Class.new(Pinky::Operation) { creates shelf; emits built; define_method(:decide) { |_input| [built.new] } })
+      const_set(:Stamp, Class.new(Pinky::Operation) { creates region; emits built; define_method(:decide) { |_input| [built.new] } })
+      all = parts.map { |name| const_get(name) }
+      const_set(:Run, Class.new(Pinky::Flow) { all.each { |one| part one } })
+      extend Pinky::Module
+      exposes :build_shelf, :build_region, :run
+    end
+  end
+
+  TakeRate, RateTake, TakeFill, FillTake, NoteStamp, StampNote =
+    [%i[Take Rate], %i[Rate Take], %i[Take Fill], %i[Fill Take], %i[Note Stamp], %i[Stamp Note]].map { |parts| flowing(parts) }
+
+  # A part that isn't exposed takes a rate of at most `inner`, and a share of at most `share`, from one that answers at
+  # most `source`.
+  def self.inner(source, inner, share = 100)
+    Module.new do
+      set = const_set(:Set, Class.new(Pinky::Event) { field :rate, Integer, min: 0, max: source; field :share, Integer, min: 0, max: source })
+      placed = const_set(:Placed, Class.new(Pinky::Event))
+      region = const_set(:Region, Class.new(Pinky::Aggregate) {
+        field :rate, Integer, min: 0, max: source
+        field :share, Integer, min: 0, max: source
+        evolve { creates(set) { |event| new(rate: event.rate, share: event.share) } }
+      })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) { evolve { creates(placed) { |_| new } } })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates region
+        emits set
+        input { field :rate, Integer, min: 0, max: source }
+        define_method(:decide) { |input| [set.new(rate: input.rate, share: input.rate)] }
+      })
+      look = const_set(:Look, Class.new(Pinky::Operation) { reads region; answers :rate, :share })
+      place = const_set(:Place, Class.new(Pinky::Operation) {
+        creates order
+        emits placed
+        input { field :rate, Integer, min: 0, max: inner; field :share, Integer, min: 0, max: share }
+        define_method(:decide) { |_input| [placed.new] }
+      })
+      const_set(:Checkout, Class.new(Pinky::Flow) { part look; part place })
+      extend Pinky::Module
+      exposes :open, :checkout
+    end
+  end
+
+  From50To30, From50To20, From10To30, From10To20, From50To30And40 = [[50, 30], [50, 20], [10, 30], [10, 20], [50, 30, 40]].map { |limits| inner(*limits) }
+
   # An aggregate of a module inside another one, which breaks no rule.
   module Nesting
     extend Pinky::Module
@@ -425,6 +517,77 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # The kinds of change from one module's contract to another's, as if it were the same module at a later time. A finding
+  # stops neither: these modules are only about what a call is refused with.
+  def compared(before, after)
+    was, now = [before, after].map { |mod| Contract::Declared.new(mod, check(mod), nil).contract }
+    text = now.to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
+    Contract::Comparison.new(was, Contract.read(text, before.name)).changes
+  end
+
+  def codes(*modules, &call) = modules.map { |mod| Pinky.from_empty { call.call(mod).refusal&.code } }
+  def breaking?(changes) = changes.any? { |change| change.kind == :breaking }
+
+  # A call that fails two guards gets the code of the first.
+  def test_guards_of_two_codes_that_change_places_break
+    eleven = ->(mod) { mod.make(n: 11) }
+    three = ->(mod) { mod.make(n: 3) }
+    # In the second row the list of codes stays the same.
+    [[OverUnitsOver, UnitsOverOver], [OverUnitsOver, OverUnitsOverTurned]].each do |before, after|
+      assert_equal %i[over units], codes(before, after, &eleven)
+      assert breaking?(compared(before, after)), after.name
+      assert breaking?(compared(after, before)), after.name
+    end
+
+    assert_equal %i[over over], codes(OverOverUnits, OverOverUnitsTurned, &eleven)
+    assert_equal %i[shown], compared(OverOverUnits, OverOverUnitsTurned).map(&:kind)
+    assert_equal [:over, nil], codes(OverUnitsOver, OverUnits, &three)
+    assert_equal %i[compatible compatible], compared(OverUnitsOver, OverUnits).map(&:kind)
+  end
+
+  def test_parts_that_change_places_break_when_a_call_gets_another_code
+    # Nothing is on the shelf, and the region is of another store.
+    call = lambda do |mod|
+      region = Thread.new { Pinky.from_empty { mod.build_region.value[:region_id] } }.value
+      mod.run(shelf_id: mod.build_shelf.value[:shelf_id], region_id: region)
+    end
+    # Two :not_found meet in the first. In the second, both parts have the same codes, so the flow's list doesn't change.
+    [[TakeRate, RateTake], [TakeFill, FillTake]].each do |before, after|
+      assert_equal %i[empty not_found], codes(before, after, &call)
+      changes = compared(before, after)
+      assert breaking?(changes), after.name
+      refute_includes changes.map(&:message).join, "fewer points"
+    end
+
+    # No part refuses anything, so only the order says that something changed.
+    assert_equal [nil, nil], codes(NoteStamp, StampNote, &:run)
+    assert_equal %i[not_judged shown], compared(NoteStamp, StampNote).map(&:kind).uniq
+  end
+
+  def test_a_limit_of_a_part_that_is_not_exposed_breaks_when_an_answer_can_go_past_it
+    at = ->(rate) { ->(mod) { mod.checkout(region_id: mod.open(rate:).value[:region_id]) } }
+    kinds = ->(before, after) { compared(before, after).map(&:kind) }
+
+    assert_equal [nil, :invalid_input], codes(From50To30, From50To20, &at[25])
+    assert_equal %i[breaking], kinds[From50To30, From50To20]
+    assert_equal %i[compatible], kinds[From50To20, From50To30]
+    # Another input of the same part, which the list of codes doesn't show: it has :invalid_input already.
+    assert_equal [:invalid_input, :invalid_input], codes(From50To30, From50To30And40, &at[45])
+    assert_equal %i[breaking], kinds[From50To30, From50To30And40]
+    # No answer goes past 10.
+    assert_equal [nil, nil], codes(From10To30, From10To20, &at[10])
+    assert_empty kinds[From10To30, From10To20]
+  end
+
+  def test_what_a_part_asks_of_an_answer_is_recorded_only_when_it_could_fail
+    asked = ->(mod) { call(contract(mod), "checkout").parts.last.takes.map { |taken| [taken.min, taken.max] } }
+    assert_equal [[nil, 30], [nil, nil]], asked[From50To30]
+    assert_equal [[nil, nil], [nil, nil]], asked[From10To30]
+    # A bookmark's id may be of any kind, and the id that `Build` gives is a door's.
+    twice, fresh = %w[twice fresh].map { |name| call(contract(Paints), name).parts.last.takes.first.of }
+    assert_equal ["ContractTest::Paints::Door", nil], [twice, fresh]
+  end
+
   # Its contract would say nothing of the rule.
   def test_a_rule_in_a_module_inside_the_module_is_refused
     error = assert_raises(ArgumentError) { contract(Nesting) }
@@ -533,7 +696,8 @@ class ContractTest < Minitest::Test
       edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"]["exhausted"] = false } => /say otherwise/,
       taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
       taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
-      taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/
+      taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/, taken.(from: lookup, part: 1, answer: "merchant", min: 2, max: 1) => /min: above its max:/,
+      taken.(from: "caller", input: "units", max: 1) => /has max/, checkout.() { |call| call["parts"][0]["refusals"] = [] } => /aren't those of its parts/
     }.each do |bytes, why|
       error = assert_raises(Contract::Unreadable, bytes) { Contract.read(bytes, Shop.name) }
       assert_match(/\AThe contract file of ContractTest::Shop .*\nNext: .+\z/m, error.message)

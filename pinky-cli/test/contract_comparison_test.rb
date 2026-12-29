@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    assert_match(/stricter under the same sentence.*message.*next step/, Comparison::GAP)
+    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step"].each { |gap| assert_includes Comparison::GAP, gap }
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -123,6 +123,8 @@ class ContractComparisonTest < Minitest::Test
     twice, once = [%w[invalid_input not_found full not_found], %w[invalid_input not_found full]].map { |refusals| place(refusals:) }
 
     assert_equal %i[compatible], kinds(between(twice, once))
+    # Only the code that lost a point, and not the others.
+    assert_match(/refuses with :not_found at fewer points/, between(twice, once).first.message)
     assert_equal %i[breaking], kinds(between(once, twice))
     assert_match(/can now refuse with :not_found at more points/, between(once, twice).first.message)
   end
@@ -210,7 +212,7 @@ class ContractComparisonTest < Minitest::Test
   end
 
   def test_the_rules_of_every_linked_module_are_named_when_a_value_is_lost
-    linked = place(kind: "flow", parts: [Contract::Part.new(operation: "Passes::UseRides", takes: [])])
+    linked = place(kind: "flow", parts: [Contract::Part.new(operation: "Passes::UseRides", takes: [], refusals: [])])
     app = ->(tried) do
       { "Orders" => orders(calls: [linked], rules: [rule("an order's")]), "Alone" => orders(name: "Alone", rules: [rule("not linked")]),
         "Passes" => orders(name: "Passes", calls: [place(inputs: [field("rides", tried:)])], rules: [rule("a pass's")]) }
@@ -224,7 +226,42 @@ class ContractComparisonTest < Minitest::Test
   def checkout(inputs, answers, rate)
     takes = [Contract::Taken.new(name: "rate", input: nil, part: nil, answer: nil, **rate)]
     place(name: "checkout", kind: "flow", inputs: inputs.map { |name| field(name) }, answers: answers.map { |name| field(name) },
-          parts: [Contract::Part.new(operation: "Quotes::Lookup", takes: []), Contract::Part.new(operation: "Orders::Place", takes:)])
+          parts: [Contract::Part.new(operation: "Quotes::Lookup", takes: [], refusals: []), Contract::Part.new(operation: "Orders::Place", takes:, refusals: [])])
+  end
+
+  # What a part asks of an answer that could fail it.
+  def test_what_a_part_asks_of_an_earlier_answer
+    asking = ->(**asked) { checkout(%w[quote_id], [], { **ANSWERED, **asked }) }
+
+    [[{}, { max: 9 }], [{ max: 9 }, { max: 8 }], [{ min: 1 }, { min: 2 }], [{}, { type: "Integer" }], [{}, { of: "Orders::Order" }]].each do |less, more|
+      assert_equal %i[breaking], kinds(between(asking[**less], asking[**more])), [less, more].inspect
+      assert_equal %i[compatible], kinds(between(asking[**more], asking[**less])), [more, less].inspect
+    end
+    assert_equal %i[breaking], kinds(between(asking[of: "Orders::Order"], asking[of: "Orders::Item"]))
+  end
+
+  def test_a_part_that_starts_or_stops_taking_a_value_is_not_judged
+    takes = checkout(%w[rate], [], CALLER)
+    ignores = takes.with(parts: [takes.parts.first, takes.parts.last.with(takes: [])])
+
+    assert_equal %i[not_judged], kinds(between(takes, ignores))
+    assert_equal %i[not_judged], kinds(between(ignores, takes))
+  end
+
+  # The sources of a flow's values have nothing to be compared with.
+  def test_an_operation_that_becomes_a_flow_is_not_judged_and_a_listing_that_becomes_one_breaks
+    flow = place(kind: "flow", parts: [])
+
+    assert_equal %i[not_judged], kinds(between(place, flow))
+    assert_equal %i[not_judged], kinds(between(flow, place))
+    assert_equal %i[breaking], kinds(between(place(kind: "listing"), flow))
+  end
+
+  # The flow's own list is the same.
+  def test_a_code_that_goes_from_one_part_to_another_breaks
+    refusing = ->(one, two) { checkout(%w[rate], [], CALLER).then { |flow| flow.with(parts: [flow.parts[0].with(refusals: one), flow.parts[1].with(refusals: two)]) } }
+
+    assert_equal %i[breaking breaking], kinds(between(refusing[%w[not_found], []], refusing[[], %w[not_found]]))
   end
 
   CALLER = { from: "caller", input: "rate" }.freeze

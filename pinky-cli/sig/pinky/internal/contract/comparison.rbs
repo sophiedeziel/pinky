@@ -47,7 +47,7 @@ module Pinky
         def add: (change_kind kind, String? where, String message, ?Array[Related] related) -> void
         def match: [T] (Array[T] before, Array[T] after) { (T) -> Object } -> [Array[T], Array[T], Array[[T, T]]]
         def pair: [T] (T one, T other) -> [T, T]
-        def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after) -> void
+        def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after, ?kind: change_kind) -> void
         def compare_calls: () -> void
         def compare_call: (Call was, Call now) -> void
         def article: (String kind) -> String
@@ -55,21 +55,34 @@ module Pinky
         def compare_type: (String name, Field before, Field after) -> void
         def typed: (Field field) -> String
         def compare_limits: (String name, Field before, Field after) -> void
+        def compare_limit: (Integer? was, Integer? now, Integer side) { (change_kind) -> void } -> void
         def limited: (Symbol limit, Integer? number) -> String
         def compare_tried: (String name, Field before, Field after) -> void
         def written: (Array[tried] values) -> String
         def compare_answers: (Call was, Call now) -> void
         def compare_guards: (Call was, Call now) -> void
+        # What a point is known by, and the code it refuses with.
+        type point = [String, String]
+        def turned?: (Array[point] before, Array[point] after) -> bool
+        def names_of: (Array[point] points) -> Array[String]
+        def guard_points: (Call call) -> Array[point]
+        def part_points: (Array[Part] parts) -> Array[point]
+        def point: (String known, String code) -> point
         def counted: (Array[Guard] guards) -> Array[[Guard, Integer]]
         def known_by: (Guard guard) -> [String, String, bool]
         def compare_guard: (String name, Guard before, Guard after) -> void
         def compare_refusals: (Call was, Call now) -> void
+        def more_of: (Array[String] some, Array[String] others) -> Array[String]
+        def in_place?: (Call was, Call now) -> bool
         def within?: (Array[String] some, Array[String] all) -> bool
         def coded: (Array[String] codes) -> String
         def protected_by: (Array[Guard] guards) -> Array[Related]
         def rules_of: (String name) -> Array[Related]
         def linked_rules: () -> Array[Related]
         def compare_sources: (Call was, Call now) -> void
+        def compare_asked: (String name, String operation, Taken before, Taken after) -> void
+        def compare_asked_type: (String name, String asked, Taken before, Taken after) -> void
+        def refuses: (Symbol limit, Integer? was, Integer? now) -> String
         def numbered: (Array[Part] parts) -> Array[[Part, Integer]]
         def source: (Taken taken, Array[Part] parts) -> Array[String | Integer | nil]
         def sourced: (Taken taken) -> String

@@ -75,8 +75,11 @@ module Pinky
           to = one_of(held, "to", %w[everyone flows])
           inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
           parts = parts(held, inputs) if kind == "flow"
+          refusals = texts(held, "refusals")
+          wrong "the refusals of a flow aren't those of its parts" if parts && refusals != ["invalid_input", *parts.flat_map(&:refusals)]
+
           Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
-                   refusals: texts(held, "refusals"), parts:)
+                   refusals:, parts:)
         end
 
         # `searched` says that they are the inputs of a call that the search makes.
@@ -134,17 +137,21 @@ module Pinky
         end
 
         def part(held)
-          only(held, "a part", %w[operation takes])
-          Part.new(operation: text(held, "operation"), takes: once(list(held, "takes") { |taken| taken(taken) }, "takes") { |held| held.name })
+          only(held, "a part", %w[operation takes refusals])
+          Part.new(operation: text(held, "operation"), takes: once(list(held, "takes") { |taken| taken(taken) }, "takes") { |held| held.name }, refusals: texts(held, "refusals"))
         end
 
         def taken(held)
           name = text(held, "name")
           from = text(held, "from")
-          only(held, "what a part takes", from == "caller" ? %w[name from input] : %w[name from part answer])
-          return Taken.new(name:, from:, input: text(held, "input"), part: nil, answer: nil) if from == "caller"
+          only(held, "what a part takes", from == "caller" ? %w[name from input] : %w[name from part answer type of min max])
+          return Taken.new(name:, from:, input: text(held, "input")) if from == "caller"
 
-          Taken.new(name:, from:, input: nil, part: number(held, "part"), answer: text(held, "answer"))
+          min = number?(held, "min")
+          max = number?(held, "max")
+          wrong "#{name} has a min: above its max:" if min && max && min > max
+
+          Taken.new(name:, from:, part: number(held, "part"), answer: text(held, "answer"), type: text?(held, "type"), of: text?(held, "of"), min:, max:)
         end
 
         def rule(held)

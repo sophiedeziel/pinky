@@ -29,8 +29,8 @@ module Pinky
 
         # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name"; RFC 0016, "What
         # conformance can't see").
-        GAP = "A guard made stricter under the same sentence doesn't show here, and neither does a refusal's message or its " \
-              "next step. Only a review of the code can find them."
+        GAP = "Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in " \
+              "a listing, and a refusal's message or its next step. Only a review of the code can find them."
 
         # Compares the contracts of an app, by module name. A module on one side only is all gone, or all new.
         def self.of_app(before, after)
@@ -93,10 +93,10 @@ module Pinky
         def pair(one, other) = [one, other]
 
         # The order of what is on both sides, which nothing else says.
-        def compare_order(where, what, before, after)
+        def compare_order(where, what, before, after, kind: :shown)
           was = before & after
           now = after & before
-          add(:shown, where, "the order of #{what} was #{was.join(", ")}, and is now #{now.join(", ")}") unless was == now
+          add(kind, where, "the order of #{what} was #{was.join(", ")}, and is now #{now.join(", ")}") unless was == now
         end
 
         def compare_calls
@@ -113,7 +113,8 @@ module Pinky
           if (was.kind == "listing") != (now.kind == "listing")
             add(:breaking, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}, which answers in another way")
           end
-          add(:shown, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}") if [was.kind, now.kind].sort == %w[flow operation]
+          # The file has the sources of a flow's values, and an operation has none to compare them with.
+          add(:not_judged, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}: the same call may now mean something else") if [was.kind, now.kind].sort == %w[flow operation]
           compare_inputs(was, now)
           compare_answers(was, now)
           compare_guards(was, now)
@@ -149,13 +150,20 @@ module Pinky
         def compare_limits(name, before, after)
           return unless before.type == after.type
 
-          { min: [before.min, after.min, 1], max: [before.max, after.max, -1] }.each do |limit, (was, now, tighter)|
-            next if was == now
-
-            # Without a limit, every number is taken.
-            tightened = !now.nil? && (was.nil? || (now <=> was) == tighter)
-            add(tightened ? :breaking : :compatible, name, "the input #{after.name} had #{limited(limit, was)}, and now has #{limited(limit, now)}")
+          compare_limit(before.min, after.min, 1) do |kind|
+            add(kind, name, "the input #{after.name} had #{limited(:min, before.min)}, and now has #{limited(:min, after.min)}")
           end
+          compare_limit(before.max, after.max, -1) do |kind|
+            add(kind, name, "the input #{after.name} had #{limited(:max, before.max)}, and now has #{limited(:max, after.max)}")
+          end
+        end
+
+        # Yields what a changed limit is. Without one, every number is taken. `side` is where a tighter one is: 1 for a min:,
+        # and -1 for a max:.
+        def compare_limit(was, now, side)
+          return if was == now
+
+          yield !now.nil? && (was.nil? || (now <=> was) == side) ? :breaking : :compatible
         end
 
         def limited(limit, number) = number ? "#{limit}: #{number}" : "no #{limit}:"
@@ -206,8 +214,36 @@ module Pinky
           added.each { |guard, _| add(:breaking, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is new, and refuses with :#{guard.refusal}") }
           both.each { |(before, _), (after, _)| compare_guard(now.name, before, after) }
           before, after = [was, now].map { |call| counted(call.guards).map { |guard, nth| "#{guard.sentence.inspect} of #{guard.operation}#{" (#{nth})" if nth > 1}" } }
-          compare_order(now.name, "its guards", before || [], after || [])
+          # A call that two guards refuse gets the code of the first.
+          compare_order(now.name, "its guards", before || [], after || [], kind: turned?(guard_points(was), guard_points(now)) ? :breaking : :shown)
         end
+
+        # Whether two points that refuse with different codes have changed places. Each has what it is known by, and its code.
+        # Only those on both sides count.
+        def turned?(before, after)
+          codes = after.to_h
+          places = names_of(after).each_with_index.to_h
+          kept = before.select { |known, _| codes.key?(known) }
+          kept.each_with_index.any? do |(known, code), at|
+            kept.drop(at + 1).any? do |other, its|
+              places.fetch(other) < places.fetch(known) && (code != its || codes[known] != codes[other])
+            end
+          end
+        end
+
+        def names_of(points) = points.map { |known, _| known }
+
+        def guard_points(call) = counted(call.guards).map { |guard, nth| point([*known_by(guard), nth].inspect, guard.refusal) }
+
+        # Every code that a part can refuse with, Pinky's own too.
+        def part_points(parts)
+          numbered(parts).flat_map do |part, nth|
+            seen = Hash.new(0)
+            part.refusals.map { |code| point([part.operation, nth, code, seen[code] += 1].inspect, code) }
+          end
+        end
+
+        def point(known, code) = [known, code]
 
         def counted(guards)
           seen = Hash.new(0)
@@ -239,14 +275,27 @@ module Pinky
           before = was.refusals - gone
           after = now.refusals - added
           return if before == after
-          # One code can be judged at several points of a flow. At fewer of them, in the same order, a call is refused less.
-          return add(:compatible, now.name, "it is judged at fewer points: #{coded(now.refusals)}") if within?(after, before)
+          # One code can be judged at several points. At fewer of them a call is refused less, but only when nothing changed
+          # places: a point that moved beside another of its code looks like one that is gone.
+          if within?(after, before) && in_place?(was, now)
+            return add(:compatible, now.name, "it refuses with #{coded(more_of(before, after))} at fewer points: #{coded(now.refusals)}")
+          end
           if within?(before, after)
-            more = after.tally.select { |code, times| times > before.count(code) }.keys
-            return add(:breaking, now.name, "it can now refuse with #{coded(more)} at more points: #{coded(now.refusals)}")
+            return add(:breaking, now.name, "it can now refuse with #{coded(more_of(after, before))} at more points: #{coded(now.refusals)}")
           end
 
           add(:breaking, now.name, "its refusals were judged in the order #{coded(was.refusals)}, and are now judged in the order #{coded(now.refusals)}")
+        end
+
+        # The codes that `some` has more often than `others`.
+        def more_of(some, others) = some.tally.select { |code, times| times > others.count(code) }.keys
+
+        # Whether the parts and the guards found on both sides are in the order they were. Guards of one code may change
+        # places among themselves.
+        def in_place?(was, now)
+          before = numbered(was.parts || []).map { |part, nth| "#{part.operation} #{nth}" }
+          after = numbered(now.parts || []).map { |part, nth| "#{part.operation} #{nth}" }
+          before & after == after & before && !turned?(guard_points(was), guard_points(now))
         end
 
         # Whether every one of `some` is in `all`, in the same order.
@@ -289,19 +338,57 @@ module Pinky
           unless before == after
             add(:not_judged, now.name, "its parts were #{before.join(", ")}, and are now #{after.join(", ")}: the same call may now mean something else")
           end
+          # The list of codes can look the same: when each of two parts has a :not_found and a guard, and both guards one code.
+          if turned?(part_points(was.parts), part_points(now.parts))
+            add(:breaking, now.name, "two of its parts that refuse with different codes changed places, so a call that both refuse gets another code")
+          end
           _, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
           both.each do |(before, _), (after, _)|
+            # When the flow's list changed, its own line says so.
+            if was.refusals == now.refusals && before.refusals != after.refusals
+              add(:breaking, now.name, "#{after.operation} refused with #{coded(before.refusals)}, and now with #{coded(after.refusals)}")
+            end
             gone, added, inputs = match(before.takes, after.takes) { |one| one.name }
-            gone.each { |one| add(:shown, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one)}") }
-            added.each { |one| add(:shown, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one)}") }
+            gone.each do |one|
+              add(:not_judged, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one)}: the same call may now mean something else")
+            end
+            added.each do |one|
+              add(:not_judged, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one)}: the same call may now mean something else")
+              compare_asked(now.name, after.operation, Taken.new(name: one.name, from: one.from), one)
+            end
             compare_order(now.name, "what #{after.operation} takes", before.takes.map(&:name), after.takes.map(&:name))
             inputs.each do |one, other|
+              compare_asked(now.name, after.operation, one, other)
               next if source(one, was.parts) == source(other, now.parts)
 
               add(:not_judged, now.name, "#{other.name} of #{after.operation} came from #{sourced(one)}, and now comes from #{sourced(other)}: " \
                                          "the same call may now mean something else")
             end
           end
+        end
+
+        # What a part asks of an earlier part's answer. Whatever isn't in the file is sure to hold, so that what is new there can
+        # refuse a call that went through. What comes from the caller is judged as the flow's own input.
+        def compare_asked(name, operation, before, after)
+          return if after.part.nil?
+
+          asked = "#{operation} takes #{after.name} from #{sourced(after)}"
+          compare_asked_type(name, "#{asked}, and", before, after)
+          compare_limit(before.min, after.min, 1) { |kind| add(kind, name, "#{asked}, and #{refuses(:min, before.min, after.min)}") }
+          compare_limit(before.max, after.max, -1) { |kind| add(kind, name, "#{asked}, and #{refuses(:max, before.max, after.max)}") }
+        end
+
+        def compare_asked_type(name, asked, before, after)
+          return if [before.type, before.of] == [after.type, after.of]
+
+          wanted = after.of ? "an id of #{after.of}" : after.type
+          add(wanted ? :breaking : :compatible, name, wanted ? "#{asked} now refuses one that isn't #{wanted}" : "#{asked} no longer refuses one for its type or its kind")
+        end
+
+        def refuses(limit, was, now)
+          return "no longer refuses one past #{limit}: #{was}" unless now
+
+          "now refuses one past #{limit}: #{now}#{was ? ", where it was #{was}" : ", which couldn't come from there before"}"
         end
 
         def numbered(parts)
