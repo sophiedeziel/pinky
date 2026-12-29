@@ -24,6 +24,7 @@ module Pinky
             @bounds = bounds
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
+            @chooser = chooser
             @left_out = []
             @fewer = []
             @tried = {}
@@ -53,10 +54,12 @@ module Pinky
           # What isn't tried, since there would be too much, and what is still too much, as lines.
           def left_out
             never = @left_out.group_by(&:first).filter_map do |name, all|
-              past = all.filter_map { |_, value| value&.past }
-              "  #{name}: no value #{past.join(" or ")}" if past.any?
+              constant = @scope.constants.find { |one| one.name == name } || raise(ArgumentError, "no constant #{name}")
+              missed = all.filter_map(&:last).reverse.flat_map(&:missed) + @chooser.no_other(constant, @values.fetch(name))
+              "  #{name}: #{missed.join(", ")}" if missed.any?
             end
-            never.unshift("Some limits are never gone past, since there would be too many calls to try:") if never.any?
+            never.unshift("The code has a limit at these values or compares with them, and they aren't tried, since there would be too many calls:") if never.any?
+            never += never_refuse
             few = @fewer.map { |kind| "  #{kind.ids}: #{at_once(kind)}" }
             few.unshift("Fewer ids than of the others, since other modules could change too much at once:") if few.any?
             many = calls.select { |_, count| count > MOST }.map { |name, count| "  #{name}: #{Search::Result.grouped(count)} calls" }
@@ -72,6 +75,15 @@ module Pinky
           def changes = @any.map { |kind, records| (records_of(records) + 1)**per_kind(kind) }.reduce(1, :*)
 
           private
+
+          # The guards about one input that no value in the .cfg puts to the test. One that is dead looks the same.
+          def never_refuse
+            takes = @branches.flat_map(&:takes).map(&:size)
+            guards = @scope.constants.select { |one| takes.include?(one.name) }.flat_map do |one|
+              @chooser.never_refuse(one, @values.fetch(one.name)).map { |guard| "  #{one.name}: #{guard}" }
+            end
+            guards.any? ? ["These guards refuse none of the values that are tried:", *guards] : []
+          end
 
           # A name of its own for each id, which TLC takes for a value that is equal to no other one.
           def self.id(kind, number) = "#{kind.variable}_id_#{number}"
@@ -118,16 +130,17 @@ module Pinky
           def calls_of(branch) = branch.takes.map { |take| count(take.size) }.reduce(1, :*)
           def records_of(fields) = fields.map { |size| count(size) }.reduce(1, :*)
 
-          # Takes out the values that are needed the least, one at a time, until no action has too many calls.
+          # Takes out the values that are needed the least, one at a time, until no action has too many calls. The environment comes
+          # first: with fewer ids, there are fewer calls too.
           def trim
-            @branches.each do |branch|
-              names = branch.takes.filter_map { |take| constant(take.size) }
-              nil while calls_of(branch) > MOST && leave_one_out(names)
-            end
             names = @any.values.flatten.filter_map { |size| constant(size) }
             nil while changes > MOST_CHANGES && leave_one_out(names)
             # With fewer ids, fewer records change at once. That is said, and it is the last thing to give up.
             @fewer = @any.keys.select { |kind| at_once(kind) < @bounds.per_kind } if changes > MOST_CHANGES
+            @branches.each do |branch|
+              names = branch.takes.filter_map { |take| constant(take.size) }
+              nil while calls_of(branch) > MOST && leave_one_out(names)
+            end
           end
 
           def leave_one_out(names)

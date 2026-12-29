@@ -218,12 +218,138 @@ class ExportValuesTest < Minitest::Test
     calls = (1..8).map { |at| tried(many, "Schedule_n#{at}").size }.reduce(tried(many, "Schedule_capacity").size * 3, :*)
 
     assert_operator calls, :<=, TLA::Export::Config::MOST
-    assert_match(/^\s+Schedule_n1: no value .*(?:above 9|below 1)/, many.untried.join("\n"))
+    assert_match(/^\s+Schedule_n1: .*(?:above 9|below 1)/, many.untried.join("\n"))
     many.untried.each { |line| assert_includes many.cfg, "\\* #{line}\n" }
     # The limit itself is still in the action.
     assert_match(/n1 \\in 1\.\.9$/, definition(many, "Schedule"))
     assert_empty ferry.untried
     assert_checked many
+  end
+
+  # A guard whose number is on no field, and enough texts to choose from that some values are taken out (#246, found by tickoff).
+  FILES = <<~'RUBY'
+    module Files
+      extend Pinky::Module
+      class Attached < Pinky::Event
+        field :name, String
+        field :size, Integer
+        field :type, String
+      end
+      class File < Pinky::Aggregate
+        field :name, String
+        field :size, Integer
+        field :type, String
+        evolve { creates(Attached) { |event| new(name: event.name, size: event.size, type: event.type) } }
+      end
+      class Attach < Pinky::Operation
+        TYPES = %w[pdf png jpeg gif webp plain].freeze
+        creates File
+        emits Attached
+        input { field :name, String; field :size, Integer, min: 1; field :type, String }
+        requires("it has a name", refusal: :no_name) { |input| !input.name.empty? }
+        requires("it is at most 10 MB", refusal: :too_big) { |input| input.size <= 10_485_760 }
+        requires("its type is known", refusal: :unknown_type) { |input| TYPES.include?(input.type) }
+        def decide(input) = [Attached.new(name: input.name, size: input.size, type: input.type)]
+      end
+      exposes :attach
+    end
+  RUBY
+
+  # `extra` are inputs of two values and more, which nothing asks about.
+  def files(extra, changes = {})
+    fields = (1..extra).map { |at| "field :n#{at}, Integer, min: 1, max: 9; " }.join
+    changes = { "input { field :name" => "input { #{fields}field :name" }.merge(changes) if extra.positive?
+    export("Files::File", FILES, changes)
+  end
+
+  def test_each_guard_keeps_a_value_that_it_refuses_before_spare_ones_that_it_accepts
+    some = files(5)
+
+    assert_operator some.untried.size, :>, 0
+    assert_includes tried(some, "Attach_name"), '""'
+    assert_includes tried(some, "Attach_size"), 10_485_761
+    assert_operator tried(some, "Attach_type") - TYPES, :!=, []
+    refute_match(/refuses none/, some.cfg)
+    # With what each guard refuses in the values, one that is dead shows: this one never refuses.
+    never = 'Too_big_refuses == file = file /\\ \\A size \\in Attach_size : size <= 10485760'
+    assert_equal :invariant, broken(real_java, some, more: never, rules: ["Too_big_refuses"], steps: 1)
+    assert_checked some
+  end
+  TYPES = %w["pdf" "png" "jpeg" "gif" "webp" "plain"].freeze
+
+  def test_every_value_that_a_guard_compares_with_and_is_not_tried_is_named
+    [0, 5, 14].each do |extra|
+      found = files(extra)
+      named = found.untried.grep(/^  Attach_(?:name|size|type): /).join("\n")
+      { "name" => ['""'], "size" => %w[10485760 10485761], "type" => TYPES }.each do |field, asked|
+        asked.each do |value|
+          tries = tried(found, "Attach_#{field}").map(&:to_s)
+          said = named.match?(/^  Attach_#{field}: .*(?<![\w"])#{Regexp.escape(value)}(?![\w"])/)
+          assert_equal !tries.include?(value), said, "#{value} of #{field}, with #{extra} more inputs"
+        end
+      end
+      # Nothing asks about this one.
+      refute_match(/10485759/, named)
+      found.untried.each { |line| assert_includes found.cfg, "\\* #{line}\n" }
+    end
+  end
+
+  # Thirteen guards of an input each: a second value for all of them would be too many calls.
+  def test_a_guard_that_refuses_none_of_the_values_is_named
+    guards = (1..13).map { |at| "requires(\"n#{at} is small\", refusal: :large) { |input| input.n#{at} <= 5 }" }.join("; ")
+    many = files(13, { 'requires("it has a name"' => "#{guards}; requires(\"it has a name\"" })
+    lines = many.untried.drop_while { |line| line != "These guards refuse none of the values that are tried:" }.drop(1)
+    dead = (1..13).select { |at| tried(many, "Attach_n#{at}").all? { |value| value <= 5 } }
+
+    refute_empty dead
+    assert_equal dead.map { |at| "  Attach_n#{at}: Files::Attach: \"n#{at} is small\"" }, lines.grep(/n\d+ is small/)
+    # One that the input's own limit makes dead, and one whose number no value was chosen for.
+    other = files(1, { 'requires("it has a name"' => 'requires("dead", refusal: :no) { |input| input.n1 <= 20 }; requires("twice", refusal: :no) { |input| input.size * 2 <= 1_000_000 }; requires("it has a name"', "10_485_760" => "3" })
+    assert_equal ['  Attach_n1: Files::Attach: "dead"', '  Attach_size: Files::Attach: "twice"'], other.untried.last(2)
+  end
+
+  # The ids of the other modules' records are made fewer first, so that there is room for what a guard refuses.
+  def test_a_field_left_with_the_one_value_that_a_rule_asks_for_says_so
+    fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
+    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"r1\") { |pass| pass.r1 == 0 || pass.rides >= 0 }")
+                  .sub("new(rides: event.rides)", "new(rides: event.rides, #{(1..6).map { |at| "r#{at}: 0" }.join(", ")})")
+    found = export("Crossings::Sailing", source)
+
+    assert_equal [0], tried(found, "Passes_Pass_r1")
+    assert_match(/^  Passes_Pass_r1: any but 0$/, found.untried.join("\n"))
+    assert_checked found
+  end
+
+  # 280 is written small only where it is the length of a text.
+  def test_a_number_that_is_a_length_too_is_tried_as_it_is
+    both = files(0, { "!input.name.empty?" => "input.name.length <= 280", "10_485_760" => "280" })
+
+    assert_empty [280, 281] - tried(both, "Attach_size")
+    assert_includes both.cfg, "Limit_280 = 3"
+    assert_checked both
+  end
+
+  # The .cfg has a small number in the place of 280, and the real one is named.
+  def test_a_length_that_is_not_tried_is_named_by_its_real_number
+    long = files(14, { "!input.name.empty?" => "input.name.length <= 280" })
+
+    assert_includes tried(long, "Attach_name"), '"aaaa"'
+    assert_match(/^  Attach_name: a text of 280 characters$/, long.untried.join("\n"))
+    assert_checked files(0, { "!input.name.empty?" => "input.name.length <= 280" })
+  end
+
+  # Another module's records have fewer values, so that few of them change at once. What its rules ask about is named too.
+  def test_what_is_not_tried_of_another_modules_records_is_named
+    fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
+    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"few\") { |pass| pass.rides <= 700 }")
+                  .sub("new(rides: event.rides)", "new(rides: event.rides, #{(1..6).map { |at| "r#{at}: 1" }.join(", ")})")
+    found = export("Crossings::Sailing", source)
+
+    assert_match(/^  Passes_Pass_rides: .*\b700\b/, found.untried.join("\n"))
+    # 700 is out and 1 is in, so a value on that side of the limit is tried.
+    refute_match(/any but/, found.untried.join("\n"))
+    # The rule allows no such record, so it isn't one that could have been tried.
+    refute_match(/\b701\b/, found.untried.join("\n"))
   end
 
   def test_what_is_exposed_is_in_operations_and_nothing_else
