@@ -5,8 +5,8 @@ module Pinky
     class Contract
       # Whether a check passed, so that its contract may be written (RFC 0008: "Pinky writes it, from the code, when a check
       # passes"). Every rule must reach its level, no operation may take a field past its limit, and neither search may have
-      # found anything: a guard that refuses for no
-      # rule is a finding, and no rule's level shows it. No level may rest on how busy the machine was either.
+      # found anything: a guard that refuses for no rule is a finding, and no rule's level shows it. No level may rest on how
+      # busy the machine was either.
       #
       # Something that was never seen fails nothing by itself, as Levels#pass? says.
       module Passed
