@@ -1,6 +1,6 @@
 # RFC 0016: The spec comes first: requirements, behaviour, conformance
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#134
@@ -11,7 +11,7 @@
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
-  connect)
+  connect) · accepted 2026-12-28 (merged as PR #134)
 
 ## Summary
 
