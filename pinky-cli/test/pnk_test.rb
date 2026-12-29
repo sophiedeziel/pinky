@@ -232,7 +232,11 @@ class PnkTest < Minitest::Test
       out, err, code = pnk(asked)
 
       assert_equal [0, ""], [code, err], asked
-      assert_match(/^pnk new NAME .*^pnk console .*^pnk help /m, out)
+      assert_equal <<~TEXT, out, asked
+        pnk new NAME   Create an app with one small module.
+        pnk console    Open a Ruby prompt with the app loaded, on an empty store.
+        pnk help       List the commands. Also -h and --help.
+      TEXT
     end
   end
 
