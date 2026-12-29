@@ -1,0 +1,106 @@
+# The settings in `pinky.yml`
+
+`pinky.yml` says how far the search of [`pnk check`](pnk.md#pnk-check-module) goes. It sits beside `app.rb`. The file is
+optional, and so is every line in it. Most apps don't need one: [Choose the bounds of the
+search](../how-to/choose-the-bounds.md) says when you do.
+
+```yaml
+search:
+  states: 300_000 # every module
+
+  modules:
+    Crossings: # this module only
+      steps: 6
+      per_kind: 3
+```
+
+## Keys
+
+`search:` is the only key at the top. These go under it, for every module, or under a module's name:
+
+| Key | What it sets | Default | Takes |
+|---|---|---|---|
+| `steps:` | The most calls in a run. | `5` | A whole number, from 1 |
+| `per_kind:` | The most aggregates of each kind that exist at once, such as 2 passes and 2 sailings. | `2` | A whole number, from 1 |
+| `states:` | The most states that the search explores. When it gets there, it stops early. | `200_000` | A whole number, from 1 |
+| `values:` | Which whole numbers an input is given: see [`values:`](#values). | `field_limits_and_samples` | `field_limits_and_samples` or `field_limits` |
+
+One more key goes under `search:` only:
+
+| Key | What it holds |
+|---|---|
+| `modules:` | The full Ruby name of a module, such as `Crossings`, with its own keys from the first table. |
+
+`steps:`, `per_kind:` and `values:` say what a finished search has covered. `states:` is a cap, which can stop it before
+that. None of them limits the time.
+
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
+
+## Which value counts
+
+**Each key is looked up on its own:** the module's value, or else the app's, or else Pinky's default. With the file above:
+
+| Module | `steps:` | `per_kind:` | `states:` |
+|---|---|---|---|
+| `Crossings` | 6 | 3 | 300,000 |
+| Any other | 5 | 2 | 300,000 |
+
+**Modules that a flow links are searched together.** If they have different settings, they are searched once for each, and
+a rule gets its level from the search with its own module's settings. A run that breaks a rule is a problem in either one.
+
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
+
+## `values:`
+
+What an `Integer` input is given:
+
+| Field | `field_limits_and_samples` | `field_limits` |
+|---|---|---|
+| `min: 1, max: 1000` | 1, 2, 999, 1000 | 1, 1000 |
+| `min: -5, max: 5` | -5, -4, -1, 0, 1, 2, 4, 5 | -5, 5 |
+| `min: 0` | 0, 1, 2 | the same |
+| `min: 1` | 1, 2 | the same |
+| no limits | -1, 0, 1, 2 | the same |
+
+With `field_limits`, a search has fewer calls to try, so it can go more steps. It can also miss a bug that needs a number
+between two limits.
+
+`values:` changes nothing for the other types. A `String` is given `""` and `"a"`. A `Pinky::Id` is given the id of each
+aggregate in the run, and ids that name none.
+
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0017](../../rfc/0017-search-limit-values.md)
+
+## How to write a value
+
+- A number is written without quotes. Underscores are allowed: `300_000`.
+- Everything is plain YAML. Pinky runs nothing in the file, and refuses quotes around a key or a value, tags and anchors.
+- `search:`, `modules:` or a module's name with nothing under it changes nothing.
+- `steps:`, `per_kind:`, `states:` or `values:` without a value is a mistake. To go back to the default, remove the line.
+
+## Who reads it
+
+`pnk check`, `pnk explain` and `pnk export tla` read the `pinky.yml` of the current folder. `pnk console` and the app itself
+don't. No option and no environment variable changes a setting. A file with another name, such as `pinky.yaml`, isn't
+read, and nothing says so.
+
+## What a mistake prints
+
+A mistake stops the command with exit code 2, so that it never passes for the default. The message gives the line:
+
+```text
+pinky.yml, line 2: Pinky knows no key step: under search:. Did you mean steps:?
+Next: write one of steps:, per_kind:, states:, values:, modules:, or remove the line.
+```
+
+| Mistake | What Pinky says |
+|---|---|
+| A key that doesn't exist | `Pinky knows no key step: under search:. Did you mean steps:?` |
+| A number that isn't whole, or is under 1 | `steps: is "0", and a bound is a whole number, at least 1.` |
+| Another word for `values:` | `values: is "limits", and it can only be field_limits_and_samples or field_limits.` |
+| A module that the app doesn't have | `the app has no module Crosings. Did you mean Crossings?` |
+| A key written twice | `steps: is written twice under search:, also at line 2.` |
+| A value where keys belong | `search: holds "6", and no keys.` |
+| A key in quotes | `a key under search: isn't a plain name.` |
+| A file that isn't YAML | `pinky.yml can't be read as YAML: …, at line 2.` |
+
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
