@@ -6,6 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#7
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (cut to concepts and boundaries, 2026-12-24;
   revised after the first round of comments, 2026-12-24) · accepted 2026-12-24 (merged in 9705513, PR #7) ·
+  amended 2026-12-24 by RFC 0008 (a flow's steps are now its parts) ·
   amended 2026-12-25 by RFC 0015 (the established names)
 
 ## Summary
@@ -96,8 +97,8 @@ module Crossings
   end
 
   class BoardWithPass < Pinky::Flow
-    step Passes::UseRides, rides: :passengers
-    step Board
+    part Passes::UseRides, rides: :passengers
+    part Board
   end
 end
 ```
@@ -105,15 +106,35 @@ end
 If the ferry is full, `Board` refuses with `:full`, and the rides that `UseRides` had just taken are given back, because
 the flow is one transaction.
 
+A flow asks its operations one after the other, and one refusal undoes them all. Here, the pass has enough rides and the
+ferry is full:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as BoardWithPass (flow)
+  participant Use as UseRides (in Passes)
+  participant Board as Board (in Crossings)
+  Caller->>Flow: a sailing, a pass, 2 passengers
+  Flow->>Use: the pass, 2 rides
+  Note over Use: The guards let it through.<br/>decide says which events happen.<br/>evolve gives the next state. The rules hold.
+  Use-->>Flow: accepted
+  Flow->>Board: the sailing, 2 passengers
+  Note over Board: A guard fails: not everyone has a place.<br/>decide never runs.
+  Board-->>Flow: refused with :full
+  Note over Flow: One transaction: nothing is stored,<br/>so the 2 rides are still on the pass.
+  Flow-->>Caller: refused with :full
+```
+
 ### Boundaries
 
 **Between modules.** A module shows the operations and flows it chooses to expose, and nothing else. Its states, its
 events and its other operations stay inside. It may also expose an operation to other modules' flows only, so that
-nobody can call it alone: `Passes` exposes `UseRides` that way, and a ride is only ever used by boarding. A flow's step
+nobody can call it alone: `Passes` exposes `UseRides` that way, and a ride is only ever used by boarding. A flow's part
 is the only place where one module names another, so the flows show every dependency between modules. Of another module's
 aggregates, a flow's rules see only what that module's exposed reads answer.
 
-**Between the steps of a flow.** A step's input comes from the flow's own input or from what an earlier step answered.
+**Between the parts of a flow.** A part's input comes from the flow's own input or from what an earlier part answered.
 An operation that creates or changes an aggregate answers with its id and any values of its events that it names, so the
 events themselves stay inside their module. The flow passes values on and never computes them: choices belong to
 `decide`.
@@ -168,7 +189,7 @@ checks or proves them yet: until that is built, every one is only checked at run
 | Guarantee | Can reach | Why |
 |---|---|---|
 | Invariants, machines and operations' postconditions hold | proved | One aggregate, one step |
-| A flow's postcondition holds | proved | A fixed list of steps over a fixed number of aggregates |
+| A flow's postcondition holds | proved | A fixed list of parts over a fixed number of aggregates |
 | Every refusal by a guard is justified | searched | Only a state that can really be reached makes a guard too strict |
 | Every guard can refuse, and every move of a machine can happen | searched | It takes a run to show it |
 | An input has its declared type and limits | checked at runtime | It comes from outside |
@@ -190,7 +211,7 @@ Constraints on this model, so that nothing here has to be undone:
   start from a stored event, and what comes back from outside is another operation.
 - **It doesn't rule out recognising a repeated call.** A call may carry an identity beside its input, so that a retry can
   get the first answer without any operation changing.
-- **It doesn't rule out a step that runs once per element of a list** whose length its type bounds, each time on a
+- **It doesn't rule out a part that runs once per element of a list** whose length its type bounds, each time on a
   different aggregate, all in the flow's one transaction.
 - **It doesn't rule out an id that comes from the input,** such as a pair of other ids. "At most once per pair" is then a
   matter of identity, and needs no rule over a collection.

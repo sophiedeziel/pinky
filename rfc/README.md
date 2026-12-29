@@ -27,4 +27,7 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0019](0019-where-a-flows-values-come-from.md) | A flow's contract says where each value comes from | accepted |
 | [0020](0020-what-a-caller-passes.md) | A module says what a caller passes | accepted |
 | [0021](0021-pnk-help-and-shared-constants.md) | `pnk help`, and a shared constant left in one class's file | accepted |
+| [0022](0022-what-a-contract-file-holds.md) | Which constants a contract file records, and where the files go | accepted |
+| [0023](0023-inputs-tried-per-call.md) | A call with too many inputs is tried in part | accepted |
+| [0024](0024-when-a-new-order-of-parts-breaks.md) | A new order of a flow's parts is breaking when two of their refusals change places | accepted |
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
