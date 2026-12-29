@@ -3,9 +3,11 @@ module Pinky
     module Prover
       class Watch
         class Hook < TracePoint
+          def on: () -> bool
         end
 
         class OneMethod < Hook
+          attr_accessor watched: UnboundMethod
         end
 
         HOOKS: Hash[::Module, Array[Symbol]?]
@@ -44,6 +46,7 @@ module Pinky
         def open: [T] () { () -> T } -> T
         def over: [T] (Walk walk) { () -> T } -> T
 
+        def self.hearing?: (Thread thread) -> bool
         def hooked: () -> NoTranslation?
         def self.others_hook?: () -> bool
         private def self.hooks_on: () -> Array[TracePoint]
@@ -52,8 +55,9 @@ module Pinky
         private
 
         def hook?: (Symbol? name, ::Module? owner, top object) -> bool
+        def listening: () -> Array[Hook]
         def called: (TracePoint event) -> void
-        def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
+        def with: [T] (Array[Hook] hooks) { () -> T } -> T
         def too_long: (Walk walk) -> void
         def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void

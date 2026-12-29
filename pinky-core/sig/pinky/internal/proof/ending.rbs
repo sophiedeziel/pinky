@@ -13,6 +13,15 @@ module Pinky
           def exec: (*untyped) -> bot
         end
 
+        # What Ruby's Process has, and its signatures don't.
+        interface _Forks
+          def _fork: () -> Integer
+        end
+
+        module RefusedFork : _Forks
+          def _fork: () -> Integer
+        end
+
         module RefusedInside : Object
           include Refused
         end

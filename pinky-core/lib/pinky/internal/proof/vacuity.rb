@@ -35,9 +35,6 @@ module Pinky
         # How long the app's code may run to show that one guard can refuse. Without the guard it gets values that it was
         # never written for, and may not end: then nothing is shown, and the finding stays.
         GUARD_SECONDS = 5
-        # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
-        class OutOfTime < Interrupt; end
-        private_constant :OutOfTime
         # The longest text made to show that a rule can be false, when no shorter one does: an app may cap a text high.
         LONGEST_SHOWN = 10_000_000
 
@@ -350,28 +347,8 @@ module Pinky
         end
 
         # What the block gives, or nil when the deadline passes first. Only the app's code is run inside: the solver must
-        # never be stopped in the middle of a question. The app's code can rescue what stops it, so the time is looked at
-        # again when it returns, and a late answer is none.
-        def in_time(deadline)
-          left = deadline - now
-          return if left <= 0
-
-          walking = Thread.current
-          Thread.handle_interrupt(OutOfTime => :never) do
-            timer = Thread.new do
-              sleep left
-              walking.raise(OutOfTime)
-            end
-            begin
-              value = Thread.handle_interrupt(OutOfTime => :immediate) { yield }
-              value if now < deadline
-            ensure
-              timer.kill.join
-            end
-          end
-        rescue OutOfTime
-          nil
-        end
+        # never be stopped in the middle of a question.
+        def in_time(deadline, &) = Prover::TimeLimit.new(deadline).run(&)
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 

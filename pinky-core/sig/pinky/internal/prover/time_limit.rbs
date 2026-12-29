@@ -1,0 +1,38 @@
+module Pinky
+  module Internal
+    module Prover
+      class TimeLimit
+        class OutOfTime < Interrupt
+        end
+
+        FIRST_PAUSE: Float
+        LONGEST_PAUSE: Float
+        PINKY: String
+
+        @deadline: Float
+        @code: Thread
+        @lock: Mutex
+        @hooks: Array[Watch::Hook]
+        @late: bool
+
+        def self.here: () -> TimeLimit?
+        def self.held: [T] () { () -> T } -> T
+        def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
+        def self.unless_late: [T] (String name) { () -> T } -> T
+
+        def initialize: (Float deadline) -> void
+        def run: [T] () { () -> T } -> T?
+        def hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
+        def unless_late: [T] (String name) { () -> T } -> T
+
+        private
+
+        def stop: () -> void
+        def wait: () { (Float pause) -> boolish } -> void
+        def held_back?: () -> bool
+        def none: () -> Array[Watch::Hook]
+        def now: () -> Float
+      end
+    end
+  end
+end

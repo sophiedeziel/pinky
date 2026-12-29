@@ -18,9 +18,6 @@ module Pinky
         GUARD_SECONDS: Integer
         LONGEST_SHOWN: Integer
 
-        class OutOfTime < Interrupt
-        end
-
         @solver: Prover::Solver
         @assumed: Hash[[kind, Symbol?], Assumed]
 

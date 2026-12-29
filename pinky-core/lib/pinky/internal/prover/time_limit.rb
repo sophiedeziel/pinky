@@ -1,0 +1,126 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module Prover
+      # Runs the app's code for a limited time. A timer stops it from another thread, wherever it is: in a loop that asks
+      # nothing of an unknown value, or asleep.
+      #
+      # An error from another thread that lands in a hook can end Ruby with "exception reentered (fatal)", which nothing can
+      # rescue (#220). A walk has hooks on. So the timer turns them off, waits until the code is out of the one it may be
+      # in, and only then stops it. They go on again once the code was stopped: it may rescue that, and then wait for a
+      # thread that ended, which only Watch stops.
+      class TimeLimit
+        # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
+        class OutOfTime < Interrupt; end
+        # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
+        FIRST_PAUSE = 0.001
+        LONGEST_PAUSE = 1.0
+        PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
+        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :PINKY
+
+        # The one that this code runs in, or nil. A thread that the code starts is in it too.
+        def self.here = Fiber[:pinky_time_limit]
+
+        # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
+        def self.held = Thread.handle_interrupt(OutOfTime => :never) { yield }
+
+        # Walks, with these hooks on.
+        def self.hearing(hooks, &walks) = (limit = here) ? limit.hearing(hooks, &walks) : walks.call
+
+        # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before
+        # that happens, but not while its hooks are off, and a thread started meanwhile may do it later. So once the time is
+        # out, it is refused for good.
+        def self.unless_late(name, &) = (limit = here) ? limit.unless_late(name, &) : yield
+
+        def initialize(deadline)
+          @deadline = deadline
+          @code = Thread.current
+          # Held to turn the hooks on or off, and to end a walk: a hook that went on after its walk would stay on.
+          @lock = Mutex.new
+          @hooks = none
+          @late = false
+        end
+
+        # What the block gives, or nil when the deadline passes first. The code can rescue what stops it, so the time is
+        # looked at again when it returns, and a late answer is none.
+        def run
+          left = @deadline - now
+          return if left <= 0
+
+          TimeLimit.held do
+            timer = Thread.new do
+              sleep left
+              stop
+            end
+            begin
+              Fiber[:pinky_time_limit] = self
+              value = Thread.handle_interrupt(OutOfTime => :immediate) { yield }
+              value if !@late && now < @deadline
+            ensure
+              timer.kill.join
+              Fiber[:pinky_time_limit] = nil
+            end
+          end
+        rescue OutOfTime
+          nil
+        end
+
+        def hearing(hooks)
+          @lock.synchronize do
+            # The time ran out while they went on, so the timer left them on. The walk mustn't start.
+            raise OutOfTime if @late
+
+            @hooks = hooks
+          end
+          yield
+        ensure
+          @lock.synchronize { @hooks = none }
+        end
+
+        def unless_late(name)
+          @lock.synchronize do
+            raise SystemExit, name if @late
+
+            yield
+          end
+        end
+
+        private
+
+        def stop
+          @lock.synchronize do
+            @late = true
+            @hooks.each(&:disable)
+            wait { !Watch.hearing?(@code) }
+            @code.raise(OutOfTime)
+          end
+          # The walk may end meanwhile: then `run` ends this thread.
+          wait { |pause| !@code.pending_interrupt?(OutOfTime) || (pause == LONGEST_PAUSE && held_back?) }
+          @lock.synchronize { @hooks.each(&:on) }
+        end
+
+        def wait
+          pause = FIRST_PAUSE
+          until yield pause
+            sleep pause
+            pause = [pause * 2, LONGEST_PAUSE].min
+          end
+        end
+
+        # Whether the code itself holds the stop back. It then arrives as Ruby leaves that handle_interrupt, which is outside
+        # any hook, so they can go on before.
+        def held_back?
+          @code.backtrace_locations.to_a.any? do |frame|
+            frame.base_label == "handle_interrupt" && !frame.path.to_s.start_with?(PINKY)
+          end
+        end
+
+        # A method, so that the variable it starts has its type.
+        def none = []
+
+        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+    end
+  end
+end

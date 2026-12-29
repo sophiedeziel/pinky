@@ -22,8 +22,13 @@ module Pinky
         end
 
         module Refused
-          def exit!(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exit!") : super
-          def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : super
+          def exit!(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exit!") : Prover::TimeLimit.unless_late("exit!") { super }
+          def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : Prover::TimeLimit.unless_late("exec") { super }
+        end
+
+        # Ruby calls `_fork` for every fork: Kernel#fork, Process.fork and IO.popen("-"). The child would go on with the check.
+        module RefusedFork
+          def _fork = Prover::TimeLimit.unless_late("fork") { super }
         end
 
         module RefusedInside
@@ -34,6 +39,7 @@ module Pinky
 
         [Kernel.singleton_class, Process.singleton_class].each { |home| home.prepend(Refused) }
         Kernel.prepend(RefusedInside)
+        Process.singleton_class.prepend(RefusedFork)
       end
     end
   end
