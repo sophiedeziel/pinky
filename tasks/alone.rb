@@ -15,11 +15,13 @@
 require "bundler"
 
 library = ARGV.fetch(0)
+shipped = Gem::Specification.select(&:default_gem?).map(&:name) # Before Bundler hides them.
 Dir.chdir(File.expand_path("..", __dir__))
 unless Bundler.definition.groups.include?(library.to_sym)
   abort "The Gemfile has no group #{library}.\nNext: write its line as gem \"#{library}\", path: \"#{library}\", group: \"#{library}\"."
 end
 Bundler.setup(library.to_sym)
+bundled = Bundler.definition.specs_for([library.to_sym]).map(&:name)
 
 # A gem that a file does without: `pnk export` tells the app to add pinky-tla.
 OPTIONAL = { "pinky-cli/lib/pinky/internal/cli/export.rb" => ["pinky-tla"] }.freeze
@@ -62,13 +64,18 @@ try.call(library, "#{library}.gemspec")
 files.grep(%r{/lib/}).each { |file| try.call(File.expand_path(file), file) } if problems.empty?
 
 require "prism" # Not before: a file that forgot to require it has to fail.
+# A gem can be active already, from before Bundler.setup: Bundler loads some itself, such as pathname, and a gemspec loads
+# version.rb. One that Ruby ships counts only when the library's bundle has it. Otherwise a newer pathname, installed on the
+# machine, would fail a library that is right.
 declared = [library, *Gem.loaded_specs.fetch(library).runtime_dependencies.map(&:name)]
 files.flat_map { |file| required(file) }.each do |name, place|
   next problems << "#{place}: #{name} is in another library" if name.start_with?("/") && !"#{name}/".start_with?("#{Dir.pwd}/#{library}/")
 
   try.call(name, place)
-  owner = Gem.loaded_specs.values.find { |gem| !gem.default_gem? && gem.contains_requirable_file?(name) }
-  problems << "#{place}: #{name} is in the gem #{owner.name}, which only another gem declares" if owner && !declared.include?(owner.name)
+  owner = Gem.loaded_specs.values.find { |gem| !gem.default_gem? && gem.contains_requirable_file?(name) }&.name
+  next if owner.nil? || declared.include?(owner) || (shipped.include?(owner) && !bundled.include?(owner))
+
+  problems << "#{place}: #{name} is in the gem #{owner}, which #{library}.gemspec doesn't declare"
 end
 
 if problems.any?
