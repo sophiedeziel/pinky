@@ -11,7 +11,8 @@
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
-  connect) · accepted 2026-12-28 (merged as PR #134)
+  connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
+  #193)
 
 ## Summary
 
@@ -900,8 +901,9 @@ with exit code 2. Even a full answer only covers the values of the `.cfg`, and t
 on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
 **For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
 the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **Without a revision that Pinky can establish,
-the saved result never counts** for `--strict` or `--ratchet`, and `pnk spec` has to run again. That is so for a local
-checkout, and for a packaged gem that doesn't say which commit it was built from. The version is never used instead.
+the saved result never counts** for `--strict` or `--ratchet`. That is so for a local checkout, and for a packaged gem
+that doesn't say which commit it was built from. The version is never used instead. Running `pnk spec` again on such a
+build can't help, so the next step is to install a build that has a revision.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
