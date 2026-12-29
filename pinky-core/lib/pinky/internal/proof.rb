@@ -78,13 +78,12 @@ module Pinky
       # - a method that lies to the prover, such as a Symbol#=== that changes its answer, and a refinement of Module#=== (#92).
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         Ending.refused do
-          # escape: an empty set doesn't say what it will hold.
-          read = Set[] #: Set[String]
+          read = none_read
           # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
           hook = Prover::Watch::Hook.new(:script_compiled) do |event|
             read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
           end
-          last = nil
+          last = unread
           # One solver for every attempt, so that what made a discarded one unsteady is still said (Solver#unsteady).
           Prover::Solver.open(**solver) do |z3|
             hook.enable(target_thread: nil) do
@@ -103,6 +102,11 @@ module Pinky
           raise Violation, never_settled(last)
         end
       end
+
+      # The files a check has read before it starts, and the one that an attempt read first before there was one. Methods,
+      # so that the variables they start have their types.
+      def self.none_read = Set[]
+      def self.unread = nil
 
       # Why no attempt could be kept, when the last one read `file`, or nil.
       def self.never_settled(file)
@@ -137,7 +141,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :never_settled, :stood_on
+      private_class_method :attempt, :none_read, :unread, :never_settled, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
