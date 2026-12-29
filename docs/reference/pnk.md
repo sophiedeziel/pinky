@@ -132,7 +132,8 @@ conversion once when the app loads.
 **What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
 thread is still loading when the check ends. Nor a file that would be loaded after the point where the proof stops
 following the code, in code that no rule is about: the guards of a read or a listing, a flow's `ensures`, and an
-operation on an aggregate with no rules ([#272](https://github.com/sophiedeziel/pinky/issues/272)).
+operation on an aggregate with no rules ([#272](https://github.com/sophiedeziel/pinky/issues/272)). One walk of such
+code follows 40,000 paths at most: past them, no rule of the check reads proved, and the reason names what has more.
 
 **Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
 after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It

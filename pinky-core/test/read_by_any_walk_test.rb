@@ -57,7 +57,7 @@ class ReadByAnyWalkTest < Minitest::Test
 
     %<before>s
     result = Pinky::Internal::Proof.run(Shop)
-    puts result.levels.rules.first.level, result.levels.unsteady&.reason.to_s
+    puts result.levels.rules.first.level, result.levels.unsteady&.reason.to_s, result.levels.rules.first.reason.to_s
   RUBY
 
   # An operation on an aggregate with no rules, whose `decide` requires the file for one input.
@@ -132,7 +132,7 @@ class ReadByAnyWalkTest < Minitest::Test
   end
 
   # One aggregate was in its second status before, and the other is in its first after: no walk of pairs has both.
-  TWO_MACHINES = <<~RUBY
+  FLOW_OF_TWO = <<~RUBY
     class Moved < Pinky::Event; end
 
     class Door < Pinky::Aggregate
@@ -173,21 +173,108 @@ class ReadByAnyWalkTest < Minitest::Test
       part Swing
       part Lift
       ensures("fine") do |before, after, _input|
-        require LATE if before.door.status == :open && after.gate.status == :down
-        true
+        %<ensures>s
       end
     end
   RUBY
 
   def test_every_combination_of_the_statuses_of_a_flow_is_walked
-    assert_no_answer(check(TWO_MACHINES))
+    assert_no_answer(check(format(FLOW_OF_TWO, ensures: "require LATE if before.door.status == :open && after.gate.status == :down\ntrue")))
   end
 
-  # A count bounds them, never a clock, and what is past it isn't walked (#272).
-  def test_the_combinations_past_the_bound_arent_walked
-    before = "walks = Pinky::Internal::Proof.const_get(:FileWalks)\nwalks.send(:remove_const, :MAX_COMBINATIONS)\nwalks.const_set(:MAX_COMBINATIONS, 2)"
+  # Which status an aggregate has is asked when the rule first reads it. Only one of the sixteen ways two aggregates can
+  # be, before and after, reaches the file here.
+  def test_one_combination_of_two_aggregates_statuses
+    assert_no_answer(check(format(FLOW_OF_TWO, ensures: <<~RUBY)))
+      was = [before.door.status, before.gate.status]
+      require LATE if was == [:open, :down] && after.door.status == :open && after.gate.status == :down
+      true
+    RUBY
+  end
 
-    assert_equal ["proved", ""], check(TWO_MACHINES, before:)
+  def test_a_status_that_is_read_twice_is_the_same_both_times
+    assert_no_answer(check(format(FLOW_OF_TWO, ensures: <<~RUBY)))
+      first = before.door.status
+      require LATE if first == :open && before.door.status == :open
+      true
+    RUBY
+  end
+
+  # Ruby runs each of these from where the walk can still ask a question.
+  def test_a_status_that_is_first_read_inside_other_code
+    ["begin; before.door.status; rescue StandardError; :none; end",
+     "begin; 1; ensure; read = before.door.status; end && read",
+     "[1, 2].sort_by { before.door.status == :open ? 1 : 0 } && before.door.status",
+     "Enumerator.new { |made| made << before.door.status }.next",
+     "[1].lazy.map { before.door.status }.first",
+     "Hash.new { before.door.status }[:none]"].each do |read|
+      assert_no_answer(check(format(FLOW_OF_TWO, ensures: "require LATE if (#{read}) == :open\ntrue")))
+    end
+  end
+
+  # What another module's read answers is computed for each status, though the rule never asks for that aggregate.
+  def test_what_another_modules_read_answers_from_each_status
+    assert_no_answer(check(<<~RUBY))
+      module Other
+        extend Pinky::Module
+        exposes :look
+        exposes :swing, to: :flows
+
+        class Moved < Pinky::Event; end
+
+        class Door < Pinky::Aggregate
+          machine(:status, refusal: :no) do
+            on Filed, to: :shut
+            on Moved, from: :shut, to: :open
+          end
+          evolve do
+            creates(Filed) { |_| new }
+            on(Moved) { |door, _| door }
+          end
+
+          def shown
+            require LATE if status == :open
+            1
+          end
+        end
+
+        class Look < Pinky::Operation
+          reads Door
+          answers shown: Integer
+        end
+
+        class Swing < Pinky::Operation
+          changes Door
+          emits Moved
+          def decide(_door, _input) = [Moved.new]
+        end
+      end
+
+      class Both < Pinky::Flow
+        part Other::Swing
+        ensures("fine") { |_before, _after, _input| true }
+      end
+    RUBY
+  end
+
+  # Not covered: a walk doesn't follow code that starts a thread, and nothing that it would load is heard.
+  def test_a_file_that_another_thread_requires_is_not_seen
+    ensures = "Thread.new { require LATE if before.door.status == :open }.join\ntrue"
+
+    assert_equal ["proved", ""], check(format(FLOW_OF_TWO, ensures:))
+  end
+
+  # The paths of one walk are counted, and a walk that is left at the limit takes proved away, with the reason.
+  def test_a_walk_that_is_left_at_the_limit_of_paths
+    before = "walk = Pinky::Internal::Prover::Exploration\nwalk.send(:remove_const, :MAX_PATHS)\nwalk.const_set(:MAX_PATHS, 3)\n" \
+             "walk.singleton_class.prepend(Module.new { def paths(*unknowns, **, &code) = super(*unknowns, max_paths: 3, &code) })"
+    said = check(format(FLOW_OF_TWO, ensures: <<~RUBY), before:, reasons: true)
+      require LATE if [before.door.status, before.gate.status, after.door.status, after.gate.status] == [:open, :up, :open, :up]
+      true
+    RUBY
+
+    assert_equal "searched", said.first
+    assert_match(/Not proved: Shop::Both has more than the 3 paths that one walk follows/, said.join("\n"))
   end
 
   # Not covered (#272): what comes after the place where such a walk stops is never followed, and the check passes, though
@@ -234,14 +321,14 @@ class ReadByAnyWalkTest < Minitest::Test
     assert_match(/\Ait read .*late\.rb while it ran/, reason.to_s)
   end
 
-  def check(more, before: "")
+  def check(more, before: "", reasons: false)
     Dir.mktmpdir do |folder|
       late = File.join(folder, "late.rb")
       File.write(late, "Table::ROWS[:a] = -1\n")
       File.write(File.join(folder, "app.rb"), format(APP, more: more.gsub("LATE", late.inspect), before:))
       out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
       assert_predicate status, :success?, err
-      out.lines(chomp: true)
+      out.lines(chomp: true).then { |said| reasons ? said : said.first(2) }
     end
   end
 end

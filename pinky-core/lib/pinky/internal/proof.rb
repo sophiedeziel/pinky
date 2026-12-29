@@ -72,7 +72,9 @@ module Pinky
       # - a file that the code would require after the point where the prover stops following it, in a rule's walk: it is
       #   never read, so no rule of that check reads proved. They read searched at most (#236);
       # - such a file in code that no rule walks, which is walked only to hear it (FileWalks): the guards of a read or a
-      #   listing, a flow's `ensures`, an operation on an aggregate with no rules. A stop there takes nothing away (#272);
+      #   listing, a flow's `ensures`, an operation on an aggregate with no rules. A stop there, such as at a call that
+      #   starts a thread, takes nothing away (#272). Only a walk that is left at its limit of paths does: no rule reads
+      #   proved then, as after a stop in a rule's walk;
       # - a file read after a search given in `levels` was made;
       # - a method or a table changed with no file read, unless it is what Integer or String stand on;
       # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement
@@ -237,7 +239,7 @@ module Pinky
         # Last, so that nothing which these walks leave behind in the app's objects reaches a level.
         past = walk_for_files
         # A walk that was left at its limit takes proved away, as a stop in a rule's walk does.
-        made = leveling.levels(past_limit(past)) if past
+        made = leveling.levels(past_limit(past)).with(unsteady: made.unsteady) if past
         [made, leveling.elsewhere]
       end
 

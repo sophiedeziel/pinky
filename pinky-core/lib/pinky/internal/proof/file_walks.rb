@@ -84,7 +84,7 @@ module Pinky
           return if plan.sights.fetch(name).own?
 
           statuses(kind).each do |status|
-            walk(flow.to_s, [Limited.new("sight_#{name}", kind.fields)]) { |(fields)| sight_of(plan, kind, name, fields, status) }
+            walk(flow.to_s, [Limited.new("sight_#{name}", kind.fields)]) { |values| sight_of(plan, kind, name, values.fetch(0), status) }
           end
         end
 
