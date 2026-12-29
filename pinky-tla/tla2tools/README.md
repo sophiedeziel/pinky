@@ -1,0 +1,33 @@
+# TLC and SANY
+
+`tla2tools.jar` is TLC, the model checker for TLA+, with SANY, its parser. Pinky runs both to check a spec (RFC 0016,
+"Java, for the checks only"). It is an unchanged copy of an official release, and Pinky checks its fingerprint before
+each run.
+
+| | |
+|---|---|
+| Release | TLA+ Tools 1.8.0, published on 2026-12-27, built from `52a6ba2d8259ab43c365cc525d4f36e4da2986c9` |
+| From | <https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar> |
+| Size | 4,515,185 bytes |
+| SHA-256 | `660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8` |
+
+The fingerprint is the one that GitHub lists for that release's file. GitHub doesn't mark the release as one that can't
+change, which is one more reason to keep the copy here.
+
+## Licences
+
+Each part keeps its own licence. Pinky's MIT licence doesn't cover this folder. The texts are in `licences/`.
+
+| Part | Licence | Text | Source code |
+|---|---|---|---|
+| TLA+ Tools | MIT | `TLA-MIT.txt` | <https://github.com/tlaplus/tlaplus> |
+| Jakarta Mail 1.6.8 | EPL-2.0, or GPL-2.0 with the Classpath exception | `EPL-2.0.md`, `JakartaMail-NOTICE.md` | <https://github.com/eclipse-ee4j/mail> |
+| Eclipse LSP4J 0.21.1 | EPL-2.0 | `EPL-2.0.md`, `LSP4J-NOTICE.md` | <https://github.com/eclipse-lsp4j/lsp4j> |
+| JavaBeans Activation Framework 1.1 (Apache Geronimo) | Apache-2.0 | `CommonsMath-Apache-2.0.txt`, `Activation-NOTICE.txt` | <https://geronimo.apache.org/> |
+| Apache Commons Math, some classes | Apache-2.0, and those it lists | `CommonsMath-Apache-2.0.txt`, `CommonsMath-NOTICE.txt` | <https://github.com/apache/commons-math> |
+| Gson 2.14.0 | Apache-2.0 | `CommonsMath-Apache-2.0.txt` | <https://github.com/google/gson> |
+| prettier4j 0.3.2 | Apache-2.0 | `CommonsMath-Apache-2.0.txt` | <https://github.com/opencastsoftware/prettier4j> |
+| JLine 3.25.0 | BSD-3-Clause | `JLine-BSD-3-Clause.txt` | <https://github.com/jline/jline3> |
+
+The jar itself doesn't name the licences of LSP4J, the Activation Framework, Gson and prettier4j. They were read in the
+jars that the release was built from, or in their pages on Maven Central.
