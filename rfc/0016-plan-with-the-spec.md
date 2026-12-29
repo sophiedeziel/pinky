@@ -757,8 +757,8 @@ calls. The state is named by its aggregate.
 **What goes in:**
 
 1. the aggregate, with its fields, its statuses and its invariants;
-2. every operation and flow that writes it, and every flow of its own module that reads it and writes only other modules'
-   aggregates: a flow is in the spec of the module that declares it (see "Flows"), and only there is it whole;
+2. every operation and flow that writes it, and every flow of its own module that reads it and writes something, and only
+   in other modules: a flow is in the spec of the module that declares it (see "Flows"), and there it is always whole;
 3. the other aggregates that those flows read or write;
 4. the same again for each of those, until nothing new comes. It stops at the module's boundary.
 
