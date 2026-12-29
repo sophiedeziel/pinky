@@ -330,6 +330,23 @@ class SearchCoverageTest < Minitest::Test
     assert_equal ["a lamp is never hot"], violations.map { |finding| finding.rule.sentence }
   end
 
+  # What the contract file records (#27, RFC 0016 "The ratchet"): Dim's guard refuses 2, which was tried all the same.
+  # Glow is only a part, so its flow says what it was given, and an id is left out.
+  def test_tried_are_the_values_that_each_call_was_given
+    assert_equal({ by: [1, 2] }, LAMPS.coverage.tried.fetch(Lamps::Dim))
+    assert_equal({}, LAMPS.coverage.tried.fetch(Lamps::Flash))
+    refute_includes LAMPS.coverage.tried.keys, Lamps::Glow
+  end
+
+  # A search that stops while it plays a call's values hasn't tried them all, so it says none of them.
+  def test_the_values_of_a_call_that_the_search_stopped_in_are_not_tried
+    search = Pinky::Internal::Search
+    stopped = search.run(Lamps, bounds: search::BOUNDS.with(states: 1)).coverage
+
+    assert_empty stopped.tried
+    assert_equal [Lamps::Make], search.run(Lamps, bounds: search::BOUNDS.with(states: 2)).coverage.tried.keys.first(1)
+  end
+
   def test_two_searches_give_the_same_coverage
     assert_equal coverage, Pinky::Internal::Search.run(House).coverage
   end

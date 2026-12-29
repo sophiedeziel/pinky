@@ -132,7 +132,7 @@ module Pinky
 
             take(fields, field.with(name: ours), part)
           end
-          answered.concat(answers_of(part))
+          answered.concat(part.answers)
         end
         fields.values
       end
@@ -176,13 +176,6 @@ module Pinky
         return known unless field.kind
 
         field unless known.kind
-      end
-
-      # The flow's names for what a part answers: the id of its aggregate, unless it reads, then its own answers.
-      def answers_of(part)
-        operation = part.operation
-        names = operation.answers.keys
-        (operation.verb == :reads ? names : [operation.id_name, *names]).map { |name| part.ours(name) }
       end
 
       def sights
