@@ -113,9 +113,13 @@ Every rule is checked at runtime. The search and the proof exist inside Pinky, b
 job of `pnk check`, which is coming ([#29](https://github.com/sophiedeziel/pinky/issues/29)). The first proofs cover
 single operations. Proving an `ensures` on a flow, which runs several operations as one, comes later.
 
-The proof follows a text compared with a known one, as in `kind == "ferry"`, its length, and whether it is blank, as in
-`name.strip != ""`. It can't follow anything else about a text yet, such as `start_with?`. A rule written that way isn't
-proved, and Pinky says why. It is still checked at runtime.
+The proof follows a text compared with a known one, as in `kind == "ferry"`, its length, and whether it is blank. It
+can't follow anything else about a text yet, such as `start_with?`. A rule written that way isn't proved, and Pinky says
+why. It is still checked at runtime.
+
+To say that a text has something in it, write `!name.strip.match?(/\A[[:space:]]*\z/)`, with the pattern written exactly
+so. It counts every Unicode space, such as the no-break space that a paste from a document can carry, and `strip` also
+takes the NUL, which isn't a space. `!name.strip.empty?` is followed too, but a name of no-break spaces passes it.
 
 ## Read more
 

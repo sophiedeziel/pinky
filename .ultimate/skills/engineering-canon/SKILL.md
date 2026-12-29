@@ -103,7 +103,11 @@ result sets). Read it for jobs, outside systems and anything an app runs in prod
 **Leslie Lamport, *Specifying Systems* (2002), linked in `books/README.md`.** Systems as state machines: a
 specification is an initial condition plus a next-state relation; safety ("nothing bad happens") against liveness
 ("something good eventually happens"); invariants; refinement. Pinky's checker and prover live here: keep its
-vocabulary exact.
+vocabulary exact. The reference for RFC 0016's TLA+ and TLC work (temporal properties, fairness, refinement). On
+Sophie's machine, a local copy that is never committed is at
+`/Users/sophiedeziel/dev/pinky/books/local/specifying-systems.pdf`, with a searchable text copy beside it
+(`specifying-systems.txt`, marked `=== page N ===`; open the PDF for formulas). Cite chapter and page, and quote at
+most a short passage.
 
 **Bertrand Meyer, *Object-Oriented Software Construction* (2nd ed., 1997).** Design by Contract: preconditions,
 postconditions and class invariants as part of the interface, and who is to blame when one breaks. `requires`,
