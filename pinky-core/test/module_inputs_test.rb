@@ -148,7 +148,7 @@ class ModuleInputsTest < Minitest::Test
   # Its first part takes a plain id and answers it, and the next part takes it from that answer.
   module Visits
     extend Pinky::Module
-    exposes :visit_with_pass
+    exposes :visit_with_pass, :visit_and_board
 
     class Visited < Pinky::Event
       field :pass_id, Pinky::Id
@@ -166,6 +166,38 @@ class ModuleInputsTest < Minitest::Test
       input { field :pass_id, Pinky::Id }
 
       def decide(input) = [Visited.new(pass_id: input.pass_id)]
+    end
+
+    class Counted < Pinky::Event
+      field :passengers, Integer
+    end
+
+    class Count < Pinky::Aggregate
+      field :passengers, Integer
+      evolve { creates(Counted) { |event| new(passengers: event.passengers) } }
+    end
+
+    class CountThem < Pinky::Operation
+      creates Count
+      emits Counted
+      answers :passengers
+      input { field :passengers, Integer }
+
+      def decide(input) = [Counted.new(passengers: input.passengers)]
+    end
+
+    class SeatThem < Pinky::Operation
+      creates Count
+      emits Counted
+      input { field :passengers, Integer, min: 1, max: 4 }
+
+      def decide(input) = [Counted.new(passengers: input.passengers)]
+    end
+
+    # As with the pass's id: the limits are those of the second part, which takes the number from the first one's answer.
+    class VisitAndBoard < Pinky::Flow
+      part CountThem, count_id: :counted_id
+      part SeatThem
     end
 
     class VisitWithPass < Pinky::Flow
@@ -246,6 +278,19 @@ class ModuleInputsTest < Minitest::Test
       refusal = Visits.visit_with_pass(pass_id: a_sailing).refusal
       assert_equal :invalid_input, refusal.code
       assert_match(/pass_id must be an id of ModuleInputsTest::Passes::Pass/, refusal.message)
+    end
+  end
+
+  def test_a_number_that_a_part_answers_again_has_no_limits_and_may_still_be_refused
+    assert_equal({ passengers: { type: Integer } }, Visits.inputs(:visit_and_board))
+
+    Pinky.from_empty do
+      [1, 4].each { |passengers| assert_predicate Visits.visit_and_board(passengers:), :ok? }
+      { 0 => /passengers must be at least 1, got 0/, 5 => /passengers must be at most 4, got 5/ }.each do |passengers, message|
+        refusal = Visits.visit_and_board(passengers:).refusal
+        assert_equal :invalid_input, refusal.code
+        assert_match(message, refusal.message)
+      end
     end
   end
 
