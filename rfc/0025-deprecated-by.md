@@ -165,9 +165,16 @@ module Tickets
 end
 ```
 
-`SetPrice` has everything else, and `exposes` names both calls. `Tickets.price(…)` runs `SetPrice`, takes what it
-takes, and warns. A flow that still has `part Price`, in this module or another, runs `SetPrice` too, and the warning
-gives the line to write. To end the rename, delete the file and its name after `exposes`.
+`SetPrice` has everything else. **The two are exposed alike:** if `exposes` names `:price`, to everyone or to flows,
+it names `:set_price` there too.
+
+- **Exposed to everyone,** `Tickets.price(…)` runs `SetPrice`, takes what it takes, and warns.
+- **Exposed to flows,** `part Tickets::Price` in another module's flow runs `SetPrice`, and the warning gives the line
+  to write.
+- **A flow of the same module** may name the old class either way, as it may name any class of its module.
+
+Old classes chain as inputs do: `Price` by `SetPrice`, and `SetPrice` by `ChangePrice`. To end the rename, delete the
+file and its name after `exposes`.
 
 **A flow's own input** works like an operation's. A flow asks for whatever its parts need, so the new name is on a
 `part` line, and the flow marks the old one:
@@ -187,6 +194,10 @@ breaking.
 - **While the old name is there, a line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the
   fare. A bare `part Sell` still asks for `cents`, also when an earlier part answers `price`. Both warn, with the
   whole line to write. When two old names are left, a bare line still asks for the oldest.
+- **Undoing a rename changes a line that is still bare.** `cents` became `price`, and now `price` says `deprecated_by:
+  :cents`. A bare `part Sell` then asks for `price`, and takes it from an earlier part that answers it: it can sell
+  for 9 where it sold for 3. `pnk diff` calls that breaking, and the line that the warning gives, `cents: :price`,
+  keeps the 9. So before the mark turns, write `part Sell, cents: :cents`. It keeps 3 at each step.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
 - **After the old name is gone,** a line that still says `cents:` is refused when the flow is first used, unless
   `cents` is also an answer. A bare line loads. The flow then takes `price` from an earlier part that answers it, or
@@ -242,7 +253,7 @@ stores 2, and `pnk diff` calls it breaking.
 | | an input whose type or limits differ from those of its new name |
 | | an old class that names a class that isn't there or is of another kind, or two that name each other |
 | | an old class with lines of its own |
-| | an old call that is exposed, while the new one isn't |
+| | an old class that is exposed to everyone or to flows, while the new one isn't exposed there too |
 | the operation or the flow is first used | a new name that the operation answers already: one name on a `part` line would then rename both, and no line could keep what the old one meant |
 | | a flow's old input that its parts still ask for, or whose new name they don't |
 
@@ -307,7 +318,8 @@ guards, postconditions, levels and place of a renamed operation, are compared wi
 - **`inputs`** (RFC 0020) gives the new name, also for the old call, with one more key: `price: {type: Integer, min:
   1, deprecated: [:cents]}`. So a form that is built from it moves by itself, and a test that compares its names fails
   at step 1. Code that keeps only what a call takes, from what a client sent, has to keep the names in `deprecated`
-  too. With the keys alone, `cents` is dropped, and the call is refused: "price is missing".
+  too. With the keys alone, `cents` is dropped, and the call is refused: "price is missing". For a flow with a bare
+  `part Sell`, `inputs` gives `cents`, since that is what the flow asks for.
 
 ### What it costs
 
@@ -453,3 +465,9 @@ question.
 - **The maintainer,** reading that text, found that a bare `part` line stopped working at a second rename, and that
   code which filters by `inputs` would drop an old name. Taken: a mark names what replaced that name, and not always
   the last one, and `inputs` lists the old names.
+
+### Third round
+
+- **The print farm's lead** ran the rules on its own app, and asked for changes. Taken: undoing a rename changes a
+  line that is still bare, old classes chain too, an old and a new class are exposed alike, and what `inputs` gives
+  for a flow with a bare line.
