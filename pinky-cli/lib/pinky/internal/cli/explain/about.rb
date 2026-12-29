@@ -14,7 +14,8 @@ module Pinky
           def initialize(mod, check)
             @module = mod
             @check = check
-            @contract = Contract::Declared.new(mod, Contract::Check.new(modules: check.modules, search: check.search, proof: check.proof), nil).contract
+            # escape: Steep doesn't narrow a Ruby module by the module it extends.
+            @contract = Contract::Declared.new((_ = mod), Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof), nil).contract
           end
 
           def to_s = [title, *calls("everyone"), *calls("flows"), *statuses, *rules].join("\n\n")
@@ -37,8 +38,7 @@ module Pinky
             called = (_ = @module).__send__(:operation, call.name.to_sym)
             lines = ["#{@module.name}.#{call.name}#{"(#{call.inputs.map { |input| "#{input.name}:" }.join(", ")})" if call.inputs.any?}: #{does(called)}"]
             lines += call.inputs.map { |input| "  #{input.name}: #{typed(input)}" }
-            lines << "  It answers #{answers(call, called)}." if call.answers.any?
-            lines += parts(call)
+            lines += parts(call) + answers(call, called)
             lines << "  It refuses#{", in this order" if call.refusals.size > 1}:"
             (lines + refusals(call, called).map { |line| "    #{line}" }).join("\n")
           end
@@ -46,7 +46,10 @@ module Pinky
           def does(called)
             if called < Flow then "does all of its parts, or nothing"
             elsif called < Listing then "lists every #{Names.words(called.aggregate)}#{" that meets its condition" if called.where}, in no promised order"
-            else "#{called.verb} #{article(Names.words(called.aggregate))}"
+            else
+              # escape: Steep doesn't narrow the union by the comparisons.
+              operation = _ = called #: singleton(Operation)
+              "#{operation.verb} #{article(Names.words(operation.aggregate))}"
             end
           end
 
@@ -56,14 +59,16 @@ module Pinky
             [of ? "the id of #{article(worded(of))}" : TYPES.fetch(field.type, field.type), *(limits.join(" and ") if limits.any?)].join(", ")
           end
 
-          # Of a flow, with the part each value comes from: an answer under a name that an earlier part used, such as another
+          # Of a flow, with the part each value comes from, the later one of two that answer one name: an answer under a name that an earlier part used, such as another
           # aggregate's id, shows here and nowhere else (RFC 0019).
           def answers(call, called)
-            return "a list, each with #{list(call.answers.map(&:name))}" if call.kind == "listing"
-            return list(call.answers.map(&:name)) unless called < Flow
+            return [] if call.answers.empty?
+            return ["  It answers a list, each with #{list(call.answers.map(&:name))}."] if call.kind == "listing"
+            return ["  It answers #{list(call.answers.map(&:name))}."] unless called < Flow
 
-            from = called.parts.each_with_index.flat_map { |part, at| part.answers.map { |name| [name.name, "part #{at + 1}, #{part.operation}"] } }.to_h
-            list(call.answers.map { |answer| "#{answer.name} (from #{from.fetch(answer.name)})" })
+            # escape: Steep doesn't narrow the union by the comparisons.
+            from = (_ = called).parts.each_with_index.flat_map { |part, at| part.answers.map { |name| [name.name, "part #{at + 1}, #{part.operation}"] } }.to_h
+            ["  It answers:", *call.answers.map { |answer| "    #{answer.name}, from #{from.fetch(answer.name)}" }]
           end
 
           def parts(call)
@@ -81,7 +86,9 @@ module Pinky
             return refused(called, called.verb == :creates ? ["invalid_input"] : %w[invalid_input not_found]) if called < Operation
 
             parts = call.parts || []
-            [":invalid_input #{INVALID}", *called.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
+            # escape: Steep doesn't narrow the union by the comparisons.
+            flow = _ = called #: singleton(Flow)
+            [":invalid_input #{INVALID}", *flow.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
               own = (recorded&.refusals || []) & %w[invalid_input not_found]
               refused(part.operation, own).map { |line| "part #{at + 1}: #{line}" }
             end]
@@ -89,13 +96,10 @@ module Pinky
 
           # What an operation refuses: `own` are Pinky's codes that it can give here, and then come its guards.
           def refused(operation, own)
+            # What a call is really given, so that the two can't differ.
+            gives = Transition.new(operation)
             pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input #{INVALID}" }
-            [*pinkys, *status_guard(operation), *operation.guards.map { |guard| ":#{guard.refusal} unless #{guard.sentence}#{advice(guard.next || rule_next(operation, guard))}" }]
-          end
-
-          # A guard with no next: of its own gives that of a rule with its code (RFC 0008).
-          def rule_next(operation, guard)
-            [*operation.aggregate.invariants, *operation.postconditions, *operation.aggregate.machine].find { |rule| rule.refusal == guard.refusal && rule.next }&.next
+            [*pinkys, *status_guard(operation), *operation.guards.map { |guard| ":#{guard.refusal} unless #{guard.sentence}#{advice(gives.refusal(guard).next)}" }]
           end
 
           def status_guard(operation)
@@ -126,19 +130,23 @@ module Pinky
             rules = @check.rules.select { |rule| Contract.in?(rule.on, @module) }
             return ["It has no rule."] if rules.empty?
 
-            [["What must stay true, and how strongly that is known:", *rules.map do |rule|
-              "  #{rule.sentence} (#{rule.on.name.to_s.delete_prefix("#{@module.name}::")})\n    #{strength(rule)}"
-            end].join("\n")]
+            known = rules.group_by { |rule| strength(rule) }.sort_by { |_, same| Levels::KNOWN.index(same.fetch(0).level) || Levels::KNOWN.size }
+            ["What must stay true, and how strongly that is known:",
+             *known.map { |said, same| ["  #{said}", *same.map { |rule| "    #{told(rule)}" }].join("\n") }]
+          end
+
+          def told(rule)
+            accepted = " The app accepts #{rule.accept}, because: #{rule.because}" if rule.accept
+            "#{rule.sentence} (#{rule.on.name.to_s.delete_prefix("#{@module.name}::")})#{".#{accepted}" if accepted}"
           end
 
           def strength(rule)
-            said = case rule.level
-                   when :proved then "Proved: no call can break it, whatever the state and the input."
-                   when :searched then "#{rule.words[0].to_s.upcase}#{rule.words[1..]}: no run broke it. A longer one, or another value, still might."
-                   when :runtime then "Checked at runtime only: a call that breaks it stops, and stores nothing."
-                   else "#{rule.words}."
-                   end
-            rule.accept ? "#{said} The app accepts #{rule.accept}, because: #{rule.because}" : said
+            case rule.level
+            when :proved then "Proved: no call can break these, whatever the state and the input."
+            when :searched then "#{rule.words[0].to_s.upcase}#{rule.words[1..]}. No run broke these. A longer run, or another value, still might."
+            when :runtime then "Checked at runtime only: a call that would break one of these raises an error, and stores nothing."
+            else "#{rule.words}."
+            end
           end
 
           # A class's own name in words, from its name: "rides used" for `Passes::RidesUsed`.

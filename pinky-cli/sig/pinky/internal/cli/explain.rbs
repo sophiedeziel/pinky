@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    module CLI
+      module Explain
+        def self.run: (Array[String] arguments) -> Integer
+        private def self.about: (Array[Check::Checked] checks) -> Array[String]
+        private def self.judged: (Check::Verdict verdict) -> Array[String]
+      end
+    end
+  end
+end

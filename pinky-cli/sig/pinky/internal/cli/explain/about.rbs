@@ -1,0 +1,42 @@
+module Pinky
+  module Internal
+    module CLI
+      module Explain
+        class About
+          type called = singleton(Operation) | singleton(Flow) | singleton(Listing)
+
+          TYPES: Hash[String, String]
+          INVALID: String
+
+          @module: Pinky::Module
+          @check: Check::Checked
+          @contract: Contract
+
+          def initialize: (Pinky::Module mod, Check::Checked check) -> void
+
+          private
+
+          def title: () -> String
+          def calls: (String to) -> Array[String]
+          def call: (Contract::Call call) -> String
+          def does: (called called) -> String
+          def typed: (Contract::Field field) -> String
+          def answers: (Contract::Call call, called called) -> Array[String]
+          def parts: (Contract::Call call) -> Array[String]
+          def refusals: (Contract::Call call, called called) -> Array[String]
+          def refused: (singleton(Operation) operation, Array[String] own) -> Array[String]
+          def status_guard: (singleton(Operation) operation) -> Array[String]
+          def advice: (String? text) -> String
+          def statuses: () -> Array[String]
+          def rules: () -> Array[String]
+          def told: (Levels::Guarantee rule) -> String
+          def strength: (Levels::Guarantee rule) -> String
+          def worded: (String name) -> String
+          def article: (String noun) -> String
+          def indented: (String text, Integer by) -> String
+          def list: (Array[String] names) -> String
+        end
+      end
+    end
+  end
+end

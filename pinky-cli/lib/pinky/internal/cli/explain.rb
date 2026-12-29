@@ -21,12 +21,20 @@ module Pinky
           Check.load_app
           checks = Check.results(Check.planned(name))
           verdict = Check::Verdict.new(checks, [])
-          puts Check.short([*checks.flat_map { |check| check.modules.map { |mod| About.new(mod, check).to_s } }, *judged(verdict)].join("\n\n"))
+          puts Check.short([*about(checks), *judged(verdict)].join("\n\n"))
           unsure = verdict.no_answer or return DONE
 
           warn Check.short(unsure)
           NO_ANSWER
         end
+
+        def self.about(checks)
+          checks.flat_map { |check| check.modules.map { |mod| About.new(mod, check).to_s } }
+        rescue ArgumentError => e
+          problem, next_step = e.message.split("\nNext: ", 2)
+          raise Failure.new("The app can't be explained: #{problem}", next_step || "report this to Pinky.")
+        end
+        private_class_method :about
 
         # A reader mustn't take an explanation for a check that passed.
         def self.judged(verdict)
