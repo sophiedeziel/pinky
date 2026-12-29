@@ -42,9 +42,8 @@ module Pinky
         def calls
           @module.exposes.map do |name|
             called = @module.__send__(:operation, name)
-            check(called)
             # What the answer holds is left untyped (RFC 0010, "Left to later RFCs").
-            "def self.#{name}: (#{fields(asked(called))}) -> Pinky::Internal::Answer"
+            "def self.#{name}: (#{fields(Internal.inputs(called))}) -> Pinky::Internal::Answer"
           end
         end
 
@@ -139,20 +138,6 @@ module Pinky
         # RBS takes several types here only in parentheses.
         def interface(name, readers)
           block("interface #{name}", readers.map { |reader, type| "def #{reader}: () -> #{type.include?(" | ") ? "(#{type})" : type}" })
-        end
-
-        # What a call takes. It has been checked, so a flow has its plan.
-        def asked(called)
-          return called.input.fields if called < Listing
-
-          if called < Operation
-            fields = called.input.fields
-            return called.verb == :creates ? fields : [Field.own_id(called.aggregate), *fields]
-          end
-
-          # escape: Steep doesn't narrow what is left of the union.
-          flow = (_ = called) #: singleton(Flow)
-          flow.plan.input.fields
         end
 
         # What a flow's rules see of an aggregate through one of its reads: the names it answers, each with its type.

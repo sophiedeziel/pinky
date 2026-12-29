@@ -189,6 +189,13 @@ Loaded before it: each module's file, events, aggregates.
 Next: move MAX_RIDES from app/passes/operations/issue.rb to the module's file, app/passes.rb. Every class of the module then finds it as MAX_RIDES.
 ```
 
+Pinky says something else in two cases:
+
+- **The value names a class of the module,** such as `KINDS = [Pass]`. The module's file loads before `Pass`, so write a
+  method there instead: `def self.kinds = [Pass]`. The classes call `Passes.kinds`.
+- **Several files assign a constant of that name.** Pinky names them all, and you choose: give `Again` a value of its own, or
+  share one of theirs.
+
 ## See also
 
 - [The `pnk` command](../reference/pnk.md)
