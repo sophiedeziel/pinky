@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#NNN
+- **Pull request:** sophiedeziel/pinky#207
 - **Amends:** RFC 0008 (one row in the command table), RFC 0013 (one row in "A file in the wrong place")
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
