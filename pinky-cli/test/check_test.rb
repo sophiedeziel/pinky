@@ -338,48 +338,58 @@ class CheckTest < Minitest::Test
     assert_code(1, /^The check failed: 2 problems, listed above\. All in Crossings: nothing has to be corrected in Passes\.$/)
   end
 
-  # The guard of UseRides loads a file for an input of 77, which only the proof gives: the search before it was made with
-  # Ruby's own Integer#abs (#198, #228).
-  def loads_during_the_proof(file)
+  # The guard of UseRides loads a file for an input of 77, which only the proof gives (#229).
+  def loads_during_the_proof(file = "")
     FileUtils.mkdir_p(File.join(@folder, "lib"))
     write("lib/lazy.rb", "#{file}\nmodule Lazy\n  def self.kept(rides) = rides\nend\n")
     write("app.rb", "autoload :Lazy, File.join(__dir__, \"lib/lazy.rb\")\n#{read("app.rb")}")
     change(USE, GUARD, "(input.rides == 77 ? Lazy.kept(input.rides) : input.rides.abs) <= pass.rides_left")
   end
 
-  def test_a_file_loaded_during_the_check_gives_the_report_of_the_second_attempt
-    loads_during_the_proof("class Integer\n  def abs = 0\nend")
+  def test_a_file_read_during_the_check_is_no_answer_and_is_named
+    loads_during_the_proof
+    out, err, code = check
+
+    assert_equal 2, code, out + err
+    assert_match(%r{No level in this report can be trusted: it read lib/lazy\.rb while it ran}, err)
+    assert_match(%r{^Next: require lib/lazy\.rb where the app loads its code, so that production has it too}, err)
+    refute_match(/The check passed/, out)
+  end
+
+  def test_a_problem_beside_a_file_read_during_the_check_is_a_problem
+    loads_during_the_proof
+    change(USE, "<= pass.rides_left", "<= pass.rides_left + 1")
     said = assert_code(1, /^Problem 1\. A rule breaks: a pass never has fewer than zero rides left/)
 
-    # With the changed abs, the guard lets every call through. Every search has to be one of the second attempt: in the
-    # first one, the guard did refuse.
-    assert_match(/the guard "the pass has enough rides" of Passes::UseRides never refused a call/, said)
+    assert_match(%r{it read lib/lazy\.rb while it ran}, said)
   end
 
-  def test_only_the_attempt_that_counts_is_in_the_costs
-    calls = -> { check.first[/Passes::UseRides +(\d+) calls/, 1] }
-    loads_during_the_proof("")
-    once = calls.call
-    # An own method that nothing calls: the check is made again, and finds the same.
-    write("lib/lazy.rb", "class Integer\n  def never_called = 0\nend\n#{read("lib/lazy.rb")}")
+  # Two modules that no flow links are two searches in one process: the first reads the file, and the second finds it read.
+  # The rule of the one that read it accepts checking at runtime, which no answer is below too.
+  def test_a_file_read_in_one_of_two_checks_never_passes_the_command
+    FileUtils.mkdir_p(%w[aggregates operations].map { |kind| File.join(@folder, "app/cards", kind) })
+    write("app/cards.rb", "module Cards\n  extend Pinky::Module\n  exposes :make\nend\n")
+    write("app/cards/events.rb", "module Cards\n  class Made < Pinky::Event; end\nend\n")
+    write("app/cards/aggregates/card.rb", <<~RUBY)
+      module Cards
+        class Card < Pinky::Aggregate
+          field :n, Integer
+          invariant("n is zero") { |card| card.n == 0 }
+          evolve { creates(Made) { new(n: 0) } }
+        end
+      end
+    RUBY
+    write("app/cards/operations/make.rb", "module Cards\n  class Make < Pinky::Operation\n    creates Card\n    emits Made\n    def decide(_input) = [Made.new]\n  end\nend\n")
+    loads_during_the_proof
 
-    refute_nil once
-    assert_equal once, calls.call
-  end
+    ["", ", accept: :runtime, because: \"sampled\""].each do |accept|
+      change(AGGREGATE, "refusal: :not_enough_rides", "refusal: :not_enough_rides#{accept}")
+      out, err, code = check
 
-  def test_an_attempt_that_is_over_is_said_only_after_its_progress
-    planned = Internal::CLI::Settings.new("", [Counted]).searches.first
-    progress = Check::Progress.new(planned)
-    progress.called(Counted::Make, 10, 1.0)
-    assert_silent { progress.again }
-    assert_empty progress.costs
-
-    progress.instance_variable_set(:@next, 0)
-    _, err = capture_io do
-      progress.reached(10, 1)
-      progress.again
+      assert_equal 2, code, accept + out + err
+      assert_match(%r{No level in this report can be trusted: it read lib/lazy\.rb}, err)
+      refute_match(/The check passed/, out)
     end
-    assert_match(/states so far.*\n.*so all of CheckTest::Counted is checked again\.\n\z/, err)
   end
 
   # printfarm's RegisterPrinter has 14 fields (#232). The list of its inputs is never made here: what is told of it stops

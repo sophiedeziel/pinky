@@ -164,6 +164,18 @@ class ExportNotFollowedTest < Minitest::Test
     assert_equal :invariant, broken(real_java, accent)
   end
 
+  # Part of the export was then made without that file, and it can change what the code does (#229).
+  def test_an_app_that_reads_a_file_while_it_is_followed_has_no_export
+    write("rates.rb", "MOST_WEIGHT = 40\n")
+    late = { "input.weight <= 40" => "require \"#{path("rates")}\"; input.weight <= 40" }
+
+    assert_no_answer(/no export of Boxes::Box: it read .*rates\.rb while it ran.*\nNext: require .*rates\.rb where the app loads/m) { boxes(late) }
+    # It is read by now, as an app that loads it first would have it.
+    assert_empty boxes(late).gaps
+  ensure
+    Object.__send__(:remove_const, :MOST_WEIGHT) if Object.const_defined?(:MOST_WEIGHT)
+  end
+
   def test_an_aggregate_with_its_own_way_of_making_one_is_not_followed
     own = boxes({ "    evolve do" => "    def initialize(**) = super\n    evolve do" })
 
