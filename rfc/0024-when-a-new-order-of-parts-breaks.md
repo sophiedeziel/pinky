@@ -1,4 +1,4 @@
-# RFC 0024: A new order of a flow's parts is breaking when a call gets another code
+# RFC 0024: A new order of a flow's parts is breaking when two of their refusals change places
 
 - **Status:** discussion
 - **Author:** Pinky maintainer
@@ -120,8 +120,8 @@ When several parts would refuse the same thing, the first one does.
 - are there both before and after;
 - have changed places.
 
-**Otherwise it is shown as "not judged":** no refusal has moved past
-another, and the new order may still change what a call does.
+**Otherwise it is shown as "not judged":** no refusal has moved past another with a different code. The new order may still
+change what a call does, also its code (see "What it costs").
 
 | Two parts change places | A real call | Judged |
 |---|---|---|
@@ -129,12 +129,17 @@ another, and the new order may still change what a call does.
 | They take one id that an earlier part answered as the ids of two kinds of aggregate, with one guard code | `:full` → `:invalid_input` | breaking |
 | They act on two aggregates, and each can say `:not_found` and then `:full` | `:full` → `:not_found` | breaking |
 | One takes a number from the caller, with `min: 1`, and the other looks for the caller's id | both bad: `:invalid_input` → `:invalid_input` | not judged |
+| One sets a fare, and the other refuses a fare of 0 with `:no_fare` | from 0 to 1500: ok → `:no_fare` | not judged |
 | One reads a fare, and the other raises it | the ticket costs 4250 → 4887 | not judged |
 | Any of these, undone | | the same |
 
 The other rules of RFC 0019 stay: a value that comes from somewhere else is breaking, whatever the order.
 
 ### What it costs
+
+**It can miss a call that gets another code.** A part can change what a later part's guard reads. When the two change places,
+the guard reads another value, so a call can get another code, or be refused where it was accepted. The contract file doesn't
+say what a part changes, so this is shown and not judged. Only a rule of the flow, a test or a reviewer finds it.
 
 **It can report a swap that changes no call.** The file doesn't hold what a guard's block says. When a stricter guard
 on the same aggregate comes first, the later part never refuses, and moving it past another part is still called
@@ -158,7 +163,8 @@ None. No app has a contract file yet.
 - **RFC 0008** already calls a refusal code "judged in a different order" breaking. This says how to see it in a flow.
 - **Orders of small sets of parts were compared,** with real calls on both sides: 2,592 pairs of orders with parts
   that ask different things of one value, and 3,080 without. With this rule, no pair where a call got another code
-  went without a breaking line. When what is asked of a value was left out of the comparison, 32 of the 2,592 did. The
+  went without a breaking line. None of those sets had a part that changes what another part's guard
+  reads, which is the case that this rule misses. When what is asked of a value was left out of the comparison, 32 of the 2,592 did. The
   rule called 62 of the first and 84 of the second breaking where no call that was tried got another code. The counts
   are in #260.
 
@@ -194,3 +200,6 @@ None that block acceptance.
   the scope of this one. Taken: the gap that this RFC named is gone, here and in RFC 0019, with its alternative.
 - **The to-do app's lead** approves, and read the example without knowing RFC 0019. Taken: the sentence that explains it comes
   first, the parts are beside their codes, what each part does with `passengers` is said, and the four conditions are a list.
+- **A shop's lead** tried every other order of the parts in its nine flows, and none that gives a call another code was wrongly
+  "not judged". It then built one that is: a part that changes what a later guard reads. Taken: the RFC no longer says that a
+  call keeps its code when the order is "not judged". The case is in the table and under "What it costs".
