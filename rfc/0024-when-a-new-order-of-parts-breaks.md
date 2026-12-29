@@ -20,6 +20,18 @@ flow's codes in order, so the sentence can be read as "when that list is the sam
 two parts can each refuse with the same two codes, and the list doesn't change when they change places. A caller who
 shows one message for `:full` and another for `:invalid_input` now shows the wrong one.
 
+## Scope
+
+**In scope:** how `pnk diff` judges two parts of a flow that change places.
+
+**Out of scope:**
+- **The flow's own meaning.** That a ticket costs 4887 and not 4250 is for a rule of the flow, or a test. The comparison only
+  says that the order changed.
+
+**Follow up:**
+- renames, which have an RFC of their own (#263). Until then, a part's input that is renamed shows as one input gone and one
+  new, both "not judged".
+
 ## Design
 
 ### An example, from start to end
@@ -127,14 +139,6 @@ The other rules of RFC 0019 stay: a value that comes from somewhere else is brea
 **It can report a swap that changes no call.** The file doesn't hold what a guard's block says. When a stricter guard
 on the same aggregate comes first, the later part never refuses, and moving it past another part is still called
 breaking. In an app's own changes that is a report, and the app decides (RFC 0008).
-
-### What it leaves out
-
-**Renames have an RFC of their own** (#263). Until then, a part's input that is renamed shows as one input gone and one
-new, both "not judged".
-
-**The flow's own meaning.** That the ticket costs 4887 and not 4250 is for a rule of the flow, or a test. The
-comparison only says that the order changed.
 
 ## Contract changes
 
