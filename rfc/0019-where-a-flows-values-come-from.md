@@ -202,8 +202,9 @@ counts by app, and how to repeat them, are in the pull request.
 
 ## Unresolved questions
 
-- **Should a flow be refused at load when a part answers under a name that an earlier part used for its aggregate's
-  id** (alternative 3)? This RFC says no. If the answer is to be yes, before the first tag is the cheapest time.
+None is left open. This RFC refuses nothing new at load, and merging it settles that. Alternative 3 has the case for
+refusing an answer under a name that an earlier part used for its aggregate's id. Before the first tag is the cheapest
+time to change this.
 
 ## Discussion
 
