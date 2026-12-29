@@ -498,8 +498,9 @@ AnyId_given == SailingIds_given \cup PassIds_given \cup OtherKinds
   part look for its post. In between, the reply may name anything, and the app is correct. With fewer ids in the field,
   the check on calls would report it. That the post exists is a rule of its own, and it is still found broken when the
   flow forgets the check.
-- **It costs states only where such an id is stored without a check.** In a small model of bookmarks, TLC generates
-  1,985 states instead of 465. In one of replies, where a later part checks the id, it generates 1,689 either way.
+- **It costs states.** On a reduced spec of one app's payments, one id from elsewhere and one of another kind take TLC
+  from 367,350 to 995,382 states generated, even though every later part checks the id. In a small model of replies, it
+  generates 1,689 either way.
 
 
 #### A call and a step
@@ -523,9 +524,10 @@ comes after the last part.
 `Sales` capture a payment. The spec of `Payments` has them in its environment. An order of 1 has a payment authorized
 for 3. `Pay(2)` wrongly captures 3, and then the order refuses with `:overpaid`. Checking only `Operations` finds
 nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. Each operation and flow that comes with
-another spec, in `Passes!Operations`, is checked too, with the states and the values of this one. Checking `Passes`
-alone isn't enough, since its own `.cfg` may try fewer values. **An action such as `Neighbours_change` has no parts,**
-so there is nothing to check in it. The report names it, and says that the calls behind it aren't checked on the design.
+another spec, in `Passes!Operations`, is checked too, also one of a single step such as `Passes!Cancel`, with the states
+and the values of this one. Checking `Passes` alone isn't enough, since its own `.cfg` may try fewer values. **An action
+such as `Neighbours_change` stands for calls that the spec doesn't describe,** so there is nothing to check in it. The
+report names it, and says that the calls behind it aren't checked on the design.
 
 In a shop, `Checkout(2)` wrongly stores 3 units, and then a check on the shipping refuses more than 2. `Checkout(1)`
 works, so the action did run. For this flow, the check is:
@@ -630,10 +632,29 @@ Passes == INSTANCE Passes WITH pass <- passes_pass, PassIds <- Passes_PassIds,
 them, under that module's name. A smaller limit for the other spec is `MaxRides =[Passes] 3` in the `.cfg`. Written
 `MaxRides = 3`, it doesn't reach that spec.
 
-**When the other spec has plain ids, its `OtherKinds` is given every id of this one:** `OtherKinds <- SailingIds \cup
-SailingIds_elsewhere \cup OtherKinds`. Otherwise a payment that names an order of this spec would break the payment's
-fields. An operation there that takes a plain id is then written out in `Environment`, with `AnyId_given`.
-`Passes!Operations` would give it ids that this store hasn't made yet.
+**The other spec has to know the ids of this one.** In a shop, `Sales` uses `Payments` and `Inventory`. A payment has a
+plain id, `order_id`, and a caller can give it the id of an order, or by mistake that of an item. So `Sales` says which
+ids are of another kind for `Payments`:
+
+```tla
+Payments == INSTANCE Payments WITH payment <- payments_payment, PaymentIds <- Payments_PaymentIds,
+              PaymentIds_elsewhere <- Payments_PaymentIds_elsewhere,
+              OtherKinds <- OrderIds \cup OrderIds_elsewhere \cup Inventory_ItemIds \cup Inventory_ItemIds_elsewhere
+                              \cup OtherKinds
+```
+
+- **A set that the other spec has is given this spec's set of the same aggregate.** When `Payments` has `OrderIds` too,
+  for a part that it needs, the line says `OrderIds <- OrderIds`. When two specs both use a third one, they are given
+  the same sets for it.
+- **Its `OtherKinds` is given every other id that this spec knows:** its own, those of every spec that it uses, directly
+  or not, and its own `OtherKinds`. With an id left out, a correct app breaks `Fields`. With an id given twice, the
+  `ASSUME` is false.
+- **A spec has `OtherKinds` when it has a plain id, or uses a spec that has `OtherKinds`.** Otherwise it couldn't pass
+  the ids on.
+- **Pinky requires that line, and names it when it is missing.** When both specs have an `OtherKinds`, TLA+ takes this
+  one's without a word, and a correct app looks broken.
+- **An operation or a flow there that takes a plain id is written out in `Environment`,** with `AnyId_given`, and
+  replaces its branch of `Payments!Operations`. That branch would give it ids that this store hasn't made yet.
 
 **`pnk spec` checks the `ASSUME`s of every spec that this one uses, directly or not, with the values given here.** TLC
 doesn't: it checks only those of the spec that it runs. Give the same id to `Passes_PassIds` and
@@ -727,7 +748,8 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 **At the boundary, there are two cases:**
 
 - **The other module has a spec.** This one uses it, and what else that module does is its own actions:
-  `Passes!Operations`. A flow of a third module that changes its records is added to them.
+  `Passes!Operations`, or its branches written out when one takes a plain id (see "Flows"). A flow of a third module
+  that changes its records is added to them.
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 
@@ -853,7 +875,7 @@ state, the first ones included, and each rule about a step on every step.
 |---|---|
 | **0** | No rule is broken, and every action ran at least once. |
 | **1** | A rule is broken: the shortest run is shown. Or an action never ran: it is named, with the two possible causes, the design and the values. |
-| **2** | There is no answer: a form that Pinky doesn't read, with its line, a number or a text that TLC can't hold or count, a rule about "eventually" without every state, no Java, or a run that was stopped. |
+| **2** | There is no answer: a form that Pinky doesn't read, with its line, a number or a text that TLC can't hold or count, a rule about "eventually" without every state, a false `ASSUME` in this spec or in one that it uses, no Java, or a run that was stopped. |
 
 - **It lists each condition that never refused.** That can be a mistake in the design: a size limited to 10 MB as an
   input can never be refused as `:too_big` later. Or the values never put it to the test. It isn't a failure. **The
@@ -877,7 +899,9 @@ exit code 2, with the line.
 **`Spec` is `Init /\ [][Next]_vars`, where `vars` is all the variables, and fairness. Anything else is exit code 2.** A
 narrower one hides mistakes. Say that `Deposit` adds 1 or 2, and that a requirement says "never more than 1". With
 `Init` and `Next`, TLC finds it broken. With a `Spec` made of `Next /\ balance' <= 1`, it finds nothing, and `Deposit`
-did run. Conformance wouldn't show it, since it reads `Next`.
+did run. Conformance wouldn't show it, since it reads `Next`. **In the same way, `Next` is exactly `Operations \/
+Environment`.** A filter beside them, `(Operations \/ Environment) /\ …`, hides the same mistake, and is exit code 2
+too.
 
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the
@@ -888,8 +912,9 @@ with exit code 2. Even a full answer only covers the values of the `.cfg`, and t
 **A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky itself, and not
 on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
 **For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
-the version stays `0.1.0.dev`, so the fingerprint has the Git revision. With a local checkout of Pinky, there is no
-revision to trust, and the saved result doesn't count for `--strict` or `--ratchet`.
+the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **Without a revision that Pinky can establish,
+the saved result never counts** for `--strict` or `--ratchet`, and `pnk spec` has to run again. That is so for a local
+checkout, and for a packaged gem that doesn't say which commit it was built from. The version is never used instead.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
@@ -1299,7 +1324,7 @@ what changed, and never judges it,** with or without `--ratchet`.
 |---|---|
 | **`pnk check`** | Runs conformance after the search and the proof, and prints the progress report. |
 | **The contract file** | Also records each row: its text in the spec, its status and its level, what was skipped, which spec it was compared with, the last result of `pnk spec`, and the values tried for each input. Not the counts: they change with almost any edit. |
-| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, what goes backwards decides the exit code, with a mixed change, a `pnk spec` that didn't pass, and a contract file that isn't in the commit as it was checked. |
+| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, what goes backwards decides the exit code, with a mixed change, a defining change whose `pnk spec` didn't pass, and a contract file that isn't in the commit as it was checked. |
 
 **The spec is what people promised, and the contract is what Pinky found.** The contract file still describes every
 module, with or without a spec. Without `--ratchet`, `pnk diff` stays what RFC 0008 made it.
@@ -1426,9 +1451,9 @@ share, with an `_ensures` that says otherwise. Another is a limit that goes from
 those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
 that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Two come
 from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow. So
-do five more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
-field that holds ids of two aggregates, and a payment that names an order of another spec. Each comes with its correct
-twin.
+do seven more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
+field that holds ids of two aggregates, a payment that names an order of another spec, or an item of a third one, a spec
+whose `Payments` has the order ids already, and a filter in `Next`. Each comes with its correct twin.
 
 ### Left to later RFCs
 
@@ -1907,3 +1932,6 @@ now:
 | A field can hold ids of two aggregates of the same spec | chirp | "The numbers allowed, compared and tried" |
 | An id of another aggregate got `:not_found` instead of `:invalid_input` | chirp | "The numbers allowed, compared and tried" |
 | A payment that names an order broke a correct shop | storefront | "The numbers allowed, compared and tried", "Flows" |
+| An id of a third spec, or one that the other spec has already, broke a correct shop | storefront | "Flows" |
+| A filter in `Next` could hide a mistake | storefront | "Checking a spec" |
+| A saved result with no Git revision could count for another build | tickoff | "Checking a spec" |
