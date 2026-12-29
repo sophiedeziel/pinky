@@ -122,7 +122,6 @@ module Pinky
       def run
         @assumed = {}
         @past = {}
-        @told = {}
         claims = @aggregates.flat_map do |aggregate|
           # A read changes nothing, so it can't break a rule.
           writing = @operations.select { |o| o.aggregate == aggregate && o.verb != :reads }
@@ -217,13 +216,9 @@ module Pinky
         end
 
         cases = statuses(operation).map do |status|
-          # Every rule walks the same way to a limit, so each status of an operation says it once.
-          told = @told[[operation, status]] ||= Set[]
-          judged = Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
+          Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
                                                           exposed: @exposed.include?(operation), flows: @exposed_flows,
-                                                          told:, solver: @solver, search: @search).judge
-          told.merge(judged.findings.filter_map(&:field))
-          judged
+                                                          solver: @solver, search: @search).judge
         end
         past, findings = cases.flat_map(&:findings).partition { |finding| finding.kind == :past_limit }
         @past.fetch(operation).concat(past)
@@ -299,10 +294,10 @@ module Pinky
                               message: found.message)
         return finding unless found.kind == :error && called < Operation
 
-        past = Plain.past_limit(called, state, input) or return finding
-        # escape: a PastLimit of a state always names its field.
-        field = past.field #: Symbol
-        finding.with(kind: :past_limit, field:, message: Words.past_limit(called, past.message, field, state, input))
+        field, problem = Plain.past_limit(called, state, input)
+        return finding unless field && problem
+
+        finding.with(kind: :past_limit, field:, message: Words.past_limit(called, problem, field, state, input))
       end
     end
   end

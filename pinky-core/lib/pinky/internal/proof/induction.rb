@@ -11,8 +11,7 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        # `told` are the fields that this operation is already known to take past their limit from this status.
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, told:, solver:, search:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:)
           @operation = operation
           @rule = rule
           @status = status
@@ -20,7 +19,6 @@ module Pinky
           @reached = reached
           @exposed = exposed
           @flows = flows
-          @told = told
           @solver = solver
           @search = search
           @bounds = search.bounds
@@ -63,9 +61,6 @@ module Pinky
           outcome = path.outcome
           return if outcome.is_a?(Prover::Returned) && true.equal?(outcome.value)
 
-          field = past_limit(path)
-          return if field && @told.include?(field)
-
           answer = ask(path)
           return if answer.is_a?(Prover::Unsatisfiable)
           return outcome if outcome.is_a?(Prover::NoTranslation)
@@ -79,10 +74,12 @@ module Pinky
         # the limit for real values, or not for all of them. What it shows then stays with the rule.
         def past_limit(path)
           outcome = path.outcome
-          return unless outcome.is_a?(Prover::Raised) && !outcome.written
+          return unless outcome.is_a?(Prover::Raised)
 
-          error = outcome.error
-          error.field if error.is_a?(PastLimit) && error.of_state?
+          note = PastLimit.in(outcome.error) or return
+          exact = note.exact
+          exact = !outcome.written if exact.nil?
+          note.field if exact
         end
 
         def ask(path, *more)
@@ -128,7 +125,7 @@ module Pinky
 
           found = @input.plain(answer.model, [], path.conditions)
           flow_runs(found).take(@bounds.states).each do |part, run|
-            finding = play_flow(path, part, run, found) and return finding
+            finding = play_flow(part, run, found) and return finding
           end
           nil
         end
@@ -154,7 +151,7 @@ module Pinky
         # A counterexample when the run, played as plain Ruby, goes wrong at its last step in the way judged here: that step
         # breaks this rule first, or fails with the error that this rule's step raises. What Z3 found only chose the run, so
         # the message is what the replay raised.
-        def play_flow(path, part, run, found)
+        def play_flow(part, run, found)
           values = run.steps.fetch(-1).values
           raised = unraised
           return unless goes_wrong?(run) { |error| raised = error } && raised
@@ -167,16 +164,9 @@ module Pinky
                       expected = Plain.raised(@operation, @rule, input)
                       Plain.error(@operation, raised) if expected && Plain.same?(expected, raised)
                     end
-          return unless message
-
-          finding = Finding.new(kind: :counterexample, state: nil, input: values, run:, message:)
-          # The values that ran aren't all Z3's: an earlier part answers some. So only what the replay raised says whether
-          # this is a limit, and a run that breaks the rule stays the rule's.
-          return finding unless raised.is_a?(PastLimit) && raised.of_state?
-
-          # escape: a PastLimit of a state always names its field.
-          field = raised.field #: Symbol
-          over(finding, field, values)
+          # It stays the rule's, whatever was raised: the values that ran aren't all those of this path, since an earlier part
+          # answers some, so the run says nothing sure of a limit that would take it from the rule.
+          Finding.new(kind: :counterexample, state: nil, input: values, run:, message:) if message
         end
 
         # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.
@@ -214,19 +204,17 @@ module Pinky
         # The field that this step takes past its limit, when the path says so and plain Ruby agrees with these values. A
         # finding is moved away from the rule only then.
         def passed(path, before, input)
-          past_limit(path) && Plain.past_limit(@operation, before, input)&.field
+          field = past_limit(path) or return
+          field if Plain.past_limit(@operation, before, input)&.first == field
         end
 
-        # A counterexample of this operation alone, told as one past a limit when it is one. `input` is what it was given.
-        def told(path, finding, input)
-          field = passed(path, finding.state, input) or return finding
+        # A counterexample of this operation alone, told as one past a limit when the path, and the run played as plain
+        # Ruby, both end at that field's limit.
+        def told(path, finding, input, raised)
+          field = passed(path, finding.state, input)
+          return finding unless field && raised && PastLimit.in(raised)&.field == field
 
-          over(finding, field, input)
-        end
-
-        # A finding about the operation, saying from what, since no rule says it.
-        def over(finding, field, input)
-          message = Words.past_limit(@operation, finding.message, field, finding.state, input)
+          message = Words.past_limit(@operation, finding.message, field, finding.state, finding.input.to_h)
           finding.with(kind: :past_limit, field:, message:)
         end
 
@@ -237,9 +225,10 @@ module Pinky
 
           values = place.id ? { @operation.id_name => place.id, **input } : input
           run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
-          return fault(place.state, input, run) unless goes_wrong?(run)
+          raised = unraised
+          return fault(place.state, input, run) unless goes_wrong?(run) { |error| raised = error }
 
-          told(path, Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem), input)
+          told(path, Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem), input, raised)
         end
 
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.

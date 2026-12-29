@@ -11,7 +11,6 @@ module Pinky
         @reached: Reached
         @exposed: bool
         @flows: Array[singleton(Flow)]
-        @told: Set[Symbol]
         @solver: Prover::Solver
         @search: Search::Result
         @bounds: Search::Bounds
@@ -19,7 +18,7 @@ module Pinky
         @input: Unknowns
         @questions: Integer
 
-        def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], told: Set[Symbol], solver: Prover::Solver, search: Search::Result) -> void
+        def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], solver: Prover::Solver, search: Search::Result) -> void
         def judge: () -> Step
 
         private
@@ -29,14 +28,13 @@ module Pinky
         def conclude: (Prover::Path path) -> (Finding | gap | nil)
         def past_limit: (Prover::Path path) -> Symbol?
         def passed: (Prover::Path path, Aggregate? before, values input) -> Symbol?
-        def told: (Prover::Path path, Finding finding, values input) -> Finding
-        def over: (Finding finding, Symbol field, values input) -> Finding
+        def told: (Prover::Path path, Finding finding, values input, Exception? raised) -> Finding
         def ask: (Prover::Path path, *Prover::term more) -> Prover::Solver::answer
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
         def through_a_flow: (Prover::Path path) -> Finding?
         def flow_runs: (values found) -> Enumerator::Lazy[[Part, Run]]
-        def play_flow: (Prover::Path path, Part part, Run run, values found) -> Finding?
+        def play_flow: (Part part, Run run, values found) -> Finding?
         def unraised: () -> Exception?
         def calling_flows: () -> Array[singleton(Flow)]
         def too_short: () -> String?

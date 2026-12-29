@@ -144,8 +144,8 @@ module Pinky
 
       def state_after(state, event)
         @operation.aggregate.evolve.apply(state, event)
-      rescue PastLimit => e
-        e.of_state! if e.of == @operation.aggregate
+      rescue Violation => e
+        PastLimit.of_state(e, @operation.aggregate)
         raise
       end
 

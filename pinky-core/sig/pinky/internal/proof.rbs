@@ -79,7 +79,6 @@ module Pinky
       @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
       @past: Hash[singleton(Operation), Array[Finding]]
-      @told: Hash[[singleton(Operation), Symbol?], Set[Symbol]]
 
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
       def self.own_making: (kind aggregate) -> Prover::NoTranslation?

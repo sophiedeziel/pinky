@@ -59,13 +59,6 @@ module Pinky
         def same_as?: (String known) -> bool
       end
 
-      class UnknownPastLimit < PastLimit
-        @words: ^() -> String
-
-        def initialize: (of: singleton(Value), field: Symbol) { () -> String } -> void
-        def to_s: () -> String
-      end
-
       module ValueMeetsSymbolic : ::Class, _Unfit
         def utf8?: (String text) -> bool
         def plain: (String text) -> String
@@ -73,7 +66,7 @@ module Pinky
 
         private
 
-        def past_limit: (Pinky::Internal::given values, Field field) -> PastLimit
+        def past_limit: (Pinky::Internal::given values) -> Symbol?
         def outside?: (Field field, Integer value) -> bool
 
         interface _Unfit

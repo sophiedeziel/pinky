@@ -8,7 +8,7 @@ module Pinky
         def self.same?: (Exception one, Exception other) -> bool
         def self.app_lines: (Exception error) -> Array[String]
         def self.error: (singleton(Operation) operation, Exception error) -> String
-        def self.past_limit: (singleton(Operation) operation, Aggregate? before, values input) -> PastLimit?
+        def self.past_limit: (singleton(Operation) operation, Aggregate? before, values input) -> [Symbol, String]?
         def self.problem: (singleton(Operation) operation, rule rule, Aggregate? before, values input) -> String?
       end
     end

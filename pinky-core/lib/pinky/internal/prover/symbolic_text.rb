@@ -194,17 +194,6 @@ module Pinky
         end
       end
 
-      # A value that unknown values put past a limit. Its message is written only when it is read, since it says the number:
-      # writing it here would look like the app putting an unknown value into words (Walk#written).
-      class UnknownPastLimit < PastLimit
-        def initialize(of:, field:, &words)
-          super(of:, field:)
-          @words = words
-        end
-
-        def to_s = @words.call
-      end
-
       # What stands for a text is plain already, and stands only for one that a field can hold.
       module ValueMeetsSymbolic
         # escape: as for plain, below.
@@ -214,35 +203,32 @@ module Pinky
         # To the app's code it is a String.
         def plain(text) = SymbolicText === text ? (_ = text) : super # steep:ignore UnexpectedSuper
 
-        # In a check, a value that a limit refuses says which field's, so that the proof can tell it from the other ways a
-        # state can't be built. Each field is judged once, in order, as Value.problem does, and a number past a limit is
-        # never put into words here.
+        # In a check, a value that a limit refuses is noted (PastLimit). The error is production's: nothing is added to it.
         def unfit(values)
-          # `super` is for what isn't a limit: a field missing or unfit, or a name that is no field's.
+          # Asked before the error is written, which puts the number into words.
+          stand_in = values.values.find { |value| StandIn === value }
+          exact = stand_in ? !stand_in.__send__(:pinky_walk).written : nil
           # escape: as for plain.
-          fields.each do |field|
-            # escape: as for plain.
-            return super unless values.key?(field.name) # steep:ignore UnexpectedSuper
-
-            value = values[field.name]
-            return past_limit(values, field) if field.type == Integer && Integer === value && outside?(field, value)
-            # escape: as for plain.
-            return super if field.problem(value) # steep:ignore UnexpectedSuper
-          end
-          # escape: as for plain.
-          super if values.size > fields.size # steep:ignore UnexpectedSuper
+          error = super or return # steep:ignore UnexpectedSuper
+          field = past_limit(values)
+          # escape: only Value's classes are given this module, which Steep doesn't follow.
+          of = _ = self
+          PastLimit.note(error, of:, field:, exact:) if field
+          error
         end
 
         private
 
-        def past_limit(values, field)
-          words = -> { unbuildable(problem(values).to_s, values) }
-          # escape: only Value's classes are given this module, which Steep doesn't follow.
-          of = _ = self
-          name = field.name
-          return UnknownPastLimit.new(of:, field: name, &words) if values.each_value.any? { |value| StandIn === value }
+        # The name of the field whose limit these values pass, when that is what `problem` says of them, or nil.
+        def past_limit(values)
+          fields.each do |field|
+            return unless values.key?(field.name)
 
-          PastLimit.new(words.call, of:, field: name)
+            value = values[field.name]
+            return field.name if field.type == Integer && Integer === value && outside?(field, value)
+            return if field.problem(value)
+          end
+          nil
         end
 
         # One limit after the other, as Field#problem asks, so that the prover is asked nothing new.

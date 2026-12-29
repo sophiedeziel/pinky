@@ -1,13 +1,20 @@
 module Pinky
   module Internal
-    class PastLimit < Violation
-      attr_reader of: singleton(Value)?
-      attr_reader field: Symbol?
-      @of_state: bool
+    module PastLimit
+      NOTE: Symbol
 
-      def initialize: (?String? message, ?of: singleton(Value)?, ?field: Symbol?) -> void
-      def of_state?: () -> bool
-      def of_state!: () -> void
+      class Note < Data
+        attr_reader error: Violation
+        attr_reader of: singleton(Value)
+        attr_reader field: Symbol
+        attr_reader exact: bool?
+
+        def self.new: (error: Violation, of: singleton(Value), field: Symbol, exact: bool?) -> instance
+      end
+
+      def self.note: (Violation error, of: singleton(Value), field: Symbol, exact: bool?) -> void
+      def self.of_state: (Violation error, singleton(Value) kind) -> void
+      def self.in: (Exception error) -> Note?
     end
 
     class Value

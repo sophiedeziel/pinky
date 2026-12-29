@@ -37,13 +37,14 @@ module Pinky
           "#{operation} raised #{error.class}: #{error.message}.\nNext: correct the code, or refuse this call with a guard."
         end
 
-        # The PastLimit of the state after, when this step can't be built for one, or nil.
+        # The field whose limit the state after passes, and the error, when this step can't be built for one, or nil.
         def self.past_limit(operation, before, input)
           Current.judging { Transition.new(operation).judge(before, operation.input.new(**input)) }
           nil
-        rescue PastLimit => e
-          e if e.of_state?
-        rescue Violation, Run::Failure
+        rescue Violation => e
+          note = PastLimit.in(e)
+          [note.field, e.message] if note
+        rescue Run::Failure
           nil
         end
 

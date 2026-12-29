@@ -2,26 +2,32 @@
 
 module Pinky
   module Internal
-    # A value that can't be built because a field passes its `min:` or its `max:`. Only a check raises it (the prover's
-    # ValueMeetsSymbolic): an app in production gets a plain Pinky::Violation. The proof reports one of a state once,
-    # about the operation (RFC 0007).
-    class PastLimit < Violation
-      # What was being built, and the name of the field.
-      attr_reader :of, :field
+    # Which violation of a check is a value past a field's `min:` or `max:`, so that the proof can report one of a state
+    # once, about the operation (RFC 0007). It is kept beside the error, never in its class or its message: the app's code
+    # must not be able to tell the error of a check from production's. Only a check notes any (the prover's
+    # ValueMeetsSymbolic).
+    module PastLimit
+      NOTE = :pinky_past_limit
 
-      def initialize(message = nil, of: nil, field: nil)
-        super(message)
-        @of = of
-        @field = field
-        @of_state = false
+      # `exact` is whether the walk had followed every value until then, or nil when no unknown value was given.
+      Note = Data.define(:error, :of, :field, :exact)
+
+      def self.note(error, of:, field:, exact:)
+        Fiber[NOTE] = Note.new(error:, of:, field:, exact:)
       end
 
-      # Whether it is the state after a step that couldn't be built (Transition), and not another value.
-      def of_state? = @of_state
+      # Keeps the note on the error, once it has left the app's code, when it says that the state of `kind` couldn't be
+      # built (Transition).
+      def self.of_state(error, kind)
+        note = Fiber[NOTE]
+        return unless note && note.error.equal?(error) && note.of == kind
 
-      def of_state!
-        @of_state = true
+        # An error that the app's code froze takes nothing: it then stays with the rules.
+        error.instance_variable_set(:@pinky_past_limit, note) unless error.frozen?
       end
+
+      # The note of an error that says a state past a limit couldn't be built, or nil.
+      def self.in(error) = error.instance_variable_get(:@pinky_past_limit)
     end
 
     # A set of named values, declared with `field :name, Type`. A value is immutable, compares by value, and makes a
