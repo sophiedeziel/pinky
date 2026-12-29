@@ -9,13 +9,15 @@ module Pinky
       #
       # Something that was never seen fails nothing by itself, as Levels#pass? says.
       module Passed
+        # Only the rules of the modules that take their levels from this check: one of another module, which flows link to
+        # them, may be below its level under these bounds (RFC 0012, "One search per module").
         def self.check(check)
           judged_on(check)
           found = [check.search, check.proof.search].flat_map(&:findings).first
           # What the search and the levels say ends with a next step already.
           raise NotPassed, "The check found a problem, so no contract is written: #{found.message}" if found
 
-          failed = check.proof.levels.rules.find { |rule| check.modules.any? { |mod| Contract.in?(rule.on, mod) } && !rule.pass? }
+          failed = check.proof.levels.rules.find { |rule| !rule.pass? && check.modules.any? { |mod| Contract.in?(rule.on, mod) } }
           return unless failed
 
           raise NotPassed, "A rule of #{failed.on} doesn't pass, so no contract is written: #{failed.sentence}\n#{told(failed)}"
@@ -41,8 +43,8 @@ module Pinky
         private_class_method :judged_on
       end
 
-      # Whether a class is one of the module's own.
-      def self.in?(declared, mod) = declared.name.to_s.rpartition("::").first == mod.name
+      # Whether a class is in the module, at any depth.
+      def self.in?(declared, mod) = declared.name.to_s.start_with?("#{mod.name}::")
     end
   end
 end

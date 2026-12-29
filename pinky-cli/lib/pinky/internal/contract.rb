@@ -16,7 +16,8 @@ module Pinky
     end
 
     class Contract
-      # The format of the file, raised when it changes. It is provisional (RFC 0008), and `pnk diff` reads every one used
+      # The format of the file, raised when anything in its text changes, the layout too: a file is read only when it is to
+      # the byte what this version writes. It is provisional (RFC 0008), and `pnk diff` reads every one used
       # since the previous minor release (RFC 0009). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
       FORMAT = 1
 

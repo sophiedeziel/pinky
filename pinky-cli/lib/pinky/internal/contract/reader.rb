@@ -4,13 +4,15 @@ module Pinky
   module Internal
     class Contract
       # Reads a contract file. Everything in it must be what this version knows, with nothing missing and nothing more: a
-      # part that is skipped would read as "no difference". Only a rule's level may be unknown, since that list is open (RFC
+      # part that is skipped would read as "no difference". So its text must be what Pinky writes for it, to the byte: the
+      # versions of JSON differ in what they pass over, such as a comment or a key written twice. Only a rule's level may be unknown, since that list is open (RFC
       # 0007), and comparing never counts it as a pass.
       #
       # What the writer leaves out when there is nothing to say, such as a limit, reads the same when it was taken out by
       # hand. Where the rest of the file shows that it was there, it is an error too.
       class Reader
-        # A key written twice, as after a bad merge: JSON would keep the last one and say nothing.
+        # Names a key written twice, as after a bad merge. Some versions of JSON don't ask it, and keep the last one. Then
+        # `as_written` finds it.
         class Keys < Hash
           def []=(name, value)
             raise JSON::ParserError, "#{name} is written twice" if key?(name)
@@ -31,24 +33,35 @@ module Pinky
 
           top = object(JSON.parse(text, object_class: Keys), "the file")
           format = top["format"]
-          unless format == FORMAT
+          unless format.eql?(FORMAT)
             raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{FORMAT}.",
                                  "use a version of Pinky that reads it, or move one minor release at a time.")
           end
-          read(top)
+          as_written(read(top), text)
         rescue JSON::ParserError => e
           wrong e.message.lines.first.to_s.chomp
         end
 
         private
 
+        # Git may have changed the line ends.
+        def as_written(contract, text)
+          written = contract.to_s
+          given = text.gsub("\r\n", "\n")
+          return contract if given == written
+
+          line = given.lines.zip(written.lines).index { |one, other| one != other } || given.lines.size
+          wrong "line #{line + 1} isn't as Pinky wrote it: something is written twice, added or laid out in another way"
+        end
+
         def read(top)
           only(top, "the file", %w[format module calls rules search constants aggregates events])
           name = text(top, "module")
           wrong "it is of the module #{name}" unless name == @name
 
-          Contract.new(format: FORMAT, module: name,
-                       calls: once(list(top, "calls") { |held| call(held) }, "calls") { |held| held.name },
+          calls = once(list(top, "calls") { |held| call(held) }, "calls") { |held| held.name }
+          check_answers(calls, name)
+          Contract.new(format: FORMAT, module: name, calls:,
                        rules: once(list(top, "rules") { |held| rule(held) }, "rules") { |rule| [rule.on, rule.kind, rule.sentence] },
                        search: search(object(top["search"], "search")),
                        constants: once(list(top, "constants") { |held| constant(held) }, "constants") { |held| held.name },
@@ -61,8 +74,9 @@ module Pinky
           only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? ["parts"] : []))
           to = one_of(held, "to", %w[everyone flows])
           inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
+          parts = parts(held, inputs) if kind == "flow"
           Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
-                   refusals: texts(held, "refusals"), parts: (parts(held) if kind == "flow"))
+                   refusals: texts(held, "refusals"), parts:)
         end
 
         # `searched` says that they are the inputs of a call that the search makes.
@@ -76,6 +90,9 @@ module Pinky
 
           field = Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
                     tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"))
+          wrong "#{field.name} has a min: above its max:" if field.min && field.max && field.min.to_i > field.max.to_i
+          type = field.type == "Integer" ? Integer : String
+          wrong "the input #{field.name} has a tried value that isn't #{field.type}" unless [*field.tried, *field.not_allowed].all?(type)
           wrong "the input #{field.name} has a value under not_allowed that its limits allow" if field.not_allowed&.any? { |value| field.allows?(value) }
 
           field
@@ -87,12 +104,28 @@ module Pinky
                     statuses: (texts(held, "statuses") if held.key?("statuses")))
         end
 
-        # What a part takes comes from the caller, or from a part before it.
-        def parts(held)
+        # What the calls of this module answer is in the file, so a part that is one of them can't give anything else. What
+        # another module's operation answers, or one that isn't exposed, only checking again can tell.
+        def check_answers(calls, name)
+          known = calls.to_h { |call| [call.name, call.answers.map(&:name)] }
+          calls.flat_map { |call| call.parts || [] }.flat_map(&:takes).each do |taken|
+            home, _, own = taken.from.rpartition("::")
+            answers = known[Names.snake(own).name] if home == name
+            wrong "#{taken.name} comes from #{taken.answer} of #{taken.from}, which doesn't answer it" if answers && !answers.include?(taken.answer.to_s)
+          end
+        end
+
+        # What a part takes comes from the flow's own input, or from a part before it.
+        def parts(held, inputs)
           parts = list(held, "parts") { |part| part(part) }
           parts.each_with_index do |part, at|
             part.takes.each do |taken|
-              place = taken.part or next
+              place = taken.part
+              if place.nil?
+                next if inputs.any? { |input| input.name == taken.input }
+
+                wrong "#{taken.name} of #{part.operation} comes from the input #{taken.input}, which the flow doesn't have"
+              end
               next if place.between?(1, at) && parts.fetch(place - 1).operation == taken.from
 
               wrong "#{taken.name} of #{part.operation} comes from #{taken.from}, which isn't part #{place}, or isn't before it"
@@ -129,8 +162,13 @@ module Pinky
           exhausted = held["exhausted"]
           wrong "exhausted isn't true or false" unless exhausted == true || exhausted == false
 
-          Search.new(steps: number(held, "steps"), per_kind: number(held, "per_kind"), states: number(held, "states"),
-                     values: text(held, "values"), exhausted:, steps_covered: number(held, "steps_covered"))
+          steps = number(held, "steps")
+          covered = number(held, "steps_covered")
+          wrong "the search covers #{covered} steps of #{steps}" if covered > steps
+          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps
+
+          Search.new(steps:, per_kind: number(held, "per_kind"), states: number(held, "states"),
+                     values: text(held, "values"), exhausted:, steps_covered: covered)
         end
 
         def constant(held)

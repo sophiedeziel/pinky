@@ -56,6 +56,68 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # A flow whose first part gives a rate of at most `most`, and whose second takes one of 0 to 30. The rate comes from
+  # an event, from an aggregate's field, or from a method of the aggregate.
+  def self.rates(from, most)
+    Module.new do
+      set = const_set(:Set, Class.new(Pinky::Event) { field :rate, Integer, min: 0, max: most })
+      placed = const_set(:Placed, Class.new(Pinky::Event))
+      region = const_set(:Region, Class.new(Pinky::Aggregate) {
+        field :rate, Integer, min: 0, max: most
+        define_method(:computed) { rate }
+        evolve { creates(set) { |event| new(rate: event.rate) } }
+      })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) { evolve { creates(placed) { |_| new } } })
+      open = const_set(:Open, Class.new(Pinky::Operation) {
+        creates region
+        emits set
+        answers :rate
+        input { field :asked, Integer, min: 0, max: most }
+        define_method(:decide) { |input| [set.new(rate: input.asked)] }
+      })
+      read = const_set(:Look, Class.new(Pinky::Operation) { reads region; from == :method ? answers(computed: Integer) : answers(:rate) })
+      place = const_set(:Place, Class.new(Pinky::Operation) {
+        creates order
+        emits placed
+        input { field :rate, Integer, min: 0, max: 30 }
+        define_method(:decide) { |_input| [placed.new] }
+      })
+      const_set(:Checkout, Class.new(Pinky::Flow) do
+        if from == :event then part open
+        elsif from == :method then part read, computed: :rate
+        else part read
+        end
+        part place
+      end)
+      extend Pinky::Module
+      exposes :open, :checkout
+      exposes :look, :place, to: :flows
+    end
+  end
+
+  RATES = %i[event field method].product([20, 30, 50]).to_h { |from, most| [[from, most], const_set("Rates#{from.capitalize}#{most}", rates(from, most))] }
+
+  # An aggregate of a module inside another one, which breaks no rule.
+  module Nesting
+    extend Pinky::Module
+    exposes :grow
+
+    class Grown < Pinky::Event; end
+    module Inner
+      class Tree < Pinky::Aggregate
+        field :height, Integer
+        invariant("a tree has a height") { |tree| tree.height >= 0 }
+        evolve { creates(Grown) { |_| new(height: 1) } }
+      end
+    end
+
+    class Grow < Pinky::Operation
+      creates Inner::Tree
+      emits Grown
+      def decide(_input) = [Grown.new]
+    end
+  end
+
   Shop = shop
   ShopThatAnswersTheRate = shop(rate: [:rate])
   ShopOfTwo = shop(most: 2)
@@ -336,6 +398,32 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # A value that was kept within the part's limits can't be refused for them, and one that wasn't can.
+  def test_a_part_refuses_an_answer_only_when_its_source_can_go_past_the_part_s_limits
+    RATES.each do |(from, most), mod|
+      code = Pinky.from_empty do
+        given = from == :event ? { asked: most } : { region_id: mod.open(asked: most).value[:region_id] }
+        mod.checkout(**given).refusal&.code
+      end
+      listed = call(contract(mod), "checkout").refusals
+      found = from == :event ? [] : ["not_found"]
+
+      assert_equal [*(:invalid_input if most > 30)], [*code], mod.name
+      # No limit is known of what a method computes, so the code is listed whatever the method gives.
+      assert_equal ["invalid_input", *found, *("invalid_input" if most > 30 || from == :method)], listed, mod.name
+    end
+  end
+
+  # Its contract would say nothing of the rule.
+  def test_a_rule_in_a_module_inside_the_module_is_refused
+    error = assert_raises(ArgumentError) { contract(Nesting) }
+    assert_match(/Inner::Tree has a rule, and isn't directly in .*Nesting.*\nNext: /, error.message)
+
+    passed = check(Nesting)
+    failing = passed.proof.levels.with(rules: passed.proof.levels.rules.map { |rule| rule.with(level: :runtime) })
+    assert_raises(Contract::NotPassed) { Contract.write([passed.with(proof: passed.proof.with(levels: failing))]) }
+  end
+
   def test_the_values_that_the_search_tried_for_each_input
     contract = contract(Shop)
 
@@ -387,38 +475,64 @@ class ContractTest < Minitest::Test
     assert_equal "blessed", Contract.read(text, Shop.name).rules.first.level
   end
 
-  # What can't be read whole is an error that says what to do, and never a contract with less in it.
+  # Laid out as Pinky writes it, so that only the edit is wrong.
+  def edited(text)
+    held = JSON.parse(text)
+    yield held
+    "#{Contract::Text.__send__(:written, held, "")}\n"
+  end
+
+  # What can't be read whole is an error that says what to do, and never a contract with less in it. Each edit is refused
+  # for its own reason.
   def test_a_file_that_cannot_be_read_is_an_error
     text = contract(Shop).to_s
-    change = lambda do |&edit|
-      held = JSON.parse(text)
-      edit[held]
-      JSON.generate(held)
-    end
-    broken = {
-      "nothing" => "", "a conflict" => "<<<<<<< HEAD\n#{text}", "half" => text[0, text.size / 2], "a list" => "[]", "not UTF-8" => "\xFF",
-      "another module's" => change.() { |held| held["module"] = "Other" }, "no rules" => change.() { |held| held.delete("rules") },
-      "a later format" => change.() { |held| held["format"] = 2 }, "no format" => change.() { |held| held.delete("format") },
-      "a part it doesn't know" => change.() { |held| held["spec"] = {} },
-      "a field it doesn't know" => change.() { |held| held["calls"][0]["cost"] = 1 },
-      "a rule with no level" => change.() { |held| held["rules"][0].delete("level") },
-      "a rule twice" => change.() { |held| held["rules"] *= 2 }, "a call twice" => change.() { |held| held["calls"] *= 2 },
-      "a limit that isn't a number" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = "1" },
-      "a null" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = nil },
-      "an input that says nothing was tried" => change.() { |held| held["calls"][0]["inputs"][1].delete("tried") },
-      "tried values of an id" => change.() { |held| held["calls"][0]["inputs"][0]["tried"] = [1] },
-      "tried values of an operation that only flows use" => change.() { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] },
-      "an allowed value that isn't" => change.() { |held| held["calls"][0]["inputs"][1]["not_allowed"] = [3] },
-      "an unaccepted runtime" => change.() { |held| held["rules"][0]["level"] = "runtime" },
-      "a level accepted for no reason" => change.() { |held| held["rules"][0]["accept"] = "searched" },
-      "a source that is the part itself" => change.() { |held| held["calls"][0]["parts"][0]["takes"][0] = { "name" => "quote_id", "from" => "ContractTest::Shop::Lookup", "part" => 1, "answer" => "merchant" } },
-      "a key twice" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"')
-    }
+    checkout = ->(&edit) { edited(text) { |held| edit[held["calls"][0]] } }
+    units = ->(&edit) { checkout.() { |call| edit[call["inputs"][1]] } }
+    taken = ->(**more) { checkout.() { |call| call["parts"][1]["takes"][0] = { "name" => "units" }.merge(more.transform_keys(&:to_s)) } }
+    lookup = "ContractTest::Shop::Lookup"
+    assert_equal text, edited(text) { |_| nil }
 
-    broken.each do |what, bytes|
-      error = assert_raises(Contract::Unreadable, what) { Contract.read(bytes, Shop.name) }
-      assert_match(/\AThe contract file of ContractTest::Shop .*\nNext: .+\z/m, error.message, what)
+    {
+      "" => //, "<<<<<<< HEAD\n#{text}" => //, text[0, text.size / 2] => //, "[]" => /the file isn't an object/, "\xFF" => /UTF-8/,
+      edited(text) { |held| held["module"] = "Other" } => /of the module Other/, edited(text) { |held| held.delete("rules") } => /rules isn't a list/,
+      edited(text) { |held| held["format"] = 2 } => /format 2,/, edited(text) { |held| held.delete("format") } => /format nil/,
+      text.sub('"format": 1', '"format": 1.0') => /format 1.0,/,
+      edited(text) { |held| held["spec"] = {} } => /has spec/, checkout.() { |call| call["cost"] = 1 } => /has cost/,
+      edited(text) { |held| held["rules"][0].delete("level") } => /level is missing/,
+      edited(text) { |held| held["rules"] *= 2 } => /rules has an entry twice/, edited(text) { |held| held["calls"] *= 2 } => /calls has an entry twice/,
+      units.() { |input| input["min"] = "1" } => /min isn't a whole number/, units.() { |input| input["min"] = nil } => /min isn't a whole number/,
+      units.() { |input| input["min"] = 11 } => /min: above its max:/, units.() { |input| input.delete("tried") } => /doesn't say what was tried/,
+      units.() { |input| input["tried"] = [1, "a"] } => /isn't Integer/, units.() { |input| input["not_allowed"] = ["a"] } => /isn't Integer/,
+      units.() { |input| input["not_allowed"] = [3] } => /its limits allow/,
+      checkout.() { |call| call["inputs"][0]["tried"] = [1] } => /has tried/,
+      edited(text) { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] } => /has tried/,
+      edited(text) { |held| held["rules"][0]["level"] = "runtime" } => /doesn't say that the app accepts it/,
+      edited(text) { |held| held["rules"][0]["accept"] = "searched" } => /doesn't say why/,
+      edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"]["exhausted"] = false } => /say otherwise/,
+      taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
+      taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
+      taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/
+    }.each do |bytes, why|
+      error = assert_raises(Contract::Unreadable, bytes) { Contract.read(bytes, Shop.name) }
+      assert_match(/\AThe contract file of ContractTest::Shop .*\nNext: .+\z/m, error.message)
+      assert_match(why, error.message)
+      refute_match(/isn't as Pinky wrote it/, error.message)
     end
+  end
+
+  # The versions of the json gem differ in what they pass over, and an app has its own. The first three hide a part of the
+  # file, and the last comes from another layout.
+  def test_a_text_that_pinky_does_not_write_is_an_error_whatever_json_passes_over
+    text = contract(Shop).to_s
+    rule = text.lines.find { |line| line.include?('"level": "proved"') }.chomp
+    { "a second list of rules" => text.sub(/\n\}\n\z/, ",\n  \"rules\": []\n}\n"), "a second list of calls" => text.sub(/\n\}\n\z/, ",\n  \"calls\": []\n}\n"),
+      "a second level" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"'), "a rule in a comment" => text.sub(rule, "/*#{rule}*/"),
+      "a comment" => text.sub("\n", " // mine\n"), "another layout" => JSON.generate(JSON.parse(text)) }.each do |what, bytes|
+      refute_equal text, bytes
+      assert_raises(Contract::Unreadable, what) { Contract.read(bytes, Shop.name) }
+    end
+    # Git on Windows may write the lines so.
+    assert_equal contract(Shop), Contract.read(text.gsub("\n", "\r\n"), Shop.name)
   end
 
   # Else a check would forget what the file remembers.

@@ -16,12 +16,14 @@ module Pinky
 
         private
 
+        def as_written: (Contract contract, String text) -> Contract
         def read: (held top) -> Contract
+        def check_answers: (Array[Call] calls, String name) -> void
         def call: (held held) -> Call
         def fields: (held held, String name, ?searched: bool) -> Array[Field]
         def field: (held held, bool searched) -> Field
         def guard: (held held) -> Guard
-        def parts: (held held) -> Array[Part]
+        def parts: (held held, Array[Field] inputs) -> Array[Part]
         def part: (held held) -> Part
         def taken: (held held) -> Taken
         def rule: (held held) -> Rule
