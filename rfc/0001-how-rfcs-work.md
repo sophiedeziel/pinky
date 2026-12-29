@@ -58,7 +58,8 @@ No RFC is needed for internal refactors, performance work that changes nothing o
 bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
 guarantee ships the same way, but it still goes through Pinky's CI and gets a line under Fixed in the changelog,
 because an app may have come to depend on the bug. Before 1.0, when it lowers a level that was wrong or makes a check
-that passed fail, it has a line under Breaking too, and it still needs no RFC and no deprecation (RFC 0018).
+that passed fail, it has a line under Breaking too, and it still needs no RFC and no deprecation, unless it
+also lowers a level that was right (RFC 0018).
 
 When in doubt, it needs one. A PR that should have been an RFC is closed with a pointer to this section.
 

@@ -41,11 +41,12 @@ Work that changes nothing an app can observe has no line, so it never calls for 
 
 - **A fix that lowers the level Pinky reports for a rule, or makes a check that passed fail, has a line under Breaking
   as well as under Fixed,** even when the old answer was wrong. So it bumps the minor version.
-- **It still ships at once,** as a plain pull request, with no RFC and no deprecation: a wrong `proved` never waits. RFC
-  0001 already says so of a fix that restores a documented guarantee. The guarantee isn't weakened, since it was never
-  there. The line under Breaking is for the app, whose check may now fail.
-- **This is only for an old answer that was wrong.** When the old level was right and Pinky now reaches less, that is a
-  weakening, and it needs an RFC as before.
+- **A fix that only corrects wrong levels still ships at once,** as a plain pull request, with no RFC and no
+  deprecation. RFC 0001 already says so of a fix that restores a documented guarantee. The guarantee isn't weakened,
+  since it was never there. The line under Breaking is for the app, whose check may now fail.
+- **Lowering a level that was right is a weakening, and needs an RFC as before,** even when the same change also
+  corrects a wrong one. The author splits the change when that is possible, and the correction ships at once. When it
+  can't be split, the whole change waits for the RFC, and the wrong level stays until then.
 - **A new check that can fail an app that passed has a line under Breaking too,** as well as under Added. It isn't a
   fix, so it needs an RFC like any breaking change.
 
@@ -97,7 +98,7 @@ the minor, and a fix the patch.
 
 **One question stays open:** which number a fix bumps when it corrects a wrong level. Its line under Breaking is only
 for releases before 1.0. Kept after it, every such fix would be a major version. An RFC settles it before 1.0. Either
-way, the fix ships at once, and CI's exception stays.
+way, a fix that only corrects wrong levels ships at once, and CI's exception stays.
 
 ## Contract changes
 
@@ -117,7 +118,8 @@ read as the current rule.
 
 Nothing has been released or deprecated yet. But a fix that lowers a level has already happened: #167 (`b3eddd6`). Two
 leads each ran a small module on both sides of it, with an invariant that compares a field with itself. Its level went
-from `proved` to `runtime`, and its check from passing to failing.
+from `proved` to `runtime`, and its check from passing to failing. It isn't a clean case: #167 also lowered a rule whose
+old level looks right, which this RFC would call a weakening.
 
 ## Grounding
 
@@ -166,3 +168,6 @@ Three app leads reviewed it. All three found that the minor bump, the window and
 
 - **One test for each pull request could have hidden a real weakening beside a corrected level** (one lead, not a
   blocker). Taken: CI's exception asks for a test for each rule whose level drops.
+- **The RFC promised that a wrong `proved` never waits** (the author, while answering that point). That isn't true when
+  the same change also lowers a level that was right. Corrected: only a fix that does nothing but correct wrong levels is
+  sure to ship at once.
