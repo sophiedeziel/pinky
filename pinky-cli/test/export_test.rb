@@ -211,6 +211,7 @@ class PnkExportTest < Minitest::Test
     assert_match(%r{^In spec/Passes\.cfg:$}, out)
     assert_match(/^ +Issue_n1: .*any above 9/, out)
     out[/^In spec.*?(?=^(?:Next|Not followed))/m].lines.drop(1).each { |line| assert_includes File.read(path("spec/Passes.cfg")), line.strip }
+    assert_checked
   end
 
   # A link to nothing is a file that someone put there, in the folder that is asked for and in the one that is suggested.
