@@ -11,7 +11,8 @@
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
   amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`) ·
-  amended 2026-12-28 by RFC 0017 (`values: field_limits`)
+  amended 2026-12-28 by RFC 0017 (`values: field_limits`) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:`, and a search in part)
 
 ## Summary
 
@@ -70,6 +71,25 @@ search:
 - **`pnk check` reads the `pinky.yml` of the current folder,** where it finds `app.rb` (RFC 0011). It looks nowhere else. No
   option names another file or changes a bound, and no environment variable does. So every machine reads the same bounds.
 - **Only `pnk` reads it.** The core doesn't, and an app in production doesn't need the file.
+
+The bounds go from the file to the search, and then into the contract, beside what the search covered. With the file
+above, for `Crossings`:
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer
+  participant Check as pnk check
+  participant File as pinky.yml
+  participant Search as The search
+  participant Contract as Crossings' contract file
+  Dev->>Check: run it
+  Check->>File: which bounds for Crossings?
+  File-->>Check: its own steps: 6 and per_kind: 3, the app's states: 300,000
+  Check->>Search: search Crossings, with Passes, which its flow uses
+  Search-->>Check: no rule broke, finished or stopped early, steps covered
+  Check->>Contract: the check passes: the bounds, whether it finished, the steps covered
+  Check-->>Dev: the same, in words
+```
 
 ### Why a file, and not the code
 

@@ -72,6 +72,44 @@ says to review the change and run it again. A file left by a module that is gone
 removed. A file that is missing is written, and fails nothing. An app runs Steep after `pnk check`, so that Steep never
 reads an old picture of the app.
 
+For example, `Sailing` gains a field, and every rule still passes:
+
+```ruby
+class Sailing < Pinky::Aggregate
+  field :capacity, Integer
+  field :aboard, Integer
+  field :bikes, Integer # new
+  # The rest is left out.
+end
+```
+
+Its signature in `sig/pinky/crossings.rbs` then gains a reader, among other lines:
+
+```rbs
+attr_reader bikes: Integer
+```
+
+Steep runs last, so it always reads signatures that match the code. On 2026-12-29, `pnk check` doesn't write them yet.
+This is what it will do after that change:
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer
+  participant Check as pnk check
+  participant Sig as sig/pinky/
+  participant Steep
+  Dev->>Check: run it
+  Check->>Sig: compare with what Pinky would write
+  Sig-->>Check: one file differs
+  Check->>Sig: write the new one
+  Check-->>Dev: exit code 1. Next: review the change, and run it again
+  Dev->>Check: run it again
+  Check-->>Dev: nothing differs: exit code 0
+  Dev->>Steep: check the app's code
+  Steep->>Sig: read the signatures
+  Steep-->>Dev: the lines that don't fit them
+```
+
 | Declared | Generated |
 |---|---|
 | a state's or an event's fields | a reader for each, and the arguments of `new` and `with` |

@@ -70,6 +70,8 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   `project:printfarm`) as soon as an RFC is ready for their comments or a revision needs their eyes. Sophie allowed
   this on 2026-12-24 to iterate fast until Pinky has a solid base. She will say when it stops. Keep each message
   short, with the PR link and what you need. GitHub stays where the discussion happens.
+- **Call every review round by message too** (Sophie, 2026-12-29): "ready for round N on #X, at <sha>", to each lead you
+  call, beside the PR comment. The leads look at GitHub by themselves only once an hour.
 - **Sophie's only gate is merging RFC PRs.** Her other direction reaches you as messages from veritas-shop-sample's
   @ultimate. Turn it into your plan, and report the results in your own conversation.
 

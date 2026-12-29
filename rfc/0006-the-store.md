@@ -18,7 +18,7 @@ speed are left to later RFCs.
 
 ## Motivation
 
-RFC 0004 (in discussion) defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
+RFC 0004 defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
 things of every store: a call or a flow is kept whole or not at all, and it takes effect as if it ran alone. Verification
 comes next, and its claims are only as good as those two promises. So this RFC says how a store keeps them.
 
@@ -97,6 +97,36 @@ counter never moved, so no number is lost.
 
 Each operation runs in a transaction, and so does each read or listing. A flow is a single transaction, and its steps
 join it. When `BoardWithPass` finds the ferry full, the rides it had just used were never kept.
+
+For the app, that is one call. Pass 1 has 7 rides left, and `sailing` is full:
+
+```ruby
+answer = Crossings.board_with_pass(sailing_id: sailing, pass_id: pass, passengers: 2)
+answer.ok?                                     # false
+answer.refusal.code                            # :full
+Passes.show_pass(pass_id: pass).value          # {rides_left: 7}, as before the call
+```
+
+The store hands out events and keeps new ones only if the whole flow is accepted. Here is what that call asks of it:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as BoardWithPass (flow)
+  participant Store as The store
+  Caller->>Flow: a sailing, pass 1, 2 passengers
+  Flow->>Store: start a transaction
+  Flow->>Store: load pass 1
+  Store-->>Flow: PassIssued(rides: 10), RidesUsed(rides: 3)
+  Note over Flow: evolve, event by event: 7 rides left.<br/>UseRides accepts.
+  Flow->>Store: append RidesUsed(rides: 2) to pass 1
+  Flow->>Store: load the sailing
+  Store-->>Flow: its event stream
+  Note over Flow: evolve: no place left. Board refuses.
+  Flow->>Store: refused, so keep nothing
+  Note over Store: Pass 1 still has its first two events.
+  Flow-->>Caller: refused with :full
+```
 
 The constraint that follows is that **everything a flow touches shares one store**. Any two modules may one day meet in a
 flow, so an app has exactly one store. Work across two stores can't be a flow. It would need steps that finish at

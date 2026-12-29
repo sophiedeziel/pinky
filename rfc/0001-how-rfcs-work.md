@@ -6,9 +6,11 @@
 - **Pull request:** sophiedeziel/pinky#1
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1) ·
+  amended 2026-12-24 by RFC 0008 (two formats are provisional in v0.1.0) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-29 by RFC 0018 (before 1.0, a new feature bumps the minor version)
+  amended 2026-12-29 by RFC 0018 (before 1.0, a new feature bumps the minor version) ·
+  amended 2026-12-29 by RFC 0026 (the Scope section)
 
 ## Summary
 
@@ -75,26 +77,28 @@ The sections, in order:
 1. **Summary:** one paragraph.
 2. **Motivation:** the problem, named in the apps where it hurts, with their own words or code where possible. An
    RFC with no app that needs it is premature.
-3. **Design:** the proposal, precise enough to implement. Every new name is listed with its meaning, since a name in
+3. **Scope:** three short lists. *In scope* is what this RFC decides. *Out of scope* is what it could reasonably cover and
+   doesn't, each with its reason; it promises nothing. *Follow up* is what we mean to do later, each with its issue
+   before the RFC is accepted. "None" is a valid answer for the last two (RFC 0026).
+4. **Design:** the proposal, precise enough to implement. Every new name is listed with its meaning, since a name in
    Pinky is a word of its ubiquitous language. The author checks for an established term first, and cites it. A word is
    coined only when none fits, and the RFC says why (RFC 0015).
-4. **Contract changes:** every change to the public API, one line each, marked *breaking* or *compatible*, with
+5. **Contract changes:** every change to the public API, one line each, marked *breaking* or *compatible*, with
    the reason. Written as `` `<subject>`: <change> — <why> ``. Until a tool checks them, the lines are written by
    hand.
-5. **Rule changes:** any guarantee of Pinky's itself that is removed, weakened or added.
-6. **Migration path:** what each app does to adopt it, and what a codemod (a script that edits the app's code for
+6. **Rule changes:** any guarantee of Pinky's itself that is removed, weakened or added.
+7. **Migration path:** what each app does to adopt it, and what a codemod (a script that edits the app's code for
    it) does for them. "None" is a valid answer for a compatible change.
-7. **Trial** (optional): an app tried the RFC on a branch, with a link and what broke or was awkward.
-8. **Prior art:** an extension an app built for it, the prototype's design and incidents (`pinky-shop-sample`, cited
+8. **Trial** (optional): an app tried the RFC on a branch, with a link and what broke or was awkward.
+9. **Prior art:** an extension an app built for it, the prototype's design and incidents (`pinky-shop-sample`, cited
    by file and commit, never copied), and other systems. Good evidence is something a reader can check: code linked
    at a commit; a measurement anyone can reproduce, with its scale stated; and, for a guarantee, which rules are
    proved, which are only searched by the checker and which are only checked at runtime.
-9. **Grounding:** the books of the engineering canon it draws on, by author and chapter or pattern, and where it
-   departs from them and why.
-10. **Alternatives:** at least one, including doing nothing.
-11. **Unresolved questions:** what the discussion must settle before the RFC is accepted, and what is deliberately
-    left out.
-12. **Discussion:** the maintainer's summary of the PR comments, kept current: each point raised, by whom, and how
+10. **Grounding:** the books of the engineering canon it draws on, by author and chapter or pattern, and where it
+    departs from them and why.
+11. **Alternatives:** at least one, including doing nothing.
+12. **Unresolved questions:** what the discussion must settle before the RFC is accepted.
+13. **Discussion:** the maintainer's summary of the PR comments, kept current: each point raised, by whom, and how
     the RFC answered it. Readers should never need the comment thread to know why the RFC says what it says.
 
 ### States

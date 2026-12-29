@@ -2,22 +2,18 @@
 # check-pr.sh N: runs Pinky's checks on PR N, merged with the current main, in a throwaway clone.
 # Everything that runs the PR's code is sandboxed: it can't read the bots' keys, SSH keys or the gh config.
 # bundle install may use the network (to fetch gems); the checks have none.
-# The last line is always "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
+# A PR that doesn't merge cleanly, or that changes only rfc/ (no test reads it), gets its answer at once, without waiting.
+# The last line always starts with "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
-# One full check at a time on this machine, whoever starts it: rake test uses every core, so two at once only slow each other.
-lock=/tmp/pinky-check-pr.lock
-if [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
-  lockf -k -s -t 0 "$lock" true || echo "Another full check is running. This one starts when it ends."
-  PINKY_CHECK_LOCKED=1 exec lockf -k "$lock" "$0" "$@"
-fi
-unset PINKY_CHECK_LOCKED
 fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
 trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
 n=${1:?usage: check-pr.sh PR_NUMBER}
 repo=sophiedeziel/pinky
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # PINKY_BOT picks whose token reads the repo (default: maintainer), so a lead can run the same check.
 export GH_TOKEN=$("$HOME/.ultimate/bin/bot-token" "${PINKY_BOT:-maintainer}" pinky)
+# Clones the repo into a new folder and merges the PR into the current main there.
 dir=$(mktemp -d /tmp/pinky-pr-$n.XXXXXX)
 git clone -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "$dir"
 cd "$dir"
@@ -25,7 +21,20 @@ git remote set-url origin "https://github.com/$repo.git"
 git fetch -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "pull/$n/head:pr"
 head=$(git rev-parse --short pr); base=$(git rev-parse --short main)
 git -c user.name=check -c user.email=check@localhost merge -q --no-edit pr || { echo "Next: ask the author to merge main into the branch."; done=1; fail "PR #$n ($head) does not merge cleanly into main ($base)"; }
-unset GH_TOKEN
+if [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
+  changed=$(git diff --name-only "$base...$head")
+  if [ -n "$changed" ] && ! grep -qv '^rfc/' <<< "$changed"; then
+    echo "PR #$n at $head, merged with main at $base: only rfc/ changed, so no test was run."
+    done=1; echo "RESULT PASS (rfc/ only, no tests run)"; exit 0
+  fi
+  # One full check at a time on this machine, whoever starts it: rake test uses every core, so two at once only slow each
+  # other. main can move during the wait, so the check starts again from a new clone once it has the lock.
+  cd /; rm -rf "$dir"
+  lock=/tmp/pinky-check-pr.lock
+  lockf -k -s -t 0 "$lock" true || echo "Another full check is running. This one starts when it ends."
+  PINKY_CHECK_LOCKED=1 exec lockf -k "$lock" "$self" "$@"
+fi
+unset GH_TOKEN PINKY_CHECK_LOCKED
 secrets="(deny file-read* (subpath \"$HOME/.ultimate/bots\") (subpath \"$HOME/.ssh\") (subpath \"$HOME/.config/gh\") (literal \"$HOME/.local/share/gem/credentials\") (subpath \"$HOME/.gem\"))"
 # A Gemfile is Ruby, so installing runs the PR's code: keep the keys out of reach, allow the network for gems.
 sandbox-exec -p "(version 1)(allow default)$secrets" bundle install --quiet || { done=1; fail "bundle install failed"; }
@@ -34,10 +43,16 @@ code=0
 summary=""
 for task in test types; do
   log="$dir/check-$task.log"
+  from=$SECONDS
   if sandbox-exec -p "$profile" bundle exec rake "$task" > "$log" 2>&1; then result=0; else result=$?; code=1; fi
+  took=$((SECONDS - from))
   tail -n 25 "$log"
   echo
   summary="$summary${summary:+; }bundle exec rake $task exited $result"
+  if [ "$task" = test ]; then
+    slowest=$(sed -nE 's/^(ok|FAILED) +([0-9.]+) s +(.*)$/\2 s \3/p' "$log" | sort -rn | head -1 || true)
+    echo "Tests took $took s; the slowest file: ${slowest:-not known}. Load now:$(uptime | sed 's/.*averages*://')"
+  fi
 done
 echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network). Logs: $dir/check-*.log"
 done=1

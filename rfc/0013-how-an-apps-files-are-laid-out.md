@@ -158,6 +158,41 @@ Pinky loads one place at a time, **across all modules**:
 6. every module's flows
 7. every module's listings
 
+For example, `app/crossings/flows/board_with_pass.rb` names an operation of the other module, and requires nothing:
+
+```ruby
+module Crossings
+  class BoardWithPass < Pinky::Flow
+    part Passes::UseRides, rides: :passengers
+    part Board
+    # Its ensures is left out.
+  end
+end
+```
+
+Pinky goes through the places in order, across both modules of the ferry company, and compares classes with their places
+at the end:
+
+```mermaid
+sequenceDiagram
+  participant App as app.rb
+  participant Pinky as Pinky.load_app
+  participant Files as Files under app/
+  App->>Pinky: the app's folder
+  Pinky->>Files: limits.rb
+  Pinky->>Files: passes.rb and crossings.rb
+  Pinky->>Files: the events.rb of both modules
+  Pinky->>Files: both aggregates/, then both operations/
+  Pinky->>Files: flows/: BoardWithPass finds Passes::UseRides
+  Pinky->>Files: listings/
+  Note over Pinky: Compares each class with its place.
+  alt every class is in its place
+    Pinky-->>App: the app is loaded
+  else one isn't
+    Pinky-->>App: raises, with a Next: line
+  end
+```
+
 **So modules need no order between them.** When the flow in `Crossings` loads, every operation of `Passes` is already there.
 Two modules can even use each other's operations, which no list of whole modules could order.
 
