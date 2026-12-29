@@ -51,11 +51,16 @@ pass, so read this line even when it does.
          states: 400_000 # stopped early at 200,000
    ```
 
-2. **If that takes too long, choose what to give up:**
+   If the number of steps covered stays the same, raising it more may not help either: go to step 2.
+
+   Modules that flows link to this one are then searched once more, with their own settings. To avoid that, set it for
+   all of them, or for the whole app. See [Which value counts](../reference/settings.md#which-value-counts).
+
+2. **If that takes too long, or covers no more steps, choose what to give up:**
 
    | Change | What you give up |
    |---|---|
-   | Lower `steps:` to the number that was covered | The longer runs, of which only some were played. The search then finishes. |
+   | Lower `steps:` to the number that was covered | The longer runs, of which only some were played. The search then finishes. A flow that only a longer run reaches is then never seen, and its `ensures` fails the check. |
    | Set `values: field_limits` | The numbers between an input's `min:` and `max:`. It helps only if some inputs have both. |
    | Keep `states:` as it is | Nothing, but the report goes on saying that it stopped early. |
 
@@ -115,6 +120,12 @@ Problem 1. A rule doesn't reach its level: no more rides are used than were sold
 
 **What to do:** read the state, and ask whether it can happen. Here 0 rides were sold, and 1 is left.
 
+**To find out, look for a call that sets each field to that value.** Here, `Issue` sets the rides sold and the rides
+left to the same number, and `UseRides` takes from one what it adds to the other. No call leads to 0 sold and 1 left.
+
+The proof starts from any value, so a field that doesn't matter can look odd too, such as
+`an id that names no aggregate`.
+
 - **It can't happen:** say why, as an invariant. This is the usual case, and no bound helps:
 
   ```ruby
@@ -124,10 +135,11 @@ Problem 1. A rule doesn't reach its level: no more rides are used than were sold
   All three rules are then proved.
 - **It can happen:** it is a bug. Correct the operation or its guard. If you want to see the calls that lead there,
   raise `steps:`.
-- **You can't tell:** raise `steps:` by one or two. If a run gets there, the report shows its calls.
+- **You can't tell:** raise `steps:` by one or two. If a run gets there, the report shows its calls. But the search
+  may try no input that leads there, and then no number of steps shows it.
 
 If the app [accepts a lower level](../explanation/how-strongly-a-rule-holds.md#accepting-a-lower-level) for the rule,
-the check passes. The case is still in the report, marked `UNCONFIRMED`.
+with `accept:` beside it in the code, the check passes. The case is still in the report, marked `UNCONFIRMED`.
 
 ## Before you raise `steps:` or `per_kind:`
 

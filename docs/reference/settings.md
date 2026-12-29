@@ -74,7 +74,8 @@ aggregate in the run, and ids that name none.
 
 - A number is written without quotes. Underscores are allowed: `300_000`.
 - Everything is plain YAML. Pinky runs nothing in the file, and refuses quotes around a key or a value, tags and anchors.
-- A key with nothing under it, such as a lone `search:` or a module's name, changes nothing.
+- `search:`, `modules:` or a module's name with nothing under it changes nothing.
+- `steps:`, `per_kind:`, `states:` or `values:` without a value is a mistake. To go back to the default, remove the line.
 
 ## Who reads it
 

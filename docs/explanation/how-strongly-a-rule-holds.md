@@ -50,13 +50,16 @@ passes as searched. See [Code that the proof can't follow](#code-that-the-proof-
 |---|---|---|
 | The proof can't follow the Ruby, such as `digits` or `start_with?` | `The prover can't follow this code`, with the line | Write it another way, or accept the lower level. |
 | The proof stopped in other code of the same search | `Not proved: Pinky stopped following the code at`, with the line | Take out what stops the proof there. |
-| The proof can't settle the question, as with some multiplications of unknown numbers | `Not proved`, with the reason | Make the rule simpler, or accept the lower level. |
+| The proof can't settle the question, as with some multiplications of unknown numbers | `The solver can't settle the question`, with the reason | Make the arithmetic simpler, or accept the lower level. |
+| The proof can't tell whether the rule checks anything | `Not proved: Pinky couldn't tell whether this rule checks anything` | Write it with what the proof follows, such as a comparison of numbers, or accept `:searched`. |
 | It finds a state that would break the rule, and no run reached it | `The search didn't reach that state` | See [A case isn't confirmed](../how-to/choose-the-bounds.md#a-case-isnt-confirmed). |
+| The rule is the `ensures` of a flow | `Pinky can't prove the postcondition of a flow yet` | Nothing: searched is what Pinky expects of it. |
 | The rule is true whatever happens | `protects nothing` | Correct the rule, or remove it. |
+| Invariants contradict each other, so no aggregate can keep them all | `shown impossible: no state of … keeps …` | Correct or remove one of them. |
 | The search never got to the rule, and the proof doesn't cover it either | `No run of the search accepted …`, or `created …` | See [Something was never seen](../how-to/choose-the-bounds.md#something-was-never-seen). |
 
-The first four leave a rule searched at most. The last two leave it checked at runtime only, since nothing else looked at
-it.
+The first six leave a rule searched at most. The last three leave it checked at runtime only, since neither check then says
+anything about it.
 
 ### Code that the proof can't follow
 
