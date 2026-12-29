@@ -70,6 +70,29 @@ Take RFC 0004's ferry, where nobody boards without a place. A small sketch tried
 
 The last row is why a proof isn't enough: a ferry that turns everyone away is never overloaded.
 
+The search and the proof run the same code, and only the search can say whether a broken state is reached. Here is the
+second row, the guard that is too weak:
+
+```mermaid
+sequenceDiagram
+  participant Search
+  participant Proof
+  participant App as The app's code
+  participant Z3
+  Search->>App: play runs from the empty system, with ordinary values
+  App-->>Search: schedule 1 place, board 1, board 1: the rule breaks
+  Note over Search: A counterexample, once it is<br/>played again as plain Ruby
+  Proof->>App: run Board with unknown values
+  App-->>Proof: every path it can take
+  Proof->>Z3: can any path break a rule?
+  Z3-->>Proof: yes, with this state and this input
+  Proof->>App: play them again as plain Ruby
+  App-->>Proof: the rule breaks
+  Proof->>Search: did a run reach this state?
+  Search-->>Proof: yes or no
+  Note over Search,Proof: Yes: a counterexample, with its run.<br/>No: an unconfirmed case.
+```
+
 **The proof works one step at a time.** It shows that creation satisfies the invariants, and that a step from any state
 that satisfies them leads to another that does. By induction, the rule holds in every run. The proof may assume all the
 invariants, even one that isn't proved itself, because the runtime check never stores a state that breaks one.

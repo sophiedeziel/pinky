@@ -43,6 +43,30 @@ The same thing happens in two more places, and no caller's value is involved in 
 
 This RFC adds no new name.
 
+The caller sends the same call, and `Place` gets its `rate` from somewhere else. This is the second row of the
+motivation:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as Checkout (flow)
+  participant Lookup
+  participant Place
+  Caller->>Flow: checkout(quote_id: q, rate: 3)
+  Flow->>Lookup: quote_id: q, rate: 3
+  alt before: Lookup answers :merchant
+    Lookup-->>Flow: merchant
+    Flow->>Place: rate: 3, from the caller
+    Note over Place: The order stores 3.
+  else after: Lookup answers :merchant, :rate
+    Lookup-->>Flow: merchant, rate: 7
+    Flow->>Place: rate: 7, from Lookup's answer
+    Note over Place: The order stores 7.
+  end
+  Place-->>Flow: accepted
+  Flow-->>Caller: accepted, both times
+```
+
 ### What the contract file records
 
 For each flow, the contract file records its parts, in order, and where these values come from:

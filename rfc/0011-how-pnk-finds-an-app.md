@@ -42,6 +42,27 @@ Pinky.load_app(__dir__)
 
 Order matters, since a flow names another module's operations. Pinky takes care of it (RFC 0013).
 
+`pnk` loads one file, `app.rb`, and that file loads the rest. Here, someone types `pnk check`:
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer
+  participant Pnk as pnk
+  participant App as app.rb
+  participant Pinky as Pinky.load_app
+  Dev->>Pnk: pnk check
+  alt there is no app.rb in the current folder
+    Pnk-->>Dev: exit code 2, with a Next: line
+  else there is one
+    Pnk->>App: load it
+    App->>Pinky: the app's folder
+    Pinky-->>App: every file under app/ is loaded
+    App-->>Pnk: finished
+    Note over Pnk: Checks every module that is loaded.
+    Pnk-->>Dev: what it found, and pnk's own exit code
+  end
+```
+
 ### What `app.rb` must do
 
 1. **Load every module.** `pnk` sees only what is loaded. A module left to Ruby's `autoload` isn't there yet, so no

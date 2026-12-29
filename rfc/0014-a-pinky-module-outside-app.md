@@ -48,6 +48,29 @@ with it. "Every module has its file under `app/`" would then be true only of the
 requires next would escape the check. While `load_app` runs, Pinky only notes each module and its file, and it checks
 them all at the end.
 
+The module is refused whenever it is loaded, and only the moment differs. Here, `app.rb` requires `lib/shipping.rb`
+before `load_app`, or after it:
+
+```mermaid
+sequenceDiagram
+  participant App as app.rb
+  participant Lib as lib/shipping.rb
+  participant Pinky
+  alt required before load_app
+    App->>Lib: require
+    Lib->>Pinky: extend Pinky::Module
+    App->>Pinky: load_app
+    Note over Pinky: Loads every file under app/, then checks<br/>that each module has its file there.
+    Pinky-->>App: raises. Next: write module Shipping in app/shipping.rb
+  else required after load_app
+    App->>Pinky: load_app
+    Pinky-->>App: the app is loaded
+    App->>Lib: require
+    Lib->>Pinky: extend Pinky::Module
+    Pinky-->>Lib: raises at that line, with the same Next:
+  end
+```
+
 **Plain Ruby outside `app/` is still allowed,** before or after `load_app`, as RFC 0013 says. It may call the modules.
 
 **A test may make a module of its own,** for example to bring the search to a state in one call. So a Pinky module in
