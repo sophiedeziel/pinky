@@ -20,7 +20,7 @@ operation call is the first kind of step, so that later kinds can be added witho
 **guarantee level** can be read by a program. This RFC settles these concepts and leaves formats, bounds and commands to
 later RFCs.
 
-The words module, aggregate, operation, guard, rule, violation, step and run are those of RFC 0004 (in discussion).
+The words module, aggregate, operation, guard, rule, violation, step and run are those of RFC 0004.
 
 ## Motivation
 
