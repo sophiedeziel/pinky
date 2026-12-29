@@ -15,9 +15,9 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
-      # How often the whole proof is made before giving up on code that changes what it stands on (`run`). A file is loaded
-      # once, so the second time is made with it, and only code that changes Ruby at every walk gets further.
-      ATTEMPTS = 3
+      # How often the search and the proof are made before giving up on code that reads a new file, or changes what they
+      # stand on, each time (`run`). The second time is made with what the first one read, so more are rarely needed.
+      ATTEMPTS = 10
       private_constant :ATTEMPTS
 
       # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
@@ -63,24 +63,56 @@ module Pinky
       # on `levels`: a search of the same modules that was already run, or the bounds of one to run, such as the app's own,
       # which may go further. By default it is the proof's own search.
       #
-      # The app's code can load a file while it runs, by `require` or `autoload`, and that file can change what Integer and
-      # String do. It then comes too late for the search and for the walks made before it, which each looked first or
-      # not at all. So what they stand on is looked at again after all of them, and if it changed, the search and the proof
-      # are made again, with the file loaded (#198). A search given in `levels` isn't. A thread of the app's that loads
-      # such a file is seen the same way, if it is done by then.
+      # The app's code can read a file while it runs, by `require`, `autoload` or `load`, and that file can change anything:
+      # what Integer and String do, the app's own methods, a table. It then comes too late for the search and for what was
+      # judged before it. So when an attempt read a file that the check hadn't read before, on any thread, the search and
+      # the proof are made again, with the file loaded (#229). They are made again too when what they stand on changed with
+      # no file read (#198).
+      #
+      # What isn't seen:
+      # - a method or a table changed with no file read, as by `eval` or `define_method`, unless it is what Integer or
+      #   String stand on;
+      # - a file rewritten and read again under the same path during one check;
+      # - a file read by a thread that isn't done when the check ends;
+      # - a file read after a search given in `levels` was made, since that search isn't made again;
+      # - a method that lies to the prover, such as a Symbol#=== that changes its answer, and a refinement of Module#=== (#92).
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         Ending.refused do
+          # escape: an empty set doesn't say what it will hold.
+          read = Set[] #: Set[String]
+          # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
+          hook = Prover::Watch::Hook.new(:script_compiled) do |event|
+            read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+          end
+          last = nil
           # One solver for every attempt, so that what made a discarded one unsteady is still said (Solver#unsteady).
           Prover::Solver.open(**solver) do |z3|
-            ATTEMPTS.times do
-              before = stood_on
-              result = attempt(modules, bounds, levels, z3)
-              return result if stood_on == before
+            hook.enable(target_thread: nil) do
+              ATTEMPTS.times do
+                before = stood_on
+                known = read.dup
+                loaded = $LOADED_FEATURES.dup
+                result = attempt(modules, bounds, levels, z3)
+                # A compiled extension is read without being compiled here.
+                read.merge($LOADED_FEATURES - loaded)
+                last = (read - known).first
+                return result if !last && stood_on == before
+              end
             end
           end
-          raise Violation, "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
-                           "Next: take out what reopens them, refines them or mixes into them while the code runs."
+          raise Violation, never_settled(last)
         end
+      end
+
+      # Why no attempt could be kept, when the last one read `file`, or nil.
+      def self.never_settled(file)
+        if file
+          return "the app's code read a file it hadn't read before in each of #{ATTEMPTS} checks, the last one #{file}, so " \
+                 "no check was made with all of them.\nNext: require those files before the check."
+        end
+
+        "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
+          "Next: take out what reopens them, refines them or mixes into them while the code runs."
       end
 
       # One search and one proof of the modules.
@@ -105,7 +137,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :stood_on
+      private_class_method :attempt, :never_settled, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.

@@ -169,7 +169,164 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_equal ["proved", "kept"], hooked(file, "").values_at(0, 2)
   end
 
+  # chirp's case (#229): the file reopens a method in place, so its owner stays, while a later rule is judged.
+  def test_a_file_that_reopens_a_method_in_place_reaches_the_rules_judged_before_it
+    file = "class String\n  def upcase(*) = self\nend\nmodule Lazy\n  def self.score(_given) = 0\nend\n"
+
+    %w[require load].each do |way|
+      level, _gap, production = later_rule(file, '"vip".upcase == "VIP" ? 0 : -1', way)
+
+      assert_equal ["runtime", "broken after"], [level, production], way
+    end
+  end
+
+  # printfarm's: neither Integer nor String.
+  def test_a_file_that_changes_another_class_or_the_apps_own_is_not_proved_over
+    {
+      "class Hash\n  def dig(*) = 0\nend\n" => "{ a: 1 }.dig(:a) == 1 ? 0 : -1",
+      "module Own\n  def self.price = -1\nend\n" => "Own.price",
+      "Own::TABLE[:price] = -1\n" => "Own::TABLE[:price]"
+    }.each do |change, score|
+      file = "#{change}module Lazy\n  def self.score(_given) = 0\nend\n"
+      own = "module Own\n  TABLE = { price: 0 }\n  def self.price = 0\nend\n"
+      level, _gap, production = later_rule(file, score, "require", own:)
+
+      assert_equal ["runtime", "broken after"], [level, production], change
+    end
+  end
+
+  def test_a_file_that_was_read_before_the_check_counts_when_it_is_loaded_again
+    file = "if defined?(Lazy)\n  class Hash\n    def dig(*) = 0\n  end\nend\nmodule Lazy\n  def self.score(_given) = 0\nend\n"
+    level, _gap, production = later_rule(file, "{ a: 1 }.dig(:a) == 1 ? 0 : -1", "load", own: "load %<path>s\n")
+
+    assert_equal ["runtime", "broken after"], [level, production]
+  end
+
+  def test_a_harmless_file_loaded_at_every_walk_keeps_the_rule_proved
+    file = "module Lazy\n  def self.score(given) = given.empty? ? 1 : 0\nend\n"
+
+    assert_equal ["proved", "kept"], check(STRING, file, "load").values_at(0, 2)
+  end
+
+  # Each attempt reads one file more, `count` of them in all.
+  def test_files_that_are_read_one_attempt_after_another_are_waited_for
+    assert_equal ["proved", "kept", "0 hooks on"], one_more_each_attempt(4).values_at(0, 2, 3)
+  end
+
+  def test_a_new_file_at_every_attempt_ends_the_check_and_leaves_no_hook_on
+    out = one_more_each_attempt(1_000)
+
+    assert_match(/read a file it hadn't read before in each of 10 checks, the last one .*more_10\.rb/, out.first)
+    assert_equal "0 hooks on", out.last
+  end
+
+  def test_an_error_inside_a_check_leaves_no_hook_on
+    preamble = <<~RUBY
+      require "pinky/internal/proof"
+      module Boom
+        private def attempt(*) = raise("stopped inside the check")
+      end
+      Pinky::Internal::Proof.singleton_class.prepend(Boom)
+    RUBY
+    app = format(APP, type: "String", given: '"a"', score: "0", load: preamble)
+    app = app.sub("result = Pinky::Internal::Proof.run(Shop)",
+                  "begin\n  result = Pinky::Internal::Proof.run(Shop)\nrescue RuntimeError => e\n" \
+                  "  puts e.message, \"\#{ObjectSpace.each_object(TracePoint).count(&:enabled?)} hooks on\"\n  exit\nend")
+
+    assert_equal ["stopped inside the check", "0 hooks on"], run_app(app)
+  end
+
+  def test_the_apps_own_tracepoint_is_still_refused
+    %w[line script_compiled].each do |event|
+      file = "module Lazy\n  def self.score(_given) = 0\nend\n"
+      level, gap, = check(STRING, file, "require", preamble: ->(_) { "TracePoint.new(:#{event}) {}.enable\n" })
+
+      refute_equal "proved", level, event
+      assert_match(/a TracePoint, set_trace_func or Ractor is on/, gap, event)
+    end
+  end
+
+  # No file is read, so only what Integer and String stand on shows it.
+  def test_a_module_mixed_into_integer_or_string_with_no_file_is_not_proved_over
+    [INTEGER, STRING].each do |shape|
+      type = shape[:type]
+      score = "(#{type}.include(Marked) unless #{type} <= Marked; Marked === given ? -1 : 0)"
+      app = format(APP, **shape, score: shape[:score].sub("Lazy.score(given)", score), load: "module Marked\nend")
+
+      level, _gap, production = run_app(app)
+
+      assert_equal "broken", production, type
+      refute_equal "proved", level, type
+    end
+  end
+
   private
+
+  # Box is judged first, with `score`; the file is read while Folder, judged after it, is.
+  def later_rule(file, score, way, own: "")
+    later = <<~RUBY
+      module Shop
+        class Filed < Pinky::Event
+          field :score, Integer
+        end
+        class Folder < Pinky::Aggregate
+          field :score, Integer
+          invariant("nothing negative is filed") { |folder| folder.score >= 0 }
+          evolve { creates(Filed) { |event| new(score: event.score) } }
+        end
+        class Add < Pinky::Operation
+          creates Folder
+          emits Filed
+          input { field :given, Integer }
+          def decide(input) = [Filed.new(score: input.given == 77 ? (%<way>s %<path>s; 0) : 0)]
+        end
+      end
+    RUBY
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "lazy.rb")
+      File.write(path, file)
+      app = format(APP, type: "String", given: '"a"', score:, load: format(own, path: path.inspect))
+      app = app.sub("result = Pinky", "#{format(later, way:, path: path.inspect)}result = Pinky")
+      app += "#{way} #{path.inspect}\nbegin\n  Shop.open(given: \"a\")\n  puts \"kept after\"\n" \
+             "rescue Pinky::Violation\n  puts \"broken after\"\nend\n"
+      out = run_in(folder, app)
+      [out[0], out[1], out.last]
+    end
+  end
+
+  def one_more_each_attempt(count)
+    Dir.mktmpdir do |folder|
+      preamble = <<~RUBY
+        require "pinky/internal/proof"
+        module OneMore
+          private def attempt(*)
+            @made = (@made || 0) + 1
+            if @made <= #{count}
+              File.write(File.join(__dir__, "more_\#{@made}.rb"), "")
+              load File.join(__dir__, "more_\#{@made}.rb")
+            end
+            super
+          end
+        end
+        Pinky::Internal::Proof.singleton_class.prepend(OneMore)
+        at_exit { puts "\#{ObjectSpace.each_object(TracePoint).count(&:enabled?)} hooks on" }
+      RUBY
+      app = format(APP, type: "String", given: '"a"', score: "given.empty? ? 1 : 0", load: preamble)
+      app = app.sub("result = Pinky::Internal::Proof.run(Shop)",
+                    "begin\n  result = Pinky::Internal::Proof.run(Shop)\nrescue Pinky::Violation => e\n" \
+                    "  puts e.message.lines.first\n  exit\nend")
+      run_in(folder, app)
+    end
+  end
+
+  def run_app(app) = Dir.mktmpdir { |folder| run_in(folder, app) }
+
+  def run_in(folder, app)
+    File.write(File.join(folder, "app.rb"), app)
+    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
+    assert_predicate status, :success?, err
+    out.lines(chomp: true)
+  end
 
   def hooked(file, hook)
     check(INTEGER, file, "hooked", preamble: ->(path) { format(HOOKED, path: path.inspect, hook:) })
@@ -180,15 +337,12 @@ class LoadedDuringCheckTest < Minitest::Test
       path = File.join(folder, "lazy.rb")
       File.write(path, file)
       score = shape[:score]
-      score = score.sub("Lazy.", "(require #{path.inspect}; Lazy).") if way == "require"
+      score = score.sub("Lazy.", "(#{way} #{path.inspect}; Lazy).") if %w[require load].include?(way)
       load = way == "autoload" ? "autoload :Lazy, #{path.inspect}" : ""
       app = format(APP, **shape, score:, load:)
       app = app.sub("result = Pinky", "#{format(later, path: path.inspect)}result = Pinky") unless later.empty?
       app = "#{preamble.call(path)}#{app}" if preamble
-      File.write(File.join(folder, "app.rb"), app)
-      out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
-      assert_predicate status, :success?, err
-      out.lines(chomp: true)
+      run_in(folder, app)
     end
   end
 end
