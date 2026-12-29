@@ -98,7 +98,7 @@ pnk console    Open a Ruby prompt with the app loaded, on an empty store.
 pnk help       List the commands. Also -h and --help.
 ```
 
-**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+**Decided in:** [RFC 0021](../../rfc/0021-pnk-help-and-shared-constants.md)
 
 ## How `pnk` finds the app
 
