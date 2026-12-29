@@ -47,7 +47,8 @@ module Pinky
 
         # What comes after the place where a walk stopped was never followed, and a file that it would load can change what
         # any rule of the check rests on (#236). A walk that only looks for what checks nothing is left out when the proof
-        # followed that operation, or an operation of that aggregate: the steps of the induction say where it stopped.
+        # followed that operation, or an operation of that aggregate: the steps of the induction say where it stopped. The
+        # walks that `unshown` makes later are of that kind, since only a proved rule is tried.
         def stopped_elsewhere
           followed = @claims.flat_map(&:steps).select { |step| step.paths.positive? }.filter_map(&:operation)
           followed += followed.map(&:aggregate)

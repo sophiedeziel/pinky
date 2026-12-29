@@ -70,6 +70,29 @@ class StoppedWalkTest < Minitest::Test
     assert result.claims.none?(&:proved?)
   end
 
+  # An app may read the levels itself, and not pass?. The stopped rule fails by itself, and the other still reads no
+  # proved.
+  def test_the_other_rules_read_searched_also_when_the_stopped_rule_fails
+    result = Pinky::Internal::Proof.run(stopping(accept: nil))
+    other, stopped = result.levels.rules.sort_by { |rule| rule.sentence == "filed is not negative" ? 1 : 0 }
+
+    refute_predicate stopped, :pass?
+    assert_predicate other, :pass?
+    assert_equal :searched, other.level
+    refute_predicate result.levels, :pass?
+  end
+
+  # It was proved without the search. Where the proof doesn't count, the search must have accepted the operation.
+  def test_a_proved_rule_whose_operation_the_search_never_accepted_is_checked_at_runtime
+    mod = stopping
+    mod.const_get(:Open).requires("the number is 77", refusal: :no) { |input| input.k == 77 }
+    mod.const_get(:Open).input { field :k, Integer }
+    rule = levels(mod).fetch("n is not negative")
+
+    assert_equal :runtime, rule.level
+    refute_predicate rule, :pass?
+  end
+
   def test_without_the_place_that_stops_the_rules_are_proved
     mod = app do
       StoppedWalkTest.folder(self, rule: "filed is not negative") do |add, filed|

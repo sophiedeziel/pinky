@@ -60,6 +60,35 @@ class CheckTest < Minitest::Test
     assert_equal %w[Rakefile Steepfile app app.rb test], Dir.children(@folder).sort
   end
 
+  # Three rules lose proved for one place (#236), and the reason is said once. The place is in a guard of an aggregate
+  # that no rule is on.
+  def test_a_walk_that_stops_is_said_once_for_all_the_rules_that_lose_proved
+    change(AGGREGATE, "evolve do", "invariant(\"rides are whole\") { |pass| pass.rides_left >= -1 }\n" \
+                                   "    invariant(\"rides are not negative twice\") { |pass| pass.rides_left >= -2 }\n\n    evolve do")
+    change(MODULE, "exposes :issue,", "exposes :note, :issue,")
+    change(EVENTS, "module Passes\n", "module Passes\n  class Noted < Pinky::Event; end\n\n")
+    write("app/passes/aggregates/book.rb", "module Passes\n  class Book < Pinky::Aggregate\n    evolve { creates(Noted) { new } }\n  end\nend\n")
+    write("app/passes/operations/note.rb", <<~RUBY)
+      module Passes
+        class Note < Pinky::Operation
+          creates Book
+          emits Noted
+          input { field :n, Integer }
+          requires("it is queued", refusal: :no) do |input|
+            Queue.new << 1 if input.n == 77
+            true
+          end
+
+          def decide(_input) = [Noted.new]
+        end
+      end
+    RUBY
+    out, err, = check
+
+    assert_equal 1, (out + err).scan("Pinky stopped following the code at app/passes/operations/note.rb").size, out + err
+    assert_match(/^Passes: 3 rules, 3 searched$/, out)
+  end
+
   def test_a_broken_rule_prints_the_calls_that_break_it
     change(USE, GUARD, "#{GUARD} + 1")
     said = assert_code(1, /^Problem 1\. A rule breaks: a pass never has fewer than zero rides left/)
