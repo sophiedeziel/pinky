@@ -304,7 +304,8 @@ module Pinky
 
       # The Pinky module whose folder is `home`, if there is one.
       def module_of(home)
-        Object.constants.each do |name|
+        # Sorted, since Ruby's own order isn't the same on every version, and two names can have one file (#238).
+        Object.constants.sort.each do |name|
           next unless Names.snake(name).name == home
 
           found = Object.const_get(name)
