@@ -39,7 +39,8 @@ module Pinky
       private
 
       def play: (Step step, Hash[Id, Id] made) ?{ (Exception) -> void } -> Outcome
-      def call: (singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> [Answer, Hash[Symbol, kind]]
+      def call: (singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> [Answer, Array[Id]]
+      def none_created: () -> Array[Id]
       def accepted: () -> Outcome
       def refused: (Refusal? refusal) -> Outcome
       def known: () -> Run

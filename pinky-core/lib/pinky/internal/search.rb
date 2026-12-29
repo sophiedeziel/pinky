@@ -419,8 +419,7 @@ module Pinky
             next Answer.new(refusal: outcome.refusal)
           end
 
-          created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| outcome.value.fetch(part.id_name) }
-          change = read_back(transaction, ids.invert, reading.appended, created)
+          change = read_back(transaction, ids.invert, reading.appended, outcome.created)
           Answer.new(value: outcome.value)
         end
         # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read
@@ -450,7 +449,7 @@ module Pinky
         Current.transaction(scratch) do |transaction|
           run = flow_run(flow)
           outcome = run.play(reading.on(transaction), input, unguarded: at)
-          codes = run.broken_rules(outcome.before, outcome.after, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
+          codes = run.broken_rules(outcome, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
           codes = [code] if outcome.is_a?(FlowRun::Refused)
           # The scratch store keeps nothing of it.
           Answer.new(value: {})
