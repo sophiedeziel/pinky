@@ -166,7 +166,8 @@ Next: correct it, then run this again.
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
   release. The exit codes and the line itself are public.
 - **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
-  which end or replace the process before `pnk` can act. During a check, `pnk` stops those too.
+  which end or replace the process before `pnk` can act. While `pnk check` tries the app's code, it stops those too. It
+  can't when they run later: with `at_exit { exit!(0) }` in `app.rb`, a check that failed prints nothing and gives 0.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)

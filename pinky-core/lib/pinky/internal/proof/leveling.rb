@@ -300,8 +300,14 @@ module Pinky
             rules = kind.invariants.size + (kind.machine ? 1 : 0)
             creating = @writing.select { |operation| operation.aggregate == kind && operation.verb == :creates }
             seen(:never_created, kind, nil, "no run created #{article(kind)}, so #{rules == 1 ? "its rule wasn't" : "its #{rules} rules weren't"} searched",
-                 stopped_text(creating) || with_values("expose an operation or a flow that creates one, or #{further(creating)}."), cause(creating))
+                 stopped_text(creating) || to_create(creating), cause(creating))
           end
+        end
+
+        # When nothing exposed creates one, no bound and no value changes that.
+        def to_create(creating)
+          expose = "expose an operation or a flow that creates one"
+          (creating & (@called | @exposed)).empty? ? "#{expose}." : with_values("#{expose}, or #{further(creating)}.")
         end
 
         def never_reached
