@@ -11,9 +11,10 @@ module Pinky
       # Pinky wrote them.
       #
       # `kind` is
-      # - :breaking, when a call that worked may now fail or mean something else;
+      # - :breaking, when a call that worked may now fail or mean something else, as when a value of a flow comes from
+      #   somewhere else (RFC 0019);
       # - :weakening, when a rule or the search claims less (RFC 0012, RFC 0017);
-      # - :not_judged, when a call may mean something else, and no RFC says yet what that is (#149);
+      # - :not_judged, when a call may mean something else and often doesn't, as when a flow's parts are in another order;
       # - :shown, for what is never judged: events, constants, fields and moves (RFC 0008, RFC 0016);
       # - :compatible, for anything else.
       class Comparison
@@ -235,12 +236,45 @@ module Pinky
 
         def guard_points(call) = counted(call.guards).map { |guard, nth| point([*known_by(guard), nth].inspect, guard.refusal) }
 
-        # Every code that a part can refuse with, Pinky's own too.
-        def part_points(parts)
-          numbered(parts).flat_map do |part, nth|
-            seen = Hash.new(0)
-            part.refusals.map { |code| point([part.operation, nth, code, seen[code] += 1].inspect, code) }
+        # Whether two refusals of different codes, in two parts, have changed places: a call that both refuse then gets
+        # another code. Only those on both sides count. The order of the guards inside one part is compared apart.
+        def parts_turned?(before, after)
+          was = places(before)
+          now = places(after)
+          kept = was.keys & now.keys
+          kept.combination(2).any? do |one, other|
+            one && other && one.last != other.last && (was.fetch(one) <=> was.fetch(other)).to_i * (now.fetch(one) <=> now.fetch(other)).to_i < 0
           end
+        end
+
+        # Where each refusal of a flow's parts is judged: the part's place, then its input, whether its aggregate exists, and
+        # its guards. A value is judged by the first part that asks the same of it, whichever that is. So :invalid_input is
+        # known by where the value comes from and by what is asked, since two parts may ask for other limits, :not_found by
+        # where the id comes from, and a guard's code by its part. The first part that asks something is known by itself too,
+        # whatever its limit: the limit may change in the same edit, and the part has moved all the same (#260).
+        def places(parts)
+          found = Hash.new
+          numbered(parts).each_with_index do |(part, nth), at|
+            part.refusals.each do |code|
+              case code
+              when "invalid_input"
+                part.takes.each do |taken|
+                  asked = { type: taken.type, of: taken.of, min: taken.min, max: taken.max }.compact
+                  asked.each do |ask, limit|
+                    value = "#{source(taken, parts).inspect} #{ask}:"
+                    next if found.key?(["#{value} #{limit}", code])
+
+                    found[["#{value} #{limit}", code]] = found[["#{value} by #{part.operation} #{nth}", code]] = [at, 0]
+                  end
+                end
+              when "not_found"
+                # A part that looks for an aggregate takes its id first.
+                part.takes.first(1).each { |taken| found[[source(taken, parts).inspect, code]] ||= [at, 1] }
+              else found[["#{part.operation} #{nth}", code]] ||= [at, 2]
+              end
+            end
+          end
+          found
         end
 
         def point(known, code) = [known, code]
@@ -304,7 +338,7 @@ module Pinky
           some.all? { |one| left.shift(left.index(one)&.succ || left.size).last == one }
         end
 
-        def coded(codes) = codes.map { |code| ":#{code}" }.join(", ")
+        def coded(codes) = codes.empty? ? "no code" : codes.map { |code| ":#{code}" }.join(", ")
 
         # The rules that name the code of one of these guards, in the module of the guard's operation, on either side: a rule
         # that is gone too was protected by it.
@@ -328,8 +362,10 @@ module Pinky
           names.sort.flat_map { |name| rules_of(name) }
         end
 
-        # What its parts are, and where each one's inputs come from (#149). The parts are matched by their operation, in
-        # order.
+        # What its parts are, and where each value comes from: one that a part takes, or that the flow answers. A value that
+        # comes from somewhere else can make the same call mean something else, whichever way it moved, so it is breaking.
+        # Parts in another order may do so too, and often don't, so that isn't judged (RFC 0019). The parts are matched by
+        # their operation, in order.
         def compare_sources(was, now)
           return if was.parts.nil? || now.parts.nil?
 
@@ -339,40 +375,51 @@ module Pinky
             add(:not_judged, now.name, "its parts were #{before.join(", ")}, and are now #{after.join(", ")}: the same call may now mean something else")
           end
           # The list of codes can look the same: when each of two parts has a :not_found and a guard, and both guards one code.
-          if turned?(part_points(was.parts), part_points(now.parts))
+          if parts_turned?(was.parts, now.parts)
             add(:breaking, now.name, "two of its parts that refuse with different codes changed places, so a call that both refuse gets another code")
           end
           _, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
           both.each do |(before, _), (after, _)|
             # When the flow's list changed, its own line says so.
             if was.refusals == now.refusals && before.refusals != after.refusals
-              add(:breaking, now.name, "#{after.operation} refused with #{coded(before.refusals)}, and now with #{coded(after.refusals)}")
+              # Of two parts that act on one aggregate, the first says that it isn't found. When they change places, a call
+              # still gets that code.
+              add(names_in_order?(was.parts, now.parts) ? :breaking : :not_judged, now.name,
+                  "#{after.operation} refused with #{coded(before.refusals)}, and now with #{coded(after.refusals)}")
             end
             gone, added, inputs = match(before.takes, after.takes) { |one| one.name }
             gone.each do |one|
-              add(:not_judged, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one)}: the same call may now mean something else")
+              add(:not_judged, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one, was.parts)}: the same call may now mean something else")
             end
             added.each do |one|
-              add(:not_judged, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one)}: the same call may now mean something else")
-              compare_asked(now.name, after.operation, Taken.new(name: one.name, from: one.from), one)
+              add(:not_judged, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one, now.parts)}: the same call may now mean something else")
+              compare_asked(now, after.operation, Taken.new(name: one.name, from: one.from), one)
             end
             compare_order(now.name, "what #{after.operation} takes", before.takes.map(&:name), after.takes.map(&:name))
             inputs.each do |one, other|
-              compare_asked(now.name, after.operation, one, other)
-              next if source(one, was.parts) == source(other, now.parts)
-
-              add(:not_judged, now.name, "#{other.name} of #{after.operation} came from #{sourced(one)}, and now comes from #{sourced(other)}: " \
-                                         "the same call may now mean something else")
+              compare_asked(now, after.operation, one, other)
+              compare_source(was, now, "#{after.operation} takes #{other.name}", one, other)
             end
           end
+          _, _, answers = match(was.answered || [], now.answered || []) { |one| one.name }
+          answers.each { |one, other| compare_source(was, now, "it answers #{other.name}", one, other) }
         end
+
+        def compare_source(was, now, what, before, after)
+          return if source(before, was.parts || []) == source(after, now.parts || [])
+
+          add(:breaking, now.name, "#{what} from #{sourced(after, now.parts)}, and it came from #{sourced(before, was.parts)}: the same call may now mean something else")
+        end
+
+        def names_in_order?(before, after) = before.map(&:operation) == after.map(&:operation)
 
         # What a part asks of an earlier part's answer. Whatever isn't in the file is sure to hold, so that what is new there can
         # refuse a call that went through. What comes from the caller is judged as the flow's own input.
-        def compare_asked(name, operation, before, after)
+        def compare_asked(now, operation, before, after)
           return if after.part.nil?
 
-          asked = "#{operation} takes #{after.name} from #{sourced(after)}"
+          name = now.name
+          asked = "#{operation} takes #{after.name} from #{sourced(after, now.parts)}"
           compare_asked_type(name, "#{asked}, and", before, after)
           compare_limit(before.min, after.min, 1) { |kind| add(kind, name, "#{asked}, and #{refuses(:min, before.min, after.min)}") }
           compare_limit(before.max, after.max, -1) { |kind| add(kind, name, "#{asked}, and #{refuses(:max, before.max, after.max)}") }
@@ -403,7 +450,13 @@ module Pinky
           [taken.from, taken.answer, parts.take(at).count { |part| part.operation == taken.from }]
         end
 
-        def sourced(taken) = taken.input ? "the caller's #{taken.input}" : "what #{taken.from} answers as #{taken.answer}"
+        # `parts` tell which one it is, when several are the same operation.
+        def sourced(taken, parts)
+          return "the caller's #{taken.input}" if taken.input
+
+          _, _, nth = source(taken, parts || [])
+          "what #{taken.from}#{" (#{nth})" if nth.is_a?(Integer) && nth > 1} answers as #{taken.answer}"
+        end
 
         def identity(rule) = [rule.on, rule.kind, rule.sentence]
 
