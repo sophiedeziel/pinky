@@ -22,7 +22,7 @@ module Pinky
 
         def contract
           Contract.new(format: FORMAT, module: @module.name.to_s, calls: calls.sort_by(&:name), rules:, search:,
-                       constants: constants(@module, @module.__send__(:inside)).sort_by(&:name),
+                       constants: constants(@module, @module.__send__(:_inside)).sort_by(&:name),
                        aggregates: classes(Pinky::Aggregate).map { |kind| aggregate(kind) },
                        events: classes(Pinky::Event).map { |event| Event.new(name: short(event), fields: event.fields.map { |field| field(field) }) })
         end
@@ -32,7 +32,7 @@ module Pinky
         # The module's classes under `base`, by name, so that the order files were loaded in doesn't matter. Another name
         # for a class adds nothing.
         def classes(base)
-          @module.__send__(:inside).uniq.sort.filter_map do |constant|
+          @module.__send__(:_inside).uniq.sort.filter_map do |constant|
             found = @module.const_get(constant, false) if @module.const_defined?(constant, false)
             found if found.is_a?(::Class) && found < base && found.name == "#{@module}::#{constant}"
           end
@@ -43,7 +43,7 @@ module Pinky
         end
 
         def call(name, to)
-          called = @module.__send__(:operation, name)
+          called = @module.__send__(:_operation, name)
           if called < Pinky::Operation then operation(name.name, to, called)
           elsif called < Pinky::Flow then flow(name.name, to, called)
           else listing(name.name, to, called)
@@ -253,7 +253,7 @@ module Pinky
         def search
           found = @check.search
           bounds = found.bounds
-          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: found.exhausted,
+          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: @check.proof.levels.search.exhausted,
                      steps_covered: found.steps_covered)
         end
 

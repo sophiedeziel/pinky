@@ -87,6 +87,20 @@ class SettingsTest < Minitest::Test
     end
   end
 
+  # With YAML's other ending, its bounds would seem to be used (#278).
+  def test_the_other_ending_of_yaml_is_refused
+    Dir.mktmpdir do |folder|
+      File.write(File.join(folder, "pinky.yaml"), "search:\n  steps: 3\n")
+      assert_equal "Pinky reads pinky.yml, and not pinky.yaml.\nNext: rename it to pinky.yml.", assert_raises(CLI::Failure) { Settings.read(folder, MODULES) }.message
+
+      File.write(File.join(folder, "pinky.yml"), "search:\n  steps: 4\n")
+      assert_match(/\nNext: move what you need from pinky\.yaml to pinky\.yml, then remove it\.\z/, assert_raises(CLI::Failure) { Settings.read(folder, MODULES) }.message)
+
+      File.delete(File.join(folder, "pinky.yaml"))
+      assert_equal [4, 2, 200_000], bounds(Settings.read(folder, MODULES), Crossings)
+    end
+  end
+
   def test_every_line_is_optional
     ["", "# nothing yet\n", "search:\n", "search:\n  modules:\n", "search:\n  modules:\n    Crossings:\n", "---\n", "--- {}\n"].each do |text|
       assert_equal [5, 2, 200_000], bounds(settings(text), Crossings), text
@@ -186,7 +200,7 @@ class SettingsTest < Minitest::Test
     assert_refused(/line 4: Pinky knows no key perkind: under SettingsTest::Crossings:\. Did you mean per_kind:\?/,
                    "search:\n  modules:\n    Crossings:\n      perkind: 3\n")
     assert_refused(/line 4: Pinky knows no key modules: under SettingsTest::Depot:/, "search:\n  modules:\n    Depot:\n      modules: 3\n")
-    assert_refused(/line 2: Pinky knows no key time: under search:\.\nNext: write one of steps:, per_kind:, states:, values:, modules:, or remove the line\./,
+    assert_refused(/line 2: Pinky knows no key time: under search:\.\nNext: write one of steps:, per_kind:, states:, inputs:, values:, modules:, or remove the line\./,
                    "search:\n  time: 60\n")
   end
 
@@ -225,6 +239,14 @@ class SettingsTest < Minitest::Test
     end
     assert_refused(/line 4: states: is "none", and a bound is a whole number, at least 1\.\nNext: write a number such as states: 200000\./,
                    "search:\n  modules:\n    Depot:\n      states: none\n")
+  end
+
+  # RFC 0023, "Setting it": looked up as the other bounds are.
+  def test_the_inputs_of_one_call_are_a_bound_too
+    read = settings("search:\n  inputs: 20_000\n  modules:\n    Depot:\n      inputs: 5\n")
+
+    assert_equal [10_000, 20_000, 5], [settings("").bounds(Depot), read.bounds(Crossings), read.bounds(Depot)].map(&:inputs)
+    assert_refused(/line 2: inputs: is "0", and a bound is a whole number, at least 1\.\nNext: write a number such as inputs: 10000\./, "search:\n  inputs: 0\n")
   end
 
   def test_a_number_is_written_plainly_or_with_underscores

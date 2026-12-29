@@ -65,7 +65,7 @@ module Pinky
 
       private
 
-      def pinky_keywords = %i[creates changes reads emits requires ensures input answers]
+      def _pinky_keywords = %i[creates changes reads emits requires ensures input answers]
 
       def act(verb, aggregate)
         if @verb

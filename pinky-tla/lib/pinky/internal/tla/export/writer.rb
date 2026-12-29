@@ -87,7 +87,7 @@ module Pinky
           def levels(kinds)
             all = @modules.flat_map do |mod|
               # escape: only a private method of the module knows its private constants.
-              mod.__send__(:inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
+              mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
             end
             writing = all.select { |one| one.is_a?(Class) && one < Pinky::Operation && one.verb != :reads }.uniq
             kinds.flat_map do |kind|

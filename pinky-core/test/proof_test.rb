@@ -70,7 +70,7 @@ class ProofTest < Minitest::Test
     assert_equal watched.search.states - 1, said[:reached].size
     assert_equal [watched.search.states, 1], said[:reached].last.drop(1)
     assert_equal watched.search.coverage.tried.keys.sort_by(&:name), said[:called].map { |_, called, *| called }.uniq.sort_by(&:name)
-    assert_equal said[:called].map { |_, called, calls, _| [called, calls] }.reject { |_, calls| calls.zero? }, said[:trying].map { |_, *told| told }.reject { |_, calls| calls.zero? }
+    assert_equal said[:called].map { |_, called, calls, _| [called, calls] }.reject { |_, calls| calls.zero? }, said[:trying].map { |_, called, calls, _| [called, calls] }.reject { |_, calls| calls.zero? }
     assert_equal [[:proving, said[:judged].size]], said[:proving]
     assert_equal watched.claims.flat_map(&:steps).sum(&:paths), said[:judged].sum { |_, _, paths, _| paths }
     assert_equal :leveling, heard.last.first
@@ -176,6 +176,64 @@ class ProofTest < Minitest::Test
     [missed, limited].each { |finding| assert_match(/^Next: if a run can, .*The search may try no input that leads there, and then no number of steps shows it/, finding.message) }
     refute_match(/values:/, missed.message)
     assert_match(/shows it: values: field_limits_and_samples for this module in pinky\.yml tries more\.$/, limited.message)
+  end
+
+  # RFC 0023: the turn that leads there is tried, but not with inputs: 1.
+  def test_an_unconfirmed_case_names_inputs_when_some_were_left_out
+    limits = Pinky::Internal::Search::BOUNDS.with(inputs: 1)
+    finding = findings(claim(dial(2), "the dial stays within 100", bounds: limits)).first
+
+    assert_equal :unconfirmed, finding.kind
+    assert_match(/no number of steps shows it: raise inputs: above 1 in pinky\.yml, since .*Turn was tried in part\.$/, finding.message)
+  end
+
+  def test_a_creation_that_no_run_of_its_flow_reached_names_inputs_first
+    finding = written(order: %i[check write], check: proc { |_account, _input| false }, bounds: { inputs: 1 })
+
+    assert_match(/^Next: raise inputs: above 1 in pinky\.yml, since .*WritePost was tried in part\. If that doesn't help, to find a run, raise steps: /, finding.message)
+  end
+
+  # printfarm's (#289): the flow is accepted, and only three zeros, which are left out, let level 9 through.
+  def test_a_creation_in_a_flow_that_ran_names_inputs_only_when_some_were_left_out
+    found = ->(inputs, zeros = 0) { findings(claim(levels_of(zeros), "a level is 8 at most", bounds: Pinky::Internal::Search::BOUNDS.with(steps: 1, inputs:))).first }
+    left_out, whole, none = found.(100), found.(625), found.(625, 100)
+
+    assert_equal %i[unconfirmed counterexample unconfirmed], [left_out, whole, none].map(&:kind)
+    assert_match(/whatever a flow gives it\. The search may give a flow no input that leads there: raise inputs: above 100 in pinky\.yml, since .*Reserve was tried in part\.\z/, left_out.message)
+    assert_equal 1, left_out.message.scan("raise inputs:").size
+    assert_match(/whatever a flow gives it\.\z/, none.message)
+  end
+
+  # A flow whose first part refuses level 9, unless its three other numbers add up to `needed`.
+  def levels_of(needed)
+    made = Module.new do
+      booked = const_set(:Booked, Class.new(Pinky::Event) { field :level, Integer })
+      noted = const_set(:Noted, Class.new(Pinky::Event))
+      note = const_set(:Note, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      booking = const_set(:Booking, Class.new(Pinky::Aggregate) {
+        field :level, Integer
+        invariant("a level is 8 at most") { |b| b.level <= 8 }
+        evolve { creates(booked) { |event| new(level: event.level) } }
+      })
+      book = const_set(:Book, Class.new(Pinky::Operation) {
+        creates booking
+        emits booked
+        input { field :level, Integer, min: 0, max: 9 }
+        define_method(:decide) { |input| [booked.new(level: input.level)] }
+      })
+      write = const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits noted
+        input { %i[level a b c].each { |name| field name, Integer, min: 0, max: 9 } }
+        requires("level 9 needs another sum", refusal: :no) { |i| i.level < 9 || i.a + i.b + i.c == needed }
+        define_method(:decide) { |_input| [noted.new] }
+      })
+      const_set(:Reserve, Class.new(Pinky::Flow) { part write; part book })
+      extend Pinky::Module
+      exposes :reserve
+      exposes :write, :book, to: :flows
+    end
+    self.class.const_set("Levels#{made.object_id}", made)
   end
 
   def dial(bad)

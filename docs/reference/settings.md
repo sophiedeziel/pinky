@@ -23,6 +23,7 @@ search:
 | `steps:` | The most calls in a run. | `5` | A whole number, from 1 |
 | `per_kind:` | The most aggregates of each kind that exist at once, such as 2 passes and 2 sailings. | `2` | A whole number, from 1 |
 | `states:` | The most states that the search explores. When it gets there, it stops early. | `200_000` | A whole number, from 1 |
+| `inputs:` | The most inputs that are tried of one call from one state, for each aggregate that the call is made on. A call that has more is [searched in part](pnk.md#a-call-searched-in-part). | `10_000` | A whole number, from 1 |
 | `values:` | Which whole numbers an input is given: see [`values:`](#values). | `field_limits_and_samples` | `field_limits_and_samples` or `field_limits` |
 
 One more key goes under `search:` only:
@@ -31,10 +32,11 @@ One more key goes under `search:` only:
 |---|---|
 | `modules:` | The full Ruby name of a module, such as `Crossings`, with its own keys from the first table. |
 
-`steps:`, `per_kind:` and `values:` say what a finished search has covered. `states:` is a cap, which can stop it before
-that. None of them limits the time.
+`steps:`, `per_kind:` and `values:` say what a finished search has covered. `states:` and `inputs:` are caps: `states:` can
+stop the search before that, and `inputs:` can leave out some inputs of a call on the way. The report then says so. None of
+them limits the time.
 
-**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
+**Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## Which value counts
 
@@ -75,21 +77,22 @@ aggregate in the run, and ids that name none.
 - A number is written without quotes. Underscores are allowed: `300_000`.
 - Everything is plain YAML. Pinky runs nothing in the file, and refuses quotes around a key or a value, tags and anchors.
 - `search:`, `modules:` or a module's name with nothing under it changes nothing.
-- `steps:`, `per_kind:`, `states:` or `values:` without a value is a mistake. To go back to the default, remove the line.
+- `steps:`, `per_kind:`, `states:`, `inputs:` or `values:` without a value is a mistake. To go back to the default, remove the line.
 
 ## Who reads it
 
 `pnk check`, `pnk explain` and `pnk export tla` read the `pinky.yml` of the current folder. `pnk console` and the app itself
-don't. No option and no environment variable changes a setting. A file with another name, such as `pinky.yaml`, isn't
-read, and nothing says so.
+don't. No option and no environment variable changes a setting. A file named `pinky.yaml` stops these commands, since its
+settings would seem to be used. A file with any other name isn't read, and nothing says so.
 
 ## What a mistake prints
 
-A mistake stops the command with exit code 2, so that it never passes for the default. The message gives the line:
+A mistake stops the command with exit code 2, so that it never passes for the default. For a mistake in the file, the
+message gives the line:
 
 ```text
 pinky.yml, line 2: Pinky knows no key step: under search:. Did you mean steps:?
-Next: write one of steps:, per_kind:, states:, values:, modules:, or remove the line.
+Next: write one of steps:, per_kind:, states:, inputs:, values:, modules:, or remove the line.
 ```
 
 | Mistake | What Pinky says |
@@ -101,6 +104,7 @@ Next: write one of steps:, per_kind:, states:, values:, modules:, or remove the 
 | A key written twice | `steps: is written twice under search:, also at line 2.` |
 | A value where keys belong | `search: holds "6", and no keys.` |
 | A key in quotes | `a key under search: isn't a plain name.` |
+| A file named `pinky.yaml` | `Pinky reads pinky.yml, and not pinky.yaml.` |
 | A file that isn't YAML | `pinky.yml can't be read as YAML: …, at line 2.` |
 
 **Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
