@@ -22,6 +22,7 @@ module Pinky
         case name
         when "new" then New.run(rest)
         when "check" then return Check.run(rest)
+        when "explain" then return Explain.run(rest)
         when "console" then Console.run(rest)
         when "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
@@ -35,6 +36,7 @@ module Pinky
       USAGE = <<~TEXT.chomp
         pnk new NAME         Create an app with one small module.
         pnk check [MODULE]   Search and prove the app's rules, and say what was found.
+        pnk explain [MODULE] Say what a module does, what it refuses, and how strongly its rules hold.
         pnk console          Open a Ruby prompt with the app loaded, on an empty store.
       TEXT
       private_constant :USAGE
@@ -47,3 +49,4 @@ require_relative "cli/settings"
 require_relative "cli/new"
 require_relative "cli/console"
 require_relative "cli/check"
+require_relative "cli/explain"

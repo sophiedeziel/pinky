@@ -93,6 +93,16 @@ module Pinky
           @operation.postconditions.reject { |rule| !judged?(rule, only) || rule.holds?(*[before, after, input].compact) }
       end
 
+      # A guard with no next step of its own takes the one of a rule, or a machine's line, with its code (RFC 0008, "The
+      # DSL"). `pnk explain` says it too.
+      def refusal(guard)
+        machine = self.machine
+        rules = [*@operation.aggregate.invariants, *@operation.postconditions]
+        rules += [machine, *machine.moves] if machine
+        next_step = guard.next || rules.find { |rule| rule.refusal == guard.refusal && rule.next }&.next
+        Refusal.new(code: guard.refusal, message: needs(guard.sentence), next: next_step)
+      end
+
       private
 
       def judged?(rule, only) = only.nil? || rule.equal?(only)
@@ -161,16 +171,6 @@ module Pinky
       def let_through(code)
         guard = code && @operation.guards.find { |g| g.refusal == code }
         "the guard #{guard.sentence.inspect} let this call through: tighten it." if guard
-      end
-
-      # A guard with no next step of its own takes the one of a rule, or a machine's line, with its code (RFC 0008, "The
-      # DSL").
-      def refusal(guard)
-        machine = self.machine
-        rules = [*@operation.aggregate.invariants, *@operation.postconditions]
-        rules += [machine, *machine.moves] if machine
-        next_step = guard.next || rules.find { |rule| rule.refusal == guard.refusal && rule.next }&.next
-        Refusal.new(code: guard.refusal, message: needs(guard.sentence), next: next_step)
       end
 
       def decide(given)

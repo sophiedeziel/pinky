@@ -48,6 +48,7 @@ module Pinky
       def refuses?: (Symbol? status) -> bool
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
       def broken_rules: (Aggregate? before, Aggregate after, Input input, ?(Rule | Machine)? only) -> Array[Rule]
+      def refusal: (Guard guard) -> Refusal
 
       private
 
@@ -61,7 +62,6 @@ module Pinky
       def broken: (Array[Rule] rules) -> Broken
       def wrong_move: (Machine machine, Aggregate? state, Event event) -> Broken
       def let_through: (Symbol? code) -> String?
-      def refusal: (Guard guard) -> Refusal
       def decide: (Array[Aggregate | Input] given) -> Array[Event]
       # escape: as for Answer#value.
       def read: (Aggregate state) -> Hash[Symbol, untyped]
