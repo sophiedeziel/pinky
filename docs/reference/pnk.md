@@ -99,11 +99,34 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 | A rule below the level that is expected, or that the app accepts | 1 |
 | A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
+| A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
 | An unconfirmed case, for a rule whose lower level the app accepts | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
+
+### A file read while the check runs
+
+The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
+was already checked without it, so the check then gives no answer: every rule reads as checked at runtime only, and the
+report names the file. It is the same when `Integer` or `String` change while the check runs. What broke a rule is still
+listed, but a break that only the file brings about, or takes away, may not be found.
+
+```text
+No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
+Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads
+it again while the code runs.
+```
+
+**What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
+harmless file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a
+method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
+conversion once when the app loads.
+
+**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, a file that a
+thread is still loading when the check ends, and a file that the code would load after the point where the proof stops
+following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
 
 **What it doesn't see:**
 
