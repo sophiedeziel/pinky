@@ -43,8 +43,11 @@ module Pinky
             return new_id(name, set, created.fetch(0), branch) if created.any?
             return if set == any_id || (asked.empty? && value?(set))
 
-            kinds = asked.empty? ? named(name) : asked
-            return if kinds.any? { |kind| given(kind) == set } && (asked.empty? || kinds.size == 1)
+            kinds = asked
+            return if kinds.size == 1 && given(kinds.fetch(0)) == set
+            if kinds.empty? && named(name).any?
+              return "and Pinky can't see what it does with it: a new record is #{named(name).first}' = #{named(name).first} @@ (#{name} :> …), and any other id is looked for with \\in DOMAIN"
+            end
             if kinds.size == 1 && ids(kinds.fetch(0))
               return "from another set than the ids that a caller can give: write DOMAIN #{kinds.first} \\cup #{ids(kinds.first)}_elsewhere"
             end

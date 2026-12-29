@@ -84,7 +84,7 @@ module Pinky
           def of(unit, instance)
             other = @spec.modules.fetch(instance.of)
             found = if instance.of == "#{unit.name}Requirements" then same(instance)
-                    elsif instance.name == instance.of then variables(unit, instance, other) + ids(unit, instance, other)
+                    elsif instance.name == instance.of then variables(unit, instance, other) + ids(unit, instance, other) + inputs(unit, instance, other)
                     else ["#{instance.of} is used under #{instance.name ? "the name #{instance.name}" : "no name"}: write #{instance.of} == INSTANCE #{instance.of}"]
                     end
             found.map { |problem| [unit.name, instance.line, problem] }
@@ -119,6 +119,18 @@ module Pinky
           def variables(unit, instance, other)
             other.variables.keys.filter_map do |name|
               wrong(instance, name, called(unit, owner(other, name)).then { |wanted| unit.variables.key?(wanted) ? wanted : EMPTY.fetch(:variable) })
+            end
+          end
+
+          # The values to try for an input of another spec come from the .cfg too, through a constant of this one. A set that is written
+          # here would narrow it on both sides, where comparing the two shows nothing. With {}, the call that takes it never runs.
+          def inputs(unit, instance, other)
+            other.constants.keys.reject { |name| name.match?(IDS) || name == OTHERS }.filter_map do |name|
+              value = instance.with.fetch(name)
+              next if (value.form == :set && value.parts.empty?) || (value.form == :constant && !value.value.to_s.match?(IDS) && value.value != OTHERS)
+
+              wanted = unit.constants.key?("#{other.name}_#{name}") ? "" : ", and declare that constant"
+              "#{instance.of} is given something else than a constant for #{name}: write #{name} <- #{other.name}_#{name}#{wanted}"
             end
           end
 

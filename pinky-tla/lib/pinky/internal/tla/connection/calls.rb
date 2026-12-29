@@ -21,7 +21,9 @@ module Pinky
           OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
           FORM = "Pinky can't work out this form yet"
-          private_constant :NEIGHBOURS, :LISTS, :OWN_WORDS
+          # What no id is: a value that is written out, or every id at once.
+          FIXED = %i[number text set tuple constant variable operator].freeze
+          private_constant :FIXED, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
           # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
           def initialize(spec, links, homes, changed)
@@ -95,8 +97,8 @@ module Pinky
           def resting(place)
             own = place.unit.instances.select { |instance| @links.requirements?(instance.of) }.map { |instance| @whole.inside(instance, place) }
             [place, *own].flat_map do |at|
-              at.unit.definitions.select { |one| one.parameters.empty? && one.name != "Init" }.filter_map do |one|
-                number = @whole.of(one.body, at)
+              at.unit.definitions.select { |one| (one.parameters.empty? || one.name.end_with?("_ensures")) && one.name != "Init" }.filter_map do |one|
+                number = @whole.of(one.body, at.with(names: one.parameters.to_h { |name| [name, @whole.number(:taken, name)] }))
                 missing = @whole.missing(number)
                 [at.unit, one, missing] if missing.any? && rule?(number)
               end
@@ -377,6 +379,8 @@ module Pinky
             calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
             calls.each do |node|
               variable = part_of(node)
+              fixed = @kept.node(node.parts.fetch(1)) if node.parts.size > 1
+              wrong(branch, "#{shown(branch.named)} gives #{node.home}!#{node.name} something else than one id that it takes or was answered") if fixed && (FIXED.include?(fixed.form) || (fixed.form == :call && fixed.parts.empty?))
               next if variable && made_by?(node.home, variable, node.parts.fetch(0))
 
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than #{variable || "the records of one aggregate, which its second parameter names, such as pass_id for pass"}")
@@ -422,10 +426,13 @@ module Pinky
             wanted = theirs.values.flat_map(&:values).flatten.reject { |one| one.named.name == NEIGHBOURS }.group_by(&:named)
             wanted.each do |named, same|
               changed = same.flat_map { |one| changes(one.body) }.uniq
-              next if changed.empty?
-              next if here.any? { |one| one.named == named }
+              found = here.find { |one| one.named == named }
+              left = changed - (found ? changes(found.body) : [])
+              next if left.empty?
+              next wrong(environment, "no branch for #{shown(named)}, which changes #{left.join(", ")}") unless found
 
-              wrong(environment, "no branch for #{shown(named)}, which changes #{changed.join(", ")}")
+              # Another module's call is compared whole.
+              wrong(found, "#{shown(named)} leaves #{left.join(", ")} as it is, and the spec that has it says that #{shown(named)} changes it") if named.home == @root.name
             end
             here.each { |one| compare(one, expected[one.named], theirs.key?(one.named.home)) if one.named.home != @root.name }
           end
@@ -435,6 +442,10 @@ module Pinky
             return wrong(here, "#{name} is a call of #{here.named.home}, whose spec this one doesn't use, so there is nothing to compare it with. #{LATER}") unless used
             return wrong(here, "#{here.named.home} has no #{here.named.name} in its Operations") unless theirs
             return if @whole.missing(here.body).any? || !can_run?(theirs.with(line: here.line))
+
+            if here.takes.keys.sort != theirs.takes.keys.sort
+              return wrong(here, "#{name} calls its values #{here.takes.keys.join(", ")}, and #{here.named.home} calls them #{theirs.takes.keys.join(", ")}: use those names")
+            end
 
             here.takes.each { |taken, set| wrong(here, "#{name} takes #{taken} from another set than in #{here.named.home}") if theirs.takes[taken]&.then { |one| made(one) } != set }
             return if bare(here.body) == bare(theirs.body)
@@ -493,9 +504,10 @@ module Pinky
 
           def true?(node)
             return true if %i[all exists label always eventually].include?(node.form)
-            return node.parts.drop(1).any? { |part| true?(@whole.node(part)) } if node.form == :if
+            return node.parts.drop(1).any? { |part| true?(@whole.node(part)) } if %i[if case].include?(node.form)
+            return true?(@whole.node(node.parts.fetch(1))) if node.form == :operator && OWN_WORDS.include?(node.value)
 
-            node.form == :operator && %w[/\\ \\/ ~ => = /= < > <= >= \\in \\notin \\subseteq].include?(node.value)
+            node.form == :operator && %w[/\\ \\/ ~ => = /= < > <= >= \\in \\notin \\subseteq TRUE FALSE Blank].include?(node.value)
           end
         end
       end

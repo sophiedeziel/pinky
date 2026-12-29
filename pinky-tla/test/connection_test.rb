@@ -47,8 +47,16 @@ class ConnectionTest < Minitest::Test
   NEIGHBOURS = /^  \\E crew_member_ids .*?(?=^      .. UNCHANGED)/m
   ONE_NEIGHBOUR = "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"
 
+  ASKS_AND_USES = "  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n"
+  # Passes has its half of Board, as an export does.
+  THEIR_HALF = [["\nOperations ==", "\nCrossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n  /\\ UNCHANGED holder\n\nOperations =="],
+                ["Environment == FALSE", "Environment == \\E pass_id \\in PassIds_given : Crossings_Board(pass_id)"]].freeze
+
+  HALF_THERE = "a flow that is whole here, and there in part"
+
   # Written in another way, and right.
   RIGHT = {
+    HALF_THERE => [],
     "as the export writes it" => [],
     "x' = x in place of UNCHANGED" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "Passes!Renew(pass_id, rides) /\\ sailing' = sailing /\\ crew_member' = crew_member"]],
     "UNCHANGED first" => [["Passes!Renew(pass_id, rides) /\\ UNCHANGED <<sailing, crew_member>>", "UNCHANGED <<sailing, crew_member>> /\\ Passes!Renew(pass_id, rides)"]],
@@ -117,6 +125,23 @@ class ConnectionTest < Minitest::Test
     "an id of two aggregates" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ pass_id \\in DOMAIN passes_holder\n     /\\ sailing'"]], /Board takes pass_id from a set that Pinky can't work out/],
     "a new id for two aggregates" => [[["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ crew_member' = crew_member @@ (sailing_id :> [name |-> \"\"])\n  /\\ UNCHANGED <<passes_pass, passes_holder>>"]], /Schedule takes sailing_id for a new record of sailing and of crew_member/],
     "a change in the set of a \\E" => [[[HOLDS, "  /\\ \\E one \\in {passes_pass'} : one = one\n#{HOLDS}"]], /Hold says what happens to a variable inside the set of a \\E/],
+    # What storefront planted in its review of #297.
+    "a flow that leaves out what the other spec says it changes" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ pass_id \\in DOMAIN passes_pass\n     /\\ sailing'"],
+                                                                      ["     /\\ passes_pass' = passes_pass_1\n     /\\ UNCHANGED <<passes_holder", "     /\\ UNCHANGED <<passes_pass, passes_holder"]],
+                                                                     /Board leaves passes_pass as it is, and the spec that has it says that Board changes it/, THEIR_HALF],
+    "an input that is narrowed on both sides" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- {1}"], ["rides \\in Passes_Renew_rides : Passes_Renew", "rides \\in {1} : Passes_Renew"]],
+                                                  /Passes is given something else than a constant for Renew_rides: write Renew_rides <- Passes_Renew_rides/],
+    "a rule about records given as empty, in a CASE" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_case == CASE sailing = <<>> -> TRUE [] OTHER -> Passes!Holder_1\n====\n"]], /Holders_case reads Passes!holder/],
+    "a rule about records given as empty, asked by an IF" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_if == IF Passes!Holder_1 THEN TRUE ELSE FALSE\n====\n"]], /Holders_if reads Passes!holder/],
+    "a rule about records given as empty, not followed" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_open == NotFollowed(\"x\", Passes!Holder_1)\n====\n"]], /Holders_open reads Passes!holder/],
+    "a postcondition about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Board_ensures(before, after) == Passes!Holder_1\n====\n"]], /Board_ensures reads Passes!holder/],
+    "a new record that takes the place of one that is there" => [[["sailing' = sailing @@ (sailing_id :> [aboard |-> 0])", "sailing' = (sailing_id :> [aboard |-> 0]) @@ sailing"]],
+                                                                 /Schedule takes sailing_id and Pinky can't see what it does with it: a new record is sailing' = sailing @@ \(sailing_id :> …\)/],
+    "a part that is given a fixed id" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "7")]], /Hold gives Passes!UseRide_after something else than one id/],
+    "a part that is given every id" => [[[ASKS_AND_USES, ASKS_AND_USES.gsub("pass_id", "Passes!PassIds_given")]], /Hold gives Passes!UseRide_after something else than one id/],
+    "an id that nothing uses" => [[["\\in DOMAIN sailing\n  /\\ sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + cars]", "\\in DOMAIN sailing \\/ TRUE\n  /\\ sailing' = [sailing EXCEPT ![1].aboard = @ + cars]"], ["Load(sailing_id, cars) ==\n  /\\ not_found:: sailing_id", "Load(sailing_id, cars) ==\n  /\\ 1"]],
+                                  /Load takes sailing_id and Pinky can't see what it does with it/],
+    "a value under another name" => [[["Passes_Renew(pass_id, rides) == Passes!Renew(pass_id, rides)", "Passes_Renew(id, rides) == Passes!Renew(id, rides)"]], /Passes!Renew calls its values id, rides, and Passes calls them pass_id, rides: use those names/],
     # A part, and the aggregate that it is about.
     "a pass's part used on the holders" => [ON_HOLDERS, /Hold uses Passes!UseRide_after on something else than passes_pass/],
     "a part whose second parameter names nothing" => [[], /Hold uses Passes!UseRide_after on something else than the records of one aggregate/, [["UseRide_after(before, pass_id) == [before EXCEPT ![pass_id]", "UseRide_after(before, card_id) == [before EXCEPT ![card_id]"]]],
@@ -169,7 +194,7 @@ class ConnectionTest < Minitest::Test
   }.freeze
 
   def test_the_connection_is_worked_out_and_each_mistake_is_named
-    read = variants(**RIGHT.transform_values { |mine| [mine, []] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
+    read = variants(**RIGHT.to_h { |name, mine| [name, [mine, name == HALF_THERE ? THEIR_HALF : []]] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
     modules = app(APP)
     connections = read.transform_values { |spec| TLA::Connection.new(spec, modules) }
     RIGHT.each_key do |name|
@@ -418,7 +443,7 @@ class ConnectionTest < Minitest::Test
       (defined(text).to_a - defined(right).to_a).map { |name, written| defined(right).key?(name) ? written.sub(name) { "#{name}__#{at}" } : written }
     end
     declared = texts.values.flat_map { |text| variables(text) }.uniq
-    write("#{file}.tla", right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.join("\n")}\n====" })
+    write("#{file}.tla", right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.uniq.join("\n")}\n====" })
     texts
   end
 

@@ -25,6 +25,7 @@ module Pinky
           LISTS: Array[String]
           LATER: String
           FORM: String
+          FIXED: Array[Symbol]
           OWN_WORDS: Array[String]
 
           @spec: Spec

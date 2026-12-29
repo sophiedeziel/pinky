@@ -37,6 +37,7 @@ module Pinky
           def extended: (Spec::Unit unit) -> Array[problem]
           def strangers: (Spec::Unit unit) -> Array[problem]
           def variables: (Spec::Unit unit, Spec::Instance instance, Spec::Unit other) -> Array[String]
+          def inputs: (Spec::Unit unit, Spec::Instance instance, Spec::Unit other) -> Array[String]
           def ids: (Spec::Unit unit, Spec::Instance instance, Spec::Unit other) -> Array[String]
           def others: (Spec::Instance instance, Array[String] rest) -> String?
           def union: (Spec::Expression value) -> Array[String]?
