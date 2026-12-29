@@ -121,6 +121,7 @@ module Pinky
         end
 
         def self.write(folder, files, name)
+          # escape: Steep needs the type of an empty Hash.
           made = {} #: Hash[String, File::Stat]
           FileUtils.mkdir_p(full(folder))
           files.each { |file, text| create(file, text, made) or raise exists(file, name) }
