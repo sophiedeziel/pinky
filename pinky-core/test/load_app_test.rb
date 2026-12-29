@@ -81,10 +81,10 @@ class LoadAppTest < Minitest::Test
   end
 
   # The app doesn't load, and the message says where and what to do.
-  def assert_refused(problem, next_step)
+  def assert_refused(problem, next_step, flags: [], env: {})
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     code = "begin; require './app'; rescue ArgumentError => e; puts e.message; exit 3; end"
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", code, chdir: @folder)
+    out, err, status = Open3.capture3(env, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
 
     assert_equal 3, status.exitstatus, out + err
     assert_match(problem, out)
@@ -329,6 +329,105 @@ class LoadAppTest < Minitest::Test
     assert_includes out, "Loaded before it: nothing."
   end
 
+  # Each `Next:` is followed, and the app then loads (#106).
+  def test_a_shared_constant_left_in_one_class_s_file_goes_in_the_module_s_file
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    void = "class Void < Pinky::Operation\n  creates Pass\n  emits PassIssued\n  input { field :rides, Integer, max: MOST }\n" \
+           "  def decide(input) = [PassIssued.new(rides: input.rides)]\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    open_module "app/passes/operations/void.rb", "Passes", void
+    # Beside the class, and inside it.
+    ["MOST = 9\n#{zone}", zone.sub("\n", "\n  MOST = 9\n")].each do |holding|
+      module_file "Passes", exposes
+      open_module "app/passes/operations/zone.rb", "Passes", holding
+      assert_refused(%r{app/passes/operations/void\.rb names Passes::Void::MOST, which isn't loaded yet\.},
+                     "Next: move MOST from app/passes/operations/zone.rb to the module's file, app/passes.rb. Every class of the module then finds it as MOST.")
+
+      module_file "Passes", "#{exposes}  MOST = 9\n"
+      open_module "app/passes/operations/zone.rb", "Passes", zone
+      run_app
+    end
+  end
+
+  def test_a_small_letter_name_is_a_shared_constant_only_when_it_is_data
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  ROW = Row\n  reads Pass\nend\n"
+    { "Row = Data.define(:rides)" => "move Row from app/passes/operations/zone.rb", "Row = Class.new(Pinky::Operation)" => "move the class in" }.each do |line, advice|
+      open_module "app/passes/operations/zone.rb", "Passes", "#{line}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
+      assert_refused(/names Passes::Void::Row, which isn't loaded yet/, advice)
+    end
+  end
+
+  # --disable-gems, so that the Prism which ships with Ruby reads the files, and not the newer one of this bundle.
+  SHIPPED_PRISM = { flags: ["--disable-gems"], env: { "RUBYOPT" => nil, "RUBYLIB" => nil } }.freeze
+
+  def test_a_constant_that_is_only_text_is_not_told_to_move
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    moved = "Next: move MOST from app/passes/operations/zone.rb to the module's file"
+    {
+      "NOTE = <<~TEXT\n  MOST = 9 is what the old docs said\nTEXT\n#{zone}" => "Next: move the class in",
+      "=begin\nMOST = 9\n=end\n#{zone}" => "Next: move the class in",
+      "MOST = 9\nclass (\n" => "Next: move the class in",
+      "MOST = 9\n#{zone}" => moved,
+      "MOST, LEAST = 9, 1\n#{zone}" => moved,
+      "MOST ||= 9\n#{zone}" => moved
+    }.each do |holding, advice|
+      open_module "app/passes/operations/zone.rb", "Passes", holding
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, advice, **SHIPPED_PRISM)
+    end
+  end
+
+  # `Order::MOST` asks Order for it, so moving a MOST that another class holds wouldn't help, for a class or a module.
+  def test_a_qualified_name_read_from_another_file_moves_nothing
+    ferry
+    open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  MOST = 9\n  reads Pass\nend\n"
+    { "Pass::MOST" => "Passes::Pass::MOST", "Shelf::MOST" => "Passes::Shelf::MOST" }.each do |read, missing|
+      module_file "Passes", "  exposes :issue, :show_pass\n  module Shelf\n  end\n"
+      open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = #{read}\n  reads Pass\nend\n"
+      assert_refused(/names #{missing}, which isn't loaded yet/, "Next: move the class in", **SHIPPED_PRISM)
+    end
+  end
+
+  def test_a_nested_class_s_own_constant_is_not_shared
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    nested = "class Zone < Pinky::Operation\n  class Row\n    MOST = 9\n  end\n  reads Pass\nend\n"
+    [["app/passes/operations/zone.rb", "module Passes\n#{nested}end\n"],
+     ["app/passes/operations/zone.rb", "module Passes\n  module Shelf\n    MOST = 9\n  end\n  class Zone < Pinky::Operation\n    reads Pass\n  end\nend\n"],
+     ["app/passes/operations/zone.rb", nested.sub("class Zone", "class Passes::Zone").sub("  reads Pass\n", "")]].each do |path, text|
+      write path, text
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, "Next: move the class in", **SHIPPED_PRISM)
+    end
+    write "app/passes/operations/zone.rb", "class Passes::Zone < Pinky::Operation\n  MOST = 9\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb", **SHIPPED_PRISM)
+  end
+
+  # The file that sorts first only has it as text.
+  def test_the_file_that_assigns_the_constant_is_named
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/rename.rb", "Passes", "class Rename < Pinky::Operation\n  NOTE = <<~TEXT\n    MOST = 100\n  TEXT\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  MOST = 9\n  reads Pass\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb", **SHIPPED_PRISM)
+  end
+
+  def test_a_class_in_the_module_s_file_that_names_a_kind
+    ferry
+    issue = File.read(File.join(@folder, "app/passes/operations/issue.rb")).lines[1..-2].join
+    FileUtils.rm(File.join(@folder, "app/passes/operations/issue.rb"))
+    exposes = "  exposes :issue, :show_pass\n"
+    module_file "Passes", "#{exposes}#{issue}"
+    assert_refused(%r{app/passes\.rb names Passes::Issue::Pass, which isn't loaded yet\.},
+                   "Next: move Passes::Issue, an operation, to app/passes/operations/issue.rb.")
+
+    module_file "Passes", exposes
+    open_module "app/passes/operations/issue.rb", "Passes", issue
+    run_app
+  end
+
   def test_a_class_written_with_its_module_s_name_in_front
     ferry
     write "app/passes/operations/void.rb", "class Passes::Void < Pinky::Operation\n  reads Pass\nend\n"
@@ -527,6 +626,19 @@ class LoadAppTest < Minitest::Test
     open_module "app/passes/flows/refund.rb", "Passes", "class Refund < Pinky::Flow\n  part Nope\nend\n"
 
     assert_refused(%r{\Aapp/passes/flows/refund\.rb names Passes::Refund::Nope}, "app/passes/flows/refund.rb")
+  end
+
+  # Ruby lists constants in an order that depends on its version and on which name it saw first (#238). Of modules whose
+  # names have one file, the app gets the same one all the same.
+  def test_of_modules_that_have_one_file_the_same_one_is_found
+    names = %w[ABTest AB_Test AbTest Ab_Test]
+    found = names.permutation.first(12).map do |order|
+      write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::Module\nend\n" }.join)
+      out, = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
+      out
+    end
+
+    assert_equal ["ABTest"], found.uniq
   end
 
   def test_limits_are_a_plain_module

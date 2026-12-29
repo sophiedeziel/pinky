@@ -1,0 +1,7 @@
+# Standard libraries whose signatures these refer to.
+dependencies:
+  - name: digest
+  - name: fileutils
+  - name: net-http
+  - name: openssl
+  - name: tmpdir

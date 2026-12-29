@@ -35,9 +35,9 @@ module Pinky
 
         def initialize: (answers given_answers, max_questions: Integer) -> void
         def yes?: (term condition) -> bool
-        def stop: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> bot
+        def stop: (String reason, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> bot
         def kept: () -> bot
-        def note: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
+        def note: (String reason, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> NoTranslation
         def write: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
         def note_stopped: (Stopped | StoppedElsewhere stopped) -> void
         def finish: () -> void

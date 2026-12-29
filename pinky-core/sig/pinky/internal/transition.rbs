@@ -23,12 +23,20 @@ module Pinky
         def message: (singleton(Operation) operation) -> String
       end
 
-      class BrokenRule < Violation
+      # What the violation itself has, which Steep doesn't take from the module's self type.
+      interface _Message
+        def message: () -> String
+      end
+
+      module BrokenRule : Violation
+        include _Message
+
         attr_reader rule: Rule | Machine
         attr_reader by: singleton(Operation) | singleton(Flow)
         attr_reader rules: Array[Rule | Machine]
 
-        def initialize: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow), ?rules: Array[Rule | Machine]) -> void
+        def self.violation: (String message, rule: Rule | Machine, by: singleton(Operation) | singleton(Flow), rules: Array[Rule | Machine]) -> (Violation & BrokenRule)
+        def broken: (Rule | Machine rule, singleton(Operation) | singleton(Flow) by, Array[Rule | Machine] rules) -> self
       end
 
       @operation: singleton(Operation)
@@ -39,6 +47,7 @@ module Pinky
       def unguarded: (Aggregate? before, Input input, ?only: (Rule | Machine)?) -> (Accepted | Broken | Refusal)
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
       def broken_rules: (Aggregate? before, Aggregate after, Input input, ?(Rule | Machine)? only) -> Array[Rule]
+      def refusal: (Guard guard) -> Refusal
 
       private
 
@@ -52,7 +61,6 @@ module Pinky
       def broken: (Array[Rule] rules) -> Broken
       def wrong_move: (Machine machine, Aggregate? state, Event event) -> Broken
       def let_through: (Symbol? code) -> String?
-      def refusal: (Guard guard) -> Refusal
       def decide: (Array[Aggregate | Input] given) -> Array[Event]
       # escape: as for Answer#value.
       def read: (Aggregate state) -> Hash[Symbol, untyped]

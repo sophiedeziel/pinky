@@ -17,11 +17,20 @@ module Pinky
         # In seconds, for one question. Only for a Z3 that stops responding. IO#timeout would do, but it can crash
         # Ruby 3.3 ("[BUG] rb_sys_fail_path_in").
         TIMEOUT = 120
+        AGAIN = "run the check again when the machine is less busy"
         # Replaces what an equality defines before solving. In the prototype, two questions about a refund went from
         # unfinished after 20 seconds to settled at once (docs/design/proofs.md, "A deterministic limit").
         CHECK = "(check-sat-using (then simplify solve-eqs smt))"
         OUT_OF_WORK = /canceled|resource limit/
         private_constant :CHECK, :OUT_OF_WORK
+
+        # The first failure that another run may not have, or nil: Z3's clock ran out, or a clock or another thread stopped a
+        # walk. Z3's limit of work isn't one, nor that it gives up: it does so on the same questions on every machine.
+        attr_reader :unsteady
+
+        # The paths that stopped a walk, each with what the walk was about (`about`), or nil for a step of the induction
+        # (#236).
+        attr_reader :stops
 
         def self.open(command: "z3", max_work: MAX_WORK, timeout: TIMEOUT)
           solver = new(command:, max_work:, timeout:)
@@ -36,6 +45,47 @@ module Pinky
           @command = command
           @max_work = max_work
           @timeout = timeout
+          @unsteady = nil
+          @about = nil
+          @unnoted = false
+          @stops = []
+        end
+
+        # Notes that the walks of the block are about this operation or aggregate, and no step of the induction: they look
+        # for what checks nothing.
+        def about(subject)
+          @about = subject
+          yield
+        ensure
+          @about = nil
+        end
+
+        # A walk that stopped, or one that was never started. What comes after wasn't followed (#236).
+        def stopped(path) = (@stops << [@about, path] unless @unnoted)
+
+        # Notes no stop in the block: for a look that a clock may cut short (Vacuity#keeps_a_rule?). Which walks it makes, and
+        # how far each gets, depends on how busy the machine is, so a level that rested on them would change with it (#236).
+        def unnoted
+          @unnoted = true
+          yield
+        ensure
+          @unnoted = false
+        end
+
+        # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
+        # only want a yes or a no.
+        def paths(*unknowns, &code)
+          Exploration.paths(*unknowns, &code).each do |path|
+            outcome = path.outcome
+            # In a look for what checks nothing, an error after an unknown value was put into words hides the rest as a
+            # stop does. The induction notes its own once Z3 has said that some values take the path (#236).
+            outcome = outcome.written if outcome.is_a?(Raised) && @about
+            next unless outcome.is_a?(NoTranslation)
+
+            @unsteady ||= outcome if outcome.unsteady
+            # Whether any values take it is asked later: a walk may be inside a time limit, and a question to Z3 mustn't be.
+            stopped(path.with(outcome:))
+          end
         end
 
         # Can all the conditions hold at once? Satisfiable, Unsatisfiable or Unsettled.
@@ -46,7 +96,9 @@ module Pinky
             answered = true
             answer
           rescue Timeout::Error
-            Unsettled.new("Z3 took more than #{@timeout} seconds")
+            late = Unsettled.new(reason: "Z3 took more than #{@timeout} seconds", next_step: AGAIN)
+            @unsteady ||= late
+            late
           ensure
             # What Z3 still has to say must never be read as the answer to the next question.
             close unless answered

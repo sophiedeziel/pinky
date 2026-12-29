@@ -210,6 +210,12 @@ module Pinky
         path = failed_in(source, error)
         next_step = if compact
                       "open the module, then the class: module #{home}, and the class inside it."
+                    elsif (misplaced = in_module_file(source, path, missing))
+                      misplaced
+                    elsif (written = shared_constant(source, path, missing))
+                      name = missing.split("::").last
+                      "move #{name} from #{written} to the module's file, app/#{source.home}.rb. " \
+                      "Every class of the module then finds it as #{name}."
                     elsif source.kind.is_a?(Symbol)
                       "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
                     else
@@ -226,9 +232,80 @@ module Pinky
         raise wrong, cause: nil
       end
 
+      # What to do when it is a class of a kind, written in the module's file, that names what isn't loaded yet: the class
+      # is what has to move (#106). None for any other code there.
+      def in_module_file(source, path, missing)
+        home, name, *deeper = missing.split("::")
+        mod = module_of(source.home)
+        return unless source.kind == :module && path == source.path && mod && home == mod.to_s && name && deeper.any?
+
+        found = mod.const_get(name, false) if mod.const_defined?(name, false)
+        kind = KINDS.find { |each_kind| found < each_kind.base } if found.is_a?(::Class)
+        "move #{found}, #{kind.one}, to #{Layout.place(kind, mod.to_s, name.to_s)}." if kind
+      end
+
+      # The file of the module's folder that gives the missing constant its value, if one does: classes share it, so it goes
+      # in the module's file (#106). Read from the file, since it may not be loaded yet.
+      def shared_constant(source, path, missing)
+        *inside, name = missing.split("::")
+        return unless name && inside.first && Names.snake(inside.fetch(0)).name == source.home
+        # `Order::MOST`, read from another file than Order's, asks Order for it, and the module's file wouldn't help.
+        return if inside.size > 1 && !written_in?(inside.join("::"), path)
+
+        folder = "app/#{source.home}"
+        return unless File.directory?("#{@folder}/#{folder}")
+
+        files(folder).find { |file| assigns?(file, name) }
+      end
+
+      def written_in?(constant, path)
+        file = Object.const_source_location(constant)&.first
+        file ? File.identical?(file, "#{@folder}/#{path}") : false
+      end
+
+      # Whether the file's code assigns the constant where the classes of a module could share it: at the top, in a module's
+      # body, or in the body of a class of the module. Not a nested class's own, nor text such as a heredoc or what is
+      # between =begin and =end. A name with a small letter counts only for a Data or a Struct, since
+      # `RecordOffline = recording(:offline)` may be an operation. Not for a file that doesn't parse.
+      def assigns?(path, name)
+        text = File.read("#{@folder}/#{path}", encoding: "UTF-8")
+        return false unless text.include?(name)
+
+        # Only here, where the load has failed: no app pays for it otherwise.
+        require "prism"
+        parsed = Prism.parse(text)
+        return false unless parsed.success?
+
+        shared_nodes(parsed.value.statements, 0).any? do |node|
+          case node
+          when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode
+            node.name.name == name && (!name.match?(/[a-z]/) || node.value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/))
+          when Prism::MultiWriteNode
+            !name.match?(/[a-z]/) && node.lefts.any? { |left| left.is_a?(Prism::ConstantTargetNode) && left.name.name == name }
+          else
+            false
+          end
+        end
+      end
+
+      # The statements of a file, of its module's body and of the bodies of the module's classes. `depth` counts the names
+      # around them: 1 in `module Passes`, 2 in a class of it, however the two are written.
+      def shared_nodes(statements, depth)
+        # escape: a file with no statements has none to give.
+        body = statements.is_a?(Prism::StatementsNode) ? statements.body : [] #: Array[Prism::Node]
+        body.flat_map do |node|
+          next [node] unless node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::ClassNode)
+
+          inner = depth + node.constant_path.slice.delete_prefix("::").split("::").size
+          deepest = node.is_a?(Prism::ClassNode) ? 2 : 1
+          inner > deepest ? [] : shared_nodes(node.body, inner)
+        end
+      end
+
       # The Pinky module whose folder is `home`, if there is one.
       def module_of(home)
-        Object.constants.each do |name|
+        # Sorted, since Ruby's own order isn't the same on every version, and two names can have one file (#238).
+        Object.constants.sort.each do |name|
           next unless Names.snake(name).name == home
 
           found = Object.const_get(name)
