@@ -23,6 +23,7 @@ module Pinky
                                "add refusal: :your_code beside it, or remove next:."
         end
         Rule.check_level(accept)
+        Rule.check_reason(sentence.inspect, accept, because)
       end
     end
 
@@ -35,6 +36,14 @@ module Pinky
 
       Internal.misdeclared "accept: is one of #{Rule::LEVELS.map(&:inspect).join(", ")}, got #{level.inspect}",
                            "write one of these levels, or remove accept:."
+    end
+
+    # Raises for a reason that nothing would use: `because` says why the app accepts a lower level.
+    def Rule.check_reason(rule, level, because)
+      return if level || because.nil?
+
+      Internal.misdeclared "#{rule} has a because: but no accept: to go with it",
+                           "add accept: with the level you settle for, such as accept: :searched, or remove because:."
     end
   end
 end

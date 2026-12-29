@@ -80,12 +80,13 @@ aggregate in the run, and ids that name none.
 ## Who reads it
 
 `pnk check`, `pnk explain` and `pnk export tla` read the `pinky.yml` of the current folder. `pnk console` and the app itself
-don't. No option and no environment variable changes a setting. A file with another name, such as `pinky.yaml`, isn't
-read, and nothing says so.
+don't. No option and no environment variable changes a setting. A file named `pinky.yaml` stops these commands, since its
+settings would seem to be used. A file with any other name isn't read, and nothing says so.
 
 ## What a mistake prints
 
-A mistake stops the command with exit code 2, so that it never passes for the default. The message gives the line:
+A mistake stops the command with exit code 2, so that it never passes for the default. For a mistake in the file, the
+message gives the line:
 
 ```text
 pinky.yml, line 2: Pinky knows no key step: under search:. Did you mean steps:?
@@ -101,6 +102,7 @@ Next: write one of steps:, per_kind:, states:, values:, modules:, or remove the 
 | A key written twice | `steps: is written twice under search:, also at line 2.` |
 | A value where keys belong | `search: holds "6", and no keys.` |
 | A key in quotes | `a key under search: isn't a plain name.` |
+| A file named `pinky.yaml` | `Pinky reads pinky.yml, and not pinky.yaml.` |
 | A file that isn't YAML | `pinky.yml can't be read as YAML: …, at line 2.` |
 
 **Decided in:** [RFC 0012](../../rfc/0012-search-bounds.md)
