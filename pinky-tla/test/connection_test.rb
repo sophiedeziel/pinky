@@ -52,6 +52,11 @@ class ConnectionTest < Minitest::Test
   THEIR_HALF = [["\nOperations ==", "\nCrossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n  /\\ UNCHANGED holder\n\nOperations =="],
                 ["Environment == FALSE", "Environment == \\E pass_id \\in PassIds_given : Crossings_Board(pass_id)"]].freeze
 
+  # Sell asks for the holder through two definitions, and Register asks a rule. Nothing uses Holder_for.
+  MORE_ABOUT_HOLDERS = "records given as empty, that the other spec reads in many ways"
+  ABOUT_HOLDERS = [["\nSell(pass_id, holder_id) ==\n  /\\ not_found:: holder_id \\in DOMAIN holder", "\nHolder_known(holder_id) == holder_id \\in DOMAIN holder\n\nHolder_asked(holder_id) == Holder_known(holder_id)\n\nSell(pass_id, holder_id) ==\n  /\\ Holder_asked(holder_id)"],
+                   ["\nRegister(holder_id) ==\n", "\nRegister(holder_id) ==\n  /\\ \\A one \\in DOMAIN holder : Holder_2\n"], ["\nRenew(", "Holder_2 == \\A holder_id \\in DOMAIN holder : holder[holder_id].status # \"\"\n\nRenew("],
+                   ["====\n", "Holder_for(one) == one \\in DOMAIN holder\nHolder_stays == [][\\A one \\in DOMAIN holder : one \\in DOMAIN holder']_holder\n====\n"]].freeze
   HALF_THERE = "a flow that is whole here, and there in part"
 
   # Written in another way, and right.
@@ -137,6 +142,10 @@ class ConnectionTest < Minitest::Test
     "a flow that leaves out what the other spec says it changes" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ pass_id \\in DOMAIN passes_pass\n     /\\ sailing'"],
                                                                       ["     /\\ passes_pass' = passes_pass_1\n     /\\ UNCHANGED <<passes_holder", "     /\\ UNCHANGED <<passes_pass, passes_holder"]],
                                                                      /Board leaves passes_pass as it is, and the spec that has it says that Board changes it/, THEIR_HALF],
+    "an input that is given ids" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- Passes_PassIds_elsewhere"], ["rides \\in Passes_Renew_rides : Passes_Renew", "rides \\in Passes_PassIds_elsewhere : Passes_Renew"]],
+                                     /Passes is given something else than a constant for Renew_rides/],
+    "an input that is given the ids of other kinds" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- OtherKinds"], ["rides \\in Passes_Renew_rides : Passes_Renew", "rides \\in OtherKinds : Passes_Renew"]],
+                                                        /Passes is given something else than a constant for Renew_rides/],
     "an input that is narrowed on both sides" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- {1}"], ["rides \\in Passes_Renew_rides : Passes_Renew", "rides \\in {1} : Passes_Renew"]],
                                                   /Passes is given something else than a constant for Renew_rides: write Renew_rides <- Passes_Renew_rides/],
     "a rule about records given as empty, in a CASE" => [[*WITHOUT_HOLDERS, ["====\n", "Holders_case == CASE sailing = <<>> -> TRUE [] OTHER -> Passes!Holder_1\n====\n"]], /Holders_case reads Passes!holder/],
@@ -205,6 +214,7 @@ class ConnectionTest < Minitest::Test
     "neighbours that change what has a spec" => [[["      /\\ UNCHANGED <<sailing, passes_pass, passes_holder>>", "      /\\ passes_pass' = <<>>\n      /\\ UNCHANGED <<sailing, passes_holder>>"]], /Neighbours_change changes passes_pass, whose own spec says/],
     "neighbours that are silent about a variable" => [[["UNCHANGED <<sailing, passes_pass, passes_holder>>", "UNCHANGED <<sailing, passes_pass>>"]], /Neighbours_change doesn't say what happens to passes_holder/],
     "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="]], /Passes_UseRide_allowed is a copy of a part/],
+    MORE_ABOUT_HOLDERS => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder/, ABOUT_HOLDERS],
     "a call that needs records given as empty" => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder.*which this spec doesn't have/],
     "a rule about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders == Passes!Holder_1\n====\n"]], /Holders reads Passes!holder, which this spec doesn't have, so it can't check it/]
   }.freeze
@@ -228,6 +238,8 @@ class ConnectionTest < Minitest::Test
     without = connections.fetch("a call that needs records given as empty")
 
     assert_equal ["Passes!Holder_1"], without.unchecked
+    # What only an action uses is asked of the action, and a rule stays one when an action uses it too.
+    assert_equal %w[Passes!Holder_1 Passes!Holder_2 Passes!Holder_for Passes!Holder_stays], connections.fetch(MORE_ABOUT_HOLDERS).unchecked.sort
     refute_match(/Register/, assert_no_answer(/Sell/) { without.check("spec") }, "it changes holders alone, which aren't here")
     assert_no_answer(/Next: write these the way that pnk export tla does/) { connections.fetch("neighbours with no ids").check("spec") }
   end
