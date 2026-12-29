@@ -41,7 +41,32 @@ module Pinky
       to ? expose_to_flows(names) : expose_to_everyone(names)
     end
 
+    # What a caller passes to one of the calls exposed to everyone, by name, in the order a call judges it (RFC 0020):
+    # `Passes.inputs(:use_rides)` gives `{pass_id: {type: Pinky::Id, of: "Passes::Pass"}, rides: {type: Integer, min: 1}}`.
+    def inputs(name)
+      refuse_inputs(name) unless exposes.include?(name)
+
+      Internal.inputs(operation(name)).to_h { |field| [field.name, field.to_caller] }.freeze
+    end
+
     private
+
+    # A call that exists and isn't exposed gets the same answer as one that doesn't exist, so nothing private is given away.
+    def refuse_inputs(name)
+      if exposes(to: :flows).include?(name)
+        Internal.misdeclared "#{self} exposes #{name} to flows only, so nobody can call it alone",
+                             "ask for the inputs of a flow that uses it."
+      end
+      if exposes.empty?
+        Internal.misdeclared "#{self} exposes no call to everyone",
+                             "name the calls that anyone may make in its exposes line."
+      end
+
+      meant = Internal::Names.closest(name, exposes)
+      written = name.is_a?(Symbol) ? name.name : name.inspect
+      raise ArgumentError, "#{self} exposes no call #{written}.#{" Did you mean #{meant}?" if meant}\n" \
+                           "Next: write one of the calls it exposes: #{exposes.join(", ")}."
+    end
 
     def expose_to_everyone(names)
       @exposes = shown = show("exposes", "exposes", names, @exposes)
