@@ -13,7 +13,7 @@
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
-  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`)
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186)
 
 ## Summary
 
@@ -757,7 +757,8 @@ calls. The state is named by its aggregate.
 **What goes in:**
 
 1. the aggregate, with its fields, its statuses and its invariants;
-2. every operation and flow that writes it;
+2. every operation and flow that writes it, and every flow of its own module that reads it and writes only other modules'
+   aggregates: a flow is in the spec of the module that declares it (see "Flows"), and only there is it whole;
 3. the other aggregates that those flows read or write;
 4. the same again for each of those, until nothing new comes. It stops at the module's boundary.
 
