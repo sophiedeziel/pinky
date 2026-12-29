@@ -91,7 +91,7 @@ class ConnectionTest < Minitest::Test
     "a second change inside a CASE" => [[[HOLDS, "  /\\ (CASE TRUE -> passes_pass' = <<>>)\n#{HOLDS}"]], /Hold says what happens to a variable inside a CASE/],
     "a second change inside a ~" => [[[HOLDS, "  /\\ ~(passes_pass' = <<>>)\n#{HOLDS}"]], /Hold says what happens to a variable inside a ~/],
     "a change that a condition has a name for" => [[[HOLDS, "  /\\ gone:: passes_pass' = <<>>\n#{HOLDS}"]], /Hold says what happens to a variable inside a condition/],
-    "a change that depends on another one" => [[["sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + 1]", "sailing' = [sailing EXCEPT ![sailing_id].aboard = Cardinality_of(passes_pass')]"], ["\nBoard(", "Cardinality_of(all) == IF all = <<>> THEN 0 ELSE 1\n\nBoard("]], /Board says what happens to a variable inside the new value of another variable/],
+    "a change that depends on another one" => [[["sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + 1]", "sailing' = [sailing EXCEPT ![sailing_id].aboard = Cardinality_of(passes_pass')]"], ["\nBoard(", "\nCardinality_of(all) == IF all = <<>> THEN 0 ELSE 1\n\nBoard("]], /Board says what happens to a variable inside the new value of another variable/],
     "a change in a LET" => [[[HOLDS, "  /\\ (LET gone == passes_pass' = <<>> IN gone)\n#{HOLDS}"]], /Hold says twice what happens to passes_pass/],
     "a change in one way of two" => [[[HOLDS, "  /\\ (sailing_id = 1 \\/ crew_member' = <<>>)\n#{HOLDS}"]], /Hold says twice what happens to crew_member/],
     # Whose id it is, and every one of them.
@@ -124,6 +124,12 @@ class ConnectionTest < Minitest::Test
     "a rule that isn't written, and is false" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", FALSE)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
     "a rule that isn't written, and says something" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", sailing = <<>>)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
     "a rule that isn't written, and says nowhere" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(12, TRUE)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "a rule that isn't written, turned round" => [[["  /\\ record.name # \"\"", "  /\\ (record.name # \"\" => ~NotFollowed(\"app/crew.rb:14\", TRUE))"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "a rule that isn't written, as a way out of one that is" => [[["  /\\ record.name # \"\"", "  /\\ (record.name # \"\" \\/ NotFollowed(\"app/crew.rb:14\", TRUE))"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
+    "neighbours that stop after a step" => [[["  /\\ record.name # \"\"", "  /\\ (record.name = \"\" \\/ TLCGet(\"level\") = 1)"]], /Neighbours_change asks TLC how far it is/],
+    "a call that stops after a step" => [[[HOLDS, "  /\\ TLCGet(\"level\") = 1\n#{HOLDS}"]], /Hold asks TLC how far it is/],
+    "a part whose result is thrown away" => [[["     /\\ passes_pass' = passes_pass_1\n     /\\ UNCHANGED <<passes_holder", "     /\\ passes_pass_1 = passes_pass_1\n     /\\ UNCHANGED <<passes_pass, passes_holder"]], /Board uses Passes!UseRide_after and keeps nothing of it/],
+    "an aggregate of the app among what is outside" => [[["\nBoard(", "\nOutside == <<crew_member>>\n\nBoard("]], /crew_member is in Outside, and it is an aggregate of the app/],
     "a NotFollowed of its own" => [[], /Passes\.tla:\d+: it has a NotFollowed of its own/, [["\nRenew(", "NotFollowed(where, value) == FALSE\n\nRenew("]]],
     # Next.
     "a filter in Next" => [[["Next == Operations \\/ Environment", "Next == (Operations \\/ Environment) /\\ sailing = <<>>"]], /Next has to be Operations \\\/ Environment, and nothing else/],

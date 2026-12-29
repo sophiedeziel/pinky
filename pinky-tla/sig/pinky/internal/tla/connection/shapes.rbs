@@ -40,6 +40,7 @@ module Pinky
           def record_set?: (Integer number) -> bool
           def about?: (Integer condition, Array[change] used) -> bool
           def only?: (Integer condition, Integer new) -> bool
+          def alone: (Integer condition) -> Array[Integer]
           def unwritten?: (Integer number) -> bool
           def one?: (Integer new) -> bool
           def listed_all: (Integer number) -> Array[Integer]

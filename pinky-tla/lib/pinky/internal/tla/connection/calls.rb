@@ -343,6 +343,10 @@ module Pinky
 
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than #{variable || "the records of one aggregate, which its second parameter names, such as pass_id for pass"}")
             end
+            kept = effects(@kept, branch.kept).flat_map { |effect| @kept.all(@kept.node(effect).parts.fetch(1)) }
+            calls.select { |node| node.name.end_with?("_after") && !kept.include?(node) }.each do |node|
+              wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} and keeps nothing of it: write #{part_of(node) || "its variable"}' = …")
+            end
             allowed, others = calls.partition { |node| node.name.end_with?("_allowed") }
             allowed &= asked_for(branch.kept) # One inside a ~ or a \/ isn't asked.
             others.each do |node|

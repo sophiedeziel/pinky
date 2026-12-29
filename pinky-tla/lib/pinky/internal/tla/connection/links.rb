@@ -96,6 +96,9 @@ module Pinky
           def strangers(unit)
             return [] if requirements?(unit.name)
 
+            inside = outside(unit).select { |variable| owner(unit, variable).then { |owned| owned.home == unit.name ? @kinds.include?(owned) : known?(owned) } }
+            return inside.map { |variable| [unit.name, unit.variables.fetch(variable, 1), "#{variable} is in Outside, and it is an aggregate of the app: take it out of there"] } if inside.any?
+
             (unit.variables.keys - outside(unit)).filter_map do |variable|
               owned = owner(unit, variable)
               next if owned.home == unit.name || known?(owned)

@@ -73,7 +73,7 @@ module Pinky
             return ["takes a value from a set that no change uses", []] if opened.sort != used.flat_map { |_, _, sets| sets }.sort
 
             open = others.flat_map { |part| @whole.reached(part) }.select { |part| @whole.operator?(part, OPEN) }.uniq
-            return ["has a #{OPEN} that isn't #{OPEN}(\"where\", TRUE)", []] unless open.all? { |part| unwritten?(part) }
+            return ["has a #{OPEN} that isn't #{OPEN}(\"where\", TRUE)", []] unless (open - others.flat_map { |part| alone(part) }.select { |part| unwritten?(part) }).empty?
             return ["has a condition that isn't about the new records", []] unless others.all? { |part| about?(part, used) }
 
             single = changes.filter_map { |variable, made| variable if made && one?(made.fetch(0)) }
@@ -88,6 +88,7 @@ module Pinky
           def elsewhere(number, where)
             nodes = @whole.all(number)
             return "says what happens to a variable inside #{where}" if nodes.any? { |node| SAYS.include?(node.form) }
+            return "asks TLC how far it is, with TLCGet, so it can be off after the first steps" if nodes.any? { |node| node.value == "TLCGet" }
 
             "has a form that no action has" if nodes.any? { |node| NEVER.include?(node.form) }
           end
@@ -211,6 +212,12 @@ module Pinky
             return false unless any && field && made && @whole.operator?(condition, "\\in") && @whole.node(field).form == :field && @whole.operator?(made, "\\cup")
 
             (@whole.node(any).parts - @whole.node(made).parts).empty?
+          end
+
+          # The conditions in this one that each have to hold: itself, or those of its \A.
+          def alone(condition)
+            node = @whole.node(condition)
+            node.form == :all ? listed_all(node.parts.fetch(1)) : [condition]
           end
 
           # NotFollowed("app/crew.rb:12", TRUE), by which the export says that it couldn't write a rule. It is always true.
