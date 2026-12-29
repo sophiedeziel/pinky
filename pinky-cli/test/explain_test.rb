@@ -67,6 +67,17 @@ class ExplainTest < Minitest::Test
     assert_match(/^  Searched up to 5 steps, .* No run broke these\..*\n    every passenger who boards uses one ride \(BoardWithPass\)$/, out)
   end
 
+  # Nobody can call what is exposed to flows alone, so it isn't among what anyone can call.
+  def test_what_only_flows_can_use_is_apart
+    app("test/support/ferry")
+    out, = explain("Passes")
+    anyone, flows = out.split("What only a flow can use:")
+
+    assert_match(/What anyone can call:\n\n  Passes\.issue/, anyone)
+    refute_match(/^  Passes\.use_rides/, anyone)
+    assert_equal ["Passes.use_rides"], flows.scan(/^  (Passes\.\w+)/).flatten
+  end
+
   # What it refuses with, and what to do next, are what a call is given.
   def test_what_it_says_of_a_refusal_is_what_a_call_gives
     app("template")
