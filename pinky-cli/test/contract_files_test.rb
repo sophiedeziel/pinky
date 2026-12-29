@@ -234,9 +234,10 @@ class ContractFilesTest < Minitest::Test
     assert_match(%r{PDFExport and PdfExport would have the same file, contracts/pdf_export\.json\.\nNext: rename one}, error.message)
   end
 
-  # Too many constants, each naming the one before, for Ruby's stack: no answer, and no crash.
+  # Too many constants, each naming the one before, for Ruby's stack: no answer, and no crash. The one that is listed first
+  # names the last, so the whole chain is read at once.
   def test_a_chain_of_constants_too_long_to_follow_gives_no_answer
-    change(MODULE, ":show_pass\n", ":show_pass\n  X0 = 1\n#{(1..5_000).map { |at| "  X#{at} = X#{at - 1} + 1\n" }.join}")
+    change(MODULE, ":show_pass\n", ":show_pass\n  FIRST = 0\n  remove_const(:FIRST)\n  X0 = 1\n#{(1..5_000).map { |at| "  X#{at} = X#{at - 1} + 1\n" }.join}  FIRST = X5000\n")
 
     assert_match(%r{^Every rule passes, but the contract files in contracts/ can't be written: stack level too deep\.\nNext: }, check(2))
     refute_path_exists path(FILE)
