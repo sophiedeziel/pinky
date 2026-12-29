@@ -1,11 +1,11 @@
 # RFC 0024: A new order of a flow's parts is breaking when a call gets another code
 
-- **Status:** draft
+- **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#266
 - **Amends:** RFC 0019 (when a changed order of the parts is "not judged"), RFC 0008 (the sentence on that order)
-- **History:** draft 2026-12-29
+- **History:** draft 2026-12-29 · discussion 2026-12-29
 
 ## Summary
 
