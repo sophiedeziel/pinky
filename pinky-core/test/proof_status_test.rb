@@ -253,7 +253,7 @@ class ProofStatusTest < Minitest::Test
     id = mod.build.value.fetch(:door_id)
 
     assert_raises(Pinky::Violation) { mod.push(door_id: id) }
-    refute_predicate claim(mod, "never pushed to 12"), :proved?
+    assert_includes claim(mod, "never pushed to 12").steps.flat_map(&:findings).map(&:kind), :counterexample
   end
 
   # A reader that the prover can't follow is not swallowed: a stopped walk stays stopped.
