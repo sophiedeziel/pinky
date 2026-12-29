@@ -102,7 +102,8 @@ is a report, and the app decides (RFC 0008). There is no way to tell Pinky that 
 
 **How often:** the four apps that use Pinky have 56 flows with 185 parts. Those parts take 321 values, and renaming any one
 of them would be reported. In the 64 commits of their history that touch `app/`, no part lost one `field` and gained another
-in the same commit. A field that a shared helper declares isn't counted there.
+in the same commit. That count reads the operations' own files, so it misses a field that a shared helper declares, and an
+aggregate that was renamed.
 
 ### What it leaves out
 
@@ -126,8 +127,8 @@ None. No app has a contract file yet.
 ## Prior art
 
 - **RFC 0008** treats a reworded rule or guard in the same way: one gone and one new, since a sentence is all that names it.
-- **Protocol Buffers** give each field a number, and compare by it, so that a name can change freely. A Pinky input has only
-  its name. A number would be one more thing to write in every operation, for a report that no app has met yet.
+- **Protocol Buffers** [identify a field by its number](https://protobuf.dev/programming-guides/proto3/) in their binary
+  format, and not by its name. A Pinky input has only its name. A number would be one more thing to write in every operation, for a report that no app has met yet.
 
 ## Grounding
 
@@ -135,7 +136,7 @@ None. No app has a contract file yet.
   model. **Departure:** inside a module, he would have names improve freely. Here that has a cost, which is a line in a
   report.
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 20 (static analysis).** An analysis that is often
-  wrong is soon ignored. That is why the counts are above: this one would have been quiet over the apps' whole history.
+  wrong is soon ignored. That is why the counts are above: no such edit was found in the apps' history.
 
 ## Alternatives
 
