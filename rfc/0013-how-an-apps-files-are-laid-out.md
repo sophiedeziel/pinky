@@ -180,7 +180,7 @@ sequenceDiagram
   participant Files as Files under app/
   App->>Pinky: the app's folder
   Pinky->>Files: limits.rb
-  Pinky->>Files: passes.rb and crossings.rb
+  Pinky->>Files: crossings.rb and passes.rb
   Pinky->>Files: the events.rb of both modules
   Pinky->>Files: both aggregates/, then both operations/
   Pinky->>Files: flows/: BoardWithPass finds Passes::UseRides
