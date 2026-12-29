@@ -20,7 +20,7 @@ class EvaluatorAgainstTLCTest < Minitest::Test
     [
       *%w[Plus Minus Times Less More AtMost AtLeast Same Differs Case].product(pairs).map(&:flatten),
       *%w[Div Mod Guarded Skipped Unasked UnaskedToo].product(NUMBERS.product([1, 2, 3, 5])).map(&:flatten), *[0, -2].product(%w[Guarded Skipped Unasked]).map { |b, name| [name, 5, b] },
-      *%w[Negative Let Nested InInt InNat FromTwo].product(NUMBERS), ["NoOther", 1], ["NoOther", 2],
+      *%w[Taken Negative Let Nested InInt InNat FromTwo].product(NUMBERS), ["NoOther", 1], ["NoOther", 2],
       *%w[And Or Implies Same Differs].product(truths.product(truths)).map(&:flatten), ["Not", true], ["Not", false],
       ["And", false, 1], ["Or", true, 1], ["Implies", false, 1], *truths.map { |one| ["If", one, 1, "a"] },
       *["", "a", "é b"].product(["", "a"]).map { |one, other| ["Same", one, other] }, ["Length", ""], ["Length", "é b"], ["InText", "a"],
@@ -57,7 +57,7 @@ class EvaluatorAgainstTLCTest < Minitest::Test
 
   # TLC's answers, by the place of each question. A step asks about its two states.
   def ask(java, questions, steps)
-    states = steps.map { |before, after, holds| "(#{same(before)} /\\ #{same(after, "'")} /\\ PrintT(<<\"step\", Step(1) = #{written(holds)}>>))" }
+    states = steps.map { |before, after, holds| "(#{same(before)} /\\ #{same(after, "'")} /\\ PrintT(<<\"step\", Step(1) = #{written(holds)}>>) /\\ PrintT(<<\"kept\", #{kept(before, after)}>>))" }
     starts = steps.map { |before,| "(#{same(before)})" }.uniq
     write("Asked.tla", <<~TLA)
       ---- MODULE Asked ----
@@ -70,7 +70,15 @@ class EvaluatorAgainstTLCTest < Minitest::Test
     FileUtils.cp(%w[Values ValuesShared FormsPasses].map { |name| "#{SPECS}/#{name}.tla" }, @folder)
     config = write("Asked.cfg", "INIT Start\nNEXT Moves\nCHECK_DEADLOCK FALSE\nCONSTANTS\n  One = one\n  Two = two\n  Unknown = 0\n")
     result = TLA::TLC.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky")).check(path("Asked.tla"), config:, timeout: 120)
-    result.messages.others.filter_map { |line| line.match(/\A<<(\d+|"step"), (TRUE|FALSE)>>\z/)&.captures }
+    result.messages.others.filter_map { |line| line.match(/\A<<(\d+|"step"|"kept"), (TRUE|FALSE)>>\z/)&.captures }
+  end
+
+  # The two that Pinky leaves out are about the sailing alone, whatever `listed` is in Values. The third it evaluates.
+  def kept(before, after)
+    %w[KeptByLet KeptByLetAlone].each { |name| assert_raises(Evaluator::Unevaluated, name) { evaluate(name, before:, after:) } }
+    same = Values.same?(before["sailing"], after["sailing"])
+    assert_equal same, evaluate("KeptByName", before:, after:)
+    "<<KeptByLet, KeptByLetAlone, KeptByName>> = <<#{([written(same)] * 3).join(", ")}>>"
   end
 
   def same(state, prime = "") = state.map { |name, value| "#{name}#{prime} = #{written(value)}" }.join(" /\\ ")
@@ -90,13 +98,14 @@ class EvaluatorAgainstTLCTest < Minitest::Test
     wrong = ["Div(-7, 2) = -3", "Mod(-7, 2) = -1", refusal(2179, "The second argument of \\div is 0.", "Div(5, 1)")]
     asked = questions + refused + [over] + wrong
     said = ask(java, asked, steps)
-    numbered = said.reject { |place, _| place == '"step"' }.to_h { |place, answer| [Integer(place), answer] }
+    numbered = said.reject { |place, _| place.start_with?('"') }.to_h { |place, answer| [Integer(place), answer] }
 
     assert_operator questions.size, :>, 900
     assert_equal asked.each_index.to_a, numbered.keys.sort
     assert_equal wrong, asked.each_index.select { |at| numbered[at] == "FALSE" }.map { |at| asked[at] }
     assert_equal ["TRUE"], said.select { |place, _| place == '"step"' }.map(&:last).uniq
     assert_operator said.count { |place, _| place == '"step"' }, :>=, steps.size
+    assert_equal [said.count { |place, _| place == '"step"' }, ["TRUE"]], said.select { |place, _| place == '"kept"' }.map(&:last).then { |all| [all.size, all.uniq] }
   end
 
   private

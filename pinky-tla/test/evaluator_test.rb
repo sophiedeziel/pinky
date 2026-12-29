@@ -97,7 +97,43 @@ class EvaluatorTest < Minitest::Test
   def test_the_line_is_that_of_the_module_where_the_mistake_is
     error = assert_unevaluated(/div by a number/, "Deep", 1)
 
-    assert_equal ["ValuesShared", 4, 0], [error.unit, error.line, error.found]
+    assert_equal ["ValuesShared", 5, 0], [error.unit, error.line, error.found]
+  end
+
+  # Values defines `listed` too, as the pass, which stays the same here. TLC says FALSE (EvaluatorAgainstTLCTest).
+  def test_unchanged_of_a_name_of_a_let_is_unevaluated_and_never_another_definition_of_that_name
+    before = { "sailing" => 1, "pass" => 0 }
+    { "KeptByLet" => ["listed", 9], "KeptByLetAlone" => ["alone", 10] }.each do |name, (listed, line)|
+      error = assert_unevaluated(/\AUNCHANGED #{listed}, a name of a LET\z/, name, before:, after: before.merge("sailing" => 2))
+      assert_equal ["ValuesShared", line], [error.unit, error.line]
+    end
+  end
+
+  def test_unchanged_of_a_list_with_a_name_is_followed_to_the_module_that_has_it
+    before = { "sailing" => 1, "pass" => 0 }
+
+    assert evaluate("KeptByName", before:, after: before.merge("pass" => 5))
+    refute evaluate("KeptByName", before:, after: before.merge("sailing" => 2))
+    error = assert_unevaluated(/the variable sailing, which has no value/, "KeptByName", after: before)
+    assert_equal ["ValuesShared", 11], [error.unit, error.line]
+  end
+
+  def test_what_a_function_has_nothing_for_is_named
+    assert_unevaluated(/\Aa function or a record that has nothing for "capacity"\z/, "Capacity", record(aboard: 1))
+    assert_unevaluated(/\Aa function or a record that has nothing for 3\z/, "Apply", map(1 => 1), 3)
+    assert_unevaluated(/\Aa function or a record that has nothing for an id\z/, "Apply", map(ONE => 1), TWO)
+    assert_unevaluated(/\Aan EXCEPT for something that isn't there: "abord"\z/, "Misspelled", record(aboard: 1), 2)
+  end
+
+  # Nothing is in the empty set, so no member asks. TLC lists the other set first, and stops at its two kinds.
+  def test_the_empty_set_is_within_a_set_that_would_have_two_kinds
+    %w[Union Both Without].each { |name| assert evaluate("Within", set, evaluate(name, set(1), set("a"))), name }
+    assert_unevaluated(/compared with/, "Within", set(1), evaluate("Union", set(1), set("a")))
+    assert_unevaluated(/compared with/, "Same", set, evaluate("Union", set(1), set("a")))
+  end
+
+  def test_two_sets_without_an_end_are_not_compared
+    assert_unevaluated(/every member of Int, which has no end/, "Same", Values::Group::INTEGERS, Values::Group::NATURALS)
   end
 
   def test_a_set_that_is_gone_over_has_an_end_and_few_members

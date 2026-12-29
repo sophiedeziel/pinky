@@ -1,5 +1,13 @@
 ---- MODULE ValuesShared ----
 EXTENDS Integers
+VARIABLES sailing, pass
 Shared(a) == a + 100
 SharedMistake(a) == Shared(a) \div 0
+LetOfOne == LET named == 1 IN named
+Adds(given) == given + 1
+LetOp(n) == LET op(q) == q + n IN op(1)
+SharedKeptByLet == LET listed == <<sailing>> IN UNCHANGED listed
+SharedKeptByLetAlone == LET alone == <<sailing>> IN UNCHANGED alone
+shared_vars == <<sailing>>
+shared_alias == shared_vars
 ====

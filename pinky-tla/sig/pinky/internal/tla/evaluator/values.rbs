@@ -13,6 +13,7 @@ module Pinky
 
           def self.unclear: (String what, ?value? found) -> bot
           def self.kind: (value value) -> String
+          def self.called: (value value) -> String
           def self.number: (value value) -> Integer
           def self.text: (value value) -> String
           def self.truth: (value value) -> bool

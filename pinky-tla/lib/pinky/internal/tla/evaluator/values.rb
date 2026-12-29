@@ -32,6 +32,9 @@ module Pinky
             end
           end
 
+          # A number or a text as it is, and any other value by its kind.
+          def self.called(value) = value.is_a?(Integer) || value.is_a?(String) ? value.inspect : kind(value)
+
           def self.number(value) = value.is_a?(Integer) ? value : wrong(value, "a number")
           def self.text(value) = value.is_a?(String) ? value : wrong(value, "a text")
           def self.truth(value) = value == true || (value != false && wrong(value, "TRUE or FALSE"))
@@ -63,7 +66,7 @@ module Pinky
             key = path.fetch(0)
             rest = path.drop(1)
             function = function(value)
-            unclear("an EXCEPT for something that isn't there", key) unless function.has?(key)
+            unclear("an EXCEPT for something that isn't there: #{called(key)}", key) unless function.has?(key)
 
             function.put(key, changed(function.at(key), rest, &))
           end
@@ -83,7 +86,7 @@ module Pinky
             def has?(key) = pairs.any? { |one, _| Values.same?(one, key) }
 
             def at(key)
-              pair = pairs.find { |one, _| Values.same?(one, key) } or Values.unclear("a function or a record, where it has nothing", key)
+              pair = pairs.find { |one, _| Values.same?(one, key) } or Values.unclear("a function or a record that has nothing for #{Values.called(key)}", key)
               pair.fetch(1)
             end
 

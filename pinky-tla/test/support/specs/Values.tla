@@ -2,7 +2,6 @@
 \* What EvaluatorTest evaluates, with Pinky and with TLC: each form of RFC 0016 in a definition of its own.
 EXTENDS Integers, Sequences, TLC, Pinky, ValuesShared
 CONSTANTS One, Two, Unknown
-VARIABLES sailing, pass
 Other == INSTANCE FormsPasses WITH SailingIds <- {One, Two}
 
 Plus(a, b) == a + b
@@ -98,4 +97,14 @@ Strong == SF_vars(Kept)
 Theirs == Other!UseRides_after(pass, 1, 1)
 UsesUnknown == Unknown
 Deep(a) == SharedMistake(a)
+
+\* Names that ValuesShared uses too, for a LET or a parameter of its own.
+listed == <<pass>>
+named == 50
+given == 60
+op(z) == 70
+Taken(a) == LetOfOne + Adds(a) + LetOp(a)
+KeptByLet == SharedKeptByLet
+KeptByLetAlone == SharedKeptByLetAlone
+KeptByName == UNCHANGED shared_alias
 ====

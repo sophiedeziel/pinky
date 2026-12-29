@@ -23,6 +23,8 @@ module Pinky
       #   a mistake in another one then shows only when that one comes first.
       # - The members of a set are of one kind, and so are two values that are compared. To TLC, an id is just unequal to 1.
       # - A set that is gone over has few members (Values::Group::MOST).
+      # - The empty set is within every set, also one made of two kinds, such as {1} \cup {"a"}. TLC lists that one first, and
+      #   stops.
       # - An EXCEPT changes something that is there. TLC only warns, and leaves the value as it was.
       #
       # As in TLC, what isn't needed isn't evaluated: the other side of an IF, what comes after a false condition of /\, and
@@ -206,12 +208,15 @@ module Pinky
           end
         end
 
+        # What a name of a LET lists isn't read, and such a name isn't looked for among the definitions: a module that extends
+        # this one can have another of that name.
         def unchanged?(part, scope)
           return variables(part).all? { |one| Values.same?(value(one, scope), known(scope.after, "variable after the step,", one)) } unless part.form == :call
 
           # A list of variables that has a name, such as vars.
+          Values.unclear("UNCHANGED #{name(part)}, a name of a LET") if scope.locals.key?(name(part))
           called = @definitions.fetch(name(part)) { |name| Values.unclear("#{name}, a definition of another spec") }
-          unchanged?(called.definition.body, scope)
+          unchanged?(called.definition.body, scope.with(names: {}, locals: {}, at: nil, unit: called.unit))
         end
 
         def variables(part)
