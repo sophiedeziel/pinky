@@ -36,7 +36,8 @@ bundle exec rake test
 
 ## 2. Give every test an empty store
 
-To avoid writing the block in each test, wrap Minitest's `run`. `setup` is then inside the block too. Put this in
+To avoid writing the block in each test, wrap Minitest's `run`. `setup`, the test and `teardown` then all run
+inside the block. Put this in
 `test/use_rides_test.rb`:
 
 ```ruby
@@ -125,7 +126,8 @@ end
 | What you see | Why | What to do |
 |---|---|---|
 | `undefined method '[]' for nil` | A call was refused, so its `value` is `nil`. Often it is one that prepares the test. | Print the answer: it says why. |
-| `this pass_id comes from another store` | The id was made outside the block, or in another one. | Make it inside the same `Pinky.from_empty` block. |
+| A call refused with `:not_found`, for an id that exists. Printed, the answer says `this pass_id comes from another store`. | The id was made outside the block, or in another one. | Make it inside the same `Pinky.from_empty` block. |
+| A count or a listing has more than the test made | The test isn't in a `Pinky.from_empty` block, so it shares one store with others. | Wrap it, or wrap `run`, as in [step 2](#2-give-every-test-an-empty-store). |
 | `Pinky::Violation` | The call broke a rule, or the app's code built something impossible. It is a bug in the app. | Follow the message's `Next:` line. |
 
 ## Read more
