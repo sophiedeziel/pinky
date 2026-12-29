@@ -11,7 +11,8 @@
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (the spec comes first)
+  amended 2026-12-28 by RFC 0016 (the spec comes first) ·
+  amended 2026-12-29 by RFC 0022 (no secret in a contract file, and where the files go)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -204,7 +205,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **The DSL** | Every spelling above, and what RFC 0004 says it means |
 | **Calls** | `ok?`, `value`, `refusal` with its `code`, `message` and `next`, `Pinky::Violation`, `Pinky.from_empty` |
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
-| **The contract file** | What it records. Its format is provisional |
+| **The contract file** | What it records, and its place: `contracts/<module>.json` (RFC 0022). Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
 | **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
@@ -218,7 +219,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 in any release, outside RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the
 format is provisional: a weakened guarantee is breaking from the first release. `pnk diff` reads every format of the
 contract file used since the previous minor release, so that it works across an upgrade from one minor release to the
-next.
+next. A format that a command on `main` wrote counts as one of the next release (RFC 0022).
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
@@ -234,7 +235,7 @@ A new entry in this list needs an RFC. The first question of "is it breaking?" i
 
 ### The contract file
 
-Each module has one, kept in the app's repository. It records:
+Each module has one, in `contracts/` in the app's repository (RFC 0022). It records:
 
 - **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
@@ -242,8 +243,8 @@ Each module has one, kept in the app's repository. It records:
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
   (RFC 0016);
-- **the values of its constants,** its fields' limits and its machines' moves, to show when they change, and the values
-  that the search tried for each input (RFC 0016);
+- **the values of its constants,** when the code writes them out (RFC 0022), its fields' limits and its machines' moves,
+  to show when they change, and the values that the search tried for each input (RFC 0016);
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
