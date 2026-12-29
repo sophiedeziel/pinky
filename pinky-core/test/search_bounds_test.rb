@@ -161,8 +161,7 @@ class SearchBoundsTest < Minitest::Test
   end
 
   def integers(bounds: Search::BOUNDS, **limits)
-    field = Pinky::Internal::Field.declare(:number, Integer, **limits)
-    Search.new([], [], bounds).__send__(:integers, field)
+    bounds.tries(Pinky::Internal::Field.declare(:number, Integer, **limits))
   end
 
   def result(steps:, states:, covered:, per_kind: 2, values: :field_limits_and_samples)

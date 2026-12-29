@@ -768,6 +768,11 @@ class ContractTest < Minitest::Test
     assert_equal [[kinds, nil], [nil, 4]], hire.inputs.map { |input| [input.kinds, input.given] }
     assert_match(/"in_part": true/, part.to_s)
     assert_equal part, Contract.read(part.to_s, Port.name)
+    # What such a file can't say.
+    { edited(part.to_s) { |held| held["search"]["exhausted"] = true } => /says that it left no input out, and a call was tried in part/,
+      edited(part.to_s) { |held| held["calls"].last["inputs"].last["given"] = 3 } => /hours was given fewer values than were tried/ }.each do |text, words|
+      assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(text, Port.name) }.message)
+    end
     refute_match(/in_part|given/, whole.to_s)
 
     # One input a call: the values that weren't chosen aren't tried, and the file says that there were more.
@@ -802,7 +807,7 @@ class ContractTest < Minitest::Test
 
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
     whole = contract(Shop).search
-    assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values
+    assert_equal [2, 1, 200_000, 10_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values
 
     stopped = contract(Doors, bounds: BOUNDS.with(steps: 3, states: 2)).search
     assert_equal [2, false], [stopped.states, stopped.exhausted]
