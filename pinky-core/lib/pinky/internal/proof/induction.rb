@@ -181,8 +181,11 @@ module Pinky
           needed = steps_needed(flow)
           bound = @search.exhausted ? :steps : :states
           least = " It needs at least #{needed} steps." if needed > @bounds.steps
+          # Whether a guard waits for a longer run or for a value that no run gives can't be told from here. So a bound comes
+          # before `values:` only where it is known to be short.
+          short = !@search.exhausted || !least.nil?
           "#{flow} has it as a part, but the search accepted no run of it within #{@bounds.public_send(bound)} #{bound}.#{least}\n" \
-            "Next: #{@bounds.next_step("to find a run, raise #{bound}: in pinky.yml.")} If a part refuses all that the search gives, this won't help."
+            "Next: #{@bounds.next_step("to find a run, raise #{bound}: in pinky.yml.", bound: short)} If a part refuses all that the search gives, this won't help."
         end
 
         # The fewest steps of a run in which `flow` gets to the creation: one for the flow, after those that create the
@@ -242,7 +245,7 @@ module Pinky
             #{problem.split("\nNext: ").first}
             This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, correct the operation or its guards#{further_to_see if @exposed}.
+            Next: if a run can, correct the operation or its guards#{@exposed ? further_to_see : values_to_see}.
           TEXT
         end
 
@@ -250,6 +253,14 @@ module Pinky
         def further_to_see
           ", or search further than #{@bounds.steps} steps to see that run. The search may try no input that leads there, " \
             "and then no number of steps shows it#{": values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?}"
+        end
+
+        # Of an operation that only a flow calls. How many steps show the run isn't known, but a value that field limits leave
+        # out may be what is missing (RFC 0017, "A finding names `values:`").
+        def values_to_see
+          return unless @bounds.field_limits?
+
+          ". The search may give a flow no input that leads there: values: field_limits_and_samples for this module in pinky.yml tries more"
         end
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
