@@ -13,6 +13,8 @@ module Pinky
         @flow_parts: Hash[singleton(Flow), Array[singleton(Operation)]]
         @bounds: Levels::Search
         @vacuity: Vacuity
+        @texts: TriedTexts
+        @impassable: Array[Vacuous::on]
         @kept: Hash[Integer, String]
         @vacuous: Array[Vacuous]
 
@@ -22,10 +24,14 @@ module Pinky
 
         private
 
+        def bounds_of: (Search::Result search) -> Levels::Search
+        def with_values: (String next_step) -> String
         def guarantee: (Claim claim) -> Levels::Guarantee
         def told: (gap gap, Symbol level) -> String
         def unaccepted: (singleton(Flow) flow) -> String
         def undecided: (Vacuous found) -> Vacuous
+        def unshown: (Claim claim) -> Vacuity::answer?
+        def untold_reason: (Claim claim, Vacuity::answer untold, Symbol level) -> String
         def kept?: (Vacuous found) -> bool
         def justified: (Vacuous found) -> Array[singleton(Operation)]
         def code_of: (Vacuous found) -> Symbol?
@@ -34,7 +40,7 @@ module Pinky
         NO_BOUND: String
         FLOW_VACUITY: String
 
-        def unsearched: (Claim claim) -> String?
+        def unsearched: (Claim claim, proved_steps: bool) -> String?
         def broken_in_search: (Claim claim) -> String?
         def failed_in_search: (Claim claim) -> String?
         def could_break?: (singleton(Operation) | singleton(Flow) called, kind | singleton(Operation) | singleton(Flow) on) -> bool
@@ -52,6 +58,9 @@ module Pinky
         def tried_at_once?: (singleton(Operation) | singleton(Flow) called) -> bool
         def without_ids?: (singleton(Input) input) -> bool
         def emitting: (kind kind, Array[singleton(Event)] events) -> Array[singleton(Operation)]
+        def stopped_text: (Array[singleton(Operation) | singleton(Flow)] calls, ?Guard? silent) -> String?
+        def ways: (Array[singleton(Operation) | singleton(Flow)] calls) -> Array[singleton(Operation) | singleton(Flow)]
+        def uncreated: (singleton(Operation) | singleton(Flow) way, Guard? silent) -> TriedTexts::Refused?
         def further: (Array[singleton(Operation) | singleton(Flow)] calls) -> String
         def seen: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
       end

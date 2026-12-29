@@ -5,6 +5,13 @@
 # The last line is always "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
+# One full check at a time on this machine, whoever starts it: rake test uses every core, so two at once only slow each other.
+lock=/tmp/pinky-check-pr.lock
+if [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
+  lockf -k -s -t 0 "$lock" true || echo "Another full check is running. This one starts when it ends."
+  PINKY_CHECK_LOCKED=1 exec lockf -k "$lock" "$0" "$@"
+fi
+unset PINKY_CHECK_LOCKED
 fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
 trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
 n=${1:?usage: check-pr.sh PR_NUMBER}

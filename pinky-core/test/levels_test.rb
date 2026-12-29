@@ -72,6 +72,19 @@ class LevelsTest < Minitest::Test
     assert_match(/Pinky expects :proved of this rule/, rule.problems.join)
   end
 
+  # RFC 0017, "The level says it".
+  def test_a_level_reached_with_field_limits_never_reads_like_the_default_s
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, values: :field_limits)
+    finished = level(bank(rule: UNFOLLOWED), levels: bounds)
+    # One state short of the whole search: enough for every call to be accepted, in whatever order they are tried.
+    stopped = level(bank(rule: UNFOLLOWED), levels: bounds.with(states: finished.search.states - 1))
+
+    assert_equal [:searched, :searched], [finished.level, stopped.level]
+    assert_equal "searched up to 3 steps, with 2 of each kind and each input with two limits tried at those limits only", finished.words
+    assert_match(/\Asearched, stopped early: at 10 states, .+ with 2 of each kind and each input with two limits tried at those limits only\z/, stopped.words)
+    [finished, stopped].each { |rule| refute_match(/sample values/, [rule.to_s, *rule.problems].join) }
+  end
+
   def test_accepting_the_lower_level_with_a_reason_passes
     rule = level(bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "bit_length has no translation" }))
 
@@ -304,6 +317,18 @@ class LevelsTest < Minitest::Test
     assert_match(/ended in an error/, rule.reason)
   end
 
+  # The proof's own search tries 1, and the one the levels are judged on, with field limits only, tries 0 and 2.
+  def test_a_run_that_goes_wrong_is_told_in_the_words_of_the_search_that_had_it
+    limits = Pinky::Internal::Search::BOUNDS.with(values: :field_limits)
+    { 1 => /a few sample values per field/, 2 => /tried at those limits only/ }.each do |items, words|
+      raising = Boxes.with { ensures("the box is small") { |_b, after, _i| after.box.items == items ? raise("boom") : true } }
+      broken = Boxes.with { 2.times { |n| ensures("rule #{n}") { |_b, after, _i| after.box.items != items } } }
+
+      assert_match(words, levels(raising, levels: limits).rules.last.reason[/ended in an error.*/])
+      assert_match(words, levels(broken, levels: limits).rules.last.reason[/broke this rule, beside.*/])
+    end
+  end
+
   def test_a_flows_rule_that_is_always_true_says_pinky_cant_tell
     rule = levels(Boxes.with { ensures("nothing at all") { |_b, _a, _i| true } }).rules.first
 
@@ -475,6 +500,28 @@ class LevelsTest < Minitest::Test
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses })
   end
 
+  # RFC 0017, "A finding names `values:`": the guard refuses 2 alone, which field limits leave out. It works, so the app
+  # must not be told only to remove it.
+  def test_a_never_seen_finding_with_field_limits_names_values
+    mod = bank(exposes: %i[open deposit withdraw gift])
+    account = mod.const_get(:Account)
+    moved = mod.const_get(:Moved)
+    mod.const_set(:Gift, Class.new(Pinky::Operation) {
+      changes account
+      emits moved
+      input { field :amount, Integer, min: 1, max: 3 }
+      requires("the gift isn't 2", refusal: :two, next: "Give 1 or 3.") { |_a, i| i.amount != 2 }
+      define_method(:decide) { |_account, input| [moved.new(amount: input.amount)] }
+    })
+    silent = lambda do |**bounds|
+      levels(mod, levels: Pinky::Internal::Search::BOUNDS.with(steps: 2, **bounds)).vacuous.find { |v| v.what == :never_refuses && v.on == mod.const_get(:Gift) }
+    end
+
+    assert_nil silent.call
+    assert_match(/\nNext: set values: field_limits_and_samples for this module in pinky\.yml, .+ Otherwise, if it protects a rule/,
+                 silent.call(values: :field_limits).message)
+  end
+
   # A creation given no id is tried at once with every value the search has: no bound would change that.
   def test_a_creation_never_accepted_names_no_bound
     mod = bank(exposes: %i[open deposit withdraw import])
@@ -491,6 +538,139 @@ class LevelsTest < Minitest::Test
     assert_match(/no higher bound would give it others/, message)
     refute_match(/raise (per_kind|steps)/, message)
   end
+
+  # tickoff's attachments (#143): the search tries "" and "a", so no file is ever attached, and one guard is the cause of
+  # every finding about it.
+  def attachments(guard: proc { |i| %w[text/plain image/png].include?(i.type) }, more: proc {}, exposes: %i[attach rename])
+    Module.new do
+      extend Pinky::Module
+      attached = const_set(:Attached, Class.new(Pinky::Event) { field :type, String })
+      renamed = const_set(:Renamed, Class.new(Pinky::Event) { field :type, String })
+      attachment = const_set(:Attachment, Class.new(Pinky::Aggregate) {
+        field :type, String
+        invariant("the type is known", refusal: :unknown) { |a| a.type.length < 100 }
+        evolve do
+          creates(attached) { |e| new(type: e.type) }
+          on(renamed) { |a, e| a.with(type: e.type) }
+        end
+      })
+      const_set(:Attach, Class.new(Pinky::Operation) {
+        creates attachment
+        emits attached
+        input { field :type, String; field :size, Integer }
+        class_exec(&more)
+        requires("the type is allowed", refusal: :type_not_allowed, next: "Use a photo.", &guard)
+        define_method(:decide) { |input| [attached.new(type: input.type)] }
+      })
+      const_set(:Rename, Class.new(Pinky::Operation) {
+        changes attachment
+        emits renamed
+        define_method(:decide) { |_attachment, _input| [renamed.new(type: "text/plain")] }
+      })
+      exposes(*exposes)
+    end
+  end
+
+  STOPPED = /Next: no text the search tries gets past the guard "the type is allowed" of \S+Attach \(type\)\. The search tries "" and "a", and no bound changes that: write a test in test\/ that makes the call with a text the guard allows\./
+
+  def test_a_guard_that_no_tried_text_gets_past_is_named
+    found = levels(attachments).vacuous
+
+    assert_equal %i[never_created never_accepted never_accepted], found.map(&:what)
+    found.each { |never| assert_match(STOPPED, never.message) }
+    found.each { |never| refute_match(/raise|or expose/, never.message) }
+  end
+
+  # `values:` changes integers alone, so with field limits only (RFC 0017) that advice stands alone where a text is what
+  # stops the calls. Its twin is stopped by a number.
+  def test_with_field_limits_a_guard_that_no_tried_text_gets_past_is_named_without_values
+    text, number = { TextStops: {}, NumberStops: { guard: proc { |i| i.size > 5 } } }.map do |name, guard|
+      mod = LevelsTest.const_set(name, attachments(**guard, exposes: %i[attach rename attach_one]))
+      attach = mod.const_get(:Attach)
+      mod.const_set(:AttachOne, Class.new(Pinky::Flow) {
+        part attach
+        ensures("the type stays") { |_b, after, i| after.attachment.type == i.type }
+      })
+      found = levels(mod, levels: Pinky::Internal::Search::BOUNDS.with(values: :field_limits))
+      [*found.vacuous.map(&:message), found.rules.find { |rule| rule.sentence == "the type stays" }.reason]
+    end
+
+    assert_equal 5, text.size
+    text.each { |message| assert_match(STOPPED, message) }
+    text.each { |message| refute_match(/values:/, message) }
+    number.each { |message| assert_match(/Next: set values: field_limits_and_samples/, message) }
+  end
+
+  # Each guard refuses calls too, but its answer depends on something else than the text, or a tried text gets past it.
+  def test_a_guard_is_not_blamed_when_another_value_could_get_the_text_past_it
+    { "another field" => proc { |i| i.size > 5 || i.type == "image/png" }, "a tried text" => proc { |i| i.type == "a" && i.size > 5 },
+      "no text" => proc { |i| i.size > 5 }, "the input itself" => proc { |i| i.type == "image/png" || i == 3 } }.each do |why, guard|
+      never = levels(attachments(guard:)).vacuous.find { |v| v.what == :never_accepted }
+
+      assert never, why
+      refute_match(/no text the search tries/, never.message, why)
+    end
+  end
+
+  # The guard before it keeps "" out, on which it never ends. Asked by itself, it is given a limited time.
+  def test_a_guard_that_never_ends_on_a_tried_text_is_not_blamed
+    more = proc { requires("the type is given", refusal: :no_type, next: "Name it.") { |i| !i.type.empty? } }
+    guard = proc do |i|
+      sleep if i.type.empty?
+      i.type == "image/png"
+    end
+    never = levels(attachments(guard:, more:)).vacuous.find { |v| v.what == :never_accepted }
+
+    refute_match(/no text the search tries/, never.message)
+  end
+
+  # A flow's part refuses every text the flow is given. When an earlier part answers the text, the search didn't choose it.
+  def test_a_part_that_no_tried_text_gets_past_is_named_unless_an_earlier_part_answers_the_text
+    never = levels(LABELS).vacuous.select { |v| v.what == :never_accepted }.to_h { |v| [v.on, v.message] }
+
+    assert_equal [LABELS.const_get(:Given), LABELS.const_get(:Answered)], never.keys
+    assert_match(/no text the search tries gets past the guard "the label is a colour" of LevelsTest::Labels::Stick \(text\)/, never.values.first)
+    refute_match(/no text the search tries/, never.values.last)
+  end
+
+  module Labels
+    extend Pinky::Module
+    exposes :print, :given, :answered
+
+    class Printed < Pinky::Event
+      field :text, String
+    end
+
+    class Label < Pinky::Aggregate
+      field :text, String
+      evolve { creates(Printed) { |e| new(text: e.text) } }
+    end
+
+    class Print < Pinky::Operation
+      creates Label
+      emits Printed
+      answers :text
+      def decide(_input) = [Printed.new(text: "grey")]
+    end
+
+    class Stick < Pinky::Operation
+      creates Label
+      emits Printed
+      input { field :text, String }
+      requires("the label is a colour", refusal: :no_colour, next: "Pick one.") { |i| i.text == "red" }
+      def decide(input) = [Printed.new(text: input.text)]
+    end
+
+    class Given < Pinky::Flow
+      part Stick
+    end
+
+    class Answered < Pinky::Flow
+      part Print, label_id: :first_id
+      part Stick
+    end
+  end
+  LABELS = Labels
 
   # Without its guard, the loop runs for as long as the input says: the proof must still end.
   def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
@@ -698,6 +878,249 @@ class LevelsTest < Minitest::Test
 
     assert_equal [:searched, false, []], [rule.level, rule.pass?, rule.notes]
     assert_match(/bit_length/, rule.reason)
+  end
+
+  # #166: the step gives the rule a real number, and the check for a rule that checks nothing can't follow it on an
+  # unknown one. Nothing shows that it can be false, so it isn't proved.
+  def test_a_rule_that_nothing_shows_can_be_false_is_not_proved
+    [proc { |n| n.revision.to_s.length > 0 }, proc { |n| n.revision.bit_length >= 0 }].each do |predicate|
+      found = levels(notes(&predicate))
+      rule = found.rules.first
+
+      assert_equal [:searched, false], [rule.level, rule.pass?]
+      assert_match(/\ANot proved: Pinky couldn't tell .*it found no state.*\nNext: .*n\.revision > 0.*accept: :searched/, rule.reason)
+      assert_empty(found.vacuous.select { |v| v.what == :always_true })
+    end
+  end
+
+  # A sample outside the limits would make it false, and no state has that.
+  def test_a_sample_outside_a_fields_limits_shows_nothing
+    found = levels(notes(revision: 200_000) { |n| n.revision.to_s == "200000" })
+
+    assert_equal [:searched, false], [found.rules.first.level, found.rules.first.pass?]
+  end
+
+  # The step is proved, and no run of the search made it: nothing checked the rule, so accept: :searched doesn't pass.
+  def test_a_rule_that_nothing_shows_can_be_false_and_no_run_reached_is_checked_at_runtime
+    mod = notes { |n| n.revision > 0 }
+    mod.const_get(:Write).class_eval do
+      requires("the title is the code", refusal: :wrong_code, next: "Use the code.") { |input| input.title == "42" }
+      ensures("the note is as asked", accept: :searched, because: "a test") { |note, _| note.revision.to_s.length > 0 }
+    end
+    rule = levels(mod).rules.last
+
+    assert_equal [:runtime, false], [rule.level, rule.pass?]
+    assert_match(/No run of the search accepted .*Write/, rule.reason)
+  end
+
+  def test_a_postcondition_that_nothing_shows_can_be_false_is_not_proved
+    found = levels(notes(ensure_that: proc { |note, _| note.revision.to_s.length > 0 }) { |n| n.revision > 0 })
+
+    assert_equal [[:proved, true], [:searched, false]], found.rules.map { |rule| [rule.level, rule.pass?] }
+  end
+
+  # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
+  def test_a_rule_whose_samples_ran_out_of_time_says_so
+    reason = with_guard_seconds(0.2) do
+      levels(notes { |n| sleep(0.05).then { n.revision.to_s != "-100000" } }).rules.first.reason
+    end
+
+    assert_match(/\ANot proved: .* ran past the 0\.2 seconds .* the level may differ\.\nNext: make the rule quicker/, reason)
+    refute_match(/found no state/, reason)
+  end
+
+  # An app's rescue can catch the Interrupt that stops a sample, and then answer false. What a rule says after the
+  # time ran out shows nothing, or a busy machine would raise a level.
+  def test_a_rule_that_rescues_the_timeout_is_not_proved_by_what_it_says_then
+    { Interrupt => nil, Exception => nil }.each_key do |rescued|
+      slow = proc do |n|
+        sleep(1) if n.revision.to_s != "1"
+        true
+      rescue rescued
+        false
+      end
+      rule = with_guard_seconds(0.2) { levels(notes(&slow)).rules.first }
+
+      assert_equal [:searched, false], [rule.level, rule.pass?], rescued.name
+      assert_match(/ran past the 0\.2 seconds/, rule.reason)
+      quick = proc do |n|
+        n.revision.to_s != "0"
+      rescue rescued
+        false
+      end
+      assert_equal :proved, with_guard_seconds(0.2) { levels(notes(&quick)).rules.first.level }, rescued.name
+    end
+  end
+
+  # However the rule gets to answer after its time ran out, the answer counts for nothing. Each of these holds in every
+  # state that can be, and says false only once it was stopped.
+  def test_a_rule_that_answers_after_the_timeout_in_any_other_way_is_not_proved
+    slow = ->(n) { sleep(1) if n.revision.to_s != "1" }
+    ensured = proc do |n|
+      late = true
+      begin
+        slow.call(n)
+        late = false
+        true
+      ensure
+        next false if late
+      end
+    end
+    retried = proc do |n|
+      caught = false
+      begin
+        slow.call(n) unless caught
+        !caught
+      rescue Interrupt
+        caught = true
+        retry
+      end
+    end
+    threaded = proc do |n|
+      Thread.new { slow.call(n) }.join
+      true
+    rescue Interrupt
+      false
+    end
+
+    { "ensure" => ensured, "retry" => retried, "a thread" => threaded }.each do |way, predicate|
+      rule = with_guard_seconds(0.2) { levels(notes(&predicate)).rules.first }
+
+      assert_equal [:searched, false], [rule.level, rule.pass?], way
+    end
+  end
+
+  # Their twins, which a sample makes false in time.
+  def test_a_rule_that_answers_in_time_through_ensure_retry_or_a_thread_is_proved
+    ensured = proc do |n|
+      answer = n.revision.to_s != "0"
+    ensure
+      answer
+    end
+    retried = proc do |n|
+      n.revision.to_s != "0"
+    rescue Interrupt
+      retry
+    end
+    threaded = proc { |n| Thread.new { n.revision.to_s != "0" }.value }
+
+    { "ensure" => ensured, "retry" => retried }.each do |way, predicate|
+      assert_equal :proved, levels(notes(&predicate)).rules.first.level, way
+    end
+    # The prover can't follow a thread, so the step isn't proved, whatever the samples show.
+    assert_equal :searched, levels(notes(&threaded)).rules.first.level
+  end
+
+  # The same limit says whether a guard can refuse.
+  def test_a_guard_is_not_shown_to_refuse_by_what_a_rule_says_after_the_time_ran_out
+    { 0.6 => true, 0 => false }.each do |seconds, never_seen|
+      found = with_guard_seconds(1) { levels(rarely_refusing(seconds)) }
+
+      assert_equal never_seen, found.vacuous.any? { |v| v.what == :never_refuses }, "#{seconds} s"
+    end
+  end
+
+  # A guard that only an input no search tries gets past, and a postcondition that takes this long to say no to it.
+  def rarely_refusing(seconds)
+    Module.new do
+      extend Pinky::Module
+      exposes :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :times, Integer })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :times, Integer
+        evolve { creates(written) { |event| new(times: event.times) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits written
+        input { field :times, Integer }
+        requires("not that many times", refusal: :too_many, next: "Ask for less.") { |input| input.times != 123_456 }
+        ensures("the times are not that many", refusal: :too_many) do |made, _|
+          next true unless made.times == 123_456
+
+          sleep(seconds)
+          false
+        rescue Interrupt
+          false
+        end
+        define_method(:decide) { |input| [written.new(times: input.times)] }
+      })
+    end
+  end
+
+  def with_guard_seconds(seconds)
+    vacuity = Pinky::Internal::Proof::Vacuity
+    usual = vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, seconds)
+    yield
+  ensure
+    vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, usual)
+  end
+
+  # storefront: two rules that a shop writes, each false only for one sort of text.
+  def test_a_rule_about_a_sign_or_a_second_line_is_proved
+    [proc { |n| !n.title.include?("<") }, proc { |n| n.title.lines.size <= 1 }].each do |predicate|
+      assert_equal :proved, levels(notes(title: "a", &predicate)).rules.first.level
+    end
+  end
+
+  # Small values of every field are tried before any is drawn, so a new order of the samples draws nothing away.
+  def test_small_combinations_of_several_fields_are_tried_before_any_is_drawn
+    fields = %i[x y z].map { |name| Pinky::Internal::Field.declare(name, Integer, min: 0, max: 100_000) }
+    tried = []
+    Pinky::Internal::Proof::Samples.each(fields) { |values| tried << values.values }
+
+    assert_includes tried.first(200), [0, 0, 2]
+  end
+
+  # The same walk can't follow these either, and a sample value makes each false.
+  def test_a_rule_that_a_sample_value_makes_false_is_proved
+    rule = levels(notes { |n| n.revision.to_s != "0" }).rules.first
+    text = levels(notes(ensure_that: proc { |note, input| note.title == input.title }) { |n| n.revision > 0 })
+
+    assert_equal [:proved, true], [rule.level, rule.pass?]
+    assert_equal [:proved, :proved], text.rules.map(&:level)
+  end
+
+  # An app may cap a text higher than any sample: the solver builds one that is longer.
+  def test_a_rule_that_only_a_very_long_text_makes_false_is_proved
+    mod = notes { |n| n.revision > 0 }
+    mod.const_get(:Write).class_eval do
+      requires("the title fits", refusal: :too_long, next: "Shorten it.") { |input| input.title.length <= 500_000 }
+      ensures("the note's title fits") { |note, _| note.title.length <= 500_000 }
+    end
+
+    assert_equal [:proved, :proved], levels(mod).rules.map(&:level)
+  end
+
+  # No sample is near this number: the solver finds it.
+  def test_a_rule_that_only_the_solver_shows_false_is_proved
+    rule = levels(notes { |n| n.revision != 123_456 }).rules.first
+
+    assert_equal [:proved, true], [rule.level, rule.pass?]
+  end
+
+  # A note that is only created, with a revision of 1. The block is its invariant.
+  def notes(ensure_that: nil, revision: 1, title: nil, &predicate)
+    Module.new do
+      extend Pinky::Module
+      exposes :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :title, String })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :title, String
+        field :revision, Integer, **(revision > 1 ? { min: revision, max: revision } : {})
+        invariant("the note is numbered", &predicate)
+        evolve { creates(written) { |event| new(title: title || event.title, revision:) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits written
+        input { field :title, String }
+        ensures("the note is as asked", &ensure_that) if ensure_that
+        define_method(:decide) { |input| [written.new(title: input.title)] }
+      })
+    end
   end
 
   def assert_tautology(mod)

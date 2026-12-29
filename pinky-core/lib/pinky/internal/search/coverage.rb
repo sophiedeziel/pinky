@@ -11,9 +11,10 @@ module Pinky
       # took a machine's line, with `statuses` also each status a line led to. `broken` are the rules that some step broke,
       # every one of them, where a finding names only the first. `full` are each [operation or flow, kind] where `per_kind`
       # left a call unmade: it creates, and there was no room for one more of the kind. `deeper` says that the
-      # search reached states in its last step, which it didn't go on from: `steps` cut runs short. Each list is in the order
-      # first seen.
-      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper)
+      # search reached states in its last step, which it didn't go on from: `steps` cut runs short. `tried` are the values
+      # that each input of an operation or a flow was given, by its name, once every one of them was played from some state.
+      # Ids are left out, since each run makes its own (RFC 0016, "The ratchet"). Each list is in the order first seen.
+      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper, :tried)
 
       # Takes down the coverage of one search, as it goes.
       class Recorder
@@ -25,6 +26,7 @@ module Pinky
           @moves = Set.new
           @full = Set.new
           @deeper = false
+          @tried = {}
           # Two rules with the same sentence and block are equal values, and each must be known as itself.
           @broken = Set.new.compare_by_identity
         end
@@ -37,6 +39,16 @@ module Pinky
 
         # The search has states left that it had no step to go on from.
         def deeper = @deeper = true
+
+        # The calls that were all played from one state. The values other than ids are the same from every state, so the
+        # first time says them all.
+        def tried(called, calls)
+          first = calls.first
+          return if first.nil? || @tried.key?(called)
+
+          names = first.reject { |_, value| value.is_a?(Id) }.keys
+          @tried[called] = names.to_h { |name| [name, calls.map { |values| values.fetch(name) }.uniq.freeze] }.freeze
+        end
 
         # The calls of a step that was accepted: one operation, or a flow and its parts.
         def accepted(*called) = @accepted.merge(called)
@@ -68,7 +80,7 @@ module Pinky
         def coverage
           Coverage.new(created: @created.to_a.freeze, statuses: @statuses.to_a.freeze, accepted: @accepted.to_a.freeze,
                        refused: @refused.to_a.freeze, moves: @moves.to_a.freeze,
-                       broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper)
+                       broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper, tried: @tried.dup.freeze)
         end
 
         private

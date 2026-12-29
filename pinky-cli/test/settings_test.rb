@@ -136,6 +136,34 @@ class SettingsTest < Minitest::Test
     assert_equal [DEFAULTS.integers, DEFAULTS.strings], [read.bounds(Depot).integers, read.bounds(Depot).strings]
   end
 
+  # RFC 0017, "Setting it": looked up like the bounds, so a module can go back to the default.
+  def test_values_is_looked_up_like_a_bound
+    values = ->(text, mod) { settings(text).bounds(mod).values }
+    app = "search:\n  values: field_limits\n  modules:\n    Depot:\n      values: field_limits_and_samples\n"
+    single = "search:\n  modules:\n    Depot:\n      values: field_limits\n      steps: 8\n"
+
+    assert_equal :field_limits_and_samples, values.call("", Depot)
+    assert_equal %i[field_limits field_limits_and_samples], [values.call(app, Passes), values.call(app, Depot)]
+    assert_equal %i[field_limits_and_samples field_limits], [values.call(single, Passes), values.call(single, Depot)]
+    assert_equal [8, 2, 200_000], bounds(settings(single), Depot)
+  end
+
+  def test_values_is_one_of_two_words
+    { "limits" => '"limits"', "6" => '"6"', '"field_limits"' => '"field_limits"', "" => "nothing", "[field_limits]" => "a list" }.each do |value, written|
+      assert_refused(/\Apinky\.yml, line 2: values: is #{Regexp.escape(written)}, and it can only be field_limits_and_samples or field_limits\.\nNext: write /,
+                     "search:\n  values: #{value}\n")
+    end
+    assert_refused(/line 4: values: is "all"/, "search:\n  modules:\n    Depot:\n      values: all\n")
+  end
+
+  # RFC 0017, "Linked modules that differ": the whole group once under each module's own bounds.
+  def test_linked_modules_with_different_values_are_searched_twice
+    searches = settings("search:\n  modules:\n    Crossings:\n      values: field_limits\n").searches
+
+    assert_equal [[[Passes], [Passes, Crossings], :field_limits_and_samples], [[Crossings], [Passes, Crossings], :field_limits]],
+                 searches.first(2).map { |search| [search.modules, search.together, search.bounds.values] }
+  end
+
   def test_linked_modules_with_the_same_bounds_share_one_search
     searches = settings("search:\n  states: 300_000\n").searches
 
@@ -158,7 +186,7 @@ class SettingsTest < Minitest::Test
     assert_refused(/line 4: Pinky knows no key perkind: under SettingsTest::Crossings:\. Did you mean per_kind:\?/,
                    "search:\n  modules:\n    Crossings:\n      perkind: 3\n")
     assert_refused(/line 4: Pinky knows no key modules: under SettingsTest::Depot:/, "search:\n  modules:\n    Depot:\n      modules: 3\n")
-    assert_refused(/line 2: Pinky knows no key time: under search:\.\nNext: write one of steps:, per_kind:, states:, modules:, or remove the line\./,
+    assert_refused(/line 2: Pinky knows no key time: under search:\.\nNext: write one of steps:, per_kind:, states:, values:, modules:, or remove the line\./,
                    "search:\n  time: 60\n")
   end
 
