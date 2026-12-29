@@ -28,6 +28,12 @@
 <!-- Precise enough to implement. List every new name with its meaning and its source, in a "New names" table.
      Check for an established term first, and cite it. Coin a word only when none fits, and say why. -->
 
+### Example
+
+<!-- One use from start to end, so that a reader sees the proposal at work: what someone writes, then what they get. -->
+
+<!-- When applicable, its call diagram (mermaid `sequenceDiagram`): who calls whom, in which order, what comes back. -->
+
 ## Contract changes
 
 <!-- One line each: `<subject>`: <change> — <why>. Mark each breaking or compatible. "None" if none. -->

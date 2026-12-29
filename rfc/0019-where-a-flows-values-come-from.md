@@ -43,6 +43,64 @@ The same thing happens in two more places, and no caller's value is involved in 
 
 This RFC adds no new name.
 
+### An example
+
+This is the second row of the motivation, in code. The quote, the order, their events, the read `ShowOrder` and the
+`exposes` line are left out:
+
+```ruby
+module Shop
+  class Lookup < Pinky::Operation
+    reads Quote
+    input { field :rate, Integer, min: 1 }
+    requires("the rate is no higher than the quote's", refusal: :too_high) { |quote, input| input.rate <= quote.rate }
+    answers :merchant # the change: answers :merchant, :rate
+  end
+
+  class Place < Pinky::Operation
+    creates Order
+    emits OrderPlaced
+    input { field :rate, Integer, min: 1 }
+    def decide(input) = [OrderPlaced.new(rate: input.rate)]
+  end
+
+  class Checkout < Pinky::Flow
+    part Lookup
+    part Place
+  end
+end
+```
+
+The call is the same before and after the change, and is accepted both times:
+
+```ruby
+order = Shop.checkout(quote_id: quote, rate: 3).value[:order_id]
+Shop.show_order(order_id: order).value # {rate: 3} before the change, {rate: 7} after it
+```
+
+The caller sends the same call, and `Place` gets its `rate` from somewhere else:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as Checkout (flow)
+  participant Lookup
+  participant Place
+  Caller->>Flow: checkout(quote_id: q, rate: 3)
+  Flow->>Lookup: quote_id: q, rate: 3
+  alt before: Lookup answers :merchant
+    Lookup-->>Flow: merchant
+    Flow->>Place: rate: 3, from the caller
+    Note over Place: The order stores 3.
+  else after: Lookup answers :merchant, :rate
+    Lookup-->>Flow: merchant, rate: 7
+    Flow->>Place: rate: 7, from Lookup's answer
+    Note over Place: The order stores 7.
+  end
+  Place-->>Flow: accepted
+  Flow-->>Caller: accepted, both times
+```
+
 ### What the contract file records
 
 For each flow, the contract file records its parts, in order, and where these values come from:

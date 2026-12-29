@@ -198,6 +198,25 @@ When `ok?` is true, `value` is a hash of what the call answers, or a list of the
 raised. A violation is a bug, so it raises `Pinky::Violation`. Pinky has two refusal codes of its own,
 `:invalid_input` and `:not_found`. All the others belong to the app.
 
+A caller talks to the module only, and a part's refusal comes back as the answer. Here is the call above, for a pass
+with 1 ride left:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Module as Crossings
+  participant Flow as BoardWithPass (flow)
+  participant Use as Passes::UseRides
+  Caller->>Module: board_with_pass(sailing_id:, pass_id:, passengers: 2)
+  Module->>Flow: exposed, so run it
+  Flow->>Use: first part: pass_id, rides: 2
+  Note over Use: requires "the pass has enough rides" fails
+  Use-->>Flow: refusal :not_enough_rides, with its next:
+  Note over Flow: The second part, Board, never runs.
+  Flow-->>Module: the same code and next:
+  Module-->>Caller: an answer: ok? is false, refusal.code is :not_enough_rides
+```
+
 In tests, `Pinky.from_empty { … }` runs a block on an empty store. Only the block and the threads it starts see that
 store. Every other thread keeps its own, so tests can run in parallel.
 
@@ -292,6 +311,34 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
   The one exception is a fix that lowers a level that was wrong: for each rule whose level drops, it needs a test that
   shows its old level was wrong, and the change needs a line under Breaking in the changelog (RFC 0018). Any other drop
   needs an RFC, as before.
+
+On a branch that updates Pinky and nothing else, that is two commands. On 2026-12-29, `pnk diff` isn't built yet, and
+`pnk check` doesn't write the contract files yet:
+
+```sh
+bundle exec pnk check       # passes, and writes the contract files
+bundle exec pnk diff main   # compares them with those of main, which still has the old Pinky
+```
+
+A check can pass after an upgrade while a promise got weaker, and `pnk diff` is what shows it. Here, the new Pinky's
+search covers fewer steps within the same bounds:
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer
+  participant Pnk as pnk, with the new Pinky
+  participant File as Contract files
+  participant Git as The commit before
+  Note over Dev: Updates Pinky, then runs the app's own tests.
+  Dev->>Pnk: pnk check
+  Pnk->>File: the check passes: write what each module promises
+  Pnk-->>Dev: exit code 0
+  Dev->>Pnk: pnk diff, against the commit before
+  Pnk->>File: read
+  Pnk->>Git: read the contract files it had
+  Note over Pnk: Same code, same pinky.yml:<br/>Pinky caused every difference.
+  Pnk-->>Dev: weakening: the search covers fewer steps. Exit code 1
+```
 
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".
