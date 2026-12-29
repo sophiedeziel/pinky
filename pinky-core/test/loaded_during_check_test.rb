@@ -136,9 +136,46 @@ class LoadedDuringCheckTest < Minitest::Test
     end
   end
 
+  # An app's own Integer.<= runs while Pinky looks for refinements, and loads a file that has one (#176, #92).
+  HOOKED = <<~RUBY
+    OWN = Module.instance_method(:===)
+    autoload :Lazy, %<path>s
+    require "pinky"
+    require "pinky/internal/proof"
+    %<hook>s
+    module Seed
+      refine(Comparable) { def cost = 0 }
+    end
+  RUBY
+
+  {
+    "===" => "module Late\n  refine(Integer.singleton_class) { define_method(:===, OWN) }\nend\nusing Late\n" \
+             "module Lazy\n  def self.score(given) = Integer === given ? -1 : 0\nend\n",
+    "-@" => "module Late\n  refine(Integer) { def -@ = -1 }\nend\nusing Late\n" \
+            "module Lazy\n  def self.score(given) = -given\nend\n"
+  }.each do |name, file|
+    define_method("test_a_refinement_of_integer_#{name}_loaded_while_pinky_looks_is_not_proved_over") do
+      level, gap, production = hooked(file, "def Integer.<=(other) = (Lazy; super)")
+
+      assert_equal "broken", production
+      refute_equal "proved", level
+      assert_match(/isn't Ruby's own here/, gap)
+    end
+  end
+
+  def test_the_same_app_without_the_hook_is_proved
+    file = "module Lazy\n  def self.score(_given) = 0\nend\n"
+
+    assert_equal ["proved", "kept"], hooked(file, "").values_at(0, 2)
+  end
+
   private
 
-  def check(shape, file, way, later: "")
+  def hooked(file, hook)
+    check(INTEGER, file, "hooked", preamble: ->(path) { format(HOOKED, path: path.inspect, hook:) })
+  end
+
+  def check(shape, file, way, later: "", preamble: nil)
     Dir.mktmpdir do |folder|
       path = File.join(folder, "lazy.rb")
       File.write(path, file)
@@ -147,6 +184,7 @@ class LoadedDuringCheckTest < Minitest::Test
       load = way == "autoload" ? "autoload :Lazy, #{path.inspect}" : ""
       app = format(APP, **shape, score:, load:)
       app = app.sub("result = Pinky", "#{format(later, path: path.inspect)}result = Pinky") unless later.empty?
+      app = "#{preamble.call(path)}#{app}" if preamble
       File.write(File.join(folder, "app.rb"), app)
       out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
       assert_predicate status, :success?, err
