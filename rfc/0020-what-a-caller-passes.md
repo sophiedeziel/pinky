@@ -46,14 +46,16 @@ Crossings.inputs(:board_with_pass)
 - **A frozen hash, by input name.** `keys` alone answers "which inputs". A call without inputs gives an empty hash.
 - **Each input has its `type`:** `Integer`, `String` or `Pinky::Id`. `min` and `max` are there only when it has them.
 - **`of` is there when only the id of one aggregate will do.** It is the aggregate's full name, as text, since the class
-  itself is private to its module. A `field :target, Pinky::Id` takes an id of any aggregate, so it has no `of`.
+  itself is private to its module. A `field :target, Pinky::Id` takes an id of any aggregate, so it has no `of`. When
+  parts of a flow share an id, `of` is there if any of them needs that aggregate's id.
 - **For an operation,** its own id comes first, unless it creates.
 - **For a flow,** it is what the flow asks the caller for: what its parts need and no earlier part answers, under the
-  flow's own names. The ids of its parts' aggregates are among them. It is the same as what a call to the flow must pass.
+  flow's own names. The ids its parts need are among them. It is the same as what a call to the flow must pass.
 - **For a listing,** it is the listing's input.
 
 The order is the one in which a call judges them. Every input is required today, so nothing says so. If optional inputs
-come, their RFC adds a key.
+come, their RFC adds a key. **A new key in an input's hash is a compatible change,** so a test should compare the keys it
+needs, and not a whole inner hash.
 
 ### A name that isn't exposed
 
@@ -64,11 +66,19 @@ It raises `ArgumentError`, with a `Next:` line. An empty hash would read as "thi
 | Not exposed, or misspelled | The module exposes no such call, and the name that was probably meant | One of the names it exposes |
 | Exposed to flows only | Nobody can call it alone | Ask for the inputs of a flow that uses it |
 
-A call that exists and isn't exposed gets the first answer, so nothing private is given away.
+A call that exists and isn't exposed gets the first answer, so nothing private is given away. The name that was probably
+meant is only looked for among the calls exposed to everyone.
+
+**To ask whether a call exists, use `exposes`,** and don't rescue the error. A flow that is exposed and whose parts don't
+fit together raises `ArgumentError` too, the first time it is used.
 
 ### What it doesn't say
 
-Guards, refusals and answers. The contract file records those (RFC 0008), and no app has asked to read them from Ruby.
+- **Guards, refusals and answers.** The contract file records those (RFC 0008), and no app has asked to read them from
+  Ruby.
+- **A limit that only a guard keeps,** such as the length of a text.
+
+**An app's own `def self.inputs` in a module replaces Pinky's,** with no error.
 
 ## Contract changes
 
@@ -76,6 +86,7 @@ Guards, refusals and answers. The contract file records those (RFC 0008), and no
   except for the next line.
 - `exposes :inputs`: refused, as for any name that is a method of every module — the two would clash. *Breaking* for an
   app with a call of that name. Nothing is released.
+- A key added later to an input's hash: *compatible* — the hash can say more without a new method.
 
 ## Rule changes
 
@@ -127,6 +138,15 @@ None that block acceptance.
 
 ### First round
 
-- **The to-do app's lead** approves, with a final comment: `inputs(…).keys` replaces both workarounds in its test. Taken: a
-  sentence that says a flow's inputs are the same as what a call to it must pass, so that a rename on a `part` line needs
-  no explanation.
+Both leads who reviewed it approve, and nothing blocks.
+
+- **The to-do app's lead:** `inputs(…).keys` replaces both workarounds in its test. Taken: a flow's inputs are the same as
+  what a call to it must pass, so a rename on a `part` line needs no explanation.
+- **The print farm's lead** built a throwaway `inputs` from this text, and compared it with real calls to all 24 calls of its
+  app: 449 checks, and no difference. Taken:
+  - a part that creates needs no id, so "the ids of its parts' aggregates" was wrong;
+  - what `of` says when parts share an id;
+  - a new key is compatible;
+  - use `exposes` to ask whether a call exists, and where the suggested name comes from;
+  - a limit that only a guard keeps isn't there;
+  - an app's own `inputs` replaces Pinky's. It asked for no change there, and the gap is named.
