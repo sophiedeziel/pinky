@@ -118,6 +118,7 @@ class ExportValuesTest < Minitest::Test
 
     assert_match(/capacity \\in 0\.\.499$/, definition(moved, "Schedule"))
     assert_empty [-1, 0, 499, 500] - tried(moved, "Schedule_capacity")
+    assert_checked moved
   end
 
   # On a ferry of five places, two groups of three: each part starts from what the one before it left.
@@ -150,6 +151,7 @@ class ExportValuesTest < Minitest::Test
     loose = ferry({ "input.rides <= pass.rides" => "input.rides <= pass.rides + 1" })
 
     assert_match(/Passes_Pass: "never fewer than zero rides", not proved$/, loose.tla)
+    assert_checked loose
   end
 
   # The spec of the passes has the flow with only its part, and says that it isn't whole.
@@ -221,6 +223,7 @@ class ExportValuesTest < Minitest::Test
     # The limit itself is still in the action.
     assert_match(/n1 \\in 1\.\.9$/, definition(many, "Schedule"))
     assert_empty ferry.untried
+    assert_checked many
   end
 
   def test_what_is_exposed_is_in_operations_and_nothing_else
@@ -232,6 +235,7 @@ class ExportValuesTest < Minitest::Test
     assert_match(/Nothing can call Crossings::Depart: not exposed/, hidden.tla)
     newly = ferry({ "exposes :schedule," => "exposes :board, :schedule," })
     assert_match(/Board\(sailing_id, passengers\)/, definition(newly, "Operations"))
+    assert_checked found, hidden, newly
   end
 
   # Ruby rounds down, and gives what is left the sign of the divisor. TLA+ divides by a positive number only.
@@ -251,6 +255,7 @@ class ExportValuesTest < Minitest::Test
     assert_match(/\\div/, definition(found, "Schedule_after"))
     assert_nil broken(java, found, values: { "Start_capacity" => "{1}" }, more: "Same == #{right.join(" /\\ ")}", rules: %w[Same], steps: 1)
     assert_equal :invariant, broken(java, found, values: { "Start_capacity" => "{1}" }, more: "Same == sailing = sailing /\\ #{right.first} + 1", rules: %w[Same], steps: 1)
+    assert_checked unguarded
   end
 
   # `Fields` is the spec's own, and `sailing` its variable, which no parameter may be called.

@@ -103,6 +103,7 @@ class ExportNotFollowedTest < Minitest::Test
 
     assert_gap(/a postcondition of Boxes::Weigh: "it weighs what was asked"/, wrong)
     assert_match(/NotFollowed\("app/, definition(wrong, "Weigh_ensures"))
+    assert_checked wrong
   end
 
   # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
@@ -136,6 +137,7 @@ class ExportNotFollowedTest < Minitest::Test
 
     assert_match(/what Boxes::Weigh does to label, weight, .*it fails there, with Pinky::Violation/, wrong.gaps.first.to_s)
     assert_match(/Weigh_any_weight/, definition(wrong, "Weigh"))
+    assert_checked wrong
   end
 
   # strip.empty? leaves a no-break space, and Blank doesn't.
@@ -148,7 +150,9 @@ class ExportNotFollowedTest < Minitest::Test
       other = boxes({ 'invariant("a box is labelled") { |box| box.label != "" }' => "invariant(\"a box is labelled\") { |box| !box.label#{asked} }" })
       assert_gap(/which isn't what Blank means/, other)
       refute_match(/Blank\(/, other.tla.gsub(/^\\\*.*/, ""))
+      assert_checked other
     end
+    assert_checked blank
   end
 
   # TLC counts two characters for it, and Ruby one. A comment can have it.
@@ -162,6 +166,7 @@ class ExportNotFollowedTest < Minitest::Test
     assert_includes definition(accent, "Pack"), 'label # "\"é\\\\"'
     assert_includes accent.tla, "it is labelled 🚢"
     assert_equal :invariant, broken(real_java, accent)
+    assert_checked ferry
   end
 
   # Part of the export was then made without that file, and it can change what the code does (#229).
@@ -186,6 +191,7 @@ class ExportNotFollowedTest < Minitest::Test
     machine = "    machine(:status, refusal: :gone) { on Packed, to: :here; on Weighed, from: :here, to: :gone }\n"
     own = boxes({ "    evolve do" => "#{machine}    def initialize(**) = super\n    evolve do" })
     assert_match(/Box_1 == NotFollowed/, own.tla)
+    assert_checked own
   end
 
   # An answer that a later part of a flow stores.
@@ -227,5 +233,6 @@ class ExportNotFollowedTest < Minitest::Test
     assert_match(/\\E any_answer_doubled \\in Read_any_answer_doubled :/, definition(wrong, "CopyWeight"))
     refute_match(/CopyWeight_doubled/, wrong.tla)
     assert_nil broken(real_java, wrong, steps: 4)
+    assert_checked right
   end
 end

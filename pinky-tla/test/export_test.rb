@@ -279,6 +279,7 @@ class ExportTest < Minitest::Test
 
   def shop(java, other_kinds)
     payments = export("Payments::Payment", PAYMENTS)
+    assert_checked payments
     write("spec/Payments.tla", payments.tla)
     spec = write("spec/Shop.tla", <<~TLA)
       ---- MODULE Shop ----
