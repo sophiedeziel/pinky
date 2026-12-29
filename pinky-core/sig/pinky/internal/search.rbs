@@ -27,11 +27,12 @@ module Pinky
         def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer, values: values) -> instance
         def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer, ?values: values) -> instance
         def field_limits?: () -> bool
-        def next_step: (String otherwise) -> String
+        def next_step: (String otherwise, ?bound: bool, ?last: String) -> String
       end
 
       BOUNDS: Bounds
       FIELD_LIMITS: String
+      ALSO_VALUES: String
 
       class Result < Data
         attr_reader findings: Array[Finding]

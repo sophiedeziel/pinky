@@ -25,15 +25,20 @@ module Pinky
         def field_limits? = values == :field_limits
 
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
-        # and no higher bound gives it: without this, an app could be told to remove a guard that works (RFC 0017, "A
-        # finding names `values:`").
-        def next_step(otherwise)
-          return otherwise unless field_limits?
+        # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
+        # `values:`"). It comes after `otherwise` when that names a bound (`bound`): more steps may build the value, and
+        # going back to samples can make the search go less far. `last` is what holds only once all of it was tried.
+        def next_step(otherwise, bound: false, last: "")
+          return "#{otherwise}#{last}" unless field_limits?
+          return "#{otherwise} #{ALSO_VALUES}#{last}" if bound
 
           "set values: field_limits_and_samples for this module in pinky.yml, since a value between an input's two limits " \
-            "may be what is missing. Otherwise, #{otherwise}"
+            "may be what is missing. Otherwise, #{otherwise}#{last}"
         end
       end
+      # What a next step says of the values that field limits leave out, once it has named a bound.
+      ALSO_VALUES = "If that doesn't help, a value between an input's two limits may be what is missing: values: field_limits_and_samples " \
+                    "for this module tries a few of those too, and the search may then go less far."
       # How a search with field limits only says so, wherever it says how far it went (RFC 0017, "The level says it").
       FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
@@ -128,10 +133,12 @@ module Pinky
         groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
       end
 
-      # What a module exposes of one kind: its operations, or its flows.
+      # What a module exposes of one kind, its operations or its flows, in the order it exposes them. Ruby's own order of
+      # constants isn't the same on every version, and a search that stops early would reach other states (#238).
       def self.shown(mod, kind)
-        mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }
-           .map { |constant| mod.const_get(constant) }.select { |called| called < kind }
+        # escape: a module says what a name stands for in a private method, as its calls do.
+        home = _ = mod
+        mod.exposes.map { |name| home.__send__(:operation, name) }.select { |called| called < kind }
       end
       private_class_method :shown
 
