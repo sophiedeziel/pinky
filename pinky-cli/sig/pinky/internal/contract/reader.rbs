@@ -24,8 +24,10 @@ module Pinky
         def field: (held held, bool searched) -> Field
         def guard: (held held) -> Guard
         def parts: (held held, Array[Field] inputs) -> Array[Part]
+        def answered: (held held, Array[Field] answers, Array[Field] inputs, Array[Part] parts) -> Array[Taken]
+        def check_source: (Taken taken, String what, Array[Field] inputs, Array[Part] before) -> void
         def part: (held held) -> Part
-        def taken: (held held) -> Taken
+        def taken: (held held, ?asks: bool) -> Taken
         def rule: (held held) -> Rule
         def search: (held held) -> Search
         def constant: (held held) -> Constant

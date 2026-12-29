@@ -506,6 +506,18 @@ class ContractTest < Minitest::Test
     assert_equal [%w[invalid_input not_found], %w[invalid_input not_found invalid_input]], [before, after].map(&:refusals)
   end
 
+  # RFC 0019: each value that the flow answers comes from the last part that gave it.
+  def test_a_flow_says_where_each_of_its_answers_comes_from
+    answered = ->(mod, name) { call(contract(mod), name).answered.map { |taken| [taken.name, taken.from.split("::").last, taken.input || [taken.part, taken.answer]] } }
+
+    assert_equal [["merchant", "Lookup", [1, "merchant"]], ["order_id", "Place", [2, "order_id"]]], answered[Shop, "checkout"]
+    # `Paint` answers the id it was given: the caller's, a bookmark's, or the one that `Build` made.
+    assert_equal [["door_id", "caller", "door_id"]], answered[Paints, "again"]
+    assert_equal [["door_id", "Follow", [1, "door_id"]]], answered[Paints, "twice"]
+    assert_equal [["door_id", "Build", [1, "door_id"]]], answered[Paints, "fresh"]
+    assert_nil call(contract(Paints), "build").answered
+  end
+
   # RFC 0019: a part that changes an aggregate acts on the id it is given, and only one that creates gives a new one.
   def test_an_id_that_a_part_changes_keeps_the_place_it_came_from
     contract = contract(Paints)
@@ -751,6 +763,10 @@ class ContractTest < Minitest::Test
       taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
       taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
       taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/, taken.(from: lookup, part: 1, answer: "merchant", min: 2, max: 1) => /min: above its max:/,
+      checkout.() { |call| call.delete("answered") } => /answered isn't a list/, checkout.() { |call| call["answered"].pop } => /doesn't name the flow's answers/,
+      checkout.() { |call| call["answered"].reverse! } => /in their order/, checkout.() { |call| call["answered"][0]["part"] = 2 } => /isn't part 2/,
+      checkout.() { |call| call["answered"][0]["max"] = 2 } => /has max/, checkout.() { |call| call["answered"][0]["answer"] = "rate" } => /doesn't answer it/,
+      checkout.() { |call| call["answered"][0] = { "name" => "merchant", "from" => "caller", "input" => "nothing" } } => /the flow doesn't have/,
       taken.(from: "caller", input: "units", max: 1) => /has max/, checkout.() { |call| call["parts"][0]["refusals"] = [] } => /aren't those of its parts/
     }.each do |bytes, why|
       error = assert_raises(Contract::Unreadable, bytes) { Contract.read(bytes, Shop.name) }

@@ -14,7 +14,7 @@ class ContractComparisonTest < Minitest::Test
   def guard(sentence, refusal, operation: "Orders::Place", statuses: nil) = Contract::Guard.new(operation:, sentence:, refusal:, statuses:)
   def rule(sentence, level = "proved", on: "Order", kind: "invariant", **more) = Contract::Rule.new(on:, kind:, sentence:, level:, refusal: nil, accept: nil, because: nil).with(**more)
 
-  PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil }.freeze
+  PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil, answered: nil }.freeze
   SEARCH = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
 
   def place(**more) = Contract::Call.new(**PLACE, **more)

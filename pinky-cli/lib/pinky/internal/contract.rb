@@ -22,8 +22,9 @@ module Pinky
       FORMAT = 1
 
       # Something the module exposes, `to` "everyone" or "flows". `kind` is "operation", "flow" or "listing". `refusals`
-      # are the codes in the order a call is judged, Pinky's own included. `parts` is nil but for a flow.
-      Call = Data.define(:name, :kind, :to, :inputs, :answers, :guards, :refusals, :parts)
+      # are the codes in the order a call is judged, Pinky's own included. `parts` is nil but for a flow, and so is
+      # `answered`: where each of its answers comes from, in the order of `answers` (RFC 0019).
+      Call = Data.define(:name, :kind, :to, :inputs, :answers, :guards, :refusals, :parts, :answered)
 
       # An input, a value that is answered, or a field that is kept. `of` is the aggregate that an id names, when only one
       # will do. `tried` are the values the search gave an input, and `not_allowed` those that it gave it once and that
@@ -48,7 +49,7 @@ module Pinky
       # flow's own are :invalid_input for its input, then those of each part.
       Part = Data.define(:operation, :takes, :refusals)
 
-      # `from` is "caller", with the flow's own `input`, or else the operation of an earlier part, with its place in the
+      # What a part takes, or what a flow answers. `from` is "caller", with the flow's own `input`, or else the operation of an earlier part, with its place in the
       # flow, from 1, and the `answer` that is used. The same call means something else when this changes (#149).
       #
       # `type`, `of`, `min` and `max` are what the part asks of an earlier part's answer. Each is there only when the answer
