@@ -48,6 +48,8 @@ A later RFC may give a command help of its own, and then `pnk help <command>` wo
 "Assigns" means in that file's code, where the module's classes could share it: at the top of the file, in the module's
 body or in the body of one of its classes. Text in a heredoc isn't an assignment, and neither is a constant of a class
 nested in another.
+A qualified name such as `Order::MAX_LINES`, read from another file than `Order`'s, keeps the earlier `Next:`, since
+it asks `Order` for the constant.
 
 **What it doesn't promise.** This is advice from reading files that haven't all run, so some cases keep the earlier
 line, such as a constant made with `const_set`. When two classes each have a constant of that name and a third has
