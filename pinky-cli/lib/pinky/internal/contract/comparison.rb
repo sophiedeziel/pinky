@@ -190,7 +190,7 @@ module Pinky
         # A guard is known by its operation and its sentence, so a reworded one is one gone and one new. Two parts of a flow
         # may be one operation: then each guard is there twice, and is counted.
         def compare_guards(was, now)
-          gone, added, both = match(counted(was.guards), counted(now.guards)) { |guard, nth| [guard.operation, guard.sentence, guard.statuses.nil?, nth] }
+          gone, added, both = match(counted(was.guards), counted(now.guards)) { |guard, nth| [*known_by(guard), nth] }
           gone.each { |guard, _| add(:compatible, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is gone", protected_by([guard])) }
           added.each { |guard, _| add(:breaking, now.name, "the guard #{guard.sentence.inspect} of #{guard.operation} is new, and refuses with :#{guard.refusal}") }
           both.each { |(before, _), (after, _)| compare_guard(now.name, before, after) }
@@ -198,8 +198,11 @@ module Pinky
 
         def counted(guards)
           seen = Hash.new(0)
-          guards.map { |guard| [guard, seen[[guard.operation, guard.sentence]] += 1] }
+          guards.map { |guard| [guard, seen[known_by(guard)] += 1] }
         end
+
+        # An app may write a guard with the words that the machine's own one has.
+        def known_by(guard) = [guard.operation, guard.sentence, guard.statuses.nil?]
 
         def compare_guard(name, before, after)
           unless before.refusal == after.refusal

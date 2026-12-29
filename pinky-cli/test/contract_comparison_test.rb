@@ -102,6 +102,13 @@ class ContractComparisonTest < Minitest::Test
     assert_equal %i[compatible], kinds(between(open, both))
   end
 
+  def test_a_guard_with_the_words_of_the_machine_s_own_is_another_one
+    machine, written = guard("it allows it", "closed", statuses: %w[open]), guard("it allows it", "closed")
+
+    assert_equal %i[compatible], kinds(between(place(guards: [machine, written]), place(guards: [written])))
+    assert_equal %i[breaking compatible], kinds(between(place(guards: [machine]), place(guards: [written])))
+  end
+
   def test_a_refusal_code_that_is_new_renamed_or_judged_in_another_order_breaks_and_one_that_is_gone_does_not
     refusing = ->(*codes) { place(refusals: ["invalid_input", *codes]) }
 

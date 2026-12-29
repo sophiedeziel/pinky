@@ -61,6 +61,7 @@ module Pinky
         def compare_answers: (Call was, Call now) -> void
         def compare_guards: (Call was, Call now) -> void
         def counted: (Array[Guard] guards) -> Array[[Guard, Integer]]
+        def known_by: (Guard guard) -> [String, String, bool]
         def compare_guard: (String name, Guard before, Guard after) -> void
         def compare_refusals: (Call was, Call now) -> void
         def within?: (Array[String] some, Array[String] all) -> bool
