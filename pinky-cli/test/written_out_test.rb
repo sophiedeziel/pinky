@@ -72,19 +72,22 @@ class WrittenOutTest < Minitest::Test
   RUBY
 
   # In a program of its own, since it defines constants. `files` are by their paths, the last one read first.
-  def values(files, home: "M")
+  def values(files, home: "M", env: {})
     Dir.mktmpdir do |folder|
       files.each do |path, text|
         FileUtils.mkdir_p(File.dirname("#{folder}/#{path}"))
         File.write("#{folder}/#{path}", text)
       end
-      out, err, status = Open3.capture3({ "K" => "sk_live" }, RbConfig.ruby, "-W0", "-I#{LIB}/pinky-core/lib", "-I#{LIB}/pinky-cli/lib", "-e", <<~'RUBY', *files.keys.reverse, home, chdir: folder)
+      out, err, status = Open3.capture3({ "K" => "sk_live", **env }, RbConfig.ruby, "-W0", "-I#{LIB}/pinky-core/lib", "-I#{LIB}/pinky-cli/lib", "-e", <<~'RUBY', *files.keys.reverse, home, chdir: folder)
         require "pinky-cli"
         *files, home = ARGV
         files.each { |file| require "./#{file}" }
         kind = Pinky::Internal::Contract::WrittenOut
         written = kind.new(".")
         mod = Object.const_get(home)
+        if ENV["LAST_FIRST"]
+          mod.constants(false).sort.reverse.each { |name| written.value(mod, name) }
+        end
         [mod, *mod.constants(false).map { |name| mod.const_get(name) }.grep(Class)].each do |one|
           one.constants(false).each do |name|
             value = written.value(one, name)
@@ -121,6 +124,34 @@ class WrittenOutTest < Minitest::Test
     assert_equal({ "MOST" => "5" }, values({ "app/m.rb" => code }))
     assert_equal({ "MOST" => "NOT" }, values({ "lib/m.rb" => code }))
     assert_equal({ "MOST" => "NOT" }, values({ "application/m.rb" => code }))
+  end
+
+  # Counted, since a clock depends on the machine: without a memory, 40 of these take 2 ** 40 readings.
+  def test_a_constant_that_many_others_name_is_worked_out_once
+    chain = "module M\n  X0 = 1\n#{(1..40).map { |at| "  X#{at} = X#{at - 1} + X#{at - 1}\n" }.join}  Y1 = Z\n  Y2 = [Y1, Y1]\nend\n"
+    count = <<~'RUBY'
+      module Z; end
+      require "pinky-cli"
+      Pinky::Internal::Contract::WrittenOut.prepend(Module.new do
+        def assigned(home, name)
+          ($read ||= Hash.new(0))[name] += 1
+          $read[name] > 1 ? abort("#{name} is worked out twice") : super
+        end
+      end)
+    RUBY
+    found = values({ "app/m.rb" => chain, "count.rb" => count })
+
+    assert_equal (2**40).to_s, found.fetch("X40")
+    assert_equal %w[NOT NOT], found.values_at("Y1", "Y2")
+  end
+
+  # Ruby can end with constants that name each other. Whichever is asked first, neither these nor what needs them has a value,
+  # and one beside them keeps its own.
+  def test_constants_that_name_each_other_have_no_value_and_spoil_no_other
+    code = "module M\n  A = 1\n  B = A\n  D = A\n  remove_const(:A)\n  A = B\n  C = [A, 2]\n  E = 3\n  F = [E, E]\nend\n"
+    expected = { "A" => "NOT", "B" => "NOT", "C" => "NOT", "D" => "NOT", "E" => "3", "F" => "[3, 3]" }
+
+    [{}, { "LAST_FIRST" => "1" }].each { |env| assert_equal expected, values({ "app/m.rb" => code }, env:) }
   end
 
   # Two on one line: which of them Ruby kept isn't in the text.

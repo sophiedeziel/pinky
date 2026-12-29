@@ -142,9 +142,27 @@ class ContractFilesTest < Minitest::Test
     check(0)
     ours = read(FILE)
     write(FILE, ours.sub("  \"calls\"", "<<<<<<< HEAD\n  \"calls\""))
-    assert_match(/The contract file of Passes can't be read: .*\nNext: take the file from the commit/m, check(2))
+    assert_match(%r{\Acontracts/passes\.json has the marks of a merge conflict\.\nNext: take the file from the commit}, check(2))
     write(FILE, ours)
     refute_match(/contracts/, check(0))
+  end
+
+  # printfarm, on #298: every constant of the file lost its value, with exit code 0.
+  def test_source_that_changes_during_the_check_gives_no_contract
+    change(MODULE, ":show_pass\n", ":show_pass\n  MOST_RIDES = 100\n")
+    # The app's own code makes the edit, so that it is during the check.
+    change(USE, "input.rides <= pass.rides_left", '($done ||= ENV["EDIT"] ? File.write(ENV["EDIT"], "# new\\n#{File.read(ENV["FROM"])}") : 1) && input.rides <= pass.rides_left')
+    check(0)
+    before = read(FILE)
+    ["app/passes.rb", "app/passes/later.rb"].each do |file|
+      said = check(2, env: { "EDIT" => file, "FROM" => MODULE })
+      assert_match(%r{^Every rule passes, but the contract files in contracts/ can't be written: #{file} changed while this check ran, .*\.\nNext: run pnk check again}, said)
+      assert_equal before, read(FILE)
+    end
+    FileUtils.rm(path("app/passes/later.rb"))
+    # What it says to do.
+    check(0)
+    assert_equal "100", constants.fetch("MOST_RIDES")
   end
 
   def test_nothing_is_written_through_a_link

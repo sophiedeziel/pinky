@@ -23,12 +23,24 @@ module Pinky
           def update(verdict)
             return unless verdict.code == DONE
 
+            check_unedited
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
             checks = verdict.checks.map { |check| Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof) }
             verdict.recorded(@files.update(checks, @modules, whole: @whole))
           rescue Violation, StandardError, ScriptError => e
             problem, next_step = Check.told(e, "correct that, then run pnk check again.")
             verdict.not_written("Every rule passes, but the contract files in #{Contract::Files::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")
+          end
+
+          private
+
+          # Of any module: a constant may name one from another module's file.
+          def check_unedited
+            edited = App.edited
+            return if edited.empty?
+
+            Internal.misdeclared "#{edited.join(", ")} changed while this check ran, so it checked other code than there is now",
+                                 "run pnk check again, and leave the files under app/ as they are until it ends."
           end
         end
       end

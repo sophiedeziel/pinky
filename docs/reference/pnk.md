@@ -139,6 +139,8 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 
 - **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only.
   A field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
+- **Don't assign a constant on a condition,** as in `GUARDED = 5 if ENV["SK"]`. Its name is then in the file only on a
+  machine that has `SK`, so the file differs between machines. No value gets in.
 - **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
 - **A changed contract fails nothing.** The last lines name the files that are new, changed or removed.
 - **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
@@ -149,7 +151,11 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
   take the file of the other commit when a merge can't settle one, and run `pnk check` again.
 - **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
-- **When a file can't be written,** the exit code is 2, as for the signatures below.
+- **When a file can't be written,** the exit code is 2, as for the signatures below. The same goes for a Ruby file under
+  `app/` that changed while the check ran: the check was of other code than there is now, so no contract is written. Run
+  `pnk check` again.
+- **No contract is ever half written.** A run that is killed can leave a file such as
+  `passes.json.0123456789abcdef.new`. Remove it, so that you don't commit it: Pinky never does.
 
 ### The signatures it writes
 

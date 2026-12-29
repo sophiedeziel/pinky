@@ -50,6 +50,10 @@ module Pinky
           unless text && name
             Internal.misdeclared "#{path} isn't a contract that Pinky wrote, and only those are .json files in #{FOLDER}/", "move it to another folder, or remove it."
           end
+          # A text's own line ends are escaped, so no line of a contract starts so.
+          if text.scrub.match?(/^<<<<<<< /)
+            raise Unreadable.new("#{path} has the marks of a merge conflict.", "take the file from the commit you compare with, and check again. Nobody edits it by hand.")
+          end
           Contract.read(text, name)
           return [name, text] if @files.path(name) == path
 
