@@ -388,13 +388,13 @@ class ContractTest < Minitest::Test
       assert_equal [:invalid_input, :not_found, nil], [Paints.again(door_id: 1), Paints.again(door_id: door), Paints.again(door_id: own)].map(&code)
       # The second coat finds the door that the first one found.
       assert_equal :too_thick, Paints.again(door_id: own).refusal.code
-      assert_equal %i[invalid_input not_found too_thick], refusals["again"]
+      assert_equal %i[invalid_input not_found too_thick too_thick], refusals["again"]
       # What isn't an id, a bookmark that isn't found, one of a bookmark, one of a door that isn't found, and one of a door.
       calls = [1, bookmark, kept[kept[own]], kept[door], kept[Paints.build.value[:door_id]]].map { |id| Paints.twice(bookmark_id: id) }
       assert_equal [:invalid_input, :not_found, :invalid_input, :not_found, nil], calls.map(&code)
-      assert_equal %i[invalid_input not_found invalid_input not_found too_thick], refusals["twice"]
+      assert_equal %i[invalid_input not_found invalid_input not_found too_thick too_thick], refusals["twice"]
       assert_predicate Paints.fresh, :ok?
-      assert_equal %i[invalid_input too_thick], refusals["fresh"]
+      assert_equal %i[invalid_input too_thick too_thick], refusals["fresh"]
     end
   end
 

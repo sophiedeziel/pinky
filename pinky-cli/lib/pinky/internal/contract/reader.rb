@@ -11,8 +11,8 @@ module Pinky
       # What the writer leaves out when there is nothing to say, such as a limit, reads the same when it was taken out by
       # hand. Where the rest of the file shows that it was there, it is an error too.
       class Reader
-        # Names a key written twice, as after a bad merge. Some versions of JSON don't ask it, and keep the last one. Then
-        # `as_written` finds it.
+        # Names a key written twice, as after a bad merge. Some versions of JSON don't ask it, and keep the last one: some of
+        # those know `allow_duplicate_key:`, and `as_written` finds it whatever the version.
         class Keys < Hash
           def []=(name, value)
             raise JSON::ParserError, "#{name} is written twice" if key?(name)
@@ -31,7 +31,7 @@ module Pinky
           text = @text.dup.force_encoding(Encoding::UTF_8)
           wrong "it isn't UTF-8 text" unless text.valid_encoding?
 
-          top = object(JSON.parse(text, object_class: Keys), "the file")
+          top = object(JSON.parse(text, object_class: Keys, allow_duplicate_key: false), "the file")
           format = top["format"]
           unless format.eql?(FORMAT)
             raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{FORMAT}.",
