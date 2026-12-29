@@ -85,7 +85,7 @@ module Pinky
 
       private
 
-      def levels: (Array[Claim] claims) -> Levels
+      def levels: (Array[Claim] claims) -> [Levels, PinkyGap?]
       def load_whole: () -> void
       # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
       def constants_of: (::Module & Pinky::Module mod) -> Array[untyped]

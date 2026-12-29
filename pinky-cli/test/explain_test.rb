@@ -203,6 +203,34 @@ class ExplainTest < Minitest::Test
     assert_match(/^pnk check finds 1 problem now, so .*\nNext: run pnk check, which says what to correct\.\n\z/, out)
   end
 
+  # A walk that stops fails nothing (#236), so it is explained as a check that passes, with the rule under Searched.
+  def test_a_rule_that_lost_proved_to_a_walk_that_stopped_is_explained_as_searched
+    app("template")
+    write("app/passes/operations/note.rb", <<~RUBY)
+      module Passes
+        class Note < Pinky::Operation
+          creates Book
+          emits Noted
+          input { field :n, Integer }
+          requires("it is queued", refusal: :no) do |input|
+            Queue.new << 1 if input.n == 77
+            true
+          end
+
+          def decide(_input) = [Noted.new]
+        end
+      end
+    RUBY
+    write("app/passes/aggregates/book.rb", "module Passes\n  class Book < Pinky::Aggregate\n    evolve { creates(Noted) { new } }\n  end\nend\n")
+    change("app/passes/events.rb", "module Passes\n", "module Passes\n  class Noted < Pinky::Event; end\n\n")
+    change("app/passes.rb", "exposes :issue,", "exposes :note, :issue,")
+    out, err, code = explain
+
+    assert_equal [0, ""], [code, err]
+    assert_match(/^  Searched.*\n    a pass never has fewer than zero rides left/, out)
+    refute_match(/pnk check finds/, out)
+  end
+
   def test_a_module_that_exposes_nothing_is_explained
     app("template")
     write("app/other.rb", "module Other\n  extend Pinky::Module\nend\n")
