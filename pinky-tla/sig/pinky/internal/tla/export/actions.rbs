@@ -1,0 +1,97 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Actions
+          class Branch < Data
+            attr_reader action: String
+            attr_reader takes: Array[Take]
+
+            def self.new: (action: String, takes: Array[Take]) -> instance
+          end
+
+          class Take < Data
+            attr_reader parameter: String
+            attr_reader set: String
+            attr_reader size: Config::size
+
+            def self.new: (parameter: String, set: String, size: Config::size) -> instance
+          end
+
+          @scope: Scope
+          @operations: Operations
+
+          def self.take: (Scope scope, String action, Field field, String parameter, Values::Hints hints) -> Take
+
+          def initialize: (Scope scope, Operations operations) -> void
+          def operation: (operation operation) -> Branch
+          def flow: (Slice::Flow found) -> Branch
+
+          private
+
+          def ensures: (flow flow, String action, Branch branch, Assembly assembly) -> void
+        end
+
+        class Assembly
+          class Played < Data
+            attr_reader part: Internal::Part
+            attr_reader definitions: Operations::Parts
+            attr_reader arguments: Array[String]
+
+            def self.new: (part: Internal::Part, definitions: Operations::Parts, arguments: Array[String]) -> instance
+          end
+
+          class Taking < Data
+            attr_reader part: Internal::Part
+            attr_reader takes: Hash[Symbol, Slice::source]
+
+            def self.new: (part: Internal::Part, takes: Hash[Symbol, Slice::source]) -> instance
+            def operation: () -> operation
+          end
+
+          @scope: Scope
+          @operations: Operations
+          @name: String
+          @fields: Array[Field]
+          @parts: Array[Taking]
+          @names: Names
+          @lets: Array[String]
+          @opens: Array[String]
+          @conditions: Array[String]
+          @answers: Hash[Slice::Answered, String]
+          @played: Hash[Integer, Played]
+          @new_ids: Hash[Integer, String]
+          @handed_on: Array[String]
+          @unsure: Array[String]
+          @states: Hash[kind, String]
+          @counts: Hash[String, Integer]
+
+          attr_reader given: Hash[Symbol, String]
+          attr_reader ids: Hash[Symbol, String]
+          attr_reader split: Array[Symbol]
+
+          def initialize: (Scope scope, Operations operations, String name, Array[Field] fields, Array[Taking] parts) -> void
+          def created?: (Symbol name) -> bool
+          def write: () -> Actions::Branch
+
+          private
+
+          def operation: (Integer at) -> operation
+          def play: (Integer at) -> void
+          def open: (Operations::Open open) -> String
+          def value: (Internal::Part part, Symbol name, Slice::source source) -> String
+          def answer: (Slice::Answered source, Field wanted) -> String
+          def answered: (String called, Played played, Slice::Answered source, Field wanted) -> String
+          def note_origin: (String name, Slice::Answered source, kind kind) -> void
+          def left_open: (String called, Slice::Answered source, Field wanted) -> String
+          def check_type: (operation operation, Symbol name, Field wanted) -> void
+          def body: (Array[Operations::Condition] limits) -> String
+          def changed?: (kind aggregate) -> bool
+          def let: (String listed) -> String
+          def created: () -> Array[Actions::Take]
+          def taken: (Field field, Array[Integer] here) -> Actions::Take
+        end
+      end
+    end
+  end
+end

@@ -77,32 +77,36 @@ module Pinky
       #   of Module#===, and turning Pinky's hook off (#92).
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {}, watch: Unwatched)
         Ending.refused do
-          read = none_read
-          # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
-          hook = Prover::Watch::Hook.new(:script_compiled) do |event|
-            read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+          result, file, changed = noting_changes do
+            Prover::Solver.open(**solver) { |z3| attempt(modules, bounds, levels, z3, watch) }
           end
-          loaded = $LOADED_FEATURES.dup
-          # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
-          # an autoload that Pinky follows.
-          result, changed = hook.enable(target_thread: nil) do
-            before = stood_on
-            made = Prover::Solver.open(**solver) { |z3| attempt(modules, bounds, levels, z3, watch) }
-            [made, stood_on != before]
-          end
-          # A compiled extension is read without being compiled here.
-          read.merge($LOADED_FEATURES - loaded)
-          file = read.first
           file || changed ? unanswered(result, file) : result
         end
       end
 
-      # The files that the check read. A method, so that the variable it starts has its type.
-      def self.none_read = Set[]
+      # What the block gives, then the first file that was read while it ran the app's code, or nil, and whether what a check
+      # stands on changed. Whoever follows the app's code has no answer in either case, and `disturbed` says why.
+      def self.noting_changes
+        read = none_read
+        # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
+        hook = Prover::Watch::Hook.new(:script_compiled) do |event|
+          read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+        end
+        loaded = $LOADED_FEATURES.dup
+        # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
+        # an autoload that Pinky follows.
+        result, changed = hook.enable(target_thread: nil) do
+          before = stood_on
+          made = yield
+          [made, stood_on != before]
+        end
+        # A compiled extension is read without being compiled here.
+        read.merge($LOADED_FEATURES - loaded)
+        [result, read.first, changed]
+      end
 
-      # The result of a check that read `file` while it ran, or else saw Integer or String change. What it found stays. No
-      # claim is proved and no rule passes, since any of it may have been checked without what changed.
-      def self.unanswered(result, file)
+      # Why there is no answer after `file` was read, or with nil after Integer or String changed.
+      def self.disturbed(file)
         reason = if file
                    "it read #{file} while it ran, so part of it was made without that file"
                  else
@@ -114,10 +118,20 @@ module Pinky
                     else
                       "make that change where the app loads its code, so that production has it too"
                     end
-        gap = Prover::NoTranslation.new(reason:, next_step:, location: file || "an unknown place", unsteady: true)
+        Levels::Unsteady.new(reason:, next_step:)
+      end
+
+      # The files that the check read. A method, so that the variable it starts has its type.
+      def self.none_read = Set[]
+
+      # The result of a check that read `file` while it ran, or else saw Integer or String change. What it found stays. No
+      # claim is proved and no rule passes, since any of it may have been checked without what changed.
+      def self.unanswered(result, file)
+        why = disturbed(file)
+        gap = Prover::NoTranslation.new(reason: why.reason, next_step: why.next_step, location: file || "an unknown place", unsteady: true)
         step = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
         claims = result.claims.map { |claim| Claim.new(on: claim.on, rule: claim.rule, steps: [*claim.steps, step]) }
-        Result.new(claims:, search: result.search, levels: result.levels.unanswered(Levels::Unsteady.new(reason:, next_step:)))
+        Result.new(claims:, search: result.search, levels: result.levels.unanswered(why))
       end
 
       # One search and one proof of the modules.

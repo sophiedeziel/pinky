@@ -1,0 +1,166 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Export
+        # The values that TLC tries, as the .cfg and what of them only the .tla can hold.
+        class Config
+          # The most calls of one action, or changes by the environment, from one state. On one app's spec, 4,096 took TLC 17
+          # seconds, and 472,392 didn't finish (RFC 0016, "The values to try").
+          MOST = 4_096
+          # The most changes of the environment from one state. Each leads to another state, where a refused call leads to none.
+          MOST_CHANGES = 100
+          # What a .cfg can write of a text.
+          PLAIN = /\A[\w ]*\z/
+          private_constant :PLAIN
+
+          # `branches` are what can be called, and `any` how many values each field has of the records that
+          # the environment makes, by their kind.
+          def initialize(scope, branches, any, bounds)
+            @scope = scope
+            @branches = branches
+            @any = any
+            @bounds = bounds
+            chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
+            @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
+            @chooser = chooser
+            @left_out = []
+            @fewer = []
+            @tried = {}
+            trim
+          end
+
+          # Definitions for the values that a .cfg can't hold: a number below 0, and a text with other characters.
+          def definitions
+            @values.reject { |_, values| values.all? { |one| plain?(one.value) } }.map { |name, values| "#{tried(name)} == {#{written(values)}}" } +
+              @scope.numbers.replaced.select { |_, number| number.negative? }.map { |name, number| "#{tried(name)} == #{number}" }
+          end
+
+          def text(invariants)
+            changes = ", and #{Search::Result.grouped(self.changes)} changes by other modules" if @any.any?
+            lines = [
+              "The values that TLC tries. They say how much is tried, and never what is allowed: that is in the .tla.", *left_out,
+              "Each state has at most #{Search::Result.grouped(calls.values.sum)} calls to try#{changes}."
+            ].map { |line| "\\* #{line}" }
+            lines += ["INIT Init", "NEXT Next", "\\* At most #{Search::Result.counted(@bounds.steps, "step")}. An app that can stop isn't a mistake.",
+                      "CONSTRAINT Within_steps", "CHECK_DEADLOCK FALSE", "INVARIANTS", *invariants.map { |name| "  #{name}" }, "CONSTANTS", *ids]
+            lines += @values.map { |name, values| values.all? { |one| plain?(one.value) } ? "  #{name} = {#{written(values)}}" : "  #{name} <- #{tried(name)}" }
+            replaced = @scope.numbers.replaced.map { |name, number| number.negative? ? "  #{name} <- #{tried(name)}" : "  #{name} = #{number}" }
+            lines += ["\\* Small numbers in the place of real ones.", *replaced] if replaced.any?
+            "#{lines.join("\n")}\n"
+          end
+
+          # What isn't tried, since there would be too much, and what is still too much, as lines.
+          def left_out
+            never = @left_out.group_by(&:first).filter_map do |name, all|
+              constant = @scope.constants.find { |one| one.name == name } || raise(ArgumentError, "no constant #{name}")
+              missed = @chooser.no_other(constant, @values.fetch(name))
+              missed = all.filter_map(&:last).reverse.flat_map(&:missed) if missed.empty?
+              "  #{name}: #{missed.join(", ")}" if missed.any?
+            end
+            never.unshift("The code has a limit at these values or compares with them, and they aren't tried, since there would be too many calls:") if never.any?
+            never += never_refuse
+            few = @fewer.map { |kind| "  #{kind.ids}: #{at_once(kind)}" }
+            few.unshift("Fewer ids than of the others, since other modules could change too much at once:") if few.any?
+            many = calls.select { |_, count| count > MOST }.map { |name, count| "  #{name}: #{Search::Result.grouped(count)} calls" }
+            many << "  Neighbours_change: #{Search::Result.grouped(changes)} changes" if changes > MOST_CHANGES
+            many.unshift("Too many to try from one state, even so. Take out what isn't needed:") if many.any?
+            few + never + many
+          end
+
+          # The calls of each action from one state, by its name.
+          def calls = @branches.to_h { |branch| [branch.action, calls_of(branch)] }
+
+          # How many changes the environment can make at once.
+          def changes = @any.map { |kind, records| (records_of(records) + 1)**per_kind(kind) }.reduce(1, :*)
+
+          private
+
+          # The guards about one input that no value in the .cfg puts to the test. One that is dead looks the same.
+          def never_refuse
+            takes = @branches.flat_map(&:takes).map(&:size)
+            guards = @scope.constants.select { |one| takes.include?(one.name) }.flat_map do |one|
+              @chooser.never_refuse(one, @values.fetch(one.name)).map { |guard| "  #{one.name}: #{guard}" }
+            end
+            guards.any? ? ["These guards refuse none of the values that are tried:", *guards] : []
+          end
+
+          # A name of its own for each id, which TLC takes for a value that is equal to no other one.
+          def self.id(kind, number) = "#{kind.variable}_id_#{number}"
+
+          def per_kind(kind) = @fewer.include?(kind) ? at_once(kind) : @bounds.per_kind
+
+          # The most records of this kind that one flow has to do with, by where their ids come from.
+          def at_once(kind)
+            most = @scope.slice.flows.map do |flow|
+              flow.parts.each_with_index.select { |part, _| part.operation.aggregate == kind.aggregate }
+                  .map { |part, at| part.takes[part.operation.id_name] || at }.uniq.size
+            end
+            [most.max.to_i, 1].max.clamp(1, @bounds.per_kind)
+          end
+
+          def tried(name) = @tried[name] ||= @scope.names.take("#{name}_tried")
+          def plain?(value)
+            case value
+            when String then value.match?(PLAIN)
+            when Integer then value >= 0
+            else true
+            end
+          end
+
+          def written(values)
+            all = values.map(&:value)
+            all = all.all?(Integer) ? all.sort : all.sort_by { |value| [value.to_s.size, value.to_s] }
+            all.map { |value| value.is_a?(String) ? Formula.quoted(value) : value }.join(", ")
+          end
+
+          def constant(size) = size.is_a?(String) ? size : nil
+
+          def count(size)
+            case size
+            when String then @values.fetch(size).size
+            when Integer then size
+            else
+              kind = @scope.kinds[size] if size
+              # The ids of any kind, or of a kind that the spec doesn't have.
+              kind ? per_kind(kind) + 1 : @scope.kinds.values.sum { |one| per_kind(one) + 1 } + 1
+            end
+          end
+
+          def calls_of(branch) = branch.takes.map { |take| count(take.size) }.reduce(1, :*)
+          def records_of(fields) = fields.map { |size| count(size) }.reduce(1, :*)
+
+          # Takes out the values that are needed the least, one at a time, until no action has too many calls. The environment comes
+          # first: with fewer ids, there are fewer calls too.
+          def trim
+            names = @any.values.flatten.filter_map { |size| constant(size) }
+            nil while changes > MOST_CHANGES && leave_one_out(names)
+            # With fewer ids, fewer records change at once. That is said, and it is the last thing to give up.
+            @fewer = @any.keys.select { |kind| at_once(kind) < @bounds.per_kind } if changes > MOST_CHANGES
+            @branches.each do |branch|
+              names = branch.takes.filter_map { |take| constant(take.size) }
+              nil while calls_of(branch) > MOST && leave_one_out(names)
+            end
+          end
+
+          def leave_one_out(names)
+            name = names.uniq.select { |one| @values.fetch(one).size > 1 }.max_by { |one| [@values.fetch(one).last&.rank.to_i, @values.fetch(one).size] } or return false
+
+            @left_out << [name, @values.fetch(name).pop]
+            true
+          end
+
+          # The ids that this store makes, and one from another store. Each is a name of its own.
+          def ids
+            lines = @scope.kinds.values.flat_map do |kind|
+              ["  #{kind.ids} = {#{(1..per_kind(kind)).map { |number| Config.id(kind, number) }.join(", ")}}",
+               "  #{kind.elsewhere} = {#{kind.variable}_id_elsewhere}"]
+            end
+            @scope.plain? ? [*lines, "  OtherKinds = {#{Values::OTHER}}"] : lines
+          end
+        end
+      end
+    end
+  end
+end

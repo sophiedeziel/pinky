@@ -10,8 +10,9 @@ module Pinky
       attr_reader operations: Array[Operation]
       attr_reader flows: Array[Flow]
       attr_reader outside: Array[Outside]
+      attr_reader links: Hash[singleton(Pinky::Operation), Link]
 
-      def self.new: (aggregate: kind, aggregates: Array[kind], operations: Array[Operation], flows: Array[Flow], outside: Array[Outside]) -> instance
+      def self.new: (aggregate: kind, aggregates: Array[kind], operations: Array[Operation], flows: Array[Flow], outside: Array[Outside], links: Hash[singleton(Pinky::Operation), Link]) -> instance
       def self.of: (kind aggregate, Array[::Module & Pinky::Module] modules) -> Slice
       def holds?: (kind kind) -> bool
       def whole?: (Flow flow) -> bool
@@ -61,7 +62,15 @@ module Pinky
         def self.new: (aggregate: kind, held: bool) -> instance
       end
 
+      class Link < Data
+        attr_reader answers: Array[Symbol]
+        attr_reader answered: Array[Symbol]
+
+        def self.new: (answers: Array[Symbol], answered: Array[Symbol]) -> instance
+      end
+
       class Finder
+        @links: Hash[singleton(Pinky::Operation), Link]?
         @modules: Array[::Module & Pinky::Module]
         @operations: Array[singleton(Pinky::Operation)]
         @flows: Array[singleton(Pinky::Flow)]
@@ -77,6 +86,7 @@ module Pinky
         def writes?: (singleton(Pinky::Operation) operation, Array[kind] kinds) -> bool
         def touched: (Array[singleton(Pinky::Flow)] flows) -> Array[kind]
         def operations: (Array[kind] inside) -> Array[Operation]
+        def links: () -> Hash[singleton(Pinky::Operation), Link]
         def parts: (singleton(Pinky::Flow) flow, Array[kind] inside) -> Array[Part]
         def source: (Array[Internal::Part] earlier, Symbol name) -> source
         def answer: (Internal::Part part, Symbol name) -> Symbol?
