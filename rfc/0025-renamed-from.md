@@ -235,7 +235,8 @@ flow above:
 
 Step 3 is breaking, as renaming an answer is today: `pnk diff` can't tell that it is the same value. With the line of
 step 2, the flow is refused when it loads. A flow with a bare `part TakeCopies` writes `count: :copies` from step 1
-on, and keeps it after step 3.
+on, and keeps it after step 3. **A slip to know:** going back to the bare line at step 3 stores 2, and nothing refuses
+it. `pnk diff` calls it breaking, since the later part's value now comes from the caller.
 
 ### An operation, a flow or a listing
 
@@ -264,8 +265,8 @@ breaking when a part now takes its value from another input, and breaking when `
 - **The new name is already an answer of the operation.** One name on a `part` line would then rename both, and no
   line could keep what the old one meant: `TakeCopies` would store 2 where it stored 7. The `Next:` line says to
   choose another name for the input. This one is said when the operation is first used, like an input with the name of
-  its own id, since `answers` may be written after `input`. `pnk check` says it too, for
-  each operation that it checks.
+  its own id, since `answers` may be written after `input`. `pnk check` says it too, for each operation that it
+  checks.
 
 ### The search, the proof and the files
 
@@ -296,8 +297,9 @@ breaking when a part now takes its value from another input, and breaking when `
 **"Gone is breaking" comes first, in v0.1.0:** it is a small change to the comparison, and `renamed_from` can't be
 judged without it. `renamed_from` comes right after. Until then a rename is breaking, with no smooth way.
 
-**None of this is built yet.** A throwaway version gave the answers in the tables. It had no part of three things:
-what the contract file records, "announced" in the report, and `pnk check` turning the warning on.
+**None of this is built yet.** A throwaway version gave the answers in the tables. It had no part of four things: what
+the contract file records, "announced" in the report, `pnk check` turning the warning on, and the refusal of a new
+name that is already an answer.
 
 ### Pinky's own names
 
