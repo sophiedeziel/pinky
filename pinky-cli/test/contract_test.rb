@@ -1186,10 +1186,12 @@ class ContractTest < Minitest::Test
     assert_nil input(contract(ShopOfTwo), "checkout", "units").not_allowed
   end
 
-  def test_the_constants_that_are_a_number_a_text_or_a_list_of_those
+  # These aren't in a file under app/, so no value is recorded (RFC 0022): written_out_test.rb has those that are.
+  def test_every_constant_has_its_name_and_only_one_written_out_under_app_its_value
     constants = contract(Printers).constants.to_h { |constant| [constant.name, constant.value] }
 
-    assert_equal({ "BEDS" => '[1, "two"]', "HOTEND_CAP_C" => "500", "NAME" => '"é\n"', "Printer::WIDTH" => "2", "RATIO" => "(1/3)", "Sizes::MOST" => "8" }, constants)
+    assert_equal %w[BEDS CODES HOTEND_CAP_C NAME NOWHERE Printer::WIDTH RATIO Sizes::MOST], constants.keys
+    assert_equal ["not written out in the code"], constants.values.uniq
   end
 
   def test_a_contract_reads_back_as_it_was_written

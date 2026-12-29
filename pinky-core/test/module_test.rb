@@ -221,6 +221,62 @@ class ModuleTest < Minitest::Test
     %i[name hash freeze exposes].each { |name| assert_misdeclared { pinky_module { exposes name } } }
   end
 
+  # A module that exposes `name`, whose class answers 7 more than it is given.
+  def exposing(name, flows: false)
+    home = Module.new.tap { |mod| self.class.const_set("Exposing#{mod.object_id}", mod) }
+    home.module_eval(<<~RUBY, "app.rb", 1)
+      extend Pinky::Module
+      exposes :#{name}
+      #{"exposes :other, to: :flows" if flows}
+      def self.helper = 1
+      def helper = 1
+      class Made < Pinky::Event; field :n, Integer; end
+      class Till < Pinky::Aggregate; field :n, Integer; evolve { creates(Made) { |event| new(n: event.n) } }; end
+      class #{name.to_s.split("_").map(&:capitalize).join} < Pinky::Operation
+        creates Till
+        emits Made
+        input { field :n, Integer }
+        answers :n
+        def decide(input) = [Made.new(n: input.n + 7)]
+      end
+      class Other < Pinky::Operation; reads Till; answers :n; end
+    RUBY
+    home
+  end
+
+  # Pinky's own private methods, taken from the module itself so that a new one is tried too, and those of Ruby that they use
+  # or that Ruby calls for a line of the app.
+  OWN = Pinky::Module.private_instance_methods.sort.freeze
+  RUBYS = %i[raise caller caller_locations method_added singleton_method_added].freeze
+
+  # An app's call is a method of the module, so it would replace one of Pinky's of the same name (#287).
+  def test_a_call_may_have_the_name_of_a_private_method_of_pinky
+    names = [*OWN, *RUBYS].map { |name| name.name.delete_prefix("_").to_sym }.grep(/\A[a-z][a-z\d_]*\z/)
+    assert_empty %i[show operation inside method_missing const_added refuse_inputs] - names
+
+    names.product([false, true]).each do |name, flows|
+      home = exposing(name, flows:)
+      assert_equal 7 + 1, home.public_send(name, n: 1).value.fetch(:n), name
+      assert_equal :invalid_input, home.public_send(name).refusal.code, name
+      assert_equal [:n], home.inputs(name).keys, name
+      assert_match(/exposes no call nope\./, assert_raises(ArgumentError) { home.inputs(:nope) }.message, name)
+      assert_raises(NoMethodError) { home.nope }
+      assert_match(/exposes other to flows only/, assert_raises(NoMethodError) { home.other }.message, name) if flows
+
+      home.const_set(:Later, 1)
+      assert_raises(NameError) { home::Later }
+      typo = assert_raises(ArgumentError) { eval("module #{home}\n  expose :add\nend", TOPLEVEL_BINDING, "app.rb", 1) }
+      assert_match(/has no keyword expose, at app\.rb:2\. Did you mean exposes\?/, typo.message, name)
+    end
+  end
+
+  # No call starts with `_`, so an app can't replace such a method. The others here are safe for a reason of their own: Ruby
+  # calls the first two, no call ends with `?`, and nothing in Pinky calls `offers`.
+  def test_a_private_method_of_pinky_has_a_name_that_no_call_can_have
+    assert_equal %i[const_added method_missing offers pinky_declaring?], OWN.reject { |name| name.start_with?("_") }
+    assert_misdeclared { Module.new { extend Pinky::Module; exposes :_show } }
+  end
+
   def test_only_a_ruby_module_becomes_one
     assert_misdeclared { Class.new { extend Pinky::Module } }
     assert_misdeclared { Module.new { include Pinky::Module } }

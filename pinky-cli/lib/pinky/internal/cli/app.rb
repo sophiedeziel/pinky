@@ -17,6 +17,7 @@ module Pinky
             raise Failure.new("There is no #{FILE} in this folder.", "go to the app's folder, or create an app with pnk new NAME.")
           end
 
+          @sources = sources
           begin
             require file
           rescue SystemExit => e
@@ -33,6 +34,20 @@ module Pinky
 
         # The folder that pnk started in. The app may have changed the current one since.
         def self.folder = @folder || File.realpath(Dir.pwd)
+
+        # The Ruby files under app/ that aren't what they were just before the app was loaded: new, gone or with another text.
+        def self.edited
+          before = @sources || {}
+          now = sources
+          (before.keys | now.keys).reject { |path| before[path] == now[path] }.sort
+        end
+
+        # Their texts, by their paths from the app's folder.
+        def self.sources
+          Dir.glob("app/**/*.rb", base: folder).select { |path| File.readable?("#{folder}/#{path}") && File.file?("#{folder}/#{path}") }
+             .to_h { |path| [path, File.binread("#{folder}/#{path}")] }
+        end
+        private_class_method :sources
 
         # The app's settings, from the `pinky.yml` beside `app.rb`, once the app is loaded. It looks nowhere else, and no
         # option or environment variable changes a bound, so every machine reads the same ones (RFC 0012).

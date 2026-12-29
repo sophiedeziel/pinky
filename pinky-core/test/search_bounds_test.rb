@@ -326,7 +326,7 @@ class SearchBoundsTest < Minitest::Test
     %i[Prize Gift Award Grant].each { |name| mod.const_set(name, Module.new) }
     mod.extend(Pinky::Module)
 
-    assert_equal %i[Award Gift Grant Prize], mod.__send__(:inside)
+    assert_equal %i[Award Gift Grant Prize], mod.__send__(:_inside)
   end
 
   def test_which_flow_a_stopped_search_reaches_follows_that_order

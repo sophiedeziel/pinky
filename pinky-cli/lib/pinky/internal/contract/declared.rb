@@ -9,20 +9,23 @@ module Pinky
         VALUES = "field_limits_and_samples"
         # The numbers whose text is the same everywhere. A class of the app's own may write anything.
         NUMBERS = %w[Integer Float Rational Complex BigDecimal].freeze
+        # What is recorded for a constant whose value the code doesn't write out. A text has its quotes, so none reads the same.
+        NOT_WRITTEN_OUT = "not written out in the code"
         # A rule as the app wrote it, and what declares it.
         Written = Data.define(:on, :kind, :rule)
-        private_constant :VALUES, :NUMBERS, :Written
+        private_constant :VALUES, :NUMBERS, :NOT_WRITTEN_OUT, :Written
 
-        # `before` is the module's contract from the file there is, or nil.
-        def initialize(mod, check, before)
+        # `before` is the module's contract from the file there is, or nil, and `folder` the app's.
+        def initialize(mod, check, before, folder: Dir.pwd)
           @module = mod
           @check = check
+          @written_out = WrittenOut.new(folder)
           @remembered = (before&.calls || []).to_h { |call| [call.name, call.inputs] }
         end
 
         def contract
           Contract.new(format: FORMAT, module: @module.name.to_s, calls: calls.sort_by(&:name), rules:, search:,
-                       constants: constants(@module, @module.__send__(:inside)).sort_by(&:name),
+                       constants: constants(@module, @module.__send__(:_inside)).sort_by(&:name),
                        aggregates: classes(Pinky::Aggregate).map { |kind| aggregate(kind) },
                        events: classes(Pinky::Event).map { |event| Event.new(name: short(event), fields: event.fields.map { |field| field(field) }) })
         end
@@ -32,7 +35,7 @@ module Pinky
         # The module's classes under `base`, by name, so that the order files were loaded in doesn't matter. Another name
         # for a class adds nothing.
         def classes(base)
-          @module.__send__(:inside).uniq.sort.filter_map do |constant|
+          @module.__send__(:_inside).uniq.sort.filter_map do |constant|
             found = @module.const_get(constant, false) if @module.const_defined?(constant, false)
             found if found.is_a?(::Class) && found < base && found.name == "#{@module}::#{constant}"
           end
@@ -43,7 +46,7 @@ module Pinky
         end
 
         def call(name, to)
-          called = @module.__send__(:operation, name)
+          called = @module.__send__(:_operation, name)
           if called < Pinky::Operation then operation(name.name, to, called)
           elsif called < Pinky::Flow then flow(name.name, to, called)
           else listing(name.name, to, called)
@@ -274,9 +277,9 @@ module Pinky
           Machine.new(name: machine.name.name, refusal: machine.refusal.name, moves:)
         end
 
-        # The constants that are a number, a text or a list of those, in the module and in the classes and modules inside it
-        # (RFC 0016, "Constants and limits, without a spec"). A private one of a class inside isn't seen: Ruby doesn't list
-        # it, and only Pinky's modules note their own.
+        # The constants in the module and in the classes and modules inside it, but for those classes and modules (RFC 0022).
+        # One whose value isn't written out has only its name, whatever it holds: else the file would change with it. A
+        # private one of a class inside isn't seen: Ruby doesn't list it, and only Pinky's modules note their own.
         def constants(home, names)
           names.uniq.flat_map do |name|
             next [] if home.autoload?(name, false) || !home.const_defined?(name, false)
@@ -287,15 +290,16 @@ module Pinky
               next value.name == "#{home.name}::#{name}" ? constants(value, value.constants(false)) : []
             end
 
-            text = constant(value)
-            text ? [Constant.new(name: "#{home.name}::#{name}".delete_prefix("#{@module}::"), value: text)] : []
+            said = @written_out.value(home, name)
+            text = constant(said) unless WrittenOut::NOT.equal?(said)
+            [Constant.new(name: "#{home.name}::#{name}".delete_prefix("#{@module}::"), value: text || NOT_WRITTEN_OUT)]
           end
         end
 
         def constant(value)
           return single(value) unless ::Array === value
 
-          held = value.map { |one| single(one) }
+          held = value.map { |one| constant(one) }
           "[#{held.join(", ")}]" if held.all?
         end
 

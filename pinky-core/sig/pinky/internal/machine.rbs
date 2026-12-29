@@ -33,7 +33,7 @@ module Pinky
 
       private
 
-      def pinky_keywords: () -> Array[Symbol]
+      def _pinky_keywords: () -> Array[Symbol]
       def check_refusal: (Move move) -> void
       def move: (Symbol? status, event_class event) -> Move?
     end
