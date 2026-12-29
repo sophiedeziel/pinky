@@ -120,8 +120,7 @@ listed, but a break that only the file brings about, or takes away, may not be f
 
 ```text
 No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
-Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads
-it again while the code runs.
+Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads it again while the code runs.
 ```
 
 **What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
