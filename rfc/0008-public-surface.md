@@ -11,7 +11,8 @@
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (the spec comes first)
+  amended 2026-12-28 by RFC 0016 (the spec comes first) ·
+  amended 2026-12-29 by RFC 0023 (a call that is tried in part)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary

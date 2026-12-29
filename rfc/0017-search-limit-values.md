@@ -5,7 +5,8 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#141
 - **Amends:** RFC 0012 (a fourth thing to set in `pinky.yml`, and which values the search tries)
-- **History:** draft 2026-12-28 · discussion 2026-12-28 · accepted 2026-12-28 (merged as PR #141)
+- **History:** draft 2026-12-28 · discussion 2026-12-28 · accepted 2026-12-28 (merged as PR #141) ·
+  amended 2026-12-29 by RFC 0023 (the values tried in a call that is tried in part)
 
 ## Summary
 

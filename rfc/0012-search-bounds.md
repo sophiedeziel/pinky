@@ -11,7 +11,8 @@
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
   amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`) ·
-  amended 2026-12-28 by RFC 0017 (`values: field_limits`)
+  amended 2026-12-28 by RFC 0017 (`values: field_limits`) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:`, and a search in part)
 
 ## Summary
 

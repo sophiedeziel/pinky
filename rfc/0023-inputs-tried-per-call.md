@@ -1,0 +1,375 @@
+# RFC 0023: A call with too many inputs is tried in part
+
+- **Status:** discussion
+- **Author:** Pinky maintainer
+- **Decider:** Sophie Déziel
+- **Pull request:** sophiedeziel/pinky#255
+- **Amends:** RFC 0012 (a new bound, what "exhausted" and "steps covered" mean, and what the contract records), RFC 0017
+  (which values count as tried), RFC 0008 (one more weakening), RFC 0016 (what `search:` and `keep:` under `ratchet:` do)
+- **History:** draft 2026-12-29 · discussion 2026-12-29
+
+## Summary
+
+The search tries at most 10,000 inputs of one call from one state. A call that has more gets 10,000 of them, chosen in a
+fixed way that is the same on every machine. An app can change the number with `inputs:` in `pinky.yml`. A search that
+left inputs out never reads like one that finished: every level, the report and the contract file say so. A call with
+10,000 inputs or fewer is tried as before.
+
+## Motivation
+
+An app for 3D printers registers a printer with 14 fields. With the values that the search tries for each field, that is
+250,000,000 inputs from the empty system. The search builds them all in memory before it makes the first call. `pnk check`
+was stopped after 32 minutes, at up to 18.7 GB, with no result (#233).
+
+**Nothing in `pinky.yml` helps:**
+- one step still builds the whole list;
+- `states:` counts states, not calls. RFC 0012 named this gap;
+- `values: field_limits` leaves 16,384 inputs, and none of them registers a printer. A temperature has to be above 0 and
+  below its cut-off, and both fields are given only 0 and 500.
+
+So the app tests its other calls through an operation that exists only for the tests, and `pnk check` can't do that.
+
+## Design
+
+### New names
+
+| Name | Meaning |
+|---|---|
+| **`inputs:`** | The most inputs of one call that the search tries from one state. A bound, beside `steps:`, `per_kind:` and `states:`. "Input" is Pinky's word for what a call is given. |
+| **chosen inputs** | The inputs that are tried when a call has more than `inputs:`. |
+| **searched in part** | Said of a search that left inputs out, whether it stopped early or not. Not "sampled": the report already says "sample values" for the numbers given to a field. |
+
+### The limit
+
+**An input is one value for each field of the call.** The number of inputs is the product of how many values each field
+is given. When it is at most `inputs:`, all of them are tried. When it is more, exactly `inputs:` of them are.
+
+- **For an operation that changes or reads an aggregate, the limit is for each aggregate.** The aggregate's own id isn't
+  counted. So a state with 3 ferries gets up to 30,000 calls of such an operation. The limit doesn't bound the calls of a
+  whole state, or of a search.
+- **For a flow, the limit is for each state.** The ids it asks for are fields like any other.
+- **It is counted in each state.** A field that takes an id has more values when more aggregates exist, so a call can be
+  over the limit in some states only.
+
+The limit holds for every search that `pnk check` makes, the ones for the proof and for conformance (RFC 0016)
+included.
+
+### Setting it
+
+**Most apps never set it.**
+
+```yaml
+search:
+  modules:
+    Fleet:
+      inputs: 50_000 # RegisterFerry has 14 fields, and 10,000 inputs didn't reach a ferry with two decks
+      states: 2_000
+```
+
+It is set and looked up like the other bounds (RFC 0012, "Setting them"): a whole number, at least 1, for the app or for
+one module.
+
+**Raising it only adds inputs to a call.** The first 10,000 of 50,000 are the same 10,000, because each
+draw below depends on the count and on the draws before it, and never on the limit. But more inputs can reach more
+states, so the search may meet `states:` sooner and cover fewer steps. The report then says so.
+
+### Which inputs are chosen
+
+The choice is part of what Pinky guarantees, so it is written here in full. **Changing it needs an RFC.**
+
+**1. Every input has a place,** from 0 to the count less one. The fields are in the order they are declared, and the last
+one varies fastest. That is the order in which the search makes inputs today. A field's values are in the order in which
+the search gives them: integers from the lowest, strings `""` then `"a"`, and ids in the order of creation, then the ones
+that don't exist.
+
+**2. The places are shuffled, and the first `inputs:` of them are taken.** The shuffle is Fisher and Yates's, stopped
+once it has enough:
+
+```ruby
+# The nth output of SplitMix64, from the seed 0.
+def word(n)
+  z = ((n + 1) * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
+  z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
+  z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & 0xFFFFFFFFFFFFFFFF
+  z ^ (z >> 31)
+end
+
+# `limit` different places among `count`.
+def places(count, limit)
+  words = (count.bit_length + 63) / 64 + 1
+  moved = {}
+  (0...limit).map do |i|
+    number = (0...words).reduce(0) { |all, w| (all << 64) | word(i * words + w) }
+    at = i + number % (count - i)
+    place = moved.fetch(at, at)
+    moved[at] = moved.fetch(i, i)
+    place
+  end
+end
+```
+
+`word(0)` is `0xE220A8397B1DCDAF`, and `places(250_000_000, 3)` is `[213382260, 62826837, 138310848]`.
+
+- **The same everywhere.** It uses whole numbers only, and nothing of the machine, the clock or Ruby's own `Random`. The
+  10,000 places among 250,000,000 are the same on Ruby 3.3.6, 3.4.4 and 4.0.9.
+- **No input is drawn twice,** so the cost doesn't depend on how close the count is to the limit. 10,000 places took 20 to
+  50 ms, among 10,001 as among 9 × 10²⁷. They are worked out once for each count and kept.
+- **Memory stays low.** An input is made from its place when its call is made, so the whole list never exists. For
+  250,000,000 inputs, choosing 10,000 places took about 0.6 MB, and the list that is kept takes 87 KB.
+- **States with the same count get the same places.** So a longer run doesn't try the inputs that were left out. Only a
+  higher `inputs:` does.
+
+### What "searched" then means
+
+RFC 0012 defines two words that would be false for such a search. They become:
+
+| Word | Meaning |
+|---|---|
+| **exhausted** | The search reached every state within its bounds, **and left no input out**. |
+| **steps covered** | The last level that the search completed: every state reachable in that many steps **with the inputs that were tried** was reached and checked. |
+
+For a search that left nothing out, both mean what they meant.
+
+**"Stopped early" keeps its one meaning:** the search met `states:`. A search that left inputs out has words of its own:
+
+```text
+searched in part: some inputs were left out
+  Fleet::RegisterFerry: 10,000 of 250,000,000 inputs were tried.
+  Every state reachable in up to 5 steps with the inputs tried was checked, with at most 1 aggregate of each kind.
+  Next: to try more, raise inputs: above 10,000 in pinky.yml.
+```
+
+- **Every call over the limit is listed,** with the largest count it had in a state.
+- **When the search also stopped early, the report says both,** and "with the inputs tried" stands in both. Its `Next:`
+  line about lowering `steps:` no longer says that the search then finishes. It says that it no longer stops early.
+- **The check doesn't fail for it,** for RFC 0012's reason: no rule broke in any run explored, and the smaller claim is
+  the one recorded.
+
+**Every rule that is "searched" by that search says it,** and not only the rules of the call. Another rule may break only
+in a state that a left-out input leads to.
+
+> searched in part, up to 5 steps, with 1 of each kind and a few sample values per field, and 10,000 of the 250,000,000
+> inputs of Fleet::RegisterFerry
+
+It is no new guarantee level (RFC 0007). The level is still `:searched`, with a smaller claim beside it, and
+`accept: :searched` accepts it.
+
+With several such calls, a level names the one with the most inputs, and says how many others there are. A rule that is
+proved doesn't change: a proof covers every input.
+
+### The values that count as tried
+
+RFC 0012, RFC 0016 and RFC 0017 record the values that each input was given. For a call over the limit, **the contract
+records only the values that some chosen input had,** in any state.
+
+Pinky could instead make sure that each value is in at least one chosen input. It doesn't, for three reasons:
+- it can't hold for every setting, since `inputs: 3` can't try five values of a field;
+- it would add a second rule to the choice, for something that hardly happens at the default. In the call with 250,000,000
+  inputs, every one of the 59 values was in a chosen input;
+- being tried once says little, when ten other fields have to be right in the same call. It would look like more than it
+  is.
+
+RFC 0016's rule stays: a value that was tried, is still allowed and is no longer tried is a weakening. `keep:` under
+`tried_values:` gives a value back to its field, but not to a chosen input. If no chosen input has it, it doesn't count
+as tried, and `Next:` says to raise `inputs:`.
+
+### When something was never accepted
+
+A call that was never accepted may only have been given the wrong inputs. So when the call is over the limit, `Next:`
+**names `inputs:` first,** then the other bounds that may have hidden it. The same goes for a call that is never accepted
+because nothing created its aggregate, when the call that creates one is over the limit.
+
+Two things don't change. The rules that need such a call aren't "searched" (RFC 0007). And when the prover shows that no
+text the search tries gets past a guard, `Next:` still says that, since no bound helps.
+
+An unconfirmed case of the proof names `inputs:` too, as one reason why no run reached it.
+
+### In the contract, and in `pnk diff`
+
+The contract file records `inputs:` with the other bounds. For each call over the limit, it records its fields in their
+order, and how many values each one was given. A field that takes an id is only marked as one: how many ids there are
+depends on the state. The count of inputs is in the report, and not in the file. `exhausted` is false, also when all the
+steps are covered.
+
+| Change | `pnk diff` |
+|---|---|
+| `inputs:` is lower | **weakening**, as for every bound |
+| A call that was tried whole is now over the limit | **weakening**, even if it gets more inputs than before |
+| A value that is still allowed is in no chosen input any more | **weakening** (RFC 0016) |
+| A call over the limit has a new field, a new value, or its fields in another order | shown |
+| A new call is over the limit | shown |
+
+**One small change can replace nearly every chosen input, or all of them.** In the call with 250,000,000 inputs, this many
+of the 10,000 stayed the same:
+
+| Change | The same |
+|---|---|
+| one more value in one field | 2 |
+| a new last field, with 2 values, or with 5 | 0, or 1 |
+| the first field moved to the end | 0 |
+| two fields with 5 values each change places | 2,000 |
+
+For a new field, "the same" means the same values in the 14 fields that were there. **So a finding can go away though
+the code is no better,** and one can appear though it is no worse.
+
+**That is shown, and isn't a weakening.** Neither choice contains the other, so neither one claims more. If it counted as a
+weakening, every new field in such a call would be one, and the author could do nothing about it. What a reader sees is:
+
+```text
+Fleet::RegisterFerry is tried in part, and its chosen inputs changed: it has the new field deck_count.
+  The inputs tried before may not be tried any more. A run that broke a rule can be gone without a correction.
+```
+
+So when the search finds a bug in such a call, write its run as a test. The test keeps the input that the next choice
+may lose.
+
+**Under `ratchet:`,** `search:` takes `inputs:`, as it takes `steps:`. It lets calls with more than that many inputs be
+tried in part, once and with a reason. Without it, a call could never gain the field that takes it over the limit.
+
+```yaml
+ratchet:
+  Fleet:
+    search: { inputs: 10_000, because: "a ferry now has two decks, and RegisterFerry has 14 fields" }
+```
+
+### What it amends
+
+| Where | What changes |
+|---|---|
+| RFC 0012, "New names" and "Setting them" | A fourth bound, `inputs:`. "Exhausted" and "steps covered" as defined above. |
+| RFC 0012, "The defaults" | `inputs:` is 10,000. An operation with 15,625 inputs on one aggregate is now tried in part. |
+| RFC 0012, "A search that stops" | A search can be incomplete without stopping early, and has its own words. |
+| RFC 0012, "In the contract" | The bounds include `inputs:`, and a call that goes over it is a weakening. |
+| RFC 0012, "Left to later RFCs" | "A cap on calls" is answered for one call. A cap on a whole search isn't added. |
+| RFC 0017, "The level says it" | The sentence also says which inputs were left out. `values:` is applied first, and the inputs are counted after it. |
+| RFC 0017, "In `pnk diff`" | For a call over the limit, only the values in a chosen input count as tried. |
+| RFC 0008, "Comparing two contracts" | A call that goes over the limit is a weakening. |
+| RFC 0016, "Loosening it" | `search:` takes `inputs:`. A value under `keep:` counts as tried only when a chosen input has it. |
+
+### What this costs
+
+- **A bug that needs a rare combination can be missed.** The app's register call accepts 1 input in 1,085. A call that
+  accepts 1 in 1,000,000 would most likely have none among 10,000, and the report would say that it was never accepted.
+- **A large app still has to lower `states:`.** The limit bounds one call from one state. The app above made 10,000 calls
+  of its second large operation for each printer in each state. At the default of 200,000 states, we expect hours.
+- **The proof takes as long as before.** For that app, it is nearly all of the check.
+
+## Contract changes
+
+- `pinky.yml`: takes `inputs:` under `search:` and each module — an app can try more of a call, or less. *Compatible.*
+- `pinky.yml`: `search:` under `ratchet:` takes `inputs:` — a call may go over the limit on purpose. *Compatible.*
+- The contract file: records `inputs:`, and for each call over the limit its fields and how many values they had — it is
+  part of the claim. *Compatible*: the format is provisional.
+- The contract file: `exhausted` can be false with every step covered — inputs were left out. *Compatible*, for the same
+  reason.
+- `pnk diff`: a call that goes over the limit is a weakening — fewer of its inputs are tried. *Compatible*: no release
+  has the command.
+
+## Rule changes
+
+- **Weaker:** a call with more than 10,000 inputs that a search could finish is now tried in part. RFC 0012's example, six
+  integer fields with five values each, has 15,625. `inputs: 15_625` gives the old search back.
+- **Stronger:** an app with a call that no search could finish now gets its rules searched, in part.
+
+From the first release, a change to the default or to the choice changes what Pinky guarantees, and needs an RFC.
+
+## Migration path
+
+None: nothing is released. An app with a call over the limit reads it in the report, and can raise `inputs:`.
+
+## Prior art
+
+**Measurements,** made with throwaway changes to the search, on Pinky at `795cd70`, Ruby 3.4.4, on a shared 10-core Mac.
+Each search ran once. The scripts are in the pull request. Every number that depends on the choice is from the one
+written above, except those of two runs marked **earlier choice**. They used a first version, which drew places from the
+same generator and drew again when one came twice. They show time, and nothing here rests on which inputs it chose.
+
+**The register call, from the empty system.** It has 14 fields and 250,000,000 inputs, and accepts 230,400 of them.
+
+| Inputs tried | How many | Printers registered |
+|---|---|---|
+| this RFC's | 10,000 | **7** |
+| this RFC's, worked out without a search | 1,000 | 2 |
+| the first ones, in today's order | 10,000 | 0 |
+| `values: field_limits`, all | 16,384 | 0 |
+| every pair of values at least once | 46 | 0 |
+
+**The properties of the choice,** checked by running it: the 10,000 places are all different, the 5,000 places for a limit
+of 5,000 are the first 5,000 of them, and Ruby 3.3.6, 3.4.4 and 4.0.9 give the same list.
+
+**Why 10,000.** The same choice was worked out from 200 other starting points, without a search. With 1,000 inputs, 82 of
+them registered no printer. With 3,000, 10 of them. With 10,000, each registered at least 3.
+
+**A bug it finds.** The guard was loosened on purpose, to allow a temperature equal to its cut-off. A search of one step
+found the broken rule.
+
+**What it covers.** The 10,000 inputs contain every pair, every triple and every group of four values that the 14 fields
+can have. So no value is in no chosen input. The same holds for the app's second large call, with
+50,000,000 inputs: each of its 54 values was in one.
+
+**The module, with 1 printer:**
+
+| Bounds | Result | Time | Memory | Load |
+|---|---|---|---|---|
+| 2 steps | every step covered, 4,215 states | 15 s | 61 MB | 35 |
+| 5 steps, 5,000 states | stopped early, 2 steps covered, **every operation accepted** | 251 s | 99 MB | 36 falling to 22 |
+
+**The whole check, earlier choice,** ran once, at 3 steps and 2,000 states: 2,516 s and
+482 MB. The proof took about 2,390 s of it, and proved all 70 rules. The proof doesn't use the choice.
+
+**Three other apps,** and the same app's second module, have no call over the limit with the settings they were run with.
+Their largest had 7,938 inputs. So their searches don't change, whatever the choice is.
+
+## Grounding
+
+- **Kuhn, Wallace and Gallo, "Software Fault Interactions and Implications for Software Testing" (2004).** In the systems
+  they studied, a failure needed at most six conditions together, and most needed one or two. Combinatorial testing, such
+  as pairwise testing (Cohen and others, "The AETG System", 1997), rests on that kind of result. **Departure:** we don't
+  build a set of inputs that covers every pair. Their result is about what makes a call fail once it runs. Here a guard
+  refuses a call before that, unless 11 of its 14 fields are right together. The 46 inputs that cover every pair register
+  no printer. A larger, scattered choice got past the guards, and in this call it covers the groups of four as well.
+- **Claessen and Hughes, "QuickCheck" (2000).** Random inputs find bugs at low cost, and the user has to see how they were
+  spread. **Departure:** the seed is fixed, so that the same code gives the same contract (RFC 0008). The price is that
+  another run doesn't try anything new.
+- **Jackson, *Software Abstractions*, the small scope hypothesis.** It speaks of a small scope searched to the end. This
+  search isn't, so it may not borrow the words. Hence "in part", and `exhausted: false`.
+- **Biere, Cimatti, Clarke and Zhu, "Symbolic Model Checking without BDDs".** A bounded check speaks only of runs up to
+  its bound. "Steps covered" now names both of its bounds: the steps, and the inputs.
+- **Ousterhout, *A Philosophy of Software Design*, ch. 8.** A setting pushes a decision onto the user. This one has a
+  default that most apps never meet, and the report names it only when it matters.
+- **Steele, Lea and Flood, "Fast Splittable Pseudorandom Number Generators" (2014),** for SplitMix64, and **Knuth, *The
+  Art of Computer Programming*, vol. 2, section 3.4.2,** for the shuffle. Both are established and short enough to write
+  out here. Ruby's own `Random` isn't used, because its results would then be part of Pinky's promise.
+
+## Alternatives
+
+1. **Do nothing.** An app with one such call gets no answer for the whole module.
+2. **Don't make a call that is over the limit, and say so.** It is less code, and there is no choice to explain. But no
+   printer would ever exist in the search, so nothing after it would be searched, and a guard that refuses too much would
+   go unseen.
+3. **The first inputs in today's order.** The first 125,000,000 all have an empty name, which a guard refuses.
+4. **Every pair of values at least once.** 46 inputs, and no printer. See Grounding.
+5. **A cap on the calls of the whole search.** It would follow time more closely. But one number doesn't fit both kinds of
+   app: a search that another app relies on makes 61 million calls, and this app took 888 s for its first 10 million
+   (earlier choice). It also doesn't say which inputs to try first.
+6. **A limit on time.** The result would depend on the machine (RFC 0008).
+7. **Search only the calls that an app names (#140).** Without the register call, there is no printer. With it, the problem
+   is the same. It stays a separate need.
+8. **Ask the app for smaller calls.** The domain registers a printer with all its data at once. Splitting that would create
+   printers that aren't complete, only to suit the checker.
+9. **A default of 20,000.** More room below the limit, for up to twice the calls in the app that needs it. 10,000 already
+   registered a printer from every starting point tried.
+10. **Choose other inputs in each state.** Longer runs would then try more of them. But a call that is made again from an
+    equal aggregate, in another state, would rarely be the same call, and the search makes such a call only once today.
+    Which inputs were tried would also be harder to say.
+
+## Unresolved questions
+
+None that block acceptance.
+
+**Not decided here:** a bound for one operation or for one field, and values that an app adds (RFC 0012, "Left to later
+RFCs").
+
+## Discussion
+
+Nothing yet.
