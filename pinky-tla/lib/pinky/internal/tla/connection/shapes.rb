@@ -49,7 +49,7 @@ module Pinky
               return "from another set than the ids that a caller can give: write DOMAIN #{kinds.first} \\cup #{ids(kinds.first)}_elsewhere"
             end
 
-            "from a set that Pinky can't work out: an input comes from a constant with its ASSUME, such as #{branch.named.name}_#{name} \\subseteq Int, and an id of any kind from AnyId_given"
+            "from a set that Pinky can't work out: an input comes from a constant with its ASSUME, such as #{branch.named.name}_#{name} \\subseteq Int for a number or \\subseteq STRING for a text, and an id of any kind from AnyId_given"
           end
 
           # `Neighbours_change`, for these variables: any of their records change at once, or one at a time, each to any record of a set

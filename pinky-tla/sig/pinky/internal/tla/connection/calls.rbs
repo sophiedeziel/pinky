@@ -70,6 +70,7 @@ module Pinky
           def look: (Branch branch) -> void
           def can_run?: (Branch branch) -> bool
           def ids: (Integer number) -> Array[String]
+          def not_made: (String name) -> String
           def effects: (Expansion expansion, Integer number) -> Array[Integer]
           def inner: (Expansion expansion, Integer number) -> Array[Integer]
           def ways: (Integer number) -> Array[Array[String]]

@@ -238,6 +238,40 @@ class ConnectionTest < Minitest::Test
     assert_no_answer(/CrossingsRequirements is given passes_letter for sailing, and it should be sailing/) { checked.call(instances: [swapped]) }
   end
 
+  # A spec written by hand, without the export: what each message says to write is accepted.
+  def test_what_the_messages_say_to_write_is_right
+    modules = app(APP)
+    checked = ->(text) { TLA::Connection.new(TLA::Reader.new(real_java).read(write("Crossings.tla", text)), modules).check("spec") }
+    wrong = <<~'TLA'
+      ---- MODULE Crossings ----
+      EXTENDS Integers, TLC
+      CONSTANTS SailingIds, SailingIds_elsewhere, PassIds, Passes_HolderIds, OtherKinds, Names
+      VARIABLE sailing
+      AnyId_given == DOMAIN sailing \cup SailingIds_elsewhere \cup OtherKinds
+      Init == sailing = <<>>
+      Open(sailing_id, name) == sailing' = sailing @@ (sailing_id :> [name |-> name, pass_id |-> 0])
+      Board(sailing_id, pass_id, holder_id) == sailing_id \in DOMAIN sailing /\ holder_id # pass_id /\ sailing' = [sailing EXCEPT ![sailing_id].pass_id = pass_id]
+      Operations ==
+        \/ \E sailing_id \in SailingIds, name \in Names : Open(sailing_id, name)
+        \/ \E sailing_id \in SailingIds, pass_id \in PassIds, holder_id \in Passes_HolderIds : Board(sailing_id, pass_id, holder_id)
+      Environment == FALSE
+      Next == Operations \/ Environment
+      ====
+    TLA
+    message = assert_no_answer(/Board takes sailing_id/) { checked.call(wrong) }
+
+    assert_includes message, "Open takes sailing_id from SailingIds, which has ids that aren't made yet: write SailingIds \\ DOMAIN sailing for a new record, " \
+                             "or else DOMAIN sailing \\cup SailingIds_elsewhere."
+    assert_includes message, "Board takes pass_id from PassIds, the ids of Passes that this spec has no records of: write AnyId_given."
+    assert_includes message, "Board takes holder_id from Passes_HolderIds, the ids of Passes that this spec has no records of: write AnyId_given."
+    assert_includes message, "such as Open_name \\subseteq Int for a number or \\subseteq STRING for a text"
+
+    right = wrong.sub("VARIABLE sailing", "ASSUME Names \\subseteq STRING\nVARIABLE sailing").sub("\\in PassIds", "\\in AnyId_given").sub("\\in Passes_HolderIds", "\\in AnyId_given")
+    right = right.sub("\\in SailingIds, name", "\\in SailingIds \\ DOMAIN sailing, name").sub("\\in SailingIds, pass_id", "\\in DOMAIN sailing \\cup SailingIds_elsewhere, pass_id")
+
+    assert_nil checked.call(right)
+  end
+
   # Desks uses Crossings, which uses Passes: a mistake in between, or about the last one, is named where it is.
   def test_a_chain_of_three
     read = chain

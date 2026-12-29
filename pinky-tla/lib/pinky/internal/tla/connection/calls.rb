@@ -301,7 +301,7 @@ module Pinky
           # A new id comes from those that its own aggregate doesn't use yet, and any other id from those that are made.
           def ids(number)
             node = @whole.node(number)
-            return node.value.to_s.end_with?("Ids") ? ["#{node.value}, which has ids that aren't made yet"] : [] if node.form == :constant
+            return node.value.to_s.end_with?("Ids") ? [not_made(node.value.to_s)] : [] if node.form == :constant
             return node.parts.flat_map { |part| ids(part) } unless @whole.operator?(number, "\\")
 
             free = node.parts.fetch(0)
@@ -314,6 +314,17 @@ module Pinky
             return [] if @whole.operator?(taken, "DOMAIN") && @whole.node(from.parts.fetch(0)).then { |of| of.form == :variable && of.value == wanted }
 
             ["#{name} without those of another aggregate: write #{name} \\ DOMAIN #{wanted}"]
+          end
+
+          # What to write in the place of every id of a kind.
+          def not_made(name)
+            variable = Links.snake(name.delete_suffix("Ids"))
+            unless @root.variables.key?(variable)
+              home = @links.home_of_ids(@root, variable)
+              return "#{name}, #{home ? "the ids of #{home}" : "ids"} that this spec has no records of: write AnyId_given"
+            end
+
+            "#{name}, which has ids that aren't made yet: write #{name} \\ DOMAIN #{variable} for a new record, or else DOMAIN #{variable} \\cup #{name}_elsewhere"
           end
 
           def effects(expansion, number) = [number, *expansion.node(number).parts.flat_map { |part| inner(expansion, part) }].select { |one| expansion.effect?(one) }.uniq

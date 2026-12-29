@@ -59,6 +59,15 @@ module Pinky
             named.find { |one| known?(one) } || named.first || own
           end
 
+          # The module whose aggregate has these ids, when this spec has no variable for it. A person may leave the module's name out.
+          def home_of_ids(unit, variable)
+            owned = owner(unit, variable)
+            return owned.home if owned.home != unit.name
+
+            homes = @kinds.select { |one| one.name == variable }.map(&:home).uniq
+            homes.first if homes.size == 1
+          end
+
           # What this module calls that aggregate.
           def called(unit, owned) = owned.home == unit.name ? owned.name : "#{Links.snake(owned.home)}_#{owned.name}"
 
