@@ -313,17 +313,17 @@ module Pinky
 
       def data?(value) = value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/)
 
-      # The classes of the module's folder that a value names as it is assigned. What a lambda names is looked up later.
+      # The classes of the module's folder that a value names as it is assigned. What a lambda or a method names is looked up later.
       def classes_named(node, home)
-        return [] if node.is_a?(Prism::LambdaNode)
+        return [] if node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
         unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
           return node.compact_child_nodes.flat_map { |child| classes_named(child, home) }
         end
 
         mod = module_of(home)
-        # `Passes::Pass` and `Pass::MOST` both need Pass.
-        name = node.slice.delete_prefix("::").delete_prefix("#{mod}::")[/\A\w+/].to_s
-        class_of?(mod, name, "app/#{home}") ? [name] : []
+        # `Passes::Pass` and `Pass::MOST` both need Pass. `self::MOST` and `shelf::MOST` start with no constant.
+        name = node.slice.delete_prefix("::").delete_prefix("#{mod}::")[/\A[[:upper:]][[:word:]]*/]
+        name && class_of?(mod, name, "app/#{home}") ? [name] : []
       end
 
       # An event is found once events.rb is loaded, and any other class by its file too, which has its name.

@@ -401,6 +401,40 @@ class LoadAppTest < Minitest::Test
     end
   end
 
+  # What comes before :: may be no constant, and a constant may start with an accented letter (storefront, on #286).
+  def test_a_shared_constant_whose_value_starts_with_no_class_of_the_module_still_moves
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    { "self::BASE * 2" => "BASE = 4", "shelf::PI" => "def self.shelf = Math", "ÉTÉ * 2" => "ÉTÉ = 4" }.each do |value, needed|
+      open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  #{needed}\n  MOST = #{value}\n  reads Pass\nend\n"
+      assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb to the module's file", **SHIPPED_PRISM)
+    end
+  end
+
+  def test_a_shared_constant_that_names_a_class_with_an_accent_becomes_a_method
+    ferry
+    events = File.read(File.join(@folder, "app/passes/events.rb"))
+    write "app/passes/events.rb", events.sub(/end\n\z/, "class Égaré < Pinky::Event\nend\nend\n")
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = [Égaré]\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "def self.most. A constant there can't name Égaré, which loads later.", **SHIPPED_PRISM)
+  end
+
+  # A method of the value looks Pass up when it is called.
+  def test_a_shared_data_whose_method_names_a_class_still_moves
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    row = "Row = Data.define(:rides) do\n  def pass = Pass\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = Row\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "#{row}#{zone}"
+    assert_refused(/names Passes::Void::Row/, "Next: move Row from app/passes/operations/zone.rb to the module's file")
+
+    module_file "Passes", "#{exposes}#{row}"
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    assert_equal "Passes::Pass\n", run_app("p Passes.module_eval('Row.new(rides: 1).pass')")
+  end
+
   # Void may have forgotten its own, and moving another's would give it that one without a word (#216).
   def test_a_constant_that_several_files_assign_is_for_the_reader_to_choose
     ferry
