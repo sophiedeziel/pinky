@@ -76,6 +76,8 @@ class ContractTest < Minitest::Test
     end
   end
 
+  LimitedTally = limited_tally
+
   # A flow whose first part gives a rate of at most `most`, and whose second takes one of 0 to 30. The rate comes from
   # an event, from an aggregate's field, or from a method of the aggregate.
   def self.rates(from, most)
@@ -523,8 +525,7 @@ class ContractTest < Minitest::Test
   end
 
   def test_a_field_that_can_pass_its_limit_writes_no_contract
-    mod = self.class.limited_tally
-    error = assert_raises(Contract::NotPassed) { contract(mod) }
+    error = assert_raises(Contract::NotPassed) { contract(LimitedTally) }
 
     assert_match(/\AA field can pass its limit, so no contract is written: .*takes count past its limit.*\nNext: /m, error.message)
   end
