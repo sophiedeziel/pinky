@@ -23,14 +23,12 @@ module Pinky
           @next: Float
           @steps: Integer
           @judged: Integer
-          @said: bool
           @others: Array[Pinky::Module]
           @many: Set[called]
 
           attr_reader costs: Hash[called, Cost]
 
           def initialize: (Settings::Planned planned, ?Array[Pinky::Module] others) -> void
-          def again: () -> void
           def reached: (Integer states, Integer covered) -> void
           def trying: (called called, Integer calls) -> void
           def called: (called called, Integer calls, Float seconds) -> void
