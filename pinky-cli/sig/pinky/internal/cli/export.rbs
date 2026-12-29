@@ -20,7 +20,7 @@ module Pinky
         private def self.written_by_pinky: () { () -> TLA::Export } -> TLA::Export
         private def self.write: (String folder, Hash[String, String] files, String name) -> void
         private def self.create: (String file, String text, Hash[String, File::Stat] made) -> bool
-        private def self.take_away: (String path, File::Stat stat, String text) -> bool
+        private def self.take_away: (String path, File::Stat stat, String text, bool whole) -> bool
         private def self.report: (Array[String] files, TLA::Export export) -> void
       end
     end

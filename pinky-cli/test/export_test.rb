@@ -139,7 +139,7 @@ class PnkExportTest < Minitest::Test
     assert_equal 2, code
     assert_equal "mine", File.read(path("spec/Passes.tla"))
     assert_equal "", removed(err)
-    assert_match(%r{spec/Passes\.tla was made by this run and has changed since, so it was left}, err)
+    assert_match(%r{spec/Passes\.tla was made by this run and is still there: it has changed since, or couldn't be removed}, err)
     FileUtils.rm_r(path("spec"))
 
     # The same text in a file that someone else made.
@@ -147,7 +147,7 @@ class PnkExportTest < Minitest::Test
     _, err, code = meanwhile(format(full, again), "export", "tla", "Passes::Pass")
     assert_equal 2, code
     assert_equal ["spec/Passes.tla"], files
-    assert_match(%r{spec/Passes\.tla was made by this run and has changed since}, err)
+    assert_match(%r{spec/Passes\.tla was made by this run and is still there}, err)
   end
 
   def test_the_next_step_names_a_folder_that_is_free
@@ -224,6 +224,44 @@ class PnkExportTest < Minitest::Test
     assert_no_answer(%r{\Aspec/Passes\.tla exists already, without .* --to tmp/spec2\.$}m, "export", "tla", "Passes::Pass")
     assert File.symlink?(path("spec/Passes.tla"))
     refute_path_exists path("nowhere")
+  end
+
+  # Someone empties or cuts the .tla before the .cfg fails (found by printfarm on #247).
+  def test_a_spec_that_was_cut_short_since_is_left_and_named
+    full = "f = File.method(:open); File.define_singleton_method(:open) { |name, *rest, **more, &block| name.to_s.end_with?('.cfg') ? (File.truncate('spec/Passes.tla', %d); raise Errno::ENOSPC) : f.call(name, *rest, **more, &block) }"
+    [0, 20].each do |size|
+      _, err, code = meanwhile(format(full, size), "export", "tla", "Passes::Pass")
+
+      assert_equal 2, code
+      assert_equal ["spec/Passes.tla"], files
+      assert_equal size, File.size(path("spec/Passes.tla"))
+      assert_match(%r{spec/Passes\.tla was made by this run and is still there}, err)
+      FileUtils.rm_r(path("spec"))
+    end
+  end
+
+  # A disk that fills up while the .tla is written leaves a part of it, which is this run's own.
+  def test_a_part_of_a_spec_that_this_run_wrote_is_removed
+    part = "File.prepend(Module.new { def write(text) = path.end_with?('.tla') ? (super(text[0, 20]); flush; raise Errno::ENOSPC) : super })"
+    _, err, code = meanwhile(part, "export", "tla", "Passes::Pass")
+
+    assert_equal 2, code
+    assert_match(/No space left on device/, err)
+    refute_match(/still there/, err)
+    assert_empty files
+  end
+
+  def test_a_folder_that_turns_read_only_does_not_say_that_the_spec_changed
+    skip "root can write anywhere" if Process.uid.zero?
+    _, err, code = meanwhile("o = File.method(:open); File.define_singleton_method(:open) { |name, *rest, **more, &block| File.chmod(0o555, 'spec') if name.to_s.end_with?('.cfg'); o.call(name, *rest, **more, &block) }",
+                             "export", "tla", "Passes::Pass")
+
+    assert_equal 2, code
+    assert_match(/Permission denied/, err)
+    assert_match(/still there: it has changed since, or couldn't be removed/, err)
+    assert_equal ["spec/Passes.tla"], files
+  ensure
+    File.chmod(0o755, path("spec")) if File.directory?(path("spec"))
   end
 
   # As pnk check does, whatever the app does with the current folder.

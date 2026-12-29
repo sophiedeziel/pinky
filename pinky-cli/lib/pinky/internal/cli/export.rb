@@ -123,11 +123,16 @@ module Pinky
         def self.write(folder, files, name)
           # escape: Steep needs the type of an empty Hash.
           made = {} #: Hash[String, File::Stat]
+          # escape: the same, for an empty Array.
+          written = [] #: Array[String]
           FileUtils.mkdir_p(full(folder))
-          files.each { |file, text| create(file, text, made) or raise exists(file, name) }
+          files.each do |file, text|
+            create(file, text, made) or raise exists(file, name)
+            written << file
+          end
         rescue Failure, SystemCallError => e
-          left = made.to_h.reject { |file, stat| take_away(full(file), stat, files.fetch(file)) }.keys
-          said = " #{left.join(" and ")} was made by this run and has changed since, so it was left." if left.any?
+          left = made.to_h.reject { |file, stat| take_away(full(file), stat, files.fetch(file), written.to_a.include?(file)) }.keys
+          said = " #{left.join(" and ")} was made by this run and is still there: it has changed since, or couldn't be removed." if left.any?
           raise Failure.new("The spec can't be written: #{e.message}.#{said}", "correct that, and try again.") unless e.is_a?(Failure)
           raise e unless said
 
@@ -146,10 +151,12 @@ module Pinky
           false
         end
 
-        # Removes a file that this run made, as long as it is that file and holds nothing but what this run wrote. Whether it did.
-        def self.take_away(path, stat, text)
+        # Removes a file that this run made, as long as it is that file and holds what this run wrote: all of `text` when it
+        # was written `whole`, or else its start. Whether it did.
+        def self.take_away(path, stat, text, whole)
           now = File.lstat(path)
-          return false unless [now.dev, now.ino] == [stat.dev, stat.ino] && text.b.start_with?(File.binread(path))
+          there = File.binread(path)
+          return false unless [now.dev, now.ino] == [stat.dev, stat.ino] && (whole ? text.b == there : text.b.start_with?(there))
 
           File.delete(path)
           true
