@@ -58,8 +58,8 @@ module Pinky
           others = places.size - 1
           PinkyGap.new("Not proved: Pinky stopped following the code at #{places.first}" \
                        "#{", and at #{Levels.counted(others, "other place")}" if others.positive?}. A file that the code would load " \
-                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, so the rule " \
-                       "still passes: taking out what stops the proof there brings proved back.")
+                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, or code " \
+                       "that the prover can't follow, so the rule still passes: taking out what stops the proof there brings proved back.")
         end
 
         # Where a walk stopped, unless no values take that path.
@@ -369,7 +369,7 @@ module Pinky
         # rule can refuse, though the search's few values never made it: it isn't a finding.
         def never_refuses
           @called.flat_map do |operation|
-            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @solver.about(operation) { @vacuity.keeps_a_rule?(operation, guard) } }
+            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @solver.unnoted { @vacuity.keeps_a_rule?(operation, guard) } }
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
                    stopped_text([operation], guard) ||

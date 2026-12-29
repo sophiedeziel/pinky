@@ -63,7 +63,7 @@ class StoppedWalkTest < Minitest::Test
     other, stopped = result.levels.rules.sort_by { |rule| rule.sentence == "filed is not negative" ? 1 : 0 }
 
     assert_equal %i[searched searched], [other.level, stopped.level]
-    assert_match(/\ANot proved: Pinky stopped following the code at .*stopped_walk_test\.rb:\d+.*This is a gap in Pinky/, other.reason)
+    assert_match(/\ANot proved: Pinky stopped following the code at .*stopped_walk_test\.rb:\d+.*This is a gap in Pinky, or code/, other.reason)
     assert_match(/so the rule still passes: taking out what stops the proof there brings proved back\.\z/, other.reason)
     assert_predicate other, :pinkys
     assert_predicate result.levels, :pass?
@@ -174,6 +174,38 @@ class StoppedWalkTest < Minitest::Test
     end
 
     assert_equal %i[proved proved], levels(mod).values.map(&:level)
+  end
+
+  # The look for a guard that keeps a rule has 5 seconds, and it is the only walk of a decide that no rule walks. A stop
+  # that it noted when it was quick enough, and not on a loaded machine, would change the levels with the load.
+  def test_a_level_is_the_same_whether_the_time_for_a_guard_runs_out_or_not
+    mod = app do
+      StoppedWalkTest.folder(self) do |add, filed|
+        add.requires("the number is not 1000", refusal: :no) { |input| input.k != 1000 }
+        add.define_method(:decide) do |input|
+          JOBS << 1 if input.k >= 500
+          [filed.new(n: 0)]
+        end
+      end
+    end
+    none, plenty = [0, 3600].map { |seconds| with_guard_seconds(seconds) { levels(mod).values.map(&:level) } }
+
+    assert_equal none, plenty
+  end
+
+  def with_guard_seconds(seconds)
+    vacuity = Pinky::Internal::Proof.const_get(:Vacuity)
+    kept = vacuity::GUARD_SECONDS
+    set = lambda do |value|
+      vacuity.send(:remove_const, :GUARD_SECONDS)
+      vacuity.const_set(:GUARD_SECONDS, value)
+    end
+    set.(seconds)
+    begin
+      yield
+    ensure
+      set.(kept)
+    end
   end
 
   def test_a_stop_in_one_check_says_nothing_about_another

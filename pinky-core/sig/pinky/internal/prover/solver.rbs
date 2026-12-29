@@ -28,6 +28,8 @@ module Pinky
         attr_reader stops: Array[[::Module?, Path]]
         @about: ::Module?
         def about: [T] (::Module subject) { () -> T } -> T
+        @unnoted: bool
+        def unnoted: [T] () { () -> T } -> T
         def stopped: (Path path) -> void
         attr_reader unsteady: Unsettled | NoTranslation | nil
 

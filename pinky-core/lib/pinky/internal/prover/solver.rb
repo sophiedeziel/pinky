@@ -47,6 +47,7 @@ module Pinky
           @timeout = timeout
           @unsteady = nil
           @about = nil
+          @unnoted = false
           @stops = []
         end
 
@@ -60,7 +61,16 @@ module Pinky
         end
 
         # A walk that stopped, or one that was never started. What comes after wasn't followed (#236).
-        def stopped(path) = @stops << [@about, path]
+        def stopped(path) = (@stops << [@about, path] unless @unnoted)
+
+        # Notes no stop in the block: for a look that a clock may cut short (Vacuity#keeps_a_rule?). Which walks it makes, and
+        # how far each gets, depends on how busy the machine is, so a level that rested on them would change with it (#236).
+        def unnoted
+          @unnoted = true
+          yield
+        ensure
+          @unnoted = false
+        end
 
         # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
         # only want a yes or a no.
