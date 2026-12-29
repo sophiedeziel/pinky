@@ -1,0 +1,64 @@
+module Pinky
+  module Internal
+    module TLA
+      class Spec < Data
+        attr_reader name: String
+        attr_reader modules: Hash[String, Unit]
+
+        def self.new: (name: String, modules: Hash[String, Unit]) -> instance
+        def root: () -> Unit
+
+        class Unit < Data
+          attr_reader name: String
+          attr_reader extends: Array[String]
+          attr_reader constants: Hash[String, Integer]
+          attr_reader variables: Hash[String, Integer]
+          attr_reader assumptions: Array[Assumption]
+          attr_reader definitions: Array[Definition]
+          attr_reader instances: Array[Instance]
+
+          def self.new: (name: String, extends: Array[String], constants: Hash[String, Integer], variables: Hash[String, Integer], assumptions: Array[Assumption], definitions: Array[Definition], instances: Array[Instance]) -> instance
+        end
+
+        class Definition < Data
+          attr_reader name: String
+          attr_reader parameters: Array[String]
+          attr_reader body: Expression
+          attr_reader comment: String
+          attr_reader line: Integer
+
+          def self.new: (name: String, parameters: Array[String], body: Expression, comment: String, line: Integer) -> instance
+        end
+
+        class Assumption < Data
+          attr_reader name: String?
+          attr_reader body: Expression
+          attr_reader line: Integer
+
+          def self.new: (name: String?, body: Expression, line: Integer) -> instance
+        end
+
+        class Instance < Data
+          attr_reader name: String?
+          attr_reader of: String
+          attr_reader with: Hash[String, Expression]
+          attr_reader line: Integer
+
+          def self.new: (name: String?, of: String, with: Hash[String, Expression], line: Integer) -> instance
+        end
+
+        class Expression < Data
+          type value = Integer | String | Array[String] | nil
+
+          attr_reader form: Symbol
+          attr_reader value: value
+          attr_reader parts: Array[Expression]
+          attr_reader definitions: Array[Definition]
+          attr_reader line: Integer
+
+          def self.new: (form: Symbol, value: value, parts: Array[Expression], definitions: Array[Definition], line: Integer) -> instance
+        end
+      end
+    end
+  end
+end

@@ -3,6 +3,8 @@ module Pinky
     module TLA
       class SANY
         PROGRAM: String
+        PARSER: String
+        WARNINGS: Regexp
         OPTIONS: Array[String]
         READ: Integer
         MISTAKE: Integer
@@ -17,10 +19,12 @@ module Pinky
         def self.messages: (String text) -> String
 
         def initialize: (Java java, ?tools: Tools) -> void
+        def library: () -> String?
         def xml: (String spec, ?timeout: Integer | Float) -> String
 
         private
 
+        def check_names: (String spec, Integer | Float timeout) -> void
         def whole: (String xml, String spec) -> String
         def places: (String spec) -> String?
         def unheld?: (String line) -> bool

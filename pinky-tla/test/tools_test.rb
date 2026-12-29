@@ -27,7 +27,10 @@ class ToolsTest < Minitest::Test
   def test_a_file_named_as_a_module_of_tla_is_refused
     write("naturals.tla", "")
 
-    assert_no_answer(/naturals\.tla has a module with the name of a module or a class that comes with TLC/) { run_with(TLA::Tools::JAR) }
+    assert_no_answer(/naturals\.tla has a module with the name of a module or a class that comes with TLC or Pinky/) { run_with(TLA::Tools::JAR) }
+    File.delete(path("naturals.tla"))
+    write("Pinky.tla", "")
+    assert_no_answer(/Pinky\.tla has a module with the name/) { run_with(TLA::Tools::JAR) }
   end
 
   # Its definitions would be those of TLC's Java class of that name.

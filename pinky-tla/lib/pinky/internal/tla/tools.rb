@@ -15,6 +15,9 @@ module Pinky
           _CBORTrace _DotTrace _JsonTrace _Possible _TLAPlusCounterExample _TLCActionTrace _TLCTESpec _TLCTrace _TLCTracePlain
         ].freeze
 
+        # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed. #180 writes it.
+        PINKYS = "Pinky"
+
         # TLC's own Java classes, beside those of the modules above. A module with such a name would get their definitions.
         CLASSES = %w[AnySet BuiltInModuleHelper Strings TLCBuiltInOverrides TLCEval TLCGetSet TransitiveClosure].freeze
 
@@ -22,8 +25,12 @@ module Pinky
         UTF8 = %w[-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8].freeze
         private_constant :UTF8
 
-        def initialize(java, jar: JAR)
+        # The folder of the module that comes with Pinky, or nil.
+        attr_reader :library
+
+        def initialize(java, jar: JAR, library: nil)
           @java = java
+          @library = library
           @jar = jar
         end
 
@@ -32,9 +39,10 @@ module Pinky
         def run(program, spec, timeout:)
           check_jar
           check_spec(spec)
+          options = library ? [*UTF8, "-DTLA-Library=#{library}"] : UTF8
           Dir.mktmpdir("pinky-tla") do |scratch|
-            Command.run(@java.program, *UTF8, "-Djava.io.tmpdir=#{scratch}", "-XX:+UseParallelGC", "-cp", @jar, program, *yield(scratch),
-                        File.basename(spec), timeout:, folder: File.dirname(spec))
+            Command.run(@java.program, *options, "-Djava.io.tmpdir=#{scratch}", "-XX:+UseParallelGC", "-cp", @jar, program,
+                        *yield(scratch), File.basename(spec), timeout:, folder: File.dirname(spec))
           end
         rescue Command::TookTooLong
           raise NoAnswer.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.",
@@ -69,14 +77,14 @@ module Pinky
           taken = beside.select { |file| file.downcase.end_with?(".tla") }.find { |file| takes_a_name?(File.join(folder, file)) }
           return unless taken
 
-          raise NoAnswer.new("#{File.join(folder, taken)} has a module with the name of a module or a class that comes with TLC. One would take the place of the other.",
+          raise NoAnswer.new("#{File.join(folder, taken)} has a module with the name of a module or a class that comes with TLC or Pinky. One would take the place of the other.",
                              "give it another name.")
         end
 
         # Also for a module inside another one, whose name isn't that of its file.
         def takes_a_name?(file)
           names = [File.basename(file, ".*"), *File.read(file, encoding: "UTF-8").scrub.scan(/\bMODULE\s+(\w+)/).flatten]
-          names.any? { |name| (STANDARD + CLASSES).any? { |theirs| theirs.casecmp?(name.to_s) } }
+          names.any? { |name| [*STANDARD, *CLASSES, PINKYS].any? { |theirs| theirs.casecmp?(name.to_s) } }
         end
       end
     end
