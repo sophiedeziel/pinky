@@ -1,11 +1,11 @@
 # RFC 0021: `pnk help`, and a shared constant left in one class's file
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#207
 - **Amends:** RFC 0008 (one row in the command table), RFC 0013 (one row in "A file in the wrong place")
-- **History:** draft 2026-12-29 · discussion 2026-12-29
+- **History:** draft 2026-12-29 · discussion 2026-12-29 · accepted 2026-12-29 (merged as PR #207)
 
 ## Summary
 
