@@ -230,8 +230,14 @@ module Pinky
             #{problem.split("\nNext: ").first}
             This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, correct the operation or its guards#{", or search further than #{@bounds.steps} steps to see that run" if @exposed}.
+            Next: if a run can, correct the operation or its guards#{further_to_see if @exposed}.
           TEXT
+        end
+
+        # More steps show the run only when the search tries every input on the way.
+        def further_to_see
+          ", or search further than #{@bounds.steps} steps to see that run. The search may try no input that leads there, " \
+            "and then no number of steps shows it#{": values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?}"
         end
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
