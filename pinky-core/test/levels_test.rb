@@ -2,54 +2,15 @@
 
 require "minitest/autorun"
 require "pinky/internal/proof"
+require_relative "support/levels"
 
 # Each rule's guarantee level, accepting a lower one, and what checks nothing (#26; RFC 0007, "Guarantee levels" and
 # "Checks that check nothing"; RFC 0008, "Accepting a lower level").
 class LevelsTest < Minitest::Test
+  extend LevelsHelp::Bank
+  include LevelsHelp
+
   Levels = Pinky::Internal::Levels
-
-  # An account whose balance is never negative, as in ProofTest. `rule` is the invariant's block and `accept` its
-  # keywords, `name` the label's rule, and `more` adds to the aggregate.
-  def self.bank(rule: proc { |a| a.balance >= 0 }, accept: {}, guard: proc { |a, i| i.amount <= a.balance }, exposes: %i[open deposit withdraw], more: nil)
-    Module.new do
-      extend Pinky::Module
-      opened = const_set(:Opened, Class.new(Pinky::Event) { field :label, String })
-      moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
-      account = const_set(:Account, Class.new(Pinky::Aggregate) {
-        field :balance, Integer
-        field :label, String
-        invariant("the balance is never negative", refusal: :too_much, **accept, &rule)
-        class_exec(&more) if more
-        evolve do
-          creates(opened) { |e| new(balance: 0, label: e.label) }
-          on(moved) { |a, event| a.with(balance: a.balance + event.amount) }
-        end
-      })
-      const_set(:Open, Class.new(Pinky::Operation) {
-        creates account
-        emits opened
-        define_method(:decide) { |_input| [opened.new(label: "a")] }
-      })
-      const_set(:Deposit, Class.new(Pinky::Operation) {
-        changes account
-        emits moved
-        input { field :amount, Integer, min: 1, max: 2 }
-        define_method(:decide) { |_account, input| [moved.new(amount: input.amount)] }
-      })
-      const_set(:Withdraw, Class.new(Pinky::Operation) {
-        changes account
-        emits moved
-        input { field :amount, Integer, min: 1 }
-        requires("the account holds the amount", refusal: :too_much, &guard)
-        define_method(:decide) { |_account, input| [moved.new(amount: -input.amount)] }
-      })
-      exposes(*exposes)
-    end
-  end
-
-  def bank(...) = self.class.bank(...)
-  def levels(mod, **) = Pinky::Internal::Proof.run(mod, **).levels
-  def level(mod, sentence = "the balance is never negative", **) = levels(mod, **).rules.find { |g| g.sentence == sentence }
 
   # The prover can't follow bit_length, so this rule is searched at most.
   UNFOLLOWED = proc { |a| a.balance >= 0 && a.balance.bit_length < 64 }
@@ -672,47 +633,6 @@ class LevelsTest < Minitest::Test
   end
   LABELS = Labels
 
-  # Without its guard, the loop runs for as long as the input says: the proof must still end.
-  def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
-    mod = bank(exposes: %i[open deposit withdraw repeat])
-    account = mod.const_get(:Account)
-    moved = mod.const_get(:Moved)
-    mod.const_set(:Repeat, Class.new(Pinky::Operation) {
-      changes account
-      emits moved
-      input { field :times, Integer, min: 0 }
-      requires("at most a trillion times", refusal: :too_many, next: "Ask for less.") { |_a, i| i.times <= 1_000_000_000_000 }
-      define_method(:decide) do |_account, input|
-        done = 0
-        done += 1 until done == input.times
-        [moved.new(amount: 0)]
-      end
-    })
-
-    assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "at most a trillion times" })
-  end
-
-  # The same, for a loop that asks nothing of an unknown value: only the time it takes can stop it.
-  def test_a_guard_that_keeps_out_an_endless_loop_doesnt_hang_the_proof
-    mod = bank(exposes: %i[open deposit withdraw spread])
-    account = mod.const_get(:Account)
-    moved = mod.const_get(:Moved)
-    mod.const_set(:Spread, Class.new(Pinky::Operation) {
-      changes account
-      emits moved
-      input { field :size, Integer, min: 0 }
-      requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
-      define_method(:decide) do |_account, input|
-        rate = input.size > 1000 ? 0 : 5
-        left = 10
-        left -= rate while left > 0
-        [moved.new(amount: 0)]
-      end
-    })
-
-    assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses && v.subject.sentence == "the size is at most 1000" })
-  end
-
   # chirp's: a search too small to accept a flow. The app has something to change, though the gap is Pinky's.
   def test_a_flows_rule_that_no_run_reached_says_what_to_raise_and_not_that_nothing_is_to_change
     { { states: 2 } => "states", { steps: 1 } => "steps" }.each do |bound, name|
@@ -919,145 +839,6 @@ class LevelsTest < Minitest::Test
     assert_equal [[:proved, true], [:searched, false]], found.rules.map { |rule| [rule.level, rule.pass?] }
   end
 
-  # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
-  def test_a_rule_whose_samples_ran_out_of_time_says_so
-    reason = with_guard_seconds(0.2) do
-      levels(notes { |n| sleep(0.05).then { n.revision.to_s != "-100000" } }).rules.first.reason
-    end
-
-    assert_match(/\ANot proved: .* ran past the 0\.2 seconds .* the level may differ\.\nNext: make the rule quicker/, reason)
-    refute_match(/found no state/, reason)
-  end
-
-  # An app's rescue can catch the Interrupt that stops a sample, and then answer false. What a rule says after the
-  # time ran out shows nothing, or a busy machine would raise a level.
-  def test_a_rule_that_rescues_the_timeout_is_not_proved_by_what_it_says_then
-    { Interrupt => nil, Exception => nil }.each_key do |rescued|
-      slow = proc do |n|
-        sleep(1) if n.revision.to_s != "1"
-        true
-      rescue rescued
-        false
-      end
-      rule = with_guard_seconds(0.2) { levels(notes(&slow)).rules.first }
-
-      assert_equal [:searched, false], [rule.level, rule.pass?], rescued.name
-      assert_match(/ran past the 0\.2 seconds/, rule.reason)
-      quick = proc do |n|
-        n.revision.to_s != "0"
-      rescue rescued
-        false
-      end
-      assert_equal :proved, with_guard_seconds(0.2) { levels(notes(&quick)).rules.first.level }, rescued.name
-    end
-  end
-
-  # However the rule gets to answer after its time ran out, the answer counts for nothing. Each of these holds in every
-  # state that can be, and says false only once it was stopped.
-  def test_a_rule_that_answers_after_the_timeout_in_any_other_way_is_not_proved
-    slow = ->(n) { sleep(1) if n.revision.to_s != "1" }
-    ensured = proc do |n|
-      late = true
-      begin
-        slow.call(n)
-        late = false
-        true
-      ensure
-        next false if late
-      end
-    end
-    retried = proc do |n|
-      caught = false
-      begin
-        slow.call(n) unless caught
-        !caught
-      rescue Interrupt
-        caught = true
-        retry
-      end
-    end
-    threaded = proc do |n|
-      Thread.new { slow.call(n) }.join
-      true
-    rescue Interrupt
-      false
-    end
-
-    { "ensure" => ensured, "retry" => retried, "a thread" => threaded }.each do |way, predicate|
-      rule = with_guard_seconds(0.2) { levels(notes(&predicate)).rules.first }
-
-      assert_equal [:searched, false], [rule.level, rule.pass?], way
-    end
-  end
-
-  # Their twins, which a sample makes false in time.
-  def test_a_rule_that_answers_in_time_through_ensure_retry_or_a_thread_is_proved
-    ensured = proc do |n|
-      answer = n.revision.to_s != "0"
-    ensure
-      answer
-    end
-    retried = proc do |n|
-      n.revision.to_s != "0"
-    rescue Interrupt
-      retry
-    end
-    threaded = proc { |n| Thread.new { n.revision.to_s != "0" }.value }
-
-    { "ensure" => ensured, "retry" => retried }.each do |way, predicate|
-      assert_equal :proved, levels(notes(&predicate)).rules.first.level, way
-    end
-    # The prover can't follow a thread, so the step isn't proved, whatever the samples show.
-    assert_equal :searched, levels(notes(&threaded)).rules.first.level
-  end
-
-  # The same limit says whether a guard can refuse.
-  def test_a_guard_is_not_shown_to_refuse_by_what_a_rule_says_after_the_time_ran_out
-    { 0.6 => true, 0 => false }.each do |seconds, never_seen|
-      found = with_guard_seconds(1) { levels(rarely_refusing(seconds)) }
-
-      assert_equal never_seen, found.vacuous.any? { |v| v.what == :never_refuses }, "#{seconds} s"
-    end
-  end
-
-  # A guard that only an input no search tries gets past, and a postcondition that takes this long to say no to it.
-  def rarely_refusing(seconds)
-    Module.new do
-      extend Pinky::Module
-      exposes :write
-      written = const_set(:Written, Class.new(Pinky::Event) { field :times, Integer })
-      note = const_set(:Note, Class.new(Pinky::Aggregate) {
-        field :times, Integer
-        evolve { creates(written) { |event| new(times: event.times) } }
-      })
-      const_set(:Write, Class.new(Pinky::Operation) {
-        creates note
-        emits written
-        input { field :times, Integer }
-        requires("not that many times", refusal: :too_many, next: "Ask for less.") { |input| input.times != 123_456 }
-        ensures("the times are not that many", refusal: :too_many) do |made, _|
-          next true unless made.times == 123_456
-
-          sleep(seconds)
-          false
-        rescue Interrupt
-          false
-        end
-        define_method(:decide) { |input| [written.new(times: input.times)] }
-      })
-    end
-  end
-
-  def with_guard_seconds(seconds)
-    vacuity = Pinky::Internal::Proof::Vacuity
-    usual = vacuity.send(:remove_const, :GUARD_SECONDS)
-    vacuity.const_set(:GUARD_SECONDS, seconds)
-    yield
-  ensure
-    vacuity.send(:remove_const, :GUARD_SECONDS)
-    vacuity.const_set(:GUARD_SECONDS, usual)
-  end
-
   # storefront: two rules that a shop writes, each false only for one sort of text.
   def test_a_rule_about_a_sign_or_a_second_line_is_proved
     [proc { |n| !n.title.include?("<") }, proc { |n| n.title.lines.size <= 1 }].each do |predicate|
@@ -1099,28 +880,6 @@ class LevelsTest < Minitest::Test
     rule = levels(notes { |n| n.revision != 123_456 }).rules.first
 
     assert_equal [:proved, true], [rule.level, rule.pass?]
-  end
-
-  # A note that is only created, with a revision of 1. The block is its invariant.
-  def notes(ensure_that: nil, revision: 1, title: nil, &predicate)
-    Module.new do
-      extend Pinky::Module
-      exposes :write
-      written = const_set(:Written, Class.new(Pinky::Event) { field :title, String })
-      note = const_set(:Note, Class.new(Pinky::Aggregate) {
-        field :title, String
-        field :revision, Integer, **(revision > 1 ? { min: revision, max: revision } : {})
-        invariant("the note is numbered", &predicate)
-        evolve { creates(written) { |event| new(title: title || event.title, revision:) } }
-      })
-      const_set(:Write, Class.new(Pinky::Operation) {
-        creates note
-        emits written
-        input { field :title, String }
-        ensures("the note is as asked", &ensure_that) if ensure_that
-        define_method(:decide) { |input| [written.new(title: input.title)] }
-      })
-    end
   end
 
   def assert_tautology(mod)
