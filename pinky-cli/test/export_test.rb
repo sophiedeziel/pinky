@@ -154,6 +154,16 @@ class PnkExportTest < Minitest::Test
     end
   end
 
+  # A name that appeared before its text would be a file that someone could read, or save, half written.
+  def test_a_name_appears_with_its_whole_text
+    sizes = path("sizes")
+    naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (File.write('#{sizes}', \"\#{File.size(from)}\\n\", mode: 'a'); super) })"
+    _, err, code = meanwhile(naming, "export", "tla", "Passes::Pass")
+
+    assert_equal [0, ""], [code, err]
+    assert_equal %w[tla cfg].map { |type| File.size(path("spec/Passes.#{type}")) }, File.readlines(sizes).map(&:to_i)
+  end
+
   # The .cfg is someone's, so the run ends once the .tla is there.
   def test_a_spec_that_is_saved_after_this_run_made_it_is_kept
     deleting = "File.singleton_class.prepend(Module.new { def delete(...) = (%s; super) })"
