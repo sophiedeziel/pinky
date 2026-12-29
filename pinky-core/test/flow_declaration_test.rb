@@ -222,8 +222,68 @@ class FlowDeclarationTest < Minitest::Test
 
     Pinky.from_empty do
       card = Cards.issue_card(rides: 4).value.fetch(:card_id)
-      assert_raises(NoMethodError) { Pinky::Internal.run_flow(made, { card_id: card, rides: 1 }) }
+      error = assert_raises(Pinky::Violation) { Pinky::Internal.run_flow(made, { card_id: card, rides: 1 }) }
+      assert_match(/asked for secret of .*Card, of another module, and no read that it exposes to everyone answers that\.\nNext: add secret to the answers of .*ShowCard\. .* a listing isn't one\.\z/, error.message)
     end
+  end
+
+  # An app with an item that `answers` shows, and a flow of another module whose rule is `rule`.
+  def shop(answers, rule)
+    home = Module.new.tap { |mod| self.class.const_set("Shop#{mod.object_id}", mod) }
+    home.module_eval(<<~RUBY)
+      extend Pinky::Module
+      exposes :make, :show_item
+      exposes :sell, :find_item, to: :flows
+      class Made < Pinky::Event; field :stock, Integer; field :order, Integer; end
+      class Sold < Pinky::Event; end
+      class Item < Pinky::Aggregate
+        field :stock, Integer
+        field :order, Integer
+        def left = stock - 1
+        def spent? = stock == 0
+        def under(most) = stock < most
+        evolve { creates(Made) { |event| new(stock: event.stock, order: event.order) }; on(Sold) { |item, _| item.with(stock: item.stock - 1) } }
+      end
+      class Make < Pinky::Operation; creates Item; emits Made; def decide(_) = [Made.new(stock: 3, order: 7)]; end
+      class Sell < Pinky::Operation; changes Item; emits Sold; def decide(*) = [Sold.new]; end
+      class ShowItem < Pinky::Operation; reads Item; answers #{answers}; end
+      class FindItem < Pinky::Operation; reads Item; answers :order; end
+    RUBY
+    made = flow { part home.const_get(:Sell); class_eval("ensures('asks') { |_before, after, _input| #{rule} }") }
+    Pinky.from_empty do
+      id = home.make.value.fetch(:item_id)
+      assert_predicate Pinky::Internal.run_flow(made, { item_id: id }), :ok?
+      home.show_item(item_id: id).value
+    end
+  end
+
+  # Each Next: is followed, and both the flow and the read then answer (storefront, on #295).
+  def test_what_to_add_to_the_answers_of_another_module_s_read
+    asked = ->(rule) { assert_raises(Pinky::Violation) { shop(":stock", rule) }.message }
+
+    # FindItem answers it too, to flows only.
+    assert_match(/no read that it exposes to everyone answers that\.\nNext: add order to the answers of \S+::ShowItem\. A flow's/, asked.call("after.item.order == 7"))
+    assert_equal({ stock: 2, order: 7 }, shop(":stock, :order", "after.item.order == 7"))
+
+    left = asked.call("after.item.left == 1")
+    assert_match(/Next: add the values that left comes from to the answers of \S+::ShowItem, and work it out from them in the rule\. If it gives .*, such as left: Integer\. A flow's/, left)
+    assert_equal({ stock: 2 }, shop(":stock", "after.item.stock - 1 == 1"))
+    assert_equal({ stock: 2, left: 1 }, shop(":stock, #{left[/such as (left: Integer)/, 1]}", "after.item.left == 1"))
+
+    # No read can answer true or false, nor a method that asks for a value.
+    ["!after.item.spent?", "after.item.under(3)"].each { |rule| assert_match(/ in the rule\. A flow's/, asked.call(rule)) }
+    assert_equal({ stock: 2 }, shop(":stock", "after.item.stock != 0 && after.item.stock < 3"))
+  end
+
+  # What the aggregate doesn't have either: a typo, or what Ruby itself asks of a value, as flatten does.
+  def test_what_the_aggregate_does_not_have_stays_ruby_s_error
+    run = lambda do |rule|
+      made = flow { part Cards::UseCardRides; ensures("asks", &rule) }
+      Pinky.from_empty { Pinky::Internal.run_flow(made, { card_id: Cards.issue_card(rides: 4).value.fetch(:card_id), rides: 1 }) }
+    end
+
+    assert_raises(NoMethodError) { run.call(proc { |_before, after, _input| after.card.rides_lfet }) }
+    assert_predicate run.call(proc { |_before, after, _input| [after.card].flatten.size == 1 && after.card.rides_left == 3 }), :ok?
   end
 
   def test_a_rule_that_names_an_aggregate_with_no_exposed_read_is_refused
@@ -336,6 +396,29 @@ class FlowDeclarationTest < Minitest::Test
     assert_misdeclared { flow { part Passes::UseRides, rides: "rides" } }
     assert_misdeclared { flow { part Passes::UseRides, rides: :hash } }
     assert_misdeclared { flow { part Passes::UseRides, rides: :n, pass_id: :n } }
+  end
+
+  # A rename of a name that the part doesn't have would do nothing, without a word (#278).
+  def test_a_rename_names_what_the_part_takes_or_answers
+    error = assert_misdeclared { flow { part Passes::UseRides, ridez: :n }.plan }
+    assert_match(/renames :ridez, which .*UseRides neither takes nor answers\.\nNext: write rides: :n if that is what you meant, or rename one of its own names: pass_id, rides\.\z/, error.message)
+    error = assert_misdeclared { flow { part Passes::ShowPass, zzz: :n }.plan }
+    assert_match(/\nNext: rename one of its own names: pass_id, rides_left\.\z/, error.message)
+
+    # What it prints is written as it is, with a line below, which `rides:` alone would take for its value.
+    pair = assert_misdeclared { flow { part Passes::UseRides, ridez: :n }.plan }.message[/write (.+) if that/, 1]
+    fixed = flow { class_eval("part FlowDeclarationTest::Passes::UseRides, #{pair}\nensures('paid') { |before, after, input| before.pass.rides_left - after.pass.rides_left == input.n }") }
+    assert_equal %i[pass_id n], fixed.plan.input.fields.map(&:name)
+    # A name that is renamed already isn't offered again.
+    error = assert_misdeclared { flow { part Passes::UseRides, rides: :n, ridez: :m }.plan }
+    refute_match(/that is what you meant/, error.message)
+
+    # An input and the id that a change takes, the id that a creation answers, and what a read takes and answers.
+    [[Passes::UseRides, { rides: :n, pass_id: :mine }], [Passes::Issue, { rides: :n, pass_id: :mine }],
+     [Passes::ShowPass, { pass_id: :mine, rides_left: :left }]].each do |operation, renames|
+      home = operation == Passes::UseRides ? Trips : Passes
+      assert flow(home) { part operation, **renames }.plan
+    end
   end
 
   def test_two_parts_that_answer_the_same_id_are_refused

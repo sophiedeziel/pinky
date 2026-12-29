@@ -3,7 +3,7 @@ module Pinky
     # What is told while a check runs.
     interface _Watch
       def reached: (Integer states, Integer covered) -> void
-      def trying: (singleton(Operation) | singleton(Flow) called, Integer calls) -> void
+      def trying: (singleton(Operation) | singleton(Flow) called, Integer calls, Integer inputs) -> void
       def called: (singleton(Operation) | singleton(Flow) called, Integer calls, Float seconds) -> void
       def proving: (Integer steps) -> void
       def judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void
@@ -12,7 +12,7 @@ module Pinky
 
     module Unwatched
       def self.reached: (Integer states, Integer covered) -> void
-      def self.trying: (singleton(Operation) | singleton(Flow) called, Integer calls) -> void
+      def self.trying: (singleton(Operation) | singleton(Flow) called, Integer calls, Integer inputs) -> void
       def self.called: (singleton(Operation) | singleton(Flow) called, Integer calls, Float seconds) -> void
       def self.proving: (Integer steps) -> void
       def self.judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void
