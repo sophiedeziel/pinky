@@ -574,7 +574,8 @@ See [`refusal:`](#refusal).
 - (first use) a rule about another module's aggregate that no exposed read answers about.
 
 A block that asks for an aggregate that isn't in the flow, or gives anything other than `true` or `false`, raises
-`Pinky::Violation` during the call.
+`Pinky::Violation` during the call. Asking another module's aggregate for a value that no exposed read answers raises
+Ruby's `NoMethodError`, also during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
 
@@ -702,7 +703,11 @@ Searched, and not proved:
 ```
 
 - **A rule below the level you accept fails the check.** One above it passes, and the check says to remove the two options.
+- **Code that the proof can't follow has a wider cost.** Here, `digits` also takes the proof away from the other rules of the
+  module, and of those that flows link to it.
 - **A flow's `ensures` doesn't need them.** Pinky can't prove one yet, so it expects only `:searched`.
+
+[How strongly a rule holds](../explanation/how-strongly-a-rule-holds.md) says when to accept less.
 
 **Refuses:** any other level. `pnk check` fails on an `accept:` whose `because:` is missing or empty, even when the rule
 reaches a higher level.
