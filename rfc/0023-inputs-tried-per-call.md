@@ -32,6 +32,112 @@ So the app tests its other calls through an operation that exists only for the t
 
 ## Design
 
+### An example
+
+A ferry company sells cabins on its night ferry. In the app that `pnk new` creates, someone adds a module, `Cabins`. Its
+flow has one part, and a rule that says the same as the part's first guard. Not shown are the module's own file, the event,
+and the aggregate `Booking`, which has the rule "a cabin holds four people":
+
+```ruby
+module Cabins
+  class Book < Pinky::Operation
+    creates Booking
+    emits CabinBooked
+    input do
+      field :adults, Integer, min: 0, max: 9
+      field :seniors, Integer, min: 0, max: 9
+      field :students, Integer, min: 0, max: 9
+      field :children, Integer, min: 0, max: 9
+      field :infants, Integer, min: 0, max: 9
+      field :crew, Integer, min: 0, max: 9
+    end
+
+    requires("someone travels", refusal: :nobody, next: "Add a traveller.") { |input| people(input).positive? }
+    requires("the cabin is large enough", refusal: :cabin_full, next: "Book a second cabin.") { |input| people(input) <= 4 }
+
+    def self.people(input) = input.adults + input.seniors + input.students + input.children + input.infants + input.crew
+
+    def decide(input) = [CabinBooked.new(people: Book.people(input))]
+  end
+
+  class Reserve < Pinky::Flow
+    part Book
+
+    ensures("a reserved cabin has someone in it", refusal: :nobody) { |_before, after, _input| after.booking.people.positive? }
+  end
+end
+```
+
+**How many inputs `Cabins.reserve` has.** The search gives each field the values 0, 1, 2, 8 and 9 (RFC 0012):
+
+| `adults` | `seniors` | `students` | `children` | `infants` | `crew` | Inputs |
+|---|---|---|---|---|---|---|
+| 5 | × 5 | × 5 | × 5 | × 5 | × 5 | = 15,625 |
+
+That is more than 10,000, so 10,000 of them are tried from each state it can be called in. They run
+`pnk check Cabins`. **This isn't built yet. It will say,** with the lines about cost, the proof and the contract file left
+out here:
+
+```text
+Cabins: 2 rules, 1 proved, 1 searched
+  Searched in part, up to 5 steps, with 2 of each kind and a few sample values per field, and 10,000 of the 15,625
+  inputs of Cabins::Reserve.
+
+searched in part: some inputs were left out
+  Cabins::Reserve: 10,000 of 15,625 inputs were tried.
+  Every state reachable in up to 5 steps with the inputs tried was checked, with at most 2 aggregates of each kind.
+  Next: to try more, raise inputs: above 10,000 in pinky.yml.
+
+Never seen within the search's bounds: the guard "someone travels" of Cabins::Book never refused a call.
+Next: raise inputs: above 10,000 in pinky.yml, since Cabins::Reserve was tried in part.
+
+The check passed, with 1 thing that no run reached and 1 call searched in part, listed above.
+```
+
+The guard works. Only a call with six zeros makes it refuse, and that one was left out. So they follow the `Next:`, and
+write in `pinky.yml`:
+
+```yaml
+search:
+  modules:
+    Cabins:
+      inputs: 15_625 # all of them: only six zeros make "someone travels" refuse
+```
+
+They run `pnk check Cabins` again. Every input is tried, so it says what it says today, with the same lines left out:
+
+```text
+Cabins: 2 rules, 1 proved, 1 searched
+  Searched up to 5 steps, with 2 of each kind and a few sample values per field.
+
+The check passed.
+```
+
+The first of the two checks, call by call. The proof is left out, since this RFC doesn't change it:
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant pnk as pnk check
+  participant yml as pinky.yml
+  participant search as The search
+  participant app as Cabins
+  You->>pnk: pnk check Cabins
+  pnk->>yml: is there an inputs: for Cabins?
+  yml-->>pnk: no, so 10,000
+  pnk->>search: search Cabins, at most 10,000 inputs of a call
+  loop from each state it can be called in
+    search->>search: count the inputs of reserve: 15,625
+    search->>search: choose 10,000, always the same
+    loop for each chosen input
+      search->>app: Cabins.reserve with that input
+      app-->>search: accepted, or refused with a code
+    end
+  end
+  search-->>pnk: no rule broke, 10,000 of 15,625 inputs tried
+  pnk-->>You: passed, with 1 guard never seen to refuse<br/>and 1 call searched in part
+```
+
 ### New names
 
 | Name | Meaning |
@@ -462,3 +568,6 @@ only blocker.
 called it a weakening. Corrected: it is shown, and the contract file records what tells it apart.
 
 **Second look:** storefront approves, by reading: its blocker is settled.
+
+**Sophie (decider)** asked for an example of someone using what is proposed, and for a diagram of the calls. Both are at the
+start of Design. They change no decision.
