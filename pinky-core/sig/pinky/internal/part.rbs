@@ -8,6 +8,7 @@ module Pinky
       def ours: (Symbol theirs) -> Symbol
       def needs: () -> Array[Field]
       def answers: () -> Array[Symbol]
+      def names: () -> Array[Symbol]
       def id_name: () -> Symbol
       def aggregate_name: () -> Symbol
     end

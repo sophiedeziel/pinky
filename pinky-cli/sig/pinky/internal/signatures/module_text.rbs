@@ -27,7 +27,6 @@ module Pinky
         def overloads: (String name, Array[String] types) -> Array[String]
         def input: (Array[Field] fields) -> Array[String]
         def interface: (String name, Hash[Symbol, String] readers) -> Array[String]
-        def asked: (called called) -> Array[Field]
         def seen_through: (singleton(Operation) read) -> Hash[Symbol, String]
         def state: (singleton(Aggregate) aggregate) -> Hash[Symbol, String]
         def types: (Array[Field] fields) -> Hash[Symbol, String]
