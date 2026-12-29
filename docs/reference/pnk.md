@@ -138,7 +138,8 @@ refuses, the statuses that a machine allows, and how strongly each rule is known
 
 - **It takes as long as `pnk check`,** and needs Z3 too: how strongly a rule holds is only known once it is searched and
   proved.
-- **For a flow, it says where each value comes from:** the caller, or an earlier part. When a part answers another id under
+- **For a flow, it says where each value comes from:** the caller, or a part. A part that changes something answers the
+  id that it was given, so that id is said to come from where it was first. When a part answers another id under
   a name that an earlier part used, this is where it shows. `pnk check` says nothing of it.
 
 | What happens | Exit code |

@@ -22,6 +22,7 @@ module Pinky
           def does: (called called) -> String
           def typed: (Contract::Field field) -> String
           def answers: (Contract::Call call, called called) -> Array[String]
+          def sources: (Contract::Call call, singleton(Flow) flow) -> Hash[String, String]
           def parts: (Contract::Call call) -> Array[String]
           def refusals: (Contract::Call call, called called) -> Array[String]
           def refused: (singleton(Operation) operation, Array[String] own) -> Array[String]

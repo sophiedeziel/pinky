@@ -57,14 +57,39 @@ class ExplainTest < Minitest::Test
     refute_match(/^Passes$/, out)
     # A part takes from the caller, or from an earlier part under the part's own name.
     assert_match(/3\. Crossings::Board takes sailing_id from part 1, as sailing_id, passengers from the caller's passengers/, out)
-    # Two parts answer the first sailing's id, and the later one gives it (RFC 0019).
-    assert_match(/^      first_sailing_id, from part 3, Crossings::Board$/, out)
+    # Board answers the id it was given: the first part made that sailing, and the pass is the caller's.
+    assert_match(/^      first_sailing_id, from part 1, Crossings::Schedule\n      places, from part 1, Crossings::Schedule\n      pass_id, from the caller's pass_id$/, out)
     assert_match(/^      part 3: :not_boarding unless the status of the sailing is boarding$/, out)
     # The first part made the sailing, so the third can't miss it.
     refute_match(/part 3: :not_found/, out)
     assert_match(/^The status of a sailing:\n  when it is created, sailing scheduled leads to boarding\n  from boarding, passengers boarded leaves it there\n/, out)
     assert_match(/lists every sailing that meets its condition, in no promised order/, out)
     assert_match(/^  Searched up to 5 steps, .* No run broke these\..*\n    every passenger who boards uses one ride \(BoardWithPass\)$/, out)
+  end
+
+  # Two reads answer `rides_left`, of two passes, and a call gives the second one.
+  def test_of_two_parts_that_answer_one_name_the_later_one_gives_it
+    app("template")
+    FileUtils.mkdir_p(File.join(@folder, "app/passes/flows"))
+    write("app/passes/flows/compare.rb", <<~RUBY)
+      module Passes
+        class Compare < Pinky::Flow
+          part UseRides
+          part ShowPass
+          part ShowPass, pass_id: :other_id
+        end
+      end
+    RUBY
+    change("app/passes.rb", "exposes :issue", "exposes :compare, :issue")
+    given, = Open3.capture2(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+      require "./app.rb"
+      one, other = [5, 9].map { |rides| Passes.issue(rides:).value[:pass_id] }
+      answer = Passes.compare(pass_id: one, rides: 1, other_id: other).value
+      print answer[:pass_id] == one, answer[:rides_left]
+    RUBY
+
+    assert_equal "true9", given
+    assert_match(/^      pass_id, from the caller's pass_id\n      rides_left, from part 3, Passes::ShowPass$/, explain.first)
   end
 
   # Nobody can call what is exposed to flows alone, so it isn't among what anyone can call.

@@ -59,7 +59,7 @@ module Pinky
             [of ? "the id of #{article(worded(of))}" : TYPES.fetch(field.type, field.type), *(limits.join(" and ") if limits.any?)].join(", ")
           end
 
-          # Of a flow, with the part each value comes from, the later one of two that answer one name: an answer under a name that an earlier part used, such as another
+          # Of a flow, with where each value comes from: an answer under a name that an earlier part used, such as another
           # aggregate's id, shows here and nowhere else (RFC 0019).
           def answers(call, called)
             return [] if call.answers.empty?
@@ -67,8 +67,19 @@ module Pinky
             return ["  It answers #{list(call.answers.map(&:name))}."] unless called < Flow
 
             # escape: Steep doesn't narrow the union by the comparisons.
-            from = (_ = called).parts.each_with_index.flat_map { |part, at| part.answers.map { |name| [name.name, "part #{at + 1}, #{part.operation}"] } }.to_h
+            from = sources(call, _ = called)
             ["  It answers:", *call.answers.map { |answer| "    #{answer.name}, from #{from.fetch(answer.name)}" }]
+          end
+
+          # Of two parts that answer one name, the later one gives its value. But a part that changes an aggregate answers the
+          # id that it was given, so that id keeps the place it came from.
+          def sources(call, flow)
+            flow.parts.zip(call.parts || []).each_with_index.with_object(Hash.new) do |((part, recorded), at), from|
+              operation = part.operation
+              part.answers.each { |name| from[name.name] = "part #{at + 1}, #{operation}" }
+              own = recorded&.takes&.find { |taken| taken.name == operation.id_name.name } if operation.verb == :changes
+              from[part.id_name.name] = own.part ? "part #{own.part}, #{own.from}" : "the caller's #{own.input}" if own
+            end
           end
 
           def parts(call)
