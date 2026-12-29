@@ -1,0 +1,24 @@
+module Pinky
+  module Internal
+    module TLA
+      module Command
+        ENVIRONMENT: Hash[String, String?]
+
+        class Done < Data
+          attr_reader out: String
+          attr_reader err: String
+          attr_reader status: Process::Status
+
+          def self.new: (out: String, err: String, status: Process::Status) -> instance
+          def ending: () -> String
+        end
+
+        class TookTooLong < StandardError
+        end
+
+        def self.run: (String program, String argument, *String arguments, timeout: Integer | Float, ?folder: String) -> Done
+        def self.stop: (Process::Waiter running) -> void
+      end
+    end
+  end
+end

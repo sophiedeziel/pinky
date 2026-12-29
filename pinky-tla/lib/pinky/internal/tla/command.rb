@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+
+module Pinky
+  module Internal
+    module TLA
+      # Runs a program, without a shell, for a limited time.
+      module Command
+        # What it wrote, as UTF-8, and how it ended.
+        Done = Data.define(:out, :err, :status) do
+          # @implements Done
+
+          # How it ended, in words.
+          def ending = status.signaled? ? "killed by signal #{status.termsig}" : "exit code #{status.exitstatus}"
+        end
+
+        # It was still running when its time was up, and was stopped.
+        class TookTooLong < StandardError; end
+
+        # Java adds the options in these to the ones it is given, so they could change what TLC does. In another language
+        # than UTF-8, Java on Linux can't open a path with an accent.
+        ENVIRONMENT = { "JAVA_TOOL_OPTIONS" => nil, "_JAVA_OPTIONS" => nil, "JDK_JAVA_OPTIONS" => nil, "CLASSPATH" => nil,
+                        "LC_ALL" => "C.UTF-8" }.freeze
+        private_constant :ENVIRONMENT
+
+        # Raises a SystemCallError when the program can't be started. Whatever happens, nothing is left running. With at
+        # least one argument, Ruby starts the program itself, and no shell reads the words.
+        def self.run(program, argument, *arguments, timeout:, folder: Dir.pwd)
+          Dir.mktmpdir("pinky-tla") do |written|
+            out = File.join(written, "out")
+            err = File.join(written, "err")
+            pid = Kernel.spawn(ENVIRONMENT, program, argument, *arguments, in: File::NULL, out:, err:, chdir: folder, pgroup: true)
+            ended = Process.detach(pid)
+            begin
+              raise TookTooLong unless ended.join(timeout)
+            ensure
+              stop(ended)
+            end
+            Done.new(out: File.read(out, encoding: "UTF-8"), err: File.read(err, encoding: "UTF-8"), status: ended.value)
+          end
+        end
+
+        # With all that it started: it is the first of its own process group.
+        def self.stop(running)
+          Process.kill(:KILL, -running.pid) if running.alive?
+        rescue Errno::ESRCH, Errno::EPERM
+          # It ended by itself in between. macOS says EPERM for that.
+        ensure
+          running.join
+        end
+        private_class_method :stop
+      end
+    end
+  end
+end
