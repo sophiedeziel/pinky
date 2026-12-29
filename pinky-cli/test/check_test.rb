@@ -616,6 +616,36 @@ class CheckTest < Minitest::Test
     refute_path_exists File.join(@folder, "sig")
   end
 
+  # No flow links the two modules, so each has its own search. The file of Cards still changes what Early reads.
+  def test_a_file_read_for_one_module_leaves_no_answer_for_another_that_no_flow_links_to_it
+    left_to_autoload
+    write("app.rb", <<~RUBY)
+      #{read("app.rb")}
+      module Early
+        extend Pinky::Module
+        exposes :start
+        class Started < Pinky::Event; field :rides, Integer; end
+        class Trip < Pinky::Aggregate
+          field :rides, Integer
+          invariant("a trip has rides") { |trip| trip.rides >= 0 }
+          evolve { creates(Started) { |event| new(rides: event.rides) } }
+        end
+        class Start < Pinky::Operation
+          creates Trip
+          emits Started
+          def decide(_input) = [Started.new(rides: RIDES[:first])]
+        end
+      end
+    RUBY
+
+    [[], ["Early"], ["Cards"]].each do |named|
+      said = assert_code(2, %r{No level in this report can be trusted: it read lib/open\.rb while it ran}, *named)
+
+      assert_match(/^Early: 1 rule, 1 checked at runtime only$/, said) unless named == ["Cards"]
+      refute_match(/The check passed|[1-9] proved/, said)
+    end
+  end
+
   # The search never starts, so nothing is said of the file that was read.
   def test_a_signature_file_that_pinky_did_not_write_is_refused_before_the_search
     left_to_autoload
