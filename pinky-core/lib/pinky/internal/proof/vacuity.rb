@@ -31,7 +31,6 @@ module Pinky
 
           def allowed?(_field, _integer) = true
         end
-        private_constant :Limited
 
         # How long the app's code may run to show that one guard can refuse. Without the guard it gets values that it was
         # never written for, and may not end: then nothing is shown, and the finding stays.
@@ -376,8 +375,10 @@ module Pinky
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
+        # The declared limits go with a walk that stops, also when its caller walks without them: no value past them exists
+        # in the app, so a stop that only such a value reaches hides nothing (#261).
         def paths(unknowns)
-          @solver.paths(*unknowns.flat_map(&:names)) do |*integers|
+          @solver.paths(*unknowns.flat_map(&:names), limits: unknowns.flat_map(&:limits)) do |*integers|
             values = unknowns.filter_map { |one| one.symbolic(integers.shift(one.names.size)) }
             Ending.watched { Current.judging { yield(*values) } }
           end

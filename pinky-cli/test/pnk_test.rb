@@ -228,10 +228,18 @@ class PnkTest < Minitest::Test
   end
 
   def test_help_is_an_answer
-    out, err, code = pnk("--help")
+    %w[help -h --help].each do |asked|
+      out, err, code = pnk(asked)
 
-    assert_equal [0, ""], [code, err]
-    assert_match(/^pnk new NAME .*^pnk console /m, out)
+      assert_equal [0, ""], [code, err], asked
+      assert_equal <<~TEXT, out, asked
+        pnk new NAME         Create an app with one small module.
+        pnk check [MODULE]   Search and prove the app's rules, and say what was found.
+        pnk explain [MODULE] Say what a module does, what it refuses, and how strongly its rules hold.
+        pnk console          Open a Ruby prompt with the app loaded, on an empty store.
+        pnk help             List the commands. Also -h and --help.
+      TEXT
+    end
   end
 
   def test_a_command_that_does_not_exist
