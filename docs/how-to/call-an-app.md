@@ -38,12 +38,13 @@ A refusal is a normal answer, and never raised. It has three parts:
 | Method | What it is | Use it to |
 |---|---|---|
 | `code` | A Symbol, such as `:not_enough_rides` | Decide what your program does |
-| `message` | A sentence. Its wording may change in any release of Pinky. | Show or log |
+| `message` | A sentence. Its wording may change in any release of Pinky. | Show or log. It can repeat what the sender typed, at full length: escape it in an HTML page. |
 | `next` | What the person can do, or `nil` | Show |
 
 Two codes are Pinky's own. All the others are the app's.
 
-- `:invalid_input`: the input is missing, unknown, of the wrong type or past its limits, or it is text that isn't valid UTF-8.
+- `:invalid_input`: the input is missing, unknown, of the wrong type or past its limits, or it is text that isn't valid
+  UTF-8.
 - `:not_found`: the id names nothing.
 
 ## 3. Convert the input first
@@ -57,15 +58,16 @@ Passes.issue(rides: "4")
 # refused :invalid_input: rides must be an integer, got "4" (Next: Correct the input, and call again.)
 ```
 
-**Numbers:** `Integer(text, 10, exception: false)` gives a whole number, or `nil` when the text isn't one.
+**Numbers:** `Integer(text, 10, exception: false)` gives a whole number, or `nil` when the text isn't one. It
+also takes `"1_000"`, `"0d10"` and `" 7 "`. If only digits will do, check `text.match?(/\A\d+\z/)` first.
 
 **Text must be valid UTF-8.** What a server hands you may not be:
 
 - the path, a header or the body of a request can arrive as binary text (`ASCII-8BIT`), even when its bytes are UTF-8;
 - a form field can be marked as UTF-8 and hold bytes that aren't.
 
-Which ones depends on the server. This method handles both. It gives a UTF-8 copy, or `nil` when there is no text, as for
-a field that wasn't sent, or when it isn't valid:
+Which ones depends on the server. This method handles both. It gives a UTF-8 copy. It gives `nil` for text that isn't
+valid, and for what isn't text, such as a field that wasn't sent, a list or an uploaded file:
 
 ```ruby
 def utf8(text)
@@ -81,7 +83,8 @@ in a link, keep a hash in memory from a reference of your own to the id.
 
 ## 4. Catch a broken rule
 
-A call that breaks a rule raises `Pinky::Violation`. It is a bug in the app, and nothing is stored.
+A call that breaks a rule raises `Pinky::Violation`. It is a bug in the app. Nothing from that call is
+stored, but earlier calls of the same request stay.
 
 **`rescue StandardError` doesn't catch it,** and neither does a bare `rescue`. This is on purpose, so that code can't hide a
 broken rule by accident. At the edge of your program, where you turn any error into an answer, name both:
@@ -120,7 +123,7 @@ class Web
     request = Rack::Request.new(env)
     return page(404, "There is no such page.") unless request.post? && request.path_info == "/passes"
 
-    rides = Integer(request.params["rides"].to_s, 10, exception: false)
+    rides = Integer(request.POST["rides"].to_s, 10, exception: false)
     return page(400, "Give a number of rides.") unless rides
 
     answer = Passes.issue(rides:)
