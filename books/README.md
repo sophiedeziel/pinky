@@ -20,7 +20,7 @@ The file is an unchanged copy of <https://producingoss.com/en/producingoss-lette
 | Book | Where | Licence |
 |---|---|---|
 | Titus Winters, Tom Manshreck, Hyrum Wright, *Software Engineering at Google* (2020) | <https://abseil.io/resources/swe-book> | Free to read online, CC BY-NC-ND 4.0; not copied here |
-| Leslie Lamport, *Specifying Systems* (2002) | <https://lamport.azurewebsites.net/tla/book.html> | Free PDF from the author's site; linked, not copied |
+| Leslie Lamport, *Specifying Systems* (2002) | <https://lamport.azurewebsites.net/tla/book.html> | Free PDF from the author's site; linked, not copied. On Sophie's machine, a local copy that is never committed may be at `books/local/`. |
 | Bertrand Meyer, *Object-Oriented Software Construction*, 2nd edition (1997) | <https://bertrandmeyer.com/oosc2/> | Free PDF from the author's site; linked, not copied |
 | Greg Young, *Versioning in an Event Sourced System* (2017) | <https://leanpub.com/esversioning> | Free to read online, or buy; not copied here |
 | Fred Hebert, *Property-Based Testing with PropEr, Erlang, and Elixir* (2019) | <https://propertesting.com/> | An older draft is free to read online. Buy the finished book. |
