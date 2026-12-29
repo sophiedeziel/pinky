@@ -38,8 +38,8 @@ module Pinky
         def as_strict?: (Internal::Field known, Internal::Field field) -> bool
         def fits?: (singleton(Pinky::Flow) flow, Taken taken, Internal::Field field) -> bool
         def made?: (singleton(Pinky::Flow) flow, Taken taken, Internal::Field field) -> bool
-        def source_of: (singleton(Pinky::Flow) flow, Taken taken) -> Field?
-        def in_order: (Array[String] codes) -> Array[String]
+        def sources_of: (singleton(Pinky::Flow) flow, Taken taken) -> Array[Internal::Field]
+        def codes: (singleton(Pinky::Operation) operation) -> Array[String]
         def guards: (singleton(Pinky::Operation) operation) -> Array[Guard]
         def answers: (singleton(Pinky::Operation) operation) -> Array[Field]
         def shown: (kind aggregate, Internal::answers answers) -> Array[Field]

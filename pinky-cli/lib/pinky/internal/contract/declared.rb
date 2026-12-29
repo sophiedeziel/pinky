@@ -56,7 +56,7 @@ module Pinky
           # The search calls it only inside a flow, whose own inputs say what was tried.
           inputs = to == "flows" ? needs.map { |field| field(field) } : inputs(name, operation, needs)
           Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil,
-                   refusals: in_order(["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *guards(operation).map(&:refusal)]))
+                   refusals: ["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *codes(operation)])
         end
 
         def listing(name, to, listing)
@@ -73,7 +73,7 @@ module Pinky
           Call.new(name:, kind: "flow", to:, inputs: inputs(name, flow, plan.input.fields),
                    # Of two parts that answer one name, the later one gives its value.
                    answers: answers.to_h { |field| [field.name, field] }.values,
-                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: in_order(["invalid_input", *part_refusals(flow, parts)]), parts:)
+                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: ["invalid_input", *part_refusals(flow, parts)], parts:)
         end
 
         # Where each part's inputs come from. A value that a part answers takes the place of any other of that name, the
@@ -117,7 +117,7 @@ module Pinky
             own = sources[operation.id_field]&.with(name: "")
             known = own.nil? || made?(flow, own, operation.id_field) || exist.include?([operation.aggregate, own])
             exist << [operation.aggregate, own] if own
-            [*(misfit ? ["invalid_input"] : []), *(known ? [] : ["not_found"]), *guards(operation).map(&:refusal)]
+            [*(misfit ? ["invalid_input"] : []), *(known ? [] : ["not_found"]), *codes(operation)]
           end
         end
 
@@ -132,23 +132,34 @@ module Pinky
             (field.min.nil? || (!known.min.nil? && known.min >= field.min)) && (field.max.nil? || (!known.max.nil? && known.max <= field.max))
         end
 
-        # Whether what an earlier part answers always fits this field: it has the type, and is of the right kind. A limit
-        # is judged on the value, so nothing is said about it here.
+        # Whether what an earlier part answers always fits this field: it has the type, is of the right kind, and was kept
+        # within limits that are as strict.
         def fits?(flow, taken, field)
-          source = source_of(flow, taken)
-          !source.nil? && source.type == field.type.to_s && (field.kind.nil? || source.of == field.kind&.name) && field.min.nil? && field.max.nil?
+          sources = sources_of(flow, taken)
+          sources.any? && sources.all? { |source| as_strict?(source, field) }
         end
 
         # Whether this id is the one an earlier part answers of its own aggregate, which exists then.
         def made?(flow, taken, field) = !taken.part.nil? && fits?(flow, taken, field)
 
-        def source_of(flow, taken)
-          at = taken.part or return
-          answers(flow.parts.fetch(at - 1).operation).find { |field| field.name == taken.answer }
+        # The fields that the value was kept in before it was answered, which no value past their limits gets into: of each
+        # event that may have it, or of the aggregate for a read. What a method computes has a type and no known limit, and
+        # a status, which is no field, gives none.
+        def sources_of(flow, taken)
+          at = taken.part or return []
+          operation = flow.parts.fetch(at - 1).operation
+          return [operation.id_field] if operation.verb != :reads && taken.answer == operation.id_name.name
+
+          computed = operation.answers.find { |name, _| name.name == taken.answer }&.last
+          return [computed] if computed
+
+          kept = operation.verb == :reads ? operation.aggregate.fields : operation.emits.flat_map(&:fields)
+          kept.select { |field| field.name.name == taken.answer }
         end
 
-        # The codes in the order they are judged. One code twice in a row says nothing more.
-        def in_order(codes) = codes.chunk_while { |one, other| one == other }.map(&:first)
+        # The codes of an operation's guards, in the order they are judged. Two guards in a row with one code are one point.
+        # Two parts of a flow never are: a later one that starts to refuse with the code of the one before must show.
+        def codes(operation) = guards(operation).map(&:refusal).chunk_while { |one, other| one == other }.map(&:first)
 
         # The machine's own guard first, when some status lets no event of the operation happen, then those of the app.
         def guards(operation)
@@ -199,7 +210,12 @@ module Pinky
 
         # Every rule that the module declares, each with its level. One that the check says nothing about is a bug.
         def rules
-          known = @check.proof.levels.rules
+          known = @check.proof.levels.rules.select { |guarantee| Contract.in?(guarantee.on, @module) }
+          left_out = known.find { |guarantee| declared.none? { |one| one.rule.equal?(guarantee.rule) } }
+          if left_out
+            Internal.misdeclared "#{left_out.on} has a rule, and isn't directly in #{@module}, so its contract would leave the rule out",
+                                 "move #{left_out.on} out of the module that is around it."
+          end
           declared.map do |declared|
             on, kind, rule = declared.on, declared.kind, declared.rule
             found = known.find { |guarantee| guarantee.on == on && guarantee.rule.equal?(rule) }
