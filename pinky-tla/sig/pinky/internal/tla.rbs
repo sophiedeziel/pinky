@@ -1,0 +1,9 @@
+module Pinky
+  module Internal
+    module TLA
+      class NoAnswer < StandardError
+        def initialize: (String problem, String next_step) -> void
+      end
+    end
+  end
+end

@@ -14,14 +14,20 @@ class Tests
   COUNTS = %w[runs assertions failures errors skips].freeze
   SUMMARY = /^#{COUNTS.map { |name| "(\\d+) #{name}" }.join(", ")}/
   FAILED = /^ +\d+\) (?:Failure|Error):\n(\S+#\S+?)(?: \[|:$)/
-  # So that the end of the output fits in the last 25 lines.
-  LISTED = 10
+  SKIPPED = /^ +\d+\) Skipped:\n\S+#\S+ \[.*\]:\n(.*)/
+  # So that the end of the output fits in the last 25 lines, which is all that some see of it.
+  LISTED = 8
+  LISTED_SKIPS = 3
 
   Result = Data.define(:library, :file, :command, :output, :status, :seconds) do
     # Minitest's five numbers, or nil when it didn't get to its summary.
     def counts = output.scan(SUMMARY).last&.map(&:to_i)
     # The exit code isn't enough: a test file can set its own once the tests are done.
     def passed? = status.success? && !counts.nil? && counts.first.positive? && counts[2, 2].sum.zero?
+
+    def skipped = counts&.last.to_i
+    # Why, in the tests' own words.
+    def reasons = output.scan(SKIPPED).flatten.uniq
 
     def problem
       return "didn't finish its tests (#{status.to_s.sub(/\Apid \d+ /, "")})" unless counts
@@ -56,7 +62,7 @@ class Tests
     results = run_all(files)
     failed = results.reject(&:passed?).sort_by(&:file)
     failed.each { |result| puts "", "---- #{result.file}", result.output }
-    puts "", *list(failed), *@libraries.filter_map { |library| summary(library, results) }
+    puts "", *list(failed), *not_run(results), *@libraries.filter_map { |library| summary(library, results) }
     exit 1 if failed.any?
   end
 
@@ -96,7 +102,7 @@ class Tests
     Result.new(library:, file:, command: command(library, file), output: output.scrub, status:, seconds: now - start)
   end
 
-  def arguments(library, file) = ["-w", "-I#{library}/lib", "-I#{library}/test", "-r./tasks/whole_file", file, "--seed", @seed.to_s]
+  def arguments(library, file) = ["-w", "-I#{library}/lib", "-I#{library}/test", "-r./tasks/whole_file", file, "--seed", @seed.to_s, "--show-skips"]
   def command(library, file) = "bundle exec ruby #{arguments(library, file).shelljoin}"
 
   # Ruby's warnings are shown for a file that passes too.
@@ -108,6 +114,14 @@ class Tests
   def list(failed)
     lines = failed.first(LISTED).flat_map { |result| ["FAILED #{result.file}: #{result.problem}", "  #{result.command}"] }
     failed.size > LISTED ? [*lines, "Failed files not listed here, but shown above: #{failed.size - LISTED}"] : lines
+  end
+
+  # A test that was skipped checked nothing, so a run with one never looks like a whole run.
+  def not_run(results)
+    skipping = results.select { |result| result.skipped.positive? }.sort_by(&:file)
+    lines = skipping.first(LISTED_SKIPS).map { |result| "NOT RUN #{result.file}: #{result.skipped} skipped (#{result.reasons.join("; ")[0, 200]})" }
+    more = skipping.drop(LISTED_SKIPS)
+    more.any? ? [*lines, "NOT RUN in #{more.size} more files: #{more.sum(&:skipped)} skipped"] : lines
   end
 
   def summary(library, results)
