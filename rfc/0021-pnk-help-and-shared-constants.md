@@ -22,6 +22,128 @@ constant that several classes share was left in one class's file, the `Next:` li
 
 ## Design
 
+### Using it
+
+**Finding the commands.** `check` and `explain` are on `main`; `help` isn't built there yet, so this is what it will say
+(run on the branch that builds it). The wording of the list isn't promised.
+
+```console
+$ bundle exec pnk help
+pnk new NAME         Create an app with one small module.
+pnk check [MODULE]   Search and prove the app's rules, and say what was found.
+pnk explain [MODULE] Say what a module does, what it refuses, and how strongly its rules hold.
+pnk console          Open a Ruby prompt with the app loaded, on an empty store.
+pnk help             List the commands. Also -h and --help.
+$ echo $?
+0
+```
+
+**A constant that two operations share.** In the app of `pnk new ferry`, a newcomer limits the rides of a pass. They write
+the limit in `Issue`, and use it in `UseRides` too.
+
+`app/passes/operations/issue.rb`:
+
+```ruby
+module Passes
+  class Issue < Pinky::Operation
+    MAX_RIDES = 100
+
+    creates Pass
+    emits PassIssued
+    input { field :rides, Integer, min: 1, max: MAX_RIDES }
+
+    def decide(input) = [PassIssued.new(rides: input.rides)]
+  end
+end
+```
+
+`app/passes/operations/use_rides.rb`:
+
+```ruby
+module Passes
+  class UseRides < Pinky::Operation
+    changes Pass
+    emits RidesUsed
+    input { field :rides, Integer, min: 1, max: MAX_RIDES }
+
+    requires("the pass has enough rides", refusal: :not_enough_rides, next: "Buy more rides.") do |pass, input|
+      input.rides <= pass.rides_left
+    end
+
+    def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+  end
+end
+```
+
+The app doesn't load, and Pinky says where the constant goes:
+
+```console
+$ bundle exec pnk console
+The app doesn't load: app/passes/operations/use_rides.rb names Passes::UseRides::MAX_RIDES, which isn't loaded yet. (ArgumentError, at app/passes/operations/use_rides.rb:5)
+Loaded before it: each module's file, events, aggregates.
+Next: move MAX_RIDES from app/passes/operations/issue.rb to the module's file, app/passes.rb. Every class of the module then finds it as MAX_RIDES.
+```
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant pnk
+    participant Pinky
+    participant Files as app/
+    You->>pnk: bundle exec pnk console
+    pnk->>Pinky: load the app
+    Pinky->>Files: load passes.rb, the events, the aggregate
+    Pinky->>Files: load operations/issue.rb, which assigns MAX_RIDES
+    Pinky->>Files: load the next operations, up to use_rides.rb
+    Files-->>Pinky: use_rides.rb names MAX_RIDES, which isn't loaded
+    Pinky->>Files: which file of app/passes/ assigns MAX_RIDES?
+    Files-->>Pinky: operations/issue.rb
+    Pinky-->>pnk: the app doesn't load, with a Next: line
+    pnk-->>You: Next: move MAX_RIDES to app/passes.rb
+```
+
+They follow the line. `MAX_RIDES = 100` leaves `issue.rb`, and `use_rides.rb` stays as it was.
+
+`app/passes.rb`:
+
+```ruby
+# A ferry company sells passes with prepaid rides.
+module Passes
+  extend Pinky::Module
+  exposes :issue, :use_rides, :show_pass
+
+  MAX_RIDES = 100
+end
+```
+
+`app/passes/operations/issue.rb`:
+
+```ruby
+module Passes
+  class Issue < Pinky::Operation
+    creates Pass
+    emits PassIssued
+    input { field :rides, Integer, min: 1, max: MAX_RIDES }
+
+    def decide(input) = [PassIssued.new(rides: input.rides)]
+  end
+end
+```
+
+The app loads:
+
+```console
+$ bundle exec pnk console
+The app is loaded, on an empty store. What you do here is forgotten when you leave.
+irb(main):001> id = Passes.issue(rides: 3).value[:pass_id]
+=> #<Pinky::Id Passes::Pass 1>
+irb(main):002> Passes.use_rides(pass_id: id, rides: 2)
+=> ok {pass_id: #<Pinky::Id Passes::Pass 1>}
+irb(main):003> Passes.show_pass(pass_id: id)
+=> ok {rides_left: 1}
+irb(main):004> exit
+```
+
 ### New names
 
 | Name | Meaning | Source |
@@ -119,3 +241,5 @@ None.
   the paragraph says so, and the Motivation says that a shared constant *can* make a file fail to load.
 - **A constant whose value names a class** can't go in the module's file, though the line says to move it there. Taken:
   the paragraph says so.
+
+**After acceptance,** Sophie asked for an example of use and, where one applies, a sequence diagram. No decision changed.
