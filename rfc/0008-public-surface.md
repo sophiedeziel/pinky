@@ -11,7 +11,8 @@
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (the spec comes first)
+  amended 2026-12-28 by RFC 0016 (the spec comes first) ·
+  amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -278,9 +279,11 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
 - **In an app,** on upgrade: read the Upgrading section, update Pinky, run the app's own tests, run `pnk check`, then
   `pnk diff` against the commit before the upgrade. The app can run it in its own CI. `diff` shows what is promised.
   Only the app's tests can catch a change in behaviour that no contract records.
-- **In Pinky's CI,** for its own example apps and test domains: the code they have on `main`, run with the libraries of
-  `main` and with those of the framework PR. A breaking or weakening difference refuses the PR, unless an RFC lists it
-  under Contract changes or Rule changes. That RFC has to be accepted first: a PR can't bring its own permission.
+- **In Pinky's CI,** for its own example apps and test domains: the code they have on `main`, run with the libraries
+  of `main` and with those of the framework PR. A breaking or weakening difference refuses the PR, unless an RFC lists
+  it under Contract changes or Rule changes. That RFC has to be accepted first: a PR can't bring its own permission.
+  The one exception is a fix that lowers a level that was wrong: it needs a test that shows so, and a line under
+  Breaking in the changelog (RFC 0018).
 
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".

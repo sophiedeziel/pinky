@@ -54,11 +54,16 @@ its own ([#37](https://github.com/sophiedeziel/pinky/issues/37)). It never runs 
 This gives you control, and some work. Nobody changes your app for you, and nobody else knows whether a new version
 suits it. Pinky's part is to keep that work small and clear:
 
-- **Releases say what breaks.** Before 1.0, the second number goes up for a new feature as well as for a breaking
-  change, so going from 0.2 to 0.3 doesn't tell you whether anything breaks. The changelog does, and an Upgrading
-  section gives the steps. When only the third number goes up, as from 0.2.0 to 0.2.1, the release has only fixes.
+- **Releases say what breaks.** Before 1.0, the second number goes up for a new feature or a deprecation as well as
+  for a breaking change, so going from 0.2 to 0.3 doesn't tell you whether anything breaks. The changelog does, and an
+  Upgrading section gives the steps. When only the third number goes up, as from 0.2.0 to 0.2.1, the release has only
+  fixes, with one exception: the formats that are still provisional can change in any release. They are the contract
+  file, `--json` output and signatures. The changelog then says what to regenerate or change.
 - **Removals come late.** Something deprecated in 0.2, which means it will be removed, still works in 0.3. The earliest
   release that can remove it is 0.4.
+- **Between two commits, read the pull requests.** There is no changelog yet
+  ([#32](https://github.com/sophiedeziel/pinky/issues/32)). If your app pins a commit, the pull requests merged since
+  that commit say what changed.
 - **Your own tests have the last word on behaviour.** Run them on every upgrade.
 
 ## When a guarantee gets weaker

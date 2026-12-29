@@ -54,10 +54,11 @@ An RFC is needed for:
   runtime;
 - a change to **this process**.
 
-No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests,
-and bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
+No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests, and
+bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
 guarantee ships the same way, but it still goes through Pinky's CI and gets a line under Fixed in the changelog,
-because an app may have come to depend on the bug.
+because an app may have come to depend on the bug. Before 1.0, when it lowers a level that was wrong or makes a check
+that passed fail, it has a line under Breaking too, and it still needs no RFC and no deprecation (RFC 0018).
 
 When in doubt, it needs one. A PR that should have been an RFC is closed with a pointer to this section.
 
@@ -166,7 +167,8 @@ RFC and passes the same CI as every other framework PR.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
   Every weakened guarantee is listed under Breaking. So is a weaker promise of the store, or a change to how a call is
   judged or decided again, even when no contract changes. Before 1.0, a minor release after the first that breaks
-  nothing says "No breaking changes" (RFC 0018). A release with a breaking change has an **Upgrading** section:
+  nothing says "No breaking changes". A change to a provisional format (RFC 0008) always has a line under Fixed that
+  says what to regenerate or change (RFC 0018). A release with a breaking change has an **Upgrading** section:
   the steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old
   form, so upgrading across several releases at once is one page to read.
 - **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
@@ -283,9 +285,9 @@ None: there is no code and no app yet.
 3. **Fixed comment periods** (for example a minimum and a maximum number of days per state). Declined: a deadline
    doesn't make feedback better. Sophie merges when she is satisfied that the comments are addressed, and reviewers
    help by marking their final comment.
-4. **One release between deprecation and removal.** Faster for the framework, but an app that pins a tag and skips a
-   release could miss the warning entirely. Two minor releases, with the removal error and the Upgrading section,
-   make that rare and tell the app what to do when it happens.
+4. **Removal in the first minor release after the deprecation.** Faster for the framework, but an app that pins a tag
+   and skips a release could miss the warning entirely. Two minor releases, with the removal error and the Upgrading
+   section, make that rare and tell the app what to do when it happens.
 
 ## Unresolved questions
 
