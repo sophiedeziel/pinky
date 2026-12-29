@@ -9,7 +9,7 @@ module Pinky
     def self.machine: (Symbol name, refusal: Symbol, ?next: String?, ?accept: Internal::level?, ?because: String?) { (Internal::Machine) [self: Internal::Machine] -> void } -> Internal::Machine
                     | () -> Internal::Machine?
     def self.invariants: () -> Array[Internal::Rule]
-    private def self.pinky_keywords: () -> Array[Symbol]
+    private def self._pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end
 end
