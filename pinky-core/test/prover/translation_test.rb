@@ -145,8 +145,10 @@ class TranslationTest < Minitest::Test
     in Term::Unknown(name:) then values.fetch(name)
     in Term::Constant(value:) then value
     in Term::Application(function:, arguments:)
-      left, right = arguments.map { |argument| holds(argument, values) }
-      { and: -> { left && right }, or: -> { left || right }, not: -> { !left }, "=": -> { left == right }, "<": -> { left < right } }.fetch(function).call
+      all = arguments.map { |argument| holds(argument, values) }
+      left, right = all
+      { and: -> { all.all? }, or: -> { all.any? }, not: -> { !left }, "=": -> { left == right }, "<": -> { left < right },
+        mod: -> { left % right }, abs: -> { left.abs }, "<=": -> { left <= right } }.fetch(function).call
     end
   end
 
@@ -195,6 +197,42 @@ class TranslationTest < Minitest::Test
   def test_which_characters_are_blank
     blank = [*0..0xD7FF, *0xE000..0x10FFFF].map { |code| [code].pack("U") }.select { |text| SymbolicText.number(text).negative? }
     assert_equal ["\0", "\t", "\n", "\v", "\f", "\r", " "], blank
+  end
+
+  # The one spelling of "blank" that counts every Unicode space.
+  SPACES = /\A[[:space:]]*\z/
+
+  # Blank to the pattern, to `strip`, to both or to neither, and each mixed with each.
+  MIXED = ["", " ", "\0", "\v", "\f", "\u00A0", "\u0085", "\u2003", "\u3000", "\u180E", "\u200B", "\u001C", "a"].then { |some| some.product(some, some).map(&:join).uniq }.freeze
+
+  def test_a_text_of_spaces_answers_as_ruby_does
+    texts = (HELD + MIXED + MIXED.map { |text| text.encode("US-ASCII") if text.ascii_only? }.compact).uniq { |text| [text.encoding, text.b] }
+    assert_texts_as_ruby(texts) { |text| [text.match?(SPACES), text.strip.empty?, text.empty?, text == " ", text == "\u00A0"] }
+    assert_texts_as_ruby(texts) { |text| !text.match?(/\A[[:space:]]*\z/) }
+    # tickoff trims what it stores, so what is left of a text answers too.
+    assert_texts_as_ruby(texts) { |text| [text.strip.match?(SPACES), text.strip.empty?, text.match?(SPACES), text.length >= 2] }
+    assert_texts_as_ruby(texts) { |text| text.strip.strip.match?(SPACES) }
+  end
+
+  # Every character of Unicode, against plain Ruby, so that a later Ruby with another idea of a space is followed too.
+  def test_which_characters_are_spaces
+    every = [*0..0xD7FF, *0xE000..0x10FFFF].map { |code| [code].pack("U") }
+    spaces = every.select { |text| SymbolicText.number(text).abs % 3 == 2 }
+    assert_equal every.grep(SPACES), spaces
+    assert_empty ["\u00A0", "\u2003", "\u3000"] - spaces
+    refute_includes spaces, "\0"
+  end
+
+  def test_only_the_pattern_of_spaces_is_followed
+    others = [/\A\s*\z/, /\A[[:space:]]+\z/, /\A[[:space:]]*\z/i, /\A[[:space:]]*\z/u, /^[[:space:]]*$/, /[[:space:]]*/, '\A[[:space:]]*\z']
+    codes = others.map { |pattern| ->(text) { text.match?(pattern) } } +
+            [->(text) { text.match?(SPACES, 0) }, ->(text) { text.strip.match?(/\A\s*\z/) }, ->(text) { text =~ SPACES }, ->(text) { SPACES.match?(text) },
+             ->(text) { case text
+                        when SPACES then true
+                        end }]
+    codes.each do |code|
+      assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+    end
   end
 
   def test_two_texts_have_one_number_exactly_when_ruby_says_that_they_are_equal

@@ -739,6 +739,142 @@ class ProofTest < Minitest::Test
     end
   end
 
+  # storefront's "an item has a name" (#135). `guard` is the one the operation has.
+  def self.named(guard)
+    Module.new do
+      extend Pinky::Module
+      exposes :add_item
+      added = const_set(:ItemAdded, Class.new(Pinky::Event) { field :name, String })
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :name, String
+        invariant("an item has a name") { |i| !i.name.match?(/\A[[:space:]]*\z/) }
+        evolve { creates(added) { |event| new(name: event.name) } }
+      })
+      const_set(:AddItem, Class.new(Pinky::Operation) {
+        creates item
+        emits added
+        input { field :name, String }
+        requires("the item has a name", refusal: :no_name, &guard)
+        define_method(:decide) { |input| [added.new(name: input.name)] }
+      })
+    end
+  end
+
+  def test_a_name_of_unicode_spaces_is_refused_and_the_rule_is_proved
+    claim = claim(self.class.named(proc { |i| !i.name.match?(/\A[[:space:]]*\z/) }), "an item has a name")
+
+    assert_predicate claim, :proved?
+  end
+
+  # `strip` leaves a no-break space, and takes the NUL, which the pattern doesn't count: neither is the other.
+  def test_a_guard_with_strip_lets_a_name_of_no_break_spaces_pass
+    finding = findings(claim(self.class.named(proc { |i| !i.name.strip.empty? }), "an item has a name")).first
+
+    assert_equal :counterexample, finding.kind
+    assert_match(/\A[[:space:]]+\z/, finding.input[:name])
+    assert_equal :violation, finding.run.replay.last.verdict
+  end
+
+  # tickoff's way: the title is trimmed before it is stored, and the check asks what will be stored.
+  module Trimmed
+    extend Pinky::Module
+    exposes :add, :rename
+
+    class Added < Pinky::Event
+      field :title, String
+    end
+
+    class Renamed < Pinky::Event
+      field :title, String
+    end
+
+    class Task < Pinky::Aggregate
+      field :title, String
+      invariant("a task has a title") { |task| !task.title.match?(/\A[[:space:]]*\z/) }
+      evolve do
+        creates(Added) { |event| new(title: event.title) }
+        on(Renamed) { |task, event| task.with(title: event.title) }
+      end
+    end
+
+    class Add < Pinky::Operation
+      creates Task
+      emits Added
+      input { field :title, String }
+      requires("the task has a title", refusal: :blank) { |input| !input.title.strip.match?(/\A[[:space:]]*\z/) }
+      def decide(input) = [Added.new(title: input.title.strip)]
+    end
+
+    class Rename < Pinky::Operation
+      changes Task
+      emits Renamed
+      input { field :title, String }
+      requires("the task has a title", refusal: :blank) { |_, input| !input.title.strip.match?(/\A[[:space:]]*\z/) }
+      def decide(_task, input) = [Renamed.new(title: input.title.strip)]
+    end
+  end
+
+  def test_a_title_trimmed_before_it_is_stored_is_proved_not_blank
+    assert_predicate claim(Trimmed, "a task has a title"), :proved?
+  end
+
+  # Only a NUL, which `strip` takes, before a space that it leaves, is blank after `strip` and in no other way.
+  def test_a_finding_that_needs_spaces_that_only_strip_uncovers_is_played
+    mod = self.class.todo(title: proc { |_, i| !i.title.empty? })
+    mod.const_get(:Task).invariant("a title is never a space in a shell") do |t|
+      !t.title.strip.match?(/\A[[:space:]]*\z/) || t.title.strip.empty? || t.title.match?(/\A[[:space:]]*\z/)
+    end
+    finding = findings(claim(mod, "a title is never a space in a shell")).first
+
+    assert_equal :counterexample, finding.kind
+    assert_equal "\0\u00A0", finding.input[:title]
+  end
+
+  # Every text that would play the path is one that the rule names, so nothing can be played (#130).
+  module Notes
+    extend Pinky::Module
+    exposes :write
+    ONE = ["\0", "\t", "\n", "\v", "\f", "\r", " "].freeze
+
+    class Written < Pinky::Event
+      field :text, String
+    end
+
+    class Note < Pinky::Aggregate
+      field :text, String
+      invariant("a one-character note says something") { |n| n.text.length != 1 || !n.text.strip.empty? || ONE.include?(n.text) }
+      evolve { creates(Written) { |event| new(text: event.text) } }
+    end
+
+    class Write < Pinky::Operation
+      creates Note
+      emits Written
+      input { field :text, String }
+      def decide(input) = [Written.new(text: input.text)]
+    end
+  end
+
+  def test_a_rule_that_lists_every_blank_text_of_one_character_is_no_fault_in_pinky
+    claim = claim(Notes, "a one-character note says something")
+
+    refute claim.proved?
+    assert_empty findings(claim)
+    assert_match(/compares a text with so many known ones.*there may be none, at .*Write\.\nNext: compare the text with fewer/m,
+                 claim.steps.flat_map(&:gaps).fetch(0).message)
+  end
+
+  # The path asks only `strip`, so any text that `strip` takes will do, whatever the pattern of spaces says of it.
+  def test_a_text_that_only_strip_is_asked_about_is_made_whatever_the_pattern_says
+    %W[\0 \u0020].each do |listed|
+      mod = self.class.todo(title: proc { |_, i| !i.title.empty? })
+      mod.const_get(:Task).invariant("a short title says something") { |t| t.title.length != 1 || t.title.strip != "" || t.title == listed }
+      finding = findings(claim(mod, "a short title says something")).first
+
+      assert_equal 1, finding.input[:title].length
+      refute_equal listed, finding.input[:title]
+    end
+  end
+
   # Join is only a part of a flow, and the run has the text that the solver found.
   module Members
     extend Pinky::Module
