@@ -92,7 +92,23 @@ class ContractUnsteadyTest < Minitest::Test
   end
 
   # Before any walk, since code that starts a thread is stopped on every run.
-  def another_thread = @others = Thread.new { loop { (@asked.call; @asked = nil) if @asked; sleep 0.001 } }
+  # What it raises fails the test, which would else wait for it for ever.
+  def another_thread
+    @others = Thread.new do
+      loop do
+        # Nothing is cleared that wasn't called: the block may be set right after this looked.
+        if @asked
+          begin
+            @asked.call
+          ensure
+            @asked = nil
+          end
+        end
+        sleep 0.001
+      end
+    end
+    @others.abort_on_exception = true
+  end
 
   # Runs the block in that thread, and goes on once it is done. It waits without a call, since the prover sees each one.
   def meanwhile(&block)
@@ -197,6 +213,7 @@ class ContractUnsteadyTest < Minitest::Test
     known = { 7 => 1 }.compare_by_identity
     disturbed = on_walks(->(_watch) { meanwhile { known.key?(7) } }) { check(CountingThatIsNew) }
     refute_nil disturbed.proof.levels.unsteady
+    assert_raises(Contract::NotPassed) { Contract.write([disturbed]) }
 
     after = check(CountingThatIsNew)
     assert_equal [:runtime, nil], outcome(after)
