@@ -74,6 +74,7 @@ module Pinky
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }) -> Result
       private def self.none_read: () -> Set[String]
       private def self.unanswered: (Result result, String? file) -> Result
+      # escape: as for read_whole, whose result it passes on.
       private def self.attempt: (Array[::Module & Pinky::Module] modules, Array[untyped] inside, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3) -> Result
       # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
       private def self.read_whole: (Array[::Module & Pinky::Module] modules) -> Array[untyped]
