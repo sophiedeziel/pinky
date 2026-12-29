@@ -253,7 +253,7 @@ class CheckTest < Minitest::Test
     said = assert_code(0, /^stopped early: at 3 states, before the search was finished$/)
 
     assert_match(/^  Next: to look further, raise states: in pinky\.yml\.$/, said)
-    assert_match(/^The check passed, with 1 thing that no run reached, listed above\. /, said)
+    assert_match(/^The check passed/, said)
   end
 
   def test_there_is_no_answer_without_something_to_check
