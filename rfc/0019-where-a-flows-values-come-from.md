@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#205
 - **Amends:** RFC 0008 (what the contract file records for a flow, and how a change to a flow is judged)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #205)
+  accepted 2026-12-29 (merged as PR #205) ·
+  amended 2026-12-29 by RFC 0024 (when a new order of the parts is breaking)
 
 ## Summary
 
@@ -69,7 +70,8 @@ These lines join RFC 0008's table:
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
 another, or from one input to another. Each can make the same call mean something else.
 
-**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. Many swaps change nothing,
+**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. It is breaking when a call that
+two of them refuse gets another code (RFC 0024). Many swaps change nothing,
 but some do, with every value still coming from where it did. One flow reads a region's tax rate, changes it, and places
 an order. With the change before the read, the same call's total goes from 4250 to 4887.
 
@@ -84,7 +86,8 @@ can use it. The declarations don't say that the two are equal, so `pnk diff` rep
 own changes that is a report, and the app decides (RFC 0008).
 
 **A gap to name:** a part whose operation was renamed counts as one gone and one new, as a reworded rule does. If what
-it takes also comes from somewhere else, the two can't be compared, and only a reviewer can catch it. What later parts
+it takes also comes from somewhere else, the two can't be compared, and only a reviewer can catch it. So does an
+input of a part that is renamed and moved in one edit (RFC 0024). What later parts
 and the flow's answer take from the renamed part is reported as moved, although nothing changed. And when one of several
 parts with the same operation is added or removed, the others change place, so a move can be reported that isn't one.
 
@@ -132,7 +135,7 @@ The reasons are under Alternatives, with what each refusal would cost.
 | A part after `Place` starts answering `rate` too | breaking: the flow answers it from another part |
 | The flow swaps two of its inputs at a `part` line | breaking: the part takes each one from the other input |
 | `Lookup` starts answering `merchant`, which no part takes and the flow didn't answer | compatible |
-| Two parts change places, every value comes from where it did, and the refusal codes keep their order | not judged: the new order is shown |
+| Two parts change places, every value comes from where it did, and no call gets another code (RFC 0024) | not judged: the new order is shown |
 
 They are the tests of the comparison, which is #27's work.
 
