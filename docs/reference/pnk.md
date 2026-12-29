@@ -97,12 +97,16 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 |---|---|
 | A run that breaks a rule, or code that fails, also in a module that is only linked to the one you name | 1 |
 | A guard that refuses a call for no rule, also when every rule passes | 1 |
-| A rule below the level that is expected, or that the app accepts | 1 |
+| A rule below the level that is expected, or that the app accepts. With `MODULE`, only that module's rules are judged by their level, and not those of the modules linked to it. | 1 |
 | A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
 | A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
-| An unconfirmed case, for a rule whose lower level the app accepts | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+| An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+
+**A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
+`exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
+holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
@@ -125,9 +129,14 @@ harmless file counts too, and so does one of Ruby's own or of a gem, such as `js
 method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
 conversion once when the app loads.
 
-**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, a file that a
-thread is still loading when the check ends, and a file that the code would load after the point where the proof stops
-following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
+**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
+thread is still loading when the check ends.
+
+**Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
+after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It
+still passes, unless the search never reached what it is about. A file that the code would load after that place
+was never read, and could change what the other rules rest on. The reason names the place. Taking out what stops the
+proof there brings proved back.
 
 **What it doesn't see:**
 

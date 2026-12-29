@@ -308,6 +308,65 @@ class ExportValuesTest < Minitest::Test
     assert_equal ['  Attach_n1: Files::Attach: "dead"', '  Attach_size: Files::Attach: "twice"'], other.untried.last(2)
   end
 
+  # An order costs its units and 500 for shipping, and only the amount that it owes pays for it (#246, found by storefront).
+  ORDERS = <<~'RUBY'
+    module Orders
+      extend Pinky::Module
+      class Opened < Pinky::Event
+        field :units, Integer
+        field :total, Integer
+      end
+      class Paid < Pinky::Event
+      end
+      class Order < Pinky::Aggregate
+        field :units, Integer
+        field :total, Integer
+        machine :status, refusal: :not_open do
+          on Opened, to: :open
+          on Paid, from: :open, to: :paid
+        end
+        evolve do
+          creates(Opened) { |event| new(units: event.units, total: event.total) }
+          on Paid
+        end
+      end
+      class Open < Pinky::Operation
+        creates Order
+        emits Opened
+        input { field :units, Integer, min: 3, max: 10 }
+        def decide(input) = [Opened.new(units: input.units, total: input.units < 6 ? (input.units * 100) + 500 : input.units * 90)]
+      end
+      class Pay < Pinky::Operation
+        changes Order
+        emits Paid
+        input { field :amount, Integer, min: 1 }
+        requires("it is what the order costs", refusal: :wrong_amount) { |order, input| input.amount == order.total }
+        def decide(_, _) = [Paid.new]
+      end
+      exposes :open, :pay
+    end
+  RUBY
+
+  def test_an_amount_pays_for_an_order_that_the_values_can_open
+    never_paid = 'Never_paid == \\A id \\in DOMAIN order : order[id].status # "paid"'
+    found = export("Orders::Order", ORDERS)
+
+    turned = export("Orders::Order", ORDERS, { "input.units < 6 ? (input.units * 100) + 500 : input.units * 90" => "input.units > 5 ? input.units * 90 : (input.units * 100) + 500" })
+    [found, turned].each do |one|
+      paying = tried(one, "Open_units").select { |units| units.between?(3, 5) }.map { |units| (units * 100) + 500 }
+      refute_empty tried(one, "Pay_amount") & paying
+      # The guard doesn't ask about the units.
+      assert_empty tried(one, "Pay_amount") & (3..10).to_a
+    end
+    assert_equal :invariant, broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3)
+    # Without that amount, no order is ever paid, and nothing shows it.
+    assert_nil broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3, values: { "Pay_amount" => "{1, 2}" })
+    # An amount that wasn't followed is no example.
+    lost = export("Orders::Order", ORDERS, { "(input.units * 100) + 500" => "input.units.digits.sum" })
+    assert_empty tried(lost, "Pay_amount").select { |amount| amount > 100 }
+    assert_checked lost
+  end
+
   # The ids of the other modules' records are made fewer first, so that there is room for what a guard refuses.
   def test_a_field_left_with_the_one_value_that_a_rule_asks_for_says_so
     fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
@@ -317,6 +376,52 @@ class ExportValuesTest < Minitest::Test
 
     assert_equal [0], tried(found, "Passes_Pass_r1")
     assert_match(/^  Passes_Pass_r1: any but 0$/, found.untried.join("\n"))
+    assert_checked found
+  end
+
+  # A call gets the first refusal only, so a value that both refuse says nothing of the second guard.
+  def test_a_guard_keeps_a_value_that_no_other_guard_refuses
+    two = 'requires("under ten", refusal: :ten) { |input| input.size < 10 }; requires("under five", refusal: :five) { |input| input.size < 5 }'
+    sizes = tried(files(5, { 'requires("it is at most 10 MB", refusal: :too_big) { |input| input.size <= 10_485_760 }' => two }), "Attach_size")
+
+    assert_includes sizes, 10
+    refute_empty sizes & (5..9).to_a
+  end
+
+  # The spec has a NotFollowed there, which lets every value through.
+  def test_a_guard_that_was_not_followed_past_its_limit_refuses_nothing
+    half = files(0, { "input.size <= 10_485_760" => "input.size <= 10_485_760 || input.size.digits.any?" })
+
+    assert_equal ['  Attach_size: Files::Attach: "it is at most 10 MB"'], half.untried.last(1)
+    assert_checked half
+  end
+
+  # Below ten, the answer changes between nine and ten, and not between ten and eleven.
+  def test_the_two_values_between_which_the_answer_changes_are_named
+    under = files(14, { "input.size <= 10_485_760" => "input.size < 10" })
+    named = under.untried.grep(/^  Attach_size: /).join
+
+    [9, 10].each { |size| assert_equal !tried(under, "Attach_size").include?(size), named.match?(/\b#{size}\b/), named }
+    assert_match(/\b9\b/, named)
+    refute_match(/\b11\b/, named)
+  end
+
+  # The effect asks, and no guard about the name alone, so none keeps one of them. The first guard only lets the name have a character.
+  def test_a_blank_text_that_is_not_tried_is_named
+    asked = "size: input.name.strip.match?(/\\A[[:space:]]*\\z/) ? 1 : input.size"
+    blank = files(14, { "!input.name.empty?" => "input.name.length >= input.n1", "size: input.size" => asked })
+
+    refute_includes tried(blank, "Attach_name"), '""'
+    assert_includes blank.untried, '  Attach_name: "", " "'
+  end
+
+  # A guard of the flow's part asks it of the pass, and no rule does.
+  def test_what_a_guard_asks_of_another_modules_record_is_tried_or_named
+    guard = 'requires("it has enough", refusal: :too_few)'
+    found = ferry({ guard => "requires(\"not that many\", refusal: :too_few) { |pass, _| pass.rides != 77 }\n    #{guard}" })
+    named = found.untried.grep(/^  Passes_Pass_rides: /).join
+
+    assert_equal !tried(found, "Passes_Pass_rides").include?(77), named.match?(/\b77\b/)
     assert_checked found
   end
 

@@ -33,12 +33,44 @@ module Pinky
           @vacuous = vacuous.map { |found| undecided(found) } + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
+        # Why no rule is proved when a walk stopped, or nil: a gap of Pinky's (#236). Known once `levels` was asked.
+        attr_reader :elsewhere
+
         def levels
+          # Before the rules are leveled, so that every one of them hears it.
+          @elsewhere = stopped_elsewhere
           rules = @claims.map { |claim| guarantee(claim) }
           Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end
 
         private
+
+        # What comes after the place where a walk stopped was never followed, and a file that it would load can change what
+        # any rule of the check rests on (#236). A walk that only looks for what checks nothing is left out when the proof
+        # followed that operation, or an operation of that aggregate: the steps of the induction say where it stopped. The
+        # walks that `unshown` makes later are of that kind, since only a proved rule is tried.
+        def stopped_elsewhere
+          followed = @claims.flat_map(&:steps).select { |step| step.paths.positive? }.filter_map(&:operation)
+          followed += followed.map(&:aggregate)
+          places = @solver.stops.reject { |about, _| followed.include?(about) }.filter_map { |_, path| place(path) }.uniq
+          return if places.empty?
+
+          others = places.size - 1
+          PinkyGap.new("Not proved: #{places.first}" \
+                       "#{", and there #{others == 1 ? "is" : "are"} #{Levels.counted(others, "other such place")}" if others.positive?}. A file that the code would load " \
+                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, or code " \
+                       "that the prover can't follow, so the rule still passes: taking out what stops the proof there brings proved back.")
+        end
+
+        # Where a walk stopped, or why one was never started, unless no values take that path.
+        def place(path)
+          outcome = path.outcome
+          return unless outcome.is_a?(Prover::NoTranslation) && !@solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+
+          # An aggregate with its own way of being made is no place in the code, and what to change is that.
+          own = @aggregates.any? { |kind| kind.name == outcome.location }
+          own ? outcome.reason : "Pinky stopped following the code at #{outcome.location}"
+        end
 
         def bounds_of(search)
           Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
@@ -68,14 +100,18 @@ module Pinky
           broken = broken_in_search(claim) if wrong.empty?
           proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
           untold = unshown(claim) if proved
-          unseen = unsearched(claim, proved_steps: !untold) || broken || failed_in_search(claim)
-          level = if proved && !untold then :proved
+          elsewhere = @elsewhere if proved && !untold
+          pinkys ||= !elsewhere.nil?
+          # Where the proof doesn't count, the search must have accepted every operation.
+          unseen = unsearched(claim, proved_steps: !untold && !elsewhere) || broken || failed_in_search(claim)
+          level = if proved && !untold && !elsewhere then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
           reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
           reasons << untold_reason(claim, untold, level) if untold
+          reasons << told(elsewhere, level) if elsewhere
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -119,7 +155,10 @@ module Pinky
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
         # where the gap is Pinky's.
-        def told(gap, level) = level == :runtime ? gap.message.to_s.sub(", so the app has nothing to change.", ".") : gap.message.to_s
+        def told(gap, level)
+          message = gap.message.to_s
+          level == :runtime ? message.sub(/, so (the app has nothing to change|the rule still passes)[^\n]*\z/, ".") : message
+        end
 
         # An invariant that is true whatever the state is how the app names a limit of the fields, and isn't vacuous, when
         # it is the limits that make it true and a guard refuses with its code (RFC 0008: a refusal code needs a rule).
@@ -129,7 +168,7 @@ module Pinky
           rule = found.subject
           return false unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
 
-          !justified(found).empty? && @vacuity.restates_limits?(on, rule)
+          !justified(found).empty? && @solver.about(on) { @vacuity.restates_limits?(on, rule) }
         end
 
         # Such a rule with a guard's code may name a real limit in a way that the prover can't settle. Then removing it
@@ -138,7 +177,7 @@ module Pinky
           on = found.on
           rule = found.subject
           return found unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
-          return found if justified(found).empty? || @vacuity.true_without_limits?(on, rule)
+          return found if justified(found).empty? || @solver.about(on) { @vacuity.true_without_limits?(on, rule) }
 
           found.with(message: "may protect nothing: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
                               "the fields' limits allow, and Pinky couldn't tell whether the limits are what make it true.\n" \
@@ -237,11 +276,11 @@ module Pinky
         def unaccepted(flow)
           # The search never calls a flow that isn't exposed, so no value it left out is the reason.
           next_step = if @exposed.include?(flow)
-                        stopped_text([flow])&.delete_suffix(".") || with_values("check its guards and its input's limits, or #{further([flow])}")
+                        stopped_text([flow]) || with_values("check its guards and its input's limits, or #{further([flow])}.", [flow])
                       else
-                        "expose it, so that the search calls it"
+                        "expose it, so that the search calls it."
                       end
-          "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
+          "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}"
         end
 
         # When no call of any operation that creates the aggregate gets past its guards, no aggregate exists, and its rules
@@ -307,7 +346,7 @@ module Pinky
         # When nothing exposed creates one, no bound and no value changes that.
         def to_create(creating)
           expose = "expose an operation or a flow that creates one"
-          (creating & (@called | @exposed)).empty? ? "#{expose}." : with_values("#{expose}, or #{further(creating)}.")
+          (creating & (@called | @exposed)).empty? ? "#{expose}." : with_values("#{expose}, or #{further(creating)}.", creating)
         end
 
         def never_reached
@@ -318,7 +357,7 @@ module Pinky
               leading = machine.moves.select { |move| move.to == status }.map(&:event)
               calls = emitting(kind, leading)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}."), cause(calls))
+                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}.", calls), cause(calls))
             end
           end
         end
@@ -326,7 +365,7 @@ module Pinky
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
             seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
-                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}."), cause([called]))
+                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}.", [called]), cause([called]))
           end
         end
 
@@ -334,11 +373,12 @@ module Pinky
         # rule can refuse, though the search's few values never made it: it isn't a finding.
         def never_refuses
           @called.flat_map do |operation|
-            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
+            silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @solver.unnoted { @vacuity.keeps_a_rule?(operation, guard) } }
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
                    stopped_text([operation], guard) ||
-                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it."),
+                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}.", [operation],
+                               last: " If nothing can make it refuse, remove it."),
                    cause([operation], guard))
             end
           end
@@ -354,7 +394,7 @@ module Pinky
               line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
               calls = emitting(kind, [move.event])
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}."), cause(calls))
+                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}.", calls), cause(calls))
             end
           end
         end
@@ -377,7 +417,7 @@ module Pinky
 
         # The next step where no text is what stops the calls: with field limits only, it names `values:` first (RFC 0017).
         # `values:` changes integers alone, so it can't help where a text is.
-        def with_values(next_step) = @search.bounds.next_step(next_step)
+        def with_values(next_step, calls, last: "") = @search.bounds.next_step(next_step, bound: short_of(calls).any?, last:)
 
         # What the search calls to make one of these calls: itself, or each flow it is a part of.
         def ways(calls)

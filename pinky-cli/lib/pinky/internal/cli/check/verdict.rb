@@ -18,8 +18,8 @@ module Pinky
             violation: "A rule breaks", error: "The code fails", unjustified_refusal: "A guard refuses for no rule",
             counterexample: "A rule breaks", fault: "Pinky disagrees with itself"
           }.freeze
-          # A case that no run confirms, of a rule that passes.
-          Unconfirmed = Data.define(:check, :rule, :finding)
+          # A case that no run confirms, of a rule that passes, or of one that isn't `judged` here since its module is only linked.
+          Unconfirmed = Data.define(:check, :rule, :finding, :judged)
           private_constant :KINDS
 
           attr_reader :checks, :problems
@@ -55,15 +55,18 @@ module Pinky
           # What no run reached, in the modules judged here.
           def never_seen = @checks.flat_map(&:vacuous).select { |found| found.evidence == :never_seen }
 
-          # The cases that the proof found and no run confirms, of the rules that pass, each with its check, its rule and its
-          # finding. One search may reach what another one, with other bounds, doesn't: then it is a problem, said with its run.
+          # The cases that the proof found and no run confirms, of the rules that pass and of those that aren't judged here,
+          # each with its check, its rule and its finding. One search may reach what another one, with other bounds, doesn't:
+          # then it is a problem, said with its run.
           def unconfirmed
             @checks.flat_map do |check|
-              check.rules.select(&:pass?).flat_map do |rule|
-                check.claims.select { |claim| claim.on == rule.on && claim.rule.equal?(rule.rule) }.flat_map(&:steps).flat_map do |step|
+              # A linked rule that is among the problems already isn't said twice.
+              linked = not_judged(check).reject { |rule| unexplained?(rule) || broken?(rule.rule) }
+              (check.rules.select(&:pass?) + linked).flat_map do |rule|
+                check.proof.claims.select { |claim| claim.on == rule.on && claim.rule.equal?(rule.rule) }.flat_map(&:steps).flat_map do |step|
                   next [] if confirmed?(rule.rule, step.operation)
 
-                  step.findings.select { |finding| finding.kind == :unconfirmed }.map { |finding| Unconfirmed.new(check:, rule:, finding:) }
+                  step.findings.select { |finding| finding.kind == :unconfirmed }.map { |finding| Unconfirmed.new(check:, rule:, finding:, judged: check.own?(rule.on)) }
                 end
               end
             end
@@ -141,9 +144,15 @@ module Pinky
           # Of a module that is only linked, no level is judged: it may have other bounds. But an accept: without its reason is
           # wrong whatever the bounds. Where the module is judged in this check too, it is said there.
           def linked(check)
+            rules = not_judged(check).select { |rule| unexplained?(rule) && !broken?(rule.rule) }
+            # A check without an answer puts that first among a rule's problems, and it is said for the whole report (#229).
+            rules.map { |rule| [rule.problems.find { |problem| problem.start_with?("accept: ") } || rule.problems.fetch(0), [rule]] }
+          end
+
+          # The rules of the modules that are linked to those of this check, and that no search of this run judges.
+          def not_judged(check)
             judged = @checks.flat_map(&:modules)
-            rules = check.levels.rules.select { |rule| unexplained?(rule) && !broken?(rule.rule) && judged.none? { |mod| Contract.in?(rule.on, mod) } }
-            rules.map { |rule| [rule.problems.fetch(0), [rule]] }
+            check.levels.rules.select { |rule| judged.none? { |mod| Contract.in?(rule.on, mod) } }
           end
 
           # The bounds that may have hidden every run of the flow whose rule this is, or nil. Only the search checks such a rule.
