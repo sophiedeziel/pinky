@@ -250,7 +250,7 @@ class ContractTest < Minitest::Test
   # A flow of `Look`, which answers a rate and an id of any kind, then `parts`. `Ship` takes a rate of at least 5 and
   # `Bill` and `Tax` one of at most 10, and `Pack` any. `Tax` limits another value too. `Paint` and `Clean` take the id as that of a door and of a car. Each may be refused by a
   # guard too, and all with one code. `Shut` and `Lock` each have a machine that refuses with that code.
-  def self.asking(parts, look: {})
+  def self.asking(parts, look: {}, least: 5, most: 10)
     Module.new do
       made = const_set(:Made, Class.new(Pinky::Event) { field :rate, Integer; field :other, Integer; field :thing, Pinky::Id })
       built = const_set(:Built, Class.new(Pinky::Event))
@@ -268,7 +268,7 @@ class ContractTest < Minitest::Test
         define_method(:decide) { |input| [made.new(**input.to_h)] }
       })
       const_set(:Look, Class.new(Pinky::Operation) { reads quote; answers :rate, :other, :thing })
-      { Ship: { min: 5 }, Bill: { max: 10 }, Tax: { max: 10 }, Pack: {} }.each do |name, limit|
+      { Ship: { min: least }, Bill: { max: most }, Tax: { max: most }, Pack: {} }.each do |name, limit|
         kind = const_set("#{name}ment", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
         count = :"#{name.downcase}_count"
         const_set(name, Class.new(Pinky::Operation) {
@@ -276,6 +276,16 @@ class ContractTest < Minitest::Test
           emits built
           input { field :rate, Integer, **limit; field count, Integer; field :other, Integer, max: 10 if name == :Tax }
           requires("there are few", refusal: :full) { |input| input.public_send(count) < 3 }
+          define_method(:decide) { |_input| [built.new] }
+        })
+      end
+      # These have no guard: `Least` asks for a rate of at least 5, and `Whole` for a number where the value is an id.
+      { Least: [:rate, { min: least }], Whole: [:thing, {}] }.each do |name, (value, limit)|
+        kind = const_set("#{name}Note", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
+        const_set(name, Class.new(Pinky::Operation) {
+          creates kind
+          emits built
+          input { field value, Integer, **limit }
           define_method(:decide) { |_input| [built.new] }
         })
       end
@@ -309,6 +319,10 @@ class ContractTest < Minitest::Test
     [%i[Ship Bill], %i[Bill Ship], %i[Paint Clean], %i[Clean Paint], %i[Shut Lock], %i[Lock Shut]].map { |parts| asking(parts) }
   # `Bill` and `Tax` ask for the same rate, so only the first of them can refuse it. `Tax` still refuses the other value.
   BillPackTax, PackBillTax = [%i[Bill Pack Tax], %i[Pack Bill Tax]].map { |parts| asking(parts) }
+  BillShipLooser, BillShipTighter, ShipBillLooser = asking(%i[Bill Ship], least: 3, most: 12), asking(%i[Bill Ship], least: 6, most: 9), asking(%i[Ship Bill], least: 3, most: 12)
+  # At least 5 and at most 5: one number, and two things asked.
+  ShipBillFive, BillShipFive = [%i[Ship Bill], %i[Bill Ship]].map { |parts| asking(parts, most: 5) }
+  LeastPack, PackLeast, WholePack, PackWhole = [%i[Least Pack], %i[Pack Least], %i[Whole Pack], %i[Pack Whole]].map { |parts| asking(parts) }
   OtherRate = asking(%i[Ship], look: { rate: :other, other: :rate })
   ShipAlone = asking(%i[Ship])
 
@@ -873,6 +887,30 @@ class ContractTest < Minitest::Test
       [[before, after], [after, before]].each do |was, now|
         assert(breaking(was, now).any? { |message| message.include?("changed places") }, "#{was} to #{now}")
       end
+    end
+  end
+
+  # The limits change in the same edit, so no limit is there on both sides (chirp, #260).
+  def test_parts_that_change_places_break_when_their_limits_change_too
+    given = { rate: 2, bill_count: 9 }
+    { BillShipLooser => %i[invalid_input full], BillShipTighter => %i[invalid_input full] }.each do |after, codes|
+      assert_equal codes, [run_code(ShipBill, **given), run_code(after, **given)]
+      [[ShipBill, after], [after, ShipBill]].each do |was, now|
+        assert(breaking(was, now).any? { |message| message.include?("changed places") }, "#{was} to #{now}")
+      end
+    end
+
+    # The control: the limits alone.
+    assert_equal %i[invalid_input invalid_input], [run_code(ShipBill, **given), run_code(ShipBillLooser, **given)]
+    assert_empty breaking(ShipBill, ShipBillLooser)
+  end
+
+  # Each thing that a part can ask is a place of its own: a least, a most and a type.
+  def test_each_thing_that_a_part_asks_of_a_value_can_change_places
+    { [ShipBillFive, BillShipFive] => { rate: 2, bill_count: 9 }, [LeastPack, PackLeast] => { rate: 2, pack_count: 9 },
+      [WholePack, PackWhole] => { pack_count: 9 } }.each do |(before, after), given|
+      assert_equal %i[invalid_input full], [run_code(before, **given), run_code(after, **given)], after.name
+      assert(breaking(before, after).any? { |message| message.include?("changed places") }, after.name)
     end
   end
 

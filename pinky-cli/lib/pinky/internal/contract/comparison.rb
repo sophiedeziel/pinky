@@ -250,7 +250,8 @@ module Pinky
         # Where each refusal of a flow's parts is judged: the part's place, then its input, whether its aggregate exists, and
         # its guards. A value is judged by the first part that asks the same of it, whichever that is. So :invalid_input is
         # known by where the value comes from and by what is asked, since two parts may ask for other limits, :not_found by
-        # where the id comes from, and a guard's code by its part.
+        # where the id comes from, and a guard's code by its part. The first part that asks something is known by itself too,
+        # whatever its limit: the limit may change in the same edit, and the part has moved all the same (#260).
         def places(parts)
           found = Hash.new
           numbered(parts).each_with_index do |(part, nth), at|
@@ -259,7 +260,12 @@ module Pinky
               when "invalid_input"
                 part.takes.each do |taken|
                   asked = { type: taken.type, of: taken.of, min: taken.min, max: taken.max }.compact
-                  asked.each { |ask, limit| found[["#{source(taken, parts).inspect} #{ask}: #{limit}", code]] ||= [at, 0] }
+                  asked.each do |ask, limit|
+                    value = "#{source(taken, parts).inspect} #{ask}:"
+                    next if found.key?(["#{value} #{limit}", code])
+
+                    found[["#{value} #{limit}", code]] = found[["#{value} by #{part.operation} #{nth}", code]] = [at, 0]
+                  end
                 end
               when "not_found"
                 # A part that looks for an aggregate takes its id first.
