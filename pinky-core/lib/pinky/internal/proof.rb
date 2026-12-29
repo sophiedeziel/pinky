@@ -72,15 +72,20 @@ module Pinky
         Ending.refused do
           # One solver for every attempt, so that what made a discarded one unsteady is still said (Solver#unsteady).
           Prover::Solver.open(**solver) do |z3|
-            ATTEMPTS.times do
-              before = stood_on
-              result = attempt(modules, bounds, levels, z3)
-              return result if stood_on == before
-            end
+            steadily { attempt(modules, bounds, levels, z3) }
           end
-          raise Violation, "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
-                           "Next: take out what reopens them, refines them or mixes into them while the code runs."
         end
+      end
+
+      # What the block gives, once nothing that it stands on changed while it ran the app's code.
+      def self.steadily
+        ATTEMPTS.times do
+          before = stood_on
+          result = yield
+          return result if stood_on == before
+        end
+        raise Violation, "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
+                         "Next: take out what reopens them, refines them or mixes into them while the code runs."
       end
 
       # One search and one proof of the modules.

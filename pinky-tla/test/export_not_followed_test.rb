@@ -1,0 +1,219 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "support/exported"
+
+# What the export can't follow is in the spec as a NotFollowed, and at its top. It is never left out (RFC 0016, "Exporting a
+# slice", #178). Each case has a twin that is followed.
+class ExportNotFollowedTest < Minitest::Test
+  include Exported
+
+  # A box with a label. `include?` is a question that the prover can't follow.
+  BOXES = <<~'RUBY'
+    module Boxes
+      extend Pinky::Module
+      class Packed < Pinky::Event
+        field :label, String
+        field :weight, Integer
+      end
+      class Weighed < Pinky::Event
+        field :weight, Integer
+      end
+      class Box < Pinky::Aggregate
+        field :label, String
+        field :weight, Integer, min: 0, max: 50
+        invariant("a box is labelled") { |box| box.label != "" }
+        invariant("a box can be lifted", refusal: :heavy) { |box| box.weight <= 40 }
+        evolve do
+          creates(Packed) { |event| new(label: event.label, weight: event.weight) }
+          on(Weighed) { |box, event| box.with(weight: event.weight) }
+        end
+      end
+      class Pack < Pinky::Operation
+        creates Box
+        emits Packed
+        input do
+          field :label, String
+          field :weight, Integer, min: 0, max: 50
+        end
+        requires("it is labelled", refusal: :no_label) { |input| input.label != "" }
+        requires("it can be lifted", refusal: :heavy) { |input| input.weight <= 40 }
+        def decide(input) = [Packed.new(label: input.label, weight: input.weight)]
+      end
+      class Weigh < Pinky::Operation
+        changes Box
+        emits Weighed
+        input { field :weight, Integer, min: 0, max: 50 }
+        requires("it can be lifted", refusal: :heavy) { |_, input| input.weight <= 40 }
+        ensures("it weighs what was asked") { |_, after, input| after.weight == input.weight }
+        def decide(_, input) = [Weighed.new(weight: input.weight)]
+      end
+      exposes :pack, :weigh
+    end
+  RUBY
+
+  def boxes(...) = export("Boxes::Box", BOXES, ...)
+
+  def assert_gap(words, export)
+    assert_equal 1, export.gaps.size, export.gaps.map(&:to_s).inspect
+    assert_match words, export.gaps.first.to_s
+    assert_includes export.tla, "\\* NOT FOLLOWED."
+    assert_includes export.tla, "\\*   #{export.gaps.first}"
+  end
+
+  def test_an_app_that_is_followed_has_no_gap
+    right = boxes
+
+    assert_empty right.gaps
+    refute_match(/NotFollowed|NOT FOLLOWED/, right.tla)
+    refute_match(/EXTENDS.*Pinky/, right.tla)
+    assert_nil broken(real_java, right)
+  end
+
+  def test_a_guard_refuses_nothing_and_says_so
+    wrong = boxes({ '{ |input| input.label != "" }' => '{ |input| input.label.include?("x") }' })
+
+    assert_gap(%r{the guard "it is labelled" of Boxes::Pack, at app/boxes\.rb:\d+: String#include\?}, wrong)
+    assert_match(%r{no_label:: NotFollowed\("app/boxes\.rb:\d+", TRUE\)$}, definition(wrong, "Pack"))
+    assert_match(/heavy:: weight <= 40$/, definition(wrong, "Pack"))
+    # So the spec allows what the code refuses, and TLC shows it.
+    assert_equal :invariant, broken(real_java, wrong)
+  end
+
+  # A guard that is only not followed for some values keeps what is known of the others.
+  def test_a_guard_that_is_followed_for_some_values_keeps_those
+    wrong = boxes({ '{ |input| input.label != "" }' => '{ |input| input.label != "" && (input.weight > 5 || input.label.include?("x")) }' })
+
+    assert_equal 1, wrong.gaps.size
+    assert_match(/no_label:: Len\(label\) # 0 .*weight > 5.*NotFollowed/m, definition(wrong, "Pack"))
+    assert_nil broken(real_java, wrong)
+  end
+
+  def test_an_invariant_is_named_and_listed
+    wrong = boxes({ '{ |box| box.label != "" }' => '{ |box| !box.label.include?("x") }' })
+
+    assert_gap(/a rule of Boxes::Box: "a box is labelled"/, wrong)
+    assert_match(%r{\ABox_1 == NotFollowed\("app/boxes\.rb:\d+", TRUE\)\z}, definition(wrong, "Box_1"))
+    assert_includes wrong.cfg, "  Box_1\n"
+    assert_nil broken(real_java, wrong)
+  end
+
+  def test_a_postcondition_is_a_not_followed_too
+    wrong = boxes({ "after.weight == input.weight" => "after.label.include?(\"x\")" })
+
+    assert_gap(/a postcondition of Boxes::Weigh: "it weighs what was asked"/, wrong)
+    assert_match(/NotFollowed\("app/, definition(wrong, "Weigh_ensures"))
+  end
+
+  # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
+  def test_an_effect_is_any_value_that_keeps_the_rules
+    wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })
+
+    assert_gap(/what Boxes::Weigh does to label, weight, at app/, wrong)
+    assert_match(%r{\AWeigh_any_weight == NotFollowed\("app/boxes\.rb:\d+", Box_weight \\cap 0\.\.50\)\z}, definition(wrong, "Weigh_any_weight"))
+    assert_match(/Box_weight = \{.*\b41\b.*\}/, wrong.cfg)
+    assert_nil broken(real_java, wrong)
+    # It can really be another one than what was asked.
+    java = real_java
+    other = 'Same == \A id \in DOMAIN box : \A weight \in Weigh_any_weight : box[id].weight = weight'
+    assert_equal :invariant, broken(java, wrong, more: other, rules: %w[Same])
+  end
+
+  # A rule about another field that the code breaks still shows: the call isn't taken away.
+  def test_what_stands_for_an_effect_hides_no_other_mistake
+    strips = { "Packed.new(label: input.label," => "Packed.new(label: input.label.strip," }
+    right = boxes(strips)
+    assert_equal ["label"], right.gaps.flat_map(&:names).map(&:to_s)
+    assert_nil broken(real_java, right)
+
+    wrong = boxes({ **strips, "strip, weight: input.weight" => "strip, weight: input.weight + 5" })
+    assert_match(/Pack_keeps/, definition(wrong, "Pack"))
+    assert_equal :invariant, broken(real_java, wrong)
+  end
+
+  def test_an_effect_that_fails_is_one_that_is_not_followed
+    wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight + 20)]" })
+
+    assert_match(/what Boxes::Weigh does to label, weight, .*it fails there, with Pinky::Violation/, wrong.gaps.first.to_s)
+    assert_match(/Weigh_any_weight/, definition(wrong, "Weigh"))
+  end
+
+  # strip.empty? leaves a no-break space, and Blank doesn't.
+  def test_only_the_question_that_blank_means_is_written_as_blank
+    blank = boxes({ 'invariant("a box is labelled") { |box| box.label != "" }' => 'invariant("a box is labelled") { |box| !box.label.strip.match?(/\A[[:space:]]*\z/) }' })
+    assert_empty blank.gaps
+    assert_match(/: ~Blank\(box\[box_id\]\.label\)\z/, definition(blank, "Box_1"))
+
+    [".strip.empty?", ".match?(/\\A[[:space:]]*\\z/)"].each do |asked|
+      other = boxes({ 'invariant("a box is labelled") { |box| box.label != "" }' => "invariant(\"a box is labelled\") { |box| !box.label#{asked} }" })
+      assert_gap(/which isn't what Blank means/, other)
+      refute_match(/Blank\(/, other.tla.gsub(/^\\\*.*/, ""))
+    end
+  end
+
+  # TLC counts two characters for it, and Ruby one. A comment can have it.
+  def test_a_text_that_tla_can_not_write_is_not_followed
+    ferry = boxes({ 'input.label != ""' => 'input.label != "🚢"' })
+    assert_gap(/it compares a text with one that TLA\+ can't write/, ferry)
+    refute_match(/🚢/, ferry.tla)
+
+    accent = boxes({ 'input.label != ""' => 'input.label != "\"é\\\\"', '"it is labelled"' => '"it is labelled 🚢"' })
+    assert_empty accent.gaps
+    assert_includes definition(accent, "Pack"), 'label # "\"é\\\\"'
+    assert_includes accent.tla, "it is labelled 🚢"
+    assert_equal :invariant, broken(real_java, accent)
+  end
+
+  def test_an_aggregate_with_its_own_way_of_making_one_is_not_followed
+    own = boxes({ "    evolve do" => "    def initialize(**) = super\n    evolve do" })
+
+    assert_includes own.gaps.map(&:to_s).join("\n"), "has its own initialize"
+    assert_match(/Box_1 == NotFollowed/, own.tla)
+    assert_nil broken(real_java, own)
+    # In every status that it can have.
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :here; on Weighed, from: :here, to: :gone }\n"
+    own = boxes({ "    evolve do" => "#{machine}    def initialize(**) = super\n    evolve do" })
+    assert_match(/Box_1 == NotFollowed/, own.tla)
+  end
+
+  # An answer that a later part of a flow stores.
+  CRATES = "#{BOXES.sub("exposes :pack, :weigh", "exposes :pack, :weigh, :copy_weight").sub(/^end\n\z/, "")}#{<<~'RUBY'.gsub(/^/, "  ")}end\n"
+    class Read < Pinky::Operation
+      reads Box
+      answers doubled: Integer
+    end
+    class Box
+      def doubled = weight * 2
+    end
+    class Crated < Pinky::Event
+      field :weight, Integer
+    end
+    class Crate < Pinky::Aggregate
+      field :weight, Integer, min: 0
+      evolve { creates(Crated) { |event| new(weight: event.weight) } }
+    end
+    class Fill < Pinky::Operation
+      creates Crate
+      emits Crated
+      input { field :doubled, Integer, min: 0 }
+      def decide(input) = [Crated.new(weight: input.doubled)]
+    end
+    class CopyWeight < Pinky::Flow
+      part Read
+      part Fill
+    end
+  RUBY
+
+  def test_an_answer_is_any_value_and_never_an_input
+    right = export("Boxes::Crate", CRATES)
+    assert_empty right.gaps
+    assert_equal "Read_doubled(before, box_id) == before[box_id].weight * 2", definition(right, "Read_doubled")
+
+    wrong = export("Boxes::Crate", CRATES, { "weight * 2" => "weight.to_s.size" })
+    assert_gap(/what Boxes::Read answers as doubled/, wrong)
+    assert_match(/\ARead_any_answer_doubled == NotFollowed\("app/, definition(wrong, "Read_any_answer_doubled"))
+    assert_match(/\\E any_answer_doubled \\in Read_any_answer_doubled :/, definition(wrong, "CopyWeight"))
+    refute_match(/CopyWeight_doubled/, wrong.tla)
+    assert_nil broken(real_java, wrong, steps: 4)
+  end
+end

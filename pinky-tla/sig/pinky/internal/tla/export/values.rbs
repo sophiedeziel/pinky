@@ -1,0 +1,58 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Values
+          type value = Integer | String | Named
+
+          class Value < Data
+            attr_reader value: value
+            attr_reader rank: Integer
+            attr_reader past: String?
+
+            def self.new: (value: value, rank: Integer, past: String?) -> instance
+          end
+
+          class Named < Data
+            attr_reader name: String
+
+            def self.new: (name: String) -> instance
+            def to_s: () -> String
+          end
+
+          class Hints < Data
+            attr_reader at: Array[Prover::Term::Application]
+            # escape: the values of a field, whose type says which they are. For an id, they are the aggregates that it can name.
+            attr_reader examples: Array[untyped]
+
+            # escape: as for examples.
+            def self.new: (at: Array[Prover::Term::Application], examples: Array[untyped]) -> instance
+            def +: (Hints other) -> Hints
+          end
+
+          OTHER: String
+          NONE: Hints
+
+          @numbers: Numbers
+          @ids: Array[[kind, String, String]]
+
+          def self.about: (Array[tree] trees, String owner, Field field) -> Array[Prover::Term::Application]
+          # escape: as for Hints#examples.
+          def self.often: (Array[untyped] values) -> Array[untyped]
+          private def self.only?: (Prover::term term, Symbol name) -> bool
+          private def self.alone: (Prover::term term, Symbol name) -> Prover::term
+
+          def initialize: (Numbers numbers, Array[[kind, String, String]] ids) -> void
+          def of: (Scope::Constant constant) -> Array[Value]
+
+          private
+
+          def ids: (Scope::Constant constant) -> Array[Value]
+          def integers: (Scope::Constant constant) -> Array[Value]
+          def compared: (Scope::Constant constant) -> Array[Integer]
+          def texts: (Scope::Constant constant) -> Array[Value]
+        end
+      end
+    end
+  end
+end

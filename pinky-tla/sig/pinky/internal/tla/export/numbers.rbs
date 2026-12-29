@@ -1,0 +1,31 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Numbers
+          MOST: Integer
+          SHORT: Integer
+          LONGEST: Integer
+          HALF: Integer
+
+          @names: Names
+          @named: Hash[Integer, String]
+          @lengths: Array[Integer]
+          @plain: Array[Integer]
+          @small: Hash[Integer, Integer]?
+
+          def initialize: (Names names) -> void
+          def write: (Integer value, ?lengths: bool) -> String
+          def definitions: () -> Array[String]
+          def small: () -> Hash[Integer, Integer]
+          def replaced: () -> Array[[String, Integer]]
+          def tried: (Integer value) -> Integer
+
+          private
+
+          def product: (Integer value) -> String
+        end
+      end
+    end
+  end
+end

@@ -1,0 +1,78 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Code
+          class Leaf < Data
+            attr_reader after: Hash[Symbol, tree]
+            attr_reader answers: Hash[Symbol, tree]
+
+            def self.new: (after: Hash[Symbol, tree], answers: Hash[Symbol, tree]) -> instance
+          end
+
+          class Seen < Data
+            attr_reader kind: kind
+            attr_reader before: String?
+            attr_reader after: String
+
+            def self.new: (kind: kind, before: String?, after: String) -> instance
+            def states: () -> Array[Subject]
+          end
+
+          class Effect < Data
+            attr_reader after: Hash[Symbol, tree]
+            attr_reader answers: Hash[Symbol, tree]
+
+            def self.new: (after: Hash[Symbol, tree], answers: Hash[Symbol, tree]) -> instance
+          end
+
+          type values = Hash[Symbol, field_value]
+
+          NO_RULE: Rule
+          STRIPPED: String
+          UNWRITTEN: String
+          READ: UnboundMethod
+
+          @solver: Prover::Solver
+          @following: Following
+          @effects: Hash[operation, Effect]
+          @passing: Hash[operation, Array[values]?]
+          @allowed: Hash[kind, Array[values]]
+          @invariants: Hash[[kind, String], Hash[Rule, Following::Result]]
+          @guards: Hash[operation, Hash[Guard, Following::Result]]
+
+          def self.subjects: (operation operation, ?statuses statuses) -> Array[Subject]
+          def self.statuses: (operation operation) -> statuses
+          def self.about_texts: (Prover::term term) -> Array[Prover::Term::Application]
+          # escape: a term is a number or a truth, and which one its function says, which Steep doesn't follow.
+          def self.come_to: (Prover::term term, Hash[Symbol, Integer] model) -> untyped
+          def self.combinations: (operation operation) -> Array[statuses]
+
+          def initialize: (Prover::Solver solver, String folder) -> void
+          def invariants: (kind kind, ?String owner) -> Hash[Rule, Following::Result]
+          def guards: (operation operation) -> Hash[Guard, Following::Result]
+          def effect: (operation operation) -> Effect
+          def postconditions: (operation operation) -> Hash[Rule, Following::Result]
+          def flow_postconditions: (flow flow, Hash[Symbol, Seen] seen, Array[Symbol] split) -> Hash[Rule, Following::Result]
+          def passing: (operation operation) -> Array[values]?
+          def allowed: (kind kind) -> Array[values]
+          def proved?: (Rule rule, Array[operation] operations) -> bool
+          def place: (Rule | Guard | operation code) -> String
+
+          private
+
+          def follow_effect: (operation operation) -> Effect
+          def source: (operation operation) -> [String, Integer]?
+          def past: (operation operation, Array[Following::Result] guards) -> (^(statuses) -> Array[Prover::term])
+          def kept: (Array[Subject] subjects, statuses statuses) -> Array[Prover::term]
+          def found: (Array[Subject] subjects, Array[Prover::term] conditions) -> Array[values]?
+          def broken: () -> Unfollowed
+          def leaf: (Aggregate? before, Transition::Accepted | Transition::Broken | Refusal outcome, String at) -> (Leaf | Unfollowed)
+          # escape: what a field holds, or what stands for it.
+          def written: (untyped value, String at) -> tree
+          def part: (tree tree) { (Leaf) -> tree } -> tree
+        end
+      end
+    end
+  end
+end

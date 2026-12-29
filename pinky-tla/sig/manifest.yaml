@@ -1,5 +1,6 @@
-# Standard libraries whose signatures these refer to.
+# The libraries whose signatures these refer to: Pinky's own core, and standard ones.
 dependencies:
+  - name: pinky-core
   - name: digest
   - name: fileutils
   - name: net-http

@@ -1,0 +1,84 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Operations
+          class Open < Data
+            attr_reader parameter: String
+            attr_reader set: String
+
+            def self.new: (parameter: String, set: String) -> instance
+          end
+
+          class Answer < Data
+            attr_reader definition: String
+            attr_reader open: Open?
+
+            def self.new: (definition: String, open: Open?) -> instance
+          end
+
+          class Condition < Data
+            attr_reader label: String
+            attr_reader text: String
+            attr_reader sentence: String?
+
+            def self.new: (label: String, text: String, ?sentence: String?) -> instance
+            def initialize: (label: String, text: String, ?sentence: String?) -> void
+          end
+
+          class Parts < Data
+            attr_reader operation: operation
+            attr_reader allowed: String
+            attr_reader after: String?
+            attr_reader opens: Array[Open]
+            attr_reader keeps: String?
+            attr_reader answers: Hash[Symbol, Answer]
+
+            def self.new: (operation: operation, allowed: String, after: String?, opens: Array[Open], keeps: String?, answers: Hash[Symbol, Answer]) -> instance
+          end
+
+          class Inside < Data
+            attr_reader names: Names
+            attr_reader before: String
+            attr_reader id: String
+            attr_reader inputs: Hash[Symbol, String]
+
+            def self.new: (names: Names, before: String, id: String, inputs: Hash[Symbol, String]) -> instance
+            def all: () -> Array[String]
+          end
+
+          @scope: Scope
+          @records: Records
+          @parts: Hash[operation, Parts]
+          @effects: Hash[operation, Code::Effect]
+
+          def self.labelled: (Array[Condition] conditions) -> Array[line]
+          def self.answer: (operation operation, Symbol name) -> Field?
+
+          def initialize: (Scope scope, Records records) -> void
+          def apart?: (operation operation) -> bool
+          def parts: (operation operation) -> Parts
+          def whole: (operation operation, Scope::Kind kind) -> [Array[String], String]
+          def write_ensures: (operation operation) -> void
+          def hints: (operation operation, Field field) -> Values::Hints
+
+          private
+
+          def open?: (tree tree) -> bool
+          def inside: (operation operation) -> Inside
+          def effect: (operation operation) -> Code::Effect
+          def formula: (operation operation, Inside inside, String from) -> Formula
+          def guards: (operation operation, Inside inside, String from) -> Array[Condition]
+          def status: (operation operation, String record) -> Condition?
+          def after: (operation operation, Inside inside, String from, Hash[Symbol, Open] opens) -> String
+          def listed: (String start, Array[[String, String]] parts, String stop) -> String
+          def write_parts: (operation operation) -> Parts
+          def answered: (operation operation, Inside inside) -> Array[Condition]
+          def opening: (operation operation, Inside inside, Symbol name, String called, tree tree) -> Open
+          def any_answer: (operation operation, Symbol name, Field field) -> String
+          def write_keeps: (operation operation, Inside inside, Hash[Symbol, Open] opens) -> String?
+        end
+      end
+    end
+  end
+end
