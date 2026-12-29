@@ -49,7 +49,7 @@ Crossings.inputs(:board_with_pass)
   itself is private to its module. A `field :target, Pinky::Id` takes an id of any aggregate, so it has no `of`.
 - **For an operation,** its own id comes first, unless it creates.
 - **For a flow,** it is what the flow asks the caller for: what its parts need and no earlier part answers, under the
-  flow's own names. The ids of its parts' aggregates are among them.
+  flow's own names. The ids of its parts' aggregates are among them. It is the same as what a call to the flow must pass.
 - **For a listing,** it is the listing's input.
 
 The order is the one in which a call judges them. Every input is required today, so nothing says so. If optional inputs
@@ -124,3 +124,9 @@ None that block acceptance.
 - **The to-do app's lead** asked for one public answer to "what does a caller pass?", ids included, on #6.
 - **Issue #27** asked for the reader as part of the contract file's work. RFC 0008 says that a new entry in its list needs
   an RFC, so it was taken out of #27 and is proposed here.
+
+### First round
+
+- **The to-do app's lead** approves, with a final comment: `inputs(…).keys` replaces both workarounds in its test. Taken: a
+  sentence that says a flow's inputs are the same as what a call to it must pass, so that a rename on a `part` line needs
+  no explanation.
