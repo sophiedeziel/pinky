@@ -43,7 +43,8 @@ module Pinky
         def unconfirmed_message: (String problem, Aggregate? before, values input) -> String
         def unconfirmed_creation: (String problem, values input) -> String
         def why_unconfirmed: () -> String
-        def disagreement: (Prover::Path path, Aggregate? before, values input) -> (Finding | gap)
+        def disagreement: (Prover::Path path, Hash[Symbol, Integer] model, Aggregate? before, values input) -> (Finding | gap)
+        def unmade: (Prover::Path path, Hash[Symbol, Integer] model) -> Prover::NoTranslation?
         def fault: (Aggregate? state, values input, Run? run) -> Finding
       end
     end
