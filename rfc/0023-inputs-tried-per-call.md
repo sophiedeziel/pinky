@@ -6,7 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#255
 - **Amends:** RFC 0012 (a new bound, what "exhausted" and "steps covered" mean, and what the contract records), RFC 0017
   (which values count as tried), RFC 0008 (one more weakening), RFC 0016 (what `search:` and `keep:` under `ratchet:` do)
-- **History:** draft 2026-12-29 · discussion 2026-12-29
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29)
 
 ## Summary
 
@@ -50,6 +50,9 @@ is given. When it is at most `inputs:`, all of them are tried. When it is more, 
 - **For a flow, the limit is for each state.** The ids it asks for are fields like any other.
 - **It is counted in each state.** A field that takes an id has more values when more aggregates exist, so a call can be
   over the limit in some states only.
+- **A plain `Pinky::Id` field gets one more value for each kind of aggregate in the search:** an id of that kind that
+  doesn't exist. So a new aggregate, in any module of the search, can take a call over the limit though nothing in the
+  call changed.
 
 The limit holds for every search that `pnk check` makes, the ones for the proof and for conformance (RFC 0016)
 included.
@@ -144,6 +147,8 @@ searched in part: some inputs were left out
   line about lowering `steps:` no longer says that the search then finishes. It says that it no longer stops early.
 - **The check doesn't fail for it,** for RFC 0012's reason: no rule broke in any run explored, and the smaller claim is
   the one recorded.
+- **The last line of `pnk check` counts these calls,** whether the check passes or fails, since many people read only that
+  line: "The check passed, with 1 call searched in part, listed above."
 
 **Every rule that is "searched" by that search says it,** and not only the rules of the call. Another rule may break only
 in a state that a left-out input leads to.
@@ -173,30 +178,51 @@ RFC 0016's rule stays: a value that was tried, is still allowed and is no longer
 `tried_values:` gives a value back to its field, but not to a chosen input. If no chosen input has it, it doesn't count
 as tried, and `Next:` says to raise `inputs:`.
 
-### When something was never accepted
+### When something was never seen
 
-A call that was never accepted may only have been given the wrong inputs. So when the call is over the limit, `Next:`
-**names `inputs:` first,** then the other bounds that may have hidden it. The same goes for a call that is never accepted
-because nothing created its aggregate, when the call that creates one is over the limit.
+This holds for everything that the check reports as never seen: a call never accepted, a guard that never refused, an
+aggregate never created, a status never reached, and a line of a machine never taken. The input that shows it may be one
+that was left out.
 
-Two things don't change. The rules that need such a call aren't "searched" (RFC 0007). And when the prover shows that no
-text the search tries gets past a guard, `Next:` still says that, since no bound helps.
+**When a call that could have shown it is over the limit, `Next:` names `inputs:` first,** with that call, and then the
+other settings that may have hidden it. It doesn't say that no higher bound helps, and it doesn't say to remove the guard.
+
+**Which calls could have shown it:** the call itself, or the flow it is a part of, and every other call of the same
+search, since a left-out input can lead to a state that the call needed. `Next:` names the call itself when it is over
+the limit, and otherwise the ones that are.
+
+**Why it matters most for a guard.** A flow takes six whole numbers from 0 to 100, so it has 15,625 inputs. A guard of its
+part asks that the basket has a unit in it, and a rule of the flow says the same. Only six zeros make the guard refuse, and
+they aren't among the 10,000 chosen inputs. With today's words, the check says that the guard never refused, that no higher
+bound helps, and to remove it. Without the guard, the check still passes, though six zeros now break the rule. No proof
+covers a flow's rule, so nothing else would notice. The report has to say this instead:
+
+```text
+the guard "the basket has a unit in it" of Baskets::Fill never refused a call
+Next: raise inputs: above 10,000 in pinky.yml, since Baskets::Order was tried in part.
+```
+
+Two things don't change. A rule that needs a call that was never accepted isn't "searched" (RFC 0007). And when the prover shows that
+no text the search tries gets past a guard, `Next:` still says that, since no bound helps.
 
 An unconfirmed case of the proof names `inputs:` too, as one reason why no run reached it.
 
 ### In the contract, and in `pnk diff`
 
 The contract file records `inputs:` with the other bounds. For each call over the limit, it records its fields in their
-order, and how many values each one was given. A field that takes an id is only marked as one: how many ids there are
-depends on the state. The count of inputs is in the report, and not in the file. `exhausted` is false, also when all the
-steps are covered.
+order, and how many values each one was given. How many ids there are depends on the state, so a field that takes an id
+has no number. It is marked as an id, and **a plain `Pinky::Id` field also has the names of the kinds it is given, in the
+search's order.** Their number alone wouldn't show that one kind took the place of another. The count of inputs is in the
+report, and not in the file. `exhausted` is false, also when all the steps are covered.
 
 | Change | `pnk diff` |
 |---|---|
 | `inputs:` is lower | **weakening**, as for every bound |
-| A call that was tried whole is now over the limit | **weakening**, even if it gets more inputs than before |
+| A call that was tried whole is now over the limit | **weakening**, even if it gets more inputs than before, and whatever took it there: a field, `values:`, a new kind of aggregate, or a higher `steps:` or `per_kind:`, which give more ids |
 | A value that is still allowed is in no chosen input any more | **weakening** (RFC 0016) |
 | A call over the limit has a new field, a new value, or its fields in another order | shown |
+| `values:` goes from `field_limits` to `field_limits_and_samples`, for a call over the limit before and after | shown. For a call under the limit before and after, it stays compatible (RFC 0017) |
+| The search has another kind of aggregate, or its kinds in another order, for a call over the limit with a plain `Pinky::Id` field | shown |
 | A new call is over the limit | shown |
 
 **One small change can replace nearly every chosen input, or all of them.** In the call with 250,000,000 inputs, this many
@@ -208,6 +234,7 @@ of the 10,000 stayed the same:
 | a new last field, with 2 values, or with 5 | 0, or 1 |
 | the first field moved to the end | 0 |
 | two fields with 5 values each change places | 2,000 |
+| `values:` goes from `field_limits` to `field_limits_and_samples` | 0 |
 
 For a new field, "the same" means the same values in the 14 fields that were there. **So a finding can go away though
 the code is no better,** and one can appear though it is no worse.
@@ -218,10 +245,10 @@ weakening, every new field in such a call would be one, and the author could do 
 ```text
 Fleet::RegisterFerry is tried in part, and its chosen inputs changed: it has the new field deck_count.
   The inputs tried before may not be tried any more. A run that broke a rule can be gone without a correction.
+Next: if a search found a run with this call that broke a rule, write that run as a test.
 ```
 
-So when the search finds a bug in such a call, write its run as a test. The test keeps the input that the next choice
-may lose.
+The test keeps the input that the next choice may lose. The message ends with the same `Next:` whatever changed the choice.
 
 **Under `ratchet:`,** `search:` takes `inputs:`, as it takes `steps:`. It lets calls with more than that many inputs be
 tried in part, once and with a reason. Without it, a call could never gain the field that takes it over the limit.
@@ -242,7 +269,8 @@ ratchet:
 | RFC 0012, "In the contract" | The bounds include `inputs:`, and a call that goes over it is a weakening. |
 | RFC 0012, "Left to later RFCs" | "A cap on calls" is answered for one call. A cap on a whole search isn't added. |
 | RFC 0017, "The level says it" | The sentence also says which inputs were left out. `values:` is applied first, and the inputs are counted after it. |
-| RFC 0017, "In `pnk diff`" | For a call over the limit, only the values in a chosen input count as tried. |
+| RFC 0017, "A finding names `values:`" | When a call that could have shown it is over the limit, `inputs:` is named before `values:`. |
+| RFC 0017, "In `pnk diff`" | For a call over the limit, only the values in a chosen input count as tried, and going back to samples is shown. |
 | RFC 0008, "Comparing two contracts" | A call that goes over the limit is a weakening. |
 | RFC 0016, "Loosening it" | `search:` takes `inputs:`. A value under `keep:` counts as tried only when a chosen input has it. |
 
@@ -258,8 +286,8 @@ ratchet:
 
 - `pinky.yml`: takes `inputs:` under `search:` and each module — an app can try more of a call, or less. *Compatible.*
 - `pinky.yml`: `search:` under `ratchet:` takes `inputs:` — a call may go over the limit on purpose. *Compatible.*
-- The contract file: records `inputs:`, and for each call over the limit its fields and how many values they had — it is
-  part of the claim. *Compatible*: the format is provisional.
+- The contract file: records `inputs:`, and for each call over the limit its fields, with how many values they had or
+  the kinds of a plain id — it is part of the claim. *Compatible*: the format is provisional.
 - The contract file: `exhausted` can be false with every step covered — inputs were left out. *Compatible*, for the same
   reason.
 - `pnk diff`: a call that goes over the limit is a weakening — fewer of its inputs are tried. *Compatible*: no release
@@ -372,4 +400,35 @@ RFCs").
 
 ## Discussion
 
-Nothing yet.
+### First round
+
+tickoff and storefront reviewed, and chirp and printfarm commented. tickoff approves. storefront asked for one change, its
+only blocker.
+
+**storefront (lead):**
+- **Blocker:** the draft spoke only of calls that were never accepted. For a guard that never refused, today's words would
+  tell an app to remove a guard that works. It ran one, on six numbers, with this RFC's
+  limit and choice put over the search. Taken: the section now holds for everything
+  never seen, and its example is there.
+- Going from `field_limits` to samples also replaces the chosen inputs, and so does a new kind of aggregate where a field
+  is a plain id. Taken: both are shown. It suggested recording how many kinds there are. The file records their names, so
+  that another kind in the same place shows too.
+- It agrees that a changed choice is shown and isn't a weakening.
+
+**tickoff (lead):**
+- The last line of `pnk check` has to count the calls searched in part, because a newcomer stops reading at "The check
+  passed". Taken. storefront seconded it.
+- `pnk diff` should say to write the run as a test, at the moment it matters. Taken, as its `Next:`. storefront seconded
+  it.
+
+**chirp (lead):**
+- 10,000 is fine as the default, though one more text field would take its largest call over. The default stays.
+- A plain id field gets a value for each kind, so a call can cross the limit with no change of its own. Taken, under "The
+  limit".
+
+**printfarm (lead):**
+- An answer that needs a lower `states:` is better than none, and doesn't replace its own search tests: they cover 5
+  steps. It guessed that the search spends its states on seven registered printers. The maintainer ran the prototype once
+  with `inputs: 210`: all 5 steps were covered in 1,156 states, with one printer. But its second large call was then never
+  accepted, so that is a smaller claim in another way.
+- It would like an app to name the inputs that one call is tried with. That is left for after v0.1.0.
