@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PRNUMBER
+- **Pull request:** sophiedeziel/pinky#211
 - **Amends:** RFC 0008 (one more entry in the list of what is public)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
