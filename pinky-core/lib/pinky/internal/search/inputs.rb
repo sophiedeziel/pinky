@@ -48,6 +48,7 @@ module Pinky
         # `word`, needs an RFC (RFC 0023, "Which inputs are chosen").
         def self.places(count, limit)
           words = (count.bit_length + 63) / 64 + 1
+          # escape: an empty hash doesn't say what it will hold.
           moved = {} #: Hash[Integer, Integer]
           Array.new(limit) do |i|
             number = (0...words).reduce(0) { |all, w| (all << 64) | word(i * words + w) }
