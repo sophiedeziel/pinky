@@ -210,6 +210,12 @@ module Pinky
         path = failed_in(source, error)
         next_step = if compact
                       "open the module, then the class: module #{home}, and the class inside it."
+                    elsif (misplaced = in_module_file(source, path, missing))
+                      misplaced
+                    elsif (written = shared_constant(source, missing))
+                      name = missing.split("::").last
+                      "move #{name} from #{written} to the module's file, app/#{source.home}.rb. " \
+                      "Every class of the module then finds it as #{name}."
                     elsif source.kind.is_a?(Symbol)
                       "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
                     else
@@ -224,6 +230,32 @@ module Pinky
         wrong.set_backtrace(error.backtrace || [])
         # Without the cause, which Ruby would print after this message, with a backtrace of its own.
         raise wrong, cause: nil
+      end
+
+      # What to do when it is a class of a kind, written in the module's file, that names what isn't loaded yet: the class
+      # is what has to move (#106). None for any other code there.
+      def in_module_file(source, path, missing)
+        home, name, *deeper = missing.split("::")
+        mod = module_of(source.home)
+        return unless source.kind == :module && path == source.path && mod && home == mod.to_s && name && deeper.any?
+
+        found = mod.const_get(name, false) if mod.const_defined?(name, false)
+        kind = KINDS.find { |each_kind| found < each_kind.base } if found.is_a?(::Class)
+        "move #{found}, #{kind.one}, to #{Layout.place(kind, mod.to_s, name.to_s)}." if kind
+      end
+
+      # The file of the module's folder that gives the missing constant its value, if one does: classes share it, so it goes
+      # in the module's file (#106). Read from the text, since that file may not be loaded yet. A name in small letters is
+      # taken only for a Data or a Struct, since `RecordOffline = recording(:offline)` may be an operation.
+      def shared_constant(source, missing)
+        *inside, name = missing.split("::")
+        return unless name && inside.first && Names.snake(inside.fetch(0)).name == source.home
+
+        value = name.match?(/[a-z]/) ? /(?:Data\.define|Struct\.new)\b/ : /(?![=~>])/
+        folder = "app/#{source.home}"
+        return unless File.directory?("#{@folder}/#{folder}")
+
+        files(folder).find { |path| File.read("#{@folder}/#{path}", encoding: "UTF-8").scrub.match?(/^\s*#{name}\s*=\s*#{value}/) }
       end
 
       # The Pinky module whose folder is `home`, if there is one.

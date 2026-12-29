@@ -329,6 +329,50 @@ class LoadAppTest < Minitest::Test
     assert_includes out, "Loaded before it: nothing."
   end
 
+  # Each `Next:` is followed, and the app then loads (#106).
+  def test_a_shared_constant_left_in_one_class_s_file_goes_in_the_module_s_file
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    void = "class Void < Pinky::Operation\n  creates Pass\n  emits PassIssued\n  input { field :rides, Integer, max: MOST }\n" \
+           "  def decide(input) = [PassIssued.new(rides: input.rides)]\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    open_module "app/passes/operations/void.rb", "Passes", void
+    # Beside the class, and inside it.
+    ["MOST = 9\n#{zone}", zone.sub("\n", "\n  MOST = 9\n")].each do |holding|
+      module_file "Passes", exposes
+      open_module "app/passes/operations/zone.rb", "Passes", holding
+      assert_refused(%r{app/passes/operations/void\.rb names Passes::Void::MOST, which isn't loaded yet\.},
+                     "Next: move MOST from app/passes/operations/zone.rb to the module's file, app/passes.rb. Every class of the module then finds it as MOST.")
+
+      module_file "Passes", "#{exposes}  MOST = 9\n"
+      open_module "app/passes/operations/zone.rb", "Passes", zone
+      run_app
+    end
+  end
+
+  def test_a_small_letter_name_is_a_shared_constant_only_when_it_is_data
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  ROW = Row\n  reads Pass\nend\n"
+    { "Row = Data.define(:rides)" => "move Row from app/passes/operations/zone.rb", "Row = Class.new(Pinky::Operation)" => "move the class in" }.each do |line, advice|
+      open_module "app/passes/operations/zone.rb", "Passes", "#{line}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
+      assert_refused(/names Passes::Void::Row, which isn't loaded yet/, advice)
+    end
+  end
+
+  def test_a_class_in_the_module_s_file_that_names_a_kind
+    ferry
+    issue = File.read(File.join(@folder, "app/passes/operations/issue.rb")).lines[1..-2].join
+    FileUtils.rm(File.join(@folder, "app/passes/operations/issue.rb"))
+    exposes = "  exposes :issue, :show_pass\n"
+    module_file "Passes", "#{exposes}#{issue}"
+    assert_refused(%r{app/passes\.rb names Passes::Issue::Pass, which isn't loaded yet\.},
+                   "Next: move Passes::Issue, an operation, to app/passes/operations/issue.rb.")
+
+    module_file "Passes", exposes
+    open_module "app/passes/operations/issue.rb", "Passes", issue
+    run_app
+  end
+
   def test_a_class_written_with_its_module_s_name_in_front
     ferry
     write "app/passes/operations/void.rb", "class Passes::Void < Pinky::Operation\n  reads Pass\nend\n"
