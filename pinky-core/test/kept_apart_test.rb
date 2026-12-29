@@ -121,9 +121,17 @@ class KeptApartTest < Minitest::Test
       Pinky::Internal::Proof.run(mod)
     end
 
-    assert_equal [[:counterexample, 2]], findings(failing.claims.first).map { |found| [found.kind, found.state.n] }
-    assert_empty findings(sound.claims.first)
-    assert_equal [false, true], [failing, sound].map { |result| result.levels.rules.first.pass? }
+    assert_past_from_two failing, sound
+  end
+
+  # The fourth step takes n past its limit, so it is told of the operation and of no rule, from the state it started in.
+  def assert_past_from_two(failing, sound)
+    past = failing.claims.select { |claim| claim.rule.is_a?(Pinky::Internal::Proof::Limit) }
+
+    assert_equal [[:past_limit, 2]], past.flat_map { |claim| findings(claim) }.map { |found| [found.kind, found.state.n] }
+    assert_empty findings(failing.claims.first)
+    assert_empty sound.claims.flat_map { |claim| findings(claim) }
+    assert_equal [false, true], [failing, sound].map { |result| result.levels.pass? }
   end
 
   # A flow makes two counters, of 0 and of `second`. Only a bump from 2 fails, and only the search shows it, as above.
@@ -157,9 +165,7 @@ class KeptApartTest < Minitest::Test
   def test_a_run_that_fails_is_judged_from_the_state_of_the_aggregate_that_failed
     failing, sound = [PairThatFails, PairThatHolds].map { |mod| Pinky::Internal::Proof.run(mod) }
 
-    assert_equal [[:counterexample, 2]], findings(failing.claims.first).map { |found| [found.kind, found.state.n] }
-    assert_empty findings(sound.claims.first)
-    assert_equal [false, true], [failing, sound].map { |result| result.levels.rules.first.pass? }
+    assert_past_from_two failing, sound
   end
 
   # Only another aggregate is ever created.
