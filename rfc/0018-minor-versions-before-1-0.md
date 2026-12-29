@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PR
+- **Pull request:** sophiedeziel/pinky#197
 - **Amends:** RFC 0001 (which number a release bumps before 1.0, and what a changelog entry says)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
