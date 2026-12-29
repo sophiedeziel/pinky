@@ -52,8 +52,8 @@ Work that changes nothing an app can observe has no line, so it never calls for 
 
 RFC 0008 and RFC 0009 have Pinky's CI refuse a pull request that lowers a level in an example app, unless an accepted
 RFC lists it. That would make such a fix wait. So there is now one exception: for each rule whose level drops, the pull
-request has a test that shows its old level was wrong, and the change has its line under Breaking. CI still reports each
-lower level, and whoever merges judges the tests.
+request has a test that shows its old level was wrong, and the change has its line under Breaking. Any other drop needs
+an RFC, as before. CI still reports each lower level, and whoever merges judges the tests.
 
 **A change to a provisional format always has a changelog line, under Fixed.** RFC 0008 lets the contract file,
 `--json` output and signatures change in any release, a patch included, and that stays. The line starts with
@@ -166,8 +166,9 @@ Three app leads reviewed it. All three found that the minor bump, the window and
 
 ### Second round
 
-- **One test for each pull request could have hidden a real weakening beside a corrected level** (one lead, not a
-  blocker). Taken: CI's exception asks for a test for each rule whose level drops.
+- **One test for each pull request could have hidden a real weakening beside a corrected level** (both leads who
+  reviewed this round, not a blocker). Taken: CI's exception asks for a test for each rule whose level drops, and any
+  other drop needs an RFC.
 - **The RFC promised that a wrong `proved` never waits** (the author, while answering that point). That isn't true when
   the same change also lowers a level that was right. Corrected: only a fix that does nothing but correct wrong levels is
   sure to ship at once.

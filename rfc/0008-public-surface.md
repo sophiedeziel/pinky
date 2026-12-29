@@ -283,7 +283,8 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
   of `main` and with those of the framework PR. A breaking or weakening difference refuses the PR, unless an RFC lists
   it under Contract changes or Rule changes. That RFC has to be accepted first: a PR can't bring its own permission.
   The one exception is a fix that lowers a level that was wrong: for each rule whose level drops, it needs a test that
-  shows its old level was wrong, and the change needs a line under Breaking in the changelog (RFC 0018).
+  shows its old level was wrong, and the change needs a line under Breaking in the changelog (RFC 0018). Any other drop
+  needs an RFC, as before.
 
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".
