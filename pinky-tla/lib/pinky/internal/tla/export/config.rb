@@ -55,7 +55,8 @@ module Pinky
           def left_out
             never = @left_out.group_by(&:first).filter_map do |name, all|
               constant = @scope.constants.find { |one| one.name == name } || raise(ArgumentError, "no constant #{name}")
-              missed = all.filter_map(&:last).reverse.flat_map(&:missed) + @chooser.no_other(constant, @values.fetch(name))
+              missed = @chooser.no_other(constant, @values.fetch(name))
+              missed = all.filter_map(&:last).reverse.flat_map(&:missed) if missed.empty?
               "  #{name}: #{missed.join(", ")}" if missed.any?
             end
             never.unshift("The code has a limit at these values or compares with them, and they aren't tried, since there would be too many calls:") if never.any?

@@ -372,11 +372,12 @@ class ExportValuesTest < Minitest::Test
   # The ids of the other modules' records are made fewer first, so that there is room for what a guard refuses.
   def test_a_field_left_with_the_one_value_that_a_rule_asks_for_says_so
     fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
-    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"r1\") { |pass| pass.r1 == 0 || pass.rides >= 0 }")
+    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"r1\") { |pass| pass.r1 == 0 || pass.r1 > 5 || pass.rides >= 0 }")
                   .sub("new(rides: event.rides)", "new(rides: event.rides, #{(1..6).map { |at| "r#{at}: 0" }.join(", ")})")
     found = export("Crossings::Sailing", source)
 
     assert_equal [0], tried(found, "Passes_Pass_r1")
+    # That says it all, so 5 and 6 aren't named beside it.
     assert_match(/^  Passes_Pass_r1: any but 0$/, found.untried.join("\n"))
     assert_checked found
   end
