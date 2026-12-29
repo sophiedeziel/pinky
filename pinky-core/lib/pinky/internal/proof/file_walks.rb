@@ -53,12 +53,12 @@ module Pinky
         def listing(listing)
           kind = listing.aggregate
           where = listing.where
-          return if where.nil? && listing.answers.values.compact.empty?
-
           statuses(kind).each do |status|
             walk(listing.to_s, [Unknowns.new("state", kind.fields), Unknowns.new("input", listing.input.fields)]) do |(fields, values)|
               state = Proof.state(kind, fields, status)
-              next if where && !where.holds?(*[state, (listing.input.new(**values) if listing.input.fields.any?)].compact)
+              # A call builds its input whether or not anything asks for it, and the class may be the app's own.
+              input = listing.input.new(**values)
+              next if where && !where.holds?(*[state, (input if listing.input.fields.any?)].compact)
 
               Answers.read(listing, state, listing.answers)
             end
@@ -70,8 +70,6 @@ module Pinky
         # fields go unasked: asked by the code, each is a path of its own, and a flow has the fields of all its aggregates
         # twice.
         def flow(flow)
-          return if flow.postconditions.empty?
-
           plan = flow.plan
           kinds = flow.parts.to_h { |part| [part.aggregate_name, part.operation.aggregate] }
           created = flow.parts.select { |part| part.operation.verb == :creates }.map(&:aggregate_name)

@@ -182,6 +182,139 @@ class ReadByAnyWalkTest < Minitest::Test
     assert_no_answer(check(format(FLOW_OF_TWO, ensures: "require LATE if before.door.status == :open && after.gate.status == :down\ntrue")))
   end
 
+  # A listing calls each name that it answers, and the app may write that reader itself.
+  def test_an_aggregates_own_reader_that_a_listing_answers
+    assert_no_answer(check(<<~RUBY))
+      class Folder < Pinky::Aggregate
+        def n
+          require LATE if @n == 77
+          @n
+        end
+      end
+
+      class Some < Pinky::Listing
+        reads Folder
+        answers :n
+      end
+    RUBY
+  end
+
+  def test_a_computed_answer_of_a_listing
+    assert_no_answer(check(<<~RUBY))
+      class Folder < Pinky::Aggregate
+        def double
+          require LATE if n == 77
+          n * 2
+        end
+      end
+
+      class Some < Pinky::Listing
+        reads Folder
+        answers double: Integer
+      end
+    RUBY
+  end
+
+  # Every call builds the listing's input, though no `where` is given it.
+  def test_the_input_of_a_listing_with_its_own_initialize
+    assert_no_answer(check(<<~RUBY))
+      class Some < Pinky::Listing
+        reads Folder
+        answers :n
+        input do
+          def initialize(**values)
+            require LATE
+            super
+          end
+        end
+      end
+    RUBY
+  end
+
+  # A flow makes what its rules see before it looks for one, so another module's read runs where the flow has none.
+  def test_another_modules_read_in_a_flow_with_no_ensures
+    assert_no_answer(check(<<~RUBY))
+      module Other
+        extend Pinky::Module
+        exposes :look
+        exposes :swing, to: :flows
+
+        class Moved < Pinky::Event; end
+
+        class Door < Pinky::Aggregate
+          machine(:status, refusal: :no) do
+            on Filed, to: :shut
+            on Moved, from: :shut, to: :open
+          end
+          evolve do
+            creates(Filed) { |_| new }
+            on(Moved) { |door, _| door }
+          end
+
+          def shown
+            require LATE if status == :open
+            1
+          end
+        end
+
+        class Look < Pinky::Operation
+          reads Door
+          answers shown: Integer
+          requires("the door is shut", refusal: :open) { |door, _input| door.status == :shut }
+        end
+
+        class Swing < Pinky::Operation
+          changes Door
+          emits Moved
+          def decide(_door, _input) = [Moved.new]
+        end
+      end
+
+      class Both < Pinky::Flow
+        part Other::Swing
+      end
+    RUBY
+  end
+
+  # A read and a listing are walked from every status, not only the first.
+  def test_the_second_status_of_a_read_and_of_a_listing
+    door = <<~RUBY
+      class Moved < Pinky::Event; end
+
+      class Door < Pinky::Aggregate
+        machine(:status, refusal: :no) do
+          on Filed, to: :shut
+          on Moved, from: :shut, to: :open
+        end
+        evolve do
+          creates(Filed) { |_| new }
+          on(Moved) { |door, _| door }
+        end
+      end
+    RUBY
+    read = <<~RUBY
+      class Peek < Pinky::Operation
+        reads Door
+        answers :status
+        requires("fine", refusal: :no) do |door, _input|
+          require LATE if door.status == :open
+          true
+        end
+      end
+    RUBY
+    listing = <<~RUBY
+      class Some < Pinky::Listing
+        reads Door
+        where do |door|
+          require LATE if door.status == :open
+          true
+        end
+      end
+    RUBY
+
+    [read, listing].each { |one| assert_no_answer(check(door + one)) }
+  end
+
   # Which status an aggregate has is asked when the rule first reads it. Only one of the sixteen ways two aggregates can
   # be, before and after, reaches the file here.
   def test_one_combination_of_two_aggregates_statuses

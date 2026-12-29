@@ -13,6 +13,8 @@ module Pinky
         # that the proof and `vacuity` ask.
         def initialize(claims:, search:, seeds:, aggregates:, operations:, flows:, writing:, vacuity:, vacuous:, solver:)
           @claims = claims
+          # escape: an empty Hash doesn't say what it will hold.
+          @looked = {} #: Hash[Integer, Vacuity::answer]
           @solver = solver
           @search = search
           @searches = [search, seeds].uniq(&:object_id)
@@ -131,7 +133,8 @@ module Pinky
           rule = claim.rule
           return unless rule.is_a?(Rule) && !@kept.key?(rule.object_id)
 
-          found = @vacuity.falsified(claim.on, rule)
+          # Kept, since `levels` may be asked twice: a second look, under its clock, could come to something else.
+          found = @looked.fetch(claim.object_id) { @looked[claim.object_id] = @vacuity.falsified(claim.on, rule) }
           found unless found == :shown
         end
 

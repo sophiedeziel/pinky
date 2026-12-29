@@ -3,6 +3,7 @@ module Pinky
     class Proof
       class Leveling
         @claims: Array[Claim]
+        @looked: Hash[Integer, Vacuity::answer]
         @solver: Prover::Solver
       @elsewhere: PinkyGap?
         @search: Search::Result
