@@ -18,6 +18,9 @@ module Pinky
         # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed. #180 writes it.
         PINKYS = "Pinky"
 
+        # TLC's own Java classes, beside those of the modules above. A module with such a name would get their definitions.
+        CLASSES = %w[AnySet BuiltInModuleHelper Strings TLCBuiltInOverrides TLCEval TLCGetSet TransitiveClosure].freeze
+
         # Java 11 to 18 take the encoding of what they write from the first two, and later ones from the third.
         UTF8 = %w[-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8].freeze
         private_constant :UTF8
@@ -51,7 +54,13 @@ module Pinky
         private
 
         def check_jar
-          return if File.file?(@jar) && Digest::SHA256.file(@jar).hexdigest == SHA256
+          if File.file?(@jar) && Digest::SHA256.file(@jar).hexdigest == SHA256
+            # The jar names two others, CommunityModules.jar and CommunityModules-deps.jar, and Java loads them from beside it.
+            other = Dir.children(File.dirname(@jar)).find { |file| file.downcase.end_with?(".jar") && file != File.basename(@jar) }
+            return unless other
+
+            raise NoAnswer.new("#{File.join(File.dirname(@jar), other)} is beside TLC, and could change what it checks.", "remove that file.")
+          end
 
           raise NoAnswer.new("#{@jar} isn't the TLC that came with Pinky, so it wasn't run.", "run bundle pristine pinky-tla, which puts the gem's own files back.")
         end
@@ -59,10 +68,23 @@ module Pinky
         def check_spec(spec)
           raise NoAnswer.new("There is no spec #{spec}.", "correct the name, or write that file.") unless File.file?(spec) && spec.end_with?(".tla")
 
-          taken = Dir.children(File.dirname(spec)).find { |file| [*STANDARD, PINKYS].any? { |name| "#{name}.tla".casecmp?(file) } }
+          folder = File.dirname(spec)
+          beside = Dir.children(folder)
+          # TLC takes the definitions of S from S.class, and those of any module from a class in tlc2/, and checks these instead.
+          code = beside.find { |file| file.downcase.end_with?(".class") || file.casecmp?("tlc2") }
+          raise NoAnswer.new("#{File.join(folder, code)} can hold Java code, which TLC would run in place of the spec.", "move it to another folder.") if code
+
+          taken = beside.select { |file| file.downcase.end_with?(".tla") }.find { |file| takes_a_name?(File.join(folder, file)) }
           return unless taken
 
-          raise NoAnswer.new("#{File.join(File.dirname(spec), taken)} takes the place of a module that comes with TLA+ or Pinky.", "give it another name.")
+          raise NoAnswer.new("#{File.join(folder, taken)} has a module with the name of a module or a class that comes with TLC or Pinky. One would take the place of the other.",
+                             "give it another name.")
+        end
+
+        # Also for a module inside another one, whose name isn't that of its file.
+        def takes_a_name?(file)
+          names = [File.basename(file, ".*"), *File.read(file, encoding: "UTF-8").scrub.scan(/\bMODULE\s+(\w+)/).flatten]
+          names.any? { |name| [*STANDARD, *CLASSES, PINKYS].any? { |theirs| theirs.casecmp?(name.to_s) } }
         end
       end
     end

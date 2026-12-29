@@ -26,8 +26,37 @@ class RuntimeTest < Minitest::Test
 
     assert_equal TLA::Java.new(program: path("cache/java/bin/java"), version: 21), java
     assert_equal [java.program], TLA::Runtime.fetched(folder: path("cache/java"))
-    assert_equal ["java"], Dir.children(path("cache"))
+    assert_equal %w[fetching.lock java], Dir.children(path("cache")).sort
     assert_equal [TLA::Runtime::DOWNLOADS["x64-linux"]], @fetched
+  end
+
+  # The first one waits, inside its fetch, until the others have had time to start. A broken Java is there before them.
+  def test_fetches_at_once_all_get_the_same_java_and_fetch_it_once
+    made = archive
+    program("cache/java/bin/java", "exit 1")
+    fetched = Queue.new
+    slow = lambda do |_, to|
+      fetched << 1
+      sleep 0.5
+      FileUtils.cp(made, to)
+    end
+    javas = Array.new(4) { Thread.new { TLA::Runtime.fetch(folder: path("cache/java"), machine: "x64-linux", fetch: slow) } }.map(&:value)
+
+    assert_equal [path("cache/java/bin/java")], javas.map(&:program).uniq
+    assert_equal 1, fetched.size
+  end
+
+  def test_what_a_killed_fetch_left_goes_with_the_next_one_and_not_while_it_runs
+    made = archive
+    write("cache/fetching-1/java.tar.gz", "half")
+    during = nil
+    TLA::Runtime.fetch(folder: path("cache/java"), machine: "x64-linux", fetch: lambda { |_, to|
+      during = Dir.glob("fetching-*", base: path("cache"))
+      FileUtils.cp(made, to)
+    })
+
+    assert_equal [1, false], [during.size, during.include?("fetching-1")]
+    assert_equal %w[fetching.lock java], Dir.children(path("cache")).sort
   end
 
   def test_the_layout_of_macos_is_found_too
@@ -46,14 +75,14 @@ class RuntimeTest < Minitest::Test
 
   def test_a_download_that_is_refused_leaves_nothing
     assert_no_answer(/wrong/) { fetch(TLA::NoAnswer.new("wrong", "try again.")) }
-    assert_empty Dir.children(path("cache"))
+    assert_equal ["fetching.lock"], Dir.children(path("cache"))
   end
 
   def test_an_archive_that_is_cut_short_leaves_nothing
     cut = write("cut.tar.gz", File.binread(archive)[0, 60])
 
     assert_no_answer(/couldn't be unpacked/) { fetch(cut) }
-    assert_empty Dir.children(path("cache"))
+    assert_equal ["fetching.lock"], Dir.children(path("cache"))
   end
 
   def test_a_java_that_does_not_run_here_is_no_answer

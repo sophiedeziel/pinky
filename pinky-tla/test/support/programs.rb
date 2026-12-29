@@ -8,10 +8,6 @@ require "pinky-tla"
 module Programs
   TLA = Pinky::Internal::TLA
 
-  # Minitest gives only the number of tests that were skipped, and a run without Java shouldn't look like a whole one.
-  NOT_RUN = []
-  Minitest.after_run { warn "\nNOT RUN, for want of a real Java #{TLA::Java::OLDEST} or later (set JAVA_HOME to one):\n  #{NOT_RUN.sort.join("\n  ")}" if NOT_RUN.any? }
-
   # What a Java says of itself.
   def self.version(version) = "echo '    java.specification.version = #{version}' >&2"
 
@@ -36,8 +32,7 @@ module Programs
   def real_java
     TLA::Java.find
   rescue TLA::NoAnswer
-    NOT_RUN << "#{self.class}##{name}"
-    skip "it needs a real Java"
+    skip "it needs a real Java, #{TLA::Java::OLDEST} or later: set JAVA_HOME to one"
   end
 
   # There is no answer, which says `words` and ends with one line on what to do next.

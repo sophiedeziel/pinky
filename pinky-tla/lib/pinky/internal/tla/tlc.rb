@@ -23,12 +23,20 @@ module Pinky
         COUNTS = 2199
         FINISHED = 2186
         FALSE_ASSUME = 2104
+        # The warnings that take nothing from an answer. With any other one, TLC may have checked less than it was asked, so
+        # there is none.
+        HARMLESS = [
+          2149, # An invariant without a variable, which is true. A false one is an error.
+          2257, 2259 # How to rule out the run that breaks an "eventually". TLC says it only after it found one.
+        ].freeze
+        # SANY's own warnings aren't messages of TLC. One is that two modules define the same name, each in its own way.
+        SANY_WARNED = /\A\*\*\* Warnings: \d/
         # Its exit codes: tlc2.output.EC.ExitStatus.
         PASSED = 0
         # Its counts, when no state is left to look at: how many it found.
         COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
-        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :PASSED, :COUNTED, :FOUND
+        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
@@ -37,6 +45,8 @@ module Pinky
         # Checks `spec` with the values of `config`, for at most `timeout` seconds. Raises NoAnswer unless TLC finished, and
         # its exit code and its messages say the same.
         def check(spec, config:, timeout:)
+          # TLC would read S.txt.cfg for S.txt.
+          raise NoAnswer.new("#{config} isn't named as a .cfg file.", "give it a name that ends in .cfg.") unless config.end_with?(".cfg")
           raise NoAnswer.new("There is no #{config}, with the values to try.", "write that file.") unless File.file?(config)
 
           done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, "-metadir", scratch, "-config", File.expand_path(config)] }
@@ -55,7 +65,7 @@ module Pinky
         # has to see the rest (RFC 0016, "Checking a spec"; #180): it refuses a CONSTRAINT, which can cut out the state that
         # breaks a rule, and names each action that never ran. A spec whose Next never runs passes here.
         def judge(status, messages)
-          return if messages.with(FINISHED).empty?
+          return if messages.with(FINISHED).empty? || warned?(messages)
 
           broken = messages.errors.filter_map { |message| BROKEN[message.code] }.first
           return Result.new(broken:, messages:) if broken && FOUND[status.exitstatus || -1] == broken
@@ -70,9 +80,14 @@ module Pinky
         def found(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
         def nothing_found?(messages) = messages.with(NO_ERROR).any? && found(messages) == 0
 
+        def warnings(messages) = messages.warnings.reject { |message| HARMLESS.include?(message.code) }
+        def sany_warned?(messages) = messages.others.any?(SANY_WARNED)
+        def warned?(messages) = warnings(messages).any? || sany_warned?(messages)
+
         def reason(messages, err)
-          said = messages.errors.map(&:text)
-          return said.first(3).join("\n").gsub(/^/, "  ") if said.any? && !unread?(messages)
+          said = (messages.errors + warnings(messages)).map(&:text)
+          sany = SANY.messages(messages.others.join("\n")) if sany_warned?(messages)
+          return [*said.first(3).map { |text| text.gsub(/^/, "  ") }, *sany].join("\n") if (said.any? || sany) && !unread?(messages)
           return "  It found no state, so it checked nothing." if nothing_found?(messages)
           return "  It doesn't say that it saw every state." if messages.with(NO_ERROR).any?
 
@@ -84,6 +99,7 @@ module Pinky
 
         def next_step(messages)
           return "correct the values in the .cfg, or that ASSUME." if messages.with(FALSE_ASSUME).any?
+          return "correct what the warning is about, then run this again." if warned?(messages) && messages.errors.empty?
           if nothing_found?(messages) && messages.errors.empty?
             return "correct Init, or the values in the .cfg: no state satisfies Init with them, or a CONSTRAINT leaves none."
           end

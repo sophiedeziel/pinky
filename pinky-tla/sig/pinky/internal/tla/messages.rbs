@@ -17,6 +17,7 @@ module Pinky
         START: Regexp
         STOP: Regexp
         ERRORS: Array[Integer]
+        WARNING: Integer
 
         attr_reader all: Array[Message]
         attr_reader others: Array[String]
@@ -26,6 +27,7 @@ module Pinky
         def initialize: (String text) -> void
         def with: (Integer code) -> Array[Message]
         def errors: () -> Array[Message]
+        def warnings: () -> Array[Message]
 
         private
 

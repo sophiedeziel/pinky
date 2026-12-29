@@ -27,13 +27,52 @@ class ToolsTest < Minitest::Test
   def test_a_file_named_as_a_module_of_tla_is_refused
     write("naturals.tla", "")
 
-    assert_no_answer(/naturals\.tla takes the place of a module that comes with TLA\+ or Pinky/) { run_with(TLA::Tools::JAR) }
+    assert_no_answer(/naturals\.tla has a module with the name of a module or a class that comes with TLC or Pinky/) { run_with(TLA::Tools::JAR) }
+    File.delete(path("naturals.tla"))
+    write("Pinky.tla", "")
+    assert_no_answer(/Pinky\.tla has a module with the name/) { run_with(TLA::Tools::JAR) }
   end
 
-  def test_every_module_in_the_jar_is_known
-    inside = File.binread(TLA::Tools::JAR).scan(%r{tla2sany/StandardModules/(\w+)\.tla}).flatten.uniq
+  # Its definitions would be those of TLC's Java class of that name.
+  def test_a_file_named_as_a_class_of_tlc_is_refused
+    write("TransitiveClosure.tla", "")
 
-    assert_equal inside.sort, TLA::Tools::STANDARD.sort
+    assert_no_answer(/TransitiveClosure\.tla has a module with the name/) { run_with(TLA::Tools::JAR) }
+    File.delete(path("TransitiveClosure.tla"))
+    write("Other.tla", "---- MODULE Other ----\n---- MODULE TransitiveClosure ----\n====\n====\n")
+    assert_no_answer(/Other\.tla has a module with the name/) { run_with(TLA::Tools::JAR) }
+    write("Other.tla", "---- MODULE Other ----\n---- MODULE Closure ----\n====\n====\n")
+    assert_equal "ran\n", run_with(TLA::Tools::JAR).out
+  end
+
+  # TLC runs it in place of the spec's own definitions. With tlc2/overrides/TLCOverrides.class it doesn't even say so.
+  def test_java_code_beside_the_spec_is_refused
+    { "A.class" => "A.class", "B.CLASS" => "B.CLASS", "tlc2/overrides/TLCOverrides.class" => "tlc2" }.each do |file, named|
+      write(file, "")
+      assert_no_answer(%r{/#{named} can hold Java code}) { run_with(TLA::Tools::JAR) }
+      FileUtils.rm_r(path(named))
+    end
+    write("notes/A.class", "")
+    write("A.jar", "")
+    assert_equal "ran\n", run_with(TLA::Tools::JAR).out
+  end
+
+  # Those that the jar's manifest names.
+  def test_another_jar_beside_tlc_is_refused
+    FileUtils.mkdir(path("tools"))
+    FileUtils.cp(TLA::Tools::JAR, path("tools"))
+    assert_equal "ran\n", run_with(path("tools/tla2tools.jar")).out
+
+    write("tools/CommunityModules-deps.jar", "")
+    assert_no_answer(/CommunityModules-deps\.jar is beside TLC/) { run_with(path("tools/tla2tools.jar")) }
+  end
+
+  def test_every_module_and_class_in_the_jar_is_known
+    inside = File.binread(TLA::Tools::JAR)
+    modules = inside.scan(%r{tla2sany/StandardModules/(\w+)\.tla}).flatten.uniq
+
+    assert_equal modules.sort, TLA::Tools::STANDARD.sort
+    assert_equal (inside.scan(%r{tlc2/module/(\w+)\.class}).flatten.uniq - modules).sort, TLA::Tools::CLASSES.sort
   end
 
   def test_a_program_that_takes_too_long_is_no_answer
