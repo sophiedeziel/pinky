@@ -56,6 +56,7 @@ module Pinky
         def too_long: (Walk walk) -> void
         def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void
+        def matters?: (Walk walk, Symbol? name, ::Module? owner, top object) -> bool
         def called_elsewhere: (Walk walk, TracePoint event) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool
         def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?
