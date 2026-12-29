@@ -234,6 +234,14 @@ class ContractFilesTest < Minitest::Test
     assert_match(%r{PDFExport and PdfExport would have the same file, contracts/pdf_export\.json\.\nNext: rename one}, error.message)
   end
 
+  # Too many constants, each naming the one before, for Ruby's stack: no answer, and no crash.
+  def test_a_chain_of_constants_too_long_to_follow_gives_no_answer
+    change(MODULE, ":show_pass\n", ":show_pass\n  X0 = 1\n#{(1..5_000).map { |at| "  X#{at} = X#{at - 1} + 1\n" }.join}")
+
+    assert_match(%r{^Every rule passes, but the contract files in contracts/ can't be written: stack level too deep\.\nNext: }, check(2))
+    refute_path_exists path(FILE)
+  end
+
   # The signatures were written before that, and the report still says so.
   def test_a_contract_that_cannot_be_written_gives_no_answer
     write("contracts", "a file, where the folder goes")

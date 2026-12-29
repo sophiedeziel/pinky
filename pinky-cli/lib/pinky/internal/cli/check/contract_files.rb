@@ -27,7 +27,7 @@ module Pinky
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
             checks = verdict.checks.map { |check| Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof) }
             verdict.recorded(@files.update(checks, @modules, whole: @whole))
-          rescue Violation, StandardError, ScriptError => e
+          rescue Violation, StandardError, ScriptError, SystemStackError => e
             problem, next_step = Check.told(e, "correct that, then run pnk check again.")
             verdict.not_written("Every rule passes, but the contract files in #{Contract::Files::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")
           end
