@@ -15,10 +15,24 @@
 
 <!-- The apps that need it, in their own words or code. -->
 
+## Scope
+
+**In scope:** <!-- What this RFC decides. -->
+
+**Out of scope:** <!-- What it could reasonably cover and doesn't, with the reason. It promises nothing. Or "None". -->
+
+**Follow up:** <!-- What we mean to do later, each with its issue before the RFC is accepted. Or "None". -->
+
 ## Design
 
 <!-- Precise enough to implement. List every new name with its meaning and its source, in a "New names" table.
      Check for an established term first, and cite it. Coin a word only when none fits, and say why. -->
+
+### Example
+
+<!-- One use from start to end, so that a reader sees the proposal at work: what someone writes, then what they get. -->
+
+<!-- When applicable, its call diagram (mermaid `sequenceDiagram`): who calls whom, in which order, what comes back. -->
 
 ## Contract changes
 
