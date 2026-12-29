@@ -143,7 +143,7 @@ following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
 
 Says in plain language what each module does: what can be called, with which inputs, what a call answers and what it
 refuses, the statuses that a machine allows, and how strongly each rule is known to hold. The first lines of a module
-count what follows.
+count what follows, and say what `:invalid_input` is for.
 
 **Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is explained.
 
@@ -155,11 +155,14 @@ count what follows.
     rides: a whole number, at least 1
     It answers pass_id.
     It refuses, in this order:
-      :invalid_input when an input is missing, unknown, of another type or past its limits
+      :invalid_input
       :not_found when there is no such pass
-      :not_enough_rides unless the pass has enough rides. Next: Buy more rides.
+      :not_enough_rides unless the pass has enough rides
+        Next: Buy more rides.
 ```
 
+- **For a flow, it lists every refusal of each part,** as the contract does. An earlier part may already rule some of them
+  out, and it doesn't work out which.
 - **It takes as long as `pnk check`,** and needs Z3 too: how strongly a rule holds is only known once it is searched and
   proved.
 - **For a flow, it says where each value comes from:** the caller, or a part. A part that changes something answers the
@@ -168,7 +171,7 @@ count what follows.
 
 | What happens | Exit code |
 |---|---|
-| The app is explained, also when `pnk check` would fail on it. The last lines then say so. | 0 |
+| The app is explained, also when `pnk check` would fail on it. The last lines then say how many problems it finds. | 0 |
 | How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app

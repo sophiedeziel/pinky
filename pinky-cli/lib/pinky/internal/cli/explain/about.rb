@@ -8,7 +8,8 @@ module Pinky
         # leaves out, the next step of a refusal and the part that an answer of a flow comes from, is read where it is declared.
         class About
           TYPES = { "Integer" => "a whole number", "String" => "a text", "Pinky::Id" => "an id" }.freeze
-          INVALID = "when an input is missing, unknown, of another type or past its limits"
+          # Every call can refuse with it, so it is said once for a module.
+          INVALID = ":invalid_input is for an input that is missing, unknown, of another type, past its limits, or a text that isn't valid UTF-8."
           # A guard as it is told: what has to hold, and what a caller gets when it doesn't.
           Told = Data.define(:code, :condition, :next)
           private_constant :TYPES, :INVALID, :Told
@@ -26,7 +27,7 @@ module Pinky
 
           def title
             head = @contract.calls.empty? ? "#{@module.name} exposes nothing, so nobody can call it." : @module.name.to_s
-            [head, *("It has #{list(holds)}." if holds.any?)].join("\n")
+            [head, *("It has #{list(holds)}." if holds.any?), *(INVALID if @contract.calls.any?)].join("\n")
           end
 
           # What follows, since a large module takes hundreds of lines and its rules come last.
@@ -59,9 +60,8 @@ module Pinky
             called = (_ = @module).__send__(:operation, call.name.to_sym)
             lines = ["#{@module.name}.#{call.name}#{"(#{call.inputs.map { |input| "#{input.name}:" }.join(", ")})" if call.inputs.any?}: #{does(called)}"]
             lines += call.inputs.map { |input| "  #{input.name}: #{typed(input)}" }
-            lines += parts(call) + answers(call, called)
-            lines << "  It refuses#{", in this order" if call.refusals.size > 1}:"
-            (lines + refusals(call, called).map { |line| "    #{line}" }).join("\n")
+            lines += parts(call, called) + answers(call, called)
+            (lines + refusals(call, called)).join("\n")
           end
 
           def does(called)
@@ -103,34 +103,42 @@ module Pinky
             end
           end
 
-          def parts(call)
+          def parts(call, called)
             parts = call.parts or return []
+            # escape: only a flow has parts.
+            flow = _ = called #: singleton(Flow)
 
             ["  Its parts, in order:", *parts.each_with_index.map do |part, at|
               takes = part.takes.map { |taken| "#{taken.name} from #{taken.part ? "part #{taken.part}, as #{taken.answer}" : "the caller's #{taken.input}"}" }
-              "    #{at + 1}. #{part.operation}#{" takes #{list(takes)}" if takes.any?}"
+              "    #{at + 1}. #{part.operation} #{does(flow.parts.fetch(at).operation)}.#{" It takes #{list(takes)}." if takes.any?}"
             end]
           end
 
-          # In the order a call is judged. A flow's own input comes first, then what each part can refuse.
+          # In the order a call is judged. A flow's own input comes first, then what each part can refuse. Which of those an
+          # earlier part rules out isn't worked out: the contract lists them all, and the two must not disagree.
           def refusals(call, called)
-            return [":invalid_input #{INVALID}"] if called < Listing
-            return refused(called, called.verb == :creates ? ["invalid_input"] : %w[invalid_input not_found]) if called < Operation
+            return ["  It refuses:", "    :invalid_input"] if called < Listing
+            if called < Operation
+              own = called.verb == :creates ? ["invalid_input"] : %w[invalid_input not_found]
+              return ["  It refuses#{", in this order" if call.refusals.size > 1}:", *refused(called, own).map { |line| indented(line, 2) }]
+            end
 
             parts = call.parts || []
             # escape: Steep doesn't narrow the union by the comparisons.
             flow = _ = called #: singleton(Flow)
-            [":invalid_input #{INVALID}", *flow.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
+            told = flow.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
               own = (recorded&.refusals || []) & %w[invalid_input not_found]
-              refused(part.operation, own).map { |line| "part #{at + 1}: #{line}" }
-            end]
+              refused(part.operation, own).map { |line| indented("part #{at + 1}: #{line}", 2) }
+            end
+            said = "  Each part's refusals, in this order. An earlier part may already rule some of them out:"
+            ["  It refuses:", "    :invalid_input", *(said if told.any?), *told]
           end
 
           # What an operation refuses: `own` are Pinky's codes that it can give here, and then come its guards.
           def refused(operation, own)
             # What a call is really given, so that the two can't differ.
             gives = Transition.new(operation)
-            pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input #{INVALID}" }
+            pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input" }
             guards = [*status_guard(operation), *operation.guards.map { |guard| Told.new(code: guard.refusal, condition: guard.sentence, next: gives.refusal(guard).next) }]
             # Two in a row that a caller can't tell apart are one line. Any other one between them keeps them apart: it comes
             # before the second.
@@ -152,7 +160,7 @@ module Pinky
             [Told.new(code:, condition: "the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}", next: next_step)]
           end
 
-          def advice(text) = text ? ". Next: #{text}" : ""
+          def advice(text) = text ? "\n  Next: #{text}" : ""
 
           def statuses
             @contract.aggregates.filter_map do |aggregate|

@@ -85,22 +85,22 @@ module Pinky
         def self.results(planned) = undisturbed { planned.map { |one| check(one) } }
 
         # The searches to run, for the whole app or for one module of it.
-        def self.planned(name)
+        def self.planned(name, command = "check")
           modules = App.modules
           raise Failure.new("The app has no module, so there is nothing to check.", "write one under app/, as pnk new does.") if modules.empty?
 
           searches = App.settings.searches
           if name
-            mod = modules.find { |one| one.name == name } || no_module(name, modules)
+            mod = modules.find { |one| one.name == name } || no_module(name, modules, command)
             searches = searches.filter_map { |one| one.with(modules: [mod]) if one.modules.include?(mod) }
           end
           searches
         end
 
-        def self.no_module(name, modules)
+        def self.no_module(name, modules, command)
           meant = Names.closest(name, modules.map { |mod| mod.name.to_s.to_sym })
           raise Failure.new("The app has no module #{name}#{meant ? ". Did you mean #{meant}?" : "."}",
-                            "write one of #{modules.map(&:name).join(", ")}, or pnk check for all of them.")
+                            "write one of #{modules.map(&:name).join(", ")}, or pnk #{command} for all of them.")
         end
         private_class_method :no_module
 

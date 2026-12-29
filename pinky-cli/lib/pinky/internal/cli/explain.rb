@@ -21,9 +21,9 @@ module Pinky
           Check.load_app
           # Before anything runs, as in a check.
           unloaded = App.unloaded
-          checks = Check.results(Check.planned(name))
+          checks = Check.results(Check.planned(name, "explain"))
           verdict = Check::Verdict.new(checks, unloaded)
-          puts Check.short([*about(checks), *judged(verdict)].join("\n\n"))
+          puts Check.short([*about(checks), *judged(verdict, name)].join("\n\n"))
           unsure = verdict.no_answer or return DONE
 
           warn Check.short(unsure)
@@ -39,10 +39,11 @@ module Pinky
         private_class_method :about
 
         # A reader mustn't take an explanation for a check that passed.
-        def self.judged(verdict)
+        def self.judged(verdict, name)
           return [] if verdict.problems.empty?
 
-          ["pnk check fails on this app now: what is said above may not be what the app is meant to do.\nNext: run pnk check, which says what to correct."]
+          ["pnk check#{" #{name}" if name} finds #{Levels.counted(verdict.problems.size, "problem")} now, so what is said above may not be what the app is meant to do.\n" \
+           "Next: run pnk check#{" #{name}" if name}, which says what to correct."]
         end
         private_class_method :judged
       end

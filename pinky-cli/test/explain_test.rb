@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "fileutils"
+require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -41,12 +42,13 @@ class ExplainTest < Minitest::Test
         rides: a whole number, at least 1
         It answers pass_id.
         It refuses, in this order:
-          :invalid_input when an input is missing, unknown, of another type or past its limits
+          :invalid_input
           :not_found when there is no such pass
-          :not_enough_rides unless the pass has enough rides. Next: Buy more rides.
+          :not_enough_rides unless the pass has enough rides
+            Next: Buy more rides.
     TEXT
     assert_match(/^  Proved: no call can break these.*\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
-    refute_match(/pnk check fails/, out)
+    refute_match(/pnk check/, out)
   end
 
   def test_it_says_where_the_values_of_a_flow_come_from
@@ -56,7 +58,7 @@ class ExplainTest < Minitest::Test
     assert_equal 0, code
     refute_match(/^Passes$/, out)
     # A part takes from the caller, or from an earlier part under the part's own name.
-    assert_match(/3\. Crossings::Board takes sailing_id from part 1, as sailing_id, passengers from the caller's passengers/, out)
+    assert_match(/3\. Crossings::Board changes a sailing\. It takes sailing_id from part 1, as sailing_id, passengers from the caller's passengers/, out)
     # Board answers the id it was given: the first part made that sailing, and the pass is the caller's.
     assert_match(/^      first_sailing_id, from part 1, Crossings::Schedule\n      places, from part 1, Crossings::Schedule\n      pass_id, from the caller's pass_id$/, out)
     assert_match(/^      part 3: :not_boarding unless the status of the sailing is boarding$/, out)
@@ -103,13 +105,61 @@ class ExplainTest < Minitest::Test
     assert_equal ["Passes.use_rides"], flows.scan(/^  (Passes\.\w+)/).flatten
   end
 
+  # It doesn't work out which refusals can happen, and says so: the codes are those of the contract (storefront, on #240).
+  def test_the_refusals_of_a_flow_are_those_of_its_contract_and_say_what_they_are
+    app("test/support/ferry")
+    flow = explain("Crossings").first[/  Crossings\.board_with_pass.*?\n\n/m]
+    said = flow.scan(/(?:^ +|part \d: )(:\w+)/).flatten.map { |code| code.delete_prefix(":") }
+    recorded = JSON.parse(File.read("#{ROOT}/pinky-cli/test/support/crossings.contract.json"))["calls"].find { |call| call["name"] == "board_with_pass" }
+
+    assert_equal recorded["refusals"], said
+    assert_match(/^    It refuses:\n      :invalid_input\n    Each part's refusals, in this order\. An earlier part may already rule some of them out:\n      part 1: /, flow)
+  end
+
+  def test_each_part_of_a_flow_says_what_it_does
+    app("test/support/ferry")
+
+    assert_match(/^      1\. Crossings::Schedule creates a sailing\. It takes .*\n      2\. Passes::UseRides changes a pass\. It takes /, explain("Crossings").first)
+  end
+
+  # Said once for a module, and each of its reasons is one that a call is refused for.
+  def test_what_invalid_input_means_is_said_once_and_is_true
+    app("test/support/ferry")
+    out, = explain("Crossings")
+    given, = Open3.capture2(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+      require "./app.rb"
+      good = { name: "Dawn", capacity: 2 }
+      [{ name: "Dawn" }, { **good, more: 1 }, { **good, capacity: "2" }, { **good, capacity: 0 }, { **good, name: "\xFF" }, good].each do |input|
+        puts Crossings.schedule(**input).refusal&.code.inspect
+      end
+    RUBY
+
+    assert_equal [":invalid_input"] * 5 + ["nil"], given.split("\n")
+    assert_equal 1, out.scan("missing, unknown, of another type, past its limits, or a text that isn't valid UTF-8").size
+    refute_match(/:invalid_input when/, out)
+  end
+
+  # The check has just run, so a reader needn't run it to learn how much is wrong (storefront, on #240).
+  def test_the_last_lines_count_what_a_check_finds
+    app("test/support/ferry")
+
+    [[], ["Crossings"]].each do |asked|
+      command = ["pnk check", *asked].join(" ")
+      checked, = Open3.capture2(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *asked, chdir: @folder)
+      count = checked[/^The check failed: (\d+ problems?)/, 1]
+
+      assert_equal "2 problems", count
+      assert_match(/^#{command} finds #{count} now, so .*\nNext: run #{command}, which says what to correct\.\n\z/, explain(*asked).first)
+    end
+  end
+
   # The rules of a large module are hundreds of lines down (tickoff, on #240).
   def test_the_first_lines_say_what_follows
     app("test/support/ferry")
     out, = explain
 
-    assert_match(/^Crossings\nIt has 7 calls that anyone can make and 6 rules \(4 proved, 2 searched\)\.\n\n/, out)
-    assert_match(/^Passes\nIt has 2 calls that anyone can make, 1 operation that only a flow can use and 1 rule \(1 proved\)\.\n\n/, out)
+    assert_match(/^Crossings\nIt has 7 calls that anyone can make and 6 rules \(4 proved, 2 searched\)\.\n:invalid_input is for /, out)
+    assert_match(/^Passes\nIt has 2 calls that anyone can make, 1 operation that only a flow can use and 1 rule \(1 proved\)\.\n:invalid_input is for /, out)
   end
 
   # The machine and a guard refuse with one code and one next step, so a caller can't tell them apart (tickoff, on #240).
@@ -123,7 +173,7 @@ class ExplainTest < Minitest::Test
 
     # With another one between them, or another next step, each keeps its place.
     change(board, "requires(\"the gate is open\", refusal: :not_boarding)", "requires(\"the gate is open\", refusal: :not_boarding, next: \"Wait.\")")
-    assert_match(/part 2: :not_boarding unless the status of the sailing is boarding\n      part 2: :not_boarding unless the gate is open\. Next: Wait\.\n      part 2: :full/, explain("Crossings").first)
+    assert_match(/part 2: :not_boarding unless the status of the sailing is boarding\n      part 2: :not_boarding unless the gate is open\n        Next: Wait\.\n      part 2: :full/, explain("Crossings").first)
     text = read(board)
     gate = text[/    requires\("the gate is open".*\n/]
     write(board, text.sub(gate, "").sub(/(    requires\("everyone boarding has a place".*\n)/) { "#{$1}#{gate.sub(", next: \"Wait.\"", "")}" })
@@ -139,7 +189,7 @@ class ExplainTest < Minitest::Test
     given, = Open3.capture2(*RUBY, "-e", 'require "./app.rb"; r = Passes.use_rides(pass_id: Passes.issue(rides: 1).value[:pass_id], rides: 9).refusal; print r.code, "|", r.next', chdir: @folder)
 
     assert_equal "not_enough_rides|Top the pass up.", given
-    assert_includes explain.first, ":not_enough_rides unless the pass has enough rides. Next: Top the pass up."
+    assert_includes explain.first, ":not_enough_rides unless the pass has enough rides\n        Next: Top the pass up."
   end
 
   # It explains a wrong app too, and a reader mustn't take that for a check that passed.
@@ -150,7 +200,7 @@ class ExplainTest < Minitest::Test
 
     assert_equal [0, ""], [code, err]
     assert_match(/^  Checked at runtime only: .*\n    a pass never has fewer than zero rides left/, out)
-    assert_match(/^pnk check fails on this app now: .*\nNext: run pnk check, which says what to correct\.\n\z/, out)
+    assert_match(/^pnk check finds 1 problem now, so .*\nNext: run pnk check, which says what to correct\.\n\z/, out)
   end
 
   def test_a_module_that_exposes_nothing_is_explained
@@ -164,7 +214,7 @@ class ExplainTest < Minitest::Test
 
   def test_there_is_no_answer
     app("template")
-    [[["Pases"], /has no module Pases\. Did you mean Passes\?/], [%w[Passes Passes], /takes the name of one module/],
+    [[["Pases"], /has no module Pases\. Did you mean Passes\?\nNext: write one of Passes, or pnk explain for all of them\./], [%w[Passes Passes], /takes the name of one module/],
      [["--json"], /\Apnk explain --json isn't built yet\./]].each do |asked, words|
       out, err, code = explain(*asked)
 

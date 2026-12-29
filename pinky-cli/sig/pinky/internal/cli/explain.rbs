@@ -4,7 +4,7 @@ module Pinky
       module Explain
         def self.run: (Array[String] arguments) -> Integer
         private def self.about: (Array[Check::Checked] checks) -> Array[String]
-        private def self.judged: (Check::Verdict verdict) -> Array[String]
+        private def self.judged: (Check::Verdict verdict, String? name) -> Array[String]
       end
     end
   end
