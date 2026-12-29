@@ -20,6 +20,9 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
   write and start it in two calls of one tool round: they run side by side, and the old or missing file runs.
 - **Focused tests while you build** (Sophie, 2026-12-29): after an edit, run only the tests of the files you changed
   (`bundle exec ruby -Itest <file>`). Run the full suite once, right before you push, and not after every edit.
+  Check types with `bundle exec rake types`, never with `steep` alone: it checks more.
+- **Don't merge `main` in each time it moves.** Once a branch is ready to push, merge it again only for a conflict, or when
+  code that the branch uses has changed. `check-pr.sh` merges the current `main` by itself.
 - **Never wait in a loop** (Sophie, 2026-12-29): no `sleep`, `until …; do`, `while …` or `--watch` to wait for something. Start a long
   command with `background: true`: its exit wakes you. `check-pr.sh` waits for its turn by itself. Do other work meanwhile, or
   end your turn.
