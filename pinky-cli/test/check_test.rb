@@ -56,16 +56,16 @@ class CheckTest < Minitest::Test
   def test_an_app_whose_rules_hold_passes
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
-    assert_match(/^The check passed\. .*No contract file is written: /, said)
+    assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with your code\.$}, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
-    assert_equal %w[Rakefile Steepfile app app.rb sig test], Dir.children(@folder).sort
+    assert_equal %w[Rakefile Steepfile app app.rb contracts sig test], Dir.children(@folder).sort
   end
 
   PASSES = "sig/pinky/passes.rbs"
 
   # RFC 0010: a missing file hid nothing, and one that is out of date may have.
   def test_a_check_that_passes_writes_the_signatures_and_a_stale_file_fails_one_run
-    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. No contract}, assert_code(0, /1 proved/))
+    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. Created contracts/}, assert_code(0, /1 proved/))
     assert_equal read_support("passes.rbs"), read(PASSES)
     long_ago = Time.at(0)
     File.utime(long_ago, long_ago, File.join(@folder, PASSES))
@@ -78,7 +78,7 @@ class CheckTest < Minitest::Test
     assert_match(/^The check failed: 1 problem, listed above\. Every rule passes\.\nNext: review the change in Problem 1, then run pnk check again\.\n\z/, said)
     assert_includes read(PASSES), "attr_reader bikes: Integer"
     assert_equal ["passes.rbs"], Dir.children(File.join(@folder, "sig/pinky"))
-    assert_code(0, /The check passed\. No/)
+    assert_code(0, %r{The check passed\. Updated contracts/passes\.json\.})
   end
 
   # Neither a check that finds something nor one without an answer writes.
@@ -150,6 +150,17 @@ class CheckTest < Minitest::Test
       assert_equal kept, files.select { |file| read(file) == old }, step
       assert_equal files.map { |file| File.basename(file) }, Dir.children(File.join(@folder, "sig/pinky")).sort
     end
+  end
+
+  # storefront, #290.
+  def test_a_signature_file_with_a_merge_conflict_on_its_first_line_is_to_be_removed
+    assert_code(0, /The check passed/)
+    ours = read(PASSES)
+    write(PASSES, "<<<<<<< HEAD\n#{ours}=======\n#{ours}>>>>>>> theirs\n")
+    assert_code(2, %r{\Asig/pinky/passes\.rbs has the marks of a merge conflict\.\nNext: remove it: a check that passes writes it again\.$})
+    FileUtils.rm(File.join(@folder, PASSES))
+    assert_code(0, /The check passed/)
+    assert_equal ours, read(PASSES)
   end
 
   # What is behind a link may be another app's.
@@ -724,6 +735,39 @@ class CheckTest < Minitest::Test
     refute_match(/in part|Never seen|left out/, whole)
   end
 
+  IN_PART = "a call was searched in part, and a contract can't record that yet."
+
+  # Until the contract has a place for what a search left out (RFC 0023, #233).
+  def test_a_search_in_part_passes_and_writes_no_contract_until_every_input_is_tried
+    cabins
+    said = assert_code(0, /No contract is written for Cabins: #{IN_PART}$/)
+    # Passes has a search of its own, which left nothing out.
+    assert_match(%r{Created contracts/passes\.json\. Commit}, said)
+    refute_match(/compared|bug in Pinky/, said)
+    assert_equal ["passes.json"], Dir.children(File.join(@folder, "contracts"))
+
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    refute_match(/No contract/, assert_code(0, %r{Created contracts/cabins\.json\. Commit}))
+    search = Internal::Contract.read(read("contracts/cabins.json"), "Cabins").search
+    assert_equal [true, 5], [search.exhausted, search.steps_covered]
+  end
+
+  def test_a_search_in_part_leaves_an_older_contract_as_it_is
+    cabins
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n      steps: 1\n")
+    assert_code(0, %r{Created contracts/cabins\.json})
+    before = read("contracts/cabins.json")
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      steps: 1\n")
+    2.times { assert_code(0, %r{No contract is written for Cabins: #{IN_PART} contracts/cabins\.json is from before, and wasn't compared or updated\.$}) }
+    assert_equal before, read("contracts/cabins.json")
+
+    # Also when the search stopped early, which a contract could record: it would hide the rest.
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
+    said = assert_code(0, /^stopped early: at 2 states/)
+    assert_match(/No contract is written for Cabins: #{IN_PART}/, said)
+    assert_equal before, read("contracts/cabins.json")
+  end
+
   # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
   # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
   DESK = {
@@ -808,6 +852,9 @@ class CheckTest < Minitest::Test
     assert_match(/^  Searched in part, up to 2 steps, .*, and 100 of the 225 inputs of Desk::OpenBox\.$/, said)
     assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
     assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
+
+    assert_match(/No contract is written for Desk: #{IN_PART}/, said)
+    refute_path_exists File.join(@folder, "contracts/desk.json")
 
     # What Next: says to do.
     write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")

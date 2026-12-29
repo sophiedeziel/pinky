@@ -73,7 +73,7 @@ module Pinky
       # The bounds the module was searched with, which values, and how far the search got (RFC 0012, RFC 0017).
       Search = Data.define(:steps, :per_kind, :states, :values, :exhausted, :steps_covered)
 
-      # A constant's value is written as text, since it is only shown.
+      # A constant's value is written as text, since it is only shown, and only when the code writes it out (RFC 0022).
       Constant = Data.define(:name, :value)
 
       Aggregate = Data.define(:name, :fields, :machine)
@@ -96,13 +96,14 @@ module Pinky
 
       # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks may write none.
       # `before` has the text of the files there are, by the same names: only the values that they remember are taken.
-      def self.write(checks, before: {})
+      # `folder` is the app's: a constant that isn't assigned under its app/ is recorded without its value.
+      def self.write(checks, before: {}, folder: Dir.pwd)
         checks.each { |check| Passed.check(check) }
         checks.flat_map do |check|
           check.modules.map do |mod|
             name = mod.name.to_s
             text = before[name]
-            [name, Declared.new(mod, check, text && read(text, name)).contract]
+            [name, Declared.new(mod, check, text && read(text, name), folder:).contract]
           end
         end.to_h
       end
@@ -116,5 +117,8 @@ end
 require_relative "contract/text"
 require_relative "contract/reader"
 require_relative "contract/passed"
+require_relative "contract/written_out"
 require_relative "contract/declared"
+require_relative "module_files"
+require_relative "contract/files"
 require_relative "contract/comparison"

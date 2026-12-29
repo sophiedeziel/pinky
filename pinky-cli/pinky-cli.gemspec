@@ -18,4 +18,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "pinky-core", Pinky::VERSION
   # pnk console. Ruby 4.0 no longer loads it without a declaration.
   spec.add_dependency "irb", ">= 1.13"
+  # The contract files: which constants the code writes out (RFC 0022). Ruby ships it, from 0.19 in Ruby 3.3.
+  spec.add_dependency "prism", ">= 0.19"
 end

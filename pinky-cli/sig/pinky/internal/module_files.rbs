@@ -1,0 +1,39 @@
+module Pinky
+  module Internal
+    class ModuleFiles
+      class Written < Data
+        attr_reader created: Array[String]
+        attr_reader updated: Array[String]
+        attr_reader removed: Array[String]
+
+        def self.new: (created: Array[String], updated: Array[String], removed: Array[String]) -> instance
+        def changed?: () -> bool
+        def stale?: () -> bool
+      end
+
+      class Unfinished < StandardError
+        def initialize: (Exception error, Array[String] done) -> void
+      end
+
+      @app: String
+      @inside: String
+      @extension: String
+
+      def initialize: (String app, String inside, String extension) -> void
+      def path: (String name) -> String
+      def all: () -> Array[String]
+      def full: (String path) -> String
+      def read: (String path) -> String
+      def there?: (String path) -> bool
+      def plain?: (String path) -> bool
+      def check_names: (Array[Pinky::Module] modules) -> void
+      def check_folders: (Array[String] paths) -> void
+      def update: (Hash[String, String] texts, ?removed: Array[String]) -> Written
+
+      private
+
+      def above: (String folder) -> Array[String]
+      def replace: (Hash[String, String] texts, Array[String] removed) -> void
+    end
+  end
+end
