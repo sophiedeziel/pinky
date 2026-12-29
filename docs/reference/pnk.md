@@ -120,8 +120,8 @@ such as `PDFExport` and `PdfExport`. That is refused with `MODULE` too, whicheve
 
 A **contract file** records what a module promises and how strongly: its calls with their limits and refusals, its rules
 with their levels, how far the search got, and more. A check that passes writes one per module, such as
-`contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the change.
-Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+`contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the
+change. Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **A constant's value is recorded only when the code writes it out,** so that no key from the environment gets in:
 
@@ -137,15 +137,15 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 {"name": "MOST_RIDES", "value": "100"}
 ```
 
-- **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only. A
-  field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
+- **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only.
+  A field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
 - **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
 - **A changed contract fails nothing.** The last lines name the files that are new, changed or removed.
 - **A check that finds a problem, has no answer, or finds signatures out of date writes no contract.**
-- **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file of a
-  module that is gone.
-- **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so take
-  the file of the other commit when a merge can't settle one, and run `pnk check` again.
+- **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
+  of a module that is gone.
+- **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
+  take the file of the other commit when a merge can't settle one, and run `pnk check` again.
 - **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
 - **When a file can't be written,** the exit code is 2, as for the signatures below.
 

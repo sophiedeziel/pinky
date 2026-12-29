@@ -44,6 +44,7 @@ class WrittenOutTest < Minitest::Test
       NO_IN_LIST = [1, NO_ENV]
       NO_ELSEWHERE = ::Shared::KEY
       NO_INSERTED = "x#{ENV["K"]}"
+      NO_INSERTED_NOTHING = "x#{ENV["UNSET"]}"
       NO_TEXT_CHANGED = +""
       NO_TEXT_CHANGED << ENV["K"]
       NO_UNARY_TEXT = -"a"
@@ -104,7 +105,7 @@ class WrittenOutTest < Minitest::Test
                    "YES_TEXT" => '"text"', "YES_PIECES" => '"ab"', "YES_HEREDOC" => '"one\ntwo\n"', "YES_TOP" => "4", "YES_INCLUDED" => "6",
                    "YES_SIGN" => "-5", "YES_RATIO" => "(1/3)", "YES_AROUND" => "6" }, out.to_h.except("YES_OTHER"))
     no = found.select { |name, _| name.start_with?("NO_") }
-    assert_equal 25, no.size
+    assert_equal 26, no.size
     assert_equal ["NOT"], no.values.uniq, no.reject { |_, value| value == "NOT" }.inspect
     refute_match(/sk_live/, found.to_s)
   end
