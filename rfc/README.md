@@ -25,5 +25,6 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0017](0017-search-limit-values.md) | An app can search a field's limits only | accepted |
 | [0018](0018-minor-versions-before-1-0.md) | Before 1.0, a new feature bumps the minor version | accepted |
 | [0019](0019-where-a-flows-values-come-from.md) | A flow's contract says where each value comes from | accepted |
+| [0020](0020-what-a-caller-passes.md) | A module says what a caller passes | accepted |
 | [0021](0021-pnk-help-and-shared-constants.md) | `pnk help`, and a shared constant left in one class's file | accepted |
 | [0022](0022-what-a-contract-file-holds.md) | Which constants a contract file records, and where the files go | accepted |
