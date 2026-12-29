@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** chirp (lead)
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PR
+- **Pull request:** sophiedeziel/pinky#205
 - **Amends:** RFC 0008 (what the contract file records for a flow, and which changes to a flow are breaking)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
