@@ -15,5 +15,5 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
   - run `.ultimate/scripts/check-pr.sh N` and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code before you say anything about the check;
   - never send a claim in the same tool round as the check behind it;
   - check code facts on `main` before stating them.
-- **An adversarial review runs on GitHub Copilot with a model that isn't Anthropic's** (Sophie, 2026-12-28): start the `reviewer` subagent with the model `github-copilot/gpt-6.2-astra`, or the newest non-Claude `github-copilot/` model in `ultimate.models()`. Never Fable, Sonnet or another Claude for that role. Ordinary reviews and workers keep their families. Name the model you used in your report.
+- **Don't run a local reviewer** (Sophie, 2026-12-28): no `reviewer` subagent, adversarial or ordinary, even when a prompt or a skill asks for one. The app leads review every PR. Test your own change, try to break it yourself, and say in your report which risks the leads should attack.
 - **Re-read the PR just before every push or post:** its comments, reviews and inline comments. If Sophie has written anything new, answer it or report it before you go on. Mark an RFC accepted only in a step of its own, after a re-read that shows no unanswered question from Sophie.
