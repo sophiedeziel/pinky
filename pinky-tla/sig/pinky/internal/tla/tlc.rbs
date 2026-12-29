@@ -18,6 +18,7 @@ module Pinky
         FINISHED: Integer
         FALSE_ASSUME: Integer
         PASSED: Integer
+        COUNTED: Regexp
         FOUND: Hash[Integer, Symbol]
 
         @tools: Tools
@@ -28,7 +29,8 @@ module Pinky
         private
 
         def judge: (Process::Status status, Messages messages) -> Result?
-        def saw_everything?: (Messages messages) -> bool
+        def found: (Messages messages) -> Integer?
+        def nothing_found?: (Messages messages) -> bool
         def reason: (Messages messages, String err) -> String
         def unread?: (Messages messages) -> bool
         def next_step: (Messages messages) -> String

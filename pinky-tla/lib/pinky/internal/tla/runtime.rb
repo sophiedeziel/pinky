@@ -35,14 +35,14 @@ module Pinky
           return there if there
 
           download = DOWNLOADS.fetch(machine) do
-            raise NoAnswer.new("Pinky has no Java to fetch for this machine (#{machine}).", "install Java #{Java::OLDEST} or later yourself.")
+            raise NoAnswer.new("Pinky has no Java to fetch for this machine (#{machine}).", "#{Java::INSTALL}.")
           end
           FileUtils.mkdir_p(File.dirname(folder))
           # Beside the folder, so that it takes its place in one move: a fetch that was stopped is never found.
           Dir.mktmpdir("fetching-", File.dirname(folder)) { |fresh| put_in_place(unpack(download, fresh, fetch), folder) }
-          working(folder) or raise NoAnswer.new("The Java that was fetched into #{folder} doesn't work here.", "remove that folder, and install Java yourself.")
+          working(folder) or raise NoAnswer.new("The Java that was fetched into #{folder} doesn't work here.", "remove that folder, and #{Java::INSTALL}.")
         rescue SystemCallError => e
-          raise NoAnswer.new("Java couldn't be kept in #{folder}: #{e.message}.", "correct that, then try again, or install Java yourself.")
+          raise NoAnswer.new("Java couldn't be kept in #{folder}: #{e.message}.", "correct that, then try again, or #{Java::INSTALL}.")
         end
 
         # Where the cache of the person who runs the check is: a machine needs one, whatever its number of apps.

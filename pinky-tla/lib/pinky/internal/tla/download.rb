@@ -55,11 +55,11 @@ module Pinky
           return if found == sha256
 
           raise NoAnswer.new("#{url} isn't the file that Pinky expects, so it was thrown away. Its SHA-256 is\n  #{found}\nand should be\n  #{sha256}",
-                             "don't use that file. Try again, and if it happens again, tell Pinky's maintainers, or install Java yourself.")
+                             "don't use that file. Try again, and if it happens again, tell Pinky's maintainers, or #{Java::INSTALL}.")
         end
 
         def failed(problem)
-          raise NoAnswer.new("#{url} couldn't be fetched: #{problem}.", "check the network, then try again, or install Java yourself.")
+          raise NoAnswer.new("#{url} couldn't be fetched: #{problem}.", "check the network, then try again, or #{Java::INSTALL}.")
         end
       end
 

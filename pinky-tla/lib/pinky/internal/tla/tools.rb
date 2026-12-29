@@ -53,7 +53,7 @@ module Pinky
         def check_jar
           return if File.file?(@jar) && Digest::SHA256.file(@jar).hexdigest == SHA256
 
-          raise NoAnswer.new("#{@jar} isn't the TLC that came with Pinky, so it wasn't run.", "install pinky-tla again.")
+          raise NoAnswer.new("#{@jar} isn't the TLC that came with Pinky, so it wasn't run.", "run bundle pristine pinky-tla, which puts the gem's own files back.")
         end
 
         def check_spec(spec)

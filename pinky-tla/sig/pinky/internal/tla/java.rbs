@@ -8,6 +8,7 @@ module Pinky
         end
 
         OLDEST: Integer
+        INSTALL: String
         PATIENCE: Integer
 
         attr_reader program: String
@@ -16,7 +17,8 @@ module Pinky
         def self.new: (program: String, version: Integer) -> instance
         def self.find: (?env: _Environment, ?fetched: Array[String]) -> Java
         def self.try: (String program) -> (Java | String)
-        def self.candidates: (_Environment env, Array[String] fetched) -> Array[String]
+        def self.candidates: (_Environment env, String home, Array[String] fetched) -> Array[String]
+        def self.unusable: (String home) -> String
       end
     end
   end

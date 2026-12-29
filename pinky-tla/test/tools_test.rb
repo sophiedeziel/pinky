@@ -16,7 +16,7 @@ class ToolsTest < Minitest::Test
   def test_a_jar_that_was_changed_or_is_missing_is_not_run
     changed = write("changed.jar", "#{File.binread(TLA::Tools::JAR)} ")
 
-    [changed, path("missing.jar")].each { |jar| assert_no_answer(/isn't the TLC that came with Pinky, so it wasn't run/) { run_with(jar) } }
+    [changed, path("missing.jar")].each { |jar| assert_no_answer(/so it wasn't run\.\nNext: run bundle pristine pinky-tla/) { run_with(jar) } }
   end
 
   def test_its_page_names_the_same_fingerprint
