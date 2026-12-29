@@ -513,7 +513,7 @@ class ProofOfTextsTest < Minitest::Test
   end
 
   def test_an_id_is_followed
-    assert claim(Posts, "the author stays").proved?
+    assert every_step_proved?(claim(Posts, "the author stays"))
   end
 
   def test_the_characters_of_a_text_are_not

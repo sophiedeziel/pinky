@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#36
 - **Amends:** RFC 0001, RFC 0005, RFC 0007 and RFC 0008 (the cross-app gate is removed)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
-  2026-12-24) · accepted 2026-12-24 (merged as PR #36)
+  2026-12-24) · accepted 2026-12-24 (merged as PR #36) ·
+  amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC)
 
 ## Summary
 
@@ -48,8 +49,9 @@ the word "gate", because they record what was said at the time.
 **Catching a weakened guarantee** takes three steps, none of which reads an app's repository:
 
 1. **Pinky's CI** runs its example apps and test domains, as they are on `main`, with the libraries of `main` and with
-   those of the PR, and compares the contracts. A weakening that no accepted RFC lists refuses the PR. A PR that changes
-   a library can't change an existing example, so it can't hide its own weakening.
+   those of the PR, and compares the contracts. A weakening that no accepted RFC lists refuses the PR, except a fix
+   that corrects a wrong level (RFC 0018). A PR that changes a library can't change an existing example, so it can't
+   hide its own weakening.
 2. **The changelog** lists every weakening under Breaking.
 3. **The app** reads the Upgrading section, updates Pinky, runs its own tests, runs `pnk check`, then runs `pnk diff`
    against the contract files it kept from before.
