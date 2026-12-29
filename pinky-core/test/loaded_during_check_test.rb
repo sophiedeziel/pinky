@@ -274,6 +274,20 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_equal ["proved", "kept"], run_app(format(APP, type: "String", given: '"a"', score:, load: "")).values_at(0, 2)
   end
 
+  # chirp's (#229): the lines that a person reads keep what broke the rule, also a message of the app's own that starts as
+  # the sentence about the level does. That sentence goes: the rule no longer has that level.
+  def test_what_broke_a_rule_stays_in_its_problems_when_there_is_no_answer
+    { "-1" => /broke the rule "nonnegative score"/, 'raise(Pinky::Violation, "It is not the season.")' => /It is not the season/ }.each do |score, broke|
+      later = later_rule("module Lazy\nend\n", score, "require", report: <<~RUBY)
+        said = result.levels.rules.first.problems
+        puts said.join(" ").tr("\\n", " "), said.any? { |one| one.start_with?("It is checked at runtime only") }
+      RUBY
+
+      assert_match(broke, later[2], score)
+      assert_equal "false", later[3], score
+    end
+  end
+
   def test_the_apps_own_tracepoint_is_still_refused
     %w[line script_compiled].each do |event|
       app = "TracePoint.new(:#{event}) {}.enable\n#{format(APP, type: "String", given: '"a"', score: "0", load: "")}"
