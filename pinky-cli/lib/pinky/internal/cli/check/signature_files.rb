@@ -28,7 +28,7 @@ module Pinky
             verdict.wrote(Signatures.update(App.folder, @modules, removed: removed || []))
           rescue Violation, StandardError, ScriptError => e
             problem, next_step = Check.told(e, "correct that, then run pnk check again.")
-            verdict.unwritten("Every rule passes, but the signatures in #{Signatures::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")
+            verdict.not_written("Every rule passes, but the signatures in #{Signatures::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")
           end
         end
       end

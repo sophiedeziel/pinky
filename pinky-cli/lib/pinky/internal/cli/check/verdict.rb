@@ -27,6 +27,9 @@ module Pinky
           # What the check wrote in sig/pinky/, or nil when it didn't pass.
           attr_reader :signatures
 
+          # Why the files of a check that passes couldn't be written, or nil: the command didn't do what was asked.
+          attr_reader :unwritten
+
           def initialize(checks, unloaded)
             @checks = checks
             @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
@@ -38,8 +41,7 @@ module Pinky
             @problems += [outdated(signatures)] if signatures.stale?
           end
 
-          # Says why the files of a check that passes couldn't be written: the command didn't do what was asked.
-          def unwritten(reason) = @unwritten = reason
+          def not_written(reason) = @unwritten = reason
 
           def code
             return FOUND if @problems.any?

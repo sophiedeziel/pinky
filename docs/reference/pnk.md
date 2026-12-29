@@ -83,6 +83,7 @@ Problem 1. A rule breaks: a pass never has fewer than zero rides left (Passes::U
   Next: the guard "the pass has enough rides" let this call through: tighten it.
 
 The check failed: 1 problem, listed above.
+The signatures weren't compared with the code, since only a check that passes does that.
 Next: correct Problem 1, then run pnk check again.
 ```
 
@@ -111,7 +112,9 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, a machine without Z3, a file in `sig/pinky/` that Pinky didn't write, where
-it needs to write one, and a link in place of the folder `sig/` or `sig/pinky/`: what is behind it may be another app's.
+it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`, since what is behind it may be another app's,
+and two modules whose signatures would be in one file, such as `PDFExport` and `PdfExport`. That is refused with `MODULE`
+too, whichever two they are.
 
 ### The signatures it writes
 
@@ -141,7 +144,8 @@ Next: review the change in Problem 1, then run pnk check again.
   `pnk check`.
 - **`git diff` doesn't show a new file,** such as that of a module you renamed. When there is one, the report says to read it.
 - **A missing file is written, and fails nothing.** A file whose module is gone is removed, and fails that run.
-- **A check that finds another problem, or has no answer, writes nothing.** Correct that first.
+- **A check that finds another problem, or has no answer, writes nothing.** The report then says that the signatures weren't
+  compared, so they may be out of date. Correct the other problem first.
 - **With `MODULE`,** only that module's file is compared and written, and none is removed. The files of the other modules
   may then be out of date, and the check doesn't say so. Run `pnk check` without `MODULE` before Steep.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods

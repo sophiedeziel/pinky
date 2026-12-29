@@ -6,6 +6,10 @@ module Pinky
       module Check
         # What a check prints. What has to be corrected comes last, with the verdict, where a terminal leaves the reader.
         class Report
+          # Someone who runs a type checker next may read an old file (storefront, on #275).
+          NOT_COMPARED = "The signatures weren't compared with the code, since only a check that passes does that."
+          private_constant :NOT_COMPARED
+
           def initialize(verdict)
             @verdict = verdict
           end
@@ -112,10 +116,11 @@ module Pinky
             end
             if found.any?
               after = " What was never seen may come from the same mistake, so look at it after." if @verdict.never_seen.any?
-              return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}",
+              return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}", NOT_COMPARED,
                       "Next: correct Problem 1, then run pnk check again.#{after}"].join("\n")
             end
-            return "The check has no answer." if unsure
+            # When every rule passes and a file can't be written, they were compared.
+            return ["The check has no answer.", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
 
             "The check passed#{to_look_at}.#{created} No contract file is written: this version of pnk doesn't write them yet."
           end

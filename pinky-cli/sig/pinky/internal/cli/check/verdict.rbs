@@ -26,11 +26,11 @@ module Pinky
           attr_reader checks: Array[Checked]
           attr_reader problems: Array[Problem]
           attr_reader signatures: Signatures::Written?
-          @unwritten: String?
+          attr_reader unwritten: String?
 
           def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
           def wrote: (Signatures::Written signatures) -> void
-          def unwritten: (String reason) -> void
+          def not_written: (String reason) -> void
           def code: () -> Integer
           def no_answer: () -> String?
           def never_seen: () -> Array[Vacuous]

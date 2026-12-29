@@ -87,10 +87,12 @@ class CheckTest < Minitest::Test
     write(PASSES, "# Written by Pinky, long ago\n")
     whole = read(USE)
     change(USE, GUARD, "#{GUARD} + 1")
-    refute_match(/signatures/, assert_code(1, /The check failed: 1 problem/))
+    not_compared = "The signatures weren't compared with the code, since only a check that passes does that."
+    assert_code(1, /^The check failed: 1 problem, listed above\.\n#{not_compared}\nNext: correct Problem 1/)
+    assert_equal "# Written by Pinky, long ago\n", read(PASSES)
     write(USE, whole)
     loads_during_the_proof
-    assert_code(2, /No level in this report can be trusted/)
+    assert_match(/No level in this report can be trusted/, assert_code(2, /^The check has no answer\.\n#{not_compared}$/))
     assert_equal "# Written by Pinky, long ago\n", read(PASSES)
   end
 
@@ -172,7 +174,7 @@ class CheckTest < Minitest::Test
   def test_signatures_that_cannot_be_written_are_no_answer
     write("sig", "a file\n")
 
-    assert_code(2, %r{Every rule passes, but the signatures in sig/pinky/ can't be written: .*\.\nNext: correct that})
+    refute_match(/compared/, assert_code(2, %r{Every rule passes, but the signatures in sig/pinky/ can't be written: .*\.\nNext: correct that}))
     assert_equal "a file\n", read("sig")
   end
 
@@ -213,7 +215,7 @@ class CheckTest < Minitest::Test
       1. Passes.issue(rides: 1) # creates pass_1
       2. Passes.use_rides(pass_id: pass_1, rides: 2)
     TEXT
-    assert_match(/^The check failed: 1 problem, listed above\.\nNext: correct Problem 1, then run pnk check again\..*\n\z/, said)
+    assert_match(/^The check failed: 1 problem, listed above\.\n.*\nNext: correct Problem 1, then run pnk check again\..*\n\z/, said)
   end
 
   # From building #27: a refusal that no rule names is part of no rule's level.

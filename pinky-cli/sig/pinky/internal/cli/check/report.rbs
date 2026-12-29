@@ -3,6 +3,8 @@ module Pinky
     module CLI
       module Check
         class Report
+          NOT_COMPARED: String
+
           @verdict: Verdict
 
           def initialize: (Verdict verdict) -> void
