@@ -1,0 +1,155 @@
+module Pinky
+  module Internal
+    class Contract < Data
+      FORMAT: Integer
+
+      # A value that the search tried, as JSON holds it.
+      type tried = Integer | String
+
+      attr_reader format: Integer
+      attr_reader module: String
+      attr_reader calls: Array[Call]
+      attr_reader rules: Array[Rule]
+      attr_reader search: Search
+      attr_reader constants: Array[Constant]
+      attr_reader aggregates: Array[Aggregate]
+      attr_reader events: Array[Event]
+
+      def self.new: (format: Integer, module: String, calls: Array[Call], rules: Array[Rule], search: Search, constants: Array[Constant], aggregates: Array[Aggregate], events: Array[Event]) -> instance
+      def self.write: (Array[Check] checks, ?before: Hash[String, String]) -> Hash[String, Contract]
+      def self.read: (String text, String name) -> Contract
+      def self.in?: (::Module declared, Pinky::Module mod) -> bool
+      def to_s: () -> String
+
+      class Call < Data
+        attr_reader name: String
+        attr_reader kind: String
+        attr_reader to: String
+        attr_reader inputs: Array[Field]
+        attr_reader answers: Array[Field]
+        attr_reader guards: Array[Guard]
+        attr_reader refusals: Array[String]
+        attr_reader parts: Array[Part]?
+
+        def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?) -> instance
+      end
+
+      class Field < Data
+        attr_reader name: String
+        attr_reader type: String
+        attr_reader of: String?
+        attr_reader min: Integer?
+        attr_reader max: Integer?
+        attr_reader tried: Array[tried]?
+        attr_reader not_allowed: Array[tried]?
+
+        def self.new: (name: String, type: String, of: String?, min: Integer?, max: Integer?, tried: Array[tried]?, not_allowed: Array[tried]?) -> instance
+        def with: (?name: String, ?of: String?, ?min: Integer?, ?max: Integer?, ?tried: Array[tried]?, ?not_allowed: Array[tried]?) -> instance
+      end
+
+      class Guard < Data
+        attr_reader operation: String
+        attr_reader sentence: String
+        attr_reader refusal: String
+        attr_reader statuses: Array[String]?
+
+        def self.new: (operation: String, sentence: String, refusal: String, statuses: Array[String]?) -> instance
+      end
+
+      class Part < Data
+        attr_reader operation: String
+        attr_reader takes: Array[Taken]
+
+        def self.new: (operation: String, takes: Array[Taken]) -> instance
+      end
+
+      class Taken < Data
+        attr_reader name: String
+        attr_reader from: String
+        attr_reader input: String?
+        attr_reader part: Integer?
+        attr_reader answer: String?
+
+        def self.new: (name: String, from: String, input: String?, part: Integer?, answer: String?) -> instance
+        def with: (name: String) -> instance
+      end
+
+      class Rule < Data
+        attr_reader on: String
+        attr_reader kind: String
+        attr_reader sentence: String
+        attr_reader level: String
+        attr_reader refusal: String?
+        attr_reader accept: String?
+        attr_reader because: String?
+
+        def self.new: (on: String, kind: String, sentence: String, level: String, refusal: String?, accept: String?, because: String?) -> instance
+      end
+
+      class Search < Data
+        attr_reader steps: Integer
+        attr_reader per_kind: Integer
+        attr_reader states: Integer
+        attr_reader values: String
+        attr_reader exhausted: bool
+        attr_reader steps_covered: Integer
+
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer) -> instance
+      end
+
+      class Constant < Data
+        attr_reader name: String
+        attr_reader value: String
+
+        def self.new: (name: String, value: String) -> instance
+      end
+
+      class Aggregate < Data
+        attr_reader name: String
+        attr_reader fields: Array[Field]
+        attr_reader machine: Machine?
+
+        def self.new: (name: String, fields: Array[Field], machine: Machine?) -> instance
+      end
+
+      class Machine < Data
+        attr_reader name: String
+        attr_reader refusal: String
+        attr_reader moves: Array[Move]
+
+        def self.new: (name: String, refusal: String, moves: Array[Move]) -> instance
+      end
+
+      class Move < Data
+        attr_reader event: String
+        attr_reader from: String?
+        attr_reader to: String?
+        attr_reader refusal: String?
+
+        def self.new: (event: String, from: String?, to: String?, refusal: String?) -> instance
+      end
+
+      class Event < Data
+        attr_reader name: String
+        attr_reader fields: Array[Field]
+
+        def self.new: (name: String, fields: Array[Field]) -> instance
+      end
+
+      class Check < Data
+        attr_reader modules: Array[::Module & Pinky::Module]
+        attr_reader search: Internal::Search::Result
+        attr_reader proof: Proof::Result
+
+        def self.new: (modules: Array[::Module & Pinky::Module], search: Internal::Search::Result, proof: Proof::Result) -> instance
+      end
+
+      class NotPassed < StandardError
+      end
+
+      class Unreadable < StandardError
+        def initialize: (String problem, String next_step) -> void
+      end
+    end
+  end
+end

@@ -196,7 +196,8 @@ module Pinky
         scratch = unseeded
         changed = unchanged
         @operations.each do |operation|
-          calls(operation, system).each do |values|
+          given = calls(operation, system)
+          given.each do |values|
             id, accepted = play(operation, system, streams, values, steps)
             next unless accepted
 
@@ -209,9 +210,11 @@ module Pinky
 
             yield after(system, streams, id, accepted), taken(steps, operation, values)
           end
+          @record.tried(operation, given)
         end
         @flows.each do |flow|
-          flow_calls(flow, system).each do |values|
+          given = flow_calls(flow, system)
+          given.each do |values|
             run = taken(steps, flow, values)
             change = play_flow(flow, system, streams, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, streams) } }
             next unless change
@@ -219,6 +222,7 @@ module Pinky
             @accepted << flow
             yield change.from(system, streams), run
           end
+          @record.tried(flow, given)
         end
       end
 

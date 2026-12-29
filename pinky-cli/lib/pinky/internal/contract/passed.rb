@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    class Contract
+      # Whether a check passed, so that its contract may be written (RFC 0008: "Pinky writes it, from the code, when a check
+      # passes"). Every rule must reach its level, and neither search may have found anything: a guard that refuses for no
+      # rule is a finding, and no rule's level shows it.
+      #
+      # Something that was never seen fails nothing by itself, as Levels#pass? says.
+      module Passed
+        def self.check(check)
+          judged_on(check)
+          found = [check.search, check.proof.search].flat_map(&:findings).first
+          # What the search and the levels say ends with a next step already.
+          raise NotPassed, "The check found a problem, so no contract is written: #{found.message}" if found
+
+          failed = check.proof.levels.rules.find { |rule| check.modules.any? { |mod| Contract.in?(rule.on, mod) } && !rule.pass? }
+          return unless failed
+
+          raise NotPassed, "A rule of #{failed.on} doesn't pass, so no contract is written: #{failed.sentence}\n#{told(failed)}"
+        end
+
+        # A level that this version doesn't know comes with no problem of its own, and some reasons have no next step.
+        def self.told(rule)
+          said = rule.problems.empty? ? "It is #{rule.words}." : rule.problems.join("\n")
+          said.lines.last.to_s.start_with?("Next: ") ? said : "#{said}\nNext: change the code so that the rule reaches its level, or accept a lower one beside the rule."
+        end
+        private_class_method :told
+
+        # The levels say what search they rest on. Another one's bounds beside them would be a false claim.
+        def self.judged_on(check)
+          search = check.search
+          judged = check.proof.levels.search
+          return if [judged.steps, judged.per_kind, judged.states, judged.exhausted, judged.covered] ==
+                    [search.bounds.steps, search.bounds.per_kind, search.states, search.exhausted, search.steps_covered]
+
+          raise ArgumentError, "the levels rest on another search than the one given.\n" \
+                               "Next: give Proof.run this search, with levels:."
+        end
+        private_class_method :judged_on
+      end
+
+      # Whether a class is one of the module's own.
+      def self.in?(declared, mod) = declared.name.to_s.rpartition("::").first == mod.name
+    end
+  end
+end

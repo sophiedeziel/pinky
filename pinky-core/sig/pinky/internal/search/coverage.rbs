@@ -1,6 +1,9 @@
 module Pinky
   module Internal
     class Search
+      # The values that each input was given, by its name, for each operation and flow that was called.
+      type tried = Hash[singleton(Operation) | singleton(Flow), Hash[Symbol, Array[field_value]]]
+
       class Coverage < Data
         attr_reader created: Array[kind]
         attr_reader statuses: Array[[kind, Symbol]]
@@ -10,8 +13,9 @@ module Pinky
         attr_reader broken: Array[Rule | Machine]
         attr_reader full: Array[[singleton(Operation) | singleton(Flow), kind]]
         attr_reader deeper: bool
+        attr_reader tried: tried
 
-        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine], full: Array[[singleton(Operation) | singleton(Flow), kind]], deeper: bool) -> instance
+        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine], full: Array[[singleton(Operation) | singleton(Flow), kind]], deeper: bool, tried: tried) -> instance
       end
 
       class Recorder
@@ -23,9 +27,11 @@ module Pinky
         @broken: Set[Rule | Machine]
         @full: Set[[singleton(Operation) | singleton(Flow), kind]]
         @deeper: bool
+        @tried: tried
 
         def initialize: () -> void
         def deeper: () -> void
+        def tried: (singleton(Operation) | singleton(Flow) called, Array[Hash[Symbol, field_value]] calls) -> void
         def broke: (Array[Rule | Machine] rules) -> void
         def full: (singleton(Operation) | singleton(Flow) called, kind kind) -> void
         def accepted: (*(singleton(Operation) | singleton(Flow)) called) -> void

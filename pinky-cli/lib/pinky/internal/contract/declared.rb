@@ -1,0 +1,254 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    class Contract
+      # Makes the contract of one module, from what it declares and what a check that passed found out.
+      class Declared
+        # What a search tries when its bounds don't say (RFC 0012). RFC 0017 lets them say it (#133).
+        VALUES = "field_limits_and_samples"
+        # The numbers whose text is the same everywhere. A class of the app's own may write anything.
+        NUMBERS = %w[Integer Float Rational Complex BigDecimal].freeze
+        # A rule as the app wrote it, and what declares it.
+        Written = Data.define(:on, :kind, :rule)
+        private_constant :VALUES, :NUMBERS, :Written
+
+        # `before` is the module's contract from the file there is, or nil.
+        def initialize(mod, check, before)
+          @module = mod
+          @check = check
+          @remembered = (before&.calls || []).to_h { |call| [call.name, call.inputs] }
+        end
+
+        def contract
+          Contract.new(format: FORMAT, module: @module.name.to_s, calls: calls.sort_by(&:name), rules:, search:,
+                       constants: constants(@module, @module.__send__(:inside)).sort_by(&:name),
+                       aggregates: classes(Pinky::Aggregate).map { |kind| aggregate(kind) },
+                       events: classes(Pinky::Event).map { |event| Event.new(name: short(event), fields: event.fields.map { |field| field(field) }) })
+        end
+
+        private
+
+        # The module's classes under `base`, by name, so that the order files were loaded in doesn't matter. Another name
+        # for a class adds nothing.
+        def classes(base)
+          @module.__send__(:inside).uniq.sort.filter_map do |constant|
+            found = @module.const_get(constant, false) if @module.const_defined?(constant, false)
+            found if found.is_a?(::Class) && found < base && found.name == "#{@module}::#{constant}"
+          end
+        end
+
+        def calls
+          @module.exposes.map { |name| call(name, "everyone") } + @module.exposes(to: :flows).map { |name| call(name, "flows") }
+        end
+
+        def call(name, to)
+          called = @module.__send__(:operation, name)
+          if called < Pinky::Operation then operation(name.name, to, called)
+          elsif called < Pinky::Flow then flow(name.name, to, called)
+          else listing(name.name, to, called)
+          end
+        end
+
+        def operation(name, to, operation)
+          Declaration.check(operation)
+          part = Internal::Part.new(operation:, renames: {})
+          Call.new(name:, kind: "operation", to:, inputs: to == "flows" ? part.needs.map { |field| field(field) } : inputs(name, operation, part.needs), answers: answers(operation),
+                   guards: guards(operation), parts: nil,
+                   refusals: in_order(["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *guards(operation).map(&:refusal)]))
+        end
+
+        def listing(name, to, listing)
+          ListingDeclaration.check(listing)
+          id = field(Internal::Field.own_id(listing.aggregate))
+          Call.new(name:, kind: "listing", to:, inputs: listing.input.fields.map { |field| field(field) },
+                   answers: [id, *shown(listing.aggregate, listing.answers)], guards: [], refusals: ["invalid_input"], parts: nil)
+        end
+
+        def flow(name, to, flow)
+          plan = flow.plan
+          parts = parts(flow)
+          answers = flow.parts.flat_map { |part| answers(part.operation).map { |field| field.with(name: part.ours(field.name.to_sym).name) } }
+          Call.new(name:, kind: "flow", to:, inputs: inputs(name, flow, plan.input.fields),
+                   # Of two parts that answer one name, the later one gives its value.
+                   answers: answers.to_h { |field| [field.name, field] }.values,
+                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: in_order(["invalid_input", *part_refusals(flow, parts)]), parts:)
+        end
+
+        # Where each part's inputs come from. A value that a part answers takes the place of any other of that name, the
+        # caller's too, as FlowRun does it.
+        def parts(flow)
+          answered = nothing_answered
+          flow.parts.each_with_index.map do |part, at|
+            operation = part.operation
+            takes = part.needs.map do |field|
+              ours = part.ours(field.name)
+              source = answered[ours] || Taken.new(name: "", from: "caller", input: ours.name, part: nil, answer: nil)
+              source.with(name: field.name.name)
+            end
+            answers(operation).each do |field|
+              answered[part.ours(field.name.to_sym)] = Taken.new(name: "", from: operation.name.to_s, input: nil, part: at + 1, answer: field.name)
+            end
+            Part.new(operation: operation.name.to_s, takes:)
+          end
+        end
+
+        # What the parts can refuse with, once the flow's own input is judged. A part judges again what an earlier part
+        # answered, and that can only fail when it may not fit. An aggregate that an earlier part has found or made exists.
+        def part_refusals(flow, parts)
+          exist = nothing_found
+          flow.parts.zip(parts).flat_map do |part, recorded|
+            operation = part.operation
+            sources = part.needs.zip(recorded&.takes || []).to_h
+            misfit = sources.any? { |field, taken| taken&.part && !fits?(flow, taken, field) }
+            own = sources[operation.id_field]&.with(name: "")
+            known = own.nil? || made?(flow, own, operation.id_field) || exist.include?([operation.aggregate, own])
+            exist << [operation.aggregate, own] if own
+            [*(misfit ? ["invalid_input"] : []), *(known ? [] : ["not_found"]), *guards(operation).map(&:refusal)]
+          end
+        end
+
+        # Before the first part. Each is a method, so that the variable it starts has its type.
+        def nothing_answered = {}
+        def nothing_found = []
+
+        # Whether what an earlier part answers always fits this field: it has the type, and is of the right kind. A limit
+        # is judged on the value, so nothing is said about it here.
+        def fits?(flow, taken, field)
+          source = source_of(flow, taken)
+          !source.nil? && source.type == field.type.to_s && (field.kind.nil? || source.of == field.kind&.name) && field.min.nil? && field.max.nil?
+        end
+
+        # Whether this id is the one an earlier part answers of its own aggregate, which exists then.
+        def made?(flow, taken, field) = !taken.part.nil? && fits?(flow, taken, field)
+
+        def source_of(flow, taken)
+          at = taken.part or return
+          answers(flow.parts.fetch(at - 1).operation).find { |field| field.name == taken.answer }
+        end
+
+        # The codes in the order they are judged. One code twice in a row says nothing more.
+        def in_order(codes) = codes.chunk_while { |one, other| one == other }.map(&:first)
+
+        # The machine's own guard first, when some status lets no event of the operation happen, then those of the app.
+        def guards(operation)
+          written = operation.guards.map { |guard| Guard.new(operation: operation.name.to_s, sentence: guard.sentence, refusal: guard.refusal.name, statuses: nil) }
+          machine = operation.aggregate.machine
+          return written unless machine && operation.verb == :changes
+
+          allowed = machine.statuses.select { |status| operation.emits.any? { |event| machine.allows?(status, event) } }
+          return written if allowed == machine.statuses
+
+          code, = machine.refusal_for(operation.emits.fetch(0))
+          [Guard.new(operation: operation.name.to_s, sentence: "the #{Names.words(operation.aggregate)}'s #{machine.name} allows it",
+                     refusal: code.name, statuses: allowed.map(&:name).sort), *written]
+        end
+
+        # What a call of the operation answers with: its id, unless it reads, then what it declares.
+        def answers(operation)
+          return shown(operation.aggregate, operation.answers) if operation.verb == :reads
+
+          fields = operation.emits.flat_map(&:fields).to_h { |field| [field.name, field] }
+          [field(operation.id_field), *operation.answers.keys.map { |name| answered(name, fields.fetch(name).type.to_s) }]
+        end
+
+        # What a read or a listing shows of an aggregate: its fields and its status, or what its own methods compute.
+        def shown(aggregate, answers)
+          types = aggregate.fields.to_h { |field| [field.name, field.type.to_s] }
+          answers.map { |name, typed| answered(name, typed ? typed.type.to_s : types.fetch(name, "Symbol")) }
+        end
+
+        def answered(name, type) = Field.new(name: name.name, type:, of: nil, min: nil, max: nil, tried: nil, not_allowed: nil)
+
+        def field(field) = answered(field.name, field.type.to_s).with(of: field.kind&.name, min: field.min, max: field.max)
+
+        # The inputs with what the search tried for each, and what it remembers: a value that was tried once and that the
+        # limits no longer allow stays, so that it is missed if they allow it again (RFC 0016, "The ratchet").
+        def inputs(name, called, fields)
+          tried = @check.search.coverage.tried[called]
+          fields.map do |field|
+            next field(field) if field.type == Id
+
+            values = (tried&.fetch(field.name) || []).map { |value| value.is_a?(Integer) ? value : value.to_s }
+            known = @remembered.fetch(name, []).find { |input| input.name == field.name.name && input.type == field.type.to_s }
+            kept = ([*known&.tried, *known&.not_allowed] - values).select { |value| field.problem(value) }
+            field(field).with(tried: values, not_allowed: (kept.uniq.sort_by { |value| value.is_a?(Integer) ? value : 0 } if kept.any?))
+          end
+        end
+
+        # Every rule that the module declares, each with its level. One that the check says nothing about is a bug.
+        def rules
+          known = @check.proof.levels.rules
+          declared.map do |declared|
+            on, kind, rule = declared.on, declared.kind, declared.rule
+            found = known.find { |guarantee| guarantee.on == on && guarantee.rule.equal?(rule) }
+            raise ArgumentError, "the check has no level for a rule of #{on}.\nNext: check #{@module} with every module it is linked to." unless found
+
+            Rule.new(on: short(on), kind:, sentence: found.sentence, level: found.level.name, refusal: rule.refusal&.name, accept: found.accept&.name, because: found.because)
+          end.sort_by { |rule| [rule.on, rule.kind, rule.sentence] }
+        end
+
+        def declared
+          aggregates = classes(Pinky::Aggregate).flat_map do |kind|
+            machine = kind.machine
+            invariants = kind.invariants.map { |rule| Written.new(on: kind, kind: "invariant", rule:) }
+            machine ? [*invariants, Written.new(on: kind, kind: "machine", rule: machine)] : invariants
+          end
+          aggregates + [*classes(Pinky::Operation), *classes(Pinky::Flow)].flat_map { |on| on.postconditions.map { |rule| Written.new(on:, kind: "postcondition", rule:) } }
+        end
+
+        def search
+          found = @check.search
+          bounds = found.bounds
+          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: found.exhausted,
+                     steps_covered: found.steps_covered)
+        end
+
+        def aggregate(kind)
+          machine = kind.machine
+          Aggregate.new(name: short(kind), fields: kind.fields.map { |field| field(field) }, machine: machine && machine(machine))
+        end
+
+        def machine(machine)
+          moves = machine.moves.map { |move| Move.new(event: short(move.event), from: move.from&.name, to: move.to&.name, refusal: move.refusal&.name) }
+          Machine.new(name: machine.name.name, refusal: machine.refusal.name, moves:)
+        end
+
+        # The constants that are a number, a text or a list of those, in the module and in the classes and modules inside it
+        # (RFC 0016, "Constants and limits, without a spec"). A private one of a class inside isn't seen: Ruby doesn't list
+        # it, and only Pinky's modules note their own.
+        def constants(home, names)
+          names.uniq.flat_map do |name|
+            next [] if home.autoload?(name, false) || !home.const_defined?(name, false)
+
+            value = home.const_get(name, false)
+            if ::Module === value
+              # Another name for a module is followed where it is defined.
+              next value.name == "#{home.name}::#{name}" ? constants(value, value.constants(false)) : []
+            end
+
+            text = constant(value)
+            text ? [Constant.new(name: "#{home.name}::#{name}".delete_prefix("#{@module}::"), value: text)] : []
+          end
+        end
+
+        def constant(value)
+          return single(value) unless ::Array === value
+
+          held = value.map { |one| single(one) }
+          "[#{held.join(", ")}]" if held.all?
+        end
+
+        # String#inspect depends on the machine's locale.
+        def single(value)
+          case value
+          when ::String then Value.utf8?(value) ? JSON.generate(Value.plain(value).encode(Encoding::UTF_8)) : Value.plain(value).dump
+          when ::Numeric then value.inspect if NUMBERS.include?(value.class.name)
+          end
+        end
+
+        def short(named) = named.name.to_s.delete_prefix("#{@module}::")
+      end
+    end
+  end
+end

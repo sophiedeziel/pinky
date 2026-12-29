@@ -1,0 +1,48 @@
+module Pinky
+  module Internal
+    class Contract
+      class Reader
+        # What JSON holds, before anything is known about it.
+        type held = Hash[String, Object]
+
+        class Keys < Hash[String, Object]
+        end
+
+        @text: String
+        @name: String
+
+        def initialize: (String text, String name) -> void
+        def contract: () -> Contract
+
+        private
+
+        def read: (held top) -> Contract
+        def call: (held held) -> Call
+        def fields: (held held, String name) -> Array[Field]
+        def field: (held held) -> Field
+        def guard: (held held) -> Guard
+        def part: (held held) -> Part
+        def taken: (held held) -> Taken
+        def rule: (held held) -> Rule
+        def search: (held held) -> Search
+        def constant: (held held) -> Constant
+        def aggregate: (held held) -> Aggregate
+        def machine: (held held) -> Machine
+        def move: (held held) -> Move
+        def event: (held held) -> Event
+        def object: (Object? value, String place) -> held
+        def only: (held held, String place, Array[String] known) -> void
+        def list: [T] (held held, String name) { (held) -> T } -> Array[T]
+        def once: [T] (Array[T] held, String name) { (T) -> Object } -> Array[T]
+        def text: (held held, String name) -> String
+        def text?: (held held, String name) -> String?
+        def number: (held held, String name) -> Integer
+        def number?: (held held, String name) -> Integer?
+        def one_of: (held held, String name, Array[String] known) -> String
+        def texts: (held held, String name) -> Array[String]
+        def values?: (held held, String name) -> Array[tried]?
+        def wrong: (String problem) -> bot
+      end
+    end
+  end
+end
