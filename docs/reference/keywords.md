@@ -145,6 +145,9 @@ Declares a rule about one aggregate, which must hold after every call.
 | `refusal:`, `next:`, `accept:`, `because:` | Optional: see [Options of guards and rules](#options-of-guards-and-rules). |
 | block | Takes the aggregate, and gives `true` or `false`. |
 
+**Give it a `refusal:` when a guard keeps it:** the code of that guard. Otherwise `pnk check` may call the guard too strict.
+See [`refusal:`](#refusal).
+
 **Example:**
 
 ```ruby
@@ -164,6 +167,8 @@ with the machine's name, which gives the status as a Symbol. Only the machine wr
 
 Pinky derives a guard from it, the **status guard**. When none of the events that an operation emits may happen in the
 current status, the call is refused.
+
+A machine needs an [`evolve`](#evolve) with a line for each of its events, even one without a block.
 
 **Arguments:**
 
@@ -437,6 +442,9 @@ Declares a **postcondition**: a rule about what is true after the call, compared
 | `changes` | `\|before, after, input\|` |
 | `creates` | `\|after, input\|` |
 
+**Give it a `refusal:` when a guard keeps it:** the code of that guard. Otherwise `pnk check` may call the guard too strict.
+See [`refusal:`](#refusal).
+
 **Example:**
 
 ```ruby
@@ -550,6 +558,9 @@ creates is `nil` in `before`.
 
 **Of another module's aggregate,** the block sees only what that module's reads answer, those it exposes to everyone. Here,
 `before.pass.rides_left` works because `Passes` exposes `show_pass`.
+
+**Give it a `refusal:` when a guard keeps it:** the code of that guard. Otherwise `pnk check` may call the guard too strict.
+See [`refusal:`](#refusal).
 
 **Example:** see `part`.
 
