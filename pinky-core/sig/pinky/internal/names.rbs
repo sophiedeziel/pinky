@@ -3,6 +3,7 @@ module Pinky
     module Names
       RESERVED_FOR_INPUTS: Array[Symbol]
       PINKY_REFUSALS: Array[Symbol]
+      RUBYS: Array[String]
 
       def self.check_input: (Symbol name) -> void
       def self.check_refusal: (Symbol code) -> void
@@ -11,6 +12,7 @@ module Pinky
       def self.id_of: (kind aggregate) -> Symbol
       def self.snake: (_ToS name) -> Symbol
       def self.words: (kind kind) -> String
+      def self.state: (kind kind) -> String
       def self.check_sentence: (String sentence) -> void
     end
   end

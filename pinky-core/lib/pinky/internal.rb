@@ -21,6 +21,22 @@ module Pinky
 
     # Runs a listing and returns its answer, whose value is a list of rows. An app calls it through its module.
     def self.list(listing, values, unnamed: [], store: Current.store) = ListingCall.new(listing, store).run(values, unnamed)
+
+    # What a caller passes to an operation, a flow or a listing, in the order a call judges it (RFC 0020). Raises when it
+    # isn't declared whole, as a call does.
+    def self.inputs(called)
+      if called < Operation
+        Declaration.check(called)
+        Part.new(operation: called, renames: {}).needs
+      elsif called < Listing
+        ListingDeclaration.check(called)
+        called.input.fields
+      else
+        # escape: Steep doesn't narrow what is left of the union.
+        flow = (_ = called) #: singleton(Flow)
+        flow.plan.input.fields
+      end
+    end
   end
 end
 

@@ -110,11 +110,11 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 `exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
 holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
 
-**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
-doesn't have, an app with nothing to check, a machine without Z3, a file in `sig/pinky/` that Pinky didn't write, where
-it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`, since what is behind it may be another app's,
-and two modules whose signatures would be in one file, such as `PDFExport` and `PdfExport`. That is refused with `MODULE`
-too, whichever two they are.
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
+`pinky.yaml`, a module that the app doesn't have, an app with nothing to check, a machine without Z3, a file in
+`sig/pinky/` that Pinky didn't write, where it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`,
+since what is behind it may be another app's, and two modules whose signatures would be in one file, such as `PDFExport`
+and `PdfExport`. That is refused with `MODULE` too, whichever two they are.
 
 ### The signatures it writes
 
@@ -232,8 +232,8 @@ count what follows, and say what `:invalid_input` is for.
 | The app is explained, also when `pnk check` would fail on it. The last lines then say how many problems it finds. | 0 |
 | How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
-**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
-doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
+`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
