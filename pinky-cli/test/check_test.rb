@@ -157,7 +157,13 @@ class CheckTest < Minitest::Test
   def test_there_is_no_answer_without_something_to_check
     assert_code(2, /has no module Pases\. Did you mean Passes\?/, "Pases")
     assert_code(2, /takes the name of one module/, "Passes", "Passes")
-    assert_code(2, /takes the name of one module/, "--json")
+    assert_code(2, /takes the name of one module/, "--strict")
+    # RFC 0008 promises it: it isn't an unknown option, and the text report never stands for it.
+    [["--json"], ["Passes", "--json"]].each do |asked|
+      out, err, code = check(*asked)
+      assert_equal [2, ""], [code, out]
+      assert_match(/\Apnk check --json isn't built yet\.\nNext: run pnk check without it/, err)
+    end
     assert_code(2, /Z3 can't be started/, env: { "PATH" => "/nowhere" })
     write("pinky.yml", "search:\n  stats: 3\n")
     assert_code(2, /knows no key stats/)

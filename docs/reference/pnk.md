@@ -101,7 +101,8 @@ error.
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
 
-**It writes no contract file yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**It writes no contract file yet,** and `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)

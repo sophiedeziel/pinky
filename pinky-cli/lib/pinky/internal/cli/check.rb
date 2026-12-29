@@ -23,6 +23,10 @@ module Pinky
 
         # Returns the exit code.
         def self.run(arguments)
+          if arguments.include?("--json")
+            raise Failure.new("pnk check --json isn't built yet.", "run pnk check without it, and read the report or the exit code.")
+          end
+
           name, *rest = arguments
           if rest.any? || name&.start_with?("-")
             raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
