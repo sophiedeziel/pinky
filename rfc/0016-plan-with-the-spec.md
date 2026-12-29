@@ -12,7 +12,8 @@
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
-  #193)
+  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`)
 
 ## Summary
 
@@ -305,12 +306,49 @@ The new ferry can be too small for those already aboard. The person decides that
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
-A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby. If its guard says `<`
-where the spec says `<=`, the report says so:
+A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby. Its event is left out
+here, and so are the event's lines in the `evolve` and the machine of `Sailing`:
+
+```ruby
+class ChangeFerry < Pinky::Operation
+  changes Sailing
+  emits FerryChanged
+  input { field :capacity, Integer, min: 1, max: 500 }
+
+  requires("the new ferry holds everyone aboard", refusal: :too_small) { |sailing, input| sailing.aboard <= input.capacity }
+  ensures("nobody aboard loses their place", refusal: :too_small) { |_before, after, _input| after.aboard <= after.capacity }
+
+  def decide(_sailing, input) = [FerryChanged.new(capacity: input.capacity)]
+end
+```
+
+If its guard says `<` where the spec says `<=`, the report says so:
 
 ```text
 change_ferry: the module refuses with :too_small, and the spec allows it
   from a sailing that is boarding, with capacity 1 and 1 aboard, given capacity: 1
+```
+
+**The design is corrected and approved before any Ruby is written,** and the code is then compared with it. The feature
+above, in order. On 2026-12-29, neither `pnk spec` nor the comparison in `pnk check` is built yet:
+
+```mermaid
+sequenceDiagram
+  actor Person
+  actor Agent
+  participant Pnk as pnk
+  participant TLC
+  Person->>Pnk: pnk spec Crossings, with ChangeFerry added
+  Pnk->>TLC: play every run, within the values of the .cfg, the shortest first
+  TLC-->>Pnk: Schedule, Board, ChangeFerry breaks Sailing_1
+  Pnk-->>Person: that run. Exit code 1
+  Person->>Pnk: pnk spec Crossings, with the line too_small
+  Pnk-->>Person: no rule is broken. Exit code 0
+  Note over Person,Agent: The person approves the spec, and it is merged.<br/>Then an agent writes the code.
+  Agent->>Pnk: pnk check, with ChangeFerry in Ruby
+  Pnk-->>Agent: the module refuses with :too_small, and the spec allows it
+  Agent->>Pnk: pnk check, with the guard corrected
+  Pnk-->>Agent: the row ChangeFerry is done
 ```
 
 **Extending a feature, from the requirement.** Later, the crew needs one place on each ferry. It is tempting to change
@@ -1277,8 +1315,9 @@ ratchet:
 
 A constant can change under a sentence that doesn't: `MAX_TEXT = 280`, `HOTEND_CAP_C = 500`, `FREE_SHIPPING_FROM = 10`.
 With a spec, conformance finds it. Without one, the contract file records the value of each constant of the module that
-is a number, a text, or a list of those, with the limits of its fields and the moves of its machines. **`pnk diff` shows
-what changed, and never judges it,** with or without `--ratchet`.
+is a number, a text, or a list of those, when the code writes that value out, and only the name of any other (RFC 0022).
+It also records the limits of its fields and the moves of its machines. **`pnk diff` shows what changed, and never judges
+it,** with or without `--ratchet`.
 
 #### What conformance can't see
 

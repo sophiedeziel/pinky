@@ -7,6 +7,7 @@
 - **Amends:** RFC 0008 (what the contract file records for a flow, and how a change to a flow is judged)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
   accepted 2026-12-29 (merged as PR #205) ·
+  amended 2026-12-29 by RFC 0024 (when a new order of the parts is breaking) ·
   amended 2026-12-29 by RFC 0025 (renames inside a flow)
 
 ## Summary
@@ -44,6 +45,64 @@ The same thing happens in two more places, and no caller's value is involved in 
 
 This RFC adds no new name.
 
+### An example
+
+This is the second row of the motivation, in code. The quote, the order, their events, the read `ShowOrder` and the
+`exposes` line are left out:
+
+```ruby
+module Shop
+  class Lookup < Pinky::Operation
+    reads Quote
+    input { field :rate, Integer, min: 1 }
+    requires("the rate is no higher than the quote's", refusal: :too_high) { |quote, input| input.rate <= quote.rate }
+    answers :merchant # the change: answers :merchant, :rate
+  end
+
+  class Place < Pinky::Operation
+    creates Order
+    emits OrderPlaced
+    input { field :rate, Integer, min: 1 }
+    def decide(input) = [OrderPlaced.new(rate: input.rate)]
+  end
+
+  class Checkout < Pinky::Flow
+    part Lookup
+    part Place
+  end
+end
+```
+
+The call is the same before and after the change, and is accepted both times:
+
+```ruby
+order = Shop.checkout(quote_id: quote, rate: 3).value[:order_id]
+Shop.show_order(order_id: order).value # {rate: 3} before the change, {rate: 7} after it
+```
+
+The caller sends the same call, and `Place` gets its `rate` from somewhere else:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as Checkout (flow)
+  participant Lookup
+  participant Place
+  Caller->>Flow: checkout(quote_id: q, rate: 3)
+  Flow->>Lookup: quote_id: q, rate: 3
+  alt before: Lookup answers :merchant
+    Lookup-->>Flow: merchant
+    Flow->>Place: rate: 3, from the caller
+    Note over Place: The order stores 3.
+  else after: Lookup answers :merchant, :rate
+    Lookup-->>Flow: merchant, rate: 7
+    Flow->>Place: rate: 7, from Lookup's answer
+    Note over Place: The order stores 7.
+  end
+  Place-->>Flow: accepted
+  Flow-->>Caller: accepted, both times
+```
+
 ### What the contract file records
 
 For each flow, the contract file records its parts, in order, and where these values come from:
@@ -70,9 +129,10 @@ These lines join RFC 0008's table:
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
 another, or from one input to another. Each can make the same call mean something else.
 
-**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. Many swaps change nothing,
-but some do, with every value still coming from where it did. One flow reads a region's tax rate, changes it, and places
-an order. With the change before the read, the same call's total goes from 4250 to 4887.
+**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. It is breaking when two of
+their refusals with different codes changed places (RFC 0024). Many swaps change nothing, but some do, with every value
+still coming from where it did. One flow reads a region's tax rate, changes it, and places an order. With the change
+before the read, the same call's total goes from 4250 to 4887.
 
 **`--ratchet` doesn't fail on a moved value:** this RFC doesn't change RFC 0016's list of what goes backwards, so an app
 that wants one to fail also runs `pnk diff BASE` without `--ratchet`.
@@ -134,7 +194,7 @@ The reasons are under Alternatives, with what each refusal would cost.
 | The flow swaps two of its inputs at a `part` line | breaking: the part takes each one from the other input |
 | An input of a part is renamed, moved or not | breaking: one input is gone, and another is in its place (RFC 0025) |
 | `Lookup` starts answering `merchant`, which no part takes and the flow didn't answer | compatible |
-| Two parts change places, every value comes from where it did, and the refusal codes keep their order | not judged: the new order is shown |
+| Two parts change places, every value comes from where it did, and no two refusals with different codes changed places (RFC 0024) | not judged: the new order is shown |
 
 They are the tests of the comparison, which is #27's work.
 

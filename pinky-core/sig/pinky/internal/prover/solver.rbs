@@ -36,7 +36,7 @@ module Pinky
         def self.open: [T] (?command: String, ?max_work: Integer, ?timeout: Numeric) { (Solver) -> T } -> T
         def initialize: (?command: String, ?max_work: Integer, ?timeout: Numeric) -> void
         # escape: as for Exploration.paths.
-        def paths: (*Symbol unknowns) { (*untyped) -> top } -> Array[Path]
+        def paths: (*Symbol unknowns, ?limits: Array[term]) { (*untyped) -> top } -> Array[Path]
         def ask: (Array[term] conditions, Array[Symbol] unknowns) -> answer
         def close: () -> void
 

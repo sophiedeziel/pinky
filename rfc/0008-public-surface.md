@@ -16,6 +16,9 @@
   amended 2026-12-29 by RFC 0019 (where a flow's values come from) ·
   amended 2026-12-29 by RFC 0020 (what a caller passes) ·
   amended 2026-12-29 by RFC 0021 (`pnk help`) ·
+  amended 2026-12-29 by RFC 0022 (which constants a contract file records, and where the files go) ·
+  amended 2026-12-29 by RFC 0023 (a call that is tried in part) ·
+  amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking) ·
   amended 2026-12-29 by RFC 0025 (renames inside a flow)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
@@ -28,7 +31,7 @@ change breaks a caller or weakens a guarantee. The command line, `pnk`, starts w
 two. Exact formats are left to later RFCs.
 
 The concepts are those of RFC 0004 (the domain model), RFC 0005 (repository and versions), and RFC 0006 (the store) and
-RFC 0007 (verification), both in discussion. If a name changes in the last two, this RFC follows.
+RFC 0007 (verification). If a name changes in the last two, this RFC follows.
 
 ## Motivation
 
@@ -199,6 +202,25 @@ When `ok?` is true, `value` is a hash of what the call answers, or a list of the
 raised. A violation is a bug, so it raises `Pinky::Violation`. Pinky has two refusal codes of its own,
 `:invalid_input` and `:not_found`. All the others belong to the app.
 
+A caller talks to the module only, and a part's refusal comes back as the answer. Here is the call above, for a pass
+with 1 ride left:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Module as Crossings
+  participant Flow as BoardWithPass (flow)
+  participant Use as Passes::UseRides
+  Caller->>Module: board_with_pass(sailing_id:, pass_id:, passengers: 2)
+  Module->>Flow: exposed, so run it
+  Flow->>Use: first part: pass_id, rides: 2
+  Note over Use: requires "the pass has enough rides" fails
+  Use-->>Flow: refusal :not_enough_rides, with its next:
+  Note over Flow: The second part, Board, never runs.
+  Flow-->>Module: the same code and next:
+  Module-->>Caller: an answer: ok? is false, refusal.code is :not_enough_rides
+```
+
 In tests, `Pinky.from_empty { … }` runs a block on an empty store. Only the block and the threads it starts see that
 store. Every other thread keeps its own, so tests can run in parallel.
 
@@ -210,7 +232,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **Calls** | `ok?`, `value`, `refusal` with its `code`, `message` and `next`, `Pinky::Violation`, `Pinky.from_empty` |
 | **A call's inputs** | `inputs`, on every module: what a caller passes to a call that it exposes (RFC 0020) |
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
-| **The contract file** | What it records. Its format is provisional |
+| **The contract file** | What it records, and its place: `contracts/<module>.json` (RFC 0022). Its format is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
 | **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
@@ -224,7 +246,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 in any release, outside RFC 0001's promise on breaking changes, until an RFC after the first tag settles them. Only the
 format is provisional: a weakened guarantee is breaking from the first release. `pnk diff` reads every format of the
 contract file used since the previous minor release, so that it works across an upgrade from one minor release to the
-next.
+next. A format that a command on `main` wrote counts as one of the next release (RFC 0022).
 
 **Everything else is internal.** Pinky's own constants outside this list live under `Pinky::Internal`, so that
 depending on one is visible in the app's code. Four things are easily mistaken for public:
@@ -240,7 +262,7 @@ A new entry in this list needs an RFC. The first question of "is it breaking?" i
 
 ### The contract file
 
-Each module has one, kept in the app's repository. It records:
+Each module has one, in `contracts/` in the app's repository (RFC 0022). It records:
 
 - **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
@@ -250,8 +272,8 @@ Each module has one, kept in the app's repository. It records:
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
   (RFC 0016);
-- **the values of its constants,** its fields' limits and its machines' moves, to show when they change, and the values
-  that the search tried for each input (RFC 0016);
+- **the values of its constants,** when the code writes them out (RFC 0022), its fields' limits and its machines' moves,
+  to show when they change, and the values that the search tried for each input (RFC 0016);
 - **its events:** their names and fields. They stay private to the module, but stored history will have to keep
   reading them.
 
@@ -275,11 +297,12 @@ A change to a module's contract is one of three kinds:
 | **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in the module's own flows, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
-seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
-rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences, so a
-reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
-and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk. A
-changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019).
+seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows
+the rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences,
+so a reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence
+doesn't show, and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history
+on disk. A changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019), unless
+two of their refusals with different codes changed places. That is breaking (RFC 0024).
 
 **Across a change of Pinky's version.** When an app's code and its `pinky.yml` are the same on both sides and only Pinky
 differs, Pinky caused every difference between the two contracts. `pnk diff` shows them in two places:
@@ -293,6 +316,34 @@ differs, Pinky caused every difference between the two contracts. `pnk diff` sho
   The one exception is a fix that lowers a level that was wrong: for each rule whose level drops, it needs a test that
   shows its old level was wrong, and the change needs a line under Breaking in the changelog (RFC 0018). Any other drop
   needs an RFC, as before.
+
+On a branch that updates Pinky and nothing else, that is two commands. On 2026-12-29, `pnk diff` isn't built yet, and
+`pnk check` doesn't write the contract files yet:
+
+```sh
+bundle exec pnk check       # passes, and writes the contract files
+bundle exec pnk diff main   # compares them with those of main, which still has the old Pinky
+```
+
+A check can pass after an upgrade while a promise got weaker, and `pnk diff` is what shows it. Here, the new Pinky's
+search covers fewer steps within the same bounds:
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer
+  participant Pnk as pnk, with the new Pinky
+  participant File as Contract files
+  participant Git as The commit before
+  Note over Dev: Updates Pinky, then runs the app's own tests.
+  Dev->>Pnk: pnk check
+  Pnk->>File: the check passes: write what each module promises
+  Pnk-->>Dev: exit code 0
+  Dev->>Pnk: pnk diff, against the commit before
+  Pnk->>File: read
+  Pnk->>Git: read the contract files it had
+  Note over Pnk: Same code, same pinky.yml:<br/>Pinky caused every difference.
+  Pnk-->>Dev: weakening: the search covers fewer steps. Exit code 1
+```
 
 A level that `diff` doesn't know is not a pass (RFC 0007). Neither is a contract file it can't read: that is exit
 code 2, never "no difference".

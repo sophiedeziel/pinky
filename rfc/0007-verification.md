@@ -20,7 +20,7 @@ operation call is the first kind of step, so that later kinds can be added witho
 **guarantee level** can be read by a program. This RFC settles these concepts and leaves formats, bounds and commands to
 later RFCs.
 
-The words module, aggregate, operation, guard, rule, violation, step and run are those of RFC 0004 (in discussion).
+The words module, aggregate, operation, guard, rule, violation, step and run are those of RFC 0004.
 
 ## Motivation
 
@@ -69,6 +69,93 @@ Take RFC 0004's ferry, where nobody boards without a place. A small sketch tried
 | too strict: keeps the last place empty | schedule a ferry with 1 place, board 1: refused | the rule holds |
 
 The last row is why a proof isn't enough: a ferry that turns everyone away is never overloaded.
+
+Here is the second row in code, with the rule and the guard that is too weak:
+
+```ruby
+class Sailing < Pinky::Aggregate
+  field :capacity, Integer, min: 1
+  field :aboard, Integer, min: 0
+
+  invariant("no more passengers are aboard than the ferry carries", refusal: :full) { |s| s.aboard <= s.capacity }
+  # evolve is left out. It adds the passengers of each boarding to aboard.
+end
+
+class Board < Pinky::Operation
+  changes Sailing
+  emits PassengersBoarded
+  input { field :passengers, Integer, min: 1 }
+
+  # Too weak: it ignores who is already aboard.
+  requires("everyone boarding has a place", refusal: :full) { |sailing, input| input.passengers <= sailing.capacity }
+
+  def decide(_sailing, input) = [PassengersBoarded.new(passengers: input.passengers)]
+end
+```
+
+These calls break the rule:
+
+```ruby
+sailing = Crossings.schedule(capacity: 1).value[:sailing_id]
+Crossings.board(sailing_id: sailing, passengers: 1)   # accepted: 1 aboard
+Crossings.board(sailing_id: sailing, passengers: 1)   # raises Pinky::Violation: 2 aboard, for 1 place
+```
+
+The corrected guard counts them, and refuses the last call with `:full`:
+
+```ruby
+requires("everyone boarding has a place", refusal: :full) do |sailing, input|
+  sailing.aboard + input.passengers <= sailing.capacity
+end
+```
+
+The search and the proof run the same code, and only the search can say whether a broken state is reached. With the
+guard that is too weak:
+
+```mermaid
+sequenceDiagram
+  participant Search
+  participant Proof
+  participant App as The app's code
+  participant Z3
+  Search->>App: play runs from the empty system, with ordinary values
+  App-->>Search: schedule 1 place, board 1, board 1: the rule breaks
+  Note over Search: A counterexample, once it is<br/>played again as plain Ruby
+  Proof->>App: run Board with unknown values
+  App-->>Proof: every path it can take
+  Proof->>Z3: can any path break a rule?
+  Z3-->>Proof: yes, with this state and this input
+  Proof->>App: play them again as plain Ruby
+  Note over Proof,App: Z3 saw only Pinky's translation.<br/>This checks the real code.
+  App-->>Proof: the rule breaks
+  Note over Proof,App: Had it not broken: a fault in Pinky.
+  Proof->>Search: did a run reach this state?
+  Search-->>Proof: yes or no
+  Note over Search,Proof: Yes: a counterexample, with its run.<br/>No: an unconfirmed case.
+```
+
+**What crosses each boundary,** in a run of this example:
+
+| Boundary | What goes in | What comes out |
+|---|---|---|
+| Search → the app's code | `schedule(capacity: 1)`, `board(passengers: 1)`, `board(passengers: 1)` | accepted, accepted, then the rule breaks: 2 aboard, 1 place |
+| Proof → the app's code | `Board`, with unknown `capacity`, `aboard` and `passengers` | each path through the code, as conditions on those three |
+| Proof → Z3 | one path's conditions, and "the rule is broken" (below) | yes: `capacity = 1`, `aboard = 1`, `passengers = 1` |
+| Proof → plain Ruby | a sailing with 1 place and 1 aboard, and `board(passengers: 1)` | the rule breaks |
+| Proof → Search | did a run reach 1 place and 1 aboard? | yes, after `schedule(capacity: 1)` and `board(passengers: 1)`: a counterexample |
+
+**What Z3 is asked** is whether any values fit all of these lines. They are rewritten here to be read, and the form of
+the question isn't promised:
+
+```text
+capacity >= 1,  aboard >= 0,  passengers >= 1    the fields' limits
+aboard <= capacity                               the rule holds before
+passengers <= capacity                           the guard lets the call in
+aboard + passengers > capacity                   the rule is broken after
+```
+
+With the correct guard, the third line is `aboard + passengers <= capacity`. It contradicts the fourth, so no values
+fit, and the rule holds for every state and input.
 
 **The proof works one step at a time.** It shows that creation satisfies the invariants, and that a step from any state
 that satisfies them leads to another that does. By induction, the rule holds in every run. The proof may assume all the

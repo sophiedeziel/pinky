@@ -1,0 +1,407 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+# `pnk export tla`, run as a person does in a copy of the ferry company's app (RFC 0016, "Exporting a slice", #178). What the
+# files say is tested in pinky-tla.
+class PnkExportTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  PNK = "#{ROOT}/pinky-cli/exe/pnk"
+  LIBRARIES = %w[core cli tla].map { |name| "-I#{ROOT}/pinky-#{name}/lib" }.freeze
+
+  def setup
+    @folder = File.realpath(Dir.mktmpdir("pnk export"))
+    FileUtils.cp_r("#{ROOT}/pinky-cli/test/support/ferry/.", @folder)
+  end
+
+  def teardown = FileUtils.remove_entry(@folder)
+
+  def path(file) = File.join(@folder, file)
+  def files = Dir.glob("**/*.{tla,cfg}", base: @folder).sort
+
+  def pnk(*arguments, libraries: LIBRARIES, env: {})
+    out, err, status = Open3.capture3(env, RbConfig.ruby, *libraries, PNK, *arguments, chdir: @folder)
+    [out, err, status.exitstatus]
+  end
+
+  # Pinky reads every spec in the folder back, and TLC finds no broken rule in it. The same text is checked once.
+  def assert_checked
+    require "pinky-tla"
+    tla = Pinky::Internal::TLA
+    java = begin
+      tla::Java.find
+    rescue tla::NoAnswer
+      skip "it needs a real Java, #{tla::Java::OLDEST} or later: set JAVA_HOME to one"
+    end
+    tools = tla::Tools.new(java, library: "#{ROOT}/pinky-tla/test/support/specs/pinky")
+    specs = files.grep(/\.tla\z/).map { |file| path(file) }
+    refute_empty specs
+    specs.each do |spec|
+      values = spec.sub(/tla\z/, "cfg")
+      CHECKED[[File.read(spec), File.read(values)]] ||= begin
+        tla::Reader.new(java, sany: tla::SANY.new(java, tools:)).read(spec)
+        assert_nil tla::TLC.new(java, tools:).check(spec, config: values, timeout: 300).broken, spec
+        true
+      end
+    end
+  end
+  CHECKED = {}
+
+  # There is no answer: exit code 2, nothing written, and one last line that says what to do.
+  def assert_no_answer(words, *arguments, **)
+    before = files
+    out, err, code = pnk(*arguments, **)
+
+    assert_equal [2, ""], [code, out]
+    assert_match(words, err)
+    assert_match(/\nNext: .+\.\n\z/, err)
+    assert_equal 1, err.scan("Next: ").size
+    assert_equal before, files
+    err
+  end
+
+  def test_it_writes_the_spec_and_its_values
+    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{\ACreated spec/Crossings\.tla and spec/Crossings\.cfg\..*\nNext: read spec/Crossings\.tla}, out)
+    assert_equal %w[spec/Crossings.cfg spec/Crossings.tla], files
+    assert_match(/\A---- MODULE Crossings ----$/, File.read(path("spec/Crossings.tla")))
+    assert_match(/^INIT Init\nNEXT Next$/, File.read(path("spec/Crossings.cfg")))
+    # Nothing of this machine is in it.
+    refute_includes File.read(path("spec/Crossings.tla")), @folder
+    assert_checked
+  end
+
+  def test_it_never_writes_over_a_spec
+    %w[tla cfg].each do |type|
+      FileUtils.mkdir_p(path("spec"))
+      File.write(path("spec/Crossings.#{type}"), "mine")
+      err = assert_no_answer(%r{spec/Crossings\.#{type} exists already}, "export", "tla", "Crossings::Sailing")
+
+      assert_equal "mine", File.read(path("spec/Crossings.#{type}"))
+      # Its next step works.
+      _, err, code = pnk(*err[/pnk (export .*)\.$/, 1].split)
+      assert_equal [0, ""], [code, err]
+      assert_includes files, "tmp/spec/Crossings.tla"
+      FileUtils.rm_r(path("spec"))
+      assert_checked
+      FileUtils.rm_r(path("tmp"))
+    end
+  end
+
+  # Runs `code` once the app's export is made, just before the files are written, and has it in `@folder` as `folder`.
+  def meanwhile(code, *arguments)
+    probe = path("meanwhile.rb")
+    File.write(probe, <<~RUBY)
+      require "pinky-tla"
+      Pinky::Internal::TLA::Export.singleton_class.prepend(Module.new do
+        def of(...) = super.tap { #{code} }
+      end)
+    RUBY
+    pnk(*arguments, libraries: [*LIBRARIES, "-r#{probe}"])
+  end
+
+  # Every file in spec/, also one that is neither a .tla nor a .cfg.
+  def left = Dir.glob("spec/*", File::FNM_DOTMATCH, base: @folder).select { |file| File.file?(path(file)) }.sort
+
+  # What the next step tells a person to remove.
+  def removed(err) = err[/^Next: .*/].to_s[/remove (.*?), and/, 1].to_s
+
+  # The export takes a while, and a person can save the spec meanwhile (found by printfarm on #247).
+  def test_a_spec_that_is_saved_while_the_export_runs_is_kept
+    %w[tla cfg].each do |type|
+      theirs = "spec/Passes.#{type}"
+      out, err, code = meanwhile("FileUtils.mkdir_p('spec'); File.write('#{theirs}', 'mine')", "export", "tla", "Passes::Pass")
+
+      assert_equal [2, ""], [code, out]
+      assert_match(%r{\A#{theirs} exists already, and an export never writes over a spec\.}, err)
+      assert_match(/^Next: change that file by hand\. .*--to tmp\/spec\.$/, err)
+      assert_equal "", removed(err)
+      assert_equal "mine", File.read(path(theirs))
+      # The .tla that this run had made by then stays, and is named.
+      assert_equal type == "cfg", err.lines.first.end_with?(" This run made spec/Passes.tla, and left it there.\n")
+      assert_equal ["spec/Passes.tla", theirs].uniq.sort, left
+      FileUtils.rm_r(path("spec"))
+    end
+  end
+
+  SAVES = { "in place" => "File.write('spec/Passes.tla', 'mine')",
+            "by a rename" => "(File.write('spec/theirs~', 'mine'); File.rename('spec/theirs~', 'spec/Passes.tla'))" }.freeze
+
+  # A person saves at the moment that `hook` names, in Ruby's own File. No path of the command deletes or writes over a file
+  # under the spec's name (found by chirp and printfarm on #247).
+  def saved(save, hook, taken: false)
+    cfg = "Dir.mkdir('spec'); File.write('spec/Passes.cfg', 'theirs'); " if taken
+    out, err, code = meanwhile("#{cfg}#{format(hook, save)}", "export", "tla", "Passes::Pass")
+    assert_equal [2, ""], [code, out]
+    assert_equal "mine", File.read(path("spec/Passes.tla"))
+    assert_equal ["spec/Passes.cfg", "spec/Passes.tla"].last(taken ? 2 : 1), left
+    err
+  ensure
+    FileUtils.rm_rf(path("spec"))
+  end
+
+  def test_a_spec_that_is_saved_just_before_this_run_makes_it_is_kept
+    writing = "File.prepend(Module.new { def write(...) = (%s; super) })"
+    naming = "File.singleton_class.prepend(Module.new { def link(...) = (%s; super) })"
+    SAVES.each_value do |save|
+      [writing, naming].each { |hook| assert_match(%r{\Aspec/Passes\.tla exists already}, saved(save, hook)) }
+    end
+  end
+
+  # A name that appeared before its text would be a file that someone could read, or save, half written.
+  def test_a_name_appears_with_its_whole_text
+    sizes = path("sizes")
+    naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (File.write('#{sizes}', \"\#{File.size(from)}\\n\", mode: 'a'); super) })"
+    _, err, code = meanwhile(naming, "export", "tla", "Passes::Pass")
+
+    assert_equal [0, ""], [code, err]
+    assert_equal %w[tla cfg].map { |type| File.size(path("spec/Passes.#{type}")) }, File.readlines(sizes).map(&:to_i)
+  end
+
+  # The .cfg is someone's, so the run ends once the .tla is there.
+  def test_a_spec_that_is_saved_after_this_run_made_it_is_kept
+    deleting = "File.singleton_class.prepend(Module.new { def delete(...) = (%s; super) })"
+    naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.cfg') && %s; super) })"
+    SAVES.each_value do |save|
+      [deleting, naming].each { |hook| assert_match(/This run made spec\/Passes\.tla, and left it there\./, saved(save, hook, taken: true)) }
+    end
+  end
+
+  # Emptied, as an editor does before it writes, or with its end taken out by a person.
+  def test_a_spec_that_was_cut_short_since_is_kept
+    [0, 20].each do |size|
+      naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.cfg') && File.truncate('spec/Passes.tla', #{size}); super) })"
+      _, err, code = meanwhile("Dir.mkdir('spec'); File.write('spec/Passes.cfg', 'theirs'); #{naming}", "export", "tla", "Passes::Pass")
+
+      assert_equal 2, code
+      assert_equal size, File.size(path("spec/Passes.tla"))
+      assert_match(/This run made/, err)
+      FileUtils.rm_r(path("spec"))
+    end
+  end
+
+  def test_a_disk_that_is_full
+    full = "File.prepend(Module.new { def write(text) = path.include?('Passes.%s') ? (super(text[0, 20]); flush; raise Errno::ENOSPC) : super })"
+    _, err, code = meanwhile(format(full, "tla"), "export", "tla", "Passes::Pass")
+    assert_equal [2, []], [code, left]
+    assert_equal "The spec can't be written: No space left on device.\nNext: correct that, and try again.\n", err
+
+    _, err, code = meanwhile(format(full, "cfg"), "export", "tla", "Passes::Pass")
+    assert_equal [2, ["spec/Passes.tla"]], [code, left]
+    assert_match(/No space left on device\. This run made spec\/Passes\.tla, and left it there\.$/, err)
+    # Trying the same again would be refused, so the next step is one that works.
+    assert_equal 0, pnk(*err[/^Next: correct that, .*pnk (export .*)\.$/, 1].split).last
+  end
+
+  def test_a_folder_that_turns_read_only
+    skip "root can write anywhere" if Process.uid.zero?
+    _, err, code = meanwhile("File.singleton_class.prepend(Module.new { def open(name, ...) = (name.to_s.include?('Passes.cfg') && File.chmod(0o555, 'spec'); super) })", "export", "tla", "Passes::Pass")
+
+    assert_equal [2, ["spec/Passes.tla"]], [code, left]
+    assert_match(/Permission denied.* This run made spec\/Passes\.tla, and left it there\.$/, err)
+  ensure
+    File.chmod(0o755, path("spec")) if File.directory?(path("spec"))
+  end
+
+  # It never writes in place instead.
+  def test_a_disk_without_hard_links
+    %w[ENOTSUP EPERM].each do |error|
+      _, err, code = meanwhile("File.define_singleton_method(:link) { |*| raise Errno::#{error} }", "export", "tla", "Passes::Pass")
+
+      assert_equal [2, []], [code, left]
+      assert_match(/\AThe spec can't be written: spec is on a disk that can't make hard links/, err)
+      assert_match(/^Next: .*--to FOLDER/, err)
+    end
+  end
+
+  def test_the_next_step_names_a_folder_that_is_free
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "tmp/spec").last
+    ["./tmp/spec", "tmp/spec/", "tmp/../tmp/spec", path("tmp/spec")].each do |same|
+      assert_no_answer(/ --to tmp\/spec2\.$/, "export", "tla", "Passes::Pass", "--to", same)
+    end
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "tmp/spec2").last
+    # A .cfg alone takes the place too.
+    File.delete(path("tmp/spec2/Passes.tla"))
+    %w[tmp/spec tmp/spec2].each do |taken|
+      err = assert_no_answer(/ --to tmp\/spec3\.$/, "export", "tla", "Passes::Pass", "--to", taken)
+      assert_equal 0, pnk(*err[/pnk (export .*)\.$/, 1].split).last
+      FileUtils.rm_r(path("tmp/spec3"))
+    end
+    assert_checked
+  end
+
+  # Pinky loads every file under app/, so a spec there would stop the app from loading (found by chirp on #247).
+  def test_a_folder_inside_app_is_refused
+    FileUtils.mkdir_p(path("tmp"))
+    File.symlink(path("app/passes"), path("tmp/link"))
+    ["app", "app/passes", "app/new/deep", "./app/", "app/../app/x", "tmp/link", "tmp/link/new", path("app/x"), *("APP/x" if File.exist?(path("APP")))].each do |inside|
+      err = assert_no_answer(%r{is inside app/}, "export", "tla", "Passes::Pass", "--to", inside)
+      assert_match(%r{^Next: .*pnk export tla Passes::Pass --to tmp/spec\.$}, err, inside)
+    end
+    refute_path_exists path("app/new")
+    # A module whose folder is a link: Pinky loads what is there too.
+    FileUtils.mkdir_p(path("outside"))
+    File.symlink(path("outside"), path("app/linked"))
+    %w[app/linked outside outside/new].each { |inside| assert_no_answer(%r{is inside app/}, "export", "tla", "Passes::Pass", "--to", inside) }
+    File.delete(path("app/linked"))
+    # The folder that is suggested isn't in app/ either.
+    FileUtils.rm_r(path("tmp"))
+    File.symlink(path("app"), path("tmp"))
+    err = assert_no_answer(%r{is inside app/}, "export", "tla", "Passes::Pass", "--to", "tmp/spec")
+    assert_equal 0, pnk(*err[/pnk (export .*)\.$/, 1].split).last
+    # A name that only starts the same is another folder, and the app still loads.
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "app2/app").last
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    assert_checked
+  end
+
+  def test_what_stops_the_export_has_a_next_step
+    assert_no_answer(/z3/i, "export", "tla", "Passes::Pass", env: { "PATH" => path("nothing") })
+    # Something that isn't Pinky's own message isn't given a next step that it doesn't have.
+    out, err, code = meanwhile("raise ArgumentError, 'a mistake of Pinky'", "export", "tla", "Passes::Pass")
+    assert_equal ["", 2], [out, code]
+    assert_match(/a mistake of Pinky \(ArgumentError\)/, err)
+    refute_match(/^Next:/, err)
+    assert_empty files
+  end
+
+  # Another file that is missing isn't pinky-tla.
+  def test_a_missing_file_of_another_gem_is_not_taken_for_pinky_tla
+    broken = path("broken")
+    FileUtils.mkdir_p(broken)
+    File.write("#{broken}/pinky-tla.rb", 'require "not_there"')
+    _, err, = pnk("export", "tla", "Passes::Pass", libraries: ["-I#{broken}", *LIBRARIES.first(2)])
+
+    assert_match(/not_there/, err)
+    refute_match(/needs the gem pinky-tla/, err)
+  end
+
+  # What TLC won't try is said by the command too, as the .cfg does.
+  def test_what_is_not_tried_is_listed
+    fields = (1..9).map { |at| "field :n#{at}, Integer, min: 1, max: 9" }.join("; ")
+    issue = path("app/passes/operations/issue.rb")
+    File.write(issue, File.read(issue).sub("field :rides, Integer, min: 1") { |rides| "#{rides}; #{fields}" })
+    out, err, code = pnk("export", "tla", "Passes::Pass")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{^In spec/Passes\.cfg:$}, out)
+    assert_match(/^ +Issue_n1: .*any above 9/, out)
+    out[/^In spec.*?(?=^(?:Next|Not followed))/m].lines.drop(1).each { |line| assert_includes File.read(path("spec/Passes.cfg")), line.strip }
+    assert_checked
+  end
+
+  # A link to nothing is a file that someone put there, in the folder that is asked for and in the one that is suggested.
+  def test_a_link_to_nothing_is_not_a_free_place
+    %w[spec tmp/spec].each do |folder|
+      FileUtils.mkdir_p(path(folder))
+      File.symlink(path("nowhere"), path("#{folder}/Passes.tla"))
+    end
+
+    assert_no_answer(%r{\Aspec/Passes\.tla exists already, without .* --to tmp/spec2\.$}m, "export", "tla", "Passes::Pass")
+    assert File.symlink?(path("spec/Passes.tla"))
+    refute_path_exists path("nowhere")
+  end
+
+  # As pnk check does, whatever the app does with the current folder.
+  def test_the_folder_is_the_one_that_pnk_started_in
+    FileUtils.mkdir_p(path("elsewhere"))
+    File.write(path("app.rb"), "#{File.read(path("app.rb"))}\nDir.chdir(\"\#{__dir__}/elsewhere\")\n")
+    pass = path("app/passes/aggregates/pass.rb")
+    File.write(pass, File.read(pass).sub("{ |pass| pass.rides_left >= 0 }", "{ |pass| pass.rides_left.digits.any? }"))
+    out, err, code = pnk("export", "tla", "Passes::Pass")
+
+    assert_equal [0, ""], [code, err]
+    assert_equal %w[spec/Passes.cfg spec/Passes.tla], files
+    assert_match(%r{ at app/passes/aggregates/pass\.rb:\d+: }, out)
+    assert_no_answer(%r{\Aspec/Passes\.tla exists already}, "export", "tla", "Passes::Pass")
+    assert_checked
+  end
+
+  # A run that was killed between the two files.
+  def test_a_spec_without_its_values_says_so
+    FileUtils.mkdir_p(path("spec"))
+    File.write(path("spec/Passes.tla"), "mine")
+
+    assert_no_answer(%r{\Aspec/Passes\.tla exists already, without spec/Passes\.cfg}, "export", "tla", "Passes::Pass")
+    assert_equal "mine", File.read(path("spec/Passes.tla"))
+  end
+
+  def test_to_names_another_folder_before_or_after_the_aggregate
+    assert_equal 0, pnk("export", "tla", "--to", "a/b", "Crossings::Sailing").last
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "c").last
+    assert_equal %w[a/b/Crossings.cfg a/b/Crossings.tla c/Passes.cfg c/Passes.tla], files
+    assert_checked
+  end
+
+  def test_what_was_not_followed_is_listed_with_its_line
+    pass = path("app/passes/aggregates/pass.rb")
+    File.write(pass, File.read(pass).sub("{ |pass| pass.rides_left >= 0 }", "{ |pass| pass.rides_left.digits.any? }"))
+    line = File.readlines(pass).index { |text| text.include?("digits") } + 1
+    out, _, code = pnk("export", "tla", "Passes::Pass")
+
+    assert_equal 0, code
+    assert_match(%r{^  a rule of Passes::Pass: "a pass never has fewer than zero rides left", at app/passes/aggregates/pass\.rb:#{line}: Integer#digits}, out)
+    assert_match(/^Next: write each of these by hand/, out)
+    assert_checked
+  end
+
+  # The prover stops it there, as it does any code that fails, so it decides neither the exit code nor what is written.
+  def test_code_that_ends_the_program_is_not_followed
+    issue = path("app/passes/operations/issue.rb")
+    good = File.read(issue)
+    ["exit", "exit 1", "exit!", "abort", "raise 'no'"].each_with_index do |ending, at|
+      File.write(issue, good.sub("def decide(input) = ", "def decide(input)\n      #{ending}\n      ").sub(/^(\s+\[PassIssued.*)$/, "\\1\n    end"))
+      line = File.readlines(issue).index { |text| text.strip == ending } + 1
+      out, err, code = pnk("export", "tla", "Passes::Pass", "--to", "of/#{at}")
+
+      assert_equal [0, ""], [code, err], ending
+      assert_match(%r{^  what Passes::Issue does to rides_left, at app/passes/operations/issue\.rb:#{line}: it (?:fails there|ends the program)}, out, ending)
+      assert_match(/^Next: write each of these by hand/, out)
+    end
+    assert_checked
+  end
+
+  # `pinky.yml` says how far the module is searched, and the spec is tried as far.
+  def test_the_bounds_are_those_of_the_module
+    File.write(path("pinky.yml"), "search:\n  modules:\n    Passes:\n      steps: 3\n      per_kind: 1\n")
+
+    pnk("export", "tla", "Passes::Pass")
+    assert_match(/TLCGet\("level"\) <= 3$/, File.read(path("spec/Passes.tla")))
+    assert_match(/^  PassIds = \{pass_id_1\}$/, File.read(path("spec/Passes.cfg")))
+    File.write(path("pinky.yml"), "search:\n  step: 3\n")
+    assert_no_answer(/Pinky knows no key step/, "export", "tla", "Crossings::Sailing")
+    assert_checked
+  end
+
+  def test_what_it_does_not_take
+    [[], %w[tla], %w[dot Crossings::Sailing], %w[Crossings::Sailing], %w[tla A B], %w[tla A --to], %w[tla --to a], %w[tla A --to --to], %w[tla A --depth 1], %w[tla -x]].each do |rest|
+      assert_no_answer(/pnk export takes tla and the name of one aggregate/, "export", *rest)
+    end
+  end
+
+  def test_an_aggregate_that_does_not_exist
+    assert_no_answer(/no aggregate Sailing\. Did you mean Crossings::Sailing\?\nNext: write the full name of one: Crossings::Sailing, Passes::Pass\./, "export", "tla", "Sailing")
+    assert_no_answer(/Did you mean Passes::Pass\?/, "export", "tla", "Passes::Pas")
+    # An operation isn't one.
+    assert_no_answer(/no aggregate Crossings::Board\./, "export", "tla", "Crossings::Board")
+  end
+
+  # Without Bundler, whose bundle has it here.
+  def test_an_app_without_pinky_tla_is_told_to_add_it
+    assert_no_answer(/needs the gem pinky-tla.*\nNext: add gem "pinky-tla", group: :development, require: false .*in the git block that has pinky-cli/, "export", "tla", "Passes::Pass",
+                     libraries: LIBRARIES.first(2), env: { "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLER_SETUP" => nil })
+  end
+
+  def test_an_app_that_does_not_load_or_a_folder_that_can_not_be_made
+    File.write(path("notes"), "")
+    assert_no_answer(/The spec can't be written: /, "export", "tla", "Passes::Pass", "--to", "notes/spec")
+    File.write(path("app.rb"), "raise 'no database'")
+    assert_no_answer(/doesn't load: no database/, "export", "tla", "Passes::Pass")
+  end
+end
