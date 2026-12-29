@@ -66,7 +66,8 @@ module Pinky
         def turned?: (Array[point] before, Array[point] after) -> bool
         def names_of: (Array[point] points) -> Array[String]
         def guard_points: (Call call) -> Array[point]
-        def part_points: (Array[Part] parts) -> Array[point]
+        def parts_turned?: (Array[Part] before, Array[Part] after) -> bool
+        def places: (Array[Part] parts) -> Hash[[String, String], Array[Integer]]
         def point: (String known, String code) -> point
         def counted: (Array[Guard] guards) -> Array[[Guard, Integer]]
         def known_by: (Guard guard) -> [String, String, bool]
@@ -80,12 +81,14 @@ module Pinky
         def rules_of: (String name) -> Array[Related]
         def linked_rules: () -> Array[Related]
         def compare_sources: (Call was, Call now) -> void
-        def compare_asked: (String name, String operation, Taken before, Taken after) -> void
+        def compare_asked: (Call now, String operation, Taken before, Taken after) -> void
         def compare_asked_type: (String name, String asked, Taken before, Taken after) -> void
         def refuses: (Symbol limit, Integer? was, Integer? now) -> String
         def numbered: (Array[Part] parts) -> Array[[Part, Integer]]
         def source: (Taken taken, Array[Part] parts) -> Array[String | Integer | nil]
-        def sourced: (Taken taken) -> String
+        def sourced: (Taken taken, Array[Part]? parts) -> String
+        def compare_source: (Call was, Call now, String what, Taken before, Taken after) -> void
+        def names_in_order?: (Array[Part] before, Array[Part] after) -> bool
         def identity: (Rule rule) -> Array[String]
         def compare_rules: () -> void
         def compare_rule: (Rule was, Rule now) -> void

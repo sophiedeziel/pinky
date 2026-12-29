@@ -12,7 +12,8 @@
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
-  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out)
+  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`)
 
 ## Summary
 
@@ -305,8 +306,8 @@ The new ferry can be too small for those already aboard. The person decides that
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
-A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby, with its event, which is
-left out here:
+A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby. Its event is left out
+here, and so are the event's lines in the `evolve` and the machine of `Sailing`:
 
 ```ruby
 class ChangeFerry < Pinky::Operation
@@ -329,7 +330,7 @@ change_ferry: the module refuses with :too_small, and the spec allows it
 ```
 
 **The design is corrected and approved before any Ruby is written,** and the code is then compared with it. The feature
-above, in order:
+above, in order. On 2026-12-29, neither `pnk spec` nor the comparison in `pnk check` is built yet:
 
 ```mermaid
 sequenceDiagram

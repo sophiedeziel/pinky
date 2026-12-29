@@ -21,7 +21,7 @@
 
 **Out of scope:** <!-- What it could reasonably cover and doesn't, with the reason. It promises nothing. Or "None". -->
 
-**Follow up:** <!-- What we mean to do later, each with its issue. Or "None". -->
+**Follow up:** <!-- What we mean to do later, each with its issue before the RFC is accepted. Or "None". -->
 
 ## Design
 

@@ -11,7 +11,8 @@
   how to choose them, 2026-12-24) · accepted 2026-12-24 (merged as PR #75) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
   amended 2026-12-28 by RFC 0016 (`ratchet:` and `defining:` in `pinky.yml`) ·
-  amended 2026-12-28 by RFC 0017 (`values: field_limits`)
+  amended 2026-12-28 by RFC 0017 (`values: field_limits`) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:`, and a search in part)
 
 ## Summary
 
@@ -72,7 +73,7 @@ search:
 - **Only `pnk` reads it.** The core doesn't, and an app in production doesn't need the file.
 
 The bounds go from the file to the search, and then into the contract, beside what the search covered. With the file
-above, for `Crossings`:
+above, for `Crossings`. On 2026-12-29, `pnk check` doesn't write the contract file yet:
 
 ```mermaid
 sequenceDiagram

@@ -14,7 +14,7 @@ class ContractComparisonTest < Minitest::Test
   def guard(sentence, refusal, operation: "Orders::Place", statuses: nil) = Contract::Guard.new(operation:, sentence:, refusal:, statuses:)
   def rule(sentence, level = "proved", on: "Order", kind: "invariant", **more) = Contract::Rule.new(on:, kind:, sentence:, level:, refusal: nil, accept: nil, because: nil).with(**more)
 
-  PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil }.freeze
+  PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil, answered: nil }.freeze
   SEARCH = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
 
   def place(**more) = Contract::Call.new(**PLACE, **more)
@@ -222,7 +222,7 @@ class ContractComparisonTest < Minitest::Test
     assert_equal ["an order's", "a pass's"], change.related.map { |related| related.rule.sentence }
   end
 
-  # #149: the two cases, and the control. `answers` are those of the look-up, and `inputs` those of the flow.
+  # RFC 0019, with #149's two cases and the control. `answers` are those of the look-up, and `inputs` those of the flow.
   def checkout(inputs, answers, rate)
     takes = [Contract::Taken.new(name: "rate", input: nil, part: nil, answer: nil, **rate)]
     place(name: "checkout", kind: "flow", inputs: inputs.map { |name| field(name) }, answers: answers.map { |name| field(name) },
@@ -270,19 +270,37 @@ class ContractComparisonTest < Minitest::Test
   def test_an_input_that_an_earlier_part_now_answers_is_gone_and_breaks
     changes = between(checkout(%w[quote_id rate], %w[merchant], CALLER), checkout(%w[quote_id], %w[merchant rate], ANSWERED))
 
-    assert_equal %i[breaking not_judged compatible], kinds(changes)
+    assert_equal %i[breaking breaking compatible], kinds(changes)
   end
 
-  def test_an_input_that_stays_and_is_no_longer_used_is_not_judged
+  def test_an_input_that_stays_and_is_no_longer_used_breaks
     changes = between(checkout(%w[quote_id rate], %w[merchant], CALLER), checkout(%w[quote_id rate], %w[merchant rate], ANSWERED))
 
-    assert_equal %i[not_judged compatible], kinds(changes)
-    assert_equal "rate of Orders::Place came from the caller's rate, and now comes from what Quotes::Lookup answers as rate: " \
+    assert_equal %i[breaking compatible], kinds(changes)
+    assert_equal "Orders::Place takes rate from what Quotes::Lookup answers as rate, and it came from the caller's rate: " \
                  "the same call may now mean something else", changes.first.message
   end
 
   def test_a_new_answer_that_no_later_part_uses_is_compatible
     assert_equal %i[compatible], kinds(between(checkout(%w[quote_id rate], [], CALLER), checkout(%w[quote_id rate], %w[merchant], CALLER)))
+  end
+
+  # Also when what the parts take stays where it was.
+  def test_an_answer_of_a_flow_that_comes_from_another_part_breaks
+    answering = ->(part) { checkout(%w[rate], %w[rate], CALLER).with(answered: [Contract::Taken.new(name: "rate", from: "Quotes::Lookup", part:, answer: "rate")]) }
+    twice = ->(part) { answering[part].then { |flow| flow.with(parts: [flow.parts[0], flow.parts[0]]) } }
+    changes = between(twice[1], twice[2])
+
+    assert_equal %i[breaking], kinds(changes)
+    assert_match(/answers rate from what Quotes::Lookup \(2\) answers as rate, and it came from what Quotes::Lookup answers as rate/, changes.first.message)
+    assert_empty between(twice[2], twice[2])
+  end
+
+  # #221: a part that has no code left.
+  def test_a_part_that_refuses_with_nothing_any_more_says_so
+    refusing = ->(one, two) { checkout(%w[rate], [], CALLER).then { |flow| flow.with(parts: [flow.parts[0].with(refusals: one), flow.parts[1].with(refusals: two)]) } }
+
+    assert_includes between(refusing[%w[not_found], []], refusing[[], %w[not_found]]).map(&:message), "Quotes::Lookup refused with :not_found, and now with no code"
   end
 
   def test_the_parts_of_a_flow_in_another_order_are_not_judged
