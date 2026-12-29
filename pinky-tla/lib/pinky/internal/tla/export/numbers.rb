@@ -50,8 +50,8 @@ module Pinky
 
           def replaced = small.to_h { |value, one| [@named.fetch(value), one] }.sort
 
-          # The number that TLC has for this one.
-          def tried(value) = small.fetch(value, value)
+          # The number that TLC has for this one. A number that only the length of a text is compared with stays as it is elsewhere.
+          def tried(value, lengths: false) = lengths || value.abs > MOST ? small.fetch(value, value) : value
 
           private
 

@@ -11,6 +11,7 @@ module Pinky
           PLAIN: Regexp
 
           @scope: Scope
+          @chooser: Values
           @branches: Array[Actions::Branch]
           @any: Hash[Scope::Kind, Array[size]]
           @bounds: Search::Bounds
@@ -30,6 +31,7 @@ module Pinky
 
           private
 
+          def never_refuse: () -> Array[String]
           def per_kind: (Scope::Kind kind) -> Integer
           def at_once: (Scope::Kind kind) -> Integer
           def tried: (String name) -> String

@@ -117,14 +117,15 @@ module Pinky
             line.size > 100 ? line.gsub(/, (?=\w+: )/, ",\n ") : line
           end
 
-          # What is asked of this field alone in the rules of its aggregate, and values from states that keep them all. Those from
+          # What is asked of this field alone in the rules of its aggregate and in the guards that read it, and values from states that keep them all. Those from
           # which a flow can go ahead come first: with none, it would never run.
           def hints(aggregate, field)
-            trees = @scope.code.invariants(aggregate).values.map(&:tree)
+            rules = @scope.code.invariants(aggregate).to_h { |rule, found| [rule.sentence, found.tree] }
             using = @scope.slice.flows.flat_map { |flow| flow.parts.map(&:operation) }.uniq.select { |one| one.aggregate == aggregate && one.verb != :creates }
             states = using.filter_map { |operation| @scope.code.passing(operation)&.first } + @scope.code.allowed(aggregate)
             examples = field.type == Id ? kinds_of(aggregate, field) : Values.often(states.map { |values| values.fetch(field.name) })
-            Values::Hints.new(at: Values.about(trees, "before", field), examples:)
+            trees = rules.values + using.flat_map { |operation| @scope.code.guards(operation).values.map(&:tree) }
+            Values::Hints.new(at: Values.about(trees, "before", field), examples:, judges: Values.judges(rules, "before", field))
           end
 
           # The aggregates that a plain id in this field names, as the flows use it: a later part takes what one answers from the

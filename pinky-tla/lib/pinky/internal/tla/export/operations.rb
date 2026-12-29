@@ -74,8 +74,10 @@ module Pinky
           # What to try an input with: what the code asks of it alone, and a value that every guard can say yes to.
           def hints(operation, field)
             effect = effect(operation)
-            trees = @scope.code.guards(operation).values.map(&:tree) + effect.after.values + effect.answers.values
-            Values::Hints.new(at: Values.about(trees, "input", field), examples: [*@scope.code.passing(operation)&.last&.fetch(field.name)])
+            guards = @scope.code.guards(operation).to_h { |guard, found| ["#{operation}: #{guard.sentence.inspect}", found.tree] }
+            trees = guards.values + effect.after.values + effect.answers.values
+            Values::Hints.new(at: Values.about(trees, "input", field), examples: [*@scope.code.passing(operation)&.last&.fetch(field.name)],
+                              judges: Values.judges(guards, "input", field))
           end
 
           # Conditions with their labels, no two of them the same.

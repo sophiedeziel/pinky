@@ -137,8 +137,13 @@ module Pinky
               case term.function
               when :and then values.all?
               when :or then values.any?
+              when :not then !one
               when :abs then one.abs
               when :mod then one % two
+              when :div then one / two
+              when :+ then one + two
+              when :- then two ? one - two : -one
+              when :* then one * two
               when :"=" then one == two
               when :< then one < two
               else one <= two
