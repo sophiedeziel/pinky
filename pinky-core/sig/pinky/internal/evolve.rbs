@@ -1,6 +1,8 @@
 module Pinky
   module Internal
     class Evolve
+      include Keywords
+
       class Line < Data
         attr_reader event: event_class
         attr_reader creation: bool
@@ -18,12 +20,14 @@ module Pinky
       def creates: (event_class event) { (untyped) [self: kind] -> untyped } -> void
       # escape: as for creates.
       def on: (event_class event) ?{ (untyped, untyped) [self: kind] -> untyped } -> void
+      def to_s: () -> String
       def lines: () -> Array[Line]
       def apply: (Aggregate? state, Event event) -> Aggregate
       def fold: (Array[Event] events, ?from: Aggregate?) -> Aggregate?
 
       private
 
+      def pinky_keywords: () -> Array[Symbol]
       def add: (Line line) -> void
       def change: (Line line, Aggregate? state, Event event) -> Aggregate
       def whole: (Aggregate state, Event event) -> Aggregate

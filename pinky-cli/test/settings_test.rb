@@ -87,6 +87,20 @@ class SettingsTest < Minitest::Test
     end
   end
 
+  # With YAML's other ending, its bounds would seem to be used (#278).
+  def test_the_other_ending_of_yaml_is_refused
+    Dir.mktmpdir do |folder|
+      File.write(File.join(folder, "pinky.yaml"), "search:\n  steps: 3\n")
+      assert_equal "Pinky reads pinky.yml, and not pinky.yaml.\nNext: rename it to pinky.yml.", assert_raises(CLI::Failure) { Settings.read(folder, MODULES) }.message
+
+      File.write(File.join(folder, "pinky.yml"), "search:\n  steps: 4\n")
+      assert_match(/\nNext: move what you need from pinky\.yaml to pinky\.yml, then remove it\.\z/, assert_raises(CLI::Failure) { Settings.read(folder, MODULES) }.message)
+
+      File.delete(File.join(folder, "pinky.yaml"))
+      assert_equal [4, 2, 200_000], bounds(Settings.read(folder, MODULES), Crossings)
+    end
+  end
+
   def test_every_line_is_optional
     ["", "# nothing yet\n", "search:\n", "search:\n  modules:\n", "search:\n  modules:\n    Crossings:\n", "---\n", "--- {}\n"].each do |text|
       assert_equal [5, 2, 200_000], bounds(settings(text), Crossings), text
