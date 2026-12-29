@@ -54,10 +54,11 @@ its own ([#37](https://github.com/sophiedeziel/pinky/issues/37)). It never runs 
 This gives you control, and some work. Nobody changes your app for you, and nobody else knows whether a new version
 suits it. Pinky's part is to keep that work small and clear:
 
-- **Releases say what breaks.** Before 1.0, a breaking change raises the second number, as from 0.1 to 0.2. The
-  changelog lists it, and an Upgrading section gives the steps.
-- **Removals come late.** Something marked as deprecated, which means it will be removed, keeps working for at least two
-  minor releases, such as 0.2 and 0.3.
+- **Releases say what breaks.** Before 1.0, the second number goes up for a new feature as well as for a breaking
+  change, so going from 0.2 to 0.3 doesn't tell you whether anything breaks. The changelog does, and an Upgrading
+  section gives the steps. When only the third number goes up, as from 0.2.0 to 0.2.1, the release has only fixes.
+- **Removals come late.** Something deprecated in 0.2, which means it will be removed, still works in 0.3. The earliest
+  release that can remove it is 0.4.
 - **Your own tests have the last word on behaviour.** Run them on every upgrade.
 
 ## When a guarantee gets weaker
@@ -74,3 +75,4 @@ after the upgrade, and show each one that got weaker. It isn't built yet
 - [RFC 0005](../../rfc/0005-repository-and-versions.md): one repository, one version
 - [RFC 0009](../../rfc/0009-no-cross-app-gate.md): why no app can hold back a release
 - [RFC 0001](../../rfc/0001-how-rfcs-work.md): what counts as breaking, and how a removal ships
+- [RFC 0018](../../rfc/0018-minor-versions-before-1-0.md): which number goes up before 1.0
