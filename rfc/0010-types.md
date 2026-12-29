@@ -7,7 +7,8 @@
 - **Amends:** RFC 0008 (`pnk check` also writes signatures, and signatures join the public API)
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged as PR #43) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names) ·
+  amended 2026-12-29 by RFC 0025 (old names stay in the generated signatures while they work)
 
 ## Summary
 Steep is a tool that finds mistakes such as a mistyped name before the code runs. RBS is the file format it reads.
@@ -115,6 +116,7 @@ sequenceDiagram
 | a state's or an event's fields | a reader for each, and the arguments of `new` and `with` |
 | `evolve` | for each event's line, the state and the event its block receives, and the state it returns |
 | `input` | a reader for each input |
+| `renamed_from` | the old name too, for as long as it works (RFC 0025) |
 | `requires`, `ensures`, `invariant` | what the block receives, and that it returns `true` or `false` |
 | `emits` | what `decide` takes, and that it returns a list of those events |
 

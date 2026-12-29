@@ -5,7 +5,7 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#267
 - **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, one keyword, and what a
-  `part` line may name), RFC 0020 (one key in `inputs`)
+  `part` line may name), RFC 0010 (the old names in the generated signatures), RFC 0020 (one key in `inputs`)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29)
 
 ## Summary
@@ -34,7 +34,8 @@ edit let through a call that a block should have refused.
 - **Renaming an answer.** Both names can be answered for a while, since a new one breaks nobody. No app has asked for
   a warning.
 - **Renaming an aggregate,** which renames its id. An id also holds its aggregate's name, so that is about stored
-  data.
+  data. So **an operation's own id has no smooth rename:** no `field` declares it, and nothing can carry
+  `renamed_from:`.
 - **An operation that acts on another aggregate.** It takes another id, so nothing is only renamed.
 - **How long an old name stays.** The app decides, since only it knows its callers.
 
@@ -56,7 +57,7 @@ class Sell < Pinky::Operation
 end
 
 class SellCrossing < Pinky::Flow
-  part WriteReceipt       # takes fare and total
+  part WriteReceipt       # takes fare and total, both with min: 1
   part Sell, cents: :fare
 end
 ```
@@ -143,11 +144,13 @@ doesn't matter. Parts are matched by their operation, and several with one opera
 | the same, and its value comes from `total` | 3 → 5 | breaking |
 | `cents` is removed, and `tip`, which was there already, is now the price | 3 → 5 | breaking |
 | `tip` is removed | 3 → 3 | breaking |
-| `tip` is added | 3 → 3 | not judged, as today |
+| `tip` is added | 3 → 3 | the part: not judged, as today |
 | `Price` becomes `SetPrice`, without `renamed_from` | 3 → 3 | breaking |
 | the same, and its value comes from `total` | 3 → 5 | breaking |
 | the part `Stamp` is removed | 3 → 3 | breaking |
-| the part `Stamp` is added | 3 → 3 | not judged, as today |
+| the part `Stamp` is added | 3 → 3 | the part: not judged, as today |
+
+What an addition brings with it can be breaking, as today: a new input for the caller, or a new guard.
 
 ### With `renamed_from`, the two names are compared
 
@@ -157,8 +160,9 @@ doesn't matter. Parts are matched by their operation, and several with one opera
 |---|---|---|---|
 | `price` is renamed from `cents`, whether the `part` line changed or not | 3 → 3 | compatible | compatible: `cents` still works |
 | the same, and it comes from `total` | 3 → 5 | breaking | compatible |
-| `renamed_from: :cents` is removed, and BASE had it | 3 → 3 | nothing to say | **breaking,** and it says that it was announced |
+| `renamed_from: :cents` is removed, BASE had it, and the `part` line says `price:` | 3 → 3 | nothing to say | **breaking,** and it says that it was announced |
 | the same, and `price` now comes from `total` | 3 → 5 | breaking | the same |
+| the same, and the line is still a bare `part Sell` | see "The `part` line" | breaking | the same |
 | `SetPrice` is renamed from `Price` | 3 → 3 | compatible | compatible: `price` still works |
 | the same, and its value comes from `total` | 3 → 5 | breaking | compatible |
 
@@ -194,68 +198,80 @@ place among the parts, and what others take from it all follow `renamed_from`:
 
 - **While `renamed_from:` is there, a line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives
   the fare. A bare `part Sell` still asks for `cents`, also when an earlier part answers `price`. Both warn, when the
-  flow is first used, with the whole line to write.
+  flow is first used, with the whole line to write. That line leaves out a name that stays the same, such as `post_id:
+  :post_id`.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
-- **After the old name is gone,** a line that still says `cents:` for an input renames nothing, as any unknown name
-  there does today. The flow then asks its caller for `price`, which `pnk diff` calls breaking. #278 may have such a
-  line refused at load.
+- **After the old name is gone,** a line that wasn't changed no longer names the input. The flow takes `price` from an
+  earlier part that answers it, and else asks its caller. The flow still loads, and `pnk diff` calls both breaking.
+  #278 may have a line that still says `cents:` refused at load.
 
-**When the old name is also an answer,** one name on the line renames both. `TakeCopies` takes `copies`, and answers
-`copies`, what is left. A later part stores `wanted`:
+| A bare `part Sell`, and a call that gives `cents: 7` | With `renamed_from:` | After it is gone |
+|---|---|---|
+| an earlier part answers `price`, 99, and another part takes `cents` too | 7 | **99**, without a word |
+| an earlier part answers `price`, and nothing else takes `cents` | 7 | refused: `cents` is not known |
+| no earlier part answers `price` | 7 | refused: `price` is missing |
+
+**One name on a line can stand for two things.** `TakeCopies` takes `copies`, and answers `copies`, what is left. A
+later part stores `wanted`. When its input becomes `count`, the line has to name each one:
 
 ```ruby
-part TakeCopies, copies: :wanted
+part TakeCopies, copies: :wanted                 # before
+part TakeCopies, count: :wanted, copies: :wanted # after
 ```
 
-Its input becomes `count`. The answer keeps its name, so the line has to name each one:
+`WriteReply` takes `post_id` and `parent_id`, and a flow gives it one value for both. When `post_id` becomes
+`thread_id`:
 
 ```ruby
-part TakeCopies, count: :wanted, copies: :wanted
+part WriteReply, parent_id: :post_id                       # before
+part WriteReply, thread_id: :post_id, parent_id: :post_id  # after
 ```
+
+**So a line may give one name to several inputs, and to one answer.** Today both lines are refused. This holds for
+every `part` line, since it has to go on loading once the old name is gone:
+
+- Inputs with one name get one value. If they differ in type or limits, the flow is refused when it is first used, as
+  two parts are today.
+- When an answer has the name too, later parts get the answer, as when the operation itself uses one name for both.
+- Two answers that are given one name on the line stay refused.
 
 | 9 copies, and `assign(wanted: 2)` | What is stored |
 |---|---|
-| before the rename | 7 |
-| `count` is renamed from `copies`, and the line isn't changed | 7 |
-| the line with both, which is what the warning gives | 7, also after the old name is gone |
+| before the rename, or after it with the line unchanged | 7 |
+| the line with both names, also after the old one is gone | 7 |
 | only `count: :wanted` | 2, and breaking |
 
-**So one input and one answer of a part may have the same name in the flow.** Today that line is refused. It holds for
-every `part` line, renamed or not, since the line has to go on loading once the old name is gone. Later parts then get
-the answer, as when the operation itself uses one name for both. Two inputs with one name, or two answers, stay refused.
+**To give the input and the answer one new name,** rename them one after the other:
 
-**To give the input and the answer one new name,** rename them one after the other. The line for each step, with the
-flow above:
+1. The input is `count`, with `renamed_from: :copies`, and the line has both names.
+2. `renamed_from:` is removed, once nobody gives `copies`.
+3. The answer is renamed to `count` too. The line can now be `count: :wanted`.
 
-| Step | The `part` line | What is stored |
-|---|---|---|
-| 1. The input is `count`, with `renamed_from: :copies` | `count: :wanted, copies: :wanted` | 7 |
-| 2. `renamed_from:` is removed, once nobody gives `copies` | the same | 7 |
-| 3. The answer is renamed to `count` too, in one change with the line | `count: :wanted` | 7 |
-
-Step 3 is breaking, as renaming an answer is today: `pnk diff` can't tell that it is the same value. With the line of
-step 2, the flow is refused when it loads. A flow with a bare `part TakeCopies` writes `count: :copies` from step 1
-on, and keeps it after step 3. **A slip to know:** going back to the bare line at step 3 stores 2, and nothing refuses
-it. `pnk diff` calls it breaking, since the later part's value now comes from the caller.
+7 is stored after each step. Step 3 is breaking, as renaming an answer is today: `pnk diff` can't tell that it is the
+same value. A flow with a bare `part TakeCopies` writes `count: :copies` from step 1 on, and keeps it. **A slip to
+know:** going back to the bare line at step 3 stores 2, and nothing refuses it. `pnk diff` calls it breaking.
 
 ### An operation, a flow or a listing
 
 `SetPrice` says `renamed_from :price`, and its module exposes `:set_price`. `Tickets.price(…)` still works, and warns.
 For another module's flow, the constant `Tickets::Price` still names the class, with Ruby's own `deprecate_constant`
-for the warning. `exposes` lists only the new name.
+for the warning. That one doesn't say the new name, and comes once for each line that uses the constant. `exposes`
+lists only the new name.
 
 **A flow's own input** works like an operation's. With `renamed_from price: :cents` in the flow, a call may give
 either name, and both at once is refused with `:invalid_input`. `pnk diff` says compatible while `cents` still works,
-breaking when a part now takes its value from another input, and breaking when `cents` goes.
+breaking when a part now takes its value from another input, and breaking when `cents` goes. **A flow that renames an
+id renames it in its answer too:** with `renamed_from voucher_id: :ticket_id`, a call that gives `ticket_id` works,
+and is answered with `voucher_id`. That is breaking, as for any answer.
 
 ### The warning
 
 - **It goes through Ruby's `warn` with `category: :deprecated`,** to standard error, once per process for each call
-  and old name.
+  and old name. Ruby doesn't limit it, so Pinky does.
 - **So it shows in tests and not in production.** Ruby leaves that category out unless it is asked for. `-w` and
   Minitest ask for it. An app turns it on with `Warning[:deprecated] = true`, and can send it elsewhere by defining
   `Warning.warn`.
-- **`pnk check` is to turn it on,** since a flow's `part` lines are read there.
+- **`pnk check` turns it on, before `app.rb` loads:** an old constant warns as its line is read.
 - **It never changes an answer.**
 
 ### What is refused
@@ -274,6 +290,9 @@ breaking when a part now takes its value from another input, and breaking when `
   to try (RFC 0023), and changes no level.
 - **The contract file** records `renamed_from` beside the input, or beside the call. Its format is provisional (RFC
   0008).
+- **The generated signatures** (RFC 0010) keep the old names while they work: the constant, the call, and the input.
+  Without them, Steep reports each caller that hasn't changed. An input with two names gives two forms of the call, so
+  Steep also reports a call that gives both. The keyword `renamed_from` gets a signature in `pinky-core`.
 - **`inputs`** (RFC 0020) names the new input, with one more key: `price: {type: Integer, min: 1, renamed_from:
   :cents}`.
 
@@ -297,9 +316,9 @@ breaking when a part now takes its value from another input, and breaking when `
 **"Gone is breaking" comes first, in v0.1.0:** it is a small change to the comparison, and `renamed_from` can't be
 judged without it. `renamed_from` comes right after. Until then a rename is breaking, with no smooth way.
 
-**None of this is built yet.** A throwaway version gave the answers in the tables. It had no part of four things: what
-the contract file records, "announced" in the report, `pnk check` turning the warning on, and the refusal of a new
-name that is already an answer.
+**None of this is built yet.** A throwaway version gave the answers in the tables, and signatures written by hand gave
+Steep's. Not run: what the contract file records, "announced" in the report, `pnk check` turning the warning on, the
+refusal of a new name that is already an answer, and signatures made by Pinky.
 
 ### Pinky's own names
 
@@ -314,8 +333,9 @@ all: there, "a later version" is any later deploy, once its callers have changed
   values that moved. *Compatible*: the command isn't built yet.
 - `renamed_from:` on a `field` of an `input`, and `renamed_from` in an operation, a flow or a listing: new — a rename
   in steps. *Compatible*.
-- `part`: an input and an answer of one operation may be given the same name — a renamed input needs it when its old
-  name is also an answer. *Compatible*: it was refused.
+- `part`: several inputs, and one answer, may be given one name — a renamed input can need it. *Compatible*: it was
+  refused.
+- The generated signatures: the old names, while they work. *Compatible*.
 - `Pinky::Module#inputs`: a key `renamed_from`, when there is one. *Compatible* (RFC 0020).
 - The contract file: `renamed_from`. Its format is provisional.
 
@@ -343,8 +363,8 @@ None. No app has a contract file yet, and `renamed_from` is new.
 ## Grounding
 
 - **Winters, Manshreck and Wright, *Software Engineering at Google*, ch. 15 (deprecation).** A warning has to say what
-  to do, and reach someone who can do it. Hence the new name in the message, and Ruby's own channel, which test runs
-  already show.
+  to do, and reach someone who can do it. Hence the new name in Pinky's own messages, and Ruby's channel, which test
+  runs already show. **Departure:** Ruby's warning for a constant doesn't say what to do.
 - **Evans, *Domain-Driven Design*, ubiquitous language.** Names improve as the model is understood better. A rename
   that costs less is made more often.
 - **Ousterhout, *A Philosophy of Software Design*, information hiding.** Only the edge of the operation knows the old
@@ -395,3 +415,7 @@ The first design called an input breaking when it was gone beside a new one, and
   an input and an answer with one name. It also found that a renamed operation still lost its guards and
   postconditions in `pnk diff`. Both are settled above, with a flow's own input, and the caller outside the app as a
   cost.
+- **The social network's lead** tried renames on its own app, with its tests. It found that one value can go to two
+  inputs of a part, that an unchanged line can take another value once the old name is gone, and that the signatures
+  have to keep the old names. All three are settled above, with its smaller points: the operation's own id, when `pnk
+  check` turns the warning on, and what Ruby's warning says.

@@ -157,7 +157,7 @@ A few conventions keep these keywords few:
 - **An id is named after its aggregate.** `changes Sailing` takes `sailing_id`, and `creates Sailing` answers with it.
   Nobody declares it.
 - **A flow asks for whatever its parts need** and no earlier part answered. `part Op, theirs: :ours` renames a value,
-  for example when two parts use two passes. One input and one answer of a part may be given the same name (RFC 0025).
+  for example when two parts use two passes. Several inputs of a part, and one answer, may be given one name (RFC 0025).
   A flow's `ensures` sees each aggregate under its id's name, without `_id`.
 - **An operation that emits can answer with values of its events.** `answers :number` lets a later part use a number
   that an earlier one decided. Nothing else about the event gets out.
