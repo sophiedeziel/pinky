@@ -25,7 +25,8 @@ no call can, and a new aggregate keeps the rules too, then no run can break them
 of any length.
 
 So a rule is as strong as its weakest call. If the proof can't follow one operation of an aggregate, the rule isn't proved,
-even when all the others are.
+even when all the others are. Code that the proof can't follow also
+[costs other rules their proof](#code-that-the-proof-cant-follow).
 
 [Every operation is a contract](every-operation-is-a-contract.md) compares the two checks, and says why you need both.
 
@@ -40,21 +41,38 @@ The check fails when a rule is below the level that Pinky expects of it:
 
 The second is a gap in Pinky, and not something for you to correct. The report says so.
 
+**One exception:** a rule that would be proved, but isn't because the proof stopped in code that has nothing to do with it,
+passes as searched. See [Code that the proof can't follow](#code-that-the-proof-cant-follow).
+
 ## What lowers a level
 
 | Cause | What the report says | What to do |
 |---|---|---|
 | The proof can't follow the Ruby, such as `digits` or `start_with?` | `The prover can't follow this code`, with the line | Write it another way, or accept the lower level. |
+| The proof stopped in other code of the same search | `Not proved: Pinky stopped following the code at`, with the line | Take out what stops the proof there. |
 | The proof can't settle the question, as with some multiplications of unknown numbers | `Not proved`, with the reason | Make the rule simpler, or accept the lower level. |
 | It finds a state that would break the rule, and no run reached it | `The search didn't reach that state` | See [A case isn't confirmed](../how-to/choose-the-bounds.md#a-case-isnt-confirmed). |
 | The rule is true whatever happens | `protects nothing` | Correct the rule, or remove it. |
 | The search never got to the rule, and the proof doesn't cover it either | `No run of the search accepted …`, or `created …` | See [Something was never seen](../how-to/choose-the-bounds.md#something-was-never-seen). |
 
-The first three leave a rule searched at most. The last two leave it checked at runtime only, since nothing else looked at
+The first four leave a rule searched at most. The last two leave it checked at runtime only, since nothing else looked at
 it.
 
-**One cause can touch several rules.** Where the proof stops following the code of an operation, every rule that the
-operation could break is affected. So correct the first problem, and run the check again.
+### Code that the proof can't follow
+
+One such place, in one rule or guard, touches every rule that is searched together with it:
+
+- **The rules that the code is part of** aren't proved, and fail the check unless you accept a lower level. For a guard,
+  those are the rules that its operation could break.
+- **Every other rule** of the module, and of the modules that flows link to it, isn't proved either, even when it never
+  uses that code. It still passes, as searched, unless the search never got to it.
+
+Modules that no flow links to it keep their proofs.
+
+**Why the others too:** the proof never saw what comes after that place. It could load a file that changes what the other
+rules rest on. [The `pnk` command](../reference/pnk.md#a-file-read-while-the-check-runs) says more.
+
+So start there: when you take out what stops the proof, the others are proved again.
 
 ## Accepting a lower level
 
@@ -73,14 +91,19 @@ invariant("the digits of a card's number add up to a multiple of 10", refusal: :
 **Why it is in the code, and not a setting:** you give up something about one rule. Whoever reads the rule should see it
 there, and so should whoever reviews the change.
 
-**It lowers nothing by itself.** The rule still gets the highest level that it can reach. If it is proved one day, the check
-says to remove the two options.
+**It doesn't lower the rule itself.** The rule still gets the highest level that it can reach. If it is proved one day,
+the check says to remove the two options.
+
+**The code beside it can cost your other rules their proof.** In the example, the proof stops at `digits`. If the module of
+the card had another rule, that rule would read as searched too, and so would those of the modules that flows link to it.
+`accept:` doesn't bring them back. Before you accept, run the check and count the rules that aren't proved.
 
 **Try something else first.** A lower level accepted to quiet the check can hide a real bug:
 
 - For an unconfirmed case, a missing invariant is more likely than a limit of the proof.
 - Often the same condition can be written with `+`, `-`, `*`, `/`, `%` and comparisons, which the proof follows.
-- `accept: :runtime` says that neither check has to look at the rule. Test it yourself then.
+- With `accept: :runtime`, the rule passes even when neither check could look at it. The search still tries, and a run that
+  breaks the rule still fails the check. Test the rule yourself.
 
 ## What Pinky trusts
 

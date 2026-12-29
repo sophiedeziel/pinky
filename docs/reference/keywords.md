@@ -703,6 +703,8 @@ Searched, and not proved:
 ```
 
 - **A rule below the level you accept fails the check.** One above it passes, and the check says to remove the two options.
+- **Code that the proof can't follow has a wider cost.** Here, `digits` also takes the proof away from the other rules of the
+  module, and of those that flows link to it.
 - **A flow's `ensures` doesn't need them.** Pinky can't prove one yet, so it expects only `:searched`.
 
 [How strongly a rule holds](../explanation/how-strongly-a-rule-holds.md) says when to accept less.
