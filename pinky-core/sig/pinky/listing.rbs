@@ -14,7 +14,7 @@ module Pinky
                   | () -> Internal::Where?
     def self.id_name: () -> Symbol
 
-    private def self.pinky_keywords: () -> Array[Symbol]
+    private def self._pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end
 end

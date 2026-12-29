@@ -188,7 +188,7 @@ module Pinky
         @operations.each { |operation| Declaration.check(operation) }
         @flows = under(inside, Flow).each(&:plan)
         # escape: a module says what a name stands for in a private method, as its calls do.
-        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
+        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
         @exposed_flows = under(@exposed, Flow)
       end
 
@@ -256,7 +256,7 @@ module Pinky
       def constants_of(mod)
         # escape: the proof needs the private constants too, since an operation that no one can call may be a flow's part.
         # Only a private method of the module knows them.
-        names = mod.__send__(:inside) #: Array[Symbol]
+        names = mod.__send__(:_inside) #: Array[Symbol]
         names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
           mod.const_get(name, false)
         rescue ScriptError, StandardError => e
