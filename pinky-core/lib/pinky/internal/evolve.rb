@@ -54,7 +54,7 @@ module Pinky
 
       private
 
-      def pinky_keywords = %i[creates on]
+      def _pinky_keywords = %i[creates on]
 
       def add(line)
         event = line.event

@@ -197,7 +197,7 @@ module Pinky
       def self.shown(mod, kind)
         # escape: a module says what a name stands for in a private method, as its calls do.
         home = _ = mod
-        mod.exposes.map { |name| home.__send__(:operation, name) }.select { |called| called < kind }
+        mod.exposes.map { |name| home.__send__(:_operation, name) }.select { |called| called < kind }
       end
       private_class_method :shown
 

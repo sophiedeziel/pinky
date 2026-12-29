@@ -131,7 +131,7 @@ module Pinky
         Layout.unchecked.clear
         Layout.loaded = folder
         Layout.modules.concat(modules - Layout.modules)
-        modules.each { |mod| mod.__send__(:loaded_from, folder) }
+        modules.each { |mod| mod.__send__(:_loaded_from, folder) }
       end
 
       private
@@ -368,7 +368,7 @@ module Pinky
         Layout.unchecked.each { |mod, files| Layout.check_module(mod, files, folder) }
         # A module's own look-up, which raises for a name that nothing defines. Before the classes, so that the check of
         # their places sees every class that a call can reach.
-        modules.each { |mod| mod.__send__(:all_exposed).each { |name| mod.__send__(:operation, name) } }
+        modules.each { |mod| mod.__send__(:_all_exposed).each { |name| mod.__send__(:_operation, name) } }
         defining = check_classes(sources, modules.map(&:to_s))
         sources.each { |source| check_defines(source) unless defining.include?(source.path) }
         modules
@@ -376,7 +376,7 @@ module Pinky
 
       # Nothing waits for its first use, since nothing would check it (RFC 0011).
       def check_autoloads(mod)
-        name = mod.__send__(:inside).find { |constant| mod.autoload?(constant, false) }
+        name = mod.__send__(:_inside).find { |constant| mod.autoload?(constant, false) }
         return unless name
 
         Internal.misdeclared "#{mod}::#{name} is left to autoload, and an app is loaded whole",
