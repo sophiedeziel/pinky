@@ -9,9 +9,9 @@
 
 ## Summary
 
-Two parts of a flow change places. If a call that both would refuse can now get another refusal code, `pnk diff` calls
-the change breaking, even when the flow's list of codes looks the same. Otherwise the new order is shown and not
-judged, as RFC 0019 says.
+Two parts of a flow change places. If two of their refusals with different codes change places with them, `pnk diff` calls
+the change breaking, even when the flow's list of codes looks the same: a call that both refuse gets another code. Otherwise
+the new order is shown and not judged, as RFC 0019 says. That isn't a promise that every call keeps its code.
 
 ## Motivation
 
@@ -30,7 +30,8 @@ shows one message for `:full` and another for `:invalid_input` now shows the wro
 
 **Follow up:**
 - renames, which have an RFC of their own (#263). Until then, a part's input that is renamed shows as one input gone and one
-  new, both "not judged".
+  new, both "not judged";
+- a part that changes what another part's guard reads (#269). See "What it costs".
 
 ## Design
 
@@ -137,9 +138,10 @@ The other rules of RFC 0019 stay: a value that comes from somewhere else is brea
 
 ### What it costs
 
-**It can miss a call that gets another code.** A part can change what a later part's guard reads. When the two change places,
-the guard reads another value, so a call can get another code, or be refused where it was accepted. The contract file doesn't
-say what a part changes, so this is shown and not judged. Only a rule of the flow, a test or a reviewer finds it.
+**It can miss a call that gets another code.** A part can change what a later part's guard reads. When the two change
+places, the guard reads another value, so a call can get another code, or be refused where it was accepted. The
+contract file doesn't say what a part changes, so this is shown and not judged (#269). Only a rule of the flow, a test
+or a reviewer finds it.
 
 **It can report a swap that changes no call.** The file doesn't hold what a guard's block says. When a stricter guard
 on the same aggregate comes first, the later part never refuses, and moving it past another part is still called
@@ -147,8 +149,8 @@ breaking. In an app's own changes that is a report, and the app decides (RFC 000
 
 ## Contract changes
 
-- `pnk diff`: a new order of a flow's parts is breaking when a call that two parts refuse gets another code — the list
-  of codes can look the same. *Compatible*: the command isn't built yet.
+- `pnk diff`: a new order of a flow's parts is breaking when two of their refusals with different codes change
+  places — a call that both refuse gets another code, and the list of codes can look the same. *Compatible*: the command isn't built yet.
 
 ## Rule changes
 
@@ -200,6 +202,7 @@ None that block acceptance.
   the scope of this one. Taken: the gap that this RFC named is gone, here and in RFC 0019, with its alternative.
 - **The to-do app's lead** approves, and read the example without knowing RFC 0019. Taken: the sentence that explains it comes
   first, the parts are beside their codes, what each part does with `passengers` is said, and the four conditions are a list.
-- **A shop's lead** tried every other order of the parts in its nine flows, and none that gives a call another code was wrongly
-  "not judged". It then built one that is: a part that changes what a later guard reads. Taken: the RFC no longer says that a
+- **A shop's lead** ran every other order of the parts in its nine flows. In 8 of them nothing moves but the order, and in all 8
+  the rule says breaking and a real call gets another code. It then built a swap that the rule misses: a part that changes what
+  a later guard reads. Taken: the RFC no longer says that a
   call keeps its code when the order is "not judged". The case is in the table and under "What it costs".

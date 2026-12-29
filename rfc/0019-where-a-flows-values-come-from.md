@@ -70,10 +70,10 @@ These lines join RFC 0008's table:
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
 another, or from one input to another. Each can make the same call mean something else.
 
-**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. It is breaking when two
-of their refusals with different codes changed places (RFC 0024). Many swaps change nothing, but some do, with every value still
-coming from where it did. One flow reads a region's tax rate, changes it, and places an order. With the change before
-the read, the same call's total goes from 4250 to 4887.
+**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. It is breaking when two of
+their refusals with different codes changed places (RFC 0024). Many swaps change nothing, but some do, with every value
+still coming from where it did. One flow reads a region's tax rate, changes it, and places an order. With the change
+before the read, the same call's total goes from 4250 to 4887.
 
 **`--ratchet` doesn't fail on a moved value:** this RFC doesn't change RFC 0016's list of what goes backwards, so an app
 that wants one to fail also runs `pnk diff BASE` without `--ratchet`.
