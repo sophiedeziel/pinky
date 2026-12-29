@@ -102,6 +102,26 @@ class DeclarationTest < Minitest::Test
     end
   end
 
+  # The message says what the block of that operation is given (#278).
+  def test_a_block_that_asks_for_too_much_is_told_what_it_is_given
+    { creates: [LineAdded, "1 value ", "input", "2 values ", "after, input", ": an operation that creates has no state before"],
+      changes: [LineNoted, "2 values ", "order_line, input", "3 values ", "before, after, input", ""] }.each do |verb, (event, few, guard, more, rule, why)|
+      acts = proc { public_send(verb, OrderLine); emits event; define_method(:decide) { |*| [] } }
+      refused(/gives #{few}to the block of "g", which asks for more\.\nNext: write \{ \|#{guard}\| … \}#{why}\.\z/) { class_eval(&acts); requires("g", refusal: :no) { |_a, _b, _c| true } }
+      refused(/gives #{more}to the block of "e", which asks for more\.\nNext: write \{ \|#{rule}\| … \}#{why}\.\z/) { class_eval(&acts); ensures("e") { |_a, _b, _c, _d| true } }
+    end
+    refused(/gives 2 values .*\nNext: write \{ \|order_line, input\| … \}\.\z/) { reads OrderLine; answers :quantity; requires("g", refusal: :no) { |_a, _b, _c| true } }
+
+    fits = Class.new(Pinky::Operation) do
+      changes OrderLine
+      emits LineNoted
+      requires("g", refusal: :no) { |_line, _input| true }
+      ensures("e") { |_before, _after, _input| true }
+      def decide(_line, _input) = []
+    end
+    assert Pinky::Internal::Declaration.check(fits)
+  end
+
   def test_an_operation_does_not_inherit_from_another
     parent = Class.new(Pinky::Operation)
     assert_misdeclared { Class.new(parent) }

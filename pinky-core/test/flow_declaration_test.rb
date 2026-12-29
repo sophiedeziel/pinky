@@ -222,8 +222,20 @@ class FlowDeclarationTest < Minitest::Test
 
     Pinky.from_empty do
       card = Cards.issue_card(rides: 4).value.fetch(:card_id)
-      assert_raises(NoMethodError) { Pinky::Internal.run_flow(made, { card_id: card, rides: 1 }) }
+      error = assert_raises(Pinky::Violation) { Pinky::Internal.run_flow(made, { card_id: card, rides: 1 }) }
+      assert_match(/asked for secret of .*Card, of another module, and no exposed read of it answers that\.\nNext: add secret, or the values it comes from, to the answers of .*ShowCard: .* a listing isn't one\.\z/, error.message)
     end
+  end
+
+  # What the aggregate doesn't have either: a typo, or what Ruby itself asks of a value, as flatten does.
+  def test_what_the_aggregate_does_not_have_stays_ruby_s_error
+    run = lambda do |rule|
+      made = flow { part Cards::UseCardRides; ensures("asks", &rule) }
+      Pinky.from_empty { Pinky::Internal.run_flow(made, { card_id: Cards.issue_card(rides: 4).value.fetch(:card_id), rides: 1 }) }
+    end
+
+    assert_raises(NoMethodError) { run.call(proc { |_before, after, _input| after.card.rides_lfet }) }
+    assert_predicate run.call(proc { |_before, after, _input| [after.card].flatten.size == 1 && after.card.rides_left == 3 }), :ok?
   end
 
   def test_a_rule_that_names_an_aggregate_with_no_exposed_read_is_refused
@@ -336,6 +348,21 @@ class FlowDeclarationTest < Minitest::Test
     assert_misdeclared { flow { part Passes::UseRides, rides: "rides" } }
     assert_misdeclared { flow { part Passes::UseRides, rides: :hash } }
     assert_misdeclared { flow { part Passes::UseRides, rides: :n, pass_id: :n } }
+  end
+
+  # A rename of a name that the part doesn't have would do nothing, without a word (#278).
+  def test_a_rename_names_what_the_part_takes_or_answers
+    error = assert_misdeclared { flow { part Passes::UseRides, ridez: :n }.plan }
+    assert_match(/renames :ridez, which .*UseRides neither takes nor answers\.\nNext: write rides: if that is what you meant, or rename one of its own names: pass_id, rides\.\z/, error.message)
+    error = assert_misdeclared { flow { part Passes::ShowPass, zzz: :n }.plan }
+    assert_match(/\nNext: rename one of its own names: pass_id, rides_left\.\z/, error.message)
+
+    # An input and the id that a change takes, the id that a creation answers, and what a read takes and answers.
+    [[Passes::UseRides, { rides: :n, pass_id: :mine }], [Passes::Issue, { rides: :n, pass_id: :mine }],
+     [Passes::ShowPass, { pass_id: :mine, rides_left: :left }]].each do |operation, renames|
+      home = operation == Passes::UseRides ? Trips : Passes
+      assert flow(home) { part operation, **renames }.plan
+    end
   end
 
   def test_two_parts_that_answer_the_same_id_are_refused

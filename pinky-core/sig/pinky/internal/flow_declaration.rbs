@@ -27,6 +27,7 @@ module Pinky
       private
 
       def check_part: (Part part) -> void
+      def check_renames: (Part part) -> void
       def check_rule: (Rule rule, Plan plan) -> void
       def called_in: (Proc block) -> Array[Symbol]
       def calls_in: (Array[Object] code, Array[Integer] receivers) -> Array[Symbol]
@@ -37,6 +38,7 @@ module Pinky
       def one_value: (Field known, Field field) -> Field?
       def sights: () -> Hash[Symbol, Sight]
       def sight: (kind kind) -> Sight
+      def shape: (kind kind, Array[singleton(Operation)] reads, Array[Symbol] names) -> singleton(Data)
       def exposed_reads: ((::Module & Pinky::Module)? home, kind kind) -> Array[singleton(Operation)]
       def pinky_module: (::Module named) -> (::Module & Pinky::Module)?
       def home_of: (::Module named) -> ::Module

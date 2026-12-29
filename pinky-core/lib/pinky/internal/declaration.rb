@@ -145,17 +145,17 @@ module Pinky
 
       # A block that asks for more than it is given would silently get nil, or the input in place of a state.
       def check_blocks
-        states = @operation.verb == :creates ? 0 : 1
-        check_parameters(@operation.guards, states + 1)
-        check_parameters(@operation.postconditions, states + 2)
+        creates = @operation.verb == :creates
+        check_parameters(@operation.guards, creates ? %w[input] : [Names.words(aggregate).tr(" ", "_"), "input"])
+        check_parameters(@operation.postconditions, creates ? %w[after input] : %w[before after input])
       end
 
       def check_parameters(conditions, given)
         conditions.each do |condition|
-          next if condition.condition.parameters.count { |kind, _| %i[req opt].include?(kind) } <= given
+          next if condition.condition.parameters.count { |kind, _| %i[req opt].include?(kind) } <= given.size
 
-          fail_with "gives #{given} values to the block of #{condition.sentence.inspect}, which asks for more",
-                    "an operation that creates has no state before, so its blocks aren't given one."
+          fail_with "gives #{given.size} value#{"s" if given.size > 1} to the block of #{condition.sentence.inspect}, which asks for more",
+                    "write { |#{given.join(", ")}| … }#{": an operation that creates has no state before" if @operation.verb == :creates}."
         end
       end
 

@@ -53,6 +53,7 @@ module Pinky
       def check_part(part)
         operation = part.operation
         Declaration.check(operation)
+        check_renames(part)
         return if home_of(operation).equal?(home_of(@flow))
 
         home = pinky_module(operation) or
@@ -68,6 +69,16 @@ module Pinky
                       end
         fail_with "has a part #{operation}, which #{home} #{says}",
                   "#{write} in #{home}: only an operation exposed to flows may be part of another module's flow."
+      end
+
+      # Its names are known only now: the lines of the part's operation may come in any order.
+      def check_renames(part)
+        names = part.names
+        wrong = part.renames.keys.find { |theirs| !names.include?(theirs) } or return
+
+        meant = Names.closest(wrong, names)
+        fail_with "renames #{wrong.inspect}, which #{part.operation} neither takes nor answers",
+                  "#{"write #{meant}: if that is what you meant, or " if meant}rename one of its own names: #{names.join(", ")}."
       end
 
       # A rule is given the aggregates before, after, and the input. One that names an aggregate it may not see is
@@ -190,7 +201,22 @@ module Pinky
 
         reads = exposed_reads(pinky_module(kind), kind)
         names = reads.flat_map { |read| read.answers.keys }.uniq
-        Sight.new(reads:, shape: (Data.define(*names) if names.any?))
+        Sight.new(reads:, shape: (shape(kind, reads, names) if names.any?))
+      end
+
+      # What the rules see in place of the state: the answers, and an error that says so for anything else of the aggregate.
+      # What the aggregate doesn't have either stays Ruby's own error.
+      def shape(kind, reads, names)
+        Data.define(*names) do
+          define_method(:method_missing) do |name, *arguments, &block|
+            # escape: every object has a method_missing, but Ruby's own signatures leave it out.
+            next super(name, *arguments, &block) unless kind.method_defined?(name) # steep:ignore UnexpectedSuper
+
+            Kernel.raise Violation, "a flow's rule asked for #{name} of #{kind}, of another module, and no exposed read of it answers that.\n" \
+                             "Next: add #{name}, or the values it comes from, to the answers of #{reads.join(" or ")}: a flow's rules see another module's aggregates " \
+                             "only through what its exposed reads answer, and a listing isn't one."
+          end
+        end
       end
 
       def exposed_reads(home, kind)

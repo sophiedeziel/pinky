@@ -21,6 +21,9 @@ module Pinky
         (operation.verb == :reads ? names : [operation.id_name, *names]).map { |name| ours(name) }
       end
 
+      # Every name of its own that a flow may rename.
+      def names = [operation.id_name, *operation.input.fields.map(&:name), *operation.answers.keys].uniq
+
       # The flow's name for the id of the aggregate it acts on.
       def id_name = ours(operation.id_name)
 
