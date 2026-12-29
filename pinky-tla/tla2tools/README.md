@@ -31,8 +31,12 @@ Each part keeps its own licence. Pinky's MIT licence doesn't cover this folder. 
 | JLine 3.25.0 | BSD-3-Clause | `JLine-BSD-3-Clause.txt` | <https://github.com/jline/jline3> |
 
 The jar itself doesn't name the licences of LSP4J, the Activation Framework, Gson, prettier4j and the TLA+ Formatter. They
-were read in the jars that the release was built from, on Maven Central, or in the project's repository. The formatter has
-no notice file.
+were read in the jars that the release was built from, on Maven Central, or in the project's repository.
+
+- **The TLA+ Formatter** was copied into the TLA+ repository from <https://github.com/tlaplus/tlaplus-formatter> at
+  `7aa6a56`, which is its v0.3.0, and changed there. It has no NOTICE file.
+- **The stand-ins for Eclipse Xtext,** `Pure` and `ToStringBuilder`, are not Xtext's code. They were written in the TLA+
+  repository (`a69804ae4`), whose licence is MIT, and do nothing.
 
 Every file in the jar was traced. Those of the other projects are the same bytes as in the jars that the release was
 built from. The rest have a source of that name in the TLA+ repository at the commit above, which wasn't built again to
