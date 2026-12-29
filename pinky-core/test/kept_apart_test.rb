@@ -80,6 +80,26 @@ class KeptApartTest < Minitest::Test
     assert_predicate kept, :proved?
   end
 
+  # In the first app, the machine stops the second event of Start. The invariant holds all the same.
+  def test_a_step_that_breaks_the_machine_never_lowers_an_invariant_that_holds
+    broken, kept = [%i[started renamed], %i[started]].map do |decided|
+      levels(app(:make, :start, events: { Made: [], Started: [], Renamed: [] }) do |**events|
+        made, started, renamed = events.values_at(:made, :started, :renamed)
+        thing = an_aggregate(:Thing) do
+          field :n, Integer
+          machine(:status, refusal: :wrong_status) { on made, to: :draft; on started, from: :draft, to: :live; on renamed, from: :draft }
+          invariant("never negative") { |t| t.n >= 0 }
+          evolve { creates(made) { |_| new(n: 0) }; on started; on renamed }
+        end
+        an_operation(:Make) { creates thing; emits made; define_method(:decide) { |_| [made.new] } }
+        an_operation(:Start) { changes thing; emits started, renamed; define_method(:decide) { |_, _| events.values_at(*decided).map(&:new) } }
+      end)
+    end
+
+    assert_equal [%i[proved runtime], %i[proved proved]],
+                 [broken, kept].map { |found| ["never negative", "the machine status"].map { |sentence| level_of(found, sentence) } }
+  end
+
   # Only another aggregate is ever created.
   def test_the_creation_of_one_aggregate_never_stands_for_that_of_another
     lost, made = [false, true].map do |created|
