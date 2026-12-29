@@ -41,6 +41,8 @@ class ContractUnsteadyTest < Minitest::Test
   CountingThatSettles = counter(by: 1, level: { accept: :searched, because: "it is only a trial" })
   # No counter is below 0, so no call gets past the guard, and the postcondition holds of nothing.
   CountingThatNeverBumps = counter(by: -5, guard: proc { |one, _| one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
+  # The same, for the test that needs one that was never checked before.
+  CountingThatIsNew = counter(by: -5, guard: proc { |one, _| one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
   # The same, with a guard that isn't pure.
   CountingThatWaits = counter(by: -5, guard: proc { |one, _| Thread.pass; one.count < 0 }, ensured: proc { |before, after, _| after.count < before.count })
   # No run gets a counter above 5. The step is proved, and only a sample can show that the postcondition may be false.
@@ -173,6 +175,33 @@ class ContractUnsteadyTest < Minitest::Test
     assert raised, "no walk that ended raised the level"
     assert_match(/\A#{UNSTEADY}the prover stopped following the code at .+: while the code runs, another thread .* by identity\.\nNext: don't run that thread during the check/, refusal(raised))
     on_each_walk(CountingThatNeverBumps) { meanwhile { { 7 => 1 }.key?(7) } }.each { |one| assert_equal [:runtime, nil], outcome(one) }
+  end
+
+  # The thread uses a value of an earlier walk, which had stopped for a reason of its own that is the same on every run.
+  # What it does to this walk is chance all the same.
+  def test_a_check_in_which_another_thread_uses_a_value_of_an_earlier_walk_gets_no_contract
+    another_thread
+    old = nil
+    stopped = Internal::Prover::Exploration.paths(:old) { |value| (old = value).bit_length }
+    assert_equal [false], stopped.map { |path| path.outcome.unsteady }
+    found = on_each_walk(CountingThatNeverBumps) { meanwhile { old > 0 rescue nil } }
+
+    raised = found.find { |one| outcome(one).first == :proved }
+    assert raised, "no walk that ended raised the level"
+    assert_match(/\A#{UNSTEADY}the prover stopped following the code at .+bit_length/, refusal(raised))
+  end
+
+  # Else the contract of a check that nothing disturbed would have a wrong level, and nothing would say so.
+  def test_a_disturbed_check_leaves_nothing_behind_for_the_next_one
+    another_thread
+    known = { 7 => 1 }.compare_by_identity
+    disturbed = on_walks(->(_watch) { meanwhile { known.key?(7) } }) { check(CountingThatIsNew) }
+    refute_nil disturbed.proof.levels.unsteady
+
+    after = check(CountingThatIsNew)
+    assert_equal [:runtime, nil], outcome(after)
+    levels = Contract.write([after]).values.first.rules.map { |rule| [rule.on, rule.level] }
+    assert_equal [%w[Bump runtime], %w[Counter proved]], levels
   end
 
   # Accepting a lower level would only lead to the other refusal.
