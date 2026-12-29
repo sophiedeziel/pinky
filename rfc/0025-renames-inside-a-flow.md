@@ -127,8 +127,9 @@ None. No app has a contract file yet.
 ## Prior art
 
 - **RFC 0008** treats a reworded rule or guard in the same way: one gone and one new, since a sentence is all that names it.
-- **Protocol Buffers** [identify a field by its number](https://protobuf.dev/programming-guides/proto3/) in their binary
-  format, and not by its name. A Pinky input has only its name. A number would be one more thing to write in every operation, for a report that no app has met yet.
+- **Protocol Buffers** [identify a field by its number](https://protobuf.dev/programming-guides/proto3/) in their
+  binary format, and not by its name. A Pinky input has only its name. A number would be one more thing to write in
+  every operation, for a report that no app has met yet.
 
 ## Grounding
 
