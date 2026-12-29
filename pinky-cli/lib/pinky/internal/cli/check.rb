@@ -57,13 +57,16 @@ module Pinky
             raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
           end
 
-          App.load
-          # Loaded here, because no other command needs the prover.
-          require "pinky/internal/proof"
+          load_app
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
           planned = planned(name)
-          verdict = Verdict.new(undisturbed { planned.map { |one| check(one) } }, unloaded)
+          unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
+            raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
+                              "name one after exposes, in the module's file.")
+          end
+
+          verdict = Verdict.new(results(planned), unloaded)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -71,29 +74,33 @@ module Pinky
 
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = text.gsub("#{App.folder}/", "")
-        private_class_method :short
+
+        # Loads the app, and the prover, which only the commands that check it need.
+        def self.load_app
+          App.load
+          require "pinky/internal/proof"
+        end
+
+        # What each of these searches and its proof found.
+        def self.results(planned) = undisturbed { planned.map { |one| check(one) } }
 
         # The searches to run, for the whole app or for one module of it.
-        def self.planned(name)
+        def self.planned(name, command = "check")
           modules = App.modules
           raise Failure.new("The app has no module, so there is nothing to check.", "write one under app/, as pnk new does.") if modules.empty?
 
           searches = App.settings.searches
           if name
-            mod = modules.find { |one| one.name == name } || no_module(name, modules)
+            mod = modules.find { |one| one.name == name } || no_module(name, modules, command)
             searches = searches.filter_map { |one| one.with(modules: [mod]) if one.modules.include?(mod) }
           end
-          return searches if searches.any? { |one| one.together.any? { |mod| calls?(mod) } }
-
-          raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
-                            "name one after exposes, in the module's file.")
+          searches
         end
-        private_class_method :planned
 
-        def self.no_module(name, modules)
+        def self.no_module(name, modules, command)
           meant = Names.closest(name, modules.map { |mod| mod.name.to_s.to_sym })
           raise Failure.new("The app has no module #{name}#{meant ? ". Did you mean #{meant}?" : "."}",
-                            "write one of #{modules.map(&:name).join(", ")}, or pnk check for all of them.")
+                            "write one of #{modules.map(&:name).join(", ")}, or pnk #{command} for all of them.")
         end
         private_class_method :no_module
 
