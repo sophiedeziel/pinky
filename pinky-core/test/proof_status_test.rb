@@ -153,23 +153,23 @@ class ProofStatusTest < Minitest::Test
     end
   end
 
-  # The app writes a status through its own `instance_variable_set`, which swaps the two: the door that production has
-  # open is the one the machine calls shut.
+  # The app writes a status through its own `instance_variable_set`, which swaps the two. So the door that the machine
+  # builds shut is stored open, gets its twelfth push, and is stored shut. Found by chirp.
   def self.swapped(swap)
     Module.new do
       built = const_set(:Built, Class.new(Pinky::Event))
-      shut = const_set(:Shut, Class.new(Pinky::Event))
+      opened = const_set(:Opened, Class.new(Pinky::Event))
       pushed = const_set(:Pushed, Class.new(Pinky::Event))
       door = const_set(:Door, Class.new(Pinky::Aggregate) {
         field :pushes, Integer, min: 0, max: 100
         machine(:status, refusal: :not_open) do
-          on built, to: :open
-          on shut, from: :open, to: :shut
+          on built, to: :shut
+          on opened, from: :shut, to: :open
           on pushed, from: :open
         end
         evolve do
           creates(built) { |_| new(pushes: 11) }
-          on(shut) { |one, _| one }
+          on(opened) { |one, _| one }
           on(pushed) { |one, _| one.with(pushes: one.pushes + 1) }
         end
         if swap
@@ -179,23 +179,22 @@ class ProofStatusTest < Minitest::Test
         end
       })
       const_set(:Build, Class.new(Pinky::Operation) { creates door; emits built; define_method(:decide) { |_| [built.new] } })
-      const_set(:Shutter, Class.new(Pinky::Operation) { changes door; emits shut; define_method(:decide) { |_, _| [shut.new] } })
       const_set(:Push, Class.new(Pinky::Operation) {
         changes door
         emits pushed
-        ensures("never pushed to 12") { |_, after, _| after.pushes != 12 }
+        ensures("a shut door is not pushed 12 times") { |_, after, _| after.instance_variable_get(:@status) != :shut || after.pushes != 12 }
         define_method(:decide) { |_, _| [pushed.new] }
       })
       extend Pinky::Module
-      exposes :build, :shutter, :push
+      exposes :build, :push
     end
   end
 
   def test_a_status_written_otherwise_than_the_machine_says_is_judged_as_it_is_stored
-    swapped, kept = [true, false].map { |swap| claim(self.class.swapped(swap), "never pushed to 12") }
+    swapped, kept = [true, false].map { |swap| claim(self.class.swapped(swap), "a shut door is not pushed 12 times") }
 
     refute_predicate swapped, :proved?
-    refute_predicate kept, :proved?
+    assert_predicate kept, :proved?
   end
 
   # A reader that the prover can't follow is not swallowed: a stopped walk stays stopped.
