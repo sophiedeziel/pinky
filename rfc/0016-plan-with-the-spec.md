@@ -10,7 +10,7 @@
 - **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and an adversarial
-  one; revised 2026-12-28, after two leads' reviews)
+  one; revised 2026-12-28, after the leads' reviews)
 
 ## Summary
 
@@ -386,7 +386,7 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 | A condition with a label, `full:: …` | When the call is refused, and with which code. The first one that is false gives the code. |
 | `sailing' = …` | The state after `decide` and `evolve` |
 | `Board_allowed(before, …)` and `Board_after(before, …)` | A part of a flow: when it is allowed, and the state after it (see "Flows") |
-| `Lookup_quoted_rate(before, …)` | What a part answers, when a later part uses it |
+| `Lookup_rate(before, …)` | What a part answers, when a later part uses it |
 | `Board_ensures(before, after, …)` | A postcondition |
 | `\A sailing_id \in DOMAIN sailing : …` | An invariant |
 | `Passes!UseRides_after(…)` | A part from another module, from that module's own spec |
@@ -460,6 +460,10 @@ Three sets of values are easy to mix up. Each one has its own place:
   this store makes, and `SailingIds_elsewhere`. A branch takes the caller's id from `SailingIds_given`, which is those
   that exist and those from elsewhere. The latter are refused with `:not_found`, or stored when the input is a plain id.
   Conformance takes any id of each kind, and TLC a few.
+- **A field that holds a plain id takes both sets:** `post_id: PostIds \cup PostIds_elsewhere`. The export writes it so.
+  A flow can store a reply, and only then check that its post exists. Between the two parts, the reply may name a post
+  from elsewhere, and the app is correct. With `PostIds` alone, the check on calls would report it. That the post exists
+  is a rule of its own, and it is still found broken when the flow forgets the check.
 - **This matters when a call creates and takes an id too.** A flow creates a node under a parent that the caller names.
   If the parent could be any id, TLC would find a node that is its own parent, which no app can do.
 - **An operation that creates takes an id that isn't used yet.** The caller doesn't give it, so nothing is refused:
@@ -472,7 +476,8 @@ Three sets of values are easy to mix up. Each one has its own place:
   that creates two takes two different ids: `second_id \in (SailingIds \ DOMAIN sailing) \ {first_id}`. Conformance
   gives the new record the id that the code made.
 - **A call with a missing input, or one of another type,** isn't in the spec. An id of another kind, such as a pass
-  where a sailing is asked for, is another type. Pinky refuses it before the operation is asked.
+  where a sailing is asked for, is another type. Pinky refuses it with `:invalid_input`. In a flow, that can come only
+  at the part that needs an id of that kind, after another part has refused for its own reason.
 
 #### A call and a step
 
@@ -494,9 +499,9 @@ comes after the last part.
 **A flow of another module that is written out in `Environment` is checked the same way.** In a shop, only flows of
 `Sales` capture a payment. The spec of `Payments` has them in its environment. An order of 1 has a payment authorized
 for 3. `Pay(2)` wrongly captures 3, and then the order refuses with `:overpaid`. Checking only `Operations` finds
-nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. **An action such as `Neighbours_change`
-has no parts,** so there is nothing to check in it. The report names it, and says that the calls behind it aren't
-checked on the design.
+nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. A flow that comes with another spec, in
+`Passes!Operations`, is checked when that spec is. **An action such as `Neighbours_change` has no parts,** so there is
+nothing to check in it. The report names it, and says that the calls behind it aren't checked on the design.
 
 In a shop, `Checkout(2)` wrongly stores 3 units, and then a check on the shipping refuses more than 2. `Checkout(1)`
 works, so the action did run. For this flow, the check is:
@@ -518,6 +523,10 @@ finds a deposit that leaves the balance as it was.
   behaviour. A person can add one that the code doesn't have. Conformance then checks it on the code too (see
   "Conformance").
 - **With a bound on steps,** a call is only tried where one more step is within the bound.
+- **A bound that is too small finds nothing, and looks the same as a good spec.** On one app's spec, 5 steps missed two
+  planted mistakes, and 9 found both. So the bound should be at least the longest run that the requirements speak of,
+  such as sign up twice, post, block and reply. To check it, break one guard on purpose and see that it is found. `pnk
+  spec` always prints the bound with its result.
 
 #### Flows
 
@@ -556,15 +565,19 @@ BoardTwice(sailing_id, first, second) ==
   comes first. With all input checked at the start, the spec would say `:invalid_input`.
 - **A read can be a part,** such as a check that a pass is active. It has its `_allowed`, and no `_after`.
 - **An answer that a later part uses has a definition of its own,** because it decides what is stored. It is taken where
-  the part produces it, from the state at that point, and under the name that the flow gives it:
+  the part produces it, from the state at that point. It has the part's own name for the answer, and the flow renames it
+  in its `LET`:
 
   ```tla
-  Lookup_quoted_rate(before, quote_id) == before[quote_id].rate
+  Lookup_rate(before, quote_id) == before[quote_id].rate
   …
-    LET rate == Lookup_quoted_rate(quote, quote_id)
+    LET quoted_rate == Lookup_rate(quote, quote_id)
     IN …
-       /\ order' = Place_after(order, order_id, units, rate)
+       /\ order' = Place_after(order, order_id, units, quoted_rate)
   ```
+
+  So a flow can use one operation twice: `blocker_handle == CheckAccount_handle(account, blocker_id)`, and
+  `blockee_handle == CheckAccount_handle(account, blockee_id)`. The names are those of the flow's own renames in Ruby.
 
   If the code later answers `rate + 1`, the read is allowed in the same cases and changes nothing, and yet the order
   stores 8 for 7. Comparing this definition finds it. When Pinky can't follow the value, the flow's row says so. It is
@@ -646,6 +659,8 @@ BlockList == [blocking:   NotCompared("a list kept in a text", SUBSET Handles),
   compared, and the rest of the state after is. A guard that reads it is treated as if it were marked.
 - **A requirement or an invariant that reads it is "design only".** The report lists each one by name, with the reason.
   It doesn't count as compared. `--strict` accepts it when `pnk spec` found it to hold.
+- **A postcondition that reads it is "design only" too,** and the others of the same operation or flow are still
+  compared.
 - **The gap is wider than for a guard:** code that forgets to write the field passes. Only the app's tests can find
   that.
 
@@ -701,9 +716,9 @@ with an id that wasn't used before, since `Init` is empty.
   another module declares it.
 - **It costs more calls,** since each set of records is tried with each value. A record with 20 fields, at two values
   each, already has a million states. So the export counts these too, and says when there are too many. On one app's
-  spec, with 2,125,437 states, TLC took 202 seconds, and 80 to 95 with one record at a time. A person can make the
-  environment narrower, for example one pass at a time. Conformance then compares it with what the other modules really
-  do, and finds the flow that uses two.
+  spec, both ways reach the same 2,125,437 states, and TLC generates 37.9 million states instead of 29.4 million, which
+  is 29% more. A person can make the environment narrower, for example one pass at a time. Conformance then compares it
+  with what the other modules really do, and finds the flow that uses two.
 - **When that comparison can't be made,** each rule about a step that reads those records says "not established", with
   the reason. It isn't done.
 
@@ -728,7 +743,7 @@ writes what it finds for Z3 (RFC 0007). The export writes the same terms in TLA+
 | An invariant it can't follow | left out, and listed at the top of the file |
 | Postconditions, of operations and flows | `Board_ensures(before, after, …)`, checked on every call (see "A call and a step"). One that can't be followed is listed at the top of the file. |
 | An operation that is a part of a flow | its `_allowed` and its `_after` |
-| An answer that a later part of a flow uses | a definition, such as `Lookup_quoted_rate` |
+| An answer that a later part of a flow uses | a definition, such as `Lookup_rate` |
 | Reads that are a part of no flow, listings, other answers, events | left out: they change no state |
 
 **What the export couldn't follow stays open until a person writes it.** `NotFollowed(where, value)` comes with Pinky,
@@ -782,7 +797,7 @@ has loosened with it. A ratchet can't be written by the thing it holds.
 
 **Two properties hold for every export,** and Pinky's tests check them on its example apps:
 
-1. **The round trip:** a module conforms to its own export.
+1. **The round trip:** a module conforms to its own export, except for the rows with a `NotFollowed`, which are open.
 2. **The two searches agree on what was exported:** when nothing in the slice was replaced, left out or not followed,
    and with the same bounds and values, `pnk spec` finds a call that breaks a rule or a postcondition exactly when the
    search of the module does. This holds because both check each part of each call. It says nothing of what only the
@@ -821,6 +836,11 @@ definition in the place of a rule, or leave a rule out. So the `.cfg` may hold `
 about "eventually", the values of the constants, a smaller number for a limit such as `MaxKey`, also in a spec that this
 one uses, a bound on steps, and `CHECK_DEADLOCK FALSE`. It has to list every rule of the spec. Anything else, such as
 `VIEW`, `SYMMETRY` or an action that is replaced, is exit code 2, with the line.
+
+**`Spec` is `Init /\ [][Next]_vars`, where `vars` is all the variables, and fairness. Anything else is exit code 2.** A
+narrower one hides mistakes. Say that `Deposit` adds 1 or 2, and that a requirement says "never more than 1". With
+`Init` and `Next`, TLC finds it broken. With a `Spec` made of `Next /\ balance' <= 1`, it finds nothing, and `Deposit`
+did run. Conformance wouldn't show it, since it reads `Next`.
 
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the
@@ -1146,6 +1166,7 @@ ratchet:
   Crossings:
     retire:
       - { action: ChangeFerry, because: "the company sold its second ferry" }
+      - { field: Sailing.captain, because: "it is called skipper now" }
       - { rule: "a sailing has a captain", of: Sailing, because: "the crew is planned elsewhere now" }
     lower:
       - { action: Board, to: searched, because: "the fare table replaces the fixed fare" }
@@ -1173,7 +1194,10 @@ ratchet:
 - **`retire:` covers the old operation until its code is gone.** The spec drops `ChangeFerry` first, and the module
   still has it. It is then "outside the spec", and that isn't backwards for this one operation. The report says
   "retired, still in the code", and `--strict` fails until an implementing change removes it. Then the entry has to go
-  too. A new name for an operation is the same: the old one is retired, and the new one isn't built yet.
+  too. A rule that the operation declares needs an entry of its own.
+- **A field, a status or a refusal code is retired in the same way,** with `field:`, `status:` or `code:`, and what
+  declares it. The spec has the new name first, and the entry covers the old one until its code is gone. So a new name
+  is an old one that is retired, and a new one that isn't built yet. Each entry names one declaration, and is used once.
 - **`retire:`, `lower:`, `search:` and `lose:` are permissions, and work once.** While such an entry is still there, a
   change that brings the rule back is refused, and so is one that raises the level or the steps again, or that makes the
   search try a lost value again. Otherwise a limit that goes from 3 to 5, back to 3 and to 5 again could use one `lose:`
@@ -1225,7 +1249,7 @@ what changed, and never judges it,** with or without `--ratchet`.
 |---|---|
 | **`pnk check`** | Runs conformance after the search and the proof, and prints the progress report. |
 | **The contract file** | Also records each row: its text in the spec, its status and its level, what was skipped, which spec it was compared with, the last result of `pnk spec`, and the values tried for each input. Not the counts: they change with almost any edit. |
-| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, only what goes backwards decides the exit code. |
+| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, what goes backwards decides the exit code, with a mixed change and a `pnk spec` that didn't pass. |
 
 **The spec is what people promised, and the contract is what Pinky found.** The contract file still describes every
 module, with or without a spec. Without `--ratchet`, `pnk diff` stays what RFC 0008 made it.
@@ -1319,7 +1343,7 @@ this order, each is one issue for one person.
 | 6 | **Conformance of flows:** their parts, then one step from the states that the rules allow. The same steps check the environment and the requirements about several aggregates. | 5 |
 | 7 | **The progress report** in `pnk check`, with the meanings and `--strict` | 4, 5, #29 |
 | 8 | **The ratchet,** in every module: rules, levels, the search and its values, constants, `ratchet:` and `defining:` in `pinky.yml`, and refusing a mixed change | 7, #27 |
-| 9 | **The guide's chapter,** with how an app holds a defining change until a person approves it, with and without pull requests. And `docs/explanation/every-operation-is-a-contract.md` corrected: it says that there is no second description to keep up to date. | 2, 4, 7, 8 |
+| 9 | **The guide's chapter,** with how an app holds a defining change until a person approves it, with and without pull requests, and how to choose a bound on steps. And `docs/explanation/every-operation-is-a-contract.md` corrected: it says that there is no second description to keep up to date. | 2, 4, 7, 8 |
 
 The part of issue 8 for modules without a spec needs nothing from issues 1 to 7, so it can come first.
 
@@ -1349,7 +1373,8 @@ conformance and by the app, and a limit moved by one is found. Another is a mist
 share, with an `_ensures` that says otherwise. Another is a limit that goes from 10 to 2, and then to 20. The last are
 those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
 that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Two come
-from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow.
+from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow. So
+do three more: a narrower `Spec`, a reply stored before its post is checked, and a flow that uses one operation twice.
 Each comes with its correct twin.
 
 ### Left to later RFCs
@@ -1392,7 +1417,7 @@ None is removed or weakened. Two are added:
 
 None is needed: a module without a spec is checked as before, and an app adds `--ratchet` when it wants it. To give one
 to an existing module, when a change first touches it, export it, read it, and correct what isn't what you meant. The
-export passes conformance on the first day.
+export passes conformance on the first day, except for what couldn't be followed.
 
 ## Trial
 
@@ -1794,7 +1819,7 @@ The second looked at those corrections too, and found seven more. **All taken:**
 | One `lose:` could be used twice | "Loosening it" |
 | `BoardTwice` boarded a sailing that had departed | "Flows" |
 
-**Two leads then asked for changes,** each after a review by another model. All five points are taken:
+**Three leads then asked for changes,** each after a review by another model. All are taken:
 
 | Finding | From | Where it is answered |
 |---|---|---|
@@ -1803,3 +1828,7 @@ The second looked at those corrections too, and found seven more. **All taken:**
 | Retiring an operation had no order that passes | storefront | "Loosening it" |
 | A guard that the export couldn't follow could be "done" | printfarm | "Exporting a slice" |
 | The form that uses another module's spec didn't run | printfarm | "Flows" |
+| A narrower `Spec` could hide a mistake | storefront | "Checking a spec" |
+| An id from another store broke a correct spec | chirp | "The numbers allowed, compared and tried" |
+| One part's answer could need several names | chirp | "Flows" |
+| A new name for a field or a status had no order that passes | chirp | "Loosening it" |
