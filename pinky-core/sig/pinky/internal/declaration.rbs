@@ -26,7 +26,7 @@ module Pinky
       def check_decide: () -> void
       def check_event_answers: () -> void
       def check_blocks: () -> void
-      def check_parameters: (Array[Guard] | Array[Rule] conditions, Integer given) -> void
+      def check_parameters: (Array[Guard] | Array[Rule] conditions, Array[String] given) -> void
       def decides?: () -> bool
       def fail_with: (String problem, String next_step) -> bot
     end

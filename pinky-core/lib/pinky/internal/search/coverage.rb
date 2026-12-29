@@ -12,9 +12,11 @@ module Pinky
       # every one of them, where a finding names only the first. `full` are each [operation or flow, kind] where `per_kind`
       # left a call unmade: it creates, and there was no room for one more of the kind. `deeper` says that the
       # search reached states in its last step, which it didn't go on from: `steps` cut runs short. `tried` are the values
-      # that each input of an operation or a flow was given, by its name, once every one of them was played from some state.
-      # Ids are left out, since each run makes its own (RFC 0016, "The ratchet"). Each list is in the order first seen.
-      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper, :tried)
+      # that each input of an operation or a flow was given, by its name, once every call was made from some state. Of a call
+      # with too many inputs, they are those that some chosen input had, in any state (RFC 0023). Ids aren't among them,
+      # since each run makes its own (RFC 0016, "The ratchet"). `left_out` are the operations and flows that had more inputs
+      # than the bounds allow, each with the most it had in a state. Each list is in the order first seen.
+      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper, :tried, :left_out)
 
       # Takes down the coverage of one search, as it goes.
       class Recorder
@@ -27,6 +29,7 @@ module Pinky
           @full = Set.new
           @deeper = false
           @tried = {}
+          @left_out = {}
           # Two rules with the same sentence and block are equal values, and each must be known as itself.
           @broken = Set.new.compare_by_identity
         end
@@ -40,15 +43,16 @@ module Pinky
         # The search has states left that it had no step to go on from.
         def deeper = @deeper = true
 
-        # The calls that were all played from one state. The values other than ids are the same from every state, so the
-        # first time says them all.
-        def tried(called, calls)
-          first = calls.first
-          return if first.nil? || @tried.key?(called)
+        # The calls that were all played from one state. The values other than ids are given from every state, but a call with
+        # too many inputs may have been given some of them only from another one.
+        def tried(called, fields, calls)
+          return if calls.size.zero?
 
-          names = first.reject { |_, value| value.is_a?(Id) }.keys
-          @tried[called] = names.to_h { |name| [name, calls.map { |values| values.fetch(name) }.uniq.freeze] }.freeze
+          @tried[called] = calls.tried(fields.reject { |field| field.type == Id }.map(&:name), @tried[called])
         end
+
+        # A call that is made with only some of its `count` inputs.
+        def left_out(called, count) = @left_out[called] = [@left_out.fetch(called, 0), count].max
 
         # The calls of a step that was accepted: one operation, or a flow and its parts.
         def accepted(*called) = @accepted.merge(called)
@@ -80,7 +84,8 @@ module Pinky
         def coverage
           Coverage.new(created: @created.to_a.freeze, statuses: @statuses.to_a.freeze, accepted: @accepted.to_a.freeze,
                        refused: @refused.to_a.freeze, moves: @moves.to_a.freeze,
-                       broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper, tried: @tried.dup.freeze)
+                       broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper, tried: @tried.dup.freeze,
+                       left_out: @left_out.dup.freeze)
         end
 
         private

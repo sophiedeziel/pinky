@@ -53,6 +53,7 @@ module Pinky
       def check_part(part)
         operation = part.operation
         Declaration.check(operation)
+        check_renames(part)
         return if home_of(operation).equal?(home_of(@flow))
 
         home = pinky_module(operation) or
@@ -68,6 +69,18 @@ module Pinky
                       end
         fail_with "has a part #{operation}, which #{home} #{says}",
                   "#{write} in #{home}: only an operation exposed to flows may be part of another module's flow."
+      end
+
+      # Its names are known only now: the lines of the part's operation may come in any order.
+      def check_renames(part)
+        names = part.names
+        wrong = part.renames.keys.find { |theirs| !names.include?(theirs) } or return
+
+        # The whole pair: Ruby reads `rides:` alone as shorthand, which takes the next line for its value.
+        meant = Names.closest(wrong, names - part.renames.keys)
+        pair = "write #{meant}: #{part.renames[wrong].inspect} if that is what you meant, or " if meant
+        fail_with "renames #{wrong.inspect}, which #{part.operation} neither takes nor answers",
+                  "#{pair}rename one of its own names: #{names.join(", ")}."
       end
 
       # A rule is given the aggregates before, after, and the input. One that names an aggregate it may not see is
@@ -190,7 +203,33 @@ module Pinky
 
         reads = exposed_reads(pinky_module(kind), kind)
         names = reads.flat_map { |read| read.answers.keys }.uniq
-        Sight.new(reads:, shape: (Data.define(*names) if names.any?))
+        Sight.new(reads:, shape: (shape(kind, reads, names) if names.any?))
+      end
+
+      # What the rules see in place of the state: the answers, and an error that says so for anything else of the aggregate.
+      # What the aggregate doesn't have either stays Ruby's own error.
+      def shape(kind, reads, names)
+        step = method(:answer_step)
+        Data.define(*names) do
+          define_method(:method_missing) do |name, *arguments, &block|
+            # escape: every object has a method_missing, but Ruby's own signatures leave it out.
+            next super(name, *arguments, &block) unless kind.method_defined?(name) # steep:ignore UnexpectedSuper
+
+            Kernel.raise Violation, "a flow's rule asked for #{name} of #{kind}, of another module, and no read that it exposes to " \
+                                    "everyone answers that.\n" \
+                                    "Next: #{step.call(kind, name, reads.join(" or "))} A flow's rules see another module's aggregates " \
+                                    "only through what those reads answer, and a listing isn't one."
+          end
+        end
+      end
+
+      # How a read comes to answer `name`. One of the aggregate's own methods may give true or false, which no read can answer.
+      def answer_step(kind, name, reads)
+        return "add #{name} to the answers of #{reads}." if [*kind.fields.map(&:name), kind.machine&.name].include?(name)
+
+        typed = " If it gives a whole number, a text or an id, you can add it with its type instead, such as #{name}: Integer." \
+          if name.match?(/[[:word:]]\z/) && kind.instance_method(name).arity.zero?
+        "add the values that #{name} comes from to the answers of #{reads}, and work it out from them in the rule.#{typed}"
       end
 
       def exposed_reads(home, kind)
@@ -198,7 +237,7 @@ module Pinky
 
         home.exposes.filter_map do |name|
           # escape: the module finds what a name stands for in a private method, as its calls do.
-          found = home.__send__(:operation, name) #: singleton(Operation) | singleton(Listing) | singleton(Flow)
+          found = home.__send__(:_operation, name) #: singleton(Operation) | singleton(Listing) | singleton(Flow)
           found if found < Operation && found.verb == :reads && found.aggregate == kind
         end
       end
