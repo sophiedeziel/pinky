@@ -16,7 +16,7 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
-        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:)
+        def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
           @status = status
@@ -26,6 +26,7 @@ module Pinky
           @flows = flows
           @solver = solver
           @search = search
+          @plays = plays
           @bounds = search.bounds
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
           @input = Unknowns.new("input", operation.input.fields)
@@ -146,11 +147,14 @@ module Pinky
 
         # Each run that ends with a flow given what Z3 found, with the part it is for. An id that Z3 found names nothing,
         # so the ids are those of the run.
+        #
+        # It is lazy, and `plays` notes what is left out of each call when the runs of its state are asked for. When no run
+        # goes wrong, that is what every state left out. When one does, the states after it are never asked for: the run is
+        # the finding, and what is noted by then was left out too. The same when the most runs are reached, which nothing says.
         def flow_runs(found)
-          search = Search.new([], @flows, @bounds)
           @reached.systems.lazy.flat_map do |steps, system|
             calling_flows.flat_map do |flow|
-              calls = search.flow_calls(flow, system)
+              calls = @plays.flow_calls(flow, system)
               flow.parts.select { |part| part.operation == @operation }.flat_map do |part|
                 given = found.reject { |_, value| value.is_a?(Id) }.transform_keys { |name| part.ours(name) }
                 runs = calls.map { |call| call.merge(given.slice(*call.keys)) }.uniq.map do |values|
@@ -200,7 +204,7 @@ module Pinky
           # before `values:` only where it is known to be short.
           short = @search.stopped? || !least.nil?
           raised = "to find a run, raise #{bound}: in pinky.yml."
-          inputs = @search.raise_inputs([flow])
+          inputs = raise_inputs([flow])
           raised = "#{inputs} If that doesn't help, #{raised}" if inputs
           "#{flow} has it as a part, but the search accepted no run of it within #{@bounds.public_send(bound)} #{bound}.#{least}\n" \
             "Next: #{@bounds.next_step(raised, bound: short || !inputs.nil?)} If a part refuses all that the search gives, this won't help."
@@ -273,10 +277,17 @@ module Pinky
             "and then no number of steps shows it#{more_to_try&.then { |more| ": #{more}" }}"
         end
 
+        # What to do when a left-out input may be what hides the run, or nil: one that the search left out, or, of a creation,
+        # one that this left out when it called the flows itself.
+        def raise_inputs(calls)
+          search = creates? ? @search.played(@plays.left_out.slice(*calling_flows)) : @search
+          search.raise_inputs(calls, among: search.left_out)
+        end
+
         # What gives the search other inputs, or nil when no setting does: those that were left out (RFC 0023), and the values
         # that field limits leave out (RFC 0017, "A finding names `values:`").
         def more_to_try
-          inputs = @search.raise_inputs&.delete_suffix(".")
+          inputs = raise_inputs(creates? ? calling_flows : [])&.delete_suffix(".")
           values = "values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?
           [inputs, values].compact.join(", and ") if inputs || values
         end
@@ -289,7 +300,7 @@ module Pinky
         def unconfirmed_creation(problem, input)
           short = too_short
           # A flow ran, but the input that shows this may be among those left out (RFC 0023).
-          left_out = values_to_see if short.nil? && calling_flows.any? && @search.raise_inputs
+          left_out = values_to_see if short.nil? && calling_flows.any? && raise_inputs(calling_flows)
           [
             problem.split("\nNext: ").first,
             "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",

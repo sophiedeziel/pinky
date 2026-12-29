@@ -698,8 +698,10 @@ class CheckTest < Minitest::Test
     RUBY
   }.freeze
 
-  def cabins
-    CABINS.each do |file, text|
+  def cabins = files(CABINS)
+
+  def files(texts)
+    texts.each do |file, text|
       FileUtils.mkdir_p(File.dirname(File.join(@folder, file)))
       write(file, text)
     end
@@ -720,6 +722,96 @@ class CheckTest < Minitest::Test
     write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
     whole = assert_code(0, /^The check passed\. /, "Cabins")
     refute_match(/in part|Never seen|left out/, whole)
+  end
+
+  # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
+  # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
+  DESK = {
+    "app/desk.rb" => "module Desk\n  extend Pinky::Module\n  exposes :cut_key, :open_box\n  exposes :read_key, :turn_dials, :open, to: :flows\nend\n",
+    "app/desk/events.rb" => <<~RUBY,
+      module Desk
+        class Cut < Pinky::Event
+          field :teeth, Integer
+        end
+        class Opened < Pinky::Event
+          field :low, Integer
+          field :high, Integer
+        end
+      end
+    RUBY
+    "app/desk/aggregates/key.rb" => <<~RUBY,
+      module Desk
+        class Key < Pinky::Aggregate
+          field :teeth, Integer
+          evolve { creates(Cut) { |event| new(teeth: event.teeth) } }
+        end
+      end
+    RUBY
+    "app/desk/aggregates/box.rb" => <<~RUBY,
+      module Desk
+        class Box < Pinky::Aggregate
+          field :low, Integer
+          field :high, Integer
+          invariant("keys 1 and 2 open no box", accept: :searched, because: "a trial") { |box| !(box.low == 1 && box.high == 2) }
+          evolve { creates(Opened) { |event| new(low: event.low, high: event.high) } }
+        end
+      end
+    RUBY
+    "app/desk/operations/cut_key.rb" => <<~RUBY,
+      module Desk
+        class CutKey < Pinky::Operation
+          creates Key
+          emits Cut
+          input { field :teeth, Integer, min: 1, max: 2 }
+          def decide(input) = [Cut.new(teeth: input.teeth)]
+        end
+      end
+    RUBY
+    "app/desk/operations/read_key.rb" => "module Desk\n  class ReadKey < Pinky::Operation\n    reads Key\n    answers :teeth\n  end\nend\n",
+    "app/desk/operations/turn_dials.rb" => <<~RUBY,
+      module Desk
+        class TurnDials < Pinky::Operation
+          reads Key
+          answers :teeth
+          input { %i[a b].each { |name| field name, Integer, min: 0, max: 9 } }
+          requires("the dials are right", refusal: :wrong_dials, next: "Turn them.") { |_key, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+    "app/desk/operations/open.rb" => <<~RUBY,
+      module Desk
+        class Open < Pinky::Operation
+          creates Box
+          emits Opened
+          input { %i[low high].each { |name| field name, Integer } }
+          def decide(input) = [Opened.new(low: input.low, high: input.high)]
+        end
+      end
+    RUBY
+    "app/desk/flows/open_box.rb" => <<~RUBY
+      module Desk
+        class OpenBox < Pinky::Flow
+          part TurnDials, teeth: :low
+          part ReadKey, key_id: :second_key_id, teeth: :high
+          part Open
+          ensures("only the right dials open a box", refusal: :wrong_dials) { |_before, _after, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+  }.freeze
+
+  def test_a_call_that_only_the_proof_makes_in_part_is_said_everywhere
+    files(DESK)
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 100\n")
+    said = assert_code(0, /^The check passed, with 1 unconfirmed case and 1 call searched in part, listed above\. /, "Desk")
+
+    assert_match(/^  Searched in part, up to 2 steps, .*, and 100 of the 225 inputs of Desk::OpenBox\.$/, said)
+    assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
+    assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
+
+    # What Next: says to do.
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")
+    refute_match(/in part|UNCONFIRMED/, assert_code(1, /^The check failed: 1 problem, listed above\./, "Desk"))
   end
 
   def test_a_check_that_fails_counts_the_calls_searched_in_part_too

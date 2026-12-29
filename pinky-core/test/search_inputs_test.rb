@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "tmpdir"
 require "pinky/internal/proof"
 
 # RFC 0023: a call with more inputs than `inputs:` is tried in part.
@@ -99,6 +100,69 @@ class SearchInputsTest < Minitest::Test
 
     extend Pinky::Module
     exposes :launch, :rate, :dock, :pair, :tour
+  end
+
+  # chirp's (#289): a box takes two keys, and the search, with 2 steps, only calls the flow with one. So the flow has 100
+  # inputs there, and 225 where only the proof calls it, to look for a run that breaks the rule. The one there is needs the
+  # dials 0 and 2, and with inputs: 100 it is left out.
+  module Desk
+    class Cut < Pinky::Event
+      field :teeth, Integer
+    end
+
+    class Opened < Pinky::Event
+      field :low, Integer
+      field :high, Integer
+    end
+
+    class Key < Pinky::Aggregate
+      field :teeth, Integer
+      evolve { creates(Cut) { |event| new(teeth: event.teeth) } }
+    end
+
+    class Box < Pinky::Aggregate
+      field :low, Integer
+      field :high, Integer
+      invariant("keys 1 and 2 open no box", accept: :searched, because: "a trial") { |box| !(box.low == 1 && box.high == 2) }
+      evolve { creates(Opened) { |event| new(low: event.low, high: event.high) } }
+    end
+
+    class CutKey < Pinky::Operation
+      creates Key
+      emits Cut
+      input { field :teeth, Integer, min: 1, max: 2 }
+      def decide(input) = [Cut.new(teeth: input.teeth)]
+    end
+
+    class ReadKey < Pinky::Operation
+      reads Key
+      answers :teeth
+    end
+
+    class TurnDials < Pinky::Operation
+      reads Key
+      answers :teeth
+      input { %i[a b].each { |name| field name, Integer, min: 0, max: 9 } }
+      requires("the dials are right", refusal: :wrong_dials) { |_key, input| [input.a, input.b] == [0, 2] }
+    end
+
+    class Open < Pinky::Operation
+      creates Box
+      emits Opened
+      input { %i[low high].each { |name| field name, Integer } }
+      def decide(input) = [Opened.new(low: input.low, high: input.high)]
+    end
+
+    class OpenBox < Pinky::Flow
+      part TurnDials, teeth: :low
+      part ReadKey, key_id: :second_key_id, teeth: :high
+      part Open
+      ensures("only the right dials open a box", refusal: :wrong_dials) { |_before, _after, input| [input.a, input.b] == [0, 2] }
+    end
+
+    extend Pinky::Module
+    exposes :cut_key, :open_box
+    exposes :read_key, :turn_dials, :open, to: :flows
   end
 
   def search(mod, **bounds) = Search.run(mod, bounds: BOUNDS.with(**bounds))
@@ -341,5 +405,70 @@ class SearchInputsTest < Minitest::Test
     assert_equal({ Cabins::Reserve => 15_625 }, result.search.left_out)
     assert_equal [50, { Cabins::Reserve => 15_625 }], [result.levels.search.inputs, result.levels.search.left_out]
     assert_equal 100, Search.new([], [Cabins::Reserve], BOUNDS.with(inputs: 100)).flow_calls(Cabins::Reserve, {}).size
+  end
+
+  def desk(inputs, **) = Pinky::Internal::Proof.run(Desk, bounds: BOUNDS.with(steps: 2, inputs:), **)
+  def found(result) = result.claims.flat_map { |claim| claim.steps.flat_map(&:findings) }.uniq(&:kind)
+
+  def test_what_only_the_proof_s_own_plays_left_out_counts_as_left_out
+    assert_empty search(Desk, steps: 2, inputs: 100).left_out
+
+    part = desk(100)
+    assert_equal [:unconfirmed], found(part).map(&:kind)
+    assert_equal [{ Desk::OpenBox => 225 }] * 2, [part.search.left_out, part.levels.search.left_out]
+    assert_equal [false, false, false], [part.search.exhausted, part.levels.search.exhausted, part.search.stopped?]
+    part.levels.rules.reject { |rule| rule.level == :proved }.each do |rule|
+      assert_match(/\Asearched in part, .*, and 100 of the 225 inputs of #{Desk}::OpenBox\z/, rule.words)
+    end
+
+    whole = desk(225)
+    assert_equal [:counterexample], found(whole).map(&:kind)
+    assert_equal [{}, true, nil], [whole.search.left_out, whole.search.exhausted, whole.search.in_part]
+  end
+
+  def test_the_case_names_the_flow_that_the_proof_called_in_part
+    message = found(desk(100)).first.message
+
+    assert_match(/whatever a flow gives it\. The search may give a flow no input that leads there: raise inputs: above 100 in pinky\.yml, since #{Desk}::OpenBox was tried in part\.\z/, message)
+    assert_equal 1, message.scan("raise inputs:").size
+  end
+
+  # The search itself left nothing out, so what it says of its states isn't only true of some inputs, and what it never saw
+  # isn't hidden by the proof's plays.
+  def test_a_search_that_left_nothing_out_is_not_said_to_have
+    part = desk(100).search
+
+    assert_equal <<~TEXT.chomp, part.in_part.gsub("#{Desk}::", "Desk::")
+      searched in part: some inputs were left out
+        Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it to look for a run that breaks a rule. The search itself left none out.
+        Every state reachable in up to 2 steps was checked, with at most 2 aggregates of each kind.
+        Next: to try more, raise inputs: above 100 in pinky.yml.
+    TEXT
+    assert_empty part.coverage.left_out
+    assert_nil part.raise_inputs([Desk::OpenBox])
+  end
+
+  # The levels can rest on a search that was already run, or on one with a limit of its own.
+  def test_the_plays_count_on_whichever_search_the_levels_rest_on
+    given = desk(100, levels: search(Desk, steps: 2, inputs: 100))
+    assert_equal [{ Desk::OpenBox => 225 }, false], [given.levels.search.left_out, given.levels.search.exhausted]
+
+    [[100, 225], [225, 100]].each do |own, judged|
+      result = desk(own, levels: BOUNDS.with(steps: 2, inputs: judged)) # the plays take the higher of the two
+      assert_equal [[:counterexample], {}], [found(result).map(&:kind), result.levels.search.left_out]
+    end
+  end
+
+  # Whether the proof plays a flow depends on Z3's answer. When its clock ran out there is no answer at all, so no report
+  # says that a call was tried whole because of it.
+  def test_a_clock_that_ran_out_leaves_no_answer
+    Dir.mktmpdir do |folder|
+      silent = "#{folder}/z3"
+      File.write(silent, "#!/bin/sh\nexec sleep 60\n", perm: 0o755)
+      result = desk(100, solver: { command: silent, timeout: 0.1 })
+
+      assert_equal "Z3 took more than 0.1 seconds", result.levels.unsteady.reason
+      assert_empty result.search.left_out
+    end
   end
 end

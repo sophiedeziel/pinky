@@ -51,7 +51,8 @@ module Pinky
 
         # The levels say what search they rest on. Another one's bounds beside them would be a false claim.
         def self.judged_on(check)
-          search = check.search
+          # The proof adds what its own plays left out to the search it was given (RFC 0023).
+          search = check.search.played(check.proof.search.plays)
           judged = check.proof.levels.search
           return if [judged.steps, judged.per_kind, judged.states, judged.exhausted, judged.covered, judged.values,
                      judged.inputs, judged.left_out] ==

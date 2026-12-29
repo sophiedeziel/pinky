@@ -45,18 +45,23 @@ module Pinky
         attr_reader steps_covered: Integer
         attr_reader accepted: Set[singleton(Flow)]
         attr_reader coverage: Coverage
+        attr_reader plays: Hash[called, Integer]
 
-        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage, ?plays: Hash[called, Integer]) -> instance
+        def initialize: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage, ?plays: Hash[called, Integer]) -> void
+        def with: (?plays: Hash[called, Integer], ?exhausted: bool) -> instance
+        def played: (Hash[called, Integer] left_out) -> Result
         def self.counted: (Integer number, String noun) -> String
         def self.grouped: (Integer number) -> String
         def stopped?: () -> bool
         def left_out: () -> Hash[called, Integer]
         def in_part: () -> String?
-        def raise_inputs: (?Array[called] calls) -> String?
+        def raise_inputs: (?Array[called] calls, ?among: Hash[called, Integer]) -> String?
         def stopped_early: () -> String?
 
         private
 
+        def tried_of: (called called, Integer count) -> String
         def reached: () -> String
       end
 
@@ -106,6 +111,7 @@ module Pinky
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds, ?watch: _Watch) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
+      def left_out: () -> Hash[called, Integer]
       def flow_calls: (singleton(Flow) flow, system system) -> Inputs
 
       private

@@ -52,8 +52,16 @@ module Pinky
       # it completed, so every state reachable in that many steps, with the inputs that were tried, was reached and checked
       # (RFC 0012, RFC 0023). `exhausted` is false when it stopped at the most states, and when it left inputs out: `stopped?`
       # tells the first from the second. `coverage` is what it reached on the way (#26).
-      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted, :coverage) do
+      Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted, :coverage, :plays) do
         # @implements Result
+
+        # `plays` are the flows that the proof called with only some of their inputs, when it looked for a run of its own from
+        # the states of this search, each with the most it had in a state. They hide nothing that the search saw, so they aren't in
+        # `coverage`, but the check left them out too (RFC 0023).
+        def initialize(findings:, bounds:, states:, exhausted:, steps_covered:, accepted:, coverage:, plays: {}) = super
+
+        # This search with what the proof's plays left out.
+        def played(plays) = plays.empty? ? self : with(plays:, exhausted: false)
 
         # A number with its noun: "1 step", "2 steps".
         def self.counted(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"
@@ -64,8 +72,9 @@ module Pinky
         # Whether it met its cap on states, before every run within the other bounds was played.
         def stopped? = steps_covered < bounds.steps
 
-        # The calls that had more inputs than the bounds allow, each with the most it had in a state.
-        def left_out = coverage.left_out
+        # The calls that had more inputs than the bounds allow, each with the most it had in a state: the search's own, and
+        # those that only the proof made.
+        def left_out = coverage.left_out.merge(plays) { |_, *counts| counts.max.to_i }
 
         # What a person reads of a search that left inputs out, on lines of its own, or nil when it left out none (RFC 0023,
         # "What "searched" then means").
@@ -74,19 +83,20 @@ module Pinky
 
           tried = Result.grouped(bounds.inputs)
           ["searched in part: some inputs were left out",
-           *left_out.map { |called, count| "  #{called}: #{tried} of #{Result.grouped(count)} inputs were tried." },
+           *left_out.map { |called, count| "  #{called}: #{tried_of(called, count)}" },
            "  #{reached}",
            "  Next: to try more, raise inputs: above #{tried} in pinky.yml."].join("\n")
         end
 
         # What to do about something never seen when inputs were left out, or nil when none were: the one that shows it may be
         # among them. It names the ones of `calls` that are over the limit, and otherwise every call that is, since a left-out
-        # input can lead to a state that another call needs (RFC 0023, "When something was never seen").
-        def raise_inputs(calls = [])
-          return if left_out.empty?
+        # input can lead to a state that another call needs (RFC 0023, "When something was never seen"). What only the proof's
+        # plays left out hides nothing from the search, so it is `among` them only when the caller says so.
+        def raise_inputs(calls = [], among: coverage.left_out)
+          return if among.empty?
 
-          named = left_out.keys & calls
-          *first, last = (named.empty? ? left_out.keys : named).map(&:to_s)
+          named = among.keys & calls
+          *first, last = (named.empty? ? among.keys : named).map(&:to_s)
           "raise inputs: above #{Result.grouped(bounds.inputs)} in pinky.yml, since #{[*(first.join(", ") if first.any?), last].join(" and ")} " \
             "#{first.empty? ? "was" : "were"} tried in part."
         end
@@ -112,11 +122,19 @@ module Pinky
 
         private
 
-        # What was checked, with which bounds.
+        # How many inputs of a call were tried. The proof stops at the first run that it finds.
+        def tried_of(called, count)
+          some = "#{Result.grouped(bounds.inputs)} of #{Result.grouped(count)} inputs were tried"
+          return "#{some}." if coverage.left_out.key?(called)
+
+          "at most #{some} from one state, where the proof called it to look for a run that breaks a rule. The search itself left none out."
+        end
+
+        # What was checked, with which bounds. The proof's plays start from these states and reach none.
         def reached
           kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
           kinds += " and #{FIELD_LIMITS}" if bounds.field_limits?
-          tried = " with the inputs tried" if left_out.any?
+          tried = " with the inputs tried" if coverage.left_out.any?
           return "No step was covered: only some of the states reachable in 1 step#{tried} were checked, #{kinds}." if steps_covered.zero?
 
           "Every state reachable in up to #{Result.counted(steps_covered, "step")}#{tried} was checked, #{kinds}."
@@ -244,6 +262,9 @@ module Pinky
         over.each_key { |kind| @record.full(flow, kind) }
         inputs(flow, flow.plan.input.fields, system, over.empty? ? [no_values] : no_calls)
       end
+
+      # The calls that this search made with only some of their inputs so far.
+      def left_out = coverage.left_out
 
       private
 
