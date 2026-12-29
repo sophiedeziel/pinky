@@ -195,6 +195,7 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
+          return unless matters?(walk, name, owner, event.self)
           return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
 
           too_long(walk) if WAITS.include?(name)
@@ -207,6 +208,31 @@ module Pinky
             @raising_at = depth
           elsif !EXCEPTION.include?(owner) # `raise` makes its exception before raising it
             @raising_at = nil
+          end
+        end
+
+        # Whether `called` and `called_elsewhere` can do anything at all for this call. Most calls can't, and every one of
+        # them is seen, so they are told apart first (#93). Anything that either of those acts on must be let through here:
+        # a name that they ask about, a class in HANDS_OVER, a receiver that may look things up by identity, and every call
+        # after a `raise` or after another thread ended the walk.
+        #
+        # An app that changes Ruby's own classes must not get a call past this. So it asks what those two ask, in the same
+        # way. The names are the exception, for speed: Ruby finds a symbol in a `case` without calling anything, unless
+        # the app has its own Symbol#===. That one would be asked `name === name` for a name in the list, so when it says no
+        # to that, the call is let through.
+        def matters?(walk, name, owner, object)
+          case name
+          when :enable, :trace, :set_trace_func, :add_trace_func, # HOOK_NAMES
+               :new, :start, :fork, :_fork, # STARTS
+               :exit!, :exec, :bind, :bind_call, :super_method, :raise, :fail, :pass, :sleep, # ENDS, BINDS, RAISES, WAITS
+               :throw, :compatible?, :size
+            return true
+          end
+          return true if !(name === name) || HANDS_OVER.key?(owner) || @raising_at || walk.ended_elsewhere?
+
+          case object
+          when Hash, Set, ObjectSpace::WeakMap then true
+          else false
           end
         end
 

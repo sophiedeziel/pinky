@@ -22,6 +22,7 @@ module Pinky
       # What marks the Pinky::Violation that `run` raises for a Broken, so that a replay can tell a broken rule from the
       # app's other bugs (RFC 0007). A module and not a class of its own, so that the error's class is Pinky::Violation,
       # the only one that RFC 0008 makes public (#107).
+      # Copy such an error with `clone`, never `dup`, which loses the marker.
       module BrokenRule
         # The rule, the operation or the flow that breaks it, and every rule it breaks.
         attr_reader :rule, :by, :rules

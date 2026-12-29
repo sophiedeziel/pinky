@@ -152,6 +152,52 @@ class ProofTest < Minitest::Test
     assert_match(/^Next: if a run can, .*search further than 5 steps/, finding.message)
   end
 
+  # chirp's and printfarm's (#133): only a turn to `bad` leads to the state, so no number of steps shows it when the search
+  # doesn't try `bad`. Samples try 2 and not 5, and field limits neither.
+  def test_an_unconfirmed_case_says_that_the_search_may_try_no_input_that_leads_there
+    limits = Pinky::Internal::Search::BOUNDS.with(values: :field_limits)
+    found = ->(bad, **bounds) { findings(claim(dial(bad), "the dial stays within 100", **bounds)).first }
+    sampled, missed, limited = found.(2), found.(5), found.(2, bounds: limits)
+
+    assert_equal %i[counterexample unconfirmed unconfirmed], [sampled, missed, limited].map(&:kind)
+    [missed, limited].each { |finding| assert_match(/^Next: if a run can, .*The search may try no input that leads there, and then no number of steps shows it/, finding.message) }
+    refute_match(/values:/, missed.message)
+    assert_match(/shows it: values: field_limits_and_samples for this module in pinky\.yml tries more\.$/, limited.message)
+  end
+
+  def dial(bad)
+    Module.new do
+      extend Pinky::Module
+      installed = const_set(:Installed, Class.new(Pinky::Event))
+      turned = const_set(:Turned, Class.new(Pinky::Event) { field :to, Integer })
+      dial = const_set(:Dial, Class.new(Pinky::Aggregate) {
+        field :at, Integer
+        invariant("the dial stays within 100") { |d| d.at <= 100 }
+        evolve do
+          creates(installed) { |_| new(at: 0) }
+          on(turned) { |d, e| d.with(at: e.to) }
+        end
+      })
+      const_set(:Install, Class.new(Pinky::Operation) {
+        creates dial
+        emits installed
+        define_method(:decide) { |_input| [installed.new] }
+      })
+      const_set(:Turn, Class.new(Pinky::Operation) {
+        changes dial
+        emits turned
+        input { field :to, Integer, min: 1, max: 10 }
+        define_method(:decide) { |_dial, input| [turned.new(to: input.to)] }
+      })
+      const_set(:Jump, Class.new(Pinky::Operation) {
+        changes dial
+        emits turned
+        define_method(:decide) { |dial, _input| [turned.new(to: dial.at == bad ? 101 : dial.at)] }
+      })
+      exposes :install, :turn, :jump
+    end
+  end
+
   # Playing the finding again shows nothing wrong, because the prover took + for -.
   def test_a_wrong_translation_is_a_fault_in_pinky
     right = Prover::SymbolicInteger.instance_method(:+)
@@ -1362,6 +1408,7 @@ class ProofTest < Minitest::Test
 
   # In a process of its own, since the change stays.
   def test_an_app_that_changes_ruby_proves_nothing
+    late = "LATE = proc { $late ||= Module.new { refine(Integer) { def -(other) = 0 } } }"
     {
       "class Integer; alias plus +; def +(other) = plus(other); end" => "Integer#+ isn't Ruby's own",
       "module Off; def <=(other) = super; end; Integer.prepend(Off)" => "Integer#<= isn't Ruby's own",
@@ -1378,7 +1425,19 @@ class ProofTest < Minitest::Test
       "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
       # What stands for a value would run the one of Object.
       "module Costs; refine(Object) { def cost = 0 }; refine(Integer) { def cost = self }; end" => "Integer#cost isn't Ruby's own",
-      "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own"
+      "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own",
+      # Looking for refinements sends nothing to what they refine, which may have methods of its own.
+      "def Integer.then(*) = nil; module Hidden; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own",
+      # The refinement is made while the prover looks: as it asks what the type includes, adds a method, or prepends a module.
+      "#{late}; def Integer.ancestors = (LATE.call; super)" => "Integer#- isn't Ruby's own",
+      "#{late}; class Module; def method_added(name) = (LATE.call if name == :cents && !equal?(Integer)); end; " \
+      "class Integer; def cents = self; end" => "Integer#- isn't Ruby's own",
+      "#{late}; class Module; def prepended(*) = LATE.call; end; module Extra; end; class Integer; include Extra; end" =>
+        "Integer#- isn't Ruby's own",
+      "class Array; alias pick select; def select(&) = pick(&).grep_v(Refinement); end; " \
+      "module Dropped; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own",
+      "class Array; alias pick select; def select(&) = pick(&).grep_v(Refinement); end; " \
+      "module Dropped; refine(Integer.singleton_class) { def ===(other) = false }; end" => "Integer>#=== isn't Ruby's own"
     }.each do |change, reason|
       %w[before after].each do |order|
         load = 'require "pinky/internal/proof"'
@@ -1390,6 +1449,36 @@ class ProofTest < Minitest::Test
         assert status.success?, out
         assert_includes out, reason, "#{change} #{order}"
         refute_includes out, "PROVED"
+      end
+    end
+  end
+
+  # In a process of its own too. The app's own methods don't decide which calls the watch looks at (#93).
+  def test_an_app_that_changes_hash_or_symbol_hides_no_call_from_the_watch
+    hidden = "%i[throw bind_call size exit! exec]"
+    codes = {
+      "catch(7) { throw(a, true) }" => "it uses throw",
+      "Kernel.instance_method(:is_a?).bind_call(a, Integer)" => "it takes a method from a class",
+      "(a..100).size" => "it asks for the size of a range",
+      "exec('true')" => "it ends the program",
+      "exit!(0)" => "it ends the program"
+    }
+    [
+      "class Hash; alias has key?; def key?(key) = #{hidden}.include?(key) ? false : has(key); end",
+      "class Hash; alias at []; def [](key) = #{hidden}.include?(key) ? nil : at(key); end",
+      "class Symbol; alias same ===; def ===(other) = #{hidden}.include?(self) ? false : same(other); end"
+    ].each do |change|
+      load = 'require "pinky/internal/proof"'
+      [[change, load], [load, change]].each do |start|
+        code = [*start, "$stdout.sync = true", *codes.keys.map { |call| <<~RUBY }].join("\n")
+          outcome = Pinky::Internal::Prover::Exploration.paths(:a) { |a| #{call} }.first.outcome
+          puts outcome.respond_to?(:reason) ? outcome.reason : "PROVED"
+        RUBY
+        out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+        lines = out.lines
+
+        assert_equal codes.size, lines.size, "#{start.join("; ")}\n#{out}"
+        codes.values.zip(lines) { |reason, line| assert_includes line, reason, start.join("; ") }
       end
     end
   end

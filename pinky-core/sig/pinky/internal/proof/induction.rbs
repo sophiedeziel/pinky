@@ -46,6 +46,7 @@ module Pinky
         def goes_wrong?: (Run run) ?{ (Exception) -> void } -> bool
         def unconfirmed: (Prover::Path path) -> (Finding | gap)
         def unconfirmed_message: (String problem, Symbol? field, Aggregate? before, values input) -> String
+        def further_to_see: () -> String
         def unconfirmed_creation: (String problem, Symbol? field, values input) -> String
         def why_unconfirmed: () -> String
         def disagreement: (Prover::Path path, Hash[Symbol, Integer] model, Aggregate? before, values input) -> (Finding | gap)

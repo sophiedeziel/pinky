@@ -7,6 +7,7 @@ module Pinky
       def self.new: (operation: singleton(Operation), renames: Hash[Symbol, Symbol]) -> instance
       def ours: (Symbol theirs) -> Symbol
       def needs: () -> Array[Field]
+      def answers: () -> Array[Symbol]
       def id_name: () -> Symbol
       def aggregate_name: () -> Symbol
     end

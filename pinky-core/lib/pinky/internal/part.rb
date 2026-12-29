@@ -15,6 +15,12 @@ module Pinky
         operation.verb == :creates ? fields : [operation.id_field, *fields]
       end
 
+      # The flow's names for what it answers: the id of its aggregate, unless it reads, then its own answers.
+      def answers
+        names = operation.answers.keys
+        (operation.verb == :reads ? names : [operation.id_name, *names]).map { |name| ours(name) }
+      end
+
       # The flow's name for the id of the aggregate it acts on.
       def id_name = ours(operation.id_name)
 

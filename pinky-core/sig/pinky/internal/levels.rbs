@@ -27,8 +27,9 @@ module Pinky
         attr_reader states: Integer
         attr_reader exhausted: bool
         attr_reader covered: Integer
+        attr_reader values: Internal::Search::values
 
-        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer, values: Internal::Search::values) -> instance
         def words: () -> String
       end
 

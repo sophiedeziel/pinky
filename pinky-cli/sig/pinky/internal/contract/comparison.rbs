@@ -1,0 +1,109 @@
+module Pinky
+  module Internal
+    class Contract
+      class Comparison
+        type change_kind = :breaking | :weakening | :not_judged | :shown | :compatible
+        # The contracts of an app, by module name.
+        type app = Hash[String, Contract]
+
+        KINDS: Array[Symbol]
+        GAP: String
+
+        class Change < Data
+          attr_reader kind: change_kind
+          attr_reader where: String
+          attr_reader message: String
+          attr_reader related: Array[Related]
+
+          def self.new: (kind: change_kind, where: String, message: String, related: Array[Related]) -> instance
+        end
+
+        class Related < Data
+          attr_reader module: String
+          attr_reader rule: Rule
+
+          def self.new: (module: String, rule: Rule) -> instance
+        end
+
+        # Anything known by a name.
+        interface _Named
+          def name: () -> String
+        end
+
+        @before: Contract
+        @after: Contract
+        @app: Array[app]
+        @changes: Array[Change]
+
+        def self.of_app: (app before, app after) -> Array[Change]
+        private def self.nothing: (String name, Contract? other) -> Contract
+
+        def initialize: (Contract before, Contract after, ?app: Array[app]) -> void
+        def changes: () -> Array[Change]
+
+        private
+
+        def none: () -> Array[Change]
+        def add: (change_kind kind, String? where, String message, ?Array[Related] related) -> void
+        def match: [T] (Array[T] before, Array[T] after) { (T) -> Object } -> [Array[T], Array[T], Array[[T, T]]]
+        def pair: [T] (T one, T other) -> [T, T]
+        def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after, ?kind: change_kind) -> void
+        def compare_calls: () -> void
+        def compare_call: (Call was, Call now) -> void
+        def article: (String kind) -> String
+        def compare_inputs: (Call was, Call now) -> void
+        def compare_type: (String name, Field before, Field after) -> void
+        def typed: (Field field) -> String
+        def compare_limits: (String name, Field before, Field after) -> void
+        def compare_limit: (Integer? was, Integer? now, Integer side) { (change_kind) -> void } -> void
+        def limited: (Symbol limit, Integer? number) -> String
+        def compare_tried: (String name, Field before, Field after) -> void
+        def written: (Array[tried] values) -> String
+        def compare_answers: (Call was, Call now) -> void
+        def compare_guards: (Call was, Call now) -> void
+        # What a point is known by, and the code it refuses with.
+        type point = [String, String]
+        def turned?: (Array[point] before, Array[point] after) -> bool
+        def names_of: (Array[point] points) -> Array[String]
+        def guard_points: (Call call) -> Array[point]
+        def part_points: (Array[Part] parts) -> Array[point]
+        def point: (String known, String code) -> point
+        def counted: (Array[Guard] guards) -> Array[[Guard, Integer]]
+        def known_by: (Guard guard) -> [String, String, bool]
+        def compare_guard: (String name, Guard before, Guard after) -> void
+        def compare_refusals: (Call was, Call now) -> void
+        def more_of: (Array[String] some, Array[String] others) -> Array[String]
+        def in_place?: (Call was, Call now) -> bool
+        def within?: (Array[String] some, Array[String] all) -> bool
+        def coded: (Array[String] codes) -> String
+        def protected_by: (Array[Guard] guards) -> Array[Related]
+        def rules_of: (String name) -> Array[Related]
+        def linked_rules: () -> Array[Related]
+        def compare_sources: (Call was, Call now) -> void
+        def compare_asked: (String name, String operation, Taken before, Taken after) -> void
+        def compare_asked_type: (String name, String asked, Taken before, Taken after) -> void
+        def refuses: (Symbol limit, Integer? was, Integer? now) -> String
+        def numbered: (Array[Part] parts) -> Array[[Part, Integer]]
+        def source: (Taken taken, Array[Part] parts) -> Array[String | Integer | nil]
+        def sourced: (Taken taken) -> String
+        def identity: (Rule rule) -> Array[String]
+        def compare_rules: () -> void
+        def compare_rule: (Rule was, Rule now) -> void
+        def known?: (String level) -> bool
+        def leveled: (String level) -> String
+        def accepted: (Rule rule) -> String
+        def compare_search: () -> void
+        def finished: (Search search) -> String
+        def compare_bound: (String name, Integer before, Integer after) -> void
+        def compare_shown: () -> void
+        def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where) { (T) -> String } -> void
+        def names: (Array[_Named] listed) -> Array[String]
+        def said: (String text) -> String
+        def described: (Field field) -> String
+        def compare_moves: (Aggregate was, Aggregate now) -> void
+        def moves: (Aggregate aggregate) -> Array[String]
+        def compare_events: () -> void
+      end
+    end
+  end
+end
