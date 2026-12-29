@@ -13,20 +13,28 @@ module Pinky
         MISTAKE = 2
         CHARACTER = 7
         # What it writes around its messages.
-        NOISE = /\A(Parsing file|Semantic processing|Linting of|\*\*\* Errors|Fatal errors while|ERROR: Failed to parse|Residual stack trace|Module definition starting|Semantic errors:)/
+        NOISE = /\A(\*\*\* Warnings|Parsing file|Semantic processing|Linting of|\*\*\* Errors|Fatal errors while|ERROR: Failed to parse|Residual stack trace|Module definition starting|Semantic errors:)/
         # What XML 1.0 can't hold, as it is or as the \f of a TLA+ text.
         UNHELD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
         TEXT = /"(?:[^"\\]|\\.)*"/
         FORM_FEED = /\A(?:[^\\]|\\[^f])*\\f/
-        private_constant :PROGRAM, :OPTIONS, :READ, :MISTAKE, :CHARACTER, :NOISE, :UNHELD, :TEXT, :FORM_FEED
+        # The parser by itself. It warns when one name has two definitions, of which SANY takes one by their order. The
+        # program that gives the XML has the same warnings, and drops them.
+        PARSER = "tla2sany.SANY"
+        WARNINGS = /^\*\*\* Warnings: \d.*?(?=^Linting of|\z)/m
+        private_constant :PARSER, :WARNINGS, :PROGRAM, :OPTIONS, :READ, :MISTAKE, :CHARACTER, :NOISE, :UNHELD, :TEXT, :FORM_FEED
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
         end
 
-        # The spec as SANY's XML. Raises NoAnswer when SANY can't read it.
+        def library = @tools.library
+
+        # The spec as SANY's XML. Raises NoAnswer when SANY can't read it, or warns about it.
         def xml(spec, timeout: 120)
-          done = @tools.run(PROGRAM, spec, timeout:) { OPTIONS }
+          library = self.library # TLC takes it from a property that this program doesn't read.
+          done = @tools.run(PROGRAM, spec, timeout:) { library ? [*OPTIONS, "-I", library] : OPTIONS }
+          check_names(spec, timeout) if done.status.exitstatus == READ
           case done.status.exitstatus
           when READ then whole(done.out, spec)
           when MISTAKE then raise NoAnswer.new("SANY can't read #{spec}:\n#{SANY.messages(done.out + done.err)}", "correct the spec, then run this again.")
@@ -44,6 +52,16 @@ module Pinky
         end
 
         private
+
+        def check_names(spec, timeout)
+          done = @tools.run(PARSER, spec, timeout:) { ["-error-codes"] }
+          said = done.out + done.err
+          raise NoAnswer.new("SANY stopped while it looked at the names of #{spec} (#{done.ending}):\n#{SANY.messages(said)}", XML::AGAIN) unless done.status.success?
+
+          warned = said.scrub[WARNINGS] or return
+          raise NoAnswer.new("One name has two definitions in #{spec}, or in a module that it uses. SANY says:\n#{SANY.messages(warned)}",
+                             "give each its own name, or take one out.")
+        end
 
         def whole(xml, spec)
           return xml if xml.valid_encoding? && xml.rstrip.end_with?("</modules>")

@@ -5,13 +5,16 @@ module Pinky
         JAR: String
         SHA256: String
         STANDARD: Array[String]
+        PINKYS: String
         CLASSES: Array[String]
         UTF8: Array[String]
 
         @java: Java
         @jar: String
 
-        def initialize: (Java java, ?jar: String) -> void
+        attr_reader library: String?
+
+        def initialize: (Java java, ?jar: String, ?library: String?) -> void
         def run: (String program, String spec, timeout: Integer | Float) { (String scratch) -> Array[String] } -> Command::Done
 
         private
