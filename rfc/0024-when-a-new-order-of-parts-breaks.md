@@ -149,8 +149,9 @@ breaking. In an app's own changes that is a report, and the app decides (RFC 000
 
 ## Contract changes
 
-- `pnk diff`: a new order of a flow's parts is breaking when two of their refusals with different codes change
-  places — a call that both refuse gets another code, and the list of codes can look the same. *Compatible*: the command isn't built yet.
+- `pnk diff`: a new order of a flow's parts is breaking when two of their refusals with different codes change places
+  — a call that both refuse gets another code, and the list of codes can look the same. *Compatible*: the command
+  isn't built yet.
 
 ## Rule changes
 
@@ -202,7 +203,7 @@ None that block acceptance.
   the scope of this one. Taken: the gap that this RFC named is gone, here and in RFC 0019, with its alternative.
 - **The to-do app's lead** approves, and read the example without knowing RFC 0019. Taken: the sentence that explains it comes
   first, the parts are beside their codes, what each part does with `passengers` is said, and the four conditions are a list.
-- **A shop's lead** ran every other order of the parts in its nine flows. In 8 of them nothing moves but the order, and in all 8
-  the rule says breaking and a real call gets another code. It then built a swap that the rule misses: a part that changes what
-  a later guard reads. Taken: the RFC no longer says that a
-  call keeps its code when the order is "not judged". The case is in the table and under "What it costs".
+- **A shop's lead** ran every other order of the parts in its nine flows. In 8 of them nothing moves but the order,
+  and in all 8 the rule says breaking and a real call gets another code. It then built a swap that the rule misses: a
+  part that changes what a later guard reads. Taken: the RFC no longer says that a call keeps its code when the order
+  is "not judged". The case is in the table and under "What it costs".
