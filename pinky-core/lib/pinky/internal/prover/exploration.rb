@@ -21,6 +21,10 @@ module Pinky
         # On one path. Only a loop that an unknown value controls comes near it.
         MAX_QUESTIONS = 200
 
+        # Why no code can be followed as Ruby stands now, or nil. It is asked before a walk, and by the proof after all of
+        # them, since a walk can load a file (#198).
+        def self.refusal = RubysOwn.changed || Watch.hidden_lookup
+
         def self.paths(*unknowns, max_paths: MAX_PATHS, max_questions: MAX_QUESTIONS, &code)
           new(unknowns, code, max_paths:, max_questions:).paths
         end
@@ -36,7 +40,7 @@ module Pinky
         end
 
         def paths
-          refused = RubysOwn.changed || Watch.hidden_lookup
+          refused = Exploration.refusal
           return [path([], refused)] if refused
 
           @watch.open { follow_all }

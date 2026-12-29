@@ -165,6 +165,16 @@ class LevelsTest < Minitest::Test
     assert(found.rules.none? { |g| g.level == :proved })
   end
 
+  # No bound and no value changes what isn't exposed, and the next step says it once.
+  def test_a_kind_that_nothing_exposed_creates_has_one_next_step
+    [{}, { values: :field_limits }].each do |given|
+      found = levels(bank(exposes: %i[deposit]), levels: Pinky::Internal::Search::BOUNDS.with(**given))
+      message = found.vacuous.find { |v| v.what == :never_created }.message
+
+      assert_match(/\nNext: expose an operation or a flow that creates one\.\z/, message)
+    end
+  end
+
   # RFC 0004: every guard can refuse, and every move of a machine can happen.
   def test_a_guard_that_never_refuses_is_a_finding_never_seen
     found = levels(bank(guard: proc { |_a, i| i.amount >= 1 }))
@@ -172,6 +182,8 @@ class LevelsTest < Minitest::Test
     never = found.vacuous.find { |v| v.what == :never_refuses }
     assert_equal :never_seen, never.evidence
     assert_match(/the guard "the account holds the amount" of .*Withdraw never refused a call/, never.message)
+    # With the default values too (chirp's planted fault, on #242).
+    assert_match(/\. If nothing can make it refuse, remove it\.\z/, never.message)
   end
 
   def test_a_status_no_run_reaches_and_a_line_no_run_takes_are_findings
@@ -479,8 +491,12 @@ class LevelsTest < Minitest::Test
     end
 
     assert_nil silent.call
-    assert_match(/\nNext: set values: field_limits_and_samples for this module in pinky\.yml, .+ Otherwise, if it protects a rule/,
-                 silent.call(values: :field_limits).message)
+    # A bound comes first: more steps may build the value, and going back to samples makes the search go less far
+    # (storefront, on #232). That nothing can make it refuse is only known once both were tried.
+    message = silent.call(values: :field_limits).message
+    assert_match(/\nNext: if it protects a rule, a run should show it refuse: raise steps: in pinky\.yml\. If that doesn't help, .+ values: field_limits_and_samples for this module .+ less far\. If nothing can make it refuse, remove it\.\z/, message)
+    # The rule that no search checked says it with one full stop.
+    refute_match(/\.\./, levels(mod, levels: Pinky::Internal::Search::BOUNDS.with(steps: 1, values: :field_limits)).rules.map { |rule| rule.reason.to_s }.join)
   end
 
   # A creation given no id is tried at once with every value the search has: no bound would change that.
@@ -698,6 +714,22 @@ class LevelsTest < Minitest::Test
 
     assert_match(/raise steps: in pinky\.yml/, short.vacuous.find { |v| v.what == :never_accepted }.message)
     assert_match(/raise states: in pinky\.yml/, stopped.vacuous.find { |v| v.what == :never_accepted }.message)
+  end
+
+  # What a report groups by (#29): the same reason as the message has, as data.
+  def test_a_never_seen_finding_has_its_cause
+    bounds = Pinky::Internal::Search::BOUNDS
+    causes = lambda do |mod, **given|
+      levels(mod, levels: bounds.with(**given)).vacuous.select { |found| found.evidence == :never_seen }.map(&:cause).uniq
+    end
+
+    assert_equal [[:states]], causes.call(TASKS, states: 2)
+    assert_includes causes.call(TASKS, steps: 1), [:steps]
+    assert_includes causes.call(TASKS, steps: 1, values: :field_limits), %i[values steps]
+    assert_includes causes.call(LABELS), [:texts]
+    levels(TASKS, levels: bounds.with(steps: 1)).vacuous.each do |found|
+      assert_equal found.evidence == :never_seen, found.message.include?(found.problem.to_s) && !found.problem.nil?
+    end
   end
 
   # A subtask is added under a task, by a flow that needs one to exist: 2 steps at least.

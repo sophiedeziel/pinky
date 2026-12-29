@@ -34,6 +34,26 @@ module Pinky
       # What a clock or another thread did to the check, and what to do about it.
       Unsteady = Data.define(:reason, :next_step)
 
+      # How the problem starts that says which level a rule reached, and below what (Proof::Leveling#problems). An app's own
+      # message may start with "It is " too.
+      LEVEL_SAID = /\AIt is [^\n]*, (?:below the level the app accepts|and Pinky expects) :\w+/
+      private_constant :LEVEL_SAID
+
+      # These levels when part of the check was made without what `why` says (#229). Every rule reads as checked at runtime
+      # only, and fails, whatever the app accepted, since `pass?` doesn't look at `unsteady`. What broke a rule stays.
+      def unanswered(why)
+        said = "No answer: #{why.reason}.\nNext: #{why.next_step}."
+        told = rules.map do |rule|
+          # "It is searched …, below …" says a level that the rule no longer has. What follows it is the reason, which stays
+          # whole, also for a rule that passed: an unconfirmed counterexample is in nothing else.
+          reason = rule.reason
+          kept = rule.problems.reject { |problem| LEVEL_SAID.match?(problem) || reason.to_s.include?(problem) }
+          problems = [said, *reason, *kept]
+          rule.with(level: :runtime, reason: said, problems:, notes: [], out_of_time: false)
+        end
+        with(rules: told, unsteady: why)
+      end
+
       # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
       # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was
       # played: that never reads like a search that finished. `covered` is the steps it covered then: every state

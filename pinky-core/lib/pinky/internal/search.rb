@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "unwatched"
 require_relative "search/coverage"
 
 module Pinky
@@ -24,15 +25,20 @@ module Pinky
         def field_limits? = values == :field_limits
 
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
-        # and no higher bound gives it: without this, an app could be told to remove a guard that works (RFC 0017, "A
-        # finding names `values:`").
-        def next_step(otherwise)
-          return otherwise unless field_limits?
+        # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
+        # `values:`"). It comes after `otherwise` when that names a bound (`bound`): more steps may build the value, and
+        # going back to samples can make the search go less far. `last` is what holds only once all of it was tried.
+        def next_step(otherwise, bound: false, last: "")
+          return "#{otherwise}#{last}" unless field_limits?
+          return "#{otherwise} #{ALSO_VALUES}#{last}" if bound
 
           "set values: field_limits_and_samples for this module in pinky.yml, since a value between an input's two limits " \
-            "may be what is missing. Otherwise, #{otherwise}"
+            "may be what is missing. Otherwise, #{otherwise}#{last}"
         end
       end
+      # What a next step says of the values that field limits leave out, once it has named a bound.
+      ALSO_VALUES = "If that doesn't help, a value between an input's two limits may be what is missing: values: field_limits_and_samples " \
+                    "for this module tries a few of those too, and the search may then go less far."
       # How a search with field limits only says so, wherever it says how far it went (RFC 0017, "The level says it").
       FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
@@ -101,8 +107,9 @@ module Pinky
       # and changes no state (RFC 0006), so it isn't a step.
       #
       # The block, if any, is given each state that is reached, with the steps that lead to it, the shortest runs first.
-      def self.run(*modules, bounds: BOUNDS, &reached)
-        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds).run(&reached)
+      # `watch` is told how far the search is, and what each call costs (Unwatched).
+      def self.run(*modules, bounds: BOUNDS, watch: Unwatched, &reached)
+        new(modules.flat_map { |mod| shown(mod, Operation) }, modules.flat_map { |mod| shown(mod, Flow) }, bounds, watch:).run(&reached)
       end
 
       # The modules in groups that are searched together: a module goes with every module that flows link it to, directly
@@ -126,19 +133,22 @@ module Pinky
         groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
       end
 
-      # What a module exposes of one kind: its operations, or its flows.
+      # What a module exposes of one kind, its operations or its flows, in the order it exposes them. Ruby's own order of
+      # constants isn't the same on every version, and a search that stops early would reach other states (#238).
       def self.shown(mod, kind)
-        mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }
-           .map { |constant| mod.const_get(constant) }.select { |called| called < kind }
+        # escape: a module says what a name stands for in a private method, as its calls do.
+        home = _ = mod
+        mod.exposes.map { |name| home.__send__(:operation, name) }.select { |called| called < kind }
       end
       private_class_method :shown
 
-      def initialize(operations, flows, bounds)
+      def initialize(operations, flows, bounds, watch: Unwatched)
         operations.each { |operation| Declaration.check(operation) }
         flows.each(&:plan)
         @operations = operations
         @flows = flows
         @bounds = bounds
+        @watch = watch
         @attempts = Hash.new
         @played = Hash.new.compare_by_identity
         @flow_steps = Hash.new
@@ -173,6 +183,7 @@ module Pinky
               return result(seen.size, covered) if seen.size >= @bounds.states
 
               seen << after
+              @watch.reached(seen.size, covered)
               yield after, run if block_given?
               reached << [after, kept, run]
             end
@@ -191,9 +202,7 @@ module Pinky
         over.each_key { |kind| @record.full(flow, kind) }
         return [] unless over.empty?
 
-        flow.plan.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
-        end
+        inputs(flow, flow.plan.input.fields, system)
       end
 
       private
@@ -216,6 +225,7 @@ module Pinky
         scratch = unseeded
         changed = unchanged
         @operations.each do |operation|
+          from = Unwatched.now
           given = calls(operation, system)
           given.each do |values|
             id, accepted = play(operation, system, streams, values, steps)
@@ -231,8 +241,10 @@ module Pinky
             yield after(system, streams, id, accepted), taken(steps, operation, values)
           end
           @record.tried(operation, given)
+          @watch.called(operation, given.size, Unwatched.now - from)
         end
         @flows.each do |flow|
+          from = Unwatched.now
           given = flow_calls(flow, system)
           given.each do |values|
             run = taken(steps, flow, values)
@@ -243,6 +255,7 @@ module Pinky
             yield change.from(system, streams), run
           end
           @record.tried(flow, given)
+          @watch.called(flow, given.size, Unwatched.now - from)
         end
       end
 
@@ -258,10 +271,17 @@ module Pinky
               else
                 system.keys.select { |id| id.kind == operation.aggregate }.map { |id| { operation.id_name => id } }
               end
-        inputs = operation.input.fields.reduce([no_values]) do |given, field|
-          given.flat_map { |values| choices(field, system).map { |value| { **values, field.name => value } } }
+        own.product(inputs(operation, operation.input.fields, system, own.size)).map { |id, input| { **id, **input } }
+      end
+
+      # Every input there is with the values that each field is given. How many calls that makes, one for each of `ids` too,
+      # is told before the list is made: with many fields it can take all the memory there is.
+      def inputs(called, fields, system, ids = 1)
+        given = fields.map { |field| choices(field, system) }
+        @watch.trying(called, given.map(&:size).reduce(ids, :*))
+        fields.zip(given).reduce([no_values]) do |all, (field, values)|
+          all.flat_map { |input| (values || []).map { |value| { **input, field.name => value } } }
         end
-        own.product(inputs).map { |id, input| { **id, **input } }
       end
 
       def no_values = {}

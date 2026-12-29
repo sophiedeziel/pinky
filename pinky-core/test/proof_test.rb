@@ -58,6 +58,26 @@ class ProofTest < Minitest::Test
     Prover::SymbolicInteger.define_method(name, *right, &)
   end
 
+  # What a report of progress and of costs stands on (#29), and that watching a check changes nothing in it.
+  def test_a_check_tells_how_far_it_is
+    heard = []
+    watch = Object.new
+    %i[reached trying called again proving judged leveling].each { |name| watch.define_singleton_method(name) { |*given| heard << [name, *given] } }
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 2)
+    watched = Proof.run(BANK, bounds:, watch:)
+    said = heard.group_by(&:first)
+
+    assert_equal watched.search.states - 1, said[:reached].size
+    assert_equal [watched.search.states, 1], said[:reached].last.drop(1)
+    assert_equal watched.search.coverage.tried.keys.sort_by(&:name), said[:called].map { |_, called, *| called }.uniq.sort_by(&:name)
+    assert_equal said[:called].map { |_, called, calls, _| [called, calls] }.reject { |_, calls| calls.zero? }, said[:trying].map { |_, *told| told }.reject { |_, calls| calls.zero? }
+    assert_equal [[:proving, said[:judged].size]], said[:proving]
+    assert_equal watched.claims.flat_map(&:steps).sum(&:paths), said[:judged].sum { |_, _, paths, _| paths }
+    assert_equal :leveling, heard.last.first
+    assert_nil said[:again]
+    assert_equal Proof.run(BANK, bounds:).levels.rules.map(&:level), watched.levels.rules.map(&:level)
+  end
+
   def test_a_rule_that_creation_and_every_operation_keep_is_proved
     claim = claim(BANK)
 
@@ -347,9 +367,9 @@ class ProofTest < Minitest::Test
     [accounts, posts].each { |mod| const_set("Posting#{mod.object_id}", mod) }
   end
 
-  def written(steps: 5, rule: "a post is short", **)
+  def written(steps: 5, rule: "a post is short", bounds: {}, **)
     accounts, posts = self.class.posting(**)
-    bounds = Pinky::Internal::Search::BOUNDS.with(steps:)
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps:, **bounds)
     claims = Proof.run(accounts, posts, bounds:).claims
     findings(claims.find { |c| c.on == posts.const_get(:Post) && c.rule.sentence == rule }).first
   end
@@ -405,6 +425,24 @@ class ProofTest < Minitest::Test
     assert_match(/WritePost has it as a part, but the search accepted no run of it within 2 steps\. It needs at least 4 steps\./, short.message)
     assert_match(/^Next: to find a run, raise steps: in pinky\.yml\./, short.message)
     assert_equal [:counterexample, 4], [long.kind, long.run.size]
+  end
+
+  # A bound comes before values: only where it is known to be short: too few steps for any run, or a search that stopped.
+  # Else a guard of an earlier part may wait for a value that no longer run gives, and raising steps: leads in a circle
+  # (chirp, on #242).
+  def test_with_field_limits_a_bound_comes_first_only_where_it_is_known_to_be_short
+    limits = { values: :field_limits }
+    closed = { order: %i[check write], check: proc { |_account, _input| false } }
+    first = ->(finding) { finding.message[/^Next: (.*)/, 1] }
+
+    assert_match(/\Ato find a run, raise steps: in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples/,
+                 first.call(written(steps: 2, order: %i[check write], also: %w[Topic Place], bounds: limits)))
+    assert_match(/\Ato find a run, raise states: in pinky\.yml\. If that doesn't help, /, first.call(written(**closed, bounds: { **limits, states: 2 })))
+    [2, 5, 6].each do |steps|
+      assert_match(/\Aset values: field_limits_and_samples .* Otherwise, to find a run, raise steps: in pinky\.yml\./, first.call(written(steps:, **closed, bounds: limits)))
+    end
+    # With samples there is no value to name.
+    assert_match(/\Ato find a run, raise steps: in pinky\.yml\. If a part refuses/, first.call(written(**closed)))
   end
 
   # The broken rule raises at once, so a part that comes later is never asked.
@@ -623,7 +661,10 @@ class ProofTest < Minitest::Test
       self.class.const_set(:DRAINED, bank)
       self.class.const_set(:Early, Module.new { extend Pinky::Module; autoload :Extra, "#{folder}/late.rb" })
 
-      refute claim(self.class.const_get(:DRAINED)).proved?
+      # A check that read a file gives no answer, so that the rule isn't proved says nothing here (#229).
+      steps = claim(self.class.const_get(:DRAINED)).steps
+
+      assert_includes steps.filter_map { |step| step.operation&.name }, "ProofTest::Late::Drain"
     end
   end
 
@@ -755,6 +796,8 @@ class ProofTest < Minitest::Test
       "class Integer; def self.===(other) = super; end" => "Integer.=== isn't Ruby's own",
       "class String; def self.===(other) = super; end" => "String.=== isn't Ruby's own",
       "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
+      # A second name for a method that the prover replaces: it would answer "no" for an unknown value.
+      "class Integer; alias same? eql?; end" => "Integer#same? isn't Ruby's own",
       # What stands for a value would run the one of Object.
       "module Costs; refine(Object) { def cost = 0 }; refine(Integer) { def cost = self }; end" => "Integer#cost isn't Ruby's own",
       "module Refined; refine(Integer) { def -(other) = 0 }; end" => "Integer#- isn't Ruby's own",

@@ -19,7 +19,8 @@ module Pinky
       # The file that says extend: none for code evaluated from a string, which has only the path it was given.
       line = caller_locations(1, 1)&.first
       Internal::Layout.made(mod, (line&.absolute_path || line&.path).to_s)
-      mod.constants(false).each { |name| mod.send(:const_added, name) }
+      # Sorted, since Ruby's own order isn't the same on every version (#238).
+      mod.constants(false).sort.each { |name| mod.send(:const_added, name) }
     end
 
     def self.included(mod)
