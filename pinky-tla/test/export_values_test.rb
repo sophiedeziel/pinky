@@ -291,6 +291,7 @@ class ExportValuesTest < Minitest::Test
       # Nothing asks about this one.
       refute_match(/10485759/, named)
       found.untried.each { |line| assert_includes found.cfg, "\\* #{line}\n" }
+      assert_checked found
     end
   end
 
@@ -306,6 +307,7 @@ class ExportValuesTest < Minitest::Test
     # One that the input's own limit makes dead, and one whose number no value was chosen for.
     other = files(1, { 'requires("it has a name"' => 'requires("dead", refusal: :no) { |input| input.n1 <= 20 }; requires("twice", refusal: :no) { |input| input.size * 2 <= 1_000_000 }; requires("it has a name"', "10_485_760" => "3" })
     assert_equal ['  Attach_n1: Files::Attach: "dead"', '  Attach_size: Files::Attach: "twice"'], other.untried.last(2)
+    assert_checked many, other
   end
 
   # An order costs its units and 500 for shipping, and only the amount that it owes pays for it (#246, found by storefront).
@@ -364,17 +366,18 @@ class ExportValuesTest < Minitest::Test
     # An amount that wasn't followed is no example.
     lost = export("Orders::Order", ORDERS, { "(input.units * 100) + 500" => "input.units.digits.sum" })
     assert_empty tried(lost, "Pay_amount").select { |amount| amount > 100 }
-    assert_checked lost
+    assert_checked turned, lost
   end
 
   # The ids of the other modules' records are made fewer first, so that there is room for what a guard refuses.
   def test_a_field_left_with_the_one_value_that_a_rule_asks_for_says_so
     fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
-    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"r1\") { |pass| pass.r1 == 0 || pass.rides >= 0 }")
+    source = FERRY.sub("class Pass < Pinky::Aggregate\n    field :rides, Integer", "class Pass < Pinky::Aggregate\n    field :rides, Integer; #{fields}\n    invariant(\"r1\") { |pass| pass.r1 == 0 || pass.r1 > 5 || pass.rides >= 0 }")
                   .sub("new(rides: event.rides)", "new(rides: event.rides, #{(1..6).map { |at| "r#{at}: 0" }.join(", ")})")
     found = export("Crossings::Sailing", source)
 
     assert_equal [0], tried(found, "Passes_Pass_r1")
+    # That says it all, so 5 and 6 aren't named beside it.
     assert_match(/^  Passes_Pass_r1: any but 0$/, found.untried.join("\n"))
     assert_checked found
   end
@@ -382,10 +385,12 @@ class ExportValuesTest < Minitest::Test
   # A call gets the first refusal only, so a value that both refuse says nothing of the second guard.
   def test_a_guard_keeps_a_value_that_no_other_guard_refuses
     two = 'requires("under ten", refusal: :ten) { |input| input.size < 10 }; requires("under five", refusal: :five) { |input| input.size < 5 }'
-    sizes = tried(files(5, { 'requires("it is at most 10 MB", refusal: :too_big) { |input| input.size <= 10_485_760 }' => two }), "Attach_size")
+    found = files(5, { 'requires("it is at most 10 MB", refusal: :too_big) { |input| input.size <= 10_485_760 }' => two })
+    sizes = tried(found, "Attach_size")
 
     assert_includes sizes, 10
     refute_empty sizes & (5..9).to_a
+    assert_checked found
   end
 
   # The spec has a NotFollowed there, which lets every value through.
@@ -404,6 +409,7 @@ class ExportValuesTest < Minitest::Test
     [9, 10].each { |size| assert_equal !tried(under, "Attach_size").include?(size), named.match?(/\b#{size}\b/), named }
     assert_match(/\b9\b/, named)
     refute_match(/\b11\b/, named)
+    assert_checked under
   end
 
   # The effect asks, and no guard about the name alone, so none keeps one of them. The first guard only lets the name have a character.
@@ -413,6 +419,7 @@ class ExportValuesTest < Minitest::Test
 
     refute_includes tried(blank, "Attach_name"), '""'
     assert_includes blank.untried, '  Attach_name: "", " "'
+    assert_checked blank
   end
 
   # A guard of the flow's part asks it of the pass, and no rule does.
@@ -440,7 +447,7 @@ class ExportValuesTest < Minitest::Test
 
     assert_includes tried(long, "Attach_name"), '"aaaa"'
     assert_match(/^  Attach_name: a text of 280 characters$/, long.untried.join("\n"))
-    assert_checked files(0, { "!input.name.empty?" => "input.name.length <= 280" })
+    assert_checked long, files(0, { "!input.name.empty?" => "input.name.length <= 280" })
   end
 
   # Another module's records have fewer values, so that few of them change at once. What its rules ask about is named too.
@@ -455,6 +462,7 @@ class ExportValuesTest < Minitest::Test
     refute_match(/any but/, found.untried.join("\n"))
     # The rule allows no such record, so it isn't one that could have been tried.
     refute_match(/\b701\b/, found.untried.join("\n"))
+    assert_checked found
   end
 
   def test_what_is_exposed_is_in_operations_and_nothing_else
