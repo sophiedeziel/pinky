@@ -15,7 +15,8 @@
   amended 2026-12-29 by RFC 0018 (a fix may correct a wrong level without an RFC) ·
   amended 2026-12-29 by RFC 0019 (where a flow's values come from) ·
   amended 2026-12-29 by RFC 0020 (what a caller passes) ·
-  amended 2026-12-29 by RFC 0021 (`pnk help`)
+  amended 2026-12-29 by RFC 0021 (`pnk help`) ·
+  amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -293,11 +294,12 @@ A change to a module's contract is one of three kinds:
 | **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in the module's own flows, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
-seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
-rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences, so a
-reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
-and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk. A
-changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019).
+seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows
+the rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences,
+so a reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence
+doesn't show, and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history
+on disk. A changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019), unless
+two of their refusals with different codes changed places. That is breaking (RFC 0024).
 
 **Across a change of Pinky's version.** When an app's code and its `pinky.yml` are the same on both sides and only Pinky
 differs, Pinky caused every difference between the two contracts. `pnk diff` shows them in two places:

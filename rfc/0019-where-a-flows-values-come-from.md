@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#205
 - **Amends:** RFC 0008 (what the contract file records for a flow, and how a change to a flow is judged)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #205)
+  accepted 2026-12-29 (merged as PR #205) ·
+  amended 2026-12-29 by RFC 0024 (when a new order of the parts is breaking)
 
 ## Summary
 
@@ -127,9 +128,10 @@ These lines join RFC 0008's table:
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
 another, or from one input to another. Each can make the same call mean something else.
 
-**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. Many swaps change nothing,
-but some do, with every value still coming from where it did. One flow reads a region's tax rate, changes it, and places
-an order. With the change before the read, the same call's total goes from 4250 to 4887.
+**A changed order of the parts is shown as "not judged":** neither breaking nor compatible. It is breaking when two of
+their refusals with different codes changed places (RFC 0024). Many swaps change nothing, but some do, with every value
+still coming from where it did. One flow reads a region's tax rate, changes it, and places an order. With the change
+before the read, the same call's total goes from 4250 to 4887.
 
 **`--ratchet` doesn't fail on a moved value:** this RFC doesn't change RFC 0016's list of what goes backwards, so an app
 that wants one to fail also runs `pnk diff BASE` without `--ratchet`.
@@ -190,7 +192,7 @@ The reasons are under Alternatives, with what each refusal would cost.
 | A part after `Place` starts answering `rate` too | breaking: the flow answers it from another part |
 | The flow swaps two of its inputs at a `part` line | breaking: the part takes each one from the other input |
 | `Lookup` starts answering `merchant`, which no part takes and the flow didn't answer | compatible |
-| Two parts change places, every value comes from where it did, and the refusal codes keep their order | not judged: the new order is shown |
+| Two parts change places, every value comes from where it did, and no two refusals with different codes changed places (RFC 0024) | not judged: the new order is shown |
 
 They are the tests of the comparison, which is #27's work.
 
