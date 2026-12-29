@@ -775,6 +775,47 @@ class ProofTest < Minitest::Test
     assert_equal :violation, finding.run.replay.last.verdict
   end
 
+  # A pattern whose `timeout` isn't Regexp's: String#match? never calls it, so the proof must not either.
+  class ImportPattern < Regexp
+    include Timeout
+  end
+
+  def test_a_pattern_with_a_timeout_of_its_own_is_matched_as_ruby_matches_it
+    pattern = ImportPattern.new('\A[[:space:]]*\z')
+    [->(text) { text }, ->(text) { text.strip }].each do |of|
+      flag = lambda do |text|
+        next 0 if text.empty?
+
+        of.call(text).match?(pattern) ? 1 : 0
+      rescue StandardError
+        0
+      end
+      claim = claim(flagged(flag), "no flagged records")
+
+      refute claim.proved?
+      assert_equal :violation, findings(claim).first.run.replay.last.verdict
+    end
+  end
+
+  def flagged(flag)
+    Module.new do
+      extend Pinky::Module
+      exposes :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :flag, Integer })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :flag, Integer
+        invariant("no flagged records") { |n| n.flag == 0 }
+        evolve { creates(written) { |event| new(flag: event.flag) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits written
+        input { field :text, String }
+        define_method(:decide) { |input| [written.new(flag: flag.call(input.text))] }
+      })
+    end
+  end
+
   # tickoff's way: the title is trimmed before it is stored, and the check asks what will be stored.
   module Trimmed
     extend Pinky::Module

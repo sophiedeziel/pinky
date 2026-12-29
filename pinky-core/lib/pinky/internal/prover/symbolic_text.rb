@@ -35,11 +35,11 @@ module Pinky
         # What match? asks, below. On the class, so that what stands for a text has no method that a String lacks: `send`
         # reaches the private ones too.
         def self.spaces?(pattern)
-          # Ruby's own ==, which has no file: one of the app's could say the same of every pattern. It reads the source, the
-          # flags that change what matches, and the encoding, and calls nothing of the other pattern. /n passes it, and
-          # matches the same. It says nothing of a time limit, and a match
-          # that runs out of time raises, so a pattern with one isn't followed.
-          Regexp === pattern && Regexp.instance_method(:==).source_location.nil? && Spaces::ONLY == pattern && pattern.timeout.nil?
+          # Nothing is called on the pattern, since String#match? calls nothing on it: whatever a subclass or the object itself
+          # defines would run here and not there. Ruby's own ==, which has no file, is asked of Spaces::ONLY instead. It reads
+          # the source, the flags that change what matches, and the encoding. /n passes it, and matches the same. A time limit
+          # isn't read, so a match that runs out of one is not foreseen.
+          Regexp === pattern && Regexp.instance_method(:==).source_location.nil? && Spaces::ONLY == pattern
         end
 
         # Whether the size of the number of the characters leaves this much (SymbolicText.number).

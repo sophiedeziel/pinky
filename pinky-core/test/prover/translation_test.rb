@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "timeout"
 require "minitest/autorun"
 require "pinky/internal/prover"
 
@@ -245,7 +246,7 @@ class TranslationTest < Minitest::Test
     others = [/\A\s*\z/, /\A[[:space:]]+\z/, /\A[[:space:]]*\z/i, /\A[[:space:]]*\z/u, /^[[:space:]]*$/, /[[:space:]]*/, '\A[[:space:]]*\z']
     codes = others.map { |pattern| ->(text) { text.match?(pattern) } } +
             [->(text) { text.match?(SPACES, 0) }, ->(text) { text.strip.match?(SPACES, 0) }, ->(text) { text.match? }, ->(text) { text.strip.match? },
-             ->(text) { text.match?(Regexp.new(SPACES.source, timeout: 1)) }, ->(text) { text.strip.match?(/\A\s*\z/) }, ->(text) { text =~ SPACES }, ->(text) { SPACES.match?(text) },
+ ->(text) { text.strip.match?(/\A\s*\z/) }, ->(text) { text =~ SPACES }, ->(text) { SPACES.match?(text) },
              ->(text) { case text
                         when SPACES then true
                         end }]
@@ -264,6 +265,22 @@ class TranslationTest < Minitest::Test
       end
 
       assert_equal [NoTranslation], Exploration.paths(:a, :b) { |a, b| code.call(SymbolicText.new(a, b)) }.map { |path| path.outcome.class }
+    end
+  end
+
+  # What a subclass of Regexp or one pattern defines runs in the proof only if the prover calls it, and String#match?
+  # never does. So none of these changes what is followed.
+  def test_nothing_is_called_on_the_pattern
+    hostile = Class.new(Regexp) do
+      include Timeout # brings a private `timeout`
+      %i[timeout method source options encoding == class frozen? is_a? instance_of?].each { |name| define_method(name) { |*| raise "called #{name}" } }
+    end
+    without = Class.new(Regexp) { undef_method :timeout }
+    single = Regexp.new(SPACES.source)
+    def single.timeout = raise("called timeout")
+
+    [hostile.new(SPACES.source), without.new(SPACES.source), single].each do |pattern|
+      assert_texts_as_ruby(["", " ", "\u00A0", "\0", "a"]) { |text| [text.match?(pattern), text.strip.match?(pattern)] }
     end
   end
 
