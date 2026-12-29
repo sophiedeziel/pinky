@@ -30,7 +30,9 @@ module Pinky
         def operation: (String name, String to, singleton(Pinky::Operation) operation) -> Call
         def listing: (String name, String to, singleton(Pinky::Listing) listing) -> Call
         def flow: (String name, String to, singleton(Pinky::Flow) flow) -> Call
-        def parts: (singleton(Pinky::Flow) flow) -> Array[Part]
+        def sources: (singleton(Pinky::Flow) flow) -> Array[Hash[Symbol, Taken]]
+        def source: (Hash[Symbol, Taken] answered, Symbol ours) -> Taken
+        def parts: (singleton(Pinky::Flow) flow, Array[Hash[Symbol, Taken]] known) -> Array[Part]
         def asked: (Taken taken, Internal::Field field, Array[Internal::Field] kept) -> Taken
         def sure?: (Array[Internal::Field] kept) { (Internal::Field) -> boolish } -> bool
         def as_strict?: (Taken one, Taken other) -> bool

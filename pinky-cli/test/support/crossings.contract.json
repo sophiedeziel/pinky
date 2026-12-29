@@ -39,6 +39,10 @@
           ],
           "refusals": ["not_found", "not_boarding", "full"]
         }
+      ],
+      "answered": [
+        {"name": "pass_id", "from": "caller", "input": "pass_id"},
+        {"name": "sailing_id", "from": "caller", "input": "sailing_id"}
       ]
     },
     {
@@ -104,6 +108,11 @@
           ],
           "refusals": ["not_boarding", "full"]
         }
+      ],
+      "answered": [
+        {"name": "first_sailing_id", "from": "Crossings::Schedule", "part": 1, "answer": "sailing_id"},
+        {"name": "places", "from": "Crossings::Schedule", "part": 1, "answer": "capacity"},
+        {"name": "pass_id", "from": "caller", "input": "pass_id"}
       ]
     },
     {

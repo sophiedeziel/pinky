@@ -55,7 +55,7 @@ module Pinky
           needs = Internal::Part.new(operation:, renames: {}).needs
           # The search calls it only inside a flow, whose own inputs say what was tried.
           inputs = to == "flows" ? needs.map { |field| field(field) } : inputs(name, operation, needs)
-          Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil,
+          Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil, answered: nil,
                    refusals: ["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *codes(operation)])
         end
 
@@ -63,37 +63,48 @@ module Pinky
           ListingDeclaration.check(listing)
           id = field(Internal::Field.own_id(listing.aggregate))
           Call.new(name:, kind: "listing", to:, inputs: listing.input.fields.map { |field| field(field) },
-                   answers: [id, *shown(listing.aggregate, listing.answers)], guards: [], refusals: ["invalid_input"], parts: nil)
+                   answers: [id, *shown(listing.aggregate, listing.answers)], guards: [], refusals: ["invalid_input"], parts: nil, answered: nil)
         end
 
         def flow(name, to, flow)
           plan = flow.plan
-          parts = with_refusals(flow, parts(flow))
+          known = sources(flow)
+          parts = with_refusals(flow, parts(flow, known))
+          # Of two parts that answer one name, the later one gives its value.
           answers = flow.parts.flat_map { |part| answers(part.operation).map { |field| field.with(name: part.ours(field.name.to_sym).name) } }
+                        .to_h { |field| [field.name, field] }.values
           Call.new(name:, kind: "flow", to:, inputs: inputs(name, flow, plan.input.fields),
-                   # Of two parts that answer one name, the later one gives its value.
-                   answers: answers.to_h { |field| [field.name, field] }.values,
-                   guards: flow.parts.flat_map { |part| guards(part.operation) }, refusals: ["invalid_input", *parts.flat_map(&:refusals)], parts:)
+                   answers:, guards: flow.parts.flat_map { |part| guards(part.operation) },
+                   refusals: ["invalid_input", *parts.flat_map(&:refusals)], parts:,
+                   answered: answers.map { |field| source(known.fetch(-1), field.name.to_sym).with(name: field.name) })
         end
 
-        # Where each part's inputs come from. A value that a part answers takes the place of any other of that name, the
-        # caller's too, as FlowRun does it. But a part that changes an aggregate answers the id it was given, so that id
-        # keeps the place it came from: only a part that creates gives a new one.
-        def parts(flow)
-          answered = nothing_answered
-          flow.parts.each_with_index.map do |part, at|
+        # What each part finds answered, by the flow's names, and last what the whole flow does. A value that a part answers
+        # takes the place of any other of that name, the caller's too, as FlowRun does it. But a part that changes an
+        # aggregate answers the id it was given, so that id keeps the place it came from: only a part that creates gives a
+        # new one (RFC 0019).
+        def sources(flow)
+          known = [nothing_answered]
+          flow.parts.each_with_index do |part, at|
             operation = part.operation
+            given = answers(operation).reject { |field| operation.verb == :changes && field.name == operation.id_name.name }
+            known << known.fetch(-1).merge(given.to_h do |field|
+              [part.ours(field.name.to_sym), Taken.new(name: "", from: operation.name.to_s, part: at + 1, answer: field.name)]
+            end)
+          end
+          known
+        end
+
+        # Where the value that the flow knows by this name comes from.
+        def source(answered, ours) = answered[ours] || Taken.new(name: "", from: "caller", input: ours.name)
+
+        def parts(flow, known)
+          flow.parts.zip(known).map do |part, answered|
             takes = part.needs.map do |field|
-              ours = part.ours(field.name)
-              taken = answered[ours] || Taken.new(name: "", from: "caller", input: ours.name)
+              taken = source(answered || nothing_answered, part.ours(field.name))
               asked(taken.with(name: field.name.name), field, sources_of(flow, taken))
             end
-            answers(operation).each do |field|
-              next if operation.verb == :changes && field.name == operation.id_name.name
-
-              answered[part.ours(field.name.to_sym)] = Taken.new(name: "", from: operation.name.to_s, part: at + 1, answer: field.name)
-            end
-            Part.new(operation: operation.name.to_s, takes:, refusals: [])
+            Part.new(operation: part.operation.name.to_s, takes:, refusals: [])
           end
         end
 

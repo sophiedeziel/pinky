@@ -71,15 +71,18 @@ module Pinky
 
         def call(held)
           kind = one_of(held, "kind", %w[operation flow listing])
-          only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? ["parts"] : []))
+          only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? %w[parts answered] : []))
+          written_before(text(held, "name")) if kind == "flow" && !held.key?("answered")
           to = one_of(held, "to", %w[everyone flows])
           inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
           parts = parts(held, inputs) if kind == "flow"
           refusals = texts(held, "refusals")
           wrong "the refusals of a flow aren't those of its parts" if parts && refusals != ["invalid_input", *parts.flat_map(&:refusals)]
 
-          Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
-                   refusals:, parts:)
+          answers = fields(held, "answers")
+          answered = answered(held, answers, inputs, parts) if parts
+          Call.new(name: text(held, "name"), kind:, to:, inputs:, answers:, guards: list(held, "guards") { |guard| guard(guard) },
+                   refusals:, parts:, answered:)
         end
 
         # `searched` says that they are the inputs of a call that the search makes.
@@ -111,7 +114,7 @@ module Pinky
         # another module's operation answers, or one that isn't exposed, only checking again can tell.
         def check_answers(calls, name)
           known = calls.to_h { |call| [call.name, call.answers.map(&:name)] }
-          calls.flat_map { |call| call.parts || [] }.flat_map(&:takes).each do |taken|
+          (calls.flat_map { |call| call.parts || [] }.flat_map(&:takes) + calls.flat_map { |call| call.answered || [] }).each do |taken|
             home, _, own = taken.from.rpartition("::")
             answers = known[Names.snake(own).name] if home == name
             wrong "#{taken.name} comes from #{taken.answer} of #{taken.from}, which doesn't answer it" if answers && !answers.include?(taken.answer.to_s)
@@ -122,18 +125,29 @@ module Pinky
         def parts(held, inputs)
           parts = list(held, "parts") { |part| part(part) }
           parts.each_with_index do |part, at|
-            part.takes.each do |taken|
-              place = taken.part
-              if place.nil?
-                next if inputs.any? { |input| input.name == taken.input }
-
-                wrong "#{taken.name} of #{part.operation} comes from the input #{taken.input}, which the flow doesn't have"
-              end
-              next if place.between?(1, at) && parts.fetch(place - 1).operation == taken.from
-
-              wrong "#{taken.name} of #{part.operation} comes from #{taken.from}, which isn't part #{place}, or isn't before it"
-            end
+            part.takes.each { |taken| check_source(taken, "#{taken.name} of #{part.operation}", inputs, parts.take(at)) }
           end
+        end
+
+        # Where the flow's answers come from: one line for each, in their order.
+        def answered(held, answers, inputs, parts)
+          answered = list(held, "answered") { |taken| taken(taken, asks: false) }
+          wrong "answered doesn't name the flow's answers, in their order" unless answered.map(&:name) == answers.map(&:name)
+
+          answered.each { |taken| check_source(taken, "the answer #{taken.name}", inputs, parts) }
+        end
+
+        # `before` are the parts that it may come from.
+        def check_source(taken, what, inputs, before)
+          place = taken.part
+          if place.nil?
+            return if inputs.any? { |input| input.name == taken.input }
+
+            wrong "#{what} comes from the input #{taken.input}, which the flow doesn't have"
+          end
+          return if place.between?(1, before.size) && before.fetch(place - 1).operation == taken.from
+
+          wrong "#{what} comes from #{taken.from}, which isn't part #{place}, or isn't before it"
         end
 
         def part(held)
@@ -141,10 +155,11 @@ module Pinky
           Part.new(operation: text(held, "operation"), takes: once(list(held, "takes") { |taken| taken(taken) }, "takes") { |held| held.name }, refusals: texts(held, "refusals"))
         end
 
-        def taken(held)
+        # `asks` says that it may ask something of the value, as a part does.
+        def taken(held, asks: true)
           name = text(held, "name")
           from = text(held, "from")
-          only(held, "what a part takes", from == "caller" ? %w[name from input] : %w[name from part answer type of min max])
+          only(held, "what a part takes", from == "caller" ? %w[name from input] : %w[name from part answer] + (asks ? %w[type of min max] : []))
           return Taken.new(name:, from:, input: text(held, "input")) if from == "caller"
 
           min = number?(held, "min")
@@ -258,6 +273,14 @@ module Pinky
           return unless held.key?(name)
 
           value.is_a?(Array) && value.all? { |one| one.is_a?(Integer) || one.is_a?(String) } ? value : wrong("#{name} isn't a list of values")
+        end
+
+        # Any earlier version of the file is the same, so taking another one wouldn't help.
+        def written_before(flow)
+          raise Unreadable.new("The contract file of #{@name} doesn't say where the answers of #{flow} come from: a version of Pinky that " \
+                               "didn't record it wrote it.",
+                               "remove the file, and check again. To compare with an earlier commit, check that commit with this version " \
+                               "of Pinky first. A new file doesn't remember the values that were tried under other limits.")
         end
 
         def wrong(problem)
