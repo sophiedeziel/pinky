@@ -24,8 +24,6 @@ module Pinky
         STARTS: Hash[Symbol, Array[::Module]]
         RAISES: Array[Symbol]
         KERNEL: Array[::Module]
-        NAMES: Hash[Symbol?, bool]
-        OWNERS: Hash[::Module?, bool]
         EXCEPTION: Array[::Module]
 
         @walk: Walk?

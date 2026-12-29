@@ -61,15 +61,10 @@ module Pinky
         BINDS = %i[bind bind_call super_method].freeze
         RAISES = %i[raise fail].freeze
         KERNEL = [Kernel, Kernel.singleton_class].freeze
-        # The names and the classes that `called` asks about (#93, `matters?`). The classes are told apart by identity, so
-        # that none of the app's code runs to compare them.
-        NAMES = [HOOK_NAMES, STARTS.keys, ENDS, BINDS, RAISES, WAITS, %i[throw compatible? size]]
-                .flatten.to_h { |name| [name, true] }.freeze
-        OWNERS = HANDS_OVER.keys.to_h { |owner| [owner, true] }.compare_by_identity.freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :NAMES, :OWNERS, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -218,10 +213,22 @@ module Pinky
 
         # Whether `called` and `called_elsewhere` can do anything at all for this call. Most calls can't, and every one of
         # them is seen, so they are told apart first (#93). Anything that either of those acts on must be let through here:
-        # a name in NAMES, a class in OWNERS, a receiver that may look things up by identity, and every call after a `raise`
-        # or after another thread ended the walk. It asks the object nothing: only Ruby's own classes are asked what it is.
+        # a name that they ask about, a class in HANDS_OVER, a receiver that may look things up by identity, and every call
+        # after a `raise` or after another thread ended the walk.
+        #
+        # An app that changes Ruby's own classes must not get a call past this. So it asks what those two ask, in the same
+        # way. The names are the exception, for speed: Ruby finds a symbol in a `case` without calling anything, unless
+        # the app has its own Symbol#===. That one would be asked `name === name` for a name in the list, so when it says no
+        # to that, the call is let through.
         def matters?(walk, name, owner, object)
-          return true if NAMES.key?(name) || OWNERS.key?(owner) || @raising_at || walk.ended_elsewhere?
+          case name
+          when :enable, :trace, :set_trace_func, :add_trace_func, # HOOK_NAMES
+               :new, :start, :fork, :_fork, # STARTS
+               :exit!, :exec, :bind, :bind_call, :super_method, :raise, :fail, :pass, :sleep, # ENDS, BINDS, RAISES, WAITS
+               :throw, :compatible?, :size
+            return true
+          end
+          return true if !(name === name) || HANDS_OVER.key?(owner) || @raising_at || walk.ended_elsewhere?
 
           case object
           when Hash, Set, ObjectSpace::WeakMap then true

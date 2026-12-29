@@ -639,6 +639,16 @@ class ExplorationTest < Minitest::Test
     end
   end
 
+  # `matters?` writes the names out, for speed. One that is missing there would be a call that the watch never sees.
+  def test_every_name_that_the_watch_asks_about_gets_through
+    watch = Pinky::Internal::Prover::Watch
+    names = %i[HOOK_NAMES ENDS BINDS RAISES WAITS].flat_map { |list| watch.const_get(list) } + watch.const_get(:STARTS).keys
+    walk = Pinky::Internal::Prover::Walk.new([], max_questions: 1)
+
+    assert_equal [], names.reject { |name| watch.new.send(:matters?, walk, name, Object, nil) }
+    refute watch.new.send(:matters?, walk, :other, Object, nil)
+  end
+
   # The same in a thread that was already running, where the call is one that the code asked for.
   def test_another_name_is_noticed_in_another_thread
     asked = answered = nil
