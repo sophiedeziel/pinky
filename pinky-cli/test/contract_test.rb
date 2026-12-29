@@ -789,6 +789,51 @@ class ContractTest < Minitest::Test
     assert_equal [[], []], [never.inputs[0].kinds, never.inputs[1].tried]
   end
 
+  # A flow of one module with a part of another: they are searched together. Only Street has the call in part, and Depot's file
+  # says no more than that the search left inputs out.
+  module Depot
+    class Parked < Pinky::Event
+      field :row, Integer
+    end
+
+    class Slot < Pinky::Aggregate
+      field :row, Integer
+      invariant("a row has a number") { |slot| slot.row >= 0 }
+      evolve { creates(Parked) { |event| new(row: event.row) } }
+    end
+
+    class Park < Pinky::Operation
+      creates Slot
+      emits Parked
+      input { %i[row height].each { |name| field name, Integer, min: 0, max: 9 } }
+      def decide(input) = [Parked.new(row: input.row)]
+    end
+
+    extend Pinky::Module
+    exposes :park, to: :flows
+  end
+
+  module Street
+    class Arrive < Pinky::Flow
+      part Depot::Park
+    end
+
+    extend Pinky::Module
+    exposes :arrive
+  end
+
+  def test_a_linked_module_s_file_says_that_the_search_left_inputs_out_and_not_that_its_own_call_was_in_part
+    bounds = BOUNDS.with(inputs: 10)
+    search = Internal::Search.run(Depot, Street, bounds:)
+    checked = Contract::Check.new(modules: [Depot, Street], search:, proof: Internal::Proof.run(Depot, Street, bounds:, levels: search))
+    depot, street = Contract.write([checked]).values
+
+    assert_equal [[nil], [true]], [depot, street].map { |contract| contract.calls.map(&:in_part) }
+    assert_equal [false, false], [depot, street].map { |contract| contract.search.exhausted }
+    refute_match(/in_part|given/, depot.to_s)
+    [depot, street].each { |contract| assert_equal contract, Contract.read(contract.to_s, contract.module) }
+  end
+
   # The file as #298 writes it (format 1): what it remembers isn't lost, and the new one is of format 2.
   def test_a_file_of_format_1_gives_the_values_it_remembers
     old = File.read("#{SUPPORT}/port.format1.json").gsub(/"Port(?=[":])/, "\"#{Port.name}")
