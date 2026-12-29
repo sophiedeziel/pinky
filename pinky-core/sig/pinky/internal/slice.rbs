@@ -73,7 +73,7 @@ module Pinky
         private
 
         def grow: (Array[kind] inside, ::Module home) -> Array[kind]
-        def writing: (Array[kind] kinds) -> Array[singleton(Pinky::Flow)]
+        def concerning: (Array[kind] inside, ::Module home) -> Array[singleton(Pinky::Flow)]
         def writes?: (singleton(Pinky::Operation) operation, Array[kind] kinds) -> bool
         def touched: (Array[singleton(Pinky::Flow)] flows) -> Array[kind]
         def operations: (Array[kind] inside, Array[singleton(Pinky::Flow)] flows) -> Array[Operation]

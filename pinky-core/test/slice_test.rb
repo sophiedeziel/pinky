@@ -121,6 +121,80 @@ class SliceTest < Minitest::Test
     assert_empty @app.slice(@pass).outside
   end
 
+  # storefront's HoldOwed: it reads an order, and writes only a payment. Sales declares it, so the slice of what it reads
+  # has it, whole (RFC 0016, "Flows"). Without that, no spec could judge its rule.
+  def hold_owed
+    @payments = @app.mod(:Payments, to_flows: %i[hold check_hold])
+    @payment = @app.aggregate(@payments, :Payment, cents: Integer)
+    @hold = @app.operation(@payments, :Hold, :creates, @payment, input: { cents: Integer })
+    @check_hold = @app.operation(@payments, :CheckHold, :reads, @payment)
+    @sales = @app.mod(:Sales)
+    @order = @app.aggregate(@sales, :Order, owed: Integer)
+    @counter = @app.aggregate(@sales, :Counter, last: Integer)
+    @owed_now = @app.operation(@sales, :OwedNow, :reads, @order)
+    @last_number = @app.operation(@sales, :LastNumber, :reads, @counter)
+  end
+
+  def test_a_flow_that_reads_its_own_module_and_writes_only_another_is_whole_where_it_is_declared
+    hold_owed
+    holds = @app.flow(@sales, :HoldOwed, [@owed_now, { owed: :cents }], @hold)
+    of_order = @app.slice(@order)
+    of_payment = @app.slice(@payment)
+
+    assert_equal [[holds, true]], of_order.flows.map { |flow| [flow.flow, flow.own] }
+    assert of_order.whole?(of_order.flows.first)
+    assert_equal({ @payment => true }, outside(of_order))
+    assert_equal [@owed_now], of_order.operations.map(&:operation)
+    assert_equal holds.postconditions, of_order.rules[holds]
+    assert_equal [[holds, false]], of_payment.flows.map { |flow| [flow.flow, flow.own] }
+    refute of_payment.whole?(of_payment.flows.first)
+    assert_empty @app.slice(@counter).flows, "it doesn't touch the counter"
+  end
+
+  # Its twins: the same reads, in a flow that writes nothing, and in one that another module declares.
+  def test_a_flow_that_writes_nothing_is_in_no_slice
+    hold_owed
+    @app.flow(@sales, :LookAtBoth, @owed_now, @check_hold)
+
+    assert_empty [@order, @payment, @counter].flat_map { |kind| @app.slice(kind).flows }
+    assert_empty @app.slice(@order).outside
+  end
+
+  def test_another_modules_flow_that_only_reads_the_aggregate_is_left_out
+    hold_owed
+    @sales.exposes(:owed_now, to: :flows)
+    desk = @app.mod(:Desk)
+    @app.flow(desk, :HoldOwed, [@owed_now, { owed: :cents }], @hold)
+
+    assert_empty @app.slice(@order).flows
+    assert_empty @app.slice(@order).outside
+  end
+
+  # It is one flow of both slices, so each has both aggregates, as with a flow that writes them.
+  def test_such_a_flow_links_the_aggregates_that_it_reads
+    hold_owed
+    @app.flow(@sales, :HoldOwed, [@owed_now, { owed: :cents }], @hold)
+    assert_equal [@order], @app.slice(@order).aggregates
+
+    numbered = @app.flow(@sales, :HoldNumbered, @last_number, [@owed_now, { owed: :cents }], @hold)
+    [@order, @counter].each do |kind|
+      slice = @app.slice(kind)
+      assert_equal [@counter, @order], slice.aggregates
+      assert_includes flows(slice), numbered
+    end
+  end
+
+  # A flow that writes its own module's too is in the slice of that one, whole, and that is enough.
+  def test_a_flow_that_writes_its_own_module_too_stays_out_of_what_it_reads
+    hold_owed
+    take_number = @app.operation(@sales, :TakeNumber, :changes, @counter)
+    holds = @app.flow(@sales, :HoldNext, [@owed_now, { owed: :cents }], take_number, @hold)
+
+    assert_empty @app.slice(@order).flows
+    assert_equal [holds], flows(@app.slice(@counter))
+    assert @app.slice(@counter).whole?(@app.slice(@counter).flows.first)
+  end
+
   # RFC 0016: "every operation and flow that writes it", which is narrower than #186's "touch".
   def test_a_flow_that_only_reads_the_aggregate_is_left_out
     ferry

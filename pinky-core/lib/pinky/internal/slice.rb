@@ -9,8 +9,12 @@ module Pinky
     #
     # `aggregates` are those inside: the aggregate it starts from, and every other one of the same module that a flow of the
     # slice reads or writes. `operations` are those that write one of them, and the reads of one that are a part of a flow
-    # of the slice. `flows` are those that write one of them, whichever module declares them. `outside` is the boundary: the
-    # aggregates of other modules that these flows touch. Nothing is followed further from there.
+    # of the slice. `flows` are those that write one of them, whichever module declares them, and those of this module that
+    # read one and write only other modules' aggregates: a flow is in the spec of the module that declares it (RFC 0016,
+    # "Flows"), and no other slice of the module would have such a flow. `outside` is the boundary: the aggregates of other
+    # modules that these flows touch. Nothing is followed further from there.
+    #
+    # Left out are a flow that writes nothing, and another module's flow that only reads what is inside.
     #
     # Each list is in the order of the names, so the order in which an app's files are loaded doesn't show. Any other read,
     # and a listing, changes no state and is left out.
@@ -31,6 +35,10 @@ module Pinky
 
       # The rules of the slice, under what declares them, since a sentence alone doesn't name one (RFC 0016, "Loosening
       # it"): an aggregate's invariants and its machine, and the postconditions of an operation or a flow.
+      #
+      # They aren't all that a call has to keep. After each part of a flow, its aggregate's rules and its postconditions are
+      # checked too (RFC 0016, "A call and a step"), and those of what is outside, held or not, aren't here: `outside` and
+      # each flow's `parts` lead to them.
       def rules
         aggregates.to_h { |kind| [kind, [*kind.invariants, kind.machine].compact] }
                   .merge([*operations.map(&:operation), *flows.map(&:flow)].to_h { |on| [on, on.postconditions] })
@@ -41,7 +49,7 @@ module Pinky
       # An operation on an aggregate inside. `callable` is whether anyone may call it alone, and not only a flow.
       Operation = Data.define(:operation, :callable)
 
-      # A flow that writes an aggregate inside. `own` is whether the slice's module declares it.
+      # A flow of the slice. `own` is whether the slice's module declares it.
       Flow = Data.define(:flow, :own, :callable, :parts)
 
       # A part of a flow, in its place. `inside` is whether it acts on an aggregate inside. `takes` says where each value
@@ -60,7 +68,9 @@ module Pinky
 
       # Finds slices in the declarations of an app.
       class Finder
-        # Raises ArgumentError for an app that isn't declared whole: what is missing could be what changes an aggregate.
+        # `modules` has to be every module of the app: for one that load_app loaded, Layout.modules. Raises ArgumentError
+        # when an operation or a flow in them isn't declared whole, or when a flow uses a module that isn't among them. A
+        # missing module that only uses the others can't be noticed, and what its flows change is then in no slice.
         def initialize(modules)
           @modules = modules
           @operations = defined(Pinky::Operation).each { |operation| Declaration.check(operation) }
@@ -73,7 +83,7 @@ module Pinky
         def slice(aggregate)
           home = home_of(aggregate)
           inside = grow([aggregate], home)
-          flows = writing(inside)
+          flows = concerning(inside, home)
           own, others = flows.partition { |flow| home_of(flow) == home }
           held = touched(own)
           outside = (held | touched(others)) - inside
@@ -88,12 +98,20 @@ module Pinky
 
         # The aggregates inside, with those of the same module that their flows touch, until nothing new comes.
         def grow(inside, home)
-          found = inside | touched(writing(inside)).select { |kind| home_of(kind) == home }
+          found = inside | touched(concerning(inside, home)).select { |kind| home_of(kind) == home }
           found.size == inside.size ? inside : grow(found, home)
         end
 
-        # The flows with a part that creates or changes one of these aggregates.
-        def writing(kinds) = @flows.select { |flow| flow.parts.any? { |part| writes?(part.operation, kinds) } }
+        # The flows of the slice: those that write an aggregate inside, and the module's own that read one and write only
+        # other modules'.
+        def concerning(inside, home)
+          @flows.select do |flow|
+            written = flow.parts.map(&:operation).reject { |operation| operation.verb == :reads }.map(&:aggregate)
+            next true if written.intersect?(inside)
+
+            home_of(flow) == home && written.any? && written.none? { |kind| home_of(kind) == home } && touched([flow]).intersect?(inside)
+          end
+        end
 
         def writes?(operation, kinds) = operation.verb != :reads && kinds.include?(operation.aggregate)
 
