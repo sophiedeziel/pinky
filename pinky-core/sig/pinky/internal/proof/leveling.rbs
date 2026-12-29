@@ -2,8 +2,6 @@ module Pinky
   module Internal
     class Proof
       class Leveling
-        UNTOLD: String
-
         @claims: Array[Claim]
         @search: Search::Result
         @searches: Array[Search::Result]
@@ -28,8 +26,8 @@ module Pinky
         def told: (gap gap, Symbol level) -> String
         def unaccepted: (singleton(Flow) flow) -> String
         def undecided: (Vacuous found) -> Vacuous
-        def untold?: (Claim claim) -> bool
-        def untold_reason: (Claim claim) -> String
+        def unshown: (Claim claim) -> Vacuity::answer?
+        def untold_reason: (Claim claim, Vacuity::answer untold, Symbol level) -> String
         def kept?: (Vacuous found) -> bool
         def justified: (Vacuous found) -> Array[singleton(Operation)]
         def code_of: (Vacuous found) -> Symbol?

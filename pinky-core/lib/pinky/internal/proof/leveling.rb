@@ -48,7 +48,7 @@ module Pinky
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
           proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
-          untold = untold_reason(claim) if proved && untold?(claim)
+          untold = unshown(claim) if proved
           unseen = unsearched(claim, proved_steps: !untold) || broken || failed_in_search(claim)
           level = if proved && !untold then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
@@ -56,7 +56,7 @@ module Pinky
                   end
           expected = pinkys ? :searched : :proved
           reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
-          reasons << untold if untold
+          reasons << untold_reason(claim, untold, level) if untold
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -67,27 +67,35 @@ module Pinky
                                 notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
         end
 
-        # Whether nothing shows that a rule which would be proved checks anything: it may be true whatever happens, in a way
-        # that the prover can't follow, while every step gave it values it could. One that names a limit is true by design.
-        def untold?(claim)
+        # Why nothing shows that a rule which would be proved checks anything, or nil when something does: it may be true
+        # whatever happens, in a way that the prover can't follow, while every step gave it values it could. One that names
+        # a limit is true by design.
+        def unshown(claim)
           rule = claim.rule
-          rule.is_a?(Rule) && !@kept.key?(rule.object_id) && !@vacuity.can_fail?(claim.on, rule)
+          return unless rule.is_a?(Rule) && !@kept.key?(rule.object_id)
+
+          found = @vacuity.falsified(claim.on, rule)
+          found unless found == :shown
         end
 
-        # The states of an aggregate with its own way of making one aren't known, so nothing was tried: that is the reason.
-        def untold_reason(claim)
+        # It leads with "Not proved": after "searched up to 5 steps", a reader takes what follows for a pass (tickoff). The
+        # states of an aggregate with its own way of making one aren't known, so nothing was tried: that is the reason.
+        def untold_reason(claim, untold, level)
+          lead = "Not proved: Pinky couldn't tell whether this rule checks anything"
           on = claim.on
           kind = on < Operation ? on.aggregate : on
           own = Proof.own_making(kind) if kind < Aggregate
-          return UNTOLD unless own
+          return "#{lead}: #{own.reason}.\nNext: #{own.next_step}." if own
 
-          "Pinky couldn't tell whether this rule checks anything: #{own.reason}.\nNext: #{own.next_step}."
+          follows = "write it with what the prover follows, such as a comparison like n.revision > 0, or keep it with " \
+                    "accept: #{level.inspect} and a because:."
+          if untold == :out_of_time
+            return "#{lead}: it ran out of its #{Vacuity::GUARD_SECONDS} seconds before it had tried every sample value, " \
+                   "so on a less loaded machine the level may differ.\nNext: make the rule quicker, #{follows}"
+          end
+
+          "#{lead}: it found no state that breaks it, and can't follow it far enough to say that none does.\nNext: #{follows}"
         end
-
-        UNTOLD = "Pinky couldn't tell whether this rule checks anything: it found no state that breaks it, and can't " \
-                 "follow it far enough to say that none does.\n" \
-                 "Next: write it with what the prover follows, such as a comparison, or keep it with accept: :searched " \
-                 "and a because:."
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
         # where the gap is Pinky's.

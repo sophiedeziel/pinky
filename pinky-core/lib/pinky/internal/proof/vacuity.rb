@@ -169,11 +169,16 @@ module Pinky
 
         # Whether something shows that the rule can be false: plain Ruby gives false with sample values, or else with ones
         # that the solver finds. That no finding calls a rule true whatever happens isn't enough, since a walk that the
-        # prover can't follow gives none. `on` is what declares the rule: an aggregate, or an operation.
-        def can_fail?(on, rule)
-          return !own_making?(on) && invariant_can_fail?(on, rule) if on < Aggregate
-
-          on < Operation ? !own_making?(on.aggregate) && postcondition_can_fail?(on, rule) : false
+        # prover can't follow gives none. `on` is what declares the rule: an aggregate, or an operation. It is :shown,
+        # :not_found, or :out_of_time when samples were left untried, so that a less loaded machine may find one.
+        def falsified(on, rule)
+          if on < Aggregate
+            own_making?(on) ? :not_found : invariant_falsified(on, rule)
+          elsif on < Operation
+            own_making?(on.aggregate) ? :not_found : postcondition_falsified(on, rule)
+          else
+            :not_found
+          end
         end
 
         # The invariants of an aggregate allow no state at all, so everything can be proved from them (RFC 0007, "Checks
@@ -197,17 +202,17 @@ module Pinky
 
         private
 
-        def invariant_can_fail?(aggregate, rule)
+        def invariant_falsified(aggregate, rule)
           state = Limited.new("state", aggregate.fields)
           statuses = statuses(aggregate)
           holds = proc { |status, fields| rule.holds?(Proof.state(aggregate, fields, status)) }
           solved = lambda do
             statuses.any? { |status| fails_for_some?(state) { |fields| holds.call(status, fields) } }
           end
-          shown_false?([aggregate.fields], solved) { |fields| statuses.any? { |status| really_false? { holds.call(status, fields) } } }
+          by_turns([aggregate.fields], solved) { |fields| statuses.any? { |status| really_false? { holds.call(status, fields) } } }
         end
 
-        def postcondition_can_fail?(operation, rule)
+        def postcondition_falsified(operation, rule)
           aggregate = operation.aggregate
           creates = operation.verb == :creates
           before = creates ? aggregate.fields.take(0) : aggregate.fields
@@ -220,21 +225,25 @@ module Pinky
           solved = lambda do
             pairs.any? { |from, to| fails_for_some?(*unknowns) { |was, is, values| holds.call(from, to, was, is, values) } }
           end
-          shown_false?([before, aggregate.fields, operation.input.fields], solved) do |was, is, values|
+          by_turns([before, aggregate.fields, operation.input.fields], solved) do |was, is, values|
             pairs.any? { |from, to| really_false? { holds.call(from, to, was, is, values) } }
           end
         end
 
         # A few small samples, then the solver, then the other samples: each finds what the one before is slow at or can't.
-        def shown_false?(lists, solved, &false_for)
-          sampled?(lists, small: true, &false_for) || solved.call || sampled?(lists, small: false, &false_for)
+        def by_turns(lists, solved, &false_for)
+          first = sampled(lists, small: true, &false_for)
+          return :shown if first == :shown || solved.call
+
+          rest = sampled(lists, small: false, &false_for)
+          rest == :shown || first == :not_found ? rest : first
         end
 
-        def sampled?(lists, small:)
+        def sampled(lists, small:)
           in_time(now + GUARD_SECONDS) do
-            Samples.each(*lists, small:) { |*values| return true if yield(*values) }
-          end
-          false
+            Samples.each(*lists, small:) { |*values| return :shown if yield(*values) }
+            :not_found
+          end || :out_of_time
         end
 
         # Whether the solver finds values with which the code gives false, and plain Ruby agrees: what it says of a text

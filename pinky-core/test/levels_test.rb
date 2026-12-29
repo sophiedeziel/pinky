@@ -708,7 +708,7 @@ class LevelsTest < Minitest::Test
       rule = found.rules.first
 
       assert_equal [:searched, false], [rule.level, rule.pass?]
-      assert_match(/\APinky couldn't tell whether this rule checks anything: .*\nNext: /, rule.reason)
+      assert_match(/\ANot proved: Pinky couldn't tell .*it found no state.*\nNext: .*n\.revision > 0.*accept: :searched/, rule.reason)
       assert_empty(found.vacuous.select { |v| v.what == :always_true })
     end
   end
@@ -737,6 +737,26 @@ class LevelsTest < Minitest::Test
     found = levels(notes(ensure_that: proc { |note, _| note.revision.to_s.length > 0 }) { |n| n.revision > 0 })
 
     assert_equal [[:proved, true], [:searched, false]], found.rules.map { |rule| [rule.level, rule.pass?] }
+  end
+
+  # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
+  def test_a_rule_whose_samples_ran_out_of_time_says_so
+    reason = with_guard_seconds(0.2) do
+      levels(notes { |n| sleep(0.05).then { n.revision.to_s != "-100000" } }).rules.first.reason
+    end
+
+    assert_match(/\ANot proved: .* ran out of its 0\.2 seconds .* the level may differ\.\nNext: make the rule quicker/, reason)
+    refute_match(/found no state/, reason)
+  end
+
+  def with_guard_seconds(seconds)
+    vacuity = Pinky::Internal::Proof::Vacuity
+    usual = vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, seconds)
+    yield
+  ensure
+    vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, usual)
   end
 
   # The same walk can't follow these either, and a sample value makes each false.

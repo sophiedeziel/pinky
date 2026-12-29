@@ -46,6 +46,8 @@ module Pinky
           max = field.max
           limits = [min, min && min + 1, max && max - 1, max].compact
           inside = [*limits, *INTEGERS].uniq.select { |number| (!min || number >= min) && (!max || number <= max) }
+          # The smallest first, so that the few tried before the rest are cheap ones.
+          inside = inside.sort_by { |number| [number.abs, -number] }
           small = inside.select { |number| number.abs <= HUGEST }
           # A field whose limits are both beyond it is tried with what is near them.
           small.empty? ? inside : small
