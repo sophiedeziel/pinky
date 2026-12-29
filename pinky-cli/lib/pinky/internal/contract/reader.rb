@@ -5,8 +5,8 @@ module Pinky
     class Contract
       # Reads a contract file. Everything in it must be what this version knows, with nothing missing and nothing more: a
       # part that is skipped would read as "no difference". So its text must be what Pinky writes for it, to the byte: the
-      # versions of JSON differ in what they pass over, such as a comment or a key written twice. Only a rule's level may be unknown, since that list is open (RFC
-      # 0007), and comparing never counts it as a pass.
+      # versions of JSON differ in what they pass over, such as a comment or a key written twice. Only a rule's level may
+      # be unknown, since that list is open (RFC 0007), and comparing never counts it as a pass.
       #
       # What the writer leaves out when there is nothing to say, such as a limit, reads the same when it was taken out by
       # hand. Where the rest of the file shows that it was there, it is an error too.
