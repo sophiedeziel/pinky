@@ -336,8 +336,9 @@ Both gems ship RBS signatures of their own code, and those refer to types of `pi
 of them has to load `pinky-core` too. In a `Steepfile`:
 
 ```ruby
-library "pinky-core", "pinky-cli"
+library "pinky-core", "pinky-cli" # and "pinky-tla", for an app with a spec
 ```
 
-With `rbs`, it is `rbs -r pinky-core -r pinky-cli validate`. An app needs neither gem's signatures to check its own code:
-the `Steepfile` that `pnk new` writes loads only `pinky-core`.
+With `rbs`, it is `rbs -r pinky-core -r pinky-cli validate`, or `rbs -r pinky-core -r pinky-tla validate`. `-r pinky-tla`
+alone fails, and so does `-r pinky-cli`. An app needs neither gem's signatures to check its own code: the `Steepfile` that
+`pnk new` writes loads only `pinky-core`.
