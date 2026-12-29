@@ -69,7 +69,8 @@ module Pinky
       # - a table filled from a data file, such as JSON or YAML, which is read without being compiled;
       # - a text that is read and given to `eval`, and an instruction sequence that the app compiles itself;
       # - a file that a thread began to `load` before the check, and a file read by a thread that isn't done when it ends;
-      # - a file that the code would require after the point where the prover stops following it (#236);
+      # - a file that the code would require after the point where the prover stops following it: it is never read, so no
+      #   rule of that check reads proved, and they still pass as searched (#236);
       # - a file read after a search given in `levels` was made;
       # - a method or a table changed with no file read, unless it is what Integer or String stand on;
       # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement

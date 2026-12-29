@@ -58,8 +58,8 @@ module Pinky
           others = places.size - 1
           PinkyGap.new("Not proved: Pinky stopped following the code at #{places.first}" \
                        "#{", and at #{Levels.counted(others, "other place")}" if others.positive?}. A file that the code would load " \
-                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, so the app has " \
-                       "nothing to change.")
+                       "after that was never read, and could change what this rule rests on. This is a gap in Pinky, so the rule " \
+                       "still passes: taking out what stops the proof there brings proved back.")
         end
 
         # Where a walk stopped, unless no values take that path.
@@ -151,7 +151,10 @@ module Pinky
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
         # where the gap is Pinky's.
-        def told(gap, level) = level == :runtime ? gap.message.to_s.sub(", so the app has nothing to change.", ".") : gap.message.to_s
+        def told(gap, level)
+          message = gap.message.to_s
+          level == :runtime ? message.sub(/, so (the app has nothing to change|the rule still passes)[^\n]*\z/, ".") : message
+        end
 
         # An invariant that is true whatever the state is how the app names a limit of the fields, and isn't vacuous, when
         # it is the limits that make it true and a guard refuses with its code (RFC 0008: a refusal code needs a rule).

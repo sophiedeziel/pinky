@@ -64,6 +64,7 @@ class StoppedWalkTest < Minitest::Test
 
     assert_equal %i[searched searched], [other.level, stopped.level]
     assert_match(/\ANot proved: Pinky stopped following the code at .*stopped_walk_test\.rb:\d+.*This is a gap in Pinky/, other.reason)
+    assert_match(/so the rule still passes: taking out what stops the proof there brings proved back\.\z/, other.reason)
     assert_predicate other, :pinkys
     assert_predicate result.levels, :pass?
     assert_nil result.levels.unsteady
@@ -123,6 +124,7 @@ class StoppedWalkTest < Minitest::Test
     assert_equal :runtime, rule.level
     refute_predicate rule, :pass?
     assert_match(/Not proved: Pinky stopped following the code.*No run of the search created/m, rule.reason)
+    refute_match(/still passes/, rule.reason)
   end
 
   # No rule is on the aggregate, so the induction never walks its operation: only the look for a guard that no call gets
