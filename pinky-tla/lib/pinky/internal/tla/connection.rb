@@ -59,7 +59,7 @@ module Pinky
         def self.kinds(modules)
           modules.flat_map do |mod|
             # escape: only a private method of the module knows its private constants.
-            found = mod.__send__(:inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
+            found = mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
             found.select { |one| one.is_a?(Class) && one < Pinky::Aggregate }.map { |one| owned(one) }
           end
         end
@@ -69,7 +69,7 @@ module Pinky
           pairs = modules.flat_map do |mod|
             mod.exposes.map do |name|
               # escape: a module says what a name stands for in a private method, as its calls do.
-              call = mod.__send__(:operation, name)
+              call = mod.__send__(:_operation, name)
               [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), changes(call)]
             end
           end
