@@ -15,12 +15,12 @@ class ContractComparisonTest < Minitest::Test
   def rule(sentence, level = "proved", on: "Order", kind: "invariant", **more) = Contract::Rule.new(on:, kind:, sentence:, level:, refusal: nil, accept: nil, because: nil).with(**more)
 
   PLACE = { name: "place", kind: "operation", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts: nil, answered: nil }.freeze
-  SEARCH = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
+  SEARCH = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, inputs: 10_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
 
   def place(**more) = Contract::Call.new(**PLACE, **more)
 
   def orders(calls: [], rules: [], search: SEARCH, constants: [], aggregates: [], events: [], name: "Orders")
-    Contract.new(format: 1, module: name, calls:, rules:, search:, constants:, aggregates:, events:)
+    Contract.new(format: 2, module: name, calls:, rules:, search:, constants:, aggregates:, events:)
   end
 
   def changes(before, after) = Comparison.new(before, after).changes
@@ -336,12 +336,140 @@ class ContractComparisonTest < Minitest::Test
     assert_equal order + most, changes(before, turned.with(**constant))
   end
 
+  # RFC 0023, "In the contract, and in `pnk diff`". A call with a number and a plain id, tried whole or in part.
+  def units(tried = [1, 2], given: nil, **more) = field("units", min: 1, tried:, given:, **more)
+  def any(kinds = %w[Orders::Order]) = field("about", "Pinky::Id", kinds:)
+  def whole(*inputs) = place(inputs: inputs.empty? ? [units, any] : inputs)
+  def in_part(*inputs) = place(in_part: true, inputs: inputs.empty? ? [units(given: 2), any] : inputs)
+
+  # The changes of a call, and of a search that left inputs out when one of its calls was in part.
+  def tried(before, after, was: {}, now: {})
+    changes(*[[before, was], [after, now]].map { |call, more| orders(calls: [call], search: SEARCH.with(exhausted: !call.in_part, **more)) })
+  end
+
+  def only(changes) = changes.size == 1 ? changes.first : flunk("not one change: #{changes.map(&:message)}")
+  def on_the_call(changes) = changes.reject { |change| change.where == "Orders: search" }
+
+  def test_a_lower_bound_on_inputs_is_a_weakening
+    assert_equal %i[weakening], kinds(searched(inputs: 9_999))
+    assert_equal %i[compatible], kinds(searched(inputs: 10_001))
+  end
+
+  def test_a_call_newly_in_part_is_a_weakening_when_what_it_is_given_changed
+    more = in_part(units([1, 2, 8], given: 3), any)
+    { in_part(units(given: 2), any, field("rate", tried: [1], given: 1)) => /it has the new field rate/, in_part(units(given: 2)) => /no longer has the field about/,
+      more => /units was given 2 values, and is now given 3/, in_part(units(given: 2), any(%w[Orders::Order Orders::Item])) => /about was given the kinds Orders::Order, and is now given Orders::Order, Orders::Item/,
+      in_part(any, units(given: 2)) => /its fields are in another order/ }.each do |after, words|
+      [{}, { steps: 6, steps_covered: 6 }, { inputs: 20_000 }].each do |now|
+        weaker = tried(whole, after, now:).find { |change| change.kind == :weakening } || flunk("no weakening: #{words}")
+        assert_match(/\Aevery one of its inputs was tried, and now some are left out: .*#{words}.*\.\nNext: ask for less in this call, or raise inputs: in pinky\.yml\.\z/, weaker.message)
+      end
+    end
+  end
+
+  # Only higher bounds: no run is lost, so no line of the comparison is a weakening, the one about the search too.
+  def test_a_call_newly_in_part_by_higher_bounds_alone_is_no_weakening
+    [{ steps: 6, steps_covered: 6 }, { per_kind: 3 }].each do |now|
+      found = tried(whole, in_part, now:)
+
+      refute_includes kinds(found), :weakening
+      assert_equal [:shown], kinds(on_the_call(found))
+      assert_match(/only the ids that exist there, or inputs:, can have changed that/, only(on_the_call(found)).message)
+      assert_match(/it finished, and now it covered every step, but left inputs out/, found.map(&:message).join("\n"))
+      refute_match(/stopped early/, found.map(&:message).join("\n"))
+    end
+    # The control: it then covers fewer steps, and that is one.
+    assert_includes kinds(tried(whole, in_part, now: { steps: 6, steps_covered: 4 })), :weakening
+  end
+
+  def test_a_call_in_part_both_times_whose_inputs_changed_is_shown_with_its_next_step
+    { in_part(units([1, 2, 8], given: 3), any) => /units was given 2 values, and is now given 3/, in_part(any, units(given: 2)) => /another order/,
+      in_part(units(given: 2), any(%w[Orders::Item Orders::Order])) => /about was given the kinds/,
+      in_part(units([3, 4], given: 2, min: 3, not_allowed: [1, 2]), any) => /units has other limits, so other values/ }.each do |after, words|
+      said = tried(in_part, after).find { |change| change.message.start_with?("it is tried in part") } || flunk("not said: #{words}")
+
+      assert_equal :shown, said.kind
+      assert_match(words, said.message)
+      assert_match(/\nNext: if a search found a run with this call that broke a rule, write that run as a test\.\z/, said.message)
+      refute_includes kinds(tried(in_part, after)), :weakening
+    end
+    assert_empty tried(in_part, in_part)
+  end
+
+  # RFC 0016's rule stays, and here the setting may give the value back.
+  def test_an_allowed_value_that_no_chosen_input_has_is_a_weakening_that_names_inputs
+    lost = tried(in_part, in_part(units([1], given: 2), any))
+
+    assert_match(/no longer tries 2 for the input units, which its limits allow\nNext: raise inputs: in pinky\.yml, /, only(lost).message)
+    assert_equal [:weakening], kinds(lost)
+    refute_match(/Next:/, only(tried(whole, whole(units([1]), any))).message)
+  end
+
+  def test_going_back_to_samples_is_shown_for_a_call_in_part_both_times_only
+    limits = { values: "field_limits" }
+    more = in_part(units([1, 2, 8], given: 3), any)
+
+    assert_equal %i[shown], kinds(tried(in_part, more, was: limits)).uniq
+    assert_equal %i[compatible], kinds(tried(whole, whole(units([1, 2, 8]), any), was: limits)).uniq
+  end
+
+  def test_a_call_in_part_that_is_new_or_made_for_the_first_time_is_no_weakening
+    never = whole(units([]), any([]))
+
+    assert_equal %i[shown compatible], kinds(changes(orders(search: SEARCH), orders(calls: [in_part], search: SEARCH.with(exhausted: false))))
+    found = tried(never, in_part)
+    refute_includes kinds(found), :weakening
+    assert_match(/the search makes it for the first time, and tries it in part/, on_the_call(found).map(&:message).join)
+  end
+
+  # Two cases that the RFC's table doesn't have.
+  def test_a_call_that_is_whole_again_is_compatible_and_other_kinds_on_a_whole_call_are_shown
+    again = on_the_call(tried(in_part, whole))
+    assert_equal [:compatible, "it was tried in part, and every one of its inputs is tried now"], [only(again).kind, only(again).message]
+
+    kinds = only(tried(whole, whole(units, any(%w[Orders::Order Orders::Item]))))
+    assert_equal :shown, kinds.kind
+  end
+
+  # The call in part may be another module's: this file has none.
+  def test_a_search_in_part_never_says_that_a_call_of_this_module_was
+    said = only(tried(whole, whole, now: { exhausted: false }))
+
+    assert_equal :shown, said.kind
+    assert_match(/of a call, of this module or of one that flows link to it\z/, said.message)
+  end
+
+  # The file as #298 writes it (format 1), of a search that tried every call whole.
+  def test_a_file_of_format_1_says_that_every_call_was_tried_whole
+    old = Contract.read(File.read(File.expand_path("support/port.format1.json", __dir__)), "Port")
+    assert_equal [1, nil, [nil, nil]], [old.format, old.search.inputs, old.calls.map(&:in_part)]
+    both = %w[Port::Boat Port::Crew]
+    build, hire = old.calls
+    told = hire.with(inputs: [hire.inputs[0].with(kinds: both), hire.inputs[1]])
+    now = old.with(format: 2, calls: [build, told], search: old.search.with(inputs: 5))
+
+    assert_equal [[:shown, "Port: search"]], changes(old, now).map { |change| [change.kind, change.where] }
+    assert_match(/inputs: is 5, and the file before doesn't say it: every call was tried whole/, only(changes(old, now)).message)
+
+    # Newly in part: the file doesn't say which kinds the plain id had, and that is a weakening. Without a plain id it says all.
+    part = ->(call) { call.with(in_part: true, inputs: call.inputs.map { |input| input.tried ? input.with(given: input.tried.size) : input }) }
+    search = now.search.with(exhausted: false)
+    weaker = changes(old, now.with(calls: [build, part.(told)], search:)).select { |change| change.kind == :weakening }
+    assert_match(/the file before doesn't say which kinds for_what was given/, only(weaker).message)
+    refute_includes kinds(changes(old, now.with(calls: [part.(build), told], search:))), :weakening
+  end
+
   # A file of the ferry company, with what it lacks: remembered values, an accepted level, and two statuses.
   FERRY = JSON.parse(File.read(File.expand_path("support/crossings.contract.json", __dir__))).tap do |held|
     held["calls"].first["inputs"][1] = { "name" => "passengers", "type" => "Integer", "min" => 1, "max" => 2, "tried" => [1, 2], "not_allowed" => [9, 10] }
     held["calls"].find { |call| call["name"] == "depart" }["guards"][0]["statuses"] = %w[boarding late]
     held["rules"][0].merge!("level" => "searched", "accept" => "searched", "because" => "for now")
     held["constants"] = [{ "name" => "LEAST", "value" => "1" }, { "name" => "MOST", "value" => "9" }]
+    # A call in part, with a plain id (RFC 0023).
+    held["calls"][0] = held["calls"].first.to_a.insert(3, ["in_part", true]).to_h
+    held["calls"].first["inputs"][0] = { "name" => "pass_id", "type" => "Pinky::Id", "kinds" => %w[Crossings::Sailing Passes::Pass] }
+    held["calls"].first["inputs"][1]["given"] = 2
+    held["search"]["exhausted"] = false
   end
 
   # Every place in the file: the path to each value, and to each list.

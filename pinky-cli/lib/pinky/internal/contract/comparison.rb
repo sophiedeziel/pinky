@@ -13,7 +13,7 @@ module Pinky
       # `kind` is
       # - :breaking, when a call that worked may now fail or mean something else, as when a value of a flow comes from
       #   somewhere else (RFC 0019);
-      # - :weakening, when a rule or the search claims less (RFC 0012, RFC 0017);
+      # - :weakening, when a rule or the search claims less (RFC 0012, RFC 0017, RFC 0023);
       # - :not_judged, when a call may mean something else and often doesn't, as when a flow's parts are in another order;
       # - :shown, for what is never judged: events, constants, fields and moves (RFC 0008, RFC 0016);
       # - :compatible, for anything else.
@@ -117,6 +117,7 @@ module Pinky
           # The file has the sources of a flow's values, and an operation has none to compare them with.
           add(:not_judged, now.name, "it was #{article(was.kind)}, and is now #{article(now.kind)}: the same call may now mean something else") if [was.kind, now.kind].sort == %w[flow operation]
           compare_inputs(was, now)
+          compare_whole(was, now)
           compare_answers(was, now)
           compare_guards(was, now)
           compare_refusals(was, now)
@@ -133,7 +134,7 @@ module Pinky
           both.each do |before, after|
             compare_type(now.name, before, after)
             compare_limits(now.name, before, after)
-            compare_tried(now.name, before, after)
+            compare_tried(was, now, before, after)
           end
           compare_order(now.name, "its inputs", was.inputs.map(&:name), now.inputs.map(&:name))
         end
@@ -171,14 +172,17 @@ module Pinky
 
         # A value that was tried once, and that the limits allow, has to be tried still (RFC 0012, "In the contract"; RFC
         # 0016, "The ratchet"; RFC 0017, "In `pnk diff`"). It is a loss for the rules, though no caller sees it.
-        def compare_tried(name, before, after)
+        def compare_tried(was, now, before, after)
+          name = now.name
           # An operation that only flows use now has nothing of its own tried: its new `to` says so already.
           return if before.tried.nil? || after.tried.nil? || before.type != after.type
 
           remembered = before.tried + (before.not_allowed || [])
           lost = (remembered - after.tried).select { |value| after.allows?(value) }
           if lost.any?
-            add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow", linked_rules)
+            # It was given values that no chosen input has, so more inputs may have them (RFC 0023).
+            chosen = "\nNext: raise inputs: in pinky.yml, since the inputs tried have only some of the values it is given." if after.given && after.tried.size < after.given.to_i
+            add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow#{chosen}", linked_rules)
           end
           forgotten = remembered - after.tried - (after.not_allowed || []) - lost
           if forgotten.any?
@@ -186,7 +190,8 @@ module Pinky
                                   "so nothing would notice if its limits allow it again")
           end
           more = after.tried - before.tried
-          add(:compatible, name, "the search now tries #{written(more)} for the input #{after.name}") if more.any?
+          # In part both times, neither choice contains the other, so neither claims more (RFC 0023).
+          add(was.in_part && now.in_part ? :shown : :compatible, name, "the search now tries #{written(more)} for the input #{after.name}") if more.any?
           unheard = (after.not_allowed || []) - remembered
           add(:shown, name, "the file remembers #{written(unheard)} for the input #{after.name}, which the one before doesn't have") if unheard.any?
           compare_order(name, "the values tried for the input #{after.name}", before.tried, after.tried)
@@ -194,6 +199,97 @@ module Pinky
         end
 
         def written(values) = values.map(&:inspect).join(", ")
+
+        # Whether every input of the call is tried, and which are when they aren't (RFC 0023, "In the contract, and in `pnk
+        # diff`").
+        def compare_whole(was, now)
+          changed = given_changes(was, now)
+          if was.in_part && now.in_part
+            # The same places among as many inputs, with other values in them.
+            changed += other_limits(was, now)
+            return if changed.empty?
+
+            add(:shown, now.name, "it is tried in part, and its chosen inputs changed: #{changed.join("; ")}.\n" \
+                                  "The inputs tried before may not be tried any more. A run that broke a rule can be gone without a correction.\n" \
+                                  "Next: if a search found a run with this call that broke a rule, write that run as a test.")
+          elsif now.in_part then compare_newly_in_part(was, now, changed)
+          else
+            if was.in_part
+              add(made?(now) ? :compatible : :shown, now.name, "it was tried in part, and #{made?(now) ? "every one of its inputs is tried now" : "the search no longer makes it"}")
+            end
+            compare_kinds(was, now)
+          end
+        end
+
+        # A higher bound alone loses no run: from each state that was reached, the call has the inputs it had. Only new states,
+        # with more ids, take it over the limit. A file that doesn't say what it was given can't show that.
+        def compare_newly_in_part(was, now, changed)
+          return add(:shown, now.name, "the search makes it for the first time, and tries it in part") unless made?(was)
+
+          unsaid = was.inputs.select { |input| input.plain_id? && input.kinds.nil? && now.inputs.any? { |other| other.name == input.name } }.map(&:name)
+          changed += ["the file before doesn't say which kinds #{unsaid.join(", ")} was given"] if unsaid.any?
+          if changed.empty?
+            return add(:shown, now.name, "every one of its inputs was tried, and now some are left out in some states. It has the same fields, with as " \
+                                         "many values, so only the ids that exist there, or inputs:, can have changed that")
+          end
+
+          add(:weakening, now.name, "every one of its inputs was tried, and now some are left out: #{changed.join("; ")}.\n" \
+                                    "Next: ask for less in this call, or raise inputs: in pinky.yml.", linked_rules)
+        end
+
+        # On a call that is tried whole now. The search says no less, and nothing else names it.
+        def compare_kinds(was, now)
+          _, _, both = match(was.inputs, now.inputs) { |one| one.name }
+          both.each { |before, after| kinds_changed(before, after).each { |said| add(:shown, now.name, said) } }
+        end
+
+        # Whether the search made the call. If not, it says of each input that nothing was tried.
+        def made?(call) = call.to == "everyone" && call.inputs.none? { |input| input.tried&.empty? || input.kinds&.empty? }
+
+        # What a call is given that isn't as before: its fields, their order, the values of each and the kinds of a plain id.
+        # A file that doesn't say one is no difference here.
+        def given_changes(was, now)
+          gone, added, both = match(was.inputs, now.inputs) { |one| one.name }
+          changed = gone.map { |input| "it no longer has the field #{input.name}" } + added.map { |input| "it has the new field #{input.name}" }
+          changed << "its fields are in another order" if in_another_order?(was, now)
+          changed + both.flat_map { |before, after| field_changes(before, after) }
+        end
+
+        def in_another_order?(was, now)
+          before = was.inputs.map(&:name)
+          after = now.inputs.map(&:name)
+          before & after != after & before
+        end
+
+        def field_changes(before, after)
+          return ["#{after.name} was #{typed(before)}, and is now #{typed(after)}"] unless [before.type, before.of] == [after.type, after.of]
+
+          was = valued(before)
+          now = valued(after)
+          return ["#{after.name} was given #{was} values, and is now given #{now}"] if was && now && was != now
+
+          kinds_changed(before, after)
+        end
+
+        # The fields that have as many values as before, and not the same ones.
+        def other_limits(was, now)
+          _, _, both = match(was.inputs, now.inputs) { |one| one.name }
+          both.select { |before, after| before.type == after.type && valued(before) == valued(after) && [before.min, before.max] != [after.min, after.max] }
+              .map { |_, after| "#{after.name} has other limits, so other values" }
+        end
+
+        # How many values it had: in a call that was tried whole, each was tried.
+        def valued(field) = field.given || field.tried&.size
+
+        def kinds_changed(before, after)
+          was = before.kinds
+          now = after.kinds
+          return [] if was.nil? || now.nil? || was == now
+
+          ["#{after.name} was given the kinds #{listed(was)}, and is now given #{listed(now)}"]
+        end
+
+        def listed(kinds) = kinds.empty? ? "none" : kinds.join(", ")
 
         def compare_answers(was, now)
           gone, added, both = match(was.answers, now.answers) { |one| one.name }
@@ -490,24 +586,44 @@ module Pinky
         def leveled(level) = known?(level) ? level : "#{level.inspect}, a level this version of Pinky doesn't know"
         def accepted(rule) = rule.accept ? "accepts #{rule.accept}, because: #{rule.because}" : "accepts no lower level"
 
-        # RFC 0012, "In the contract", and RFC 0017, "In `pnk diff`".
+        # RFC 0012, "In the contract", RFC 0017, "In `pnk diff`", and RFC 0023.
         def compare_search
           was = @before.search
           now = @after.search
           compare_bound("steps:", was.steps, now.steps)
           compare_bound("per_kind:", was.per_kind, now.per_kind)
           compare_bound("states:", was.states, now.states)
+          compare_limit_of_inputs(was, now)
           compare_bound("steps covered", was.steps_covered, now.steps_covered)
-          # Not judged by itself: a search with more steps can stop early and have covered as many (RFC 0012).
-          add(:shown, "search", "it #{finished(was)}, and now it #{finished(now)}") unless was.exhausted == now.exhausted
+          # Not judged by itself: a search with more steps can stop early and have covered as many (RFC 0012), and one that
+          # reaches more ids can leave inputs out in new states only (RFC 0023).
+          add(:shown, "search", "it #{finished(was)}, and now it #{finished(now)}") unless finished(was) == finished(now)
           return if was.values == now.values
 
           # Only going back to samples is known to try no less.
           more = [was.values, now.values] == %w[field_limits field_limits_and_samples]
-          add(more ? :compatible : :weakening, "search", "values: went from #{was.values} to #{now.values}")
+          # A call in part both times gets other inputs, and no more of them (RFC 0023).
+          _, _, both = match(@before.calls, @after.calls) { |one| one.name }
+          in_part = both.any? { |one, other| one.in_part && other.in_part }
+          add(more ? (in_part ? :shown : :compatible) : :weakening, "search", "values: went from #{was.values} to #{now.values}")
         end
 
-        def finished(search) = search.exhausted ? "finished" : "stopped early"
+        # The call may be another module's, so this never says that one of this module's was tried in part.
+        def finished(search)
+          return "finished" if search.exhausted
+          return "stopped early" if search.steps_covered < search.steps
+
+          "covered every step, but left inputs out of a call, of this module or of one that flows link to it"
+        end
+
+        # A file of format 1 has no `inputs:`. Every call was tried whole then, so nothing says that the bound was lower.
+        def compare_limit_of_inputs(was, now)
+          before, after = was.inputs, now.inputs
+          return compare_bound("inputs:", before, after) if before && after
+          return if before == after
+
+          add(:shown, "search", before ? "inputs: was #{before}, and the file no longer says it: every call was tried whole" : "inputs: is #{after}, and the file before doesn't say it: every call was tried whole")
+        end
 
         def compare_bound(name, before, after)
           return if before == after

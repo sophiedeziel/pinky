@@ -26,6 +26,9 @@ module Pinky
 
         def field_limits? = values == :field_limits
 
+        # The values that a field is given, in order. Not for an id: those depend on the state.
+        def tries(field) = field.type == Integer ? integers_of(field) : strings
+
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
         # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
         # `values:`"). It comes after `otherwise` when that names a bound (`bound`): more steps may build the value, and
@@ -36,6 +39,26 @@ module Pinky
 
           "set values: field_limits_and_samples for this module in pinky.yml, since a value between an input's two limits " \
             "may be what is missing. Otherwise, #{otherwise}#{last}"
+        end
+
+        private
+
+        # The integers an Integer field is given, in order: the union of `integers`, each of the field's limits, and
+        # the value one inside each limit, all kept within the limits (RFC 0012, "The values it tries"). A value past a
+        # limit isn't tried: the call would be refused as :invalid_input before any guard runs. With field limits only, a
+        # field with both limits is given those two (RFC 0017). Any other is given the same as before: its limits alone would
+        # be one value or none, and a call that takes it would never be played.
+        def integers_of(field)
+          min = field.min
+          max = field.max
+          return [min, max].uniq if min && max && field_limits?
+
+          tried = [*integers]
+          tried.push(min, min + 1) if min
+          tried.push(max - 1, max) if max
+          tried.reject! { |number| number < min } if min
+          tried.reject! { |number| number > max } if max
+          tried.uniq.sort
         end
       end
       # What a next step says of the values that field limits leave out, once it has named a bound.
@@ -217,8 +240,8 @@ module Pinky
         @known = Hash.new
         @runs = Hash.new
         @chosen = Hash.new
-        @record = Recorder.new
         @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
+        @record = Recorder.new(@kinds)
       end
 
       # A system state is every aggregate by its id, in the order they were created. Each level holds the states that
@@ -370,29 +393,10 @@ module Pinky
       # doesn't exist.
       def choices(field, system)
         kind = field.kind
-        if field.type == Integer then integers(field)
-        elsif field.type == String then @bounds.strings
+        if field.type != Id then @bounds.tries(field)
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end
-      end
-
-      # The integers an Integer field is given, in order: the union of the bounds' own, each of the field's limits, and
-      # the value one inside each limit, all kept within the limits (RFC 0012, "The values it tries"). A value past a
-      # limit isn't tried: the call would be refused as :invalid_input before any guard runs. With field limits only, a
-      # field with both limits is given those two (RFC 0017). Any other is given the same as before: its limits alone would
-      # be one value or none, and a call that takes it would never be played.
-      def integers(field)
-        min = field.min
-        max = field.max
-        return [min, max].uniq if min && max && @bounds.field_limits?
-
-        tried = [*@bounds.integers]
-        tried.push(min, min + 1) if min
-        tried.push(max - 1, max) if max
-        tried.reject! { |number| number < min } if min
-        tried.reject! { |number| number > max } if max
-        tried.uniq.sort
       end
 
       # The id the call names, if any, and what the call does to its aggregate when it is accepted and isn't a read, or

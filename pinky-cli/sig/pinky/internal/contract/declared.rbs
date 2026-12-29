@@ -47,6 +47,8 @@ module Pinky
         def shown: (kind aggregate, Internal::answers answers) -> Array[Field]
         def answered: (Symbol name, String `type`) -> Field
         def field: (Internal::Field field) -> Field
+        def in_part: (singleton(Pinky::Operation) | singleton(Pinky::Flow) called) -> bool?
+        def kinds: (singleton(Pinky::Operation) | singleton(Pinky::Flow) called) -> Array[String]
         def inputs: (String name, singleton(Pinky::Operation) | singleton(Pinky::Flow) called, Array[Internal::Field] fields) -> Array[Field]
         def rules: () -> Array[Rule]
         def declared: () -> Array[Written]

@@ -15,12 +15,14 @@ module Pinky
       # that each input of an operation or a flow was given, by its name, once every call was made from some state. Of a call
       # with too many inputs, they are those that some chosen input had, in any state (RFC 0023). Ids aren't among them,
       # since each run makes its own (RFC 0016, "The ratchet"). `left_out` are the operations and flows that had more inputs
-      # than the bounds allow, each with the most it had in a state. Each list is in the order first seen.
-      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper, :tried, :left_out)
+      # than the bounds allow, each with the most it had in a state. Each list is in the order first seen. `kinds` are those
+      # that a plain id is given one of, in the order it is given them.
+      Coverage = Data.define(:created, :statuses, :accepted, :refused, :moves, :broken, :full, :deeper, :tried, :left_out, :kinds)
 
       # Takes down the coverage of one search, as it goes.
       class Recorder
-        def initialize
+        def initialize(kinds = [])
+          @kinds = kinds
           @created = Set.new
           @statuses = Set.new
           @accepted = Set.new
@@ -85,7 +87,7 @@ module Pinky
           Coverage.new(created: @created.to_a.freeze, statuses: @statuses.to_a.freeze, accepted: @accepted.to_a.freeze,
                        refused: @refused.to_a.freeze, moves: @moves.to_a.freeze,
                        broken: @broken.to_a.freeze, full: @full.to_a.freeze, deeper: @deeper, tried: @tried.dup.freeze,
-                       left_out: @left_out.dup.freeze)
+                       left_out: @left_out.dup.freeze, kinds: @kinds.dup.freeze)
         end
 
         private

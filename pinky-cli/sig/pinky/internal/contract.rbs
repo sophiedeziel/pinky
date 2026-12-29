@@ -2,6 +2,7 @@ module Pinky
   module Internal
     class Contract < Data
       FORMAT: Integer
+      READ: Array[Integer]
 
       # A value that the search tried, as JSON holds it.
       type tried = Integer | String
@@ -25,6 +26,7 @@ module Pinky
         attr_reader name: String
         attr_reader kind: String
         attr_reader to: String
+        attr_reader in_part: bool?
         attr_reader inputs: Array[Field]
         attr_reader answers: Array[Field]
         attr_reader guards: Array[Guard]
@@ -32,7 +34,8 @@ module Pinky
         attr_reader parts: Array[Part]?
         attr_reader answered: Array[Taken]?
 
-        def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?) -> instance
+        def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?, ?in_part: bool?) -> instance
+        def initialize: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?, ?in_part: bool?) -> void
       end
 
       class Field < Data
@@ -43,9 +46,13 @@ module Pinky
         attr_reader max: Integer?
         attr_reader tried: Array[tried]?
         attr_reader not_allowed: Array[tried]?
+        attr_reader kinds: Array[String]?
+        attr_reader given: Integer?
 
-        def self.new: (name: String, type: String, of: String?, min: Integer?, max: Integer?, tried: Array[tried]?, not_allowed: Array[tried]?) -> instance
-        def with: (?name: String, ?of: String?, ?min: Integer?, ?max: Integer?, ?tried: Array[tried]?, ?not_allowed: Array[tried]?) -> instance
+        def self.new: (name: String, type: String, of: String?, min: Integer?, max: Integer?, tried: Array[tried]?, not_allowed: Array[tried]?, ?kinds: Array[String]?, ?given: Integer?) -> instance
+        def initialize: (name: String, type: String, of: String?, min: Integer?, max: Integer?, tried: Array[tried]?, not_allowed: Array[tried]?, ?kinds: Array[String]?, ?given: Integer?) -> void
+        def with: (?name: String, ?of: String?, ?min: Integer?, ?max: Integer?, ?tried: Array[tried]?, ?not_allowed: Array[tried]?, ?kinds: Array[String]?, ?given: Integer?) -> instance
+        def plain_id?: () -> bool
         def allows?: (tried value) -> bool
       end
 
@@ -104,8 +111,10 @@ module Pinky
         attr_reader values: String
         attr_reader exhausted: bool
         attr_reader steps_covered: Integer
+        attr_reader inputs: Integer?
 
-        def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?) -> instance
+        def initialize: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?) -> void
       end
 
       class Constant < Data

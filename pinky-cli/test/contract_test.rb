@@ -707,7 +707,97 @@ class ContractTest < Minitest::Test
 
     assert_equal [{}, true], [checked.search.left_out, checked.search.exhausted]
     assert_equal({ Scales::Weigh => 9 }, checked.proof.levels.search.left_out)
-    refute Contract.write([checked]).fetch(Scales.name).search.exhausted
+    written = Contract.write([checked]).fetch(Scales.name)
+    refute written.search.exhausted
+    assert_equal({ "pack" => nil, "weigh" => true, "lift" => nil, "note" => nil }, written.calls.to_h { |call| [call.name, call.in_part] }.slice("pack", "weigh", "lift", "note"))
+    assert_equal written, Contract.read(written.to_s, Scales.name)
+  end
+
+  # The app whose file of format 1 is in support/, with a lower limit on the seats.
+  module Port
+    class Built < Pinky::Event
+      field :seats, Integer
+    end
+
+    class Hired < Pinky::Event; end
+
+    class Boat < Pinky::Aggregate
+      field :seats, Integer
+      invariant("a boat has a seat", refusal: :no_seat) { |boat| boat.seats >= 1 }
+      evolve { creates(Built) { |event| new(seats: event.seats) } }
+    end
+
+    class Crew < Pinky::Aggregate
+      evolve { creates(Hired) { |_| new } }
+    end
+
+    class Build < Pinky::Operation
+      creates Boat
+      emits Built
+      input { field :seats, Integer, min: 1, max: 5 }
+      def decide(input) = [Built.new(seats: input.seats)]
+    end
+
+    class Hire < Pinky::Operation
+      creates Crew
+      emits Hired
+      input do
+        field :for_what, Pinky::Id
+        field :hours, Integer, min: 1, max: 9
+      end
+      def decide(_input) = [Hired.new]
+    end
+
+    extend Pinky::Module
+    exposes :build, :hire
+  end
+
+  # RFC 0023, "In the contract, and in `pnk diff`".
+  def test_the_file_says_what_was_tried_in_part_and_which_kinds_a_plain_id_was_given
+    whole = contract(Port)
+    build, hire = whole.calls
+    kinds = %w[Boat Crew].map { |kind| "#{Port.name}::#{kind}" }
+    assert_equal [10_000, true, nil, nil], [whole.search.inputs, whole.search.exhausted, build.in_part, hire.in_part]
+    assert_equal [[kinds, nil], [nil, nil]], hire.inputs.map { |input| [input.kinds, input.given] }
+
+    # From the empty system it has 8 inputs, and 12 once there is a boat.
+    part = contract(Port, bounds: BOUNDS.with(inputs: 6))
+    build, hire = part.calls
+    assert_equal [6, false, 2, 2], [part.search.inputs, part.search.exhausted, part.search.steps, part.search.steps_covered]
+    assert_equal [nil, true], [build.in_part, hire.in_part]
+    assert_equal [[kinds, nil], [nil, 4]], hire.inputs.map { |input| [input.kinds, input.given] }
+    assert_match(/"in_part": true/, part.to_s)
+    assert_equal part, Contract.read(part.to_s, Port.name)
+    refute_match(/in_part|given/, whole.to_s)
+
+    # One input a call: the values that weren't chosen aren't tried, and the file says that there were more.
+    one = contract(Port, bounds: BOUNDS.with(inputs: 1)).calls.last.inputs.last
+    assert_operator one.tried.size, :<, one.given
+  end
+
+  # A search that never makes a call was given nothing for it. Else a later file would seem to take something away.
+  def test_a_call_that_the_search_never_made_was_given_no_kinds
+    checked = check(Port)
+    coverage = checked.search.coverage.with(tried: checked.search.coverage.tried.except(Port::Hire))
+    never = Contract::Declared.new(Port, checked.with(search: checked.search.with(coverage:)), nil).contract.calls.last
+
+    assert_equal [[], []], [never.inputs[0].kinds, never.inputs[1].tried]
+  end
+
+  # The file as #298 writes it (format 1): what it remembers isn't lost, and the new one is of format 2.
+  def test_a_file_of_format_1_gives_the_values_it_remembers
+    old = File.read("#{SUPPORT}/port.format1.json").gsub(/"Port(?=[":])/, "\"#{Port.name}")
+    assert_equal 1, Contract.read(old, Port.name).format
+
+    # With the bounds that the file has.
+    bounds = Internal::Search::BOUNDS
+    now = contract(Port, bounds:, before: { Port.name => old })
+    assert_equal [2, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
+    # And a file of format 2 goes on remembering.
+    assert_equal [8, 9], contract(Port, bounds:, before: { Port.name => now.to_s }).calls.first.inputs.first.not_allowed
+
+    changes = Contract::Comparison.new(Contract.read(old, Port.name), now).changes
+    assert_empty changes.select { |change| change.kind == :weakening }
   end
 
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
@@ -1131,8 +1221,8 @@ class ContractTest < Minitest::Test
     {
       "" => //, "<<<<<<< HEAD\n#{text}" => //, text[0, text.size / 2] => //, "[]" => /the file isn't an object/, "\xFF" => /UTF-8/,
       edited(text) { |held| held["module"] = "Other" } => /of the module Other/, edited(text) { |held| held.delete("rules") } => /rules isn't a list/,
-      edited(text) { |held| held["format"] = 2 } => /format 2,/, edited(text) { |held| held.delete("format") } => /format nil/,
-      text.sub('"format": 1', '"format": 1.0') => /format 1.0,/,
+      edited(text) { |held| held["format"] = 3 } => /format 3,.* reads 1 and 2\./, edited(text) { |held| held.delete("format") } => /format nil/,
+      text.sub('"format": 2', '"format": 2.0') => /format 2.0,/,
       edited(text) { |held| held["spec"] = {} } => /has spec/, checkout.() { |call| call["cost"] = 1 } => /has cost/,
       edited(text) { |held| held["rules"][0].delete("level") } => /level is missing/,
       edited(text) { |held| held["rules"] *= 2 } => /rules has an entry twice/, edited(text) { |held| held["calls"] *= 2 } => /calls has an entry twice/,
@@ -1144,7 +1234,10 @@ class ContractTest < Minitest::Test
       edited(text) { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] } => /has tried/,
       edited(text) { |held| held["rules"][0]["level"] = "runtime" } => /doesn't say that the app accepts it/,
       edited(text) { |held| held["rules"][0]["accept"] = "searched" } => /doesn't say why/,
-      edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"]["exhausted"] = false } => /say otherwise/,
+      edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"].merge!("exhausted" => false, "steps_covered" => 2, "steps" => 2) && held["format"] = 1 } => /has inputs/,
+      edited(text) { |held| held["search"].delete("inputs") } => /inputs is missing/,
+      checkout.() { |call| call["in_part"] = false } => /in_part isn't true/, checkout.() { |call| call["in_part"] = true } => /doesn't say how many values it was given/,
+      units.() { |input| input["given"] = 5 } => /has given/,
       taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
       taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
       taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/, taken.(from: lookup, part: 1, answer: "merchant", min: 2, max: 1) => /min: above its max:/,
