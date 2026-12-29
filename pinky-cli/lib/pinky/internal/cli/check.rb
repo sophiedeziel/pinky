@@ -1,0 +1,148 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module CLI
+      # `pnk check [MODULE]`: searches and proves the app, and says what it found (RFC 0007, RFC 0008).
+      module Check
+        # What one search and its proof found. `modules` are those that take their levels from it, and `progress` has what
+        # each call cost.
+        Checked = Data.define(:modules, :together, :proof, :progress) do
+          # @implements Checked
+
+          def levels = proof.levels
+          def search = proof.search
+
+          # The rules judged here: one of another module, which flows link to these, may be judged under other bounds.
+          def rules = levels.rules.select { |rule| own?(rule.on) }
+          def vacuous = levels.vacuous.select { |found| own?(found.on) }
+          def claims = proof.claims.select { |claim| own?(claim.on) }
+
+          def own?(declared) = modules.any? { |mod| Contract.in?(declared, mod) }
+
+          # What to do about calls that no run accepted or made, when `cause` may have hidden them (Vacuous). More steps come
+          # first: they show longer runs, where more of a kind makes every step larger. Trying only the limits of the inputs
+          # lets a search go further, at a price, so the price is said (RFC 0017).
+          def further(cause)
+            now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
+            raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
+            ways = [*("set values: field_limits_and_samples for this module" if cause.include?(:values)), *("raise #{raised.join(" or ")}" if raised.any?)]
+            "check the guards and the limits of the inputs. If they are right, #{ways.join(", or ")} in pinky.yml.#{limits_only if raised.any?}"
+          end
+
+          def bounds = search.bounds
+
+          # Only where some input has two limits does it leave any value out.
+          def limits_only
+            return if bounds.field_limits? || together.none? { |mod| Check.called(mod).any? { |called| two_limits?(called) } }
+
+            " If the search then stops early, values: field_limits lets it go further, and gives up the values between an input's two limits."
+          end
+
+          def two_limits?(called)
+            # escape: Steep doesn't narrow the union by the comparison.
+            fields = called < Flow ? (_ = called).plan.input.fields : (_ = called).input.fields
+            fields.any? { |field| field.min && field.max }
+          end
+        end
+
+        # Returns the exit code.
+        def self.run(arguments)
+          if arguments.include?("--json")
+            raise Failure.new("pnk check --json isn't built yet.", "run pnk check without it, and read the report or the exit code.")
+          end
+
+          name, *rest = arguments
+          if rest.any? || name&.start_with?("-")
+            raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
+          end
+
+          App.load
+          # Loaded here, because no other command needs the prover.
+          require "pinky/internal/proof"
+          # Before anything runs: the check itself loads what was left to autoload.
+          unloaded = App.unloaded
+          planned = planned(name)
+          verdict = Verdict.new(undisturbed { planned.map { |one| check(one) } }, unloaded)
+          puts short(Report.new(verdict).to_s)
+          warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
+          verdict.code
+        end
+
+        # The app's own files by their paths from its folder, as when it doesn't load.
+        def self.short(text) = text.gsub("#{App.folder}/", "")
+        private_class_method :short
+
+        # The searches to run, for the whole app or for one module of it.
+        def self.planned(name)
+          modules = App.modules
+          raise Failure.new("The app has no module, so there is nothing to check.", "write one under app/, as pnk new does.") if modules.empty?
+
+          searches = App.settings.searches
+          if name
+            mod = modules.find { |one| one.name == name } || no_module(name, modules)
+            searches = searches.filter_map { |one| one.with(modules: [mod]) if one.modules.include?(mod) }
+          end
+          return searches if searches.any? { |one| one.together.any? { |mod| calls?(mod) } }
+
+          raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
+                            "name one after exposes, in the module's file.")
+        end
+        private_class_method :planned
+
+        def self.no_module(name, modules)
+          meant = Names.closest(name, modules.map { |mod| mod.name.to_s.to_sym })
+          raise Failure.new("The app has no module #{name}#{meant ? ". Did you mean #{meant}?" : "."}",
+                            "write one of #{modules.map(&:name).join(", ")}, or pnk check for all of them.")
+        end
+        private_class_method :no_module
+
+        # The operations and the flows that a module exposes to everyone, which the search calls. It never calls a listing.
+        def self.called(mod)
+          # escape: a module says what a name stands for in a private method, as its calls do.
+          home = _ = mod
+          mod.exposes.map { |name| home.__send__(:operation, name) }.reject { |called| called < Listing }
+        end
+
+        def self.calls?(mod) = called(mod).any?
+        private_class_method :calls?
+
+        # `levels:` is left out, so that the proof makes every search itself: when the app's code changes what a check stands
+        # on, it makes them all again (#198).
+        def self.check(planned)
+          progress = Progress.new(planned, (App.modules - planned.together).select { |mod| calls?(mod) })
+          # escape: Steep doesn't narrow a Ruby module by the module it extends.
+          proof = Proof.run(*(_ = planned.together), bounds: planned.bounds, watch: progress)
+          Checked.new(modules: planned.modules, together: planned.together, proof:, progress:)
+        end
+        private_class_method :check
+
+        # Runs the check, with an `exit` of another thread kept until it ends. Ruby raises it in this thread, and there the
+        # search would take it for the app's code that ends the program: a finding, and exit code 1 (RFC 0011). Not in a
+        # thread of its own, whose smaller stack could change what the app's code comes to.
+        def self.undisturbed
+          Thread.handle_interrupt(SystemExit => :never) { yield }
+        rescue Prover::SolverMissing, Prover::SolverFault => e
+          problem, next_step = told(e, "correct that, then run this again.")
+          raise Failure.new(problem, next_step)
+        rescue Violation, StandardError, ScriptError, NoMemoryError, SystemStackError => e
+          problem, next_step = told(e, "if the app's own code doesn't explain it, report this to Pinky.")
+          raise Failure.new(short("The app can't be checked: #{problem} (#{e.class})"), short(next_step))
+        end
+        private_class_method :undisturbed
+
+        # Pinky's own messages end with a next step already.
+        def self.told(error, otherwise)
+          problem, next_step = error.message.split("\nNext: ", 2)
+          [problem.to_s, next_step || otherwise]
+        end
+        private_class_method :told
+      end
+    end
+  end
+end
+
+require_relative "check/progress"
+require_relative "check/calls"
+require_relative "check/verdict"
+require_relative "check/report"

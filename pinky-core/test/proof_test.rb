@@ -58,6 +58,26 @@ class ProofTest < Minitest::Test
     Prover::SymbolicInteger.define_method(name, *right, &)
   end
 
+  # What a report of progress and of costs stands on (#29), and that watching a check changes nothing in it.
+  def test_a_check_tells_how_far_it_is
+    heard = []
+    watch = Object.new
+    %i[reached trying called again proving judged leveling].each { |name| watch.define_singleton_method(name) { |*given| heard << [name, *given] } }
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 2)
+    watched = Proof.run(BANK, bounds:, watch:)
+    said = heard.group_by(&:first)
+
+    assert_equal watched.search.states - 1, said[:reached].size
+    assert_equal [watched.search.states, 1], said[:reached].last.drop(1)
+    assert_equal watched.search.coverage.tried.keys.sort_by(&:name), said[:called].map { |_, called, *| called }.uniq.sort_by(&:name)
+    assert_equal said[:called].map { |_, called, calls, _| [called, calls] }.reject { |_, calls| calls.zero? }, said[:trying].map { |_, *told| told }.reject { |_, calls| calls.zero? }
+    assert_equal [[:proving, said[:judged].size]], said[:proving]
+    assert_equal watched.claims.flat_map(&:steps).sum(&:paths), said[:judged].sum { |_, _, paths, _| paths }
+    assert_equal :leveling, heard.last.first
+    assert_nil said[:again]
+    assert_equal Proof.run(BANK, bounds:).levels.rules.map(&:level), watched.levels.rules.map(&:level)
+  end
+
   def test_a_rule_that_creation_and_every_operation_keep_is_proved
     claim = claim(BANK)
 

@@ -2,6 +2,7 @@ module Pinky
   module Internal
     class Vacuous < Data
       type what = :never_passes | :always_true | :contradictory | :never_created | :never_reached | :never_accepted | :never_refuses | :never_moves
+      type cause = :steps | :per_kind | :states | :values | :texts
       type evidence = :shown_impossible | :never_seen
       type on = kind | singleton(Operation) | singleton(Flow)
       type subject = Rule | Guard | Machine | Machine::Move | Symbol | nil
@@ -14,8 +15,11 @@ module Pinky
       attr_reader subject: subject
       attr_reader evidence: evidence
       attr_reader message: String
+      attr_reader problem: String?
+      attr_reader cause: Array[cause]
 
-      def self.new: (what: what, on: on, subject: subject, evidence: evidence, message: String) -> instance
+      def self.new: (what: what, on: on, subject: subject, evidence: evidence, message: String, ?problem: String?, ?cause: Array[cause]) -> instance
+      def initialize: (what: what, on: on, subject: subject, evidence: evidence, message: String, ?problem: String?, ?cause: Array[cause]) -> void
     end
   end
 end
