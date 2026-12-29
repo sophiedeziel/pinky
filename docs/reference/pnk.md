@@ -9,9 +9,10 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, and says what it found. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
+| [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
 
-No command takes an option. `pnk diff` is coming
+Only `pnk export` takes an option. `pnk diff` is coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 ## `pnk new NAME`
@@ -218,16 +219,76 @@ irb(main):004> exit
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
+## `pnk export tla AGGREGATE`
+
+Writes the first **spec** of a part of the app: what the code does today, in TLA+, a language for describing systems. It
+runs none of the app's calls. A person then corrects what isn't what they meant, and the file is theirs.
+
+**Arguments:**
+
+| Argument | What it is |
+|---|---|
+| `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
+| `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
+
+**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It doesn't need Java.
+
+**Example,** in an app with a module `Crossings`:
+
+```sh
+bundle exec pnk export tla Crossings::Sailing
+```
+
+```text
+Created spec/Crossings.tla and spec/Crossings.cfg. An export never writes over them, so from here they are yours.
+Next: read spec/Crossings.tla, and correct what isn't what you meant.
+```
+
+**What it writes:**
+
+| File | What it holds |
+|---|---|
+| `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that the code compares with and that isn't tried, since there would be too many calls. How far it goes comes from `pinky.yml`. |
+
+- **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
+  more than the code does. The command lists each one, and so does the top of the file.
+- **Another module's operations** are replaced by `Neighbours_change`: any of its records change, each to anything that its
+  rules allow. The comment above it says which of those rules are proved.
+- **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
+  ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
+
+**What it refuses,** each with exit code 2:
+
+- anything else after `export`, or a name that isn't an aggregate of the app;
+- a spec that exists already, or that someone saves while the export runs. It is left as it was:
+
+  ```text
+  spec/Crossings.tla exists already, and an export never writes over a spec.
+  Next: change that file by hand. To copy from a new export, write one elsewhere: pnk export tla Crossings::Sailing --to tmp/spec.
+  ```
+
+- a folder inside `app/`, where Pinky loads every file: the app wouldn't load with a spec there;
+- a folder on a disk that can't make hard links. Each file is written whole under another name first, such as
+  `Crossings.tla.0123456789abcdef.new`, and then linked, so that a file saved meanwhile is never written over. A run that is killed
+  can leave that other file, which you can remove;
+- a bundle without `pinky-tla`, or a machine without Z3;
+- a name that TLA+ can't write, such as a field called `é`;
+- a folder without an app, or an app that doesn't load: see below.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
 ## `pnk help`
 
 Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
 
 ```text
-pnk new NAME         Create an app with one small module.
-pnk check [MODULE]   Search and prove the app's rules, and say what was found.
-pnk explain [MODULE] Say what a module does, what it refuses, and how strongly its rules hold.
-pnk console          Open a Ruby prompt with the app loaded, on an empty store.
-pnk help             List the commands. Also -h and --help.
+pnk new NAME              Create an app with one small module.
+pnk check [MODULE]        Search and prove the app's rules, and say what was found.
+pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+pnk console               Open a Ruby prompt with the app loaded, on an empty store.
+pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+pnk help                  List the commands. Also -h and --help.
 ```
 
 **Decided in:** [RFC 0021](../../rfc/0021-pnk-help-and-shared-constants.md)

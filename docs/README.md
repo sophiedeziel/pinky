@@ -32,6 +32,7 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 | Getting started | tutorials | [#31](https://github.com/sophiedeziel/pinky/issues/31) |
 | Choosing the bounds of the search | how-to | [#80](https://github.com/sophiedeziel/pinky/issues/80) |
 | Every keyword an app writes | reference | [#100](https://github.com/sophiedeziel/pinky/issues/100) |
+| Writing a spec, and reading what the checks say of it | how-to | [#185](https://github.com/sophiedeziel/pinky/issues/185) |
 | `pnk check`, `pnk explain` and `pnk diff` | reference | [#29](https://github.com/sophiedeziel/pinky/issues/29) |
 | How strongly each rule is known to hold | explanation | [#26](https://github.com/sophiedeziel/pinky/issues/26) |
 

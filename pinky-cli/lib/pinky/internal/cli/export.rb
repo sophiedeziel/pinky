@@ -1,0 +1,186 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "pathname"
+require "securerandom"
+
+module Pinky
+  module Internal
+    module CLI
+      # `pnk export tla AGGREGATE`: writes the first spec of an aggregate from the code, once (RFC 0016, "Exporting a slice").
+      # From then on it is the person's file: a spec that followed the code could hold it to nothing.
+      module Export
+        FOLDER = "spec"
+        USAGE = "write pnk export tla AGGREGATE, such as pnk export tla Crossings::Sailing, with --to FOLDER to write it elsewhere than in #{FOLDER}/."
+        private_constant :FOLDER, :USAGE
+
+        def self.run(arguments)
+          name, folder = read(arguments)
+          require_tla
+          App.load
+          aggregate = find(name)
+          home = name.rpartition("::").first.gsub("::", "_")
+          files = %w[tla cfg].map { |type| File.join(folder, "#{home}.#{type}") }
+          refuse_inside_app(folder, name, home)
+          refuse(files, name)
+          bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
+          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:) }
+          write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
+          report(files, export)
+        end
+
+        # The aggregate's name and the folder, in either order.
+        def self.read(arguments)
+          kind, *rest = arguments
+          at = rest.index("--to")
+          _, folder = rest.slice!(at, 2) if at
+          name = rest.first
+          bad = kind != "tla" || rest.size != 1 || name.to_s.start_with?("-") || (at && (folder.to_s.empty? || folder.to_s.start_with?("-")))
+          raise Failure.new("pnk export takes tla and the name of one aggregate.", USAGE) if bad || name.nil?
+
+          [name, folder || FOLDER]
+        end
+
+        # An app without a spec needs neither pinky-tla nor TLC, so pnk doesn't depend on it.
+        def self.require_tla
+          require "pinky-tla"
+        rescue LoadError => e
+          raise unless e.path == "pinky-tla"
+
+          raise Failure.new("pnk export needs the gem pinky-tla, which isn't in this app's bundle.",
+                            'add gem "pinky-tla", group: :development, require: false to the Gemfile, in the git block that has pinky-cli, then run bundle install.')
+        end
+
+        # escape: Steep doesn't know that what extends Pinky::Module is a Ruby module.
+        def self.modules = (_ = Layout.modules)
+
+        def self.find(name)
+          all = modules.flat_map do |mod|
+            # escape: only a private method of the module knows its private constants.
+            mod.__send__(:inside).select { |one| mod.const_defined?(one, false) }.map { |one| mod.const_get(one, false) }
+          end
+          aggregates = all.select { |one| one.is_a?(Class) && one < Aggregate }
+          found = aggregates.find { |one| one.name == name } and return found
+
+          names = aggregates.map { |one| one.name.to_s }.sort
+          raise Failure.new("The app has no aggregate #{name}: it has no aggregate at all.", "add one first.") if names.empty?
+
+          meant = Names.closest(name, names.map(&:to_sym)) || names.find { |one| one.split("::").last == name }
+          raise Failure.new("The app has no aggregate #{name}.#{" Did you mean #{meant}?" if meant}", "write the full name of one: #{names.join(", ")}.")
+        end
+
+        # Pinky loads every file under app/ and refuses one that it can't place, so the app wouldn't load any more.
+        def self.refuse_inside_app(folder, name, home)
+          return unless inside_app?(folder)
+
+          raise Failure.new("#{folder} is inside app/, or a link in app/ leads there. Pinky loads every file in it, so the app wouldn't load with a spec there.",
+                            "write it elsewhere: pnk export tla #{name} --to #{free(home)}.")
+        end
+
+        # The folder may not be there yet, so its nearest one that is there says where it is. Compared as files, whatever their
+        # case.
+        def self.inside_app?(folder)
+          app = "#{App.folder}/app"
+          links = Dir.glob("**/*", base: app).map { |one| "#{app}/#{one}" }.select { |one| File.symlink?(one) && File.directory?(one) }
+          nearest(full(folder)).ascend.any? { |one| [app, *links].any? { |loaded| File.identical?(one, loaded) } }
+        end
+
+        def self.nearest(path)
+          path = File.dirname(path) until File.exist?(path)
+          Pathname.new(File.realpath(path))
+        end
+
+        def self.refuse(files, name)
+          there = files.select { |file| there?(file) }
+          return if there.empty?
+
+          # A run that was killed between the two files leaves this, and so can a person.
+          alone = ", without #{files.last}. A run that was stopped can leave that" if there == files.take(1)
+          raise exists(there.fetch(0), name, alone)
+        end
+
+        def self.exists(file, name, alone = nil)
+          Failure.new("#{file} exists already#{alone}, and an export never writes over a spec.",
+                      "change that file by hand. To copy from a new export, write one elsewhere: pnk export tla #{name} --to #{free(File.basename(file, ".*"))}.")
+        end
+
+        # A folder that has no spec of this module, whatever the one that was asked for is called.
+        def self.free(home)
+          number = 1
+          folder = first = inside_app?("tmp/spec") ? "new_spec" : "tmp/spec"
+          folder = "#{first}#{number += 1}" while %w[tla cfg].any? { |type| there?("#{folder}/#{home}.#{type}") }
+          folder
+        end
+
+        def self.there?(file) = full(file).then { |path| File.exist?(path) || File.symlink?(path) }
+
+        # From the folder that pnk started in: the app may have changed the current one since.
+        def self.full(path) = File.expand_path(path, App.folder)
+
+        # What stops an export is no answer: exit code 2. Pinky's own messages end with a next step.
+        def self.written_by_pinky
+          yield
+        rescue TLA::NoAnswer, Prover::SolverMissing, Prover::SolverFault, Violation, ArgumentError => e
+          problem, next_step = e.message.split("\nNext: ", 2)
+          raise unless next_step
+
+          raise Failure.new(problem.to_s, next_step)
+        end
+
+        # No file under the spec's name is ever deleted or written over: a person may have saved it a moment ago. So a .tla that
+        # was made before the .cfg failed stays.
+        def self.write(folder, files, name)
+          # escape: an empty list doesn't say what it will hold.
+          made = [] #: Array[String]
+          FileUtils.mkdir_p(full(folder))
+          files.each { |file, text| create(file, text, made) or raise exists(file, name) }
+        rescue Failure, SystemCallError => e
+          problem, next_step = e.message.split("\nNext: ", 2) if e.is_a?(Failure)
+          problem ||= "The spec can't be written: #{e.message}."
+          raise Failure.new(problem, next_step || "correct that, and try again.") if made.to_a.empty?
+
+          again = "correct that, then write both files elsewhere: pnk export tla #{name} --to #{free(File.basename(files.keys.fetch(0), ".*"))}."
+          raise Failure.new("#{problem} This run made #{made.to_a.join(" and ")}, and left it there.", next_step || again)
+        end
+
+        # Makes a new file, or gives false when the name is taken. The name appears with the whole text in it: the text is
+        # written beside it, under a name that no one else has, and a link is refused where there is a file already.
+        def self.create(file, text, made)
+          path = full(file)
+          beside = "#{path}.#{SecureRandom.hex(8)}.new"
+          File.open(beside, File::WRONLY | File::CREAT | File::EXCL) do |io|
+            io.write(text)
+            io.close
+            link(beside, path, file)
+            made << file
+          ensure
+            File.delete(beside)
+          end
+          true
+        rescue Errno::EEXIST
+          false
+        end
+
+        def self.link(beside, path, file)
+          File.link(beside, path)
+        rescue Errno::ENOTSUP, Errno::EOPNOTSUPP, Errno::EPERM, Errno::ENOSYS, NotImplementedError
+          raise Failure.new("The spec can't be written: #{File.dirname(file)} is on a disk that can't make hard links, and without them " \
+                            "a file that someone saves meanwhile could be lost.",
+                            "write it on another disk, with --to FOLDER, then move both files here.")
+        end
+
+        def self.report(files, export)
+          puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours."
+          puts "In #{files.last}:", *export.untried.map { |line| "  #{line}" } if export.untried.any?
+          if export.gaps.any?
+            puts "Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }
+            puts "Next: write each of these by hand, then read the rest, and correct what isn't what you meant."
+          else
+            puts "Next: read #{files.first}, and correct what isn't what you meant."
+          end
+        end
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :link, :report
+      end
+    end
+  end
+end
