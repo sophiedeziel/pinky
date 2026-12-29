@@ -30,8 +30,9 @@ module Pinky
         attr_reader guards: Array[Guard]
         attr_reader refusals: Array[String]
         attr_reader parts: Array[Part]?
+        attr_reader answered: Array[Taken]?
 
-        def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?) -> instance
+        def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?) -> instance
       end
 
       class Field < Data

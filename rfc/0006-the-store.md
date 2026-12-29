@@ -18,7 +18,7 @@ speed are left to later RFCs.
 
 ## Motivation
 
-RFC 0004 (in discussion) defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
+RFC 0004 defines aggregates, events, `decide` and `evolve`, but not where events go. It also requires two
 things of every store: a call or a flow is kept whole or not at all, and it takes effect as if it ran alone. Verification
 comes next, and its claims are only as good as those two promises. So this RFC says how a store keeps them.
 
@@ -85,17 +85,17 @@ These promises are written as one test suite that every store must pass. It incl
 ### Identity
 
 The store assigns an id when an aggregate is created, and never gives it to another aggregate of that kind. The id is
-known at once, so a later step of the same flow can use it, like any other value an earlier step answers with (RFC 0004).
+known at once, so a later part of the same flow can use it, like any other value an earlier part answers with (RFC 0004).
 It belongs to the stream and is not a value inside an event.
 
 An id can be stored, passed around and compared for equality. Nothing else about it is promised: not its order, not that
 ids have no gaps, and not that they are hard to guess. A number that people read, such as an order number, is a value of
-the domain and not an id. One step can take it from a counter and a later step record it. If the flow is refused, the
+the domain and not an id. One part can take it from a counter and a later part record it. If the flow is refused, the
 counter never moved, so no number is lost.
 
 ### One transaction, one store
 
-Each operation runs in a transaction, and so does each read or listing. A flow is a single transaction, and its steps
+Each operation runs in a transaction, and so does each read or listing. A flow is a single transaction, and its parts
 join it. When `BoardWithPass` finds the ferry full, the rides it had just used were never kept.
 
 For the app, that is one call. Pass 1 has 7 rides left, and `sailing` is full:
@@ -141,7 +141,7 @@ a listing declare one.
 
 - **It keeps RFC 0004's boundaries.** It belongs to a module, lists only that module's aggregates, and is visible outside
   only if the module exposes it. Its condition is pure, like a guard.
-- **Nothing is decided from it.** It is not a step of a flow, and no guard, `decide`, `evolve` or rule can use one. So it
+- **Nothing is decided from it.** It is not a part of a flow, and no guard, `decide`, `evolve` or rule can use one. So it
   adds nothing to what verification must explore.
 - **Its cost grows with everything stored.** It folds every stream of the kind, even to return one line. That is
   acceptable for a first store in memory, and it isn't how a large app should list. Paging, indexes and projections
