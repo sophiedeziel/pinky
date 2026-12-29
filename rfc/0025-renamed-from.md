@@ -1,12 +1,13 @@
 # RFC 0025: Renaming an input or an operation without breaking its callers
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#267
 - **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, one keyword, and what a
   `part` line may name), RFC 0010 (the old names in the generated signatures), RFC 0020 (one key in `inputs`)
-- **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29)
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29) ·
+  accepted 2026-12-29 (merged as PR #267)
 
 ## Summary
 
