@@ -245,17 +245,40 @@ module Pinky
       end
 
       # The file of the module's folder that gives the missing constant its value, if one does: classes share it, so it goes
-      # in the module's file (#106). Read from the text, since that file may not be loaded yet. A name in small letters is
-      # taken only for a Data or a Struct, since `RecordOffline = recording(:offline)` may be an operation.
+      # in the module's file (#106). Read from the file, since it may not be loaded yet.
       def shared_constant(source, missing)
         *inside, name = missing.split("::")
         return unless name && inside.first && Names.snake(inside.fetch(0)).name == source.home
 
-        value = name.match?(/[a-z]/) ? /(?:Data\.define|Struct\.new)\b/ : /(?![=~>])/
         folder = "app/#{source.home}"
         return unless File.directory?("#{@folder}/#{folder}")
 
-        files(folder).find { |path| File.read("#{@folder}/#{path}", encoding: "UTF-8").scrub.match?(/^\s*#{name}\s*=\s*#{value}/) }
+        files(folder).find { |path| assigns?(path, name) }
+      end
+
+      # Whether the file's code assigns the constant, and not only its text, as in a heredoc or between =begin and =end. A
+      # name with a small letter counts only for a Data or a Struct, since `RecordOffline = recording(:offline)` may be an
+      # operation. Not for a file that doesn't parse.
+      def assigns?(path, name)
+        text = File.read("#{@folder}/#{path}", encoding: "UTF-8")
+        return false unless text.include?(name)
+
+        # Only here, where the load has failed: no app pays for it otherwise.
+        require "prism"
+        parsed = Prism.parse(text)
+        # escape: an empty list doesn't say what it will hold.
+        nodes = [] #: Array[Prism::Node]
+        nodes << parsed.value if parsed.success?
+        while (node = nodes.pop)
+          case node
+          when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode
+            return true if node.name.name == name && (!name.match?(/[a-z]/) || node.value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/))
+          when Prism::ConstantTargetNode
+            return true if node.name.name == name && !name.match?(/[a-z]/)
+          end
+          nodes.concat(node.compact_child_nodes)
+        end
+        false
       end
 
       # The Pinky module whose folder is `home`, if there is one.

@@ -81,10 +81,10 @@ class LoadAppTest < Minitest::Test
   end
 
   # The app doesn't load, and the message says where and what to do.
-  def assert_refused(problem, next_step)
+  def assert_refused(problem, next_step, flags: [], env: {})
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     code = "begin; require './app'; rescue ArgumentError => e; puts e.message; exit 3; end"
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", code, chdir: @folder)
+    out, err, status = Open3.capture3(env, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
 
     assert_equal 3, status.exitstatus, out + err
     assert_match(problem, out)
@@ -356,6 +356,26 @@ class LoadAppTest < Minitest::Test
     { "Row = Data.define(:rides)" => "move Row from app/passes/operations/zone.rb", "Row = Class.new(Pinky::Operation)" => "move the class in" }.each do |line, advice|
       open_module "app/passes/operations/zone.rb", "Passes", "#{line}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
       assert_refused(/names Passes::Void::Row, which isn't loaded yet/, advice)
+    end
+  end
+
+  # --disable-gems, so that the Prism which ships with Ruby reads the files, and not the newer one of this bundle.
+  def test_a_constant_that_is_only_text_is_not_told_to_move
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    shipped = { flags: ["--disable-gems"], env: { "RUBYOPT" => nil, "RUBYLIB" => nil } }
+    moved = "Next: move MOST from app/passes/operations/zone.rb to the module's file"
+    {
+      "NOTE = <<~TEXT\n  MOST = 9 is what the old docs said\nTEXT\n#{zone}" => "Next: move the class in",
+      "=begin\nMOST = 9\n=end\n#{zone}" => "Next: move the class in",
+      "MOST = 9\nclass (\n" => "Next: move the class in",
+      "MOST = 9\n#{zone}" => moved,
+      "MOST, LEAST = 9, 1\n#{zone}" => moved,
+      "MOST ||= 9\n#{zone}" => moved
+    }.each do |holding, advice|
+      open_module "app/passes/operations/zone.rb", "Passes", holding
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, advice, **shipped)
     end
   end
 
