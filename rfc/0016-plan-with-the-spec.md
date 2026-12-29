@@ -9,8 +9,8 @@
   `spec/`)
 - **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
-  issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and an adversarial
-  one; revised 2026-12-28, after the leads' reviews)
+  issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
+  ones; revised 2026-12-28, after the leads' reviews)
 
 ## Summary
 
@@ -142,7 +142,8 @@ What Pinky writes itself, such as the contract files, can be in both. So can doc
 implementing side,** such as `web/` or `config.ru`, unless the app protects it.
 
 **An upgrade of Pinky is a defining change,** since the `Gemfile` is protected. The code follows in a change of its own.
-That works because a form is deprecated before it is removed (RFC 0001): the new version still loads the old code.
+That works because a form is deprecated before it is removed (RFC 0001): the new version still loads the old code, as
+long as the app doesn't skip the releases in between.
 
 **Only a person writes the requirements.** They are few and short, and a wrong one is hard to notice later. **An agent
 may draft the behaviour,** and a person approves it. It is never the agent that implements it. **"It can't be built as
@@ -477,9 +478,12 @@ Three sets of values are easy to mix up. Each one has its own place:
   `\ DOMAIN sailing` is the one narrowing that a branch may have, and an operation that creates must have it. A flow
   that creates two takes two different ids: `second_id \in (SailingIds \ DOMAIN sailing) \ {first_id}`. Conformance
   gives the new record the id that the code made.
-- **A call with a missing input, or one of another type,** isn't in the spec. An id of another kind, such as a pass
-  where a sailing is asked for, is another type. Pinky refuses it with `:invalid_input`. In a flow, that can come only
-  at the part that needs an id of that kind, after another part has refused for its own reason.
+- **A call with a missing input, or one of another type,** isn't in the spec. When a call asks for a sailing's id, a
+  pass's id is another type.
+- **A plain id can be of any kind,** since `field :target, Pinky::Id` takes them all. So its set has a third part,
+  `OtherKinds`, with a few ids of other kinds. A flow can read `target` from a bookmark and give it to a part that
+  changes a sailing. That part then checks the kind first, `invalid_input:: sailing_id \notin OtherKinds`, and
+  `not_found` after. That is what Pinky answers for a bookmark on a pass.
 
 #### A call and a step
 
@@ -501,9 +505,10 @@ comes after the last part.
 **A flow of another module that is written out in `Environment` is checked the same way.** In a shop, only flows of
 `Sales` capture a payment. The spec of `Payments` has them in its environment. An order of 1 has a payment authorized
 for 3. `Pay(2)` wrongly captures 3, and then the order refuses with `:overpaid`. Checking only `Operations` finds
-nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. A flow that comes with another spec, in
-`Passes!Operations`, is checked when that spec is. **An action such as `Neighbours_change` has no parts,** so there is
-nothing to check in it. The report names it, and says that the calls behind it aren't checked on the design.
+nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. Each operation and flow that comes with
+another spec, in `Passes!Operations`, is checked too, with the states and the values of this one. Checking `Passes`
+alone isn't enough, since its own `.cfg` may try fewer values. **An action such as `Neighbours_change` has no parts,**
+so there is nothing to check in it. The report names it, and says that the calls behind it aren't checked on the design.
 
 In a shop, `Checkout(2)` wrongly stores 3 units, and then a check on the shipping refuses more than 2. `Checkout(1)`
 works, so the action did run. For this flow, the check is:
@@ -607,6 +612,10 @@ Passes == INSTANCE Passes WITH pass <- passes_pass, PassIds <- Passes_PassIds,
 **Every constant of the other spec has to be named there,** or TLC stops with "Substitution missing". The export writes
 them, under that module's name. A smaller limit for the other spec is `MaxRides =[Passes] 3` in the `.cfg`. Written
 `MaxRides = 3`, it doesn't reach that spec.
+
+**`pnk spec` checks the `ASSUME`s of the other spec with the values given here.** TLC doesn't: it checks only those of
+the spec that it runs. Give the same id to `Passes_PassIds` and `Passes_PassIds_elsewhere`, and no id is unknown any
+more, so a mistake with unknown ids is missed. Pinky stops with exit code 2 instead, and names the `ASSUME`.
 
 The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
 parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
@@ -742,8 +751,8 @@ writes what it finds for Z3 (RFC 0007). The export writes the same terms in TLA+
 | Guards, invariants, effects | what the prover followed, one case for each path. The sentence is a comment above it. |
 | An effect it can't follow | `NotFollowed("board.rb:12", …)` around any value within the field's limits that keeps the rules |
 | A guard it can't follow | `full:: NotFollowed("board.rb:12", TRUE)`, which refuses nothing. A person has to write it before the spec is of use. |
-| An invariant it can't follow | left out, and listed at the top of the file |
-| Postconditions, of operations and flows | `Board_ensures(before, after, …)`, checked on every call (see "A call and a step"). One that can't be followed is listed at the top of the file. |
+| An invariant it can't follow | `Sailing_1 == NotFollowed("sailing.rb:12", TRUE)`, and listed at the top of the file |
+| Postconditions, of operations and flows | `Board_ensures(before, after, …)`, checked on every call (see "A call and a step"). One that can't be followed is a `NotFollowed` too. |
 | An operation that is a part of a flow | its `_allowed` and its `_after` |
 | An answer that a later part of a flow uses | a definition, such as `Lookup_rate` |
 | Reads that are a part of no flow, listings, other answers, events | left out: they change no state |
@@ -752,7 +761,8 @@ writes what it finds for Z3 (RFC 0007). The export writes the same terms in TLA+
 and TLC uses the value. With it, the spec allows more than the code does: a printer that takes the wrong material would
 fit. So the row is **open**, with the line of the code, and `--strict` fails. It is never "done", even when nothing else
 differs. `Next:` says that whoever defines the spec has to write the condition, or mark it `NotCompared` with a reason,
-which a person approves.
+which a person approves. An invariant or a postcondition can also be taken out before the first spec is approved: the
+module still has the rule, at its own level.
 
 **A postcondition is checked, and is never a condition of the action.** An action says what the code does. A
 postcondition says, apart from it, what should be true afterwards. When an order for 1 is stored as 2, the action says
@@ -852,9 +862,11 @@ end of the wait. With every state, it finds the stuck one. So `pnk spec` checks 
 the `.cfg` has a constraint, or the run was stopped, or the states never end, the answer for that rule is "can't tell",
 with exit code 2. Even a full answer only covers the values of the `.cfg`, and the fairness that the spec assumes.
 
-**A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky's version, and
-not on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all
-three.
+**A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky itself, and not
+on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
+**For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
+the version stays `0.1.0.dev`, so the fingerprint has the Git revision. With a local checkout of Pinky, there is no
+revision to trust, and the saved result doesn't count for `--strict` or `--ratchet`.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
@@ -1134,6 +1146,12 @@ and nothing is lost compared with the change before. But 10 is allowed again, an
 such a value in the list, marked as not allowed, until `lose:` drops it. Once it is allowed again, it has to be tried.
 The ratchet compares the whole list with the base commit's, so taking a value out of the file is seen.
 
+**What is remembered comes from the base commit, and not from what someone tried on the way.** Say that `main` has a
+limit of 2. On a branch, someone tries 10, runs `pnk check`, and goes back to 2. The file on the branch now remembers 9
+and 10, which `main` never had. So `--ratchet` works the list out again: the base commit's, with what this check tried,
+less what a `lose:` drops. When the file has another list, it fails, and `Next:` says to take the contract file of the
+base commit and run `pnk check` again. The same is done after a merge conflict in that file.
+
 When an input itself is gone, or has a new name, its list goes with it. `pnk diff` shows that it is gone. Issue #149
 says what that means for callers.
 
@@ -1195,10 +1213,14 @@ ratchet:
   trying them, and `Next:` offers it first. Each one makes the search larger. **`lose:`** lets them go.
 - **It takes effect once it is merged.** For a row of the spec, that is the change that drops it. The rest is in the
   code, so an implementing change follows.
-- **`retire:` covers the old operation until its code is gone.** The spec drops `ChangeFerry` first, and the module
-  still has it. It is then "outside the spec", and that isn't backwards for this one operation. The report says
-  "retired, still in the code", and `--strict` fails until an implementing change removes it. Then the entry has to go
-  too. A rule that the operation declares needs an entry of its own.
+- **`retire:` covers what the spec dropped, until the code doesn't have it any more.** The spec drops `ChangeFerry`
+  first, and the module still has it. It is then "outside the spec", and that isn't backwards for this one operation.
+  The report says "retired, still in the code", and `--strict` fails until an implementing change removes it. Then the
+  entry has to go too. A rule that the operation declares needs an entry of its own.
+- **An operation can stop being callable and stay a part of flows.** The spec then drops only its branch in
+  `Operations`, and keeps its `_allowed` and `_after`. The entry has done its work when the module no longer exposes it
+  to callers. Its class stays, and the flows are still compared. When a module's whole spec is dropped, nothing is
+  outside it any more, so the entries have done their work once that is merged.
 - **A field, a status or a refusal code is retired in the same way,** with `field:`, `status:` or `code:`, and what
   declares it. The spec has the new name first, and the entry covers the old one until its code is gone. So a new name
   is an old one that is retired, and a new one that isn't built yet. Each entry names one declaration, and is used once.
@@ -1836,3 +1858,16 @@ The second looked at those corrections too, and found seven more. **All taken:**
 | An id from another store broke a correct spec | chirp | "The numbers allowed, compared and tried" |
 | One part's answer could need several names | chirp | "Flows" |
 | A new name for a field or a status had no order that passes | chirp | "Loosening it" |
+
+**A third review meant to break the text** looked only at those corrections. It found eight more places. **All taken:**
+
+| Finding | Where it is answered |
+|---|---|
+| TLC doesn't check the `ASSUME`s of a spec that another one uses | "Flows" |
+| An operation of an imported spec wasn't checked with this spec's values | "A call and a step" |
+| A plain id can be of another kind | "The numbers allowed, compared and tried" |
+| A new build of Pinky could keep the old build's result | "Checking a spec" |
+| Retiring a public operation could ask to delete a part that a flow needs | "Loosening it" |
+| A contract file could remember what was only tried on the way | "The ratchet" |
+| A rule that the export couldn't follow had no open row | "Exporting a slice" |
+| The contract file also depends on the last result of `pnk spec` | RFC 0008, "The contract file" |

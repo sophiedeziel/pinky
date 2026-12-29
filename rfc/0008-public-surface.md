@@ -251,8 +251,9 @@ Three principles hold whatever the format:
 
 - **Pinky writes it, from the code, when a check passes.** Nobody edits it, so it can't promise what the code doesn't do.
 - **The same code, the same `pinky.yml` and the same spec give the same file,** on any machine. A level that varied with
-  the load would look like a weakening. The one exception is the tried values that a file remembers from the one before
-  it (RFC 0016).
+  the load would look like a weakening. Two things also come from before (RFC 0016): the tried values that the base
+  commit's file remembers, and the last result of `pnk spec`. A file made again without that result says that it is
+  missing, which is never a pass.
 - **It is made to be reviewed.** A changed promise is a small change to this file, in the same pull request.
 
 ### Comparing two contracts
