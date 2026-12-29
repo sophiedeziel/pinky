@@ -391,6 +391,25 @@ class ExportValuesTest < Minitest::Test
     assert_checked half
   end
 
+  # Below ten, the answer changes between nine and ten, and not between ten and eleven.
+  def test_the_two_values_between_which_the_answer_changes_are_named
+    under = files(14, { "input.size <= 10_485_760" => "input.size < 10" })
+    named = under.untried.grep(/^  Attach_size: /).join
+
+    [9, 10].each { |size| assert_equal !tried(under, "Attach_size").include?(size), named.match?(/\b#{size}\b/), named }
+    assert_match(/\b9\b/, named)
+    refute_match(/\b11\b/, named)
+  end
+
+  def test_a_blank_text_that_is_not_tried_is_named
+    ["strip.match?(/\\A[[:space:]]*\\z/)", "strip.empty?"].zip(['"", " "', '""']) do |asked, texts|
+      blank = files(14, { "input.name.empty?" => "input.name.#{asked}" })
+
+      assert_equal ['"a"'], tried(blank, "Attach_name")
+      assert_includes blank.untried, "  Attach_name: #{texts}"
+    end
+  end
+
   # 280 is written small only where it is the length of a text.
   def test_a_number_that_is_a_length_too_is_tried_as_it_is
     both = files(0, { "!input.name.empty?" => "input.name.length <= 280", "10_485_760" => "280" })
