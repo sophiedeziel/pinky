@@ -126,12 +126,15 @@ called ignored.
 **The guide has to say that a module reads nothing from outside,** as RFC 0011 asks of what `app.rb` loads, and that
 what isn't committed stays out of `app/`.
 
-**To take such a number out,** correct the code first. Then:
+**To take such a number out,** correct the code first. It can be in the files of several modules, since a flow's file
+also records the inputs of a part from another module. Then:
 
-- **If the base commit's contract file doesn't have it,** take that file and run `pnk check` again. Nothing is lost.
-- **If it does,** delete the module's contract file and run `pnk check` again. The file then forgets every value it
-  remembered (RFC 0016, "The ratchet"). `pnk diff BASE --ratchet` fails on that change, and its way out, `lose: [4321]`,
-  would write the number in `pinky.yml`. So a person has to let that one change through without `--ratchet`.
+- **If the base commit's contract files don't have it,** take from there the file of each module that has it now, and
+  run `pnk check` again. Nothing is lost.
+- **If they do,** delete the contract file of each module that has it, and run `pnk check` again. Those files then
+  forget every value they remembered (RFC 0016, "The ratchet"). `pnk diff BASE --ratchet` fails on that change, and its
+  way out, `lose: [4321, 4322]`, would write the number in `pinky.yml`. So a person has to let that one change through
+  without `--ratchet`.
 - **Replace a secret that was committed.** Git keeps it either way.
 
 ### Where the files go
@@ -248,3 +251,5 @@ None that block acceptance.
   - `__FILE__`, a constant from `lib/`, the formats that `pnk check` reads, and what a landing tool commits.
 - **The to-do app's lead** approves. Taken: `pnk diff` says whether there is anything to do.
 - **The maintainer** found that a file under `app/` can be ignored by Git too. It is a named limit.
+- **The shop's lead** then looked at its two changes, tried the steps that take a number out, and approves. Taken: the
+  number can be in more than one module's file, and `lose:` would name the value beside it too.
