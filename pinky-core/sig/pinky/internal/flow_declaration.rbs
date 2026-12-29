@@ -39,6 +39,7 @@ module Pinky
       def sights: () -> Hash[Symbol, Sight]
       def sight: (kind kind) -> Sight
       def shape: (kind kind, Array[singleton(Operation)] reads, Array[Symbol] names) -> singleton(Data)
+      def answer_step: (kind kind, Symbol name, String reads) -> String
       def exposed_reads: ((::Module & Pinky::Module)? home, kind kind) -> Array[singleton(Operation)]
       def pinky_module: (::Module named) -> (::Module & Pinky::Module)?
       def home_of: (::Module named) -> ::Module

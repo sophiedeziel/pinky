@@ -122,6 +122,26 @@ class DeclarationTest < Minitest::Test
     assert Pinky::Internal::Declaration.check(fits)
   end
 
+  # An aggregate may be named like the input, or like one of Ruby's own words (storefront, on #295).
+  def test_what_is_printed_for_a_block_or_decide_can_be_written
+    ["Input", "OrderLine", "Itself", *Pinky::Internal::Names::RUBYS.map(&:capitalize)].each do |name|
+      line = Class.new(Pinky::Aggregate) { field :quantity, Integer; evolve { creates(LineAdded) { |event| new(quantity: event.quantity) }; on LineNoted } }
+      home = Module.new.tap { |mod| self.class.const_set("Named#{name}", mod) }
+      home.const_set(name, line)
+      edit = lambda do |guard, decide|
+        Class.new(Pinky::Operation) { changes line; emits LineNoted; class_eval("requires('g', refusal: :no) #{guard}\n#{decide} = []") }
+      end
+      fits = "def decide(_line, _input)"
+      message = ->(guard, decide) { assert_misdeclared { Pinky::Internal::Declaration.check(edit.call(guard, decide)) }.message }
+
+      block = message.call("{ |_a, _b, _c| true }", fits)[/write (\{ \|.+\| … \})/, 1].sub("…", "true")
+      decide = message.call("{ true }", "def decide(_input)")[/write (def decide\(.+?\))/, 1]
+      assert Pinky::Internal::Declaration.check(edit.call(block, decide)), name
+      assert_equal "{ |order_line, input| true }", block if name == "OrderLine"
+      assert_equal "{ |state, input| true }", block if %w[Input Return End Class].include?(name)
+    end
+  end
+
   def test_an_operation_does_not_inherit_from_another
     parent = Class.new(Pinky::Operation)
     assert_misdeclared { Class.new(parent) }

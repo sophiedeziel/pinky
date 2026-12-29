@@ -117,7 +117,7 @@ module Pinky
 
       # `decide` always gets the same values, even when there is no input to read.
       def check_decide
-        given = @operation.verb == :creates ? %w[input] : [Names.words(aggregate).tr(" ", "_"), "input"]
+        given = @operation.verb == :creates ? %w[input] : [Names.state(aggregate), "input"]
         kinds = @operation.instance_method(:decide).parameters.map(&:first)
         required = kinds.count(:req)
         most = kinds.include?(:rest) ? given.size : required + kinds.count(:opt)
@@ -146,7 +146,7 @@ module Pinky
       # A block that asks for more than it is given would silently get nil, or the input in place of a state.
       def check_blocks
         creates = @operation.verb == :creates
-        check_parameters(@operation.guards, creates ? %w[input] : [Names.words(aggregate).tr(" ", "_"), "input"])
+        check_parameters(@operation.guards, creates ? %w[input] : [Names.state(aggregate), "input"])
         check_parameters(@operation.postconditions, creates ? %w[after input] : %w[before after input])
       end
 

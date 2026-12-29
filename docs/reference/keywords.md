@@ -575,8 +575,9 @@ See [`refusal:`](#refusal).
 - (first use) a rule about another module's aggregate that no exposed read answers about.
 
 A block raises `Pinky::Violation` during the call when it asks for an aggregate that isn't in the flow, or for a value that
-another module's aggregate has and no exposed read answers. It does too when it gives anything other than `true` or `false`.
-A name that the aggregate doesn't have at all, such as a misspelled one, raises Ruby's `NoMethodError`, also during the call.
+another module's aggregate has and that no read exposed to everyone answers. It does too when it gives anything other than
+`true` or `false`. A name that the aggregate doesn't have at all, such as a misspelled one, raises Ruby's `NoMethodError`,
+also during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
 
