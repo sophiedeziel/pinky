@@ -85,6 +85,21 @@ class PnkExportTest < Minitest::Test
     assert_match(/^Next: write each of these by hand/, out)
   end
 
+  # The prover stops it there, as it does any code that fails, so it decides neither the exit code nor what is written.
+  def test_code_that_ends_the_program_is_not_followed
+    issue = path("app/passes/operations/issue.rb")
+    good = File.read(issue)
+    ["exit", "exit 1", "exit!", "abort", "raise 'no'"].each_with_index do |ending, at|
+      File.write(issue, good.sub("def decide(input) = ", "def decide(input)\n      #{ending}\n      ").sub(/^(\s+\[PassIssued.*)$/, "\\1\n    end"))
+      line = File.readlines(issue).index { |text| text.strip == ending } + 1
+      out, err, code = pnk("export", "tla", "Passes::Pass", "--to", "of/#{at}")
+
+      assert_equal [0, ""], [code, err], ending
+      assert_match(%r{^  what Passes::Issue does to rides_left, at app/passes/operations/issue\.rb:#{line}: it (?:fails there|ends the program)}, out, ending)
+      assert_match(/^Next: write each of these by hand/, out)
+    end
+  end
+
   # `pinky.yml` says how far the module is searched, and the spec is tried as far.
   def test_the_bounds_are_those_of_the_module
     File.write(path("pinky.yml"), "search:\n  modules:\n    Passes:\n      steps: 3\n      per_kind: 1\n")
