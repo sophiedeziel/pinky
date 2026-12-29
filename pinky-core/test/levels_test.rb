@@ -72,6 +72,18 @@ class LevelsTest < Minitest::Test
     assert_match(/Pinky expects :proved of this rule/, rule.problems.join)
   end
 
+  # RFC 0017, "The level says it".
+  def test_a_level_reached_with_field_limits_never_reads_like_the_default_s
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, values: :field_limits)
+    finished = level(bank(rule: UNFOLLOWED), levels: bounds)
+    stopped = level(bank(rule: UNFOLLOWED), levels: bounds.with(states: 8))
+
+    assert_equal [:searched, :searched], [finished.level, stopped.level]
+    assert_equal "searched up to 3 steps, with 2 of each kind and each input with two limits tried at those limits only", finished.words
+    assert_match(/\Asearched, stopped early: at 8 states, .+ with 2 of each kind and each input with two limits tried at those limits only\z/, stopped.words)
+    [finished, stopped].each { |rule| refute_match(/sample values/, [rule.to_s, *rule.problems].join) }
+  end
+
   def test_accepting_the_lower_level_with_a_reason_passes
     rule = level(bank(rule: UNFOLLOWED, accept: { accept: :searched, because: "bit_length has no translation" }))
 
@@ -473,6 +485,28 @@ class LevelsTest < Minitest::Test
     mod = bank(rule: UNFOLLOWED, guard: proc { |a, _i| a.balance >= 0 })
 
     assert(levels(mod).vacuous.any? { |v| v.what == :never_refuses })
+  end
+
+  # RFC 0017, "A finding names `values:`": the guard refuses 2 alone, which field limits leave out. It works, so the app
+  # must not be told only to remove it.
+  def test_a_never_seen_finding_with_field_limits_names_values
+    mod = bank(exposes: %i[open deposit withdraw gift])
+    account = mod.const_get(:Account)
+    moved = mod.const_get(:Moved)
+    mod.const_set(:Gift, Class.new(Pinky::Operation) {
+      changes account
+      emits moved
+      input { field :amount, Integer, min: 1, max: 3 }
+      requires("the gift isn't 2", refusal: :two, next: "Give 1 or 3.") { |_a, i| i.amount != 2 }
+      define_method(:decide) { |_account, input| [moved.new(amount: input.amount)] }
+    })
+    silent = lambda do |**bounds|
+      levels(mod, levels: Pinky::Internal::Search::BOUNDS.with(steps: 2, **bounds)).vacuous.find { |v| v.what == :never_refuses && v.on == mod.const_get(:Gift) }
+    end
+
+    assert_nil silent.call
+    assert_match(/\nNext: set values: field_limits_and_samples for this module in pinky\.yml, .+ Otherwise, if it protects a rule/,
+                 silent.call(values: :field_limits).message)
   end
 
   # A creation given no id is tried at once with every value the search has: no bound would change that.

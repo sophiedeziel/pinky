@@ -21,7 +21,7 @@ module Pinky
           # A flow's parts are called by the search too, inside it.
           @called = (operations + flows.flat_map { |flow| flow.parts.map(&:operation) }).uniq
           @bounds = Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
-                                       exhausted: search.exhausted, covered: search.steps_covered)
+                                       exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values)
           @writing = writing
           @vacuity = vacuity
           kept, vacuous = vacuous.partition { |found| kept?(found) }
@@ -178,7 +178,10 @@ module Pinky
         end
 
         def unaccepted(flow)
-          next_step = @exposed.include?(flow) ? "check its guards and its input's limits, or #{further([flow])}" : "expose it, so that the search calls it"
+          # The search never calls a flow that isn't exposed, so no value it left out is the reason.
+          next_step = if @exposed.include?(flow) then @search.bounds.next_step("check its guards and its input's limits, or #{further([flow])}")
+                      else "expose it, so that the search calls it"
+                      end
           "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
         end
 
@@ -332,7 +335,7 @@ module Pinky
 
         def seen(what, on, subject, problem, next_step)
           Vacuous.new(what:, on:, subject:, evidence: :never_seen,
-                      message: "Never seen within the search's bounds: #{problem}, #{@bounds.words}.\nNext: #{next_step}")
+                      message: "Never seen within the search's bounds: #{problem}, #{@bounds.words}.\nNext: #{@search.bounds.next_step(next_step)}")
         end
       end
     end
