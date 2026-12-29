@@ -75,6 +75,14 @@ module Pinky
       # With `only`, as in `judge`.
       def unguarded(before, input, only: nil) = wrong_status(before) || play(before, input, only)
 
+      # Whether the machine refuses the call in this status, before any guard is asked (RFC 0004). An operation that
+      # creates has no status before, and one that reads emits nothing.
+      def refuses?(status)
+        machine = self.machine or return false
+
+        @operation.verb == :changes && @operation.emits.none? { |event| machine.allows?(status, event) }
+      end
+
       # The first rule that this step breaks, or nil.
       def broken_rule(before, after, input) = broken_rules(before, after, input).first
 
@@ -92,13 +100,12 @@ module Pinky
       def machine = @operation.aggregate.machine
 
       # The status guard, derived from the machine (RFC 0004): the refusal when no event the operation emits may happen in
-      # this status, or nil. An operation that creates has no status before, and one that reads emits nothing. The first
-      # event in `emits` decides the code, so that the same call always gets the same one.
+      # this status, or nil. The first event in `emits` decides the code, so that the same call always gets the same one.
       def wrong_status(before)
         return unless (machine = self.machine) && @operation.verb == :changes
 
         status = machine.status_of(before)
-        return if @operation.emits.any? { |event| machine.allows?(status, event) }
+        return unless refuses?(status)
 
         code, next_step = machine.refusal_for(@operation.emits.fetch(0))
         wanted = machine.statuses_for(@operation.emits).map { |name| words(name) }.join(" or ")

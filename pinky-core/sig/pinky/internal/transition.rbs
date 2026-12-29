@@ -45,6 +45,7 @@ module Pinky
       def run: (Aggregate? before, Input input, ?guarded: bool) -> (Accepted | Refusal)
       def judge: (Aggregate? before, Input input, ?only: (Rule | Machine)?) -> (Accepted | Broken | Refusal)
       def unguarded: (Aggregate? before, Input input, ?only: (Rule | Machine)?) -> (Accepted | Broken | Refusal)
+      def refuses?: (Symbol? status) -> bool
       def broken_rule: (Aggregate? before, Aggregate after, Input input) -> Rule?
       def broken_rules: (Aggregate? before, Aggregate after, Input input, ?(Rule | Machine)? only) -> Array[Rule]
 

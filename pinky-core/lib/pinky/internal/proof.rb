@@ -244,8 +244,15 @@ module Pinky
       end
 
       # The machine enumerates what a status can be. Without a machine, or before a creation, there is one case: nil.
+      # In a status where the machine refuses the call, `decide` never runs and nothing changes, so no rule can break:
+      # it isn't tried. With a status reader of its own, the app says which status a state has, so then every one is.
       def statuses(operation)
-        operation.verb == :creates ? [nil] : operation.aggregate.machine&.statuses || [nil]
+        aggregate = operation.aggregate
+        machine = aggregate.machine
+        return [nil] if operation.verb == :creates || !machine
+        return machine.statuses unless machine.own_reader?(aggregate)
+
+        machine.statuses.reject { |status| Transition.new(operation).refuses?(status) }
       end
 
       def assumed(operation, status)
