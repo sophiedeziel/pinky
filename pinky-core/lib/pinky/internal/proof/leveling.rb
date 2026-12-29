@@ -24,9 +24,9 @@ module Pinky
                                        exhausted: search.exhausted, covered: search.steps_covered)
           @writing = writing
           @vacuity = vacuity
-          kept, vacuous = vacuous.partition { |found| found.what == :always_true && !justified(found).empty? }
+          kept, vacuous = vacuous.partition { |found| kept?(found) }
           @kept = kept.to_h { |found| [found.subject.object_id, justification(found)] }
-          @vacuous = vacuous + never_created + never_reached + never_accepted + never_refuses + never_moves
+          @vacuous = vacuous.map { |found| undecided(found) } + never_created + never_reached + never_accepted + never_refuses + never_moves
         end
 
         # `limits` are the proof's claims of what operations take past a limit.
@@ -75,8 +75,32 @@ module Pinky
         # where the gap is Pinky's.
         def told(gap, level) = level == :runtime ? gap.message.to_s.sub(", so the app has nothing to change.", ".") : gap.message.to_s
 
-        # The operations whose guards refuse with the code of an invariant that is true whatever the state. It is how the app
-        # names a limit of the fields that those guards keep (RFC 0008: a refusal code needs a rule), so it isn't vacuous.
+        # An invariant that is true whatever the state is how the app names a limit of the fields, and isn't vacuous, when
+        # it is the limits that make it true and a guard refuses with its code (RFC 0008: a refusal code needs a rule).
+        # The code alone shows nothing: `n == n` may carry any.
+        def kept?(found)
+          on = found.on
+          rule = found.subject
+          return false unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
+
+          !justified(found).empty? && @vacuity.restates_limits?(on, rule)
+        end
+
+        # Such a rule with a guard's code may name a real limit in a way that the prover can't settle. Then removing it
+        # would be wrong advice, since it may be the rule that the code needs.
+        def undecided(found)
+          on = found.on
+          rule = found.subject
+          return found unless found.what == :always_true && on < Aggregate && rule.is_a?(Rule)
+          return found if justified(found).empty? || @vacuity.true_without_limits?(on, rule)
+
+          found.with(message: "may protect nothing: the rule #{rule.sentence.inspect} of #{on} is true whatever the state that " \
+                              "the fields' limits allow, and Pinky couldn't tell whether the limits are what make it true.\n" \
+                              "Next: write the limit plainly, such as n >= 1 for a field with min: 1, or keep the rule, " \
+                              "with accept: :runtime and a because:.")
+        end
+
+        # The operations whose guards refuse with the code of an invariant that is true whatever the state.
         def justified(found)
           code = code_of(found) or return []
           @writing.select { |operation| operation.aggregate == found.on && operation.guards.any? { |guard| guard.refusal == code } }

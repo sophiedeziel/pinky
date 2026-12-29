@@ -3,7 +3,7 @@ module Pinky
     class Proof
       class Vacuity
         class Limited < Unknowns
-          def limits: () -> Array[Prover::term]
+          def limits: (?declared: bool) -> Array[Prover::term]
 
           private
 
@@ -25,13 +25,16 @@ module Pinky
         def never_passes: (singleton(Operation) operation) -> Array[Vacuous]
         def keeps_a_rule?: (singleton(Operation) operation, Guard guard) -> bool
         def true_invariants: (kind aggregate) -> Array[Vacuous]
+        def restates_limits?: (kind aggregate, Rule rule) -> bool
+        def true_without_limits?: (kind aggregate, Rule rule) -> bool
         def true_postconditions: (singleton(Operation) operation) -> Array[Vacuous]
         def contradictory: (kind aggregate) -> Array[Vacuous]
 
         private
 
-        def always?: (bool answer, *Limited unknowns) { (*Hash[Symbol, unknown]) -> bool } -> bool
+        def always?: (bool answer, *Limited unknowns, ?declared: bool) { (*Hash[Symbol, unknown]) -> bool } -> bool
         def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input, Float deadline) -> bool
+        def really_false?: (Rule rule, Aggregate state) -> bool
         def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
         def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values) -> bool
         def in_time: [T] (Float deadline) { () -> T } -> T?
