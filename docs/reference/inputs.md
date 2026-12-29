@@ -21,8 +21,11 @@ without inputs gives an empty hash.
 | Key | What it says | When it is there |
 |---|---|---|
 | `type` | `Integer`, `String` or `Pinky::Id` | Always. |
-| `of` | The full name of an aggregate, as text | When only the id of that aggregate will do. |
+| `of` | The full name of an aggregate, as text | When Pinky knows that only the id of that aggregate will do. |
 | `min`, `max` | The limits of a number, both allowed | When the input has them. |
+
+**An id without `of` can still be refused for its kind.** In a flow, a part can take an id of any aggregate and answer it
+again under the same name. A later part may then need the id of one aggregate, and the call refuses any other.
 
 A later version may add a key. So a test compares the keys it needs, and not a whole inner hash.
 

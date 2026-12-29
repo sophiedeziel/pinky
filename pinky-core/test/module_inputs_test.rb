@@ -145,6 +145,35 @@ class ModuleInputsTest < Minitest::Test
     end
   end
 
+  # Its first part takes a plain id and answers it, and the next part takes it from that answer.
+  module Visits
+    extend Pinky::Module
+    exposes :visit_with_pass
+
+    class Visited < Pinky::Event
+      field :pass_id, Pinky::Id
+    end
+
+    class Visit < Pinky::Aggregate
+      field :pass_id, Pinky::Id
+      evolve { creates(Visited) { |event| new(pass_id: event.pass_id) } }
+    end
+
+    class Note < Pinky::Operation
+      creates Visit
+      emits Visited
+      answers :pass_id
+      input { field :pass_id, Pinky::Id }
+
+      def decide(input) = [Visited.new(pass_id: input.pass_id)]
+    end
+
+    class VisitWithPass < Pinky::Flow
+      part Note, visit_id: :noted_id
+      part Passes::SeePass
+    end
+  end
+
   PASS = { type: Pinky::Id, of: "ModuleInputsTest::Passes::Pass" }.freeze
   SAILING = { type: Pinky::Id, of: "ModuleInputsTest::Crossings::Sailing" }.freeze
   CALLS = [Passes, Crossings].flat_map { |mod| mod.exposes.map { |name| [mod, name] } }.freeze
@@ -205,6 +234,18 @@ class ModuleInputsTest < Minitest::Test
 
         assert_predicate mod.public_send(name, **given, key => Crossings.schedule.value.fetch(:sailing_id)), :ok?, "#{name} #{key}"
       end
+    end
+  end
+
+  # Pinky can't know that the answer is the id that the caller gave, so `of` is left out, and the call still refuses.
+  def test_an_id_that_a_part_answers_again_has_no_kind_and_may_still_be_refused
+    assert_equal({ pass_id: { type: Pinky::Id } }, Visits.inputs(:visit_with_pass))
+
+    Pinky.from_empty do
+      assert_predicate Visits.visit_with_pass(pass_id: a_pass), :ok?
+      refusal = Visits.visit_with_pass(pass_id: a_sailing).refusal
+      assert_equal :invalid_input, refusal.code
+      assert_match(/pass_id must be an id of ModuleInputsTest::Passes::Pass/, refusal.message)
     end
   end
 
