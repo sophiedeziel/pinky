@@ -461,12 +461,8 @@ Three sets of values are easy to mix up. Each one has its own place:
 - **Ids are different, since the store makes them.** A caller can give an id that exists, or one from another store. It
   can't give one that this store hasn't made yet. So there are two sets, with nothing in common: `SailingIds`, which
   this store makes, and `SailingIds_elsewhere`. A branch takes the caller's id from `SailingIds_given`, which is those
-  that exist and those from elsewhere. The latter are refused with `:not_found`, or stored when the input is a plain id.
-  Conformance takes any id that a caller can give, and TLC a few.
-- **A field that holds a plain id takes both sets:** `post_id: PostIds \cup PostIds_elsewhere`. The export writes it so.
-  A flow can store a reply, and only then check that its post exists. Between the two parts, the reply may name a post
-  from elsewhere, and the app is correct. With `PostIds` alone, the check on calls would report it. That the post exists
-  is a rule of its own, and it is still found broken when the flow forgets the check.
+  that exist and those from elsewhere. The latter are refused with `:not_found`. Conformance takes any id that a caller
+  can give, and TLC a few.
 - **This matters when a call creates and takes an id too.** A flow creates a node under a parent that the caller names.
   If the parent could be any id, TLC would find a node that is its own parent, which no app can do.
 - **An operation that creates takes an id that isn't used yet.** The caller doesn't give it, so nothing is refused:
@@ -480,10 +476,31 @@ Three sets of values are easy to mix up. Each one has its own place:
   gives the new record the id that the code made.
 - **A call with a missing input, or one of another type,** isn't in the spec. When a call asks for a sailing's id, a
   pass's id is another type.
-- **A plain id can be of any kind,** since `field :target, Pinky::Id` takes them all. So its set has a third part,
-  `OtherKinds`, with a few ids of other kinds. A flow can read `target` from a bookmark and give it to a part that
-  changes a sailing. That part then checks the kind first, `invalid_input:: sailing_id \notin OtherKinds`, and
-  `not_found` after. That is what Pinky answers for a bookmark on a pass.
+- **A plain id can be of any kind,** since `field :target, Pinky::Id` takes them all. "Plain ids", below, has the rule.
+
+**Plain ids have one rule, in three parts.** Take a bookmark on a sailing or on a pass, with `field :target, Pinky::Id`:
+
+```tla
+AnyId == SailingIds \cup SailingIds_elsewhere \cup PassIds \cup PassIds_elsewhere \cup OtherKinds
+AnyId_given == SailingIds_given \cup PassIds_given \cup OtherKinds
+```
+
+1. **No two sets share an id.** That goes for the two sets of every aggregate in the spec, those of the specs that it
+   uses, and `OtherKinds`, which has a few ids of kinds that the spec doesn't have. The export writes an `ASSUME` for
+   it.
+2. **A field with a plain id takes `AnyId`,** and an input with a plain id takes `AnyId_given`. An input that a part
+   needs as its own id isn't plain: the flow asks for that kind.
+3. **A part that gets its own id from an earlier part checks the kind first,** `invalid_input:: sailing_id \in
+   SailingIds \cup SailingIds_elsewhere`, and then `not_found:: sailing_id \in DOMAIN before`. That is what Pinky
+   answers when a flow follows a bookmark on a pass.
+
+- **The field takes every kind because a flow can store first and check after.** A reply is stored, and only then does a
+  part look for its post. In between, the reply may name anything, and the app is correct. With fewer ids in the field,
+  the check on calls would report it. That the post exists is a rule of its own, and it is still found broken when the
+  flow forgets the check.
+- **It costs states only where such an id is stored without a check.** In a small model of bookmarks, TLC generates
+  1,985 states instead of 465. In one of replies, where a later part checks the id, it generates 1,689 either way.
+
 
 #### A call and a step
 
@@ -613,9 +630,15 @@ Passes == INSTANCE Passes WITH pass <- passes_pass, PassIds <- Passes_PassIds,
 them, under that module's name. A smaller limit for the other spec is `MaxRides =[Passes] 3` in the `.cfg`. Written
 `MaxRides = 3`, it doesn't reach that spec.
 
-**`pnk spec` checks the `ASSUME`s of the other spec with the values given here.** TLC doesn't: it checks only those of
-the spec that it runs. Give the same id to `Passes_PassIds` and `Passes_PassIds_elsewhere`, and no id is unknown any
-more, so a mistake with unknown ids is missed. Pinky stops with exit code 2 instead, and names the `ASSUME`.
+**When the other spec has plain ids, its `OtherKinds` is given every id of this one:** `OtherKinds <- SailingIds \cup
+SailingIds_elsewhere \cup OtherKinds`. Otherwise a payment that names an order of this spec would break the payment's
+fields. An operation there that takes a plain id is then written out in `Environment`, with `AnyId_given`.
+`Passes!Operations` would give it ids that this store hasn't made yet.
+
+**`pnk spec` checks the `ASSUME`s of every spec that this one uses, directly or not, with the values given here.** TLC
+doesn't: it checks only those of the spec that it runs. Give the same id to `Passes_PassIds` and
+`Passes_PassIds_elsewhere`, and no id is unknown any more, so a mistake with unknown ids is missed. Pinky stops with
+exit code 2 instead, and names the `ASSUME`.
 
 The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
 parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
@@ -1046,13 +1069,13 @@ Next: make Crossings::Board refuse with :full when more passengers board than th
 postconditions, and its actions. `Init` has a row only when the code does something that it leaves out. **`Environment`
 always has one when it says something of other modules,** with its level and the values tried, since their flows are
 only searched. A rule that reads their records can't have a higher level than that row. Another group, "outside", holds
-what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a field or a status.
-It isn't part of the count.
+what the module has and the spec doesn't: an operation or a flow that writes a specified aggregate, a field, a status or
+a refusal code. It isn't part of the count.
 
 | Status | A requirement, an invariant or a postcondition | An action |
 |---|---|---|
 | **not built yet** | It reads a field or an aggregate that the module doesn't have. | Its operation or flow is missing, or a field or a refusal code that it names. |
-| **open** | A reached state breaks it: how many, and the shortest run. Or none does, but no rule of the module promises it: the report shows a state that the module's rules allow and the spec doesn't. | A call does something else than the spec says: how many, the first one, and what differs. Or the prover can't follow it, and nobody has accepted that yet. Or the spec still has a `NotFollowed`. Or no call got through. |
+| **open** | A reached state breaks it: how many, and the shortest run. Or none does, but no rule of the module promises it: the report shows a state that the module's rules allow and the spec doesn't. Or it is still a `NotFollowed`. | A call does something else than the spec says: how many, the first one, and what differs. Or the prover can't follow it, and nobody has accepted that yet. Or the spec still has a `NotFollowed`. Or no call got through. |
 | **done** | It holds, at the level shown: proved, or searched with its bounds. | The operation does what the action says, at the level shown. |
 
 What is outside the spec is always **open**: take it out of the module, or have it added to the spec.
@@ -1200,10 +1223,11 @@ ratchet:
       - { input: Board.passengers, lose: [499, 500], because: "no group is that large" }
 ```
 
-- **`retire:`** lets a row of the spec go, or a rule. A rule is named by its sentence and by what declares it, an
-  aggregate, an operation or a flow. Two aggregates of a module can have the same sentence, "never negative", and an
-  approval for one says nothing about the other. A new entry has to fit exactly one row or rule of the base commit.
-  Otherwise it is exit code 2. Deleting a spec file drops all its rows, and each needs its entry.
+- **`retire:`** lets a row of the spec go, or a rule, or one declaration: a field, a status or a refusal code. A rule is
+  named by its sentence and by what declares it, an aggregate, an operation or a flow. Two aggregates of a module can
+  have the same sentence, "never negative", and an approval for one says nothing about the other. A new entry has to fit
+  exactly one row, rule or declaration of the base commit. Otherwise it is exit code 2. Deleting a spec file drops all
+  its rows, and each needs its entry.
 - **`lower:`** lets a level go down, once.
 - **`accept:`** says that a level is enough, for as long as the entry is there. An operation that the prover can't
   follow needs it: without it, its row stays open. It doesn't let a level go down. So an operation that was proved, and
@@ -1275,7 +1299,7 @@ what changed, and never judges it,** with or without `--ratchet`.
 |---|---|
 | **`pnk check`** | Runs conformance after the search and the proof, and prints the progress report. |
 | **The contract file** | Also records each row: its text in the spec, its status and its level, what was skipped, which spec it was compared with, the last result of `pnk spec`, and the values tried for each input. Not the counts: they change with almost any edit. |
-| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, what goes backwards decides the exit code, with a mixed change and a `pnk spec` that didn't pass. |
+| **`pnk diff BASE`** | Lists the rows that changed, with those that went backwards as weakenings. Comments and layout in the spec don't count. With `--ratchet`, what goes backwards decides the exit code, with a mixed change, a `pnk spec` that didn't pass, and a contract file that isn't in the commit as it was checked. |
 
 **The spec is what people promised, and the contract is what Pinky found.** The contract file still describes every
 module, with or without a spec. Without `--ratchet`, `pnk diff` stays what RFC 0008 made it.
@@ -1384,6 +1408,8 @@ The part of issue 8 for modules without a spec needs nothing from issues 1 to 7,
 | 14 | **Where each value of a flow comes from,** as a hint in the report | The comparison of flows covers it, within what it tries. |
 | 15 | **A signed approval:** `pnk approve`, and its check in `--ratchet` | The app's own process holds a defining change. |
 
+**Each of the issues for v0.1.0 gets an adversarial review of its code,** and every finding becomes a regression test.
+
 **What the sketch taught, for whoever builds it.** One evaluator of TLA+ expressions is enough: given real values it
 serves the search, and given the prover's unknowns it serves the proof. SANY's XML has to be read in a process of its
 own, since Ruby's XML library changes `Integer` and the prover then follows nothing. That XML can't hold some
@@ -1400,8 +1426,9 @@ share, with an `_ensures` that says otherwise. Another is a limit that goes from
 those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
 that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Two come
 from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow. So
-do three more: a narrower `Spec`, a reply stored before its post is checked, and a flow that uses one operation twice.
-Each comes with its correct twin.
+do five more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
+field that holds ids of two aggregates, and a payment that names an order of another spec. Each comes with its correct
+twin.
 
 ### Left to later RFCs
 
@@ -1871,3 +1898,12 @@ The second looked at those corrections too, and found seven more. **All taken:**
 | A contract file could remember what was only tried on the way | "The ratchet" |
 | A rule that the export couldn't follow had no open row | "Exporting a slice" |
 | The contract file also depends on the last result of `pnk spec` | RFC 0008, "The contract file" |
+
+**Two leads then found that the text gave a plain id two different sets,** and that neither was enough. It has one rule
+now:
+
+| Finding | From | Where it is answered |
+|---|---|---|
+| A field can hold ids of two aggregates of the same spec | chirp | "The numbers allowed, compared and tried" |
+| An id of another aggregate got `:not_found` instead of `:invalid_input` | chirp | "The numbers allowed, compared and tried" |
+| A payment that names an order broke a correct shop | storefront | "The numbers allowed, compared and tried", "Flows" |
