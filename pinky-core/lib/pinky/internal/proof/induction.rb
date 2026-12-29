@@ -61,10 +61,12 @@ module Pinky
         end
 
         # Whether the status guard refuses the call from this state. It is asked before the invariants are, so also of a
-        # state that they exclude, which an app's own status reader may not expect. When it raises, they are asked first.
+        # state that they exclude, which an app's own status reader may not expect. When it raises, whatever it raises, they
+        # are asked first, and the guard is asked again with the call. A walk that the prover stopped stays stopped, since the
+        # walk remembers why.
         def refused?(before)
           Transition.new(@operation).refuses?(before)
-        rescue Violation, StandardError
+        rescue Violation, Run::Failure
           false
         end
 

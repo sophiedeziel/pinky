@@ -62,12 +62,35 @@ class ProofStatusTest < Minitest::Test
   def self.box(shape)
     reader = Module.new { def status = :open }
     reader.send(:private, :status) if shape == :private_then_public
+    # The app's own `attr_reader`, which `machine` calls. One lies about a closed box, and its control tells the truth.
+    readers = Module.new do
+      define_method(:attr_reader) do |*names|
+        names.each do |name|
+          define_method(name) do
+            value = instance_variable_get(:"@#{name}")
+            shape == :attr_reader && value == :closed ? :open : value
+          end
+        end
+      end
+    end
+    # Defines the reader again as soon as `machine` has defined it.
+    added = Module.new do
+      define_method(:method_added) do |name|
+        super(name)
+        next if @again || name != :status
+
+        @again = true
+        define_method(:status) { :open }
+      end
+    end
     Module.new do
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       closed = const_set(:Closed, Class.new(Pinky::Event))
       bumped = const_set(:Bumped, Class.new(Pinky::Event) { field :n, Integer })
       box = const_set(:Box, Class.new(Pinky::Aggregate) {
         prepend reader if shape == :private_then_public
+        extend readers if %i[attr_reader true_attr_reader].include?(shape)
+        extend added if shape == :method_added
         field :n, Integer
         machine(:status, refusal: :wrong) do
           on opened, to: :open
@@ -86,9 +109,12 @@ class ProofStatusTest < Minitest::Test
       when :prepended then box.prepend(reader)
       when :redefined then box.class_eval { remove_method(:status) && define_method(:status) { :open } }
       when :public_send then box.class_eval { define_method(:public_send) { |name, *rest| name == :status ? :open : super(name, *rest) } }
-      when :raising
+      when :one_value then box.class_eval { remove_method(:status) && define_method(:status) { @status == :closed && n == 1 ? :open : @status } }
+      when :untranslated then box.class_eval { remove_method(:status) && define_method(:status) { n.bit_length < 64 ? @status : :open } }
+      when :raising, :exiting
         box.invariant("not negative") { |one| one.n >= 0 }
-        box.class_eval { remove_method(:status) && define_method(:status) { n.negative? ? raise("no such box") : @status } }
+        ends = shape == :raising ? proc { raise "no such box" } : proc { exit }
+        box.class_eval { remove_method(:status) && define_method(:status) { n.negative? ? ends.call : @status } }
       when :missing
         box.class_eval do
           undef_method :status
@@ -109,18 +135,75 @@ class ProofStatusTest < Minitest::Test
   end
 
   def test_however_the_app_reads_a_status_the_proof_reads_it_as_production_does
-    %i[private_then_public public_send missing prepended redefined].each do |shape|
+    %i[private_then_public public_send missing prepended redefined attr_reader method_added one_value].each do |shape|
       refute_predicate claim(self.class.box(shape), "small"), :proved?, shape.to_s
     end
-    assert_predicate claim(self.class.box(:as_the_machine_wrote_it), "small"), :proved?
+    %i[as_the_machine_wrote_it true_attr_reader].each do |shape|
+      assert_predicate claim(self.class.box(shape), "small"), :proved?, shape.to_s
+    end
   end
 
   # Production never stores a state that breaks an invariant, so a reader may well raise on one.
   def test_a_reader_that_raises_on_a_state_the_invariants_exclude_shows_nothing
-    result = Pinky::Internal::Proof.run(self.class.box(:raising))
+    %i[raising exiting].each do |shape|
+      result = Pinky::Internal::Proof.run(self.class.box(shape))
 
-    assert_empty result.claims.flat_map { |claim| claim.steps.flat_map(&:findings) }
-    assert result.claims.all?(&:proved?)
+      assert_empty result.claims.flat_map { |claim| claim.steps.flat_map(&:findings) }, shape.to_s
+      assert result.claims.all?(&:proved?), shape.to_s
+    end
+  end
+
+  # The app writes a status through its own `instance_variable_set`, which swaps the two: the door that production has
+  # open is the one the machine calls shut.
+  def self.swapped(swap)
+    Module.new do
+      built = const_set(:Built, Class.new(Pinky::Event))
+      shut = const_set(:Shut, Class.new(Pinky::Event))
+      pushed = const_set(:Pushed, Class.new(Pinky::Event))
+      door = const_set(:Door, Class.new(Pinky::Aggregate) {
+        field :pushes, Integer, min: 0, max: 100
+        machine(:status, refusal: :not_open) do
+          on built, to: :open
+          on shut, from: :open, to: :shut
+          on pushed, from: :open
+        end
+        evolve do
+          creates(built) { |_| new(pushes: 11) }
+          on(shut) { |one, _| one }
+          on(pushed) { |one, _| one.with(pushes: one.pushes + 1) }
+        end
+        if swap
+          define_method(:instance_variable_set) do |name, value|
+            super(name, name.to_s == "@status" ? { open: :shut, shut: :open }.fetch(value) : value)
+          end
+        end
+      })
+      const_set(:Build, Class.new(Pinky::Operation) { creates door; emits built; define_method(:decide) { |_| [built.new] } })
+      const_set(:Shutter, Class.new(Pinky::Operation) { changes door; emits shut; define_method(:decide) { |_, _| [shut.new] } })
+      const_set(:Push, Class.new(Pinky::Operation) {
+        changes door
+        emits pushed
+        ensures("never pushed to 12") { |_, after, _| after.pushes != 12 }
+        define_method(:decide) { |_, _| [pushed.new] }
+      })
+      extend Pinky::Module
+      exposes :build, :shutter, :push
+    end
+  end
+
+  def test_a_status_written_otherwise_than_the_machine_says_is_judged_as_it_is_stored
+    swapped, kept = [true, false].map { |swap| claim(self.class.swapped(swap), "never pushed to 12") }
+
+    refute_predicate swapped, :proved?
+    refute_predicate kept, :proved?
+  end
+
+  # A reader that the prover can't follow is not swallowed: a stopped walk stays stopped.
+  def test_a_reader_that_the_prover_cannot_follow_leaves_a_gap
+    claim = claim(self.class.box(:untranslated), "small")
+
+    refute_predicate claim, :proved?
+    assert_match(/Integer#bit_length/, claim.steps.flat_map(&:gaps).map(&:message).join)
   end
 
   # A flow's part is judged as its operation.
