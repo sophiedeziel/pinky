@@ -76,8 +76,20 @@ module Pinky
             effect = effect(operation)
             guards = @scope.code.guards(operation).to_h { |guard, found| ["#{operation}: #{guard.sentence.inspect}", found.tree] }
             trees = guards.values + effect.after.values + effect.answers.values
-            Values::Hints.new(at: Values.about(trees, "input", field), examples: [*@scope.code.passing(operation)&.last&.fetch(field.name)],
+            examples = [*@scope.code.passing(operation)&.last&.fetch(field.name), *(reached(operation, field, guards.values) if field.type == Integer)]
+            Values::Hints.new(at: Values.about(trees, "input", field), examples:,
                               judges: Values.judges(guards, "input", field))
+          end
+
+          # The numbers that a new record has in the fields that these guards compare this input with, such as the amount that pays
+          # for an order that was just opened (RFC 0016, "The values to try").
+          def reached(operation, field, guards)
+            asked = guards.flat_map { |tree| Tree.conditions(tree) }.filter_map { |one| Formula.unknowns(one) if one.is_a?(Prover::Term::Application) }
+            beside = asked.select { |names| names.include?(:"input #{field.name}") }.flatten.uniq
+            creators = @scope.slice.flows.flat_map { |flow| flow.parts.map(&:operation) } | @scope.slice.operations.map(&:operation)
+            creators.select { |one| one.verb == :creates && one.aggregate == operation.aggregate }.flat_map do |creator|
+              @scope.code.created(creator).select { |name, _| beside.include?(:"before #{name}") }.values
+            end.uniq
           end
 
           # Conditions with their labels, no two of them the same.

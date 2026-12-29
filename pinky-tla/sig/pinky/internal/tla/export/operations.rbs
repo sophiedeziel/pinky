@@ -61,6 +61,7 @@ module Pinky
           def whole: (operation operation, Scope::Kind kind) -> [Array[String], String]
           def write_ensures: (operation operation) -> void
           def hints: (operation operation, Field field) -> Values::Hints
+          def reached: (operation operation, Field field, Array[tree] guards) -> Array[Integer]
 
           private
 

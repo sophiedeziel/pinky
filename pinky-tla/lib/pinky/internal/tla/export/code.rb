@@ -113,6 +113,30 @@ module Pinky
             end
           end
 
+          # The numbers in each record that an operation creates from the input that `passing` finds, by their fields. What wasn't
+          # followed isn't among them.
+          def created(operation)
+            input = passing(operation)&.last or return {}
+
+            model = input.each_with_object(Hash.new) do |(name, value), known|
+              known[:"input #{name}"] = value.is_a?(String) ? value.length : value
+              known[:"input #{name}, its characters"] = Prover::SymbolicText.number(value) if value.is_a?(String)
+            end
+            fields = operation.aggregate.fields.select { |field| field.type == Integer }
+            fields.to_h { |field| [field.name, Code.number(effect(operation).after.fetch(field.name), model)] }.compact
+          end
+
+          # What a tree of numbers comes to with these values, or nil where it wasn't followed.
+          def self.number(tree, model)
+            while tree.is_a?(Choice)
+              asked = tree.condition
+              raise ArgumentError, "what an operation creates has no status before" unless asked.is_a?(Prover::Term::Application)
+
+              tree = come_to(asked, model) ? tree.yes : tree.no
+            end
+            come_to(tree, model) unless tree.is_a?(Unfollowed)
+          end
+
           # For each status, the fields of a state that keeps the rules, where there is one.
           def allowed(kind)
             state = [Subject.state("before", kind)]

@@ -56,6 +56,8 @@ module Pinky
           def flow_postconditions: (flow flow, Hash[Symbol, Seen] seen, Array[Symbol] split) -> Hash[Rule, Following::Result]
           def passing: (operation operation) -> Array[values]?
           def allowed: (kind kind) -> Array[values]
+          def created: (operation operation) -> Hash[Symbol, Integer]
+          def self.number: (tree tree, Hash[Symbol, Integer] model) -> Integer?
           def proved?: (Rule rule, Array[operation] operations) -> bool
           def place: (Rule | Guard | operation code) -> String
 

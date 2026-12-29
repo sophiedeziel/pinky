@@ -308,6 +308,60 @@ class ExportValuesTest < Minitest::Test
     assert_equal ['  Attach_n1: Files::Attach: "dead"', '  Attach_size: Files::Attach: "twice"'], other.untried.last(2)
   end
 
+  # An order costs its units and 500 for shipping, and only the amount that it owes pays for it (#246, found by storefront).
+  ORDERS = <<~'RUBY'
+    module Orders
+      extend Pinky::Module
+      class Opened < Pinky::Event
+        field :units, Integer
+        field :total, Integer
+      end
+      class Paid < Pinky::Event
+      end
+      class Order < Pinky::Aggregate
+        field :units, Integer
+        field :total, Integer
+        machine :status, refusal: :not_open do
+          on Opened, to: :open
+          on Paid, from: :open, to: :paid
+        end
+        evolve do
+          creates(Opened) { |event| new(units: event.units, total: event.total) }
+          on Paid
+        end
+      end
+      class Open < Pinky::Operation
+        creates Order
+        emits Opened
+        input { field :units, Integer, min: 1, max: 10 }
+        def decide(input) = [Opened.new(units: input.units, total: input.units > 5 ? input.units * 90 : (input.units * 100) + 500)]
+      end
+      class Pay < Pinky::Operation
+        changes Order
+        emits Paid
+        input { field :amount, Integer, min: 1 }
+        requires("it is what the order costs", refusal: :wrong_amount) { |order, input| input.amount == order.total }
+        def decide(_, _) = [Paid.new]
+      end
+      exposes :open, :pay
+    end
+  RUBY
+
+  def test_an_amount_pays_for_an_order_that_the_values_can_open
+    never_paid = 'Never_paid == \\A id \\in DOMAIN order : order[id].status # "paid"'
+    found = export("Orders::Order", ORDERS)
+
+    assert_includes tried(found, "Open_units"), 1
+    assert_includes tried(found, "Pay_amount"), 600
+    assert_equal :invariant, broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3)
+    # Without that amount, no order is ever paid, and nothing shows it.
+    assert_nil broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3, values: { "Pay_amount" => "{1, 2}" })
+    # An amount that wasn't followed is no example.
+    lost = export("Orders::Order", ORDERS, { "(input.units * 100) + 500" => "input.units.digits.sum" })
+    refute_includes tried(lost, "Pay_amount"), 600
+    assert_checked lost
+  end
+
   # The ids of the other modules' records are made fewer first, so that there is room for what a guard refuses.
   def test_a_field_left_with_the_one_value_that_a_rule_asks_for_says_so
     fields = (1..6).map { |at| "field :r#{at}, Integer" }.join("; ")
