@@ -66,7 +66,9 @@ module Pinky
                               "name one after exposes, in the module's file.")
           end
 
+          signatures = SignatureFiles.new(name)
           verdict = Verdict.new(results(planned), unloaded)
+          signatures.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -143,7 +145,6 @@ module Pinky
           problem, next_step = error.message.split("\nNext: ", 2)
           [problem.to_s, next_step || otherwise]
         end
-        private_class_method :told
       end
     end
   end
@@ -153,3 +154,4 @@ require_relative "check/progress"
 require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
+require_relative "check/signature_files"
