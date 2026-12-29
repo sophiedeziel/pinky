@@ -326,6 +326,7 @@ class ContractComparisonTest < Minitest::Test
       after = read(held) or next
       refute_equal before, after, what
       refute_empty changes(before, after), what
+      refute_empty changes(after, before), "#{what}, undone"
       assert_operator changes(before, after.with(events: [*after.events, beside])).size, :>, 1, what
       what
     end

@@ -388,8 +388,10 @@ module Pinky
           both.each do |was, now|
             add(:shown, where, "#{what} #{now.name} was #{told.call(was)}, and is now #{told.call(now)}") unless told.call(was) == told.call(now)
           end
-          compare_order(where, "#{what.delete_prefix("the ")}s", before.map { |one| one.name }, after.map { |one| one.name })
+          compare_order(where, "#{what.delete_prefix("the ")}s", names(before), names(after))
         end
+
+        def names(listed) = listed.map(&:name)
 
         def said(text) = text.empty? ? "" : ": #{text}"
 

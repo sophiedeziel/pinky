@@ -359,7 +359,7 @@ class ContractTest < Minitest::Test
 
     assert_empty compared[ten, renamed[Shop]]
     assert_includes compared[ten, renamed[ShopThatAnswersTheRate]], [:not_judged, "checkout"]
-    assert_equal [[:weakening, "checkout"], [:compatible, "checkout"], [:compatible, "place"]], compared[ten, renamed[ShopOfTwenty]]
+    assert_equal [[:weakening, "checkout"], [:compatible, "checkout"], [:compatible, "checkout"], [:compatible, "place"]], compared[ten, renamed[ShopOfTwenty]]
   end
 
   # RFC 0016: a limit that goes from 10 to 2, and then to 20.
