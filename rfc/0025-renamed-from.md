@@ -4,8 +4,8 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#267
-- **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, and one keyword), RFC
-  0020 (one key in `inputs`)
+- **Amends:** RFC 0019 (what is gone from a flow), RFC 0008 (the table of the kinds of change, one keyword, and what a
+  `part` line may name), RFC 0020 (one key in `inputs`)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (a new design after the first round of reviews, 2026-12-29)
 
 ## Summary
@@ -165,6 +165,17 @@ doesn't matter. Parts are matched by their operation, and several with one opera
 **Removing the old name is breaking even when it was announced,** with exit code 1: a caller who didn't change is
 refused. An operation that isn't exposed has no caller outside the module, so nothing is reported for it.
 
+**Everything that is known by the old name is matched with the new one.** `pnk diff` reads BASE with the new names,
+and then compares as always. So the guards of a renamed operation or flow, its postconditions with their levels, its
+place among the parts, and what others take from it all follow `renamed_from`:
+
+| `Price` becomes `SetPrice`, with two guards and two postconditions | Without `renamed_from` | With it |
+|---|---|---|
+| nothing else changes | 3 breaking, 2 weakening | nothing but the new name |
+| one guard is new | | breaking |
+| one postcondition is gone | | weakening |
+| it changes places with a part that refuses with another code | | breaking (RFC 0024) |
+
 **One old name at a time.** `price` was renamed from `cents`, and is now renamed to `amount`, with `renamed_from:
 :price`. A call that gives `price` works and warns. One that still gives `cents` is refused, "amount is missing", and
 `pnk diff` calls that breaking. So wait until nobody gives `cents` before the second rename.
@@ -183,17 +194,46 @@ refused. An operation that isn't exposed has no caller outside the module, so no
 
 - **A line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the fare. A bare `part Sell`
   still asks for `cents`, also when an earlier part answers `price`. Both warn, when the flow is first used, with the
-  line to write.
-- **Both names on one line** raise `ArgumentError`.
-- **After the old name is gone,** a line that still says `cents:` renames nothing, as any unknown name there does
-  today. The flow then asks its caller for `price`, which `pnk diff` calls breaking. #278 may have such a line refused
-  at load.
+  whole line to write.
+- **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
+- **After the old name is gone,** a line that still says `cents:` for an input renames nothing, as any unknown name
+  there does today. The flow then asks its caller for `price`, which `pnk diff` calls breaking. #278 may have such a
+  line refused at load.
+
+**When the old name is also an answer,** one name on the line renames both. `TakeCopies` takes `copies`, and answers
+`copies`, what is left. A later part stores `wanted`:
+
+```ruby
+part TakeCopies, copies: :wanted
+```
+
+Its input becomes `count`. The answer keeps its name, so the line has to name each one:
+
+```ruby
+part TakeCopies, count: :wanted, copies: :wanted
+```
+
+| 9 copies, and `assign(wanted: 2)` | What is stored |
+|---|---|
+| before the rename | 7 |
+| `count` is renamed from `copies`, and the line isn't changed | 7 |
+| the line with both, which is what the warning gives | 7, also after the old name is gone |
+| only `count: :wanted` | 2, and breaking |
+
+**So one input and one answer of a part may have the same name in the flow.** Today that line is refused. It holds for
+every `part` line, renamed or not, since the line has to go on loading once the old name is gone. Later parts then get
+the answer, as when the operation itself uses one name for both. Two inputs with one name, or two answers, stay
+refused.
 
 ### An operation, a flow or a listing
 
 `SetPrice` says `renamed_from :price`, and its module exposes `:set_price`. `Tickets.price(…)` still works, and warns.
 For another module's flow, the constant `Tickets::Price` still names the class, with Ruby's own `deprecate_constant`
 for the warning. `exposes` lists only the new name.
+
+**A flow's own input** works like an operation's. With `renamed_from price: :cents` in the flow, a call may give
+either name, and both at once is refused with `:invalid_input`. `pnk diff` says compatible while `cents` still works,
+breaking when a part now takes its value from another input, and breaking when `cents` goes.
 
 ### The warning
 
@@ -230,6 +270,8 @@ for the warning. `exposes` lists only the new name.
   `pnk diff` says nothing at all. No name is gone, and the file doesn't say what an operation does with a value.
 - **Pinky believes `renamed_from`.** It compares where the two values come from, and can't see that `price` means
   something else than `cents` did inside the operation.
+- **A caller outside the app never sees the warning.** It goes to the app's own output, and not into the answer. A
+  client of its HTTP API or an agent has to be told in another way before the old name goes.
 - **An old name can stay for good.** Nothing in Pinky says that it is time to remove it.
 
 ### When it is built
@@ -253,6 +295,8 @@ all: there, "a later version" is any later deploy, once its callers have changed
   values that moved. *Compatible*: the command isn't built yet.
 - `renamed_from:` on a `field` of an `input`, and `renamed_from` in an operation, a flow or a listing: new — a rename
   in steps. *Compatible*.
+- `part`: an input and an answer of one operation may be given the same name — a renamed input needs it when its old
+  name is also an answer. *Compatible*: it was refused.
 - `Pinky::Module#inputs`: a key `renamed_from`, when there is one. *Compatible* (RFC 0020).
 - The contract file: `renamed_from`. Its format is provisional.
 
@@ -325,3 +369,10 @@ The first design called an input breaking when it was gone beside a new one, and
   gone is what breaks, so nothing new needs to be looked for. And the RFC should be about making the change smooth:
   the new name first, a warning that says what to move to, an error when both are given, and the old name gone in the
   next version. That is this design.
+
+### Second round, on this design
+
+- **The print farm's lead** ran the steps on its own flows, and found that following the warning could change a call:
+  an input and an answer with one name. It also found that a renamed operation still lost its guards and
+  postconditions in `pnk diff`. Both are settled above, with a flow's own input, and the caller outside the app as a
+  cost.
