@@ -5,6 +5,14 @@ module Pinky
         class About
           type called = singleton(Operation) | singleton(Flow) | singleton(Listing)
 
+          class Told < Data
+            attr_reader code: Symbol
+            attr_reader condition: String
+            attr_reader next: String?
+
+            def self.new: (code: Symbol, condition: String, next: String?) -> instance
+          end
+
           TYPES: Hash[String, String]
           INVALID: String
 
@@ -17,6 +25,10 @@ module Pinky
           private
 
           def title: () -> String
+          def holds: () -> Array[String]
+          def some: (Array[top] all, String noun, String what) -> String?
+          def levels: () -> String
+          def own_rules: () -> Array[Levels::Guarantee]
           def calls: (String to) -> Array[String]
           def call: (Contract::Call call) -> String
           def does: (called called) -> String
@@ -26,7 +38,7 @@ module Pinky
           def parts: (Contract::Call call) -> Array[String]
           def refusals: (Contract::Call call, called called) -> Array[String]
           def refused: (singleton(Operation) operation, Array[String] own) -> Array[String]
-          def status_guard: (singleton(Operation) operation) -> Array[String]
+          def status_guard: (singleton(Operation) operation) -> Array[Told]
           def advice: (String? text) -> String
           def statuses: () -> Array[String]
           def rules: () -> Array[String]

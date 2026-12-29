@@ -142,7 +142,8 @@ following it ([#236](https://github.com/sophiedeziel/pinky/issues/236)).
 ## `pnk explain [MODULE]`
 
 Says in plain language what each module does: what can be called, with which inputs, what a call answers and what it
-refuses, the statuses that a machine allows, and how strongly each rule is known to hold.
+refuses, the statuses that a machine allows, and how strongly each rule is known to hold. The first lines of a module
+count what follows.
 
 **Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is explained.
 

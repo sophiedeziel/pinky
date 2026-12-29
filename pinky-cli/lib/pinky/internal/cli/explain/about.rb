@@ -9,7 +9,9 @@ module Pinky
         class About
           TYPES = { "Integer" => "a whole number", "String" => "a text", "Pinky::Id" => "an id" }.freeze
           INVALID = "when an input is missing, unknown, of another type or past its limits"
-          private_constant :TYPES, :INVALID
+          # A guard as it is told: what has to hold, and what a caller gets when it doesn't.
+          Told = Data.define(:code, :condition, :next)
+          private_constant :TYPES, :INVALID, :Told
 
           def initialize(mod, check)
             @module = mod
@@ -23,8 +25,27 @@ module Pinky
           private
 
           def title
-            @contract.calls.empty? ? "#{@module.name} exposes nothing, so nobody can call it." : @module.name.to_s
+            head = @contract.calls.empty? ? "#{@module.name} exposes nothing, so nobody can call it." : @module.name.to_s
+            [head, *("It has #{list(holds)}." if holds.any?)].join("\n")
           end
+
+          # What follows, since a large module takes hundreds of lines and its rules come last.
+          def holds
+            anyone, flows = @contract.calls.partition { |call| call.to == "everyone" }
+            [*some(anyone, "call", "that anyone can make"), *some(flows, "operation", "that only a flow can use"), *some(own_rules, "rule", "(#{levels})")]
+          end
+
+          # How many there are, or nil for none.
+          def some(all, noun, what) = ("#{Levels.counted(all.size, noun)} #{what}" if all.any?)
+
+          def levels
+            return "how strongly they hold isn't known" if @check.levels.unsteady
+
+            own_rules.group_by(&:level).sort_by { |level, _| Levels::KNOWN.index(level) || Levels::KNOWN.size }
+                     .map { |level, same| "#{same.size} #{level == :runtime ? "checked at runtime only" : level}" }.join(", ")
+          end
+
+          def own_rules = @check.rules.select { |rule| Contract.in?(rule.on, @module) }
 
           def calls(to)
             calls = @contract.calls.select { |call| call.to == to }
@@ -110,9 +131,16 @@ module Pinky
             # What a call is really given, so that the two can't differ.
             gives = Transition.new(operation)
             pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input #{INVALID}" }
-            [*pinkys, *status_guard(operation), *operation.guards.map { |guard| ":#{guard.refusal} unless #{guard.sentence}#{advice(gives.refusal(guard).next)}" }]
+            guards = [*status_guard(operation), *operation.guards.map { |guard| Told.new(code: guard.refusal, condition: guard.sentence, next: gives.refusal(guard).next) }]
+            # Two in a row that a caller can't tell apart are one line. Any other one between them keeps them apart: it comes
+            # before the second.
+            told = guards.chunk_while { |one, other| [one.code, one.next] == [other.code, other.next] }.map do |same|
+              ":#{same.fetch(0).code} unless #{same.map(&:condition).join(", and ")}#{advice(same.fetch(0).next)}"
+            end
+            [*pinkys, *told]
           end
 
+          # The machine's own guard.
           def status_guard(operation)
             machine = operation.aggregate.machine
             return [] unless machine && operation.verb == :changes
@@ -121,7 +149,7 @@ module Pinky
             return [] if allowed == machine.statuses
 
             code, next_step = machine.refusal_for(operation.emits.fetch(0))
-            [":#{code} unless the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}#{advice(next_step)}"]
+            [Told.new(code:, condition: "the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}", next: next_step)]
           end
 
           def advice(text) = text ? ". Next: #{text}" : ""
@@ -138,7 +166,7 @@ module Pinky
           end
 
           def rules
-            rules = @check.rules.select { |rule| Contract.in?(rule.on, @module) }
+            rules = own_rules
             return ["It has no rule."] if rules.empty?
             # Without an answer, every rule reads as checked at runtime only (#229), and that isn't what is known of it.
             if @check.levels.unsteady

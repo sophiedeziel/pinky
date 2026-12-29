@@ -103,6 +103,33 @@ class ExplainTest < Minitest::Test
     assert_equal ["Passes.use_rides"], flows.scan(/^  (Passes\.\w+)/).flatten
   end
 
+  # The rules of a large module are hundreds of lines down (tickoff, on #240).
+  def test_the_first_lines_say_what_follows
+    app("test/support/ferry")
+    out, = explain
+
+    assert_match(/^Crossings\nIt has 7 calls that anyone can make and 6 rules \(4 proved, 2 searched\)\.\n\n/, out)
+    assert_match(/^Passes\nIt has 2 calls that anyone can make, 1 operation that only a flow can use and 1 rule \(1 proved\)\.\n\n/, out)
+  end
+
+  # The machine and a guard refuse with one code and one next step, so a caller can't tell them apart (tickoff, on #240).
+  def test_two_refusals_in_a_row_that_read_the_same_are_one_line
+    app("test/support/ferry")
+    board = "app/crossings/operations/board.rb"
+    guard = "requires(\"everyone boarding has a place\""
+    change(board, guard, "requires(\"the gate is open\", refusal: :not_boarding) { |sailing, _input| sailing.aboard >= 0 }\n    #{guard}")
+    one = "part 2: :not_boarding unless the status of the sailing is boarding, and the gate is open\n      part 2: :full"
+    assert_includes explain("Crossings").first, one
+
+    # With another one between them, or another next step, each keeps its place.
+    change(board, "requires(\"the gate is open\", refusal: :not_boarding)", "requires(\"the gate is open\", refusal: :not_boarding, next: \"Wait.\")")
+    assert_match(/part 2: :not_boarding unless the status of the sailing is boarding\n      part 2: :not_boarding unless the gate is open\. Next: Wait\.\n      part 2: :full/, explain("Crossings").first)
+    text = read(board)
+    gate = text[/    requires\("the gate is open".*\n/]
+    write(board, text.sub(gate, "").sub(/(    requires\("everyone boarding has a place".*\n)/) { "#{$1}#{gate.sub(", next: \"Wait.\"", "")}" })
+    assert_match(/part 2: :not_boarding unless the status of the sailing is boarding\n      part 2: :full unless [^\n]*\n      part 2: :not_boarding unless the gate is open$/, explain("Crossings").first)
+  end
+
   # What it refuses with, and what to do next, are what a call is given.
   def test_what_it_says_of_a_refusal_is_what_a_call_gives
     app("template")
@@ -157,7 +184,8 @@ class ExplainTest < Minitest::Test
 
     assert_equal 2, code
     assert_match(/^What must stay true\. How strongly isn't known, since the check behind this has no answer:\n  a pass never has fewer than zero rides left \(Pass\)$/, out)
-    refute_match(/Checked at runtime only|Proved|Searched up to/, out)
+    refute_match(/Checked at runtime only|Proved|Searched up to/i, out)
+    assert_match(/and 1 rule \(how strongly they hold isn't known\)\.$/, out)
     assert_match(/:not_enough_rides unless the pass has enough rides/, out)
     assert_match(%r{it read lib/lazy\.rb while it ran.*\nNext: require lib/lazy\.rb where the app loads its code}, err)
 
