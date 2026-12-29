@@ -10,7 +10,8 @@
 - **History:** draft 2026-12-28 · discussion 2026-12-28 (rewritten 2026-12-28, after Sophie settled what the spec is;
   revised 2026-12-28, after the trials, her decisions and her review; revised 2026-12-28, after her last answers and
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
-  ones; revised 2026-12-28, after the leads' reviews)
+  ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
+  connect)
 
 ## Summary
 
@@ -520,14 +521,13 @@ steps:
 before it looks at the next part: the invariants of that aggregate, and the part's `_ensures`. The flow's own `_ensures`
 comes after the last part.
 
-**A flow of another module that is written out in `Environment` is checked the same way.** In a shop, only flows of
-`Sales` capture a payment. The spec of `Payments` has them in its environment. An order of 1 has a payment authorized
-for 3. `Pay(2)` wrongly captures 3, and then the order refuses with `:overpaid`. Checking only `Operations` finds
-nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. Each operation and flow that comes with
-another spec, in `Passes!Operations`, is checked too, also one of a single step such as `Passes!Cancel`, with the states
-and the values of this one. Checking `Passes` alone isn't enough, since its own `.cfg` may try fewer values. **An action
-such as `Neighbours_change` stands for calls that the spec doesn't describe,** so there is nothing to check in it. The
-report names it, and says that the calls behind it aren't checked on the design.
+**Every operation and flow of another module is checked the same way,** wherever it is written, also one of a single
+step. In a shop, only flows of `Sales` capture a payment. The spec of `Payments` has them in its environment. An order
+of 1 has a payment authorized for 3. `Pay(2)` wrongly captures 3, and then the order refuses with `:overpaid`. Checking
+only `Operations` finds nothing, and checking the parts of `Pay` finds that `Capture_ensures` is broken. It is checked
+with the states and the values of this spec. Checking `Payments` alone isn't enough, since its own `.cfg` may try fewer
+values. **An action such as `Neighbours_change` stands for calls that the spec doesn't describe,** so there is nothing
+to check in it. The report names it, and says that the calls behind it aren't checked on the design.
 
 In a shop, `Checkout(2)` wrongly stores 3 units, and then a check on the shipping refuses more than 2. `Checkout(1)`
 works, so the action did run. For this flow, the check is:
@@ -628,42 +628,21 @@ Passes == INSTANCE Passes WITH pass <- passes_pass, PassIds <- Passes_PassIds,
      /\ passes_pass' = Passes!UseRides_after(passes_pass, pass_id, passengers)
 ```
 
-**Every constant of the other spec has to be named there,** or TLC stops with "Substitution missing". The export writes
-them, under that module's name. A smaller limit for the other spec is `MaxRides =[Passes] 3` in the `.cfg`. Written
-`MaxRides = 3`, it doesn't reach that spec.
+**Pinky works out how the specs connect,** also when one uses another that uses a third. There is one rule: **the spec
+that is checked has one variable for each aggregate, and each operation and flow that changes its records once, whole,
+with its own ids.** A flow that also changes records this spec doesn't have is there with its parts that touch the
+records it has. What the other parts would answer or refuse is left open: an answer can be any value the input allows,
+and no refusal is assumed. So a rule can look broken here when the whole flow would refuse. The report names the flow,
+and a spec that has all its records checks it whole.
 
-**The other spec has to know the ids of this one.** In a shop, `Sales` uses `Payments` and `Inventory`. A payment has a
-plain id, `order_id`, and a caller can give it the id of an order, or by mistake that of an item. So `Sales` says which
-ids are of another kind for `Payments`:
+- **The export writes the lines that connect them,** such as `INSTANCE … WITH` above. `pnk spec` compares them with what
+  it works out, and a difference is exit code 2, with what it expected.
+- **Pinky checks that each aggregate has one variable across every spec this one reaches, directly or not, and names a
+  second one: exit code 2.**
+- **What Pinky can't work out is exit code 2 too, with the reason.** It never guesses.
 
-```tla
-Payments == INSTANCE Payments WITH payment <- payments_payment, PaymentIds <- Payments_PaymentIds,
-              PaymentIds_elsewhere <- Payments_PaymentIds_elsewhere,
-              OtherKinds <- OrderIds \cup OrderIds_elsewhere \cup Inventory_ItemIds \cup Inventory_ItemIds_elsewhere
-                              \cup OtherKinds
-```
-
-- **A set that the other spec has is given this spec's set of the same aggregate.** When `Payments` has `OrderIds` too,
-  for a part that it needs, the line says `OrderIds <- OrderIds`. When two specs both use a third one, they are given
-  the same sets for it.
-- **Each aggregate has one variable, however many specs reach it.** `Intake` and `Billing` both use `Accounts`, so both
-  are given the same `accounts_account`. A part that is copied, for a module with no spec, uses it too. With a variable
-  each, an account opened through `Intake` doesn't exist for `Billing`, and a reward that is wrong only for such
-  accounts is never found.
-- **Its `OtherKinds` is given every other id that this spec knows:** its own, those of every spec that it uses, directly
-  or not, and its own `OtherKinds`. With an id left out, a correct app breaks `Fields`. With an id given twice, the
-  `ASSUME` is false.
-- **A spec has `OtherKinds` when it has a plain id, or uses a spec that has `OtherKinds`.** Otherwise it couldn't pass
-  the ids on.
-- **Pinky requires that line, and names it when it is missing.** When both specs have an `OtherKinds`, TLA+ takes this
-  one's without a word, and a correct app looks broken.
-- **An operation or a flow there that takes a plain id is written out in `Environment`,** with `AnyId_given`, and
-  replaces its branch of `Payments!Operations`. That branch would give it ids that this store hasn't made yet.
-- **The spec that is checked writes out all of these itself,** also those that a spec in between has in its own
-  `Environment`. `Directory` uses `Jobs`, which uses `Links`, and anyone can add a link. `Jobs!Operations` doesn't have
-  that branch, so without it no link is ever added, and a mistake there is missed. `Jobs!Environment` has it, but with
-  the ids that `Jobs` knows, so a link could name an entry that isn't made yet. `Directory` writes it with its own
-  `AnyId_given`.
+A smaller limit for the other spec is `MaxRides =[Passes] 3` in the `.cfg`. Written `MaxRides = 3`, it doesn't reach
+that spec.
 
 **`pnk spec` checks the `ASSUME`s of every spec that this one uses, directly or not, with the values given here.** TLC
 doesn't: it checks only those of the spec that it runs. Give the same id to `Passes_PassIds` and
@@ -756,9 +735,8 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 
 **At the boundary, there are two cases:**
 
-- **The other module has a spec.** This one uses it, and what else that module does is its own actions:
-  `Passes!Operations`, or its branches written out when one takes a plain id (see "Flows"). A flow of a third module
-  that changes its records is added to them.
+- **The other module has a spec.** This one uses it, and what else changes its records is in `Environment`, by the rule
+  in "Flows": the other module's own operations and flows, and those of a third module.
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 
@@ -884,7 +862,7 @@ state, the first ones included, and each rule about a step on every step.
 |---|---|
 | **0** | No rule is broken, and every action ran at least once. |
 | **1** | A rule is broken: the shortest run is shown. Or an action never ran: it is named, with the two possible causes, the design and the values. |
-| **2** | There is no answer: a form that Pinky doesn't read, with its line, a number or a text that TLC can't hold or count, a rule about "eventually" without every state, a false `ASSUME` in this spec or in one that it uses, no Java, or a run that was stopped. |
+| **2** | There is no answer: a form that Pinky doesn't read, with its line, a number or a text that TLC can't hold or count, a rule about "eventually" without every state, a false `ASSUME` in this spec or in one that it uses, specs that connect in another way than Pinky works out, or in one that it can't work out, no Java, or a run that was stopped. |
 
 - **It lists each condition that never refused.** That can be a mistake in the design: a size limited to 10 MB as an
   input can never be refused as `:too_big` later. Or the values never put it to the test. It isn't a failure. **The
@@ -994,8 +972,9 @@ line changed.
 - **A branch, and not exposed to callers:** the row is open.
 - **Without a spec,** `pnk diff` shows what is newly exposed to callers, and doesn't judge it.
 
-**A flow has the same parts as its action, in the same order.** Pinky reads both lists, and runs nothing. So a flow that
-drops a check is found, however deep the search would have to go to notice.
+**A flow has the same parts as its action, in the same order,** except those that touch only records this spec doesn't
+have (see "Flows"). Pinky reads both lists, and runs nothing. So a flow that drops a check is found, however deep the
+search would have to go to notice.
 
 **4. The requirements hold in the code.** For a rule about a state of one aggregate, Pinky asks Z3 whether a state can
 satisfy all the module's rules and break it. This way it is also enforced at runtime, because the module's rules are. A
@@ -1414,20 +1393,21 @@ fails if the agent touched `spec/` or `pinky.yml` beside the code.
 
 ## Implementation
 
-**v0.1.0 has the core loop:** the export, the check of a spec with TLC, conformance with its report, and the ratchet. In
-this order, each is one issue for one person.
+**v0.1.0 has the core loop:** the export, the check of a spec with TLC, conformance with its report, and the ratchet.
+Each is one issue for one person, after those that it needs.
 
 | # | Issue | Needs |
 |---|---|---|
 | 1 | **The slice:** what it holds, from the declarations, with its boundary | — |
 | 2 | **The export:** from the prover's terms to TLA+, with the answers that later parts use, the postconditions, a constant for each input, and the `.cfg` | 1 |
 | 3 | **`pinky-tla`:** TLC and SANY, finding Java and `--fetch-java`, and reading SANY's XML into plain data, with an error and its line for anything outside the part that Pinky reads | — |
-| 4 | **`pnk spec`:** the requirements, the actions that never ran, the conditions that never refused, the checks on each call, "eventually" with every state, the saved result with its fingerprint, and `Blank`, `Sum`, `Count` and `NotCompared` | 3, #135 |
+| 4 | **`pnk spec`:** the requirements, the actions that never ran, the conditions that never refused, the checks on each call, "eventually" with every state, the saved result with its fingerprint, and `Blank`, `Sum`, `Count` and `NotCompared` | 3, 10, #135 |
 | 5 | **Conformance of operations and requirements,** by proof: `Init`, each call with its own branch of `Operations`, for every value that can be asked, what is exposed, each `_ensures`, and rules about a step, with the round trip as its test | 2, 3 |
 | 6 | **Conformance of flows:** their parts, then one step from the states that the rules allow. The same steps check the environment and the requirements about several aggregates. | 5 |
 | 7 | **The progress report** in `pnk check`, with the meanings and `--strict` | 4, 5, #29 |
 | 8 | **The ratchet,** in every module: rules, levels, the search and its values, constants, `ratchet:` and `defining:` in `pinky.yml`, and refusing a mixed change | 7, #27 |
 | 9 | **The guide's chapter,** with how an app holds a defining change until a person approves it, with and without pull requests, and how to choose a bound on steps. And `docs/explanation/every-operation-is-a-contract.md` corrected: it says that there is no second description to keep up to date. | 2, 4, 7, 8 |
+| 10 | **How specs connect,** worked out from the specs and the modules, and refused when it can't be | 2, 3 |
 
 The part of issue 8 for modules without a spec needs nothing from issues 1 to 7, so it can come first.
 
@@ -1435,12 +1415,12 @@ The part of issue 8 for modules without a spec needs nothing from issues 1 to 7,
 
 | # | Issue | What an app does until then |
 |---|---|---|
-| 10 | **`pnk diff --refactor`** | Conformance and the ratchet hold a refactor to the spec. The app's tests cover the rest. |
-| 11 | **Counterexamples as tests** | A counterexample is a list of calls. |
-| 12 | **`--depth`** for the export | A person exports the other module by itself. |
-| 13 | **Keeping what SANY read,** so that only whoever changes a spec needs Java | `pnk check` needs Java where there is a spec. |
-| 14 | **Where each value of a flow comes from,** as a hint in the report | The comparison of flows covers it, within what it tries. |
-| 15 | **A signed approval:** `pnk approve`, and its check in `--ratchet` | The app's own process holds a defining change. |
+| 11 | **`pnk diff --refactor`** | Conformance and the ratchet hold a refactor to the spec. The app's tests cover the rest. |
+| 12 | **Counterexamples as tests** | A counterexample is a list of calls. |
+| 13 | **`--depth`** for the export | A person exports the other module by itself. |
+| 14 | **Keeping what SANY read,** so that only whoever changes a spec needs Java | `pnk check` needs Java where there is a spec. |
+| 15 | **Where each value of a flow comes from,** as a hint in the report | The comparison of flows covers it, within what it tries. |
+| 16 | **A signed approval:** `pnk approve`, and its check in `--ratchet` | The app's own process holds a defining change. |
 
 **Each of the issues for v0.1.0 gets an adversarial review of its code,** and every finding becomes a regression test.
 
@@ -1460,10 +1440,10 @@ share, with an `_ensures` that says otherwise. Another is a limit that goes from
 those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
 that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Two come
 from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow. So
-do nine more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
-field that holds ids of two aggregates, a payment that names an order of another spec, or an item of a third one, a spec
-whose `Payments` has the order ids already, a filter in `Next`, an account that two specs reach, and a link that is
-added through a spec in between. Each comes with its correct twin.
+do ten more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a field
+that holds ids of two aggregates, a payment that names an order of another spec, or an item of a third one, a spec whose
+`Payments` has the order ids already, a filter in `Next`, an account that two specs reach, a second variable for it
+along a chain, and a link that is added through a spec in between. Each comes with its correct twin.
 
 ### Left to later RFCs
 
@@ -1704,6 +1684,10 @@ Araki, "Specification Slicing in Formal Methods of Software Development" (COMPSA
     merged, and an agent would see the same exit code from its first line to its last.
 12. **Generate the module from the spec.** `decide` and `evolve` could be, for simple actions. But names, messages,
     events and answers aren't in the spec, and generated code is one more thing to maintain.
+13. **Rules that people follow to connect the specs.** Earlier versions of this RFC had seven. Reviews still found five
+    ways for a mistake to pass or a correct app to fail: a second variable along a chain, the other branches of a spec
+    in between, a flow that another spec sees only half of, a copied part with another limit, and a branch that someone
+    forgot.
 
 ## Unresolved questions
 
@@ -1952,3 +1936,7 @@ now:
 |---|---|
 | Two specs that reach the same aggregate could each have their own records | "Flows" |
 | A branch that a spec in between writes out was lost, or took ids that aren't made yet | "Flows" |
+
+**Sophie then chose one rule for how specs connect,** in place of those that people would follow. tickoff had found that
+nothing checked for a second variable along a chain, and its sentence is in "Flows". The other open points are in the
+build issues.
