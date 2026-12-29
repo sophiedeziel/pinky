@@ -796,6 +796,7 @@ class ProofTest < Minitest::Test
       "class Integer; def self.===(other) = super; end" => "Integer.=== isn't Ruby's own",
       "class String; def self.===(other) = super; end" => "String.=== isn't Ruby's own",
       "class Object; def pinky_walk = 1; end" => "Integer#pinky_walk isn't Ruby's own",
+      "class String; def pinky_characters = 1; end" => "String#pinky_characters isn't Ruby's own",
       # A second name for a method that the prover replaces: it would answer "no" for an unknown value.
       "class Integer; alias same? eql?; end" => "Integer#same? isn't Ruby's own",
       # What stands for a value would run the one of Object.

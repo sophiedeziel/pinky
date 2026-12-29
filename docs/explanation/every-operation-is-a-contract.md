@@ -115,7 +115,7 @@ search and the proof, and fails when it finds a bug.
 The proof covers the rules of an aggregate, and an `ensures` on an operation. It can't prove an `ensures` on a flow, which
 runs several operations as one, yet. The search tries those.
 
-The proof follows a text compared with a known one, as in `kind == "ferry"`, its length, and whether it is blank. It
+The proof follows a text compared with a known one, as in `kind == "ferry"`, or with another one, its length, and whether it is blank. It
 can't follow anything else about a text yet, such as `start_with?`. A rule written that way isn't proved, and Pinky says
 why. It is still checked at runtime.
 

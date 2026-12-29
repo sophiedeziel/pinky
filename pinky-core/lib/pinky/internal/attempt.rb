@@ -17,21 +17,20 @@ module Pinky
         @operation = operation
       end
 
+      # Whether the call is given what it asks for: when not, `judge` refuses it, and this says no more. It is what `judge`
+      # asks first, so whoever follows the code with unknown values gets production's own answer.
+      def fits?(values) = @operation.input.fit?(values, asked)
+
       # The id, or nil when the operation creates, with the declared input; or the refusal of the input. The id is
       # judged first.
       def judge(values)
         declared = @operation.input
-        if @operation.verb == :creates
-          judged = declared.judge(values)
-          return judged.is_a?(Refusal) ? judged : [nil, judged]
-        end
+        problem = declared.problem(values, asked) unless fits?(values)
+        return Input.refusal(problem, declared.next_step(values, asked)) if problem
+        return [nil, declared.new(**values)] if @operation.verb == :creates
 
-        id = @operation.id_field
-        fields = [id, *declared.fields]
-        problem = declared.problem(values, fields)
-        return Input.refusal(problem, declared.next_step(values, fields)) if problem
-
-        [values[id.name], declared.new(**values.except(id.name))]
+        id = @operation.id_name
+        [values[id], declared.new(**values.except(id))]
       end
 
       # A store may run this again (RFC 0006), so it changes nothing outside the transaction. With `guarded: false`, the
@@ -50,6 +49,9 @@ module Pinky
       end
 
       private
+
+      # What a call has to give: the id first, unless it creates.
+      def asked = @operation.verb == :creates ? @operation.input.fields : [@operation.id_field, *@operation.input.fields]
 
       def kind = @operation.aggregate
 

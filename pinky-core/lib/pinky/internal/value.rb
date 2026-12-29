@@ -41,14 +41,16 @@ module Pinky
         # Counts one more field. Value is the one told.
         def count_field = @declared = declared + 1
 
+        # Whether `values` are what these fields take: every field is given, and nothing else, and each value fits. It puts
+        # nothing into words (Field#wrong).
+        def fit?(values, fields = self.fields)
+          values.size == fields.size && fields.all? { |f| values.key?(f.name) } && fields.all? { |f| f.wrong(values[f.name]).nil? }
+        end
+
         # What is wrong with `values` for these fields, as a sentence, or nil when nothing is. The first field that is
         # wrong, in declared order, gives the answer, so the same values always get the same one.
         def problem(values, fields = self.fields)
-          # Every field is given, and nothing else: no name is missing or unknown, so only the values are judged.
-          if values.size == fields.size && fields.all? { |f| values.key?(f.name) }
-            fields.each { |f| (found = f.problem(values[f.name])) && (return found) }
-            return
-          end
+          return if fit?(values, fields)
 
           names = fields.map(&:name)
           unknown = (values.keys - names).sort_by(&:to_s)
