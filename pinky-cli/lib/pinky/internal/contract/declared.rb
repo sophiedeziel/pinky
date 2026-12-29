@@ -52,9 +52,10 @@ module Pinky
 
         def operation(name, to, operation)
           Declaration.check(operation)
-          part = Internal::Part.new(operation:, renames: {})
-          Call.new(name:, kind: "operation", to:, inputs: to == "flows" ? part.needs.map { |field| field(field) } : inputs(name, operation, part.needs), answers: answers(operation),
-                   guards: guards(operation), parts: nil,
+          needs = Internal::Part.new(operation:, renames: {}).needs
+          # The search calls it only inside a flow, whose own inputs say what was tried.
+          inputs = to == "flows" ? needs.map { |field| field(field) } : inputs(name, operation, needs)
+          Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil,
                    refusals: in_order(["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *guards(operation).map(&:refusal)]))
         end
 
@@ -171,8 +172,9 @@ module Pinky
 
             values = (tried&.fetch(field.name) || []).map { |value| value.is_a?(Integer) ? value : value.to_s }
             known = @remembered.fetch(name, []).find { |input| input.name == field.name.name && input.type == field.type.to_s }
+            # Only an Integer field has limits.
             kept = ([*known&.tried, *known&.not_allowed] - values).select { |value| field.problem(value) }
-            field(field).with(tried: values, not_allowed: (kept.uniq.sort_by { |value| value.is_a?(Integer) ? value : 0 } if kept.any?))
+            field(field).with(tried: values, not_allowed: (kept.grep(Integer).uniq.sort if kept.any?))
           end
         end
 

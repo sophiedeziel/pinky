@@ -1,0 +1,316 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "pinky-cli"
+require "pinky/internal/proof"
+
+# The contract file: what it records, when it is written, and reading it back (#27; RFC 0008, "The contract file"; RFC
+# 0012, "In the contract"; RFC 0016, "The ratchet" and "Constants and limits, without a spec").
+class ContractTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  SUPPORT = File.expand_path("support", __dir__)
+  RUBY = [RbConfig.ruby, "-w", "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib"].freeze
+  Internal = Pinky::Internal
+  Contract = Internal::Contract
+  BOUNDS = Internal::Search::BOUNDS.with(steps: 2, per_kind: 1)
+
+  # A shop whose flow looks a quote up, then places an order. `rate` are the names that the look-up answers, `most` the
+  # limit of the units, and `rule` what every order must keep.
+  def self.shop(rate: [], most: 10, level: {}, rule: proc { |order| order.units >= 1 })
+    Module.new do
+      quoted = const_set(:Quoted, Class.new(Pinky::Event) { field :rate, Integer })
+      placed = const_set(:Placed, Class.new(Pinky::Event) { field :units, Integer; field :rate, Integer })
+      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
+        field :rate, Integer
+        field :merchant, Integer
+        evolve { creates(quoted) { |event| new(rate: event.rate, merchant: 1) } }
+      })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) {
+        field :units, Integer
+        field :rate, Integer
+        invariant("an order has units", **level, &rule)
+        evolve { creates(placed) { |event| new(units: event.units, rate: event.rate) } }
+      })
+      const_set(:MakeQuote, Class.new(Pinky::Operation) {
+        creates quote
+        emits quoted
+        define_method(:decide) { |_input| [quoted.new(rate: 7)] }
+      })
+      const_set(:Lookup, Class.new(Pinky::Operation) { reads quote; answers :merchant, *rate })
+      const_set(:Place, Class.new(Pinky::Operation) {
+        creates order
+        emits placed
+        input { field :units, Integer, min: 1, max: most; field :rate, Integer, min: 0, max: 9 }
+        define_method(:decide) { |input| [placed.new(units: input.units, rate: input.rate)] }
+      })
+      lookup, place = const_get(:Lookup), const_get(:Place)
+      const_set(:Checkout, Class.new(Pinky::Flow) { part lookup; part place })
+      extend Pinky::Module
+      exposes :make_quote, :checkout
+      exposes :lookup, :place, to: :flows
+    end
+  end
+
+  Shop = shop
+  ShopThatAnswersTheRate = shop(rate: [:rate])
+  ShopOfTwo = shop(most: 2)
+  ShopOfTwenty = shop(most: 20)
+  ShopThatSettles = shop(level: { accept: :searched, because: "it is only a trial" }, rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
+  ShopThatIsUnfollowed = shop(rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
+
+  # Constants of every sort, one in a class inside, one with another name for a module, and one that isn't recorded.
+  module Printers
+    extend Pinky::Module
+
+    HOTEND_CAP_C = 500
+    NAME = "é\n"
+    RATIO = Rational(1, 3)
+    BEDS = [1, "two"].freeze
+    CODES = %i[pla petg].freeze
+    NOWHERE = Object.new
+    SAME = Printers
+
+    module Sizes
+      MOST = 8
+    end
+
+    class Printer < Pinky::Aggregate
+      WIDTH = 2
+    end
+  end
+
+  # A door that is shut only while it is open.
+  module Doors
+    extend Pinky::Module
+    exposes :build, :shut
+
+    class Built < Pinky::Event; end
+    class Closed < Pinky::Event; end
+
+    class Door < Pinky::Aggregate
+      machine :status, refusal: :wrong_status do
+        on Built, to: :open
+        on Closed, from: :open, to: :shut, refusal: :shut_already
+      end
+
+      evolve do
+        creates(Built) { |_| new }
+        on Closed
+      end
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Shut < Pinky::Operation
+      changes Door
+      emits Closed
+      def decide(_door, _input) = [Closed.new]
+    end
+  end
+
+  def check(mod, bounds: BOUNDS)
+    search = Internal::Search.run(mod, bounds:)
+    Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(mod, bounds:, levels: search))
+  end
+
+  def contract(mod, before: {}, **) = Contract.write([check(mod, **)], before:).fetch(mod.name)
+  def call(contract, name) = contract.calls.find { |call| call.name == name }
+  def input(contract, called, name) = call(contract, called).inputs.find { |input| input.name == name }
+
+  # The ferry company of support/, with the rule that its guard on a name needs, and without it.
+  def ferry(folder, whole: true)
+    FileUtils.cp_r("#{SUPPORT}/ferry/.", folder)
+    return folder unless whole
+
+    file = "#{folder}/app/crossings/aggregates/sailing.rb"
+    text = File.read(file)
+    machine = "    machine :status"
+    assert_includes text, machine
+    File.write(file, text.sub(machine, "    invariant(\"a sailing has a name\", refusal: :no_name) { |sailing| !sailing.name.empty? }\n\n#{machine}"))
+    folder
+  end
+
+  # Each contract of the app in `folder`, written in a Ruby of its own.
+  def written(folder, environment = {})
+    out, err, status = Open3.capture3(environment, *RUBY, "-rpinky-cli", "-rpinky/internal/proof", "-e", <<~RUBY, folder)
+      i = Pinky::Internal
+      modules = i::Layout.new(ARGV[0]).load
+      bounds = i::Search::BOUNDS.with(steps: 3)
+      search = i::Search.run(*modules, bounds:)
+      check = i::Contract::Check.new(modules:, search:, proof: i::Proof.run(*modules, bounds:, levels: search))
+      print Marshal.dump(i::Contract.write([check]).transform_values(&:to_s))
+    RUBY
+    [status.success? ? Marshal.load(out) : nil, err]
+  end
+
+  def test_the_contract_of_an_app_to_the_byte_from_two_processes_and_two_folders
+    Dir.mktmpdir do |one|
+      Dir.mktmpdir("another place") do |two|
+        first, err = written(ferry(one))
+        assert_empty err
+        second, = written(ferry(two), { "LC_ALL" => "C", "TZ" => "Asia/Tokyo", "HOME" => two })
+
+        assert_equal first, second
+        assert_equal %w[Crossings Passes], first.keys.sort
+        assert_equal File.binread("#{SUPPORT}/crossings.contract.json"), first.fetch("Crossings").b
+        refute_includes first.values.join, one
+      end
+    end
+  end
+
+  def test_an_app_with_a_finding_gets_no_contract
+    Dir.mktmpdir do |folder|
+      contracts, err = written(ferry(folder, whole: false))
+
+      assert_nil contracts
+      assert_match(/no contract is written: refused with :no_name/, err)
+      assert_match(/\nNext: if this guard protects a rule/, err)
+    end
+  end
+
+  def test_a_rule_below_its_level_gets_no_contract_and_one_the_app_accepts_does
+    error = assert_raises(Contract::NotPassed) { contract(ShopThatIsUnfollowed) }
+    assert_match(/A rule of .*Order doesn't pass, so no contract is written: an order has units/, error.message)
+    assert_match(/^Next: .+\z/, error.message)
+
+    rule = contract(ShopThatSettles).rules.first
+    assert_equal ["Order", "invariant", "searched", "searched", "it is only a trial"], [rule.on, rule.kind, rule.level, rule.accept, rule.because]
+    assert_equal ["proved", nil], contract(Shop).rules.first.then { |proved| [proved.level, proved.accept] }
+  end
+
+  def test_a_level_that_this_version_does_not_know_never_passes
+    known = check(Shop)
+    levels = known.proof.levels
+    unknown = known.with(proof: known.proof.with(levels: levels.with(rules: levels.rules.map { |rule| rule.with(level: :blessed) })))
+
+    assert_match(/:blessed, a level this version of Pinky doesn't know.*\nNext: /, assert_raises(Contract::NotPassed) { Contract.write([unknown]) }.message)
+  end
+
+  def test_levels_that_rest_on_another_search_are_refused
+    wider = Internal::Search.run(Shop, bounds: BOUNDS.with(steps: 3))
+
+    assert_match(/another search.*\nNext: /, assert_raises(ArgumentError) { Contract.write([check(Shop).with(search: wider)]) }.message)
+  end
+
+  def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
+    whole = contract(Shop).search
+    assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values
+
+    stopped = contract(Doors, bounds: BOUNDS.with(steps: 3, states: 2)).search
+    assert_equal [2, false], [stopped.states, stopped.exhausted]
+    assert_operator stopped.steps_covered, :<, 3
+  end
+
+  def test_an_operation_lists_its_own_id_among_its_inputs_and_the_status_it_needs
+    shut = call(contract(Doors), "shut")
+
+    assert_equal [["door_id", "Pinky::Id", "ContractTest::Doors::Door"]], shut.inputs.map { |input| [input.name, input.type, input.of] }
+    assert_equal %w[invalid_input not_found shut_already], shut.refusals
+    assert_equal [["the door's status allows it", ["open"]]], shut.guards.map { |guard| [guard.sentence, guard.statuses] }
+    assert_equal %w[invalid_input], call(contract(Doors), "build").refusals
+  end
+
+  # #149: the caller's `rate` is used, until the look-up answers one.
+  def test_a_flow_says_where_each_input_of_its_parts_comes_from
+    before, after = [Shop, ShopThatAnswersTheRate].map { |mod| call(contract(mod), "checkout") }
+    rate = ->(flow) { flow.parts.last.takes.find { |taken| taken.name == "rate" } }
+
+    assert_equal ["caller", "rate", nil, nil], rate[before].deconstruct_keys(%i[from input part answer]).values
+    assert_equal ["ContractTest::ShopThatAnswersTheRate::Lookup", nil, 1, "rate"], rate[after].deconstruct_keys(%i[from input part answer]).values
+    assert_equal [%w[quote_id units rate], %w[quote_id units]], [before, after].map { |flow| flow.inputs.map(&:name) }
+    # The rate it answers has no limit, and the part's has: so the part may refuse it.
+    assert_equal [%w[invalid_input not_found], %w[invalid_input not_found invalid_input]], [before, after].map(&:refusals)
+  end
+
+  def test_the_values_that_the_search_tried_for_each_input
+    contract = contract(Shop)
+
+    assert_equal [1, 2, 9, 10], input(contract, "checkout", "units").tried
+    assert_equal [0, 1, 2, 8, 9], input(contract, "checkout", "rate").tried
+    assert_nil input(contract, "checkout", "quote_id").tried
+    # Its flow says what it was given.
+    assert_nil input(contract, "place", "units").tried
+  end
+
+  def test_an_input_that_no_run_was_given_tried_nothing
+    # A search of no step at all, which pinky.yml doesn't allow: a search that stops early can leave a call out too.
+    assert_empty input(contract(Shop, bounds: BOUNDS.with(steps: 0)), "checkout", "units").tried
+  end
+
+  # RFC 0016: a limit that goes from 10 to 2, and then to 20.
+  def test_a_value_that_a_limit_no_longer_allows_is_remembered_until_it_is_allowed_again
+    under = ->(mod, text) { { mod.name => text.gsub("ContractTest::Shop\"", "#{mod.name}\"").gsub("ContractTest::ShopOfTwo\"", "#{mod.name}\"") } }
+    ten = contract(Shop)
+    two = contract(ShopOfTwo, before: under[ShopOfTwo, ten.to_s])
+    units = input(two, "checkout", "units")
+    assert_equal [[1, 2], [9, 10]], [units.tried, units.not_allowed]
+    # Checked again, it still remembers.
+    assert_equal two, contract(ShopOfTwo, before: { ShopOfTwo.name => two.to_s })
+
+    twenty = input(contract(ShopOfTwenty, before: under[ShopOfTwenty, two.to_s]), "checkout", "units")
+    assert_equal [[1, 2, 19, 20], nil], [twenty.tried, twenty.not_allowed]
+    # With no file from before, there is nothing to remember.
+    assert_nil input(contract(ShopOfTwo), "checkout", "units").not_allowed
+  end
+
+  def test_the_constants_that_are_a_number_a_text_or_a_list_of_those
+    constants = contract(Printers).constants.to_h { |constant| [constant.name, constant.value] }
+
+    assert_equal({ "BEDS" => '[1, "two"]', "HOTEND_CAP_C" => "500", "NAME" => '"é\n"', "Printer::WIDTH" => "2", "RATIO" => "(1/3)", "Sizes::MOST" => "8" }, constants)
+  end
+
+  def test_a_contract_reads_back_as_it_was_written
+    [Shop, ShopThatSettles, Doors, Printers].each do |mod|
+      contract = contract(mod)
+
+      assert_equal contract, Contract.read(contract.to_s, mod.name)
+    end
+  end
+
+  def test_a_level_from_a_later_version_is_read
+    text = contract(Shop).to_s.sub('"level": "proved"', '"level": "blessed"')
+
+    assert_equal "blessed", Contract.read(text, Shop.name).rules.first.level
+  end
+
+  # What can't be read whole is an error that says what to do, and never a contract with less in it.
+  def test_a_file_that_cannot_be_read_is_an_error
+    text = contract(Shop).to_s
+    change = lambda do |&edit|
+      held = JSON.parse(text)
+      edit[held]
+      JSON.generate(held)
+    end
+    broken = {
+      "nothing" => "", "a conflict" => "<<<<<<< HEAD\n#{text}", "half" => text[0, text.size / 2], "a list" => "[]", "not UTF-8" => "\xFF",
+      "another module's" => change.() { |held| held["module"] = "Other" }, "no rules" => change.() { |held| held.delete("rules") },
+      "a later format" => change.() { |held| held["format"] = 2 }, "no format" => change.() { |held| held.delete("format") },
+      "a part it doesn't know" => change.() { |held| held["spec"] = {} },
+      "a field it doesn't know" => change.() { |held| held["calls"][0]["cost"] = 1 },
+      "a rule with no level" => change.() { |held| held["rules"][0].delete("level") },
+      "a rule twice" => change.() { |held| held["rules"] *= 2 }, "a call twice" => change.() { |held| held["calls"] *= 2 },
+      "a limit that isn't a number" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = "1" },
+      "a null" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = nil },
+      "a key twice" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"')
+    }
+
+    broken.each do |what, bytes|
+      error = assert_raises(Contract::Unreadable, what) { Contract.read(bytes, Shop.name) }
+      assert_match(/\AThe contract file of ContractTest::Shop .*\nNext: .+\z/m, error.message, what)
+    end
+  end
+
+  # Else a check would forget what the file remembers.
+  def test_a_file_from_before_that_cannot_be_read_stops_the_writing
+    assert_raises(Contract::Unreadable) { contract(Shop, before: { Shop.name => "{}" }) }
+  end
+end
