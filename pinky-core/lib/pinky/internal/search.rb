@@ -27,7 +27,7 @@ module Pinky
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
         # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
         # `values:`"). It comes after `otherwise` when that names a bound (`bound`): more steps may build the value, and
-        # going back to samples makes the search go less far. `last` is what holds only once all of it was tried.
+        # going back to samples can make the search go less far. `last` is what holds only once all of it was tried.
         def next_step(otherwise, bound: false, last: "")
           return "#{otherwise}#{last}" unless field_limits?
           return "#{otherwise} #{ALSO_VALUES}#{last}" if bound
@@ -38,7 +38,7 @@ module Pinky
       end
       # What a next step says of the values that field limits leave out, once it has named a bound.
       ALSO_VALUES = "If that doesn't help, a value between an input's two limits may be what is missing: values: field_limits_and_samples " \
-                    "for this module tries those too, and the search then goes less far."
+                    "for this module tries those too, and the search may then go less far."
       # How a search with field limits only says so, wherever it says how far it went (RFC 0017, "The level says it").
       FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.

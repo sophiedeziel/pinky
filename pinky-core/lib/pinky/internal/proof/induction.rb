@@ -230,7 +230,7 @@ module Pinky
             #{problem.split("\nNext: ").first}
             This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
             Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, correct the operation or its guards#{further_to_see if @exposed}.
+            Next: if a run can, correct the operation or its guards#{@exposed ? further_to_see : values_to_see}.
           TEXT
         end
 
@@ -238,6 +238,14 @@ module Pinky
         def further_to_see
           ", or search further than #{@bounds.steps} steps to see that run. The search may try no input that leads there, " \
             "and then no number of steps shows it#{": values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?}"
+        end
+
+        # Of an operation that only a flow calls. How many steps show the run isn't known, but a value that field limits leave
+        # out may be what is missing (RFC 0017, "A finding names `values:`").
+        def values_to_see
+          return unless @bounds.field_limits?
+
+          ". The search may give a flow no input that leads there: values: field_limits_and_samples for this module in pinky.yml tries more"
         end
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.

@@ -155,12 +155,42 @@ class CheckTest < Minitest::Test
     end
   end
 
+  # A linked rule that is a problem already isn't also a case that nobody judges (printfarm, on #242).
+  def test_a_linked_rule_that_is_a_problem_is_not_said_to_be_unconfirmed_too
+    linked(", accept: :searched", holds: "card.n != 1000")
+    said = assert_code(1, /^Problem 1\. A rule doesn't reach its level: n is allowed \(Cards::Card\)\n  accept: :searched needs a reason/, "Passes")
+
+    refute_match(/UNCONFIRMED|unconfirmed case/, said)
+    assert_match(/^The check failed: 1 problem,/, said)
+  end
+
+  # Only a flow calls UseRides, and its guard is wrong for 2, which field limits leave out (printfarm, on #242; RFC 0017).
+  def test_an_unconfirmed_case_of_an_operation_that_only_a_flow_calls_names_values
+    FileUtils.mkdir_p(File.join(@folder, "app/passes/flows"))
+    write("app/passes/flows/ride.rb", "module Passes\n  class Ride < Pinky::Flow\n    part UseRides\n  end\nend\n")
+    change(MODULE, "exposes :issue, :use_rides", "exposes :issue, :ride")
+    ["app/passes/operations/issue.rb", USE].each { |file| change(file, "min: 1", "min: 1, max: 9") }
+    change(USE, GUARD, "#{GUARD} || (input.rides == 2 && pass.rides_left == 1)")
+    change(AGGREGATE, "refusal: :not_enough_rides", "refusal: :not_enough_rides, accept: :searched, because: \"a test\"")
+    write("pinky.yml", "search:\n  values: field_limits\n")
+    said = assert_code(0, /^UNCONFIRMED: a pass never has fewer than zero rides left/)
+    assert_match(/correct the operation or its guards\. The search may give a flow no input that leads there: values: field_limits_and_samples for this module in pinky\.yml tries more\.$/, said)
+
+    # What it says to do shows the run.
+    write("pinky.yml", "search:\n  values: field_limits_and_samples\n")
+    assert_code(1, /2\. Passes\.ride\(pass_id: pass_1, rides: 2\)$/)
+    # With samples already, there is nothing to name.
+    change(USE, "input.rides == 2 && pass.rides_left == 1", "input.rides == 5 && pass.rides_left == 4")
+    write("pinky.yml", "search:\n  steps: 2\n")
+    refute_match(/values:/, assert_code(0, /^UNCONFIRMED/))
+  end
+
   # With field limits set already, going back to samples isn't what leads out (storefront, on #232).
   def test_with_field_limits_the_next_step_names_the_steps_first
     write("pinky.yml", "search:\n  steps: 1\n  values: field_limits\n")
     said = assert_code(0, /^Never seen/)
 
-    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries those too, and the search then goes less far\.$/, said)
+    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries those too, and the search may then go less far\.$/, said)
     write("pinky.yml", "search:\n  steps: 2\n  values: field_limits\n")
     refute_match(/no run had/, assert_code(0, /The check passed/))
   end

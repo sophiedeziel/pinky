@@ -60,7 +60,9 @@ module Pinky
           # then it is a problem, said with its run.
           def unconfirmed
             @checks.flat_map do |check|
-              (check.rules.select(&:pass?) + not_judged(check)).flat_map do |rule|
+              # A linked rule that is among the problems already isn't said twice.
+              linked = not_judged(check).reject { |rule| unexplained?(rule) || broken?(rule.rule) }
+              (check.rules.select(&:pass?) + linked).flat_map do |rule|
                 check.proof.claims.select { |claim| claim.on == rule.on && claim.rule.equal?(rule.rule) }.flat_map(&:steps).flat_map do |step|
                   next [] if confirmed?(rule.rule, step.operation)
 
