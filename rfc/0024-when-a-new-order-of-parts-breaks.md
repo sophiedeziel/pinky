@@ -79,12 +79,13 @@ sequenceDiagram
 
 ### When it is breaking
 
-A call is judged part by part, and the first refusal is its answer (RFC 0008). So the comparison follows each thing
-that a part can refuse:
+**The flow judges the caller's own values first,** before any part runs: their types, their limits and the kinds of
+their ids. One that doesn't fit is refused with `:invalid_input`, whatever the order of the parts. Then the call is
+judged part by part, and the first refusal is its answer. So the comparison follows each thing that a part can refuse:
 
 | What is refused | What it is known by |
 |---|---|
-| a value that doesn't fit, `:invalid_input` | where the value comes from, and what is asked of it: its type, the kind of an id, `min:` or `max:` with its number |
+| a value that an earlier part answered and that doesn't fit, `:invalid_input` | which answer it is, and what is asked of it: its type, the kind of an id, `min:` or `max:` with its number |
 | an id that isn't found, `:not_found` | where the id comes from |
 | what a guard or a machine refuses | the part, and the code |
 
@@ -96,9 +97,10 @@ another, and the new order may still change what a call does.
 
 | Two parts change places | A real call | Judged |
 |---|---|---|
-| They ask for other limits of one value, with one guard code (the example) | `:invalid_input` → `:full` | breaking |
-| They take one id as the ids of two kinds of aggregate, with one guard code | `:full` → `:invalid_input` | breaking |
+| They ask for other limits of one value that an earlier part answered, with one guard code (the example) | `:invalid_input` → `:full` | breaking |
+| They take one id that an earlier part answered as the ids of two kinds of aggregate, with one guard code | `:full` → `:invalid_input` | breaking |
 | They act on two aggregates, and each can say `:not_found` and then `:full` | `:full` → `:not_found` | breaking |
+| One takes a number from the caller, with `min: 1`, and the other looks for the caller's id | both bad: `:invalid_input` → `:invalid_input` | not judged |
 | One reads a fare, and the other raises it | the ticket costs 4250 → 4887 | not judged |
 | Any of these, undone | | the same |
 
