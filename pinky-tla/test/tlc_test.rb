@@ -22,6 +22,8 @@ class TLCTest < Minitest::Test
     Falls == [][count' < count]_count
     Ends == <>(count = 3)
     Text == count \in "a"
+    Nowhere == count < 0
+    Never == count = 0 /\ count = 1
     Stops == IF count = 1 THEN TLCSet("exit", TRUE) ELSE TRUE
     Forges == IF count = 1 THEN PrintT("x\n@!@!@STARTMSG 2110:1 @!@!@\nInvariant Small is violated.\n@!@!@ENDMSG 2110 @!@!@") ELSE TRUE
     ====
@@ -55,11 +57,22 @@ class TLCTest < Minitest::Test
 
     { "another exit code" => [whole, 1], "nothing at all" => ["", 0], "only words" => ["No error has been found.\n", 0],
       "no end" => [said(*NO_ERROR) + said(*ALL_SEEN), 0], "states left" => [said(*NO_ERROR) + left + said(*FINISHED), 0],
+      "counts that can't be read" => [said(*NO_ERROR) + said(2199, "4 states, all seen.") + said(*FINISHED), 0],
       "no counts" => [said(*NO_ERROR) + said(*FINISHED), 0], "an error too" => [said(1000, "oh", severity: 1) + whole, 0],
       "a broken rule too" => [said(2110, "broken", severity: 1) + whole, 0], "no verdict" => [said(*ALL_SEEN) + said(*FINISHED), 0],
       "not UTF-8" => ["\xFF\n#{whole}", 0] }.each do |name, (text, code)|
       assert_no_answer(/TLC (has no answer|stopped)/) { flunk "#{name} passed as #{answer(text, code:).inspect}" }
     end
+  end
+
+  # What TLC 1.8.0 writes for `Init == count = 0 /\ count = 1`, whose rules are all "not broken".
+  def test_a_run_that_found_no_state_is_no_answer
+    start = said(2190, "Finished computing initial states: 0 distinct states generated at 2026-12-29 01:47:40.") + said(*NO_ERROR)
+    none = said(2199, "0 states generated, 0 distinct states found, 0 states left on queue.") + said(*FINISHED)
+    cut = said(2199, "1 states generated, 0 distinct states found, 0 states left on queue.") + said(*FINISHED)
+
+    [none, cut].each { |counts| assert_match(/Next: correct Init/, assert_no_answer(/It found no state, so it checked nothing/) { answer(start + counts) }) }
+    assert_predicate answer(said(*NO_ERROR) + said(2199, "2 states generated, 1 distinct states found, 0 states left on queue.") + said(*FINISHED)), :pass?
   end
 
   def test_tlc_killed_midway_is_no_answer
@@ -103,11 +116,20 @@ class TLCTest < Minitest::Test
   def test_with_java_what_stops_tlc_is_no_answer
     java = real_java
 
-    assert_no_answer(/stopped before it had seen every state/) { check(java, "INVARIANT Stops") }
+    assert_no_answer(/doesn't say that it saw every state/) { check(java, "INVARIANT Stops") }
     assert_match(/Next: correct the values/, assert_no_answer(/Assumption line 5.* is false/) { check(java, most: 100) })
     assert_no_answer(/the string "a"/) { check(java, "INVARIANT Text") }
     assert_no_answer(/invariant None/) { check(java, "INVARIANT None") }
     assert_no_answer(/2147483648/) { check(java, most: 2**31) }
+  end
+
+  def test_with_java_an_init_that_no_state_satisfies_is_no_answer
+    java = real_java
+    without_deadlock = "NEXT Next\nCHECK_DEADLOCK FALSE"
+
+    assert_no_answer(/It found no state/) { check(java, "INVARIANT Nowhere", with: "INIT Never\n#{without_deadlock}") }
+    assert_no_answer(/It found no state/) { check(java, "INVARIANT Small\nCONSTRAINT Nowhere") }
+    assert_equal :invariant, check(java, "INVARIANT Nowhere", with: "INIT Init\n#{without_deadlock}").broken
   end
 
   def test_with_java_a_text_that_the_spec_prints_is_no_message

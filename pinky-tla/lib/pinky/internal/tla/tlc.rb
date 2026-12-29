@@ -25,8 +25,10 @@ module Pinky
         FALSE_ASSUME = 2104
         # Its exit codes: tlc2.output.EC.ExitStatus.
         PASSED = 0
+        # Its counts, when no state is left to look at: how many it found.
+        COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
-        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :PASSED, :FOUND
+        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
@@ -49,24 +51,30 @@ module Pinky
 
         private
 
-        # A Result when TLC has an answer, or nil.
+        # A Result when TLC has an answer, or nil. It says what TLC found with this .cfg, and trusts the .cfg. `pnk spec`
+        # has to see the rest (RFC 0016, "Checking a spec"; #180): it refuses a CONSTRAINT, which can cut out the state that
+        # breaks a rule, and names each action that never ran. A spec whose Next never runs passes here.
         def judge(status, messages)
           return if messages.with(FINISHED).empty?
 
           broken = messages.errors.filter_map { |message| BROKEN[message.code] }.first
           return Result.new(broken:, messages:) if broken && FOUND[status.exitstatus || -1] == broken
-          return unless status.exitstatus == PASSED && messages.errors.empty? && messages.with(NO_ERROR).any? && saw_everything?(messages)
+          return unless status.exitstatus == PASSED && messages.errors.empty? && messages.with(NO_ERROR).any? && found(messages)&.positive?
 
           Result.new(broken: nil, messages:)
         end
 
-        # A spec can stop TLC, with TLCSet("exit", TRUE). It then says "No error" with states that it never looked at.
-        def saw_everything?(messages) = messages.with(COUNTS).last&.text.to_s.match?(/ found, 0 states left on queue\.\z/)
+        # How many states TLC found, or nil when it left some, or its counts can't be read. It says "No error" in two cases
+        # where it isn't one: with states that it never looked at, when a spec stops it with TLCSet("exit", TRUE), and with
+        # no state at all, when none satisfies Init.
+        def found(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
+        def nothing_found?(messages) = messages.with(NO_ERROR).any? && found(messages) == 0
 
         def reason(messages, err)
           said = messages.errors.map(&:text)
           return said.first(3).join("\n").gsub(/^/, "  ") if said.any? && !unread?(messages)
-          return "  It stopped before it had seen every state." if messages.with(NO_ERROR).any?
+          return "  It found no state, so it checked nothing." if nothing_found?(messages)
+          return "  It doesn't say that it saw every state." if messages.with(NO_ERROR).any?
 
           SANY.messages([*messages.others, err].join("\n"))
         end
@@ -76,6 +84,9 @@ module Pinky
 
         def next_step(messages)
           return "correct the values in the .cfg, or that ASSUME." if messages.with(FALSE_ASSUME).any?
+          if nothing_found?(messages) && messages.errors.empty?
+            return "correct Init, or the values in the .cfg: no state satisfies Init with them, or a CONSTRAINT leaves none."
+          end
 
           return "correct the spec or its .cfg, then run this again." if messages.errors.any? || messages.with(NO_ERROR).any?
 

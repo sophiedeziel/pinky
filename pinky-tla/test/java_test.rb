@@ -20,6 +20,8 @@ class JavaTest < Minitest::Test
     message = assert_no_answer(/there is none here\.?\n/) { find("empty") }
 
     assert_includes message, "Next: run pnk spec --fetch-java"
+    assert_match(%r{install Java 11 or later yourself, for example from https://adoptium\.net\.\z}, message)
+    refute_includes message, "JAVA_HOME"
   end
 
   def test_the_java_on_the_path_is_found
@@ -56,6 +58,14 @@ class JavaTest < Minitest::Test
     java = program("home/bin/java", Programs.version(21))
 
     assert_equal java, find("bin", home: path("home")).program
+  end
+
+  def test_a_java_home_without_a_java_that_works_is_named
+    program("old/bin/java", Programs.version("1.8"))
+
+    assert_no_answer(/^  JAVA_HOME is #{path("none")}, which has no bin\/java$/) { find("bin", home: path("none")) }
+    assert_no_answer(/^  JAVA_HOME is jdk, which isn't a full path$/) { find("bin", home: "jdk") }
+    assert_no_answer(/^  JAVA_HOME is #{path("old")}, whose bin\/java can't be used\n.*it is Java 8, which is too old$/) { find("bin", home: path("old")) }
   end
 
   def test_a_folder_of_the_path_that_is_not_a_full_path_is_left_out

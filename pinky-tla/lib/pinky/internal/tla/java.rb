@@ -10,14 +10,16 @@ module Pinky
         # The first Java that works and is new enough: the one JAVA_HOME names, then those on the PATH, then the one that
         # Pinky fetched. Raises NoAnswer, with what is wrong with each, when there is none.
         def self.find(env: ENV, fetched: Runtime.fetched)
-          refused = candidates(env, fetched).map do |program|
+          home = env.fetch("JAVA_HOME", "")
+          refused = candidates(env, home, fetched).map do |program|
             java = try(program)
             return java if java.is_a?(Java)
 
             "\n  #{program}: #{java}"
           end
+          refused.unshift("\n  JAVA_HOME is #{home}, #{unusable(home)}") unless home.empty?
           raise NoAnswer.new("TLC needs Java #{Java::OLDEST} or later, and there is none here#{":" if refused.any?}#{refused.join}",
-                             "run pnk spec --fetch-java, which keeps one in a folder of its own, or install Java yourself.")
+                             "run pnk spec --fetch-java, which keeps one in a folder of its own, or #{Java::INSTALL}.")
         end
 
         # The Java at `program`, or why it can't be used.
@@ -37,18 +39,24 @@ module Pinky
         end
 
         # A folder of the PATH that isn't a full path, such as ".", depends on where the check runs, so it is left out.
-        def self.candidates(env, fetched)
+        def self.candidates(env, home, fetched)
           folders = env.fetch("PATH", "").split(File::PATH_SEPARATOR).select { |folder| File.absolute_path?(folder) }
-          home = env.fetch("JAVA_HOME", "")
           folders.unshift(File.join(home, "bin")) if File.absolute_path?(home)
           [*folders.map { |folder| File.join(folder, "java") }, *fetched].uniq.select { |file| File.file?(file) && File.executable?(file) }
         end
-        private_class_method :candidates
+
+        def self.unusable(home)
+          return "which isn't a full path" unless File.absolute_path?(home)
+
+          File.file?(File.join(home, "bin", "java")) ? "whose bin/java can't be used" : "which has no bin/java"
+        end
+        private_class_method :candidates, :unusable
       end
 
       class Java
         # RFC 0016: "TLC needs Java 11 or later".
         OLDEST = 11
+        INSTALL = "install Java #{OLDEST} or later yourself, for example from https://adoptium.net"
         # In seconds. A machine that is busy can take several to start Java.
         PATIENCE = 60
       end
