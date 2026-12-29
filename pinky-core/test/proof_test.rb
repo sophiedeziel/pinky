@@ -178,6 +178,21 @@ class ProofTest < Minitest::Test
     assert_match(/shows it: values: field_limits_and_samples for this module in pinky\.yml tries more\.$/, limited.message)
   end
 
+  # RFC 0023: the turn that leads there is tried, but not with inputs: 1.
+  def test_an_unconfirmed_case_names_inputs_when_some_were_left_out
+    limits = Pinky::Internal::Search::BOUNDS.with(inputs: 1)
+    finding = findings(claim(dial(2), "the dial stays within 100", bounds: limits)).first
+
+    assert_equal :unconfirmed, finding.kind
+    assert_match(/no number of steps shows it: raise inputs: above 1 in pinky\.yml, since .*Turn was tried in part\.$/, finding.message)
+  end
+
+  def test_a_creation_that_no_run_of_its_flow_reached_names_inputs_first
+    finding = written(order: %i[check write], check: proc { |_account, _input| false }, bounds: { inputs: 1 })
+
+    assert_match(/^Next: raise inputs: above 1 in pinky\.yml, since .*WritePost was tried in part\. If that doesn't help, to find a run, raise steps: /, finding.message)
+  end
+
   def dial(bad)
     Module.new do
       extend Pinky::Module

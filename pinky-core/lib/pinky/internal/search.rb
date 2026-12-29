@@ -2,6 +2,7 @@
 
 require_relative "unwatched"
 require_relative "search/coverage"
+require_relative "search/inputs"
 
 module Pinky
   module Internal
@@ -14,12 +15,13 @@ module Pinky
     # A limit: the search, like the proof, assumes app code is pure (RFC 0004, RFC 0007). It plays each distinct call
     # once (#117), so impure code can give other findings than a run in production.
     class Search
-      # How far the search goes: steps in a run, aggregates of each kind, and the states it explores at most. An app sets
-      # these three in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
+      # How far the search goes: steps in a run, aggregates of each kind, the states it explores at most, and the inputs of
+      # one call that it tries at most from one state, for each aggregate the call is made on (RFC 0023). An app sets these
+      # four in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
       # with both a `min:` and a `max:` is given (RFC 0017): `:field_limits_and_samples`, or `:field_limits` for those two
       # numbers only. `integers` are the small numbers that an Integer field is given, beside the ones at its own limits,
       # and `strings` the texts: no app sets those.
-      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :values) do
+      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values) do
         # @implements Bounds
 
         def field_limits? = values == :field_limits
@@ -43,43 +45,81 @@ module Pinky
       FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
       BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000,
-                          values: :field_limits_and_samples)
+                          inputs: 10_000, values: :field_limits_and_samples)
 
       # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
       # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
-      # it completed, so every state reachable in that many steps was reached and checked (RFC 0012). `exhausted` is false
-      # when it stopped at the most states; when it is true, the steps covered are the bounds'. `coverage` is what it
-      # reached on the way (#26).
+      # it completed, so every state reachable in that many steps, with the inputs that were tried, was reached and checked
+      # (RFC 0012, RFC 0023). `exhausted` is false when it stopped at the most states, and when it left inputs out: `stopped?`
+      # tells the first from the second. `coverage` is what it reached on the way (#26).
       Result = Data.define(:findings, :bounds, :states, :exhausted, :steps_covered, :accepted, :coverage) do
         # @implements Result
-
-        # What a person reads of a search that stopped at its cap, on lines of its own, or nil when it finished. It never
-        # reads like a search that finished (RFC 0012, "A search that stops").
-        def stopped_early
-          return if exhausted
-
-          kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
-          kinds += " and #{FIELD_LIMITS}" if bounds.field_limits?
-          covered = Result.counted(steps_covered, "step")
-          lines = ["stopped early: at #{Result.grouped(states)} states, before the search was finished"]
-          if steps_covered.zero?
-            lines << "  No step was covered: only some of the states reachable in 1 step were checked, #{kinds}."
-            lines << "  Next: to look further, raise states: in pinky.yml."
-          else
-            lines << "  Every state reachable in up to #{covered} was checked, #{kinds}. " \
-                     "Some of #{steps_covered + 1} steps were too."
-            lines << "  Next: to look further, raise states: in pinky.yml."
-            lines << "        If #{covered} #{steps_covered == 1 ? "is" : "are"} enough for this module, set steps: to " \
-                     "#{steps_covered}, to claim only what was covered. The search then finishes."
-          end
-          lines.join("\n")
-        end
 
         # A number with its noun: "1 step", "2 steps".
         def self.counted(number, noun) = "#{number} #{noun}#{"s" unless number == 1}"
 
         # A number as a person writes it: 200,000.
         def self.grouped(number) = number.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+
+        # Whether it met its cap on states, before every run within the other bounds was played.
+        def stopped? = steps_covered < bounds.steps
+
+        # The calls that had more inputs than the bounds allow, each with the most it had in a state.
+        def left_out = coverage.left_out
+
+        # What a person reads of a search that left inputs out, on lines of its own, or nil when it left out none (RFC 0023,
+        # "What "searched" then means").
+        def in_part
+          return if left_out.empty?
+
+          tried = Result.grouped(bounds.inputs)
+          ["searched in part: some inputs were left out",
+           *left_out.map { |called, count| "  #{called}: #{tried} of #{Result.grouped(count)} inputs were tried." },
+           "  #{reached}",
+           "  Next: to try more, raise inputs: above #{tried} in pinky.yml."].join("\n")
+        end
+
+        # What to do about something never seen when inputs were left out, or nil when none were: the one that shows it may be
+        # among them. It names the ones of `calls` that are over the limit, and otherwise every call that is, since a left-out
+        # input can lead to a state that another call needs (RFC 0023, "When something was never seen").
+        def raise_inputs(calls = [])
+          return if left_out.empty?
+
+          named = left_out.keys & calls
+          *first, last = (named.empty? ? left_out.keys : named).map(&:to_s)
+          "raise inputs: above #{Result.grouped(bounds.inputs)} in pinky.yml, since #{[*(first.join(", ") if first.any?), last].join(" and ")} " \
+            "#{first.empty? ? "was" : "were"} tried in part."
+        end
+
+        # What a person reads of a search that stopped at its cap, on lines of its own, or nil when it didn't. It never
+        # reads like a search that finished (RFC 0012, "A search that stops").
+        def stopped_early
+          return unless stopped?
+
+          covered = Result.counted(steps_covered, "step")
+          lines = ["stopped early: at #{Result.grouped(states)} states, before the search was finished"]
+          if steps_covered.zero?
+            lines << "  #{reached}"
+            lines << "  Next: to look further, raise states: in pinky.yml."
+          else
+            lines << "  #{reached} Some of #{steps_covered + 1} steps were too."
+            lines << "  Next: to look further, raise states: in pinky.yml."
+            lines << "        If #{covered} #{steps_covered == 1 ? "is" : "are"} enough for this module, set steps: to " \
+                     "#{steps_covered}, to claim only what was covered. The search then #{left_out.empty? ? "finishes" : "no longer stops early"}."
+          end
+          lines.join("\n")
+        end
+
+        private
+
+        # What was checked, with which bounds.
+        def reached
+          kinds = "with at most #{Result.counted(bounds.per_kind, "aggregate")} of each kind"
+          kinds += " and #{FIELD_LIMITS}" if bounds.field_limits?
+          return "No step was covered: only some of the states reachable in 1 step were checked, #{kinds}." if steps_covered.zero?
+
+          "Every state reachable in up to #{Result.counted(steps_covered, "step")} #{"with the inputs tried " if left_out.any?}was checked, #{kinds}."
+        end
       end
 
       # A run whose last step goes wrong, played again as plain Ruby. `kind` is :violation, when the step breaks a rule;
@@ -157,6 +197,7 @@ module Pinky
         @forgotten = Set[].compare_by_identity
         @known = Hash.new
         @runs = Hash.new
+        @chosen = Hash.new
         @record = Recorder.new
         @kinds = [*operations, *flows.flat_map { |flow| flow.parts.map(&:operation) }].map(&:aggregate).uniq
       end
@@ -200,9 +241,7 @@ module Pinky
         created = flow.parts.select { |part| part.operation.verb == :creates }.map { |part| part.operation.aggregate }
         over = created.tally.select { |kind, count| system.keys.count { |id| id.kind == kind } + count > @bounds.per_kind }
         over.each_key { |kind| @record.full(flow, kind) }
-        return [] unless over.empty?
-
-        inputs(flow, flow.plan.input.fields, system)
+        inputs(flow, flow.plan.input.fields, system, over.empty? ? [no_values] : no_calls)
       end
 
       private
@@ -211,7 +250,8 @@ module Pinky
 
       # `covered` is the last level completed: fewer than the bounds' steps only for a search that stopped.
       def result(states, covered)
-        Result.new(findings: @found.values, bounds: @bounds, states:, exhausted: covered == @bounds.steps,
+        coverage = self.coverage
+        Result.new(findings: @found.values, bounds: @bounds, states:, exhausted: covered == @bounds.steps && coverage.left_out.empty?,
                    steps_covered: covered, accepted: @accepted, coverage:)
       end
 
@@ -240,7 +280,7 @@ module Pinky
 
             yield after(system, streams, id, accepted), taken(steps, operation, values)
           end
-          @record.tried(operation, given)
+          @record.tried(operation, operation.input.fields, given)
           @watch.called(operation, given.size, Unwatched.now - from)
         end
         @flows.each do |flow|
@@ -254,7 +294,7 @@ module Pinky
             @accepted << flow
             yield change.from(system, streams), run
           end
-          @record.tried(flow, given)
+          @record.tried(flow, flow.plan.input.fields, given)
           @watch.called(flow, given.size, Unwatched.now - from)
         end
       end
@@ -264,27 +304,29 @@ module Pinky
         own = if operation.verb == :creates
                 if system.keys.count { |id| id.kind == operation.aggregate } >= @bounds.per_kind
                   @record.full(operation, operation.aggregate)
-                  return []
+                  no_calls
+                else
+                  [no_values]
                 end
-
-                [no_values]
               else
                 system.keys.select { |id| id.kind == operation.aggregate }.map { |id| { operation.id_name => id } }
               end
-        own.product(inputs(operation, operation.input.fields, system, own.size)).map { |id, input| { **id, **input } }
+        inputs(operation, operation.input.fields, system, own)
       end
 
-      # Every input there is with the values that each field is given. How many calls that makes, one for each of `ids` too,
-      # is told before the list is made: with many fields it can take all the memory there is.
-      def inputs(called, fields, system, ids = 1)
-        given = fields.map { |field| choices(field, system) }
-        @watch.trying(called, given.map(&:size).reduce(ids, :*))
-        fields.zip(given).reduce([no_values]) do |all, (field, values)|
-          all.flat_map { |input| (values || []).map { |value| { **input, field.name => value } } }
-        end
+      # The calls to make on each of `ids`, with the values that each field is given, and no more inputs of each than the
+      # bounds allow. A call that isn't made from this state left nothing out.
+      def inputs(called, fields, system, ids)
+        given = Inputs.new(fields.to_h { |field| [field.name, choices(field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
+        @record.left_out(called, given.count) if given.left_out?
+        @watch.trying(called, given.size)
+        given
       end
 
       def no_values = {}
+
+      # On no aggregate: the call isn't made from this state.
+      def no_calls = Array.new
 
       # The steps with one more: a call of an operation or of a flow.
       def taken(steps, called, values) = [*steps, Run::Step.new(kind: :call, operation: called, values:)]

@@ -1,6 +1,8 @@
 module Pinky
   module Internal
     class Search
+      # What the search calls.
+      type called = singleton(Operation) | singleton(Flow)
       # A system state: every aggregate, by its id.
       type system = Hash[Id, Aggregate]
       # The event stream of each aggregate of a system state, by its id, from which a flow's store is made.
@@ -22,10 +24,11 @@ module Pinky
         attr_reader integers: Array[Integer]
         attr_reader strings: Array[String]
         attr_reader states: Integer
+        attr_reader inputs: Integer
         attr_reader values: values
 
-        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer, values: values) -> instance
-        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer, ?values: values) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer, inputs: Integer, values: values) -> instance
+        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer, ?inputs: Integer, ?values: values) -> instance
         def field_limits?: () -> bool
         def next_step: (String otherwise, ?bound: bool, ?last: String) -> String
       end
@@ -46,7 +49,15 @@ module Pinky
         def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
         def self.counted: (Integer number, String noun) -> String
         def self.grouped: (Integer number) -> String
+        def stopped?: () -> bool
+        def left_out: () -> Hash[called, Integer]
+        def in_part: () -> String?
+        def raise_inputs: (?Array[called] calls) -> String?
         def stopped_early: () -> String?
+
+        private
+
+        def reached: () -> String
       end
 
       class Finding < Data
@@ -82,6 +93,7 @@ module Pinky
       @known: Hash[Aggregate, Aggregate]
       @attempts: Hash[singleton(Operation), Attempt]
       @runs: Hash[singleton(Flow), FlowRun]
+      @chosen: Hash[Integer, Array[Integer]]
       @found: Hash[Array[top], Finding]
       @record: Recorder
       @accepted: Set[singleton(Flow)]
@@ -94,17 +106,18 @@ module Pinky
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds, ?watch: _Watch) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
 
-      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
+      def flow_calls: (singleton(Flow) flow, system system) -> Inputs
 
       private
 
       def start: () -> Array[[system, streams, Array[Run::Step]]]
+      def no_calls: () -> Array[Hash[Symbol, field_value]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, Integer covered) -> Result
       def coverage: () -> Coverage
       def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
-      def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
-      def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, ?Integer ids) -> Array[Hash[Symbol, field_value]]
+      def calls: (singleton(Operation) operation, system system) -> Inputs
+      def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, Array[Hash[Symbol, field_value]] ids) -> Inputs
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
       def play: (singleton(Operation) operation, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]

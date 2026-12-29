@@ -1,0 +1,37 @@
+module Pinky
+  module Internal
+    class Search
+      class Inputs
+        include Enumerable[Hash[Symbol, field_value]]
+
+        MASK: Integer
+
+        @given: Hash[Symbol, Array[field_value]]
+        @ids: Array[Hash[Symbol, field_value]]
+        @limit: Integer
+        @chosen: Hash[Integer, Array[Integer]]
+        @strides: Hash[Symbol, [Array[field_value], Integer]]?
+
+        attr_reader count: Integer
+
+        def self.places: (Integer count, Integer limit) -> Array[Integer]
+        def self.word: (Integer n) -> Integer
+
+        def initialize: (Hash[Symbol, Array[field_value]] given, ids: Array[Hash[Symbol, field_value]], limit: Integer, chosen: Hash[Integer, Array[Integer]]) -> void
+        def each: () { (Hash[Symbol, field_value]) -> void } -> void
+                | () -> Enumerator[Hash[Symbol, field_value], void]
+        def size: () -> Integer
+        def left_out?: () -> bool
+        def tried: (Array[Symbol] names, ?Hash[Symbol, Array[field_value]]? before) -> Hash[Symbol, Array[field_value]]
+
+        private
+
+        def inputs: () { (Hash[Symbol, field_value]) -> void } -> void
+        def places: () -> Array[Integer]
+        def at: (Integer place) -> Hash[Symbol, field_value]
+        def strides: () -> Hash[Symbol, [Array[field_value], Integer]]
+        def tried_for: (Symbol name, Array[field_value] before) -> Array[field_value]
+      end
+    end
+  end
+end

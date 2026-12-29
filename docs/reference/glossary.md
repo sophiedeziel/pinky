@@ -30,7 +30,8 @@ so that you can recognise the idea or look it up.
 | **refusal** | What a call gives back when it may not go ahead: a reason and a next step. | Rejection. |
 | **run** | A sequence of steps, starting from an empty store. | The same; also trace. |
 | **searched** | A rule that held in every run the search tried, within its bounds. It is not a proof. | Bounded model checking. |
+| **searched in part** | Said of a search that left out some inputs of a call, since it had more than `inputs:` allows. | None exact. A search that tries every input is exhaustive, and this one isn't. |
 | **spec** | What the app must do, written in TLA+, apart from its code. | Specification. |
 | **step** | One call of an operation or a flow, in a run. | The same; also transition. |
-| **steps covered** | The longest run length for which the search checked every reachable state. | Depth, in model checkers such as TLC. TLC counts states, so its number is one higher. |
+| **steps covered** | The longest run length for which the search checked every state reachable with the inputs it tried. | Depth, in model checkers such as TLC. TLC counts states, so its number is one higher. |
 | **unconfirmed case** | A state from which one step would break a rule, which the search didn't reach, so it may be impossible. | Close to a counterexample to induction (CTI), which includes the states the search did reach. |

@@ -20,6 +20,8 @@ module Pinky
           def unseen: (Array[Vacuous] found, String next_step) -> String
           def not_proved: (Checked check) -> Array[String]
           def to_look_at: () -> String?
+          def some_in_part: () -> String?
+          def in_part: () -> Integer
           def unconfirmed: (Checked check) -> Array[String]
           def problems: () -> Array[String]
           def verdict: () -> String

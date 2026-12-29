@@ -53,8 +53,10 @@ module Pinky
         def self.judged_on(check)
           search = check.search
           judged = check.proof.levels.search
-          return if [judged.steps, judged.per_kind, judged.states, judged.exhausted, judged.covered, judged.values] ==
-                    [search.bounds.steps, search.bounds.per_kind, search.states, search.exhausted, search.steps_covered, search.bounds.values]
+          return if [judged.steps, judged.per_kind, judged.states, judged.exhausted, judged.covered, judged.values,
+                     judged.inputs, judged.left_out] ==
+                    [search.bounds.steps, search.bounds.per_kind, search.states, search.exhausted, search.steps_covered, search.bounds.values,
+                     search.bounds.inputs, search.left_out]
 
           raise ArgumentError, "the levels rest on another search than the one given.\n" \
                                "Next: give Proof.run this search, with levels:."

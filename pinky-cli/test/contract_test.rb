@@ -476,6 +476,18 @@ class ContractTest < Minitest::Test
     assert_equal "field_limits", contract(Shop, bounds: limits).search.values
   end
 
+  # RFC 0023: the same of a search with another `inputs:`, and of one that left inputs out.
+  def test_levels_that_rest_on_a_search_of_other_inputs_are_refused
+    levels = check(Shop)
+    search = levels.search
+    others = [search.with(bounds: search.bounds.with(inputs: 20_000)),
+              search.with(coverage: search.coverage.with(left_out: { Shop => 20_000 }))]
+
+    others.each do |other|
+      assert_match(/another search.*\nNext: /, assert_raises(ArgumentError) { Contract.write([levels.with(search: other)]) }.message)
+    end
+  end
+
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
     whole = contract(Shop).search
     assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values

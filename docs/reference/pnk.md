@@ -90,8 +90,8 @@ Next: correct Problem 1, then run pnk check again.
 operation and flow cost, what no run reached, and the rules that pass without being proved, with the reason. What no run
 reached may come from the same mistake as a problem, so start with Problem 1.
 
-**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it tries a very large
-number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
+**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it makes a very large
+number of calls from one state, which can take very long. Ctrl-C stops it.
 
 | What it finds | Exit code |
 |---|---|
@@ -102,6 +102,7 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
 | A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
+| A call [searched in part](#a-call-searched-in-part) | 0, when nothing else is wrong. The last lines count these calls. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
 **A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
@@ -110,6 +111,34 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
+
+### A call searched in part
+
+The search tries at most 10,000 inputs of one call from one state, for each aggregate that the call is made on. An input
+is one value for each field, so the count is the product: six fields with five values each make 15,625. A call that has
+more gets 10,000 of them, always the same ones, on every machine. The report says so:
+
+```text
+searched in part: some inputs were left out
+  Cabins::Reserve: 10,000 of 15,625 inputs were tried.
+  Every state reachable in up to 5 steps with the inputs tried was checked, with at most 2 aggregates of each kind.
+  Next: to try more, raise inputs: above 10,000 in pinky.yml.
+```
+
+A bug that only a left-out input shows isn't found. So every rule that is searched, and not proved, says it too, and what
+no run reached may come from a left-out input. That is why its `Next:` names `inputs:` first.
+
+**To try more,** set the bound in `pinky.yml`, for the app or for one module:
+
+```yaml
+search:
+  modules:
+    Cabins:
+      inputs: 15_625
+```
+
+A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need
+([RFC 0023](../../rfc/0023-inputs-tried-per-call.md), "Before raising `inputs:`").
 
 ### A file read while the check runs
 
@@ -147,7 +176,8 @@ proof there brings proved back.
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
-[RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)
+[RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md),
+[RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## `pnk explain [MODULE]`
 

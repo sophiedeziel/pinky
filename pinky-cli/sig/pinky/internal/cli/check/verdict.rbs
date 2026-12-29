@@ -30,6 +30,7 @@ module Pinky
           def code: () -> Integer
           def no_answer: () -> String?
           def never_seen: () -> Array[Vacuous]
+          def in_part: () -> Array[called]
           def unconfirmed: () -> Array[Unconfirmed]
           def broken?: (Rule | Machine rule) -> bool
 

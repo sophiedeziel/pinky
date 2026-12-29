@@ -7,7 +7,7 @@ module Pinky
     module Unwatched
       # The search has reached this many states, and covered this many steps.
       def self.reached(states, covered) = nil
-      # The search is about to make this many calls of an operation or a flow from one state, and first a list of them all.
+      # The search is about to make this many calls of an operation or a flow from one state.
       def self.trying(called, calls) = nil
       # The search has made every call of an operation or a flow from one state.
       def self.called(called, calls, seconds) = nil

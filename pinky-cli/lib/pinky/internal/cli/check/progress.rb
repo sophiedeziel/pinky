@@ -10,9 +10,8 @@ module Pinky
           # In seconds: a check that ends before the first says nothing.
           FIRST = 3
           EVERY = 10
-          # More calls than this from one state are said before the search makes them. In the apps measured for #232, a search
-          # that finishes makes 7,200 at most, and the one that doesn't makes 250,000,000. A list of 78,125 took 31 MB, and one
-          # of 1,953,125 took 2.3 GB.
+          # More calls than this from one state are said before the search makes them. With the default `inputs:`, it takes
+          # more than 10 aggregates of a kind; an app that raises `inputs:` can get there with one.
           MANY = 100_000
 
           # `calls` were made in `searching` seconds, and `paths` followed in `proving` seconds.
@@ -43,14 +42,14 @@ module Pinky
             say { "Searching #{@names}: #{Levels.grouped(states)} states so far, #{covered} of #{@bounds.steps} steps covered." }
           end
 
-          # At once, and not only every few seconds: what follows can take all the memory there is.
+          # At once, and not only every few seconds: all these calls are made before the next state is reached.
           def trying(called, calls)
             return if calls <= MANY || !@many.add?(called)
 
             other = @others.first
-            warn "#{called} can be called in #{Levels.grouped(calls)} ways from one state, with the values that the search tries for each " \
-                 "input, and the search makes them all. This can take very long, and a lot of memory.\n" \
-                 "Next: press Ctrl-C to stop it#{", then check another module by its name, such as pnk check #{other.name}" if other}."
+            warn "The search makes #{Levels.grouped(calls)} calls of #{called} from one state, with inputs: #{Levels.grouped(@bounds.inputs)}. " \
+                 "This can take very long.\n" \
+                 "Next: press Ctrl-C to stop it, and lower inputs: in pinky.yml#{", or check another module by its name, such as pnk check #{other.name}" if other}."
           end
 
           def called(called, calls, seconds)
