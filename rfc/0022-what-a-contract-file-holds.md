@@ -7,14 +7,15 @@
 - **Amends:** RFC 0016 (which constants have their value in the contract file), RFC 0008 (the folder of the contract
   files is public, and which of their formats stay readable)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #224) · corrected the gaps: a constant that is assigned only on a condition
+  accepted 2026-12-29 (merged as PR #224) · corrected the Summary and the gaps: what the
+  code declares only on a condition (PR #301)
 
 ## Summary
 
-A contract file records the value of a constant only when the app's code writes that value out. Any other constant is
-listed by its name, so no constant's value gets in from outside the code. A value can still get in by other ways, such
-as a field's limit: see "The gaps". The files go in `contracts/`, one per module, such as `contracts/passes.json`.
-`pnk diff` keeps reading a format that existed only on `main`.
+A contract file records the value of a constant only when the app's code writes that value out. Any other constant
+that is assigned is listed by its name, so no constant's value gets in from outside the code. A value can still get in
+by other ways, such as a field's limit: see "The gaps". The files go in `contracts/`, one per module, such as
+`contracts/passes.json`. `pnk diff` keeps reading a format that existed only on `main`.
 
 No command writes these files yet. All three have to be settled before the first one does.
 
@@ -155,9 +156,9 @@ Three more conditions keep it safe:
 in this rule can leave a value out, but can't let one in from outside the code.
 
 **Every other constant of the module is recorded by its name alone,** whatever it holds, unless it is a class or a
-module. Once the constant is assigned, its name is there even when the value is `nil` or a hash. Otherwise the file would
-change from one machine to the next whenever such a value does. Two cases where it still can are in "The gaps". In the
-file it looks like this (the format is provisional):
+module. Once the constant is assigned, its name is there even when the value is `nil` or a hash. Otherwise the file
+would change from one machine to the next whenever such a value does. Some cases where it still can are in "The gaps".
+In the file it looks like this (the format is provisional):
 
 ```json
 {"name": "KEY", "value": "not written out in the code"},
@@ -193,9 +194,14 @@ as hashes and blocks, aren't in the file today and would be listed by name.
 `PIERS = ["North"]` and then `PIERS << ENV["PIER"] if ENV["PIER"]`, it is recorded with its value, `["North"]`, on a
 machine without `PIER`, and by its name alone on one that has it. The value of `PIER` itself never gets in.
 
-**So can a constant that is assigned only on a condition.** With `GUARDED = 5 if ENV["SK"]`, or the same inside an `if`, it is
-listed by its name on a machine that has `SK`, and it is missing from the file on one that hasn't. No value gets in.
-`PICKED = ENV["SK"] ? 5 : 6` is always assigned, so its name is in the file on both.
+**So can anything else that the code declares only on a condition.** A constant, a class, a call, a field, a guard or
+a rule is in the file only on a machine where the condition holds. With `GUARDED = 5 if ENV["SK"]`, the constant is
+listed by its name on a machine that has `SK`, and is missing on one that hasn't. For a call, an input, a guard or a
+rule, comparing the two files can report a breaking change or a weakening, although the code is the same.
+
+The same goes for a condition that decides what a constant holds, such as a class or a second value, or whether it is
+private or removed in an inner class. `PICKED = ENV["SK"] ? 5 : 6` is no such case: it is listed by its name on both
+machines.
 
 **The rule isn't extended to limits and sentences.** The comparison needs them: a tighter limit is a breaking change,
 and rules and guards are known by their sentences (RFC 0008). Pinky also doesn't know where a limit was written, so it
@@ -342,3 +348,6 @@ None that block acceptance.
   Design. No decision changed.
 - **The author,** writing that example, found that a list changed only when the environment has a value can make the
   file differ between machines. It is a named gap, and the rule is the same.
+- **The maintainer** found that a constant assigned only on a condition also makes the file differ. The print farm's
+  lead and the social network's lead found more such cases, for constants and for calls, inputs, guards and rules. The
+  gap now says what they have in common. The rule is the same.
