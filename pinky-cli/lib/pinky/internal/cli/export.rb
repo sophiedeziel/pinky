@@ -57,7 +57,7 @@ module Pinky
         def self.find(name)
           all = modules.flat_map do |mod|
             # escape: only a private method of the module knows its private constants.
-            mod.__send__(:inside).select { |one| mod.const_defined?(one, false) }.map { |one| mod.const_get(one, false) }
+            mod.__send__(:_inside).select { |one| mod.const_defined?(one, false) }.map { |one| mod.const_get(one, false) }
           end
           aggregates = all.select { |one| one.is_a?(Class) && one < Aggregate }
           found = aggregates.find { |one| one.name == name } and return found
