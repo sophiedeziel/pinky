@@ -63,6 +63,10 @@ module Pinky
 
           answer = ask(path)
           return if answer.is_a?(Prover::Unsatisfiable)
+
+          # An error after an unknown value was put into words: what would come after was never followed, whatever
+          # finding this path gives (#236).
+          @solver.stopped(path.with(outcome: outcome.written)) if outcome.is_a?(Prover::Raised) && outcome.written
           return outcome if outcome.is_a?(Prover::NoTranslation)
           return answer if answer.is_a?(Prover::Unsettled)
 

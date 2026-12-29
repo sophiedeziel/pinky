@@ -131,8 +131,9 @@ conversion once when the app loads.
 **What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
 thread is still loading when the check ends.
 
-**Where the proof stops following the code,** such as at a call that hands something to another thread, no other rule of
-that check reads proved: each reads searched at most, and still passes. A file that the code would load after that place
+**Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
+after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It
+still passes, unless the search never reached what it is about. A file that the code would load after that place
 was never read, and could change what the other rules rest on. The reason names the place. Taking out what stops the
 proof there brings proved back.
 

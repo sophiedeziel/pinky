@@ -56,16 +56,20 @@ module Pinky
           return if places.empty?
 
           others = places.size - 1
-          PinkyGap.new("Not proved: Pinky stopped following the code at #{places.first}" \
-                       "#{", and at #{Levels.counted(others, "other place")}" if others.positive?}. A file that the code would load " \
+          PinkyGap.new("Not proved: #{places.first}" \
+                       "#{", and there #{others == 1 ? "is" : "are"} #{Levels.counted(others, "other such place")}" if others.positive?}. A file that the code would load " \
                        "after that was never read, and could change what this rule rests on. This is a gap in Pinky, or code " \
                        "that the prover can't follow, so the rule still passes: taking out what stops the proof there brings proved back.")
         end
 
-        # Where a walk stopped, unless no values take that path.
+        # Where a walk stopped, or why one was never started, unless no values take that path.
         def place(path)
           outcome = path.outcome
-          outcome.location if outcome.is_a?(Prover::NoTranslation) && !@solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+          return unless outcome.is_a?(Prover::NoTranslation) && !@solver.ask(path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+
+          # An aggregate with its own way of being made is no place in the code, and what to change is that.
+          own = @aggregates.any? { |kind| kind.name == outcome.location }
+          own ? outcome.reason : "Pinky stopped following the code at #{outcome.location}"
         end
 
         def bounds_of(search)

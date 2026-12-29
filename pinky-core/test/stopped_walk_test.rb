@@ -208,6 +208,86 @@ class StoppedWalkTest < Minitest::Test
     end
   end
 
+  # storefront's: a number put into words doesn't stop the walk, and what follows raises for it, so that the rest is
+  # never followed: a file by that number, or a table that calls what loads one.
+  def test_an_error_after_a_number_was_put_into_words_is_a_stop
+    { "path" => ->(k) { require "no_such_file_#{k}" }, "fetch" => ->(k) { {}.fetch("k#{k}") } }.each do |way, work|
+      mod = app do
+        StoppedWalkTest.folder(self, rule: "filed is not negative", accept: :searched) do |add, filed|
+          add.define_method(:decide) do |input|
+            work.call(input.k) if input.k == 77
+            [filed.new(n: 0)]
+          end
+        end
+      end
+      other, = levels(mod).values_at("n is not negative")
+
+      assert_equal :searched, other.level, way
+      assert_match(/Pinky stopped following the code at .*stopped_walk_test\.rb/, other.reason, way)
+    end
+  end
+
+  # The same from a state that the search never reaches, where plain Ruby raises too: the step has an unconfirmed finding
+  # and no gap, so the check passes where the app accepts :searched.
+  def test_an_error_beside_an_unconfirmed_finding_is_a_stop
+    mod = app do
+      moved = const_set(:Moved, Class.new(Pinky::Event) { field :n, Integer })
+      StoppedWalkTest.folder(self, rule: "filed is not negative", accept: :searched) do |add, filed|
+        add.define_method(:decide) { |_input| [filed.new(n: 0)] }
+        folder = const_get(:Folder)
+        folder.evolve { on(moved) { |one, event| one.with(n: event.n) } }
+        tick = const_set(:Tick, Class.new(Pinky::Operation))
+        tick.changes folder
+        tick.emits moved
+        tick.define_method(:decide) do |one, _input|
+          {}.fetch("k#{one.n}") if one.n >= 50
+          [moved.new(n: one.n)]
+        end
+      end
+    end
+    mod.instance_variable_set(:@exposes, nil)
+    mod.exposes :open, :add, :tick
+    result = Pinky::Internal::Proof.run(mod)
+    other = result.levels.rules.find { |rule| rule.sentence == "n is not negative" }
+
+    assert_includes result.claims.flat_map(&:steps).flat_map(&:findings).map(&:kind), :unconfirmed
+    assert_equal :searched, other.level
+  end
+
+  # And in a look for what checks nothing, which alone walks a guard on an aggregate with no rules.
+  def test_an_error_in_a_guard_that_no_rule_walks_is_a_stop
+    mod = app do
+      StoppedWalkTest.folder(self) do |add, filed|
+        add.requires("the rate is there", refusal: :no) do |input|
+          {}.fetch("k#{input.k}") if input.k == 77
+          true
+        end
+        add.define_method(:decide) { |_input| [filed.new(n: 0)] }
+      end
+    end
+
+    assert_equal :searched, levels(mod).fetch("n is not negative").level
+  end
+
+  def test_an_aggregate_with_its_own_way_of_being_made_is_named_as_the_reason
+    mod = app do
+      StoppedWalkTest.folder(self) do |add, filed|
+        add.define_method(:decide) { |_input| [filed.new(n: 0)] }
+        folder = const_get(:Folder)
+        folder.invariant("filed is not negative") { |one| one.n >= 0 }
+        folder.define_method(:initialize) { |**values| super(**values) }
+        touched = const_set(:Touched, Class.new(Pinky::Event))
+        folder.evolve { on(touched) { |one, _| one } }
+        touch = const_set(:Touch, Class.new(Pinky::Operation))
+        touch.changes folder
+        touch.emits touched
+        touch.define_method(:decide) { |_, _| [touched.new] }
+      end
+    end
+
+    assert_match(/\ANot proved: .*::Folder has its own initialize, so the prover/, levels(mod).fetch("n is not negative").reason)
+  end
+
   def test_a_stop_in_one_check_says_nothing_about_another
     stopping = stopping()
     other = app

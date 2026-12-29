@@ -77,11 +77,14 @@ module Pinky
         def paths(*unknowns, &code)
           Exploration.paths(*unknowns, &code).each do |path|
             outcome = path.outcome
+            # In a look for what checks nothing, an error after an unknown value was put into words hides the rest as a
+            # stop does. The induction notes its own once Z3 has said that some values take the path (#236).
+            outcome = outcome.written if outcome.is_a?(Raised) && @about
             next unless outcome.is_a?(NoTranslation)
 
             @unsteady ||= outcome if outcome.unsteady
             # Whether any values take it is asked later: a walk may be inside a time limit, and a question to Z3 mustn't be.
-            stopped(path)
+            stopped(path.with(outcome:))
           end
         end
 
