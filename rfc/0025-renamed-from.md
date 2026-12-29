@@ -192,9 +192,9 @@ place among the parts, and what others take from it all follow `renamed_from`:
 
 ### The `part` line
 
-- **A line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the fare. A bare `part Sell`
-  still asks for `cents`, also when an earlier part answers `price`. Both warn, when the flow is first used, with the
-  whole line to write.
+- **While `renamed_from:` is there, a line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives
+  the fare. A bare `part Sell` still asks for `cents`, also when an earlier part answers `price`. Both warn, when the
+  flow is first used, with the whole line to write.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
 - **After the old name is gone,** a line that still says `cents:` for an input renames nothing, as any unknown name
   there does today. The flow then asks its caller for `price`, which `pnk diff` calls breaking. #278 may have such a
@@ -222,8 +222,20 @@ part TakeCopies, count: :wanted, copies: :wanted
 
 **So one input and one answer of a part may have the same name in the flow.** Today that line is refused. It holds for
 every `part` line, renamed or not, since the line has to go on loading once the old name is gone. Later parts then get
-the answer, as when the operation itself uses one name for both. Two inputs with one name, or two answers, stay
-refused.
+the answer, as when the operation itself uses one name for both. Two inputs with one name, or two answers, stay refused.
+
+**To give the input and the answer one new name,** rename them one after the other. The line for each step, with the
+flow above:
+
+| Step | The `part` line | What is stored |
+|---|---|---|
+| 1. The input is `count`, with `renamed_from: :copies` | `count: :wanted, copies: :wanted` | 7 |
+| 2. `renamed_from:` is removed, once nobody gives `copies` | the same | 7 |
+| 3. The answer is renamed to `count` too, in one change with the line | `count: :wanted` | 7 |
+
+Step 3 is breaking, as renaming an answer is today: `pnk diff` can't tell that it is the same value. With the line of
+step 2, the flow is refused when it loads. A flow with a bare `part TakeCopies` writes `count: :copies` from step 1
+on, and keeps it after step 3.
 
 ### An operation, a flow or a listing
 
@@ -245,10 +257,15 @@ breaking when a part now takes its value from another input, and breaking when `
 - **`pnk check` is to turn it on,** since a flow's `part` lines are read there.
 - **It never changes an answer.**
 
-### What is refused at load
+### What is refused
 
 - **The old name is still an input,** or still a call of the module: nothing was renamed.
 - **So two inputs can't each be renamed from the other.** An exchange takes a third name.
+- **The new name is already an answer of the operation.** One name on a `part` line would then rename both, and no
+  line could keep what the old one meant: `TakeCopies` would store 2 where it stored 7. The `Next:` line says to
+  choose another name for the input. This one is said when the operation is first used, like an input with the name of
+  its own id, since `answers` may be written after `input`. `pnk check` says it too, for
+  each operation that it checks.
 
 ### The search, the proof and the files
 
