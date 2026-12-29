@@ -78,17 +78,16 @@ class TimeLimitTest < Minitest::Test
   def test_what_the_code_answers_after_it_rescued_the_stop_is_dropped
     rescued = false
 
-    assert_nil(stopped { rescuing { rescued = true } })
-    assert rescued
+    # Again when the stop came before the code could rescue it.
+    assert_nil(stopped { rescuing { rescued = true } }) until rescued
   end
 
   # The hooks are on again by then: only Watch stops code that waits.
   def test_code_that_rescues_the_stop_and_then_waits_is_stopped
     rescued = false
 
-    with_longest_wait(0.2) { assert_nil(stopped { rescuing { (rescued = true) && wait_for_nothing } }) }
+    with_longest_wait(0.2) { assert_nil(stopped { rescuing { (rescued = true) && wait_for_nothing } }) until rescued }
     refute @waited_out
-    assert rescued
     assert_equal 0, hooks_on
   end
 
@@ -208,15 +207,22 @@ class TimeLimitTest < Minitest::Test
       define_method(:stop) { @waits = 0 and super().tap { done = true } }
       define_method(:wait) { |&ready| (@waits += 1) == 2 ? (sleep 0.001 until ended) : super(&ready) }
     end
-    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.5)
-    limit.singleton_class.prepend(late)
     on = nil
-    limit.run do
-      Exploration.paths(:a) { nil while true }
-    rescue Interrupt
-      ended = true
-      sleep 0.001 until done
-      on = hooks_on
+    walking = false
+    # Again when the time ran out before the walk started.
+    until on
+      limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + SECONDS)
+      limit.singleton_class.prepend(late)
+      limit.run do
+        Exploration.paths(:a) { (walking = true) && (nil while true) }
+      rescue Interrupt
+        ended = true
+        next unless walking
+
+        sleep 0.001 until done
+        on = hooks_on
+      end
+      ended = done = false
     end
 
     assert_equal 0, on
