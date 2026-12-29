@@ -2,5 +2,6 @@
 dependencies:
   - name: did_you_mean
   - name: objspace
+  - name: prism
   - name: securerandom
   - name: timeout
