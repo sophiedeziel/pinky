@@ -24,6 +24,79 @@ reads, and the caller still passes it. A form, API documentation and an agent's 
 
 ## Design
 
+### An example, from start to end
+
+The app that `pnk new` creates sells passes with prepaid rides. Say that it gets a web page, with a form to use some of
+them. `inputs` isn't built yet: what it gives here is what it will say.
+
+**What does the call take?** Someone about to write the form asks the module:
+
+```ruby
+Passes.inputs(:use_rides)
+# {pass_id: {type: Pinky::Id, of: "Passes::Pass"}, rides: {type: Integer, min: 1}}
+```
+
+**The form is built from the answer.** The person types a number of rides, and the page knows which pass it shows:
+
+```ruby
+def field(name, input)
+  return "#{name}: the #{input[:of]} that the page shows" if input[:type] == Pinky::Id
+
+  %(<input name="#{name}" type="number" min="#{input[:min]}">)
+end
+
+puts Passes.inputs(:use_rides).map { |name, input| field(name, input) }
+# pass_id: the Passes::Pass that the page shows
+# <input name="rides" type="number" min="1">
+```
+
+**The page then makes the call,** with a value for each of those names:
+
+```ruby
+pass = Passes.issue(rides: 10).value[:pass_id]
+Passes.use_rides(pass_id: pass, rides: 3).ok? # true
+```
+
+**A form written by hand is held to the call by a test.** `SENT` is what the page sends:
+
+```ruby
+class UseRidesFormTest < Minitest::Test
+  SENT = %i[pass_id rides]
+
+  def test_the_form_sends_what_the_call_takes
+    assert_equal Passes.inputs(:use_rides).keys.sort, SENT.sort
+  end
+end
+```
+
+The day `use_rides` takes one more input, this test fails, before a person's click is refused with `:invalid_input`.
+
+**A misspelled name raises,** and says what to do:
+
+```ruby
+Passes.inputs(:use_ride)
+# ArgumentError: Passes exposes no call use_ride. Did you mean use_rides?
+# Next: write one of the calls it exposes: issue, use_rides, show_pass.
+```
+
+The same example, as who asks whom:
+
+```mermaid
+sequenceDiagram
+  actor Person
+  participant Page as The page
+  participant Passes
+  Page->>Passes: inputs(:use_rides)
+  Passes-->>Page: pass_id, an id of Passes::Pass, and rides, a whole number from 1
+  Page-->>Person: a form that asks for rides
+  Person->>Page: 3
+  Page->>Passes: use_rides(pass_id: pass, rides: 3)
+  Passes-->>Page: ok
+  Note over Page,Passes: With the name misspelled
+  Page->>Passes: inputs(:use_ride)
+  Passes-->>Page: ArgumentError, and Next: write one of the calls it exposes
+```
+
 ### New names
 
 | Name | Meaning | Source |
@@ -101,6 +174,11 @@ None. A test that calls a private method can call `inputs` instead.
 
 - **Ruby's `Method#parameters`** answers the same question for a method, as a list of kinds and names. It can't serve
   here: a module's calls take `**values`, and it knows neither types nor limits.
+- **Sorbet** checks that code calls a method with the right types, before it runs and while it does. It
+  [doesn't know a method made with `define_method`](https://sorbet.org/docs/rbi), as a module's calls are, until a
+  signature is written or generated for it. Its runtime can be asked for such a signature, which has names and types, and
+  no limits such as `min: 1`. `inputs` answers from what the app has declared already, and checks no code. An app can
+  use both.
 - **The contract file** (#27, in #210) lists the same inputs for each call. `inputs` gives them without running a check.
 - **A throwaway sketch** of about 15 lines gave the three answers above, on a small ferry app from Pinky's own tests.
 
@@ -151,3 +229,8 @@ Both leads who reviewed it approve, and nothing blocks.
   - use `exposes` to ask whether a call exists, and where the suggested name comes from;
   - a limit that only a guard keeps isn't there;
   - an app's own `inputs` replaces Pinky's. It asked for no change there, and the gap is named.
+
+### After the reviews
+
+- **Sophie (decider)** asked for a code example of using what is proposed, for a call diagram, and how this differs from
+  Sorbet. Taken: the example and the diagram open the Design, and Sorbet is in Prior art. No decision changed.
