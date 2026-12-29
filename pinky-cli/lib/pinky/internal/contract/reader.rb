@@ -6,6 +6,9 @@ module Pinky
       # Reads a contract file. Everything in it must be what this version knows, with nothing missing and nothing more: a
       # part that is skipped would read as "no difference". Only a rule's level may be unknown, since that list is open (RFC
       # 0007), and comparing never counts it as a pass.
+      #
+      # What the writer leaves out when there is nothing to say, such as a limit, reads the same when it was taken out by
+      # hand. Where the rest of the file shows that it was there, it is an error too.
       class Reader
         # A key written twice, as after a bad merge: JSON would keep the last one and say nothing.
         class Keys < Hash
@@ -56,17 +59,26 @@ module Pinky
         def call(held)
           kind = one_of(held, "kind", %w[operation flow listing])
           only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? ["parts"] : []))
-          Call.new(name: text(held, "name"), kind:, to: one_of(held, "to", %w[everyone flows]),
-                   inputs: fields(held, "inputs"), answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
+          to = one_of(held, "to", %w[everyone flows])
+          inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
+          Call.new(name: text(held, "name"), kind:, to:, inputs:, answers: fields(held, "answers"), guards: list(held, "guards") { |guard| guard(guard) },
                    refusals: texts(held, "refusals"), parts: (list(held, "parts") { |part| part(part) } if kind == "flow"))
         end
 
-        def fields(held, name) = once(list(held, name) { |field| field(field) }, name) { |held| held.name }
+        # `searched` says that they are the inputs of a call that the search makes.
+        def fields(held, name, searched: false) = once(list(held, name) { |field| field(field, searched) }, name) { |held| held.name }
 
-        def field(held)
-          only(held, "a field", %w[name type of min max tried not_allowed])
-          Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
+        # The search gives every input of a call it makes a value, but for an id, and says which.
+        def field(held, searched)
+          tried = searched && held["type"] != "Pinky::Id"
+          only(held, "a field", %w[name type of min max] + (tried ? %w[tried not_allowed] : []))
+          wrong "the input #{held["name"]} doesn't say what was tried" if tried && !held.key?("tried")
+
+          field = Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
                     tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"))
+          wrong "the input #{field.name} has a value under not_allowed that its limits allow" if field.not_allowed&.any? { |value| field.allows?(value) }
+
+          field
         end
 
         def guard(held)
@@ -91,6 +103,10 @@ module Pinky
 
         def rule(held)
           only(held, "a rule", %w[on kind sentence level refusal accept because])
+          # Pinky expects more than :runtime of every rule, and the app says why it settles for less.
+          wrong "a rule is at the level runtime, and doesn't say that the app accepts it" if held["level"] == "runtime" && !held.key?("accept")
+          wrong "a rule accepts a lower level, and doesn't say why" if held.key?("accept") && !held.key?("because")
+
           Rule.new(on: text(held, "on"), kind: one_of(held, "kind", %w[invariant machine postcondition]), sentence: text(held, "sentence"),
                    level: text(held, "level"), refusal: text?(held, "refusal"), accept: text?(held, "accept"), because: text?(held, "because"))
         end
@@ -121,6 +137,8 @@ module Pinky
 
         def move(held)
           only(held, "a move", %w[event from to refusal])
+          wrong "a move has neither from nor to" unless held.key?("from") || held.key?("to")
+
           Move.new(event: text(held, "event"), from: text?(held, "from"), to: text?(held, "to"), refusal: text?(held, "refusal"))
         end
 

@@ -18,8 +18,8 @@ module Pinky
 
         def read: (held top) -> Contract
         def call: (held held) -> Call
-        def fields: (held held, String name) -> Array[Field]
-        def field: (held held) -> Field
+        def fields: (held held, String name, ?searched: bool) -> Array[Field]
+        def field: (held held, bool searched) -> Field
         def guard: (held held) -> Guard
         def part: (held held) -> Part
         def taken: (held held) -> Taken

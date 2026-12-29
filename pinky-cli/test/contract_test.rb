@@ -117,6 +117,74 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # Bookmarks name a door by a plain id, which may be of another kind. `Twice` paints the door of a bookmark two times,
+  # and `Fresh` one that it builds.
+  module Paints
+    extend Pinky::Module
+    exposes :keep, :build, :twice, :again, :fresh
+    exposes :follow, :paint, to: :flows
+
+    class Kept < Pinky::Event
+      field :door_id, Pinky::Id
+    end
+    class Built < Pinky::Event; end
+    class Painted < Pinky::Event; end
+
+    class Bookmark < Pinky::Aggregate
+      field :door_id, Pinky::Id
+      evolve { creates(Kept) { |event| new(door_id: event.door_id) } }
+    end
+
+    class Door < Pinky::Aggregate
+      field :coats, Integer
+      evolve do
+        creates(Built) { |_| new(coats: 0) }
+        on(Painted) { |door, _| door.with(coats: door.coats + 1) }
+      end
+    end
+
+    class Keep < Pinky::Operation
+      creates Bookmark
+      emits Kept
+      input { field :door_id, Pinky::Id }
+      def decide(input) = [Kept.new(door_id: input.door_id)]
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Follow < Pinky::Operation
+      reads Bookmark
+      answers :door_id
+    end
+
+    class Paint < Pinky::Operation
+      changes Door
+      emits Painted
+      def decide(_door, _input) = [Painted.new]
+    end
+
+    class Twice < Pinky::Flow
+      part Follow
+      part Paint
+      part Paint
+    end
+
+    class Again < Pinky::Flow
+      part Paint
+      part Paint
+    end
+
+    class Fresh < Pinky::Flow
+      part Build
+      part Paint
+      part Paint
+    end
+  end
+
   def check(mod, bounds: BOUNDS)
     search = Internal::Search.run(mod, bounds:)
     Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(mod, bounds:, levels: search))
@@ -231,6 +299,39 @@ class ContractTest < Minitest::Test
     assert_equal [%w[invalid_input not_found], %w[invalid_input not_found invalid_input]], [before, after].map(&:refusals)
   end
 
+  # RFC 0019: a part that changes an aggregate acts on the id it is given, and only one that creates gives a new one.
+  def test_an_id_that_a_part_changes_keeps_the_place_it_came_from
+    contract = contract(Paints)
+    source = ->(name) { call(contract, name).parts.last.takes.map { |taken| [taken.from.split("::").last, taken.input || [taken.part, taken.answer]] } }
+
+    assert_equal [["caller", "door_id"]], source["again"]
+    assert_equal [["Follow", [1, "door_id"]]], source["twice"]
+    assert_equal [["Build", [1, "door_id"]]], source["fresh"]
+  end
+
+  # The codes of a flow are those of real calls, in the order they are judged, with none that can't happen.
+  def test_the_refusals_of_a_flow_are_what_real_calls_answer
+    contract = contract(Paints)
+    refusals = ->(name) { call(contract, name).refusals.map(&:to_sym) }
+    # From another store, so neither is found in this one.
+    door, bookmark = Pinky.from_empty { Paints.build.value[:door_id].then { |id| [id, Paints.keep(door_id: id).value[:bookmark_id]] } }
+
+    Pinky.from_empty do
+      own = Paints.build.value[:door_id]
+      kept = ->(id) { Paints.keep(door_id: id).value[:bookmark_id] }
+      code = ->(answer) { answer.refusal&.code }
+
+      assert_equal [:invalid_input, :not_found, nil], [Paints.again(door_id: 1), Paints.again(door_id: door), Paints.again(door_id: own)].map(&code)
+      assert_equal %i[invalid_input not_found], refusals["again"]
+      # What isn't an id, a bookmark that isn't found, one of a bookmark, one of a door that isn't found, and one of a door.
+      calls = [1, bookmark, kept[kept[own]], kept[door], kept[own]].map { |id| Paints.twice(bookmark_id: id) }
+      assert_equal [:invalid_input, :not_found, :invalid_input, :not_found, nil], calls.map(&code)
+      assert_equal %i[invalid_input not_found invalid_input not_found], refusals["twice"]
+      assert_predicate Paints.fresh, :ok?
+      assert_equal %i[invalid_input], refusals["fresh"]
+    end
+  end
+
   def test_the_values_that_the_search_tried_for_each_input
     contract = contract(Shop)
 
@@ -300,6 +401,12 @@ class ContractTest < Minitest::Test
       "a rule twice" => change.() { |held| held["rules"] *= 2 }, "a call twice" => change.() { |held| held["calls"] *= 2 },
       "a limit that isn't a number" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = "1" },
       "a null" => change.() { |held| held["calls"][0]["inputs"][1]["min"] = nil },
+      "an input that says nothing was tried" => change.() { |held| held["calls"][0]["inputs"][1].delete("tried") },
+      "tried values of an id" => change.() { |held| held["calls"][0]["inputs"][0]["tried"] = [1] },
+      "tried values of an operation that only flows use" => change.() { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] },
+      "an allowed value that isn't" => change.() { |held| held["calls"][0]["inputs"][1]["not_allowed"] = [3] },
+      "an unaccepted runtime" => change.() { |held| held["rules"][0]["level"] = "runtime" },
+      "a level accepted for no reason" => change.() { |held| held["rules"][0]["accept"] = "searched" },
       "a key twice" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"')
     }
 
