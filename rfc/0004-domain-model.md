@@ -105,6 +105,26 @@ end
 If the ferry is full, `Board` refuses with `:full`, and the rides that `UseRides` had just taken are given back, because
 the flow is one transaction.
 
+A flow asks its operations one after the other, and one refusal undoes them all. Here, the pass has enough rides and the
+ferry is full:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Flow as BoardWithPass (flow)
+  participant Use as UseRides (in Passes)
+  participant Board as Board (in Crossings)
+  Caller->>Flow: a sailing, a pass, 2 passengers
+  Flow->>Use: the pass, 2 rides
+  Note over Use: The guards let it through.<br/>decide says which events happen.<br/>evolve gives the next state. The rules hold.
+  Use-->>Flow: accepted
+  Flow->>Board: the sailing, 2 passengers
+  Note over Board: A guard fails: not everyone has a place.<br/>decide never runs.
+  Board-->>Flow: refused with :full
+  Note over Flow: One transaction: nothing is stored,<br/>so the 2 rides are still on the pass.
+  Flow-->>Caller: refused with :full
+```
+
 ### Boundaries
 
 **Between modules.** A module shows the operations and flows it chooses to expose, and nothing else. Its states, its

@@ -305,12 +305,49 @@ The new ferry can be too small for those already aboard. The person decides that
   /\ too_small:: sailing[sailing_id].aboard <= capacity
 ```
 
-A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby. If its guard says `<`
-where the spec says `<=`, the report says so:
+A person approves the spec, and it is merged. In step 6, an agent writes `ChangeFerry` in Ruby, with its event, which is
+left out here:
+
+```ruby
+class ChangeFerry < Pinky::Operation
+  changes Sailing
+  emits FerryChanged
+  input { field :capacity, Integer, min: 1, max: 500 }
+
+  requires("the new ferry holds everyone aboard", refusal: :too_small) { |sailing, input| sailing.aboard <= input.capacity }
+  ensures("nobody aboard loses their place", refusal: :too_small) { |_before, after, _input| after.aboard <= after.capacity }
+
+  def decide(_sailing, input) = [FerryChanged.new(capacity: input.capacity)]
+end
+```
+
+If its guard says `<` where the spec says `<=`, the report says so:
 
 ```text
 change_ferry: the module refuses with :too_small, and the spec allows it
   from a sailing that is boarding, with capacity 1 and 1 aboard, given capacity: 1
+```
+
+**The design is corrected and approved before any Ruby is written,** and the code is then compared with it. The feature
+above, in order:
+
+```mermaid
+sequenceDiagram
+  actor Person
+  actor Agent
+  participant Pnk as pnk
+  participant TLC
+  Person->>Pnk: pnk spec Crossings, with ChangeFerry added
+  Pnk->>TLC: play every run, within the values of the .cfg, the shortest first
+  TLC-->>Pnk: Schedule, Board, ChangeFerry breaks Sailing_1
+  Pnk-->>Person: that run. Exit code 1
+  Person->>Pnk: pnk spec Crossings, with the line too_small
+  Pnk-->>Person: no rule is broken. Exit code 0
+  Note over Person,Agent: The person approves the spec, and it is merged.<br/>Then an agent writes the code.
+  Agent->>Pnk: pnk check, with ChangeFerry in Ruby
+  Pnk-->>Agent: the module refuses with :too_small, and the spec allows it
+  Agent->>Pnk: pnk check, with the guard corrected
+  Pnk-->>Agent: the row ChangeFerry is done
 ```
 
 **Extending a feature, from the requirement.** Later, the crew needs one place on each ferry. It is tempting to change
