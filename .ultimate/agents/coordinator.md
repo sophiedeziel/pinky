@@ -16,6 +16,8 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
   - run `.ultimate/scripts/check-pr.sh N` and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code before you say anything about the check;
   - never send a claim in the same tool round as the check behind it;
   - check code facts on `main` before stating them.
+- **Write a script, then run it** (Sophie, 2026-12-29): start it in the same command that writes it, or in a later step. Never
+  write and start it in two calls of one tool round: they run side by side, and the old or missing file runs.
 - **Focused tests while you build** (Sophie, 2026-12-29): after an edit, run only the tests of the files you changed
   (`bundle exec ruby -Itest <file>`). Run the full suite once, right before you push, and not after every edit.
 - **Never wait in a loop** (Sophie, 2026-12-29): no `sleep`, `until …; do`, `while …` or `--watch` to wait for something. Start a long
