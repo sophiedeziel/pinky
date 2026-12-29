@@ -360,11 +360,12 @@ class LoadAppTest < Minitest::Test
   end
 
   # --disable-gems, so that the Prism which ships with Ruby reads the files, and not the newer one of this bundle.
+  SHIPPED_PRISM = { flags: ["--disable-gems"], env: { "RUBYOPT" => nil, "RUBYLIB" => nil } }.freeze
+
   def test_a_constant_that_is_only_text_is_not_told_to_move
     ferry
     open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
     zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
-    shipped = { flags: ["--disable-gems"], env: { "RUBYOPT" => nil, "RUBYLIB" => nil } }
     moved = "Next: move MOST from app/passes/operations/zone.rb to the module's file"
     {
       "NOTE = <<~TEXT\n  MOST = 9 is what the old docs said\nTEXT\n#{zone}" => "Next: move the class in",
@@ -375,8 +376,42 @@ class LoadAppTest < Minitest::Test
       "MOST ||= 9\n#{zone}" => moved
     }.each do |holding, advice|
       open_module "app/passes/operations/zone.rb", "Passes", holding
-      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, advice, **shipped)
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, advice, **SHIPPED_PRISM)
     end
+  end
+
+  # `Order::MOST` asks Order for it, so moving a MOST that another class holds wouldn't help, for a class or a module.
+  def test_a_qualified_name_read_from_another_file_moves_nothing
+    ferry
+    open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  MOST = 9\n  reads Pass\nend\n"
+    { "Pass::MOST" => "Passes::Pass::MOST", "Shelf::MOST" => "Passes::Shelf::MOST" }.each do |read, missing|
+      module_file "Passes", "  exposes :issue, :show_pass\n  module Shelf\n  end\n"
+      open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = #{read}\n  reads Pass\nend\n"
+      assert_refused(/names #{missing}, which isn't loaded yet/, "Next: move the class in", **SHIPPED_PRISM)
+    end
+  end
+
+  def test_a_nested_class_s_own_constant_is_not_shared
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    nested = "class Zone < Pinky::Operation\n  class Row\n    MOST = 9\n  end\n  reads Pass\nend\n"
+    [["app/passes/operations/zone.rb", "module Passes\n#{nested}end\n"],
+     ["app/passes/operations/zone.rb", "module Passes\n  module Shelf\n    MOST = 9\n  end\n  class Zone < Pinky::Operation\n    reads Pass\n  end\nend\n"],
+     ["app/passes/operations/zone.rb", nested.sub("class Zone", "class Passes::Zone").sub("  reads Pass\n", "")]].each do |path, text|
+      write path, text
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/, "Next: move the class in", **SHIPPED_PRISM)
+    end
+    write "app/passes/operations/zone.rb", "class Passes::Zone < Pinky::Operation\n  MOST = 9\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb", **SHIPPED_PRISM)
+  end
+
+  # The file that sorts first only has it as text.
+  def test_the_file_that_assigns_the_constant_is_named
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MORE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/rename.rb", "Passes", "class Rename < Pinky::Operation\n  NOTE = <<~TEXT\n    MOST = 100\n  TEXT\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  MOST = 9\n  reads Pass\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb", **SHIPPED_PRISM)
   end
 
   def test_a_class_in_the_module_s_file_that_names_a_kind
