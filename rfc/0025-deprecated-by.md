@@ -366,8 +366,8 @@ None. No app has a contract file yet, and `deprecated_by` is new.
   [GraphQL](https://spec.graphql.org/draft/) has `@deprecated(reason: "Use `newField`.")`, and
   [Terraform](https://developer.hashicorp.com/terraform/plugin/sdkv2/best-practices/deprecations) a message on the old
   attribute. There the new name is only in a sentence. Here it is a name that Pinky can check and compare.
-- **GraphQL and Terraform want a required input made optional first.** Pinky's inputs are all required, and one input with two names
-  stays required.
+- **GraphQL and Terraform want a required input made optional first.** Pinky's inputs are all required, and one input
+  with two names stays required.
 - **[TypeSpec](https://typespec.io/docs/libraries/versioning/reference/decorators/)** marks the new one, with
   `@renamedFrom`, the version and the old name.
 
