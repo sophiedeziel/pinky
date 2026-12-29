@@ -32,7 +32,7 @@ module Pinky
           # What follows, since a large module takes hundreds of lines and its rules come last.
           def holds
             anyone, flows = @contract.calls.partition { |call| call.to == "everyone" }
-            [*some(anyone, "call", "that anyone can make"), *some(flows, "operation", "that only a flow can use"), *some(own_rules, "rule", "(#{levels})")]
+            [some(anyone, "call", "that anyone can make"), some(flows, "operation", "that only a flow can use"), some(own_rules, "rule", "(#{levels})")].compact
           end
 
           # How many there are, or nil for none.
