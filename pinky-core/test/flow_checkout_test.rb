@@ -131,6 +131,7 @@ class FlowCheckoutTest < Minitest::Test
 
       error = assert_raises(Pinky::Violation) { Shop.checkout_or_break(counter_id: counter, items: 1) }
 
+      assert_equal Pinky::Violation, error.class, "an app never sees a class of Pinky::Internal (#107)"
       assert_match(/broke the rule "the counter never moves"\.\nNext: ./, error.message)
       assert_equal 0, Shop.show_counter(counter_id: counter).value.fetch(:last)
       assert_equal 1, Shop.checkout(counter_id: counter, items: 1).value.fetch(:number), "the next call goes ahead"

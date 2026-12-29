@@ -25,6 +25,10 @@ desc "Check the types of every library (RFC 0010)"
 task :types do
   sh "bundle", "exec", "steep", "check", "--no-daemon", "--log-level=fatal"
   libraries.each { |library| Types.new(library).check }
+  # An app's type checker loads what sig/manifest.yaml lists, and nothing that the Steepfile names (#106). pinky-cli's
+  # signatures don't load this way yet.
+  sh "bundle", "exec", "rbs", "-r", "pinky-core", "validate"
+  sh "bundle", "exec", "rbs", "-r", "pinky-tla", "validate"
 end
 
 task default: :test

@@ -20,7 +20,8 @@ Each part keeps its own licence. Pinky's MIT licence doesn't cover this folder. 
 
 | Part | Licence | Text | Source code |
 |---|---|---|---|
-| TLA+ Tools | MIT | `TLA-MIT.txt` | <https://github.com/tlaplus/tlaplus> |
+| TLA+ Tools: `tlc2`, `tla2sany`, `pcal`, `tla2tex`, `util`, `model`, and two empty stand-ins for classes of Eclipse Xtext | MIT | `TLA-MIT.txt`, and `TLA-MIT-2019.txt`, which is the `License.txt` in the jar | <https://github.com/tlaplus/tlaplus> |
+| TLA+ Formatter 0.3.0, changed by the TLA+ Tools: `formatter` | Apache-2.0 | `CommonsMath-Apache-2.0.txt` | <https://github.com/tlaplus/tlaplus-formatter> |
 | Jakarta Mail 1.6.8 | EPL-2.0, or GPL-2.0 with the Classpath exception | `EPL-2.0.md`, `JakartaMail-NOTICE.md` | <https://github.com/eclipse-ee4j/mail> |
 | Eclipse LSP4J 0.21.1 | EPL-2.0 | `EPL-2.0.md`, `LSP4J-NOTICE.md` | <https://github.com/eclipse-lsp4j/lsp4j> |
 | JavaBeans Activation Framework 1.1 (Apache Geronimo) | Apache-2.0 | `CommonsMath-Apache-2.0.txt`, `Activation-NOTICE.txt` | <https://geronimo.apache.org/> |
@@ -29,5 +30,10 @@ Each part keeps its own licence. Pinky's MIT licence doesn't cover this folder. 
 | prettier4j 0.3.2 | Apache-2.0 | `CommonsMath-Apache-2.0.txt` | <https://github.com/opencastsoftware/prettier4j> |
 | JLine 3.25.0 | BSD-3-Clause | `JLine-BSD-3-Clause.txt` | <https://github.com/jline/jline3> |
 
-The jar itself doesn't name the licences of LSP4J, the Activation Framework, Gson and prettier4j. They were read in the
-jars that the release was built from, or in their pages on Maven Central.
+The jar itself doesn't name the licences of LSP4J, the Activation Framework, Gson, prettier4j and the TLA+ Formatter. They
+were read in the jars that the release was built from, on Maven Central, or in the project's repository. The formatter has
+no notice file.
+
+Every file in the jar was traced. Those of the other projects are the same bytes as in the jars that the release was
+built from. The rest have a source of that name in the TLA+ repository at the commit above, which wasn't built again to
+compare, or are written by the build itself: the manifest, and an empty `javamail.default.address.map`.
