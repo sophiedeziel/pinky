@@ -87,10 +87,12 @@ module Pinky
             end
           end
 
-          # A case that the proof found and no run confirms, for a rule that passes: nothing else would show it.
+          # A case that the proof found and no run confirms, for a rule that doesn't fail here: nothing else would show it.
           def unconfirmed(check)
             @verdict.unconfirmed.select { |one| one.check.equal?(check) }.map do |one|
-              "UNCONFIRMED: #{one.rule.sentence} (#{one.rule.on}) may break. It passes because the app accepts #{one.rule.accept.inspect}.\n#{indented(one.finding.message)}"
+              home = one.rule.on.name.to_s.rpartition("::").first
+              why = one.judged ? "It passes because the app accepts #{one.rule.accept.inspect}." : "#{home} is only linked, so this isn't judged here: pnk check #{home} does."
+              "UNCONFIRMED: #{one.rule.sentence} (#{one.rule.on}) may break. #{why}\n#{indented(one.finding.message)}"
             end
           end
 

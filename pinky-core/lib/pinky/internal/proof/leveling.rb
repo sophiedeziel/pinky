@@ -237,11 +237,11 @@ module Pinky
         def unaccepted(flow)
           # The search never calls a flow that isn't exposed, so no value it left out is the reason.
           next_step = if @exposed.include?(flow)
-                        stopped_text([flow])&.delete_suffix(".") || with_values("check its guards and its input's limits, or #{further([flow])}")
+                        stopped_text([flow]) || with_values("check its guards and its input's limits, or #{further([flow])}.", [flow])
                       else
-                        "expose it, so that the search calls it"
+                        "expose it, so that the search calls it."
                       end
-          "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
+          "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}"
         end
 
         # When no call of any operation that creates the aggregate gets past its guards, no aggregate exists, and its rules
@@ -307,7 +307,7 @@ module Pinky
         # When nothing exposed creates one, no bound and no value changes that.
         def to_create(creating)
           expose = "expose an operation or a flow that creates one"
-          (creating & (@called | @exposed)).empty? ? "#{expose}." : with_values("#{expose}, or #{further(creating)}.")
+          (creating & (@called | @exposed)).empty? ? "#{expose}." : with_values("#{expose}, or #{further(creating)}.", creating)
         end
 
         def never_reached
@@ -318,7 +318,7 @@ module Pinky
               leading = machine.moves.select { |move| move.to == status }.map(&:event)
               calls = emitting(kind, leading)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}."), cause(calls))
+                   stopped_text(calls) || with_values("check that an operation leads there and that its guards let a call through, or #{further(calls)}.", calls), cause(calls))
             end
           end
         end
@@ -326,7 +326,7 @@ module Pinky
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
             seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
-                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}."), cause([called]))
+                 stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}.", [called]), cause([called]))
           end
         end
 
@@ -338,7 +338,8 @@ module Pinky
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
                    stopped_text([operation], guard) ||
-                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it."),
+                   with_values("if it protects a rule, a run should show it refuse: #{further([operation])}.", [operation],
+                               last: " If nothing can make it refuse, remove it."),
                    cause([operation], guard))
             end
           end
@@ -354,7 +355,7 @@ module Pinky
               line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
               calls = emitting(kind, [move.event])
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}."), cause(calls))
+                   stopped_text(calls) || with_values("check that an operation emits #{event} from that status, or #{further(calls)}.", calls), cause(calls))
             end
           end
         end
@@ -377,7 +378,7 @@ module Pinky
 
         # The next step where no text is what stops the calls: with field limits only, it names `values:` first (RFC 0017).
         # `values:` changes integers alone, so it can't help where a text is.
-        def with_values(next_step) = @search.bounds.next_step(next_step)
+        def with_values(next_step, calls, last: "") = @search.bounds.next_step(next_step, bound: short_of(calls).any?, last:)
 
         # What the search calls to make one of these calls: itself, or each flow it is a part of.
         def ways(calls)

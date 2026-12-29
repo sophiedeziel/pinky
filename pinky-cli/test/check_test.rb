@@ -143,6 +143,63 @@ class CheckTest < Minitest::Test
     assert_code(1, /accept: :searched needs a reason/, "Passes")
   end
 
+  # Only the check of Cards judges its rule, and the case that no run confirms is said all the same (storefront, on #232).
+  def test_an_unconfirmed_case_of_a_linked_module_is_said
+    linked(", accept: :searched, because: \"a test\"", holds: "card.n != 1000")
+    said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. Cards is only linked, so this isn't judged here: pnk check Cards does\.$/, "Passes")
+
+    assert_match(/^The check passed, with .*1 unconfirmed case, listed above\./, said)
+    [[], ["Cards"]].each do |asked|
+      said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. It passes because the app accepts :searched\.$/, *asked)
+      assert_equal 1, said.scan("UNCONFIRMED").size
+    end
+
+    # With bounds of its own, Cards has a search beside that of Passes, and only its own judges the rule (chirp, on #242).
+    write("pinky.yml", "search:\n  modules:\n    Cards:\n      steps: 3\n")
+    said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. It passes because the app accepts :searched\.$/)
+    assert_equal [2, 1], [said.scan(/^  Searched up to \d steps/).size, said.scan("UNCONFIRMED").size]
+  end
+
+  # A linked rule that is a problem already isn't also a case that nobody judges (printfarm, on #242).
+  def test_a_linked_rule_that_is_a_problem_is_not_said_to_be_unconfirmed_too
+    linked(", accept: :searched", holds: "card.n != 1000")
+    said = assert_code(1, /^Problem 1\. A rule doesn't reach its level: n is allowed \(Cards::Card\)\n  accept: :searched needs a reason/, "Passes")
+
+    refute_match(/UNCONFIRMED|unconfirmed case/, said)
+    assert_match(/^The check failed: 1 problem,/, said)
+  end
+
+  # Only a flow calls UseRides, and its guard is wrong for 2, which field limits leave out (printfarm, on #242; RFC 0017).
+  def test_an_unconfirmed_case_of_an_operation_that_only_a_flow_calls_names_values
+    FileUtils.mkdir_p(File.join(@folder, "app/passes/flows"))
+    write("app/passes/flows/ride.rb", "module Passes\n  class Ride < Pinky::Flow\n    part UseRides\n  end\nend\n")
+    change(MODULE, "exposes :issue, :use_rides", "exposes :issue, :ride")
+    ["app/passes/operations/issue.rb", USE].each { |file| change(file, "min: 1", "min: 1, max: 9") }
+    change(USE, GUARD, "#{GUARD} || (input.rides == 2 && pass.rides_left == 1)")
+    change(AGGREGATE, "refusal: :not_enough_rides", "refusal: :not_enough_rides, accept: :searched, because: \"a test\"")
+    write("pinky.yml", "search:\n  values: field_limits\n")
+    said = assert_code(0, /^UNCONFIRMED: a pass never has fewer than zero rides left/)
+    assert_match(/correct the operation or its guards\. The search may give a flow no input that leads there: values: field_limits_and_samples for this module in pinky\.yml tries more\.$/, said)
+
+    # What it says to do shows the run.
+    write("pinky.yml", "search:\n  values: field_limits_and_samples\n")
+    assert_code(1, /2\. Passes\.ride\(pass_id: pass_1, rides: 2\)$/)
+    # With samples already, there is nothing to name.
+    change(USE, "input.rides == 2 && pass.rides_left == 1", "input.rides == 5 && pass.rides_left == 4")
+    write("pinky.yml", "search:\n  steps: 2\n")
+    refute_match(/values:/, assert_code(0, /^UNCONFIRMED/))
+  end
+
+  # With field limits set already, going back to samples isn't what leads out (storefront, on #232).
+  def test_with_field_limits_the_next_step_names_the_steps_first
+    write("pinky.yml", "search:\n  steps: 1\n  values: field_limits\n")
+    said = assert_code(0, /^Never seen/)
+
+    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries a few of those too, and the search may then go less far\.$/, said)
+    write("pinky.yml", "search:\n  steps: 2\n  values: field_limits\n")
+    refute_match(/no run had/, assert_code(0, /The check passed/))
+  end
+
   # The search of Cards stops at once, and that of Passes reaches what the proof found: it isn't unconfirmed any more.
   def test_a_case_that_another_search_reaches_fails_the_check
     linked(", accept: :runtime, because: \"a test\"")
@@ -253,7 +310,9 @@ class CheckTest < Minitest::Test
     said = assert_code(0, /^stopped early: at 3 states, before the search was finished$/)
 
     assert_match(/^  Next: to look further, raise states: in pinky\.yml\.$/, said)
-    assert_match(/^The check passed/, said)
+    # The same on every Ruby, since the calls are made in the order of exposes (#238).
+    assert_match(/^  no run had Passes::ShowPass accepted.*\n  no run had Passes::UseRides accepted/, said)
+    assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
   end
 
   def test_there_is_no_answer_without_something_to_check
@@ -362,6 +421,15 @@ class CheckTest < Minitest::Test
     said = assert_code(1, /^Problem 1\. A rule breaks: a pass never has fewer than zero rides left/)
 
     assert_match(%r{it read lib/lazy\.rb while it ran}, said)
+  end
+
+  # What is wrong with the linked module's rule is said, and not the missing answer in its place (#234).
+  def test_a_linked_accept_without_its_reason_is_said_beside_a_file_read_during_the_check
+    linked(", accept: :searched", holds: "card.n >= 1")
+    loads_during_the_proof
+    said = assert_code(1, /^Problem 1\. A rule doesn't reach its level: n is allowed \(Cards::Card\)\n  accept: :searched needs a reason, and because: is missing\.\n  Next: write why/, "Passes")
+
+    assert_match(%r{^No level in this report can be trusted: it read lib/lazy\.rb}, said)
   end
 
   # Two modules that no flow links are two searches in one process: the first reads the file, and the second finds it read.
