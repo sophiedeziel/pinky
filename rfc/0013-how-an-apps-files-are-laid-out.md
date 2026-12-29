@@ -9,7 +9,8 @@
 - **History:** draft 2026-12-25 · discussion 2026-12-25 (revised after the first round of comments,
   2026-12-25) · accepted 2026-12-25 (merged as PR #87) ·
   amended 2026-12-25 by RFC 0014 (a Pinky module outside `app/`) ·
-  amended 2026-12-25 by RFC 0015 (the established names, PR #109)
+  amended 2026-12-25 by RFC 0015 (the established names, PR #109) ·
+  amended 2026-12-28 by RFC 0016 (the folder `spec/`)
 
 ## Summary
 
@@ -67,6 +68,10 @@ app/
     operations/board.rb
     flows/board_with_pass.rb           # BoardWithPass, with its ensures
     listings/sailings_with_room.rb
+spec/                       # what Crossings must do, if it has a spec (RFC 0016). Never loaded.
+  CrossingsRequirements.tla # what the business needs
+  Crossings.tla             # the actions that keep it true
+  Crossings.cfg             # the values to try
 ```
 
 **The module's file** is the one a reviewer opens first. It holds `extend Pinky::Module`, `exposes`, and the plain Ruby
