@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../spaces"
+
 module Pinky
   module Internal
     class Proof
@@ -9,10 +11,13 @@ module Pinky
       class Unknowns
         # The longest text that is made to play a finding again.
         LONGEST = 100_000
-        # What a text is made of when the solver leaves it open: the first that the code doesn't ask about.
-        BLANK = [" ", "\t", "\n", "\v", "\f", "\r", "\0"].freeze
+        # What a text is made of when the solver leaves it open: spaces that `strip` takes, the NUL, which only it takes,
+        # spaces that only the pattern of spaces counts, and letters, which neither does.
+        # The space and the no-break space come first, as the ones that a person is likely to meet.
+        SPACE, WIDE_SPACE = [" ", "\u00A0", *Spaces::ALL].uniq.partition { |space| space.strip.empty? }.map(&:freeze)
+        NUL = "\0"
         LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
-        private_constant :BLANK, :LETTERS
+        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS
 
         def initialize(owner, fields)
           @fields = fields
@@ -42,11 +47,17 @@ module Pinky
         def plain(model, ids, conditions)
           @named.to_h do |name, field|
             integer = model.fetch(name)
-            [field.name, if field.type == String then text(integer, model.fetch(@characters.fetch(field)), conditions)
+            [field.name, if field.type == String then text(field, model, conditions) || (" " * integer)
                          elsif field.type == Id then id(integer, ids)
                          else integer
                          end]
           end
+        end
+
+        # Whether a text of the model is one that no real text can be made for: the code asks about each one that would do. What
+        # Z3 found then need not exist, as when the code lists every blank text of one character (#130).
+        def unmade?(model, conditions)
+          @named.any? { |name, field| field.type == String && model.fetch(name) <= LONGEST && !text(field, model, conditions) }
         end
 
         # Says that the unknowns are those of `state`, whose ids are all in `ids`.
@@ -85,25 +96,70 @@ module Pinky
           known.merge(characters)
         end
 
-        # The text of this length whose characters have this number. When no text has both, any other one of this length will
-        # do, blank or not as the number says.
-        def text(length, number, conditions)
+        # The text of this length whose characters have the number of the model. When no text has both, any other one of this
+        # length will do that answers the same to all that the code asked about the characters. Or nil.
+        def text(field, model, conditions)
+          name = @named.key(field)
+          length = model.fetch(name)
           return "" if length.zero?
 
+          characters = @characters.fetch(field)
+          number = model.fetch(characters)
           exact = Prover::SymbolicText.numbered(number)
           return exact if exact && exact.length == length
 
-          asked = conditions.flat_map { |condition| constants(condition) }
-          kind = number.negative? ? BLANK : LETTERS
-          kind.lazy.map { |character| character * length }.find { |text| !asked.include?(Prover::SymbolicText.number(text)) } || kind.fetch(0) * length
+          asked = conditions.select { |condition| about?(condition, characters) }
+          fits = lambda do |text|
+            values = model.merge(characters => Prover::SymbolicText.number(text))
+            asked.all? { |condition| value(condition, values) }
+          end
+          # Texts of one kind differ only in which known ones they are, and each question rules out one at most. So one more of
+          # each kind than the questions is enough.
+          kinds(length, number).lazy.flat_map { |texts| texts.first(asked.size + 1) }.find(&fits)
         end
 
-        # Every number in a term.
-        def constants(term)
+        # The texts of this length that can be made, one kind after another: made of one character, blank ones first when the
+        # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
+        # another, without a NUL or with one. Those after a NUL come first when the number leaves 1, which asks for them.
+        # The texts of one kind answer alike to all but which known ones they are.
+        def kinds(length, number)
+          blank = [SPACE, [NUL]]
+          other = [LETTERS, WIDE_SPACE]
+          made = (number.negative? ? blank + other : other + blank).map { |characters| characters.lazy.map { |character| character * length } }
+          return made if length < 2
+
+          between = WIDE_SPACE.lazy.map { |character| NUL + character * (length - 1) }
+          mixed = [SPACE.permutation(2).to_a, SPACE.product([NUL]) + [NUL].product(SPACE)].map do |pairs|
+            pairs.lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
+          end
+          number.abs % 3 == 1 ? [between, *made, *mixed] : [*made, between, *mixed]
+        end
+
+        def about?(term, name)
           case term
-          when Prover::Term::Constant then [term.value]
-          when Prover::Term::Application then term.arguments.flat_map { |argument| constants(argument) }
-          else []
+          when Prover::Term::Unknown then term.name == name
+          when Prover::Term::Application then term.arguments.any? { |argument| about?(argument, name) }
+          else false
+          end
+        end
+
+        # What a condition about the characters of a text comes to, with these values. SymbolicText asks nothing else of them.
+        def value(term, values)
+          case term
+          when Prover::Term::Unknown then values.fetch(term.name)
+          when Prover::Term::Constant then term.value
+          else
+            one, *rest = term.arguments.map { |argument| value(argument, values) }
+            case term.function
+            when :not then !one
+            when :and then [one, *rest].all?
+            when :or then [one, *rest].any?
+            when :abs then one.abs
+            when :mod then one % rest.fetch(0)
+            when :"=" then one == rest.fetch(0)
+            when :< then one < rest.fetch(0)
+            else one <= rest.fetch(0)
+            end
           end
         end
 
