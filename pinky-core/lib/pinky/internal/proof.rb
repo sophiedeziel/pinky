@@ -66,12 +66,14 @@ module Pinky
       #
       # What isn't seen:
       # - a second check in the same process, which finds the file read;
-      # - a data file, such as JSON, which is read without being compiled;
-      # - a file read by a thread that isn't done when the check ends;
+      # - a table filled from a data file, such as JSON or YAML, which is read without being compiled;
+      # - a text that is read and given to `eval`, and an instruction sequence that the app compiles itself;
+      # - a file that a thread began to `load` before the check, and a file read by a thread that isn't done when it ends;
+      # - a file that the code would require after the point where the prover stops following it (#236);
       # - a file read after a search given in `levels` was made;
-      # - a method or a table changed with no file read, as by `eval` or `define_method`, unless it is what Integer or
-      #   String stand on;
-      # - a method that lies to the prover, such as a Symbol#=== that changes its answer, and a refinement of Module#=== (#92).
+      # - a method or a table changed with no file read, unless it is what Integer or String stand on;
+      # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement
+      #   of Module#===, and turning Pinky's hook off (#92).
       def self.run(*modules, bounds: Search::BOUNDS, levels: bounds, solver: {})
         Ending.refused do
           # Pinky's own reading of the app comes first: an autoload that Pinky follows is no file that the app's code read.
@@ -101,7 +103,11 @@ module Pinky
       # The result of a check that read `file` while it ran, or else saw Integer or String change. What it found stays. No
       # claim is proved and no rule passes, since any of it may have been checked without what changed.
       def self.unanswered(result, file)
-        reason = "#{file ? "it read #{file}" : "Integer or String changed"} while it ran, so part of it was made without that"
+        reason = if file
+                   "it read #{file} while it ran, so part of it was made without that file"
+                 else
+                   "Integer or String changed while it ran, so part of it was made before that change"
+                 end
         next_step = if file
                       "require #{file} where the app loads its code, so that production has it too, and take out any line " \
                         "that loads it again while the code runs"

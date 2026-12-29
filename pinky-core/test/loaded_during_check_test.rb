@@ -156,7 +156,7 @@ class LoadedDuringCheckTest < Minitest::Test
     level, reason, = later_rule("", score, "require", own:, work: change)
 
     assert_equal "runtime", level
-    assert_match(/Integer or String changed while it ran/, reason)
+    assert_match(/Integer or String changed while it ran, .* before that change/, reason)
   end
 
   def test_a_file_that_was_read_before_the_check_counts_when_it_is_loaded_again
@@ -200,6 +200,35 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_equal ["false", "[:runtime]", "true", "violation"], said.first(4)
     assert_match(/\ANext: require .*lazy\.rb where the app loads its code, so that production has it too/, said[4])
     assert_match(/\[\[:counterexample, true\]/, said[5])
+  end
+
+  # chirp's three, each of which fails without one part of what hears a file.
+  def test_a_compiled_extension_that_is_read_late_leaves_no_answer
+    score = 'given == "archive" ? (require "zlib"; -1) : 0'
+    level, reason, = run_app(format(APP, type: "String", given: '"a"', score:, load: ""))
+
+    assert_equal "runtime", level
+    assert_match(/it read .*zlib.* while it ran/, reason)
+  end
+
+  def test_a_file_that_a_thread_loads_during_the_check_leaves_no_answer
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "lazy.rb")
+      File.write(path, "module Lazy\nend\n")
+      # The thread waits from before the check, and loads the file when the search first calls the code.
+      load = "Thread.new { sleep 0.001 until $wanted; load #{path.inspect}; $done = true }"
+      score = "(unless $done; $wanted = true; sleep 0.001 until $done; end; 0)"
+      level, reason, = run_in(folder, format(APP, type: "String", given: '"a"', score:, load:))
+
+      assert_equal "runtime", level
+      assert_match(/it read .*lazy\.rb while it ran/, reason)
+    end
+  end
+
+  def test_an_eval_under_a_new_file_name_each_time_is_no_file_read
+    score = '(eval("0", nil, "made_#{$made = $made.to_i + 1}.rb"); given.empty? ? 1 : 0)'
+
+    assert_equal ["proved", "kept"], run_app(format(APP, type: "String", given: '"a"', score:, load: "")).values_at(0, 2)
   end
 
   def test_the_apps_own_tracepoint_is_still_refused
