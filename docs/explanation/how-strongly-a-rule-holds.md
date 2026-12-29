@@ -1,0 +1,113 @@
+# How strongly a rule holds
+
+`pnk check` gives each rule of your app a **level**: how strongly it is known to hold. A rule is an `invariant`, a `machine`
+or an `ensures`. This page says what each level tells you, what lowers one, and when to accept less.
+
+## The three levels
+
+| Level | In the report | What is known | What could still go wrong |
+|---|---|---|---|
+| `:proved` | proved | No call can break it, whatever the values, after any number of calls. | Only what [Pinky trusts](#what-pinky-trusts). |
+| `:searched` | searched up to 5 steps, … | No run that the search played broke it. | A longer run, more aggregates, or a value that wasn't tried. |
+| `:runtime` | checked at runtime only | Every call checks it before anything is stored. | A user can be the first to find the bug. Their call raises `Pinky::Violation`. |
+
+**Every rule is checked at runtime,** also a proved one. A level says what is known before anyone calls.
+
+**"Searched" always comes with its bounds,** since they are part of what it says. "Searched up to 5 steps" says more than
+"searched up to 3 steps". The proof has no bounds.
+
+## Why the proof is stronger than the search
+
+The search plays real runs from an empty store, so whatever it finds really happens. But it can only play so many.
+
+The proof takes one call at a time. It asks: from any state that keeps the rules, can this call lead to one that doesn't? If
+no call can, and a new aggregate keeps the rules too, then no run can break them. This is **induction**, and it covers runs
+of any length.
+
+So a rule is as strong as its weakest call. If the proof can't follow one operation of an aggregate, the rule isn't proved,
+even when all the others are.
+
+[Every operation is a contract](every-operation-is-a-contract.md) compares the two checks, and says why you need both.
+
+## What Pinky expects
+
+The check fails when a rule is below the level that Pinky expects of it:
+
+| Rule | Expected |
+|---|---|
+| An `invariant`, a `machine`, or the `ensures` of an operation | `:proved` |
+| The `ensures` of a flow | `:searched`. Pinky can't prove one yet. |
+
+The second is a gap in Pinky, and not something for you to correct. The report says so.
+
+## What lowers a level
+
+| Cause | What the report says | What to do |
+|---|---|---|
+| The proof can't follow the Ruby, such as `digits` or `start_with?` | `The prover can't follow this code`, with the line | Write it another way, or accept the lower level. |
+| The proof can't settle the question, as with some multiplications of unknown numbers | `Not proved`, with the reason | Make the rule simpler, or accept the lower level. |
+| It finds a state that would break the rule, and no run reached it | `The search didn't reach that state` | See [A case isn't confirmed](../how-to/choose-the-bounds.md#a-case-isnt-confirmed). |
+| The rule is true whatever happens | `protects nothing` | Correct the rule, or remove it. |
+| The search never got to the rule, and the proof doesn't cover it either | `No run of the search accepted …`, or `created …` | See [Something was never seen](../how-to/choose-the-bounds.md#something-was-never-seen). |
+
+The first three leave a rule searched at most. The last two leave it checked at runtime only, since nothing else looked at
+it.
+
+**One cause can touch several rules.** Where the proof stops following the code of an operation, every rule that the
+operation could break is affected. So correct the first problem, and run the check again.
+
+## Accepting a lower level
+
+Sometimes the code is right, the rule is right, and the proof still can't follow. You can then settle for less, beside the
+rule:
+
+```ruby
+invariant("the digits of a card's number add up to a multiple of 10", refusal: :wrong_number,
+          accept: :searched, because: "the proof can't follow digits") { |card| card.number.digits.sum % 10 == 0 }
+```
+
+- **`accept:` is the lowest level that you accept.** The check fails if the rule drops below it.
+- **`because:` is the reason.** It is required, and the check prints it. It is for the next person, who has to judge
+  whether it still holds.
+
+**Why it is in the code, and not a setting:** you give up something about one rule. Whoever reads the rule should see it
+there, and so should whoever reviews the change.
+
+**It lowers nothing by itself.** The rule still gets the highest level that it can reach. If it is proved one day, the check
+says to remove the two options.
+
+**Try something else first.** A lower level accepted to quiet the check can hide a real bug:
+
+- For an unconfirmed case, a missing invariant is more likely than a limit of the proof.
+- Often the same condition can be written with `+`, `-`, `*`, `/`, `%` and comparisons, which the proof follows.
+- `accept: :runtime` says that neither check has to look at the rule. Test it yourself then.
+
+## What Pinky trusts
+
+Even "proved" rests on a few things that Pinky doesn't check:
+
+- **Your code has no side effects.** Guards, `decide`, `evolve`, rules and the methods they use must depend only on what
+  they are given. The search and the proof run that code before any user calls, and take for granted that it does the same
+  thing later.
+- **You wrote the rule that you meant.** Nothing checks a rule that isn't there.
+- **Z3, Pinky's translation of Ruby, and the store** work as they should.
+
+The first one is up to you. This guard reads a global variable:
+
+```ruby
+requires("the pass has enough rides", refusal: :not_enough_rides, next: "Buy more rides.") do |pass, input|
+  input.rides <= pass.rides_left || !!$promo
+end
+```
+
+`$promo` isn't set during the check, so "a pass never has fewer than zero rides left" reads as proved. In production,
+something sets it, a call uses 5 rides of a pass that has 1, and it raises `Pinky::Violation`. The clock, a random number, a
+file or an environment variable do the same. Pass such a value as an input instead: the search and the proof then try it.
+
+## Read more
+
+- [`accept:` and `because:`](../reference/keywords.md#accept-and-because), in the reference
+- [Choose the bounds of the search](../how-to/choose-the-bounds.md)
+- [RFC 0004](../../rfc/0004-domain-model.md): the levels
+- [RFC 0007](../../rfc/0007-verification.md): how the search and the proof give them
+- [RFC 0008](../../rfc/0008-public-surface.md): accepting a lower level

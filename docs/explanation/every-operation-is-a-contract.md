@@ -125,6 +125,7 @@ takes the NUL, which isn't a space. `!name.strip.empty?` is followed too, but a 
 
 ## Read more
 
+- [How strongly a rule holds](how-strongly-a-rule-holds.md): what "proved" and "searched" tell you, and what lowers a level
 - [The keywords of an app](../reference/keywords.md): each one's arguments, and what it refuses
 - [RFC 0004](../../rfc/0004-domain-model.md): aggregates, operations, guards and rules
 - [RFC 0007](../../rfc/0007-verification.md): the search and the proof
