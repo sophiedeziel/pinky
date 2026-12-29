@@ -13,7 +13,7 @@ class DocsExamplesTest < Minitest::Test
 
   def test_each_ruby_example_is_in_the_app
     require "#{APP}/app"
-    files = Dir["#{APP}/app/**/*.rb"].map { |file| lines(File.read(file)) }
+    files = Dir["#{APP}/app/**/*.rb"].sort.to_h { |file| [file.delete_prefix("#{ROOT}/"), lines(File.read(file))] }
     page = File.read("#{ROOT}/#{PAGE}")
     blocks = page.to_enum(:scan, /^```ruby\n(.*?)^```/m).map { [page[0...$~.begin(0)].count("\n") + 1, $1] }
     # An example that the line above doesn't read, such as an indented one, would never be checked.
@@ -26,9 +26,14 @@ class DocsExamplesTest < Minitest::Test
     refute_empty code
     cut = code.reject { |_, block| Prism.parse_success?(block) }
     assert_empty cut.map { |line, block| "#{PAGE}:#{line}: #{block.lines.first.strip}" }, "These examples aren't whole"
-    lost = code.reject { |_, block| wanted = lines(block); files.any? { |file| file.each_cons(wanted.size).include?(wanted) } }
-    assert_empty lost.map { |line, block| "#{PAGE}:#{line}: #{block.lines.first.strip}" }, "These examples aren't in #{APP.delete_prefix("#{ROOT}/")}.\n" \
-      "Next: make the same change in the app's file, or correct the page"
+    lost = code.reject { |_, block| wanted = lines(block); files.values.any? { |file| file.each_cons(wanted.size).include?(wanted) } }
+    # The file to change is most likely the one that has the most of the example's lines, and its first one if two have as many.
+    told = lost.map do |line, block|
+      wanted = lines(block) - ["end"]
+      file, has = files.max_by { |_, has| [(wanted & has).size, has.include?(wanted.first) ? 1 : 0] }
+      "#{PAGE}:#{line}: #{block.lines.first.strip}\n  Next: make the same change in #{wanted.intersect?(has) ? file : "the app's file"}, or correct the page."
+    end
+    flunk "These examples aren't in #{APP.delete_prefix("#{ROOT}/")}:\n#{told.join("\n")}" if told.any?
 
     Pinky.from_empty do
       sailing = Crossings.schedule(name: "Morning", capacity: 4).value[:sailing_id]
