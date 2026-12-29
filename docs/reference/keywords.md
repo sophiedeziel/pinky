@@ -155,8 +155,8 @@ invariant("no more passengers are aboard than the ferry carries", refusal: :full
           next: "Choose a later sailing.") { |sailing| sailing.aboard <= sailing.capacity }
 ```
 
-**Refuses:** a missing sentence or block, and the same sentence twice in one aggregate. A block that gives anything other
-than `true` or `false` raises `Pinky::Violation` during the call.
+**Refuses:** a blank sentence, a missing block, and the same sentence twice in one aggregate. A block that gives anything
+other than `true` or `false` raises `Pinky::Violation` during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
 
@@ -381,7 +381,7 @@ The second says the opposite of what it means.
 
 **Refuses:**
 
-- a missing sentence, `refusal:` or block, and the same sentence twice in one operation;
+- a blank sentence, a missing `refusal:` or block, and the same sentence twice in one operation;
 - `accept:` and `because:`, which are for rules;
 - (first use) a block that asks for more values than it gets.
 
@@ -394,6 +394,9 @@ A block that gives anything other than `true` or `false` raises `Pinky::Violatio
 Names every event that `decide` may give.
 
 **Arguments:** one event class or more.
+
+**The order can matter.** When none of the events may happen in the current status, the first one gives the refusal: its own
+`refusal:` and `next:` in the [machine](#on-in-a-machine), or else the machine's.
 
 **Example:** `emits PassengersBoarded`
 
@@ -455,7 +458,7 @@ end
 
 **Refuses:**
 
-- a missing sentence or block, and the same sentence twice in one operation;
+- a blank sentence, a missing block, and the same sentence twice in one operation;
 - (first use) a block that asks for more values than it gets;
 - (first use) any, in an operation that `reads`.
 
@@ -556,8 +559,8 @@ Declares a rule about the whole flow. It is checked after the last part, and nev
 `after` hold each aggregate under its id's name in the flow, without `_id`: `after.sailing`. An aggregate that the flow
 creates is `nil` in `before`.
 
-**Of another module's aggregate,** the block sees only what that module's reads answer, those it exposes to everyone. Here,
-`before.pass.rides_left` works because `Passes` exposes `show_pass`.
+**Of another module's aggregate,** the block sees only what that module's operations that `reads` answer, those it exposes to
+everyone. A listing doesn't count. Here, `before.pass.rides_left` works because `Passes` exposes `show_pass`.
 
 **Give it a `refusal:` when a guard keeps it:** the code of that guard. Otherwise `pnk check` may call the guard too strict.
 See [`refusal:`](#refusal).
@@ -566,7 +569,7 @@ See [`refusal:`](#refusal).
 
 **Refuses:**
 
-- a missing sentence or block, and the same sentence twice in one flow;
+- a blank sentence, a missing block, and the same sentence twice in one flow;
 - (first use) a block that asks for more than three values;
 - (first use) a rule about another module's aggregate that no exposed read answers about.
 
@@ -631,7 +634,11 @@ A code for programs, which the caller reads as `answer.refusal.code`.
 
 **On a guard or a machine,** it is the code of the refusal. **On a rule,** it says which guards keep the rule: those that
 refuse with the same code. `pnk check` uses it to find a guard that is too strict: one that refuses a call that would have
-broken no rule with its code. A guard on an operation that `reads` isn't judged this way, since a read can't break a rule.
+broken no rule with its code. Two guards need no rule with their code:
+
+- one that keeps a value within a field's `min:` or `max:`;
+- one on an operation that `reads`, when it is called on its own. As a part of a flow, it is judged: give the flow an
+  [`ensures`](#ensures-in-a-flow) with its code.
 
 **Takes:** a Symbol of your choice.
 
