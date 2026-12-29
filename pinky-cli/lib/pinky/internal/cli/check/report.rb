@@ -122,7 +122,7 @@ module Pinky
             # When every rule passes and a file can't be written, they were compared.
             return ["The check has no answer.#{created}", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
 
-            "The check passed#{to_look_at}.#{created}#{recorded}"
+            "The check passed#{to_look_at}.#{created}#{recorded}#{one_module}"
           end
 
           # A missing file fails nothing, since it hid nothing (RFC 0010).
@@ -139,6 +139,12 @@ module Pinky
             did = [*("created #{list(files.created)}" if files.created.any?), *("updated #{list(files.updated)}" if files.updated.any?),
                    *("removed #{list(files.removed)}, since #{files.removed.size == 1 ? "its module is" : "their modules are"} gone" if files.removed.any?)]
             " #{sentence(did.join("; "))}. #{files.stale? ? "Review what changed there, and commit" : "Commit"} #{Contract::Files::FOLDER}/ with your code."
+          end
+
+          # With MODULE, the files of the others may be out of date (storefront, #290).
+          def one_module
+            others = App.modules - @verdict.checks.flat_map(&:modules)
+            " The contract and the signatures of #{list(others.map(&:name))} weren't compared with the code: pnk check without a name does that." if others.any?
           end
 
           # A reader mustn't take "passed" for "everything was tried".

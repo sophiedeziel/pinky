@@ -36,7 +36,13 @@ module Pinky
         paths = modules.map { |mod| files.path(mod.name.to_s) }
         files.check_folders(paths)
         other = paths.find { |path| files.there?(path) && !ours?(files, path) }
-        Internal.misdeclared "#{other} isn't a file that Pinky wrote, and Pinky writes one there", "move it to sig/, or remove it." if other
+        return unless other
+
+        # Marks further down are written over, since the file still starts as Pinky's.
+        if files.plain?(other) && files.read(other).start_with?("<<<<<<< ")
+          Internal.misdeclared "#{other} has the marks of a merge conflict", "remove it: a check that passes writes it again."
+        end
+        Internal.misdeclared "#{other} isn't a file that Pinky wrote, and Pinky writes one there", "move it to sig/, or remove it."
       end
 
       # The files that Pinky wrote for modules which aren't among these, the whole app's. Compared as files, since a disk may

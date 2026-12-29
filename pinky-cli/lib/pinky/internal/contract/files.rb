@@ -26,13 +26,21 @@ module Pinky
         # gone is removed.
         def update(checks, modules, whole:)
           before = check(modules)
-          written = Contract.write(checks, before:, folder: @folder).to_h { |name, contract| [@files.path(name), contract.to_s] }
+          written = Contract.write(checks, before:, folder: @folder).to_h { |name, contract| [@files.path(name), readable(contract.to_s, name)] }
           gone = (before.keys - modules.map { |mod| mod.name.to_s }).map { |name| @files.path(name) } if whole
           # A module with another name can have the same file, as PdfExport has after PDFExport.
           @files.update(written, removed: gone.to_a - written.keys)
         end
 
         private
+
+        # The next check reads this text before it runs, so one that can't be read would stop every check from then on.
+        def readable(text, name)
+          Contract.read(text, name) && text
+        rescue Unreadable => e
+          Internal.misdeclared "the contract of #{name} would be one that Pinky can't read back (#{e.message.lines.first.to_s.chomp.delete_suffix(".")})",
+                               "report this to Pinky: it is a bug in Pinky, not in the app."
+        end
 
         # The module that a file is of, and its text.
         def known(path)

@@ -13,6 +13,7 @@ module Pinky
 
         private
 
+        def readable: (String text, String name) -> String
         def known: (String path) -> [String, String]
       end
     end

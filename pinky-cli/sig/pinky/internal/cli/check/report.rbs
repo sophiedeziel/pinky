@@ -23,6 +23,7 @@ module Pinky
           def not_proved: (Checked check) -> Array[String]
           def created: () -> String?
           def recorded: () -> String?
+          def one_module: () -> String?
           def to_look_at: () -> String?
           def unconfirmed: (Checked check) -> Array[String]
           def problems: () -> Array[String]

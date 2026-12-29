@@ -152,6 +152,17 @@ class CheckTest < Minitest::Test
     end
   end
 
+  # storefront, #290.
+  def test_a_signature_file_with_a_merge_conflict_on_its_first_line_is_to_be_removed
+    assert_code(0, /The check passed/)
+    ours = read(PASSES)
+    write(PASSES, "<<<<<<< HEAD\n#{ours}=======\n#{ours}>>>>>>> theirs\n")
+    assert_code(2, %r{\Asig/pinky/passes\.rbs has the marks of a merge conflict\.\nNext: remove it: a check that passes writes it again\.$})
+    FileUtils.rm(File.join(@folder, PASSES))
+    assert_code(0, /The check passed/)
+    assert_equal ours, read(PASSES)
+  end
+
   # What is behind a link may be another app's.
   def test_nothing_is_written_or_removed_through_a_folder_that_is_a_link
     Dir.mktmpdir do |other|

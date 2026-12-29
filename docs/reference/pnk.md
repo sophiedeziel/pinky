@@ -182,7 +182,7 @@ Next: review the change in Problem 1, then run pnk check again.
 - **A check that finds another problem, or has no answer, writes nothing.** The report then says that the signatures weren't
   compared, so they may be out of date. Correct the other problem first.
 - **With `MODULE`,** only that module's file is compared and written, and none is removed. The files of the other modules
-  may then be out of date, and the check doesn't say so. Run `pnk check` without `MODULE` before Steep.
+  may then be out of date, and the last lines name those modules. Run `pnk check` without `MODULE` before Steep.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
 - **When a file can't be written,** such as on a full disk, the exit code is 2. If some files had changed before that, the

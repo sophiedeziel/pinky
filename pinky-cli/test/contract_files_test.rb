@@ -107,9 +107,10 @@ class ContractFilesTest < Minitest::Test
 
   def test_a_check_of_one_module_writes_its_file_and_removes_none
     cards
-    check(0, "Passes")
+    said = check(0, "Passes")
+    assert_match(/The contract and the signatures of Cards weren't compared with the code: pnk check without a name does that\.$/, said)
     assert_equal ["passes.json"], Dir.children(path("contracts"))
-    check(0)
+    refute_match(/compared/, check(0))
     kept = read("contracts/cards.json")
     FileUtils.rm_r([path("app/cards"), path("app/cards.rb"), path("sig/pinky/cards.rbs")])
     check(0, "Passes")
@@ -139,8 +140,11 @@ class ContractFilesTest < Minitest::Test
   # As after a merge that both sides changed the file in.
   def test_a_file_with_merge_marks_is_said_with_what_to_do
     check(0)
-    write(FILE, read(FILE).sub("  \"calls\"", "<<<<<<< HEAD\n  \"calls\""))
+    ours = read(FILE)
+    write(FILE, ours.sub("  \"calls\"", "<<<<<<< HEAD\n  \"calls\""))
     assert_match(/The contract file of Passes can't be read: .*\nNext: take the file from the commit/m, check(2))
+    write(FILE, ours)
+    refute_match(/contracts/, check(0))
   end
 
   def test_nothing_is_written_through_a_link
@@ -176,6 +180,30 @@ class ContractFilesTest < Minitest::Test
 
     assert_equal [3, false], [search.states, search.exhausted]
     assert_operator search.steps_covered, :<, search.steps
+  end
+
+  # Every check reads the files before it runs, so one that can't be read would stop them all. A search that left inputs out
+  # and covered every step is such a one, until the file has a place for what was left out (RFC 0023, #233).
+  def test_a_contract_that_could_not_be_read_back_is_not_written
+    write("contracts/keep.txt", "")
+    out, status = Open3.capture2e(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+      require "pinky-cli"
+      require "pinky/internal/proof"
+      require "./app.rb"
+      internal = Pinky::Internal
+      proof = internal::Proof.run(Passes, bounds: internal::Search::BOUNDS.with(steps: 2))
+      levels = proof.levels.with(search: proof.levels.search.with(exhausted: false))
+      check = internal::Contract::Check.new(modules: [Passes], search: proof.search.with(exhausted: false), proof: proof.with(levels:))
+      begin
+        internal::Contract::Files.new(Dir.pwd).update([check], [Passes], whole: true)
+      rescue ArgumentError => e
+        puts e.message
+      end
+    RUBY
+
+    assert status.success?, out
+    assert_match(/\Athe contract of Passes would be one that Pinky can't read back .*\nNext: /, out)
+    assert_equal ["keep.txt"], Dir.children(path("contracts"))
   end
 
   def test_two_modules_that_would_share_a_file_are_refused_before_the_search
