@@ -181,7 +181,11 @@ module Pinky
         end
 
         def unaccepted(flow)
-          next_step = @exposed.include?(flow) ? stopped_text([flow])&.delete_suffix(".") || "check its guards and its input's limits, or #{further([flow])}" : "expose it, so that the search calls it"
+          next_step = if @exposed.include?(flow)
+                        stopped_text([flow])&.delete_suffix(".") || "check its guards and its input's limits, or #{further([flow])}"
+                      else
+                        "expose it, so that the search calls it"
+                      end
           "No run of the search accepted #{flow}, so it never checked this rule, #{@bounds.words}.\nNext: #{next_step}."
         end
 
@@ -251,8 +255,9 @@ module Pinky
 
             machine.statuses.reject { |status| @coverage.statuses.include?([kind, status]) }.map do |status|
               leading = machine.moves.select { |move| move.to == status }.map(&:event)
+              calls = emitting(kind, leading)
               seen(:never_reached, kind, status, "no run brought #{article(kind)} to the status #{status}",
-                   stopped_text(emitting(kind, leading)) || "check that an operation leads there and that its guards let a call through, or #{further(emitting(kind, leading))}.")
+                   stopped_text(calls) || "check that an operation leads there and that its guards let a call through, or #{further(calls)}.")
             end
           end
         end
@@ -271,7 +276,8 @@ module Pinky
             silent = operation.guards.reject { |guard| @coverage.refused.include?([operation, guard]) || @vacuity.keeps_a_rule?(operation, guard) }
             silent.map do |guard|
               seen(:never_refuses, operation, guard, "the guard #{guard.sentence.inspect} of #{operation} never refused a call",
-                   stopped_text([operation], guard) || "if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it.")
+                   stopped_text([operation], guard) ||
+                   "if it protects a rule, a run should show it refuse: #{further([operation])}. If nothing can make it refuse, remove it.")
             end
           end
         end
@@ -284,8 +290,9 @@ module Pinky
             machine.moves.reject { |move| @coverage.moves.include?([kind, move]) }.map do |move|
               event = move.event.name.to_s.split("::").last
               line = "on #{event}#{", from: :#{move.from}" if move.from}#{", to: :#{move.to}" if move.to}"
+              calls = emitting(kind, [move.event])
               seen(:never_moves, kind, move, "no run took the line `#{line}` of #{kind}'s machine",
-                   stopped_text(emitting(kind, [move.event])) || "check that an operation emits #{event} from that status, or #{further(emitting(kind, [move.event]))}.")
+                   stopped_text(calls) || "check that an operation emits #{event} from that status, or #{further(calls)}.")
             end
           end
         end
