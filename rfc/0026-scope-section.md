@@ -75,7 +75,7 @@ whether the passengers will be told, since #412 says so.
 |---|---|---|
 | **In scope** | What this RFC decides | That the Design settles each item |
 | **Out of scope** | What the RFC could reasonably cover and doesn't, each with its reason | Nothing. It may come one day, or never |
-| **Follow up** | What we mean to do later, each with its issue | That it is meant to be done. Not when, and not how |
+| **Follow up** | What we mean to do later, each with its issue before the RFC is accepted | That it is meant to be done. Not when, and not how |
 
 - **All three are always there.** "None" is a valid answer for Out of scope and Follow up.
 - **An item is out of scope only if a reader could expect it.** "It doesn't make Pinky slower" isn't one.
@@ -164,4 +164,6 @@ agrees with the three points that go past Sophie's words. Sophie merged that ver
 - **A gap that we mean to close had two homes** (a to-do app's lead, and a shop's lead agrees). Taken: it stays in
   Design, and is a follow up too.
 - **"Later" could be given as a reason, to avoid the issue** (a shop's lead). Taken.
+- **The deadline of a follow up's issue was only under What it costs** (a shop's lead). Taken: the three lists, RFC
+  0001 and the template say it.
 - **Is building the RFC a follow up?** (a shop's lead). No, and the text now says so.
