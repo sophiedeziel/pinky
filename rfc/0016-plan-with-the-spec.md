@@ -12,7 +12,8 @@
   issues; revised 2026-12-28, after her second review; revised 2026-12-28, after her third review and the adversarial
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
-  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out)
+  #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`)
 
 ## Summary
 

@@ -17,6 +17,7 @@
   amended 2026-12-29 by RFC 0020 (what a caller passes) ·
   amended 2026-12-29 by RFC 0021 (`pnk help`) ·
   amended 2026-12-29 by RFC 0022 (which constants a contract file records, and where the files go) ·
+  amended 2026-12-29 by RFC 0023 (a call that is tried in part) ·
   amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
