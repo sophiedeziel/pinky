@@ -184,6 +184,9 @@ module Pinky
                    "correct or remove #{rules.size == 1 ? "it" : "one of them"}.")]
         end
 
+        # What the block gives, or nil when it takes longer than one guard may.
+        def in_guard_time(&) = in_time(now + GUARD_SECONDS, &)
+
         private
 
         # Whether it is shown that the code gives `answer` for every value that these unknowns may have. It runs once for
