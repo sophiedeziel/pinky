@@ -34,7 +34,7 @@
           "takes": [
             {"name": "sailing_id", "from": "caller", "input": "sailing_id"},
             {"name": "passengers", "from": "caller", "input": "passengers"},
-            {"name": "pass_id", "from": "Passes::UseRides", "part": 1, "answer": "pass_id"}
+            {"name": "pass_id", "from": "caller", "input": "pass_id"}
           ]
         }
       ]
@@ -96,7 +96,7 @@
           "takes": [
             {"name": "sailing_id", "from": "Crossings::Schedule", "part": 1, "answer": "sailing_id"},
             {"name": "passengers", "from": "caller", "input": "passengers"},
-            {"name": "pass_id", "from": "Passes::UseRides", "part": 2, "answer": "pass_id"}
+            {"name": "pass_id", "from": "caller", "input": "pass_id"}
           ]
         }
       ]

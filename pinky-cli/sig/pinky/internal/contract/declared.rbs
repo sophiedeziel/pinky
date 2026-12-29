@@ -34,6 +34,8 @@ module Pinky
         def part_refusals: (singleton(Pinky::Flow) flow, Array[Part] parts) -> Array[String]
         def nothing_answered: () -> Hash[Symbol, Taken]
         def nothing_found: () -> Array[[kind, Taken]]
+        def nothing_passed: () -> Array[[Internal::Field, Taken]]
+        def as_strict?: (Internal::Field known, Internal::Field field) -> bool
         def fits?: (singleton(Pinky::Flow) flow, Taken taken, Internal::Field field) -> bool
         def made?: (singleton(Pinky::Flow) flow, Taken taken, Internal::Field field) -> bool
         def source_of: (singleton(Pinky::Flow) flow, Taken taken) -> Field?

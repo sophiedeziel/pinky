@@ -45,6 +45,7 @@ module Pinky
 
         def self.new: (name: String, type: String, of: String?, min: Integer?, max: Integer?, tried: Array[tried]?, not_allowed: Array[tried]?) -> instance
         def with: (?name: String, ?of: String?, ?min: Integer?, ?max: Integer?, ?tried: Array[tried]?, ?not_allowed: Array[tried]?) -> instance
+        def allows?: (tried value) -> bool
       end
 
       class Guard < Data

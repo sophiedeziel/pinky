@@ -28,7 +28,16 @@ module Pinky
       # will do. `tried` are the values the search gave an input, and `not_allowed` those that it gave it once and that
       # its limits no longer allow. Both are nil where the search gives no value of its own: for an id, for a listing, and
       # for an operation that only flows use, which is given what its flow is.
-      Field = Data.define(:name, :type, :of, :min, :max, :tried, :not_allowed)
+      Field = Data.define(:name, :type, :of, :min, :max, :tried, :not_allowed) do
+        # @implements Field
+
+        # Whether the limits allow a value that was tried. Only whole numbers have limits.
+        def allows?(value)
+          return true unless value.is_a?(Integer)
+
+          (min.nil? || value >= min.to_i) && (max.nil? || value <= max.to_i)
+        end
+      end
 
       # A guard, known by its sentence and by the operation that has it. `statuses` are those that the machine's own guard
       # lets through, and nil for a guard that the app wrote.

@@ -77,7 +77,8 @@ module Pinky
         end
 
         # Where each part's inputs come from. A value that a part answers takes the place of any other of that name, the
-        # caller's too, as FlowRun does it.
+        # caller's too, as FlowRun does it. But a part that changes an aggregate answers the id it was given, so that id
+        # keeps the place it came from: only a part that creates gives a new one.
         def parts(flow)
           answered = nothing_answered
           flow.parts.each_with_index.map do |part, at|
@@ -88,6 +89,8 @@ module Pinky
               source.with(name: field.name.name)
             end
             answers(operation).each do |field|
+              next if operation.verb == :changes && field.name == operation.id_name.name
+
               answered[part.ours(field.name.to_sym)] = Taken.new(name: "", from: operation.name.to_s, input: nil, part: at + 1, answer: field.name)
             end
             Part.new(operation: operation.name.to_s, takes:)
@@ -95,13 +98,22 @@ module Pinky
         end
 
         # What the parts can refuse with, once the flow's own input is judged. A part judges again what an earlier part
-        # answered, and that can only fail when it may not fit. An aggregate that an earlier part has found or made exists.
+        # answered, and that can only fail when it may not fit, and no earlier part has judged the same value as strictly. An
+        # aggregate that an earlier part has found or made exists.
         def part_refusals(flow, parts)
           exist = nothing_found
+          passed = nothing_passed
           flow.parts.zip(parts).flat_map do |part, recorded|
             operation = part.operation
             sources = part.needs.zip(recorded&.takes || []).to_h
-            misfit = sources.any? { |field, taken| taken&.part && !fits?(flow, taken, field) }
+            misfit = false
+            sources.each do |field, taken|
+              next unless taken&.part
+
+              value = taken.with(name: "")
+              misfit ||= !fits?(flow, taken, field) && passed.none? { |known, one| one == value && as_strict?(known, field) }
+              passed << [field, value]
+            end
             own = sources[operation.id_field]&.with(name: "")
             known = own.nil? || made?(flow, own, operation.id_field) || exist.include?([operation.aggregate, own])
             exist << [operation.aggregate, own] if own
@@ -112,6 +124,13 @@ module Pinky
         # Before the first part. Each is a method, so that the variable it starts has its type.
         def nothing_answered = {}
         def nothing_found = []
+        def nothing_passed = []
+
+        # Whether every value that fits `known` fits `field` too.
+        def as_strict?(known, field)
+          known.type == field.type && (field.kind.nil? || known.kind == field.kind) &&
+            (field.min.nil? || (!known.min.nil? && known.min >= field.min)) && (field.max.nil? || (!known.max.nil? && known.max <= field.max))
+        end
 
         # Whether what an earlier part answers always fits this field: it has the type, and is of the right kind. A limit
         # is judged on the value, so nothing is said about it here.
