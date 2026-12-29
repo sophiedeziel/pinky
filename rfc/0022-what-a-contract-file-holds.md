@@ -7,7 +7,7 @@
 - **Amends:** RFC 0016 (which constants have their value in the contract file), RFC 0008 (the folder of the contract
   files is public, and which of their formats stay readable)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #224)
+  accepted 2026-12-29 (merged as PR #224) · corrected the gaps: a constant that is assigned only on a condition
 
 ## Summary
 
@@ -155,9 +155,9 @@ Three more conditions keep it safe:
 in this rule can leave a value out, but can't let one in from outside the code.
 
 **Every other constant of the module is recorded by its name alone,** whatever it holds, unless it is a class or a
-module. The name is there even when the value is `nil` or a hash. Otherwise the file would change from one machine to
-the next whenever such a value does. One case where it still can is in "The gaps". In the file it looks like this (the
-format is provisional):
+module. Once the constant is assigned, its name is there even when the value is `nil` or a hash. Otherwise the file would
+change from one machine to the next whenever such a value does. Two cases where it still can are in "The gaps". In the
+file it looks like this (the format is provisional):
 
 ```json
 {"name": "KEY", "value": "not written out in the code"},
@@ -192,6 +192,10 @@ as hashes and blocks, aren't in the file today and would be listed by name.
 **A list that is changed only when the environment has a value can still make the file differ between machines.** With
 `PIERS = ["North"]` and then `PIERS << ENV["PIER"] if ENV["PIER"]`, it is recorded with its value, `["North"]`, on a
 machine without `PIER`, and by its name alone on one that has it. The value of `PIER` itself never gets in.
+
+**So can a constant that is assigned only on a condition.** With `GUARDED = 5 if ENV["SK"]`, or the same inside an `if`, it is
+listed by its name on a machine that has `SK`, and it is missing from the file on one that hasn't. No value gets in.
+`PICKED = ENV["SK"] ? 5 : 6` is always assigned, so its name is in the file on both.
 
 **The rule isn't extended to limits and sentences.** The comparison needs them: a tighter limit is a breaking change,
 and rules and guards are known by their sentences (RFC 0008). Pinky also doesn't know where a limit was written, so it
