@@ -144,6 +144,7 @@ class ContractTest < Minitest::Test
       end
       region, shelf = const_get(:Region), const_get(:Shelf)
       const_set(:Rate, Class.new(Pinky::Operation) { reads region; answers :left })
+      const_set(:See, Class.new(Pinky::Operation) { reads shelf; answers :left })
       const_set(:Note, Class.new(Pinky::Operation) { creates shelf; emits built; define_method(:decide) { |_input| [built.new] } })
       const_set(:Stamp, Class.new(Pinky::Operation) { creates region; emits built; define_method(:decide) { |_input| [built.new] } })
       all = parts.map { |name| const_get(name) }
@@ -153,6 +154,8 @@ class ContractTest < Minitest::Test
     end
   end
 
+  # Each ends with a read of what an earlier part found. The flow's list of codes is the same in both.
+  TakeFillSeeRate, RateFillSeeTake = [%i[Take Fill See Rate], %i[Rate Fill See Take]].map { |parts| flowing(parts) }
   TakeRate, RateTake, TakeFill, FillTake, NoteStamp, StampNote =
     [%i[Take Rate], %i[Rate Take], %i[Take Fill], %i[Fill Take], %i[Note Stamp], %i[Stamp Note]].map { |parts| flowing(parts) }
 
@@ -188,6 +191,83 @@ class ContractTest < Minitest::Test
   end
 
   From50To30, From50To20, From10To30, From10To20, From50To30And40 = [[50, 30], [50, 20], [10, 30], [10, 20], [50, 30, 40]].map { |limits| inner(*limits) }
+
+  # The flows of RFC 0019. `Checkout` runs `parts`, each with its renames. A quote's rate is 7. `Lookup` answers `lookup`
+  # of the quote, and takes a rate too when it `asks`. `Raise` creates a note and answers the rate 107, and `Late` one of
+  # 207. `Place` keeps the rate and the units it is given in an order.
+  def self.sourced(parts, lookup: [:merchant], asks: false, place: :Place)
+    Module.new do
+      quoted = const_set(:Quoted, Class.new(Pinky::Event))
+      changed = const_set(:Changed, Class.new(Pinky::Event))
+      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
+        field :rate, Integer
+        field :merchant, Integer
+        evolve { creates(quoted) { |_| new(rate: 7, merchant: 1) }; on(changed) { |one, _| one.with(rate: 9) } }
+      })
+      noted = const_set(:Noted, Class.new(Pinky::Event) { field :rate, Integer })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      placed = const_set(:Placed, Class.new(Pinky::Event) { field :rate, Integer; field :units, Integer })
+      order = const_set(:Order, Class.new(Pinky::Aggregate) {
+        field :rate, Integer
+        field :units, Integer
+        evolve { creates(placed) { |event| new(rate: event.rate, units: event.units) } }
+      })
+      const_set(:MakeQuote, Class.new(Pinky::Operation) { creates quote; emits quoted; define_method(:decide) { |_input| [quoted.new] } })
+      const_set(:Lookup, Class.new(Pinky::Operation) { reads quote; answers(*lookup); input { field :rate, Integer } if asks })
+      const_set(:Change, Class.new(Pinky::Operation) { changes quote; emits changed; define_method(:decide) { |_quote, _input| [changed.new] } })
+      { Raise: 107, Late: 207 }.each do |name, rate|
+        const_set(name, Class.new(Pinky::Operation) { creates note; emits noted; answers :rate; define_method(:decide) { |_input| [noted.new(rate:)] } })
+      end
+      const_set(place, Class.new(Pinky::Operation) {
+        creates order
+        emits placed
+        input { field :rate, Integer; field :units, Integer }
+        define_method(:decide) { |input| [placed.new(rate: input.rate, units: input.units)] }
+      })
+      const_set(:ShowOrder, Class.new(Pinky::Operation) { reads order; answers :rate, :units })
+      all = parts.map { |name, renames| [const_get(name), renames || {}] }
+      const_set(:Checkout, Class.new(Pinky::Flow) { all.each { |one, renames| part one, **renames } })
+      extend Pinky::Module
+      exposes :make_quote, :checkout, :show_order
+    end
+  end
+
+  Merchant = sourced([:Lookup, :Place])
+  MerchantAndRate = sourced([:Lookup, :Place], lookup: %i[merchant rate])
+  AskedMerchant = sourced([:Lookup, :Place], asks: true)
+  AskedRate = sourced([:Lookup, :Place], lookup: %i[merchant rate], asks: true)
+  NoMerchant = sourced([:Lookup, :Place], lookup: %i[rate], asks: true)
+  RaisedBetween = sourced([:Lookup, [:Raise, { rate: :raised }], :Place], lookup: %i[rate])
+  RaisedInPlace = sourced([:Lookup, :Raise, :Place], lookup: %i[rate])
+  LateAside = sourced([:Lookup, :Place, [:Late, { rate: :late }]], lookup: %i[rate])
+  LateInPlace = sourced([:Lookup, :Place, :Late], lookup: %i[rate])
+  Straight = sourced([[:Place, { rate: :first, units: :second }]])
+  Swapped = sourced([[:Place, { rate: :second, units: :first }]])
+  RateThenChange = sourced([:Lookup, :Change, :Place], lookup: %i[rate])
+  ChangeThenRate = sourced([:Change, :Lookup, :Place], lookup: %i[rate])
+  Renamed = sourced([:Lookup, :Order2], lookup: %i[merchant rate], place: :Order2)
+
+  # A flow of `Take`, whose guards are `names` of GUARDS, and `Leave`, which has none.
+  def self.guarded_part(names)
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event))
+      %i[Thing Other].each { |name| const_set(name, Class.new(Pinky::Aggregate) { evolve { creates(made) { |_| new } } }) }
+      thing, other = const_get(:Thing), const_get(:Other)
+      take = const_set(:Take, Class.new(Pinky::Operation) {
+        creates thing
+        emits made
+        input { field :n, Integer }
+        names.each { |name| requires(name.name, refusal: GUARDS[name].first, &GUARDS[name].last) }
+        define_method(:decide) { |_input| [made.new] }
+      })
+      leave = const_set(:Leave, Class.new(Pinky::Operation) { creates other; emits made; define_method(:decide) { |_input| [made.new] } })
+      const_set(:Make, Class.new(Pinky::Flow) { part take; part leave })
+      extend Pinky::Module
+      exposes :make
+    end
+  end
+
+  PartOverUnitsOver, PartUnitsOver, PartUnitsOverOver = [%i[not_three tiny small], %i[tiny small], %i[tiny not_three small]].map { |names| guarded_part(names) }
 
   # An aggregate of a module inside another one, which breaks no rule.
   module Nesting
@@ -618,10 +698,10 @@ class ContractTest < Minitest::Test
       mod.run(shelf_id: mod.build_shelf.value[:shelf_id], region_id: region)
     end
     # Two :not_found meet in the first. In the second, both parts have the same codes, so the flow's list doesn't change.
-    [[TakeRate, RateTake], [TakeFill, FillTake]].each do |before, after|
+    [[TakeRate, RateTake], [TakeFill, FillTake], [TakeFillSeeRate, RateFillSeeTake]].each do |before, after|
       assert_equal %i[empty not_found], codes(before, after, &call)
       changes = compared(before, after)
-      assert breaking?(changes), after.name
+      assert(changes.any? { |change| change.kind == :breaking && change.message.include?("changed places") }, after.name)
       refute_includes changes.map(&:message).join, "fewer points"
     end
 
@@ -652,6 +732,80 @@ class ContractTest < Minitest::Test
     # A bookmark's id may be of any kind, and the id that `Build` gives is a door's.
     twice, fresh = %w[twice fresh].map { |name| call(contract(Paints), name).parts.last.takes.first.of }
     assert_equal ["ContractTest::Paints::Door", nil], [twice, fresh]
+  end
+
+  # What the order keeps, or the code of a refusal, for `checkout` of a quote whose rate is 7.
+  def kept(mod, **given)
+    Pinky.from_empty do
+      given = { quote_id: mod.make_quote.value[:quote_id], **given } unless given.key?(:first)
+      answer = mod.checkout(**given)
+      answer.ok? ? mod.show_order(order_id: answer.value[:order_id]).value.values_at(:rate, :units) : answer.refusal.code
+    end
+  end
+
+  def breaking(before, after) = compared(before, after).select { |change| change.kind == :breaking }.map(&:message)
+
+  # RFC 0019, "The cases that hold it", each with what a real call keeps.
+  def test_a_value_of_a_flow_that_comes_from_somewhere_else_breaks_whichever_way_it_moves
+    given = { rate: 3, units: 1 }
+    assert_equal [[3, 1], :invalid_input], [kept(Merchant, **given), kept(MerchantAndRate, **given)]
+    assert_equal [[3, 1], [7, 1]], [kept(AskedMerchant, **given), kept(AskedRate, **given)]
+    assert_equal [[7, 1], [107, 1]], [kept(RaisedBetween, units: 1), kept(RaisedInPlace, units: 1)]
+    assert_equal [[3, 5], [5, 3]], [kept(Straight, first: 3, second: 5), kept(Swapped, first: 3, second: 5)]
+
+    [[Merchant, MerchantAndRate], [AskedMerchant, AskedRate], [RaisedBetween, RaisedInPlace], [Straight, Swapped]].each do |before, after|
+      [[before, after], [after, before]].each do |was, now|
+        assert(breaking(was, now).any? { |message| message.match?(/Place takes rate from .*, and it came from /) }, "#{was} to #{now}")
+      end
+    end
+    assert(breaking(Merchant, MerchantAndRate).any? { |message| message.include?("the input rate is gone") })
+  end
+
+  def test_an_answer_of_a_flow_that_comes_from_a_later_part_breaks
+    rate = lambda do |mod|
+      Pinky.from_empty { mod.checkout(quote_id: mod.make_quote.value[:quote_id], units: 1).value[:rate] }
+    end
+    assert_equal [7, 207], [LateAside, LateInPlace].map(&rate)
+
+    [[LateAside, LateInPlace], [LateInPlace, LateAside]].each do |before, after|
+      assert(breaking(before, after).any? { |message| message.match?(/it answers rate from what .*, and it came from what /) }, after.name)
+    end
+  end
+
+  # The control: `merchant` is new, and nothing takes it.
+  def test_an_answer_that_moves_no_value_is_compatible
+    assert_equal %i[compatible], compared(NoMerchant, AskedRate).map(&:kind)
+  end
+
+  # Every value comes from where it did, no refusal moved, and the order still keeps another rate.
+  def test_parts_that_change_places_are_not_judged_when_no_value_and_no_refusal_moves
+    assert_equal [[7, 1], [9, 1]], [kept(RateThenChange, units: 1), kept(ChangeThenRate, units: 1)]
+    changes = compared(RateThenChange, ChangeThenRate)
+
+    assert_includes changes.map(&:kind), :not_judged
+    assert_empty changes.map(&:kind) - %i[not_judged shown]
+  end
+
+  # RFC 0019 names this gap: what comes from the renamed part reads as moved, although a call does the same.
+  def test_a_part_whose_operation_is_renamed_is_one_gone_and_one_new
+    assert_equal [[7, 1], [7, 1]], [kept(MerchantAndRate, units: 1), kept(Renamed, units: 1)]
+    changes = compared(MerchantAndRate, Renamed)
+
+    assert_includes changes.select { |change| change.kind == :not_judged }.map(&:message).join, "its parts were"
+    assert_equal ["order_id"], breaking(MerchantAndRate, Renamed).filter_map { |message| message[/\Ait answers (\w+) from/, 1] }
+  end
+
+  # #221: no part moved, so nothing says that one did.
+  def test_a_guard_of_a_part_that_is_gone_is_compatible_and_one_that_moved_breaks
+    three = ->(mod) { mod.make(n: 3) }
+    seven = ->(mod) { mod.make(n: 7) }
+    eleven = ->(mod) { mod.make(n: 11) }
+    assert_equal [:over, nil], codes(PartOverUnitsOver, PartUnitsOver, &three)
+    [seven, eleven].each { |call| assert_equal %i[units units], codes(PartOverUnitsOver, PartUnitsOver, &call) }
+    assert_equal %i[compatible], compared(PartOverUnitsOver, PartUnitsOver).map(&:kind).uniq
+
+    assert_empty compared(PartUnitsOverOver, PartUnitsOverOver)
+    assert breaking?(compared(PartOverUnitsOver, PartUnitsOverOver))
   end
 
   # Its contract would say nothing of the rule.
@@ -686,7 +840,7 @@ class ContractTest < Minitest::Test
     ten = contract(Shop)
 
     assert_empty compared[ten, renamed[Shop]]
-    assert_includes compared[ten, renamed[ShopThatAnswersTheRate]], [:not_judged, "checkout"]
+    assert_includes compared[ten, renamed[ShopThatAnswersTheRate]], [:breaking, "checkout"]
     assert_equal [[:weakening, "checkout"], [:compatible, "checkout"], [:compatible, "checkout"], [:compatible, "place"]], compared[ten, renamed[ShopOfTwenty]]
   end
 
