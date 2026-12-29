@@ -15,6 +15,11 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
+      # How often the whole proof is made before giving up on code that changes what it stands on (`run`). A file is loaded
+      # once, so the second time is made with it, and only code that changes Ruby at every walk gets further.
+      ATTEMPTS = 3
+      private_constant :ATTEMPTS
+
       # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
       Result = Data.define(:claims, :search, :levels)
 
@@ -103,7 +108,34 @@ module Pinky
         @exposed_flows = under(@exposed, Flow)
       end
 
+      # The app's code can load a file while it is followed, by `require` or `autoload`, and that file can change what
+      # Integer and String do. Every walk looks first, which is too late for that file and for the rules judged before it.
+      # So what the walks stand on is looked at again after all of them, and if it changed, the whole proof is made again,
+      # with the file loaded (#198). A thread of the app's that loads one is seen the same way, if it is done by then.
       def run
+        ATTEMPTS.times do
+          before = stood_on
+          result = judge
+          return result if stood_on == before
+        end
+        raise Violation, "the app's code changes Integer or String every time it is checked, so nothing can be proved.\n" \
+                         "Next: take out what reopens them, refines them or mixes into them while the code runs."
+      end
+
+      private
+
+      # What of Ruby's own a walk stands on: why none can be followed, and what answers for Integer and String. A module
+      # that was mixed in, and a method that was added or that one of them now has for itself, change no method that is
+      # looked at, and the walks made before didn't stop at them.
+      def stood_on
+        types = [Integer, String].map do |type|
+          owners = (type.instance_methods + type.private_instance_methods).to_h { |name| [name, type.instance_method(name).owner] }
+          [type.ancestors, owners]
+        end
+        [Prover::Exploration.refusal, *types]
+      end
+
+      def judge
         @assumed = {}
         claims = @aggregates.flat_map do |aggregate|
           # A read changes nothing, so it can't break a rule.
@@ -114,8 +146,6 @@ module Pinky
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
         Result.new(claims:, search: @search, levels: levels(claims))
       end
-
-      private
 
       # Each rule's level, from the claims, the search's coverage, and what the prover shows checks nothing (#26).
       def levels(claims)

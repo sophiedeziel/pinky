@@ -1,6 +1,8 @@
 module Pinky
   module Internal
     class Proof
+      ATTEMPTS: Integer
+
       # Why the prover can't say whether a step keeps a rule.
       type gap = Prover::NoTranslation | Prover::Unsettled | NoCreation | PinkyGap
       # What the proof is about: an invariant or a postcondition, or a machine.
@@ -80,6 +82,8 @@ module Pinky
 
       private
 
+      def stood_on: () -> Array[top]
+      def judge: () -> Result
       def levels: (Array[Claim] claims) -> Levels
       def load_whole: () -> void
       # escape: a module's constants can be anything, and the proof needs them all, to miss no operation that breaks a rule.
