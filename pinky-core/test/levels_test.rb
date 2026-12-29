@@ -524,7 +524,7 @@ class LevelsTest < Minitest::Test
     end
   end
 
-  STOPPED = /Next: no text the search tries gets past the guard "the type is allowed" of \S+Attach \(type\)\. The search tries "" and "a",/
+  STOPPED = /Next: no text the search tries gets past the guard "the type is allowed" of \S+Attach \(type\)\. The search tries "" and "a", and no bound changes that: write a test in test\/ that makes the call with a text the guard allows\./
 
   def test_a_guard_that_no_tried_text_gets_past_is_named
     found = levels(attachments).vacuous

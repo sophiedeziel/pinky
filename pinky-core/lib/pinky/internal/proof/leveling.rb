@@ -344,7 +344,7 @@ module Pinky
 
           tried = @search.bounds.strings.map(&:inspect).join(" and ")
           "no text the search tries gets past the guard #{stop.guard.sentence.inspect} of #{stop.operation} (#{stop.field.name}). " \
-            "The search tries #{tried}, and no bound changes that: test this with a text that the guard allows."
+            "The search tries #{tried}, and no bound changes that: write a test in test/ that makes the call with a text the guard allows."
         end
 
         # What the search calls to make one of these calls: itself, or each flow it is a part of.

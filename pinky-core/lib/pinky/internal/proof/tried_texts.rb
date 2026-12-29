@@ -6,6 +6,9 @@ module Pinky
       # Finds the guard that no text the search tries gets past (#143). It asks the guard itself, with each of those texts,
       # and counts only one that answers from a single String field: what it says of a text then holds in every state and
       # with every other input, so no bound could change it.
+      #
+      # A limit: a class test on the state, `case state when Item`, sends the stand-in nothing, so such a guard can be
+      # named although another state would get the text past it.
       class TriedTexts
         # A guard, its operation, and the String field whose every tried text it refuses.
         Refused = Data.define(:operation, :guard, :field)
@@ -33,7 +36,7 @@ module Pinky
               # A text that an earlier part answers isn't one the search chose.
               return Refused.new(operation:, guard:, field:) if field && !answered.include?(part.ours(field.name))
             end
-            answered.merge(operation.answers.keys.map { |name| part.ours(name) })
+            answered.merge(part.answers)
           end
           nil
         end
