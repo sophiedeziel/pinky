@@ -15,6 +15,11 @@ class DocsExamplesTest < Minitest::Test
     files = Dir["#{APP}/app/**/*.rb"].map { |file| lines(File.read(file)) }
     page = File.read("#{ROOT}/#{PAGE}")
     blocks = page.to_enum(:scan, /^```ruby\n(.*?)^```/m).map { [page[0...$~.begin(0)].count("\n") + 1, $1] }
+    # An example that the line above doesn't read, such as an indented one, would never be checked.
+    opening = page.lines.each_with_index.filter_map { |line, at| [at + 1, $1] if line =~ /^[ >]*(?:```+|~~~+)(.*)/ }.each_slice(2).map(&:first)
+    unread = opening.reject { |line, tag| %w[text yaml sh].include?(tag.strip) || blocks.any? { |at, _| at == line } }
+    assert_empty unread.map { |line, tag| "#{PAGE}:#{line}: ```#{tag}" }, "Start each Ruby example with ```ruby, at the start of the line"
+
     calls, code = blocks.partition { |_, block| block.match?(/^# (ok|refused)/) }
 
     refute_empty code
