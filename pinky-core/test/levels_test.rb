@@ -492,6 +492,119 @@ class LevelsTest < Minitest::Test
     refute_match(/raise (per_kind|steps)/, message)
   end
 
+  # tickoff's attachments (#143): the search tries "" and "a", so no file is ever attached, and one guard is the cause of
+  # every finding about it.
+  def attachments(guard: proc { |i| %w[text/plain image/png].include?(i.type) }, more: proc {})
+    Module.new do
+      extend Pinky::Module
+      attached = const_set(:Attached, Class.new(Pinky::Event) { field :type, String })
+      renamed = const_set(:Renamed, Class.new(Pinky::Event) { field :type, String })
+      attachment = const_set(:Attachment, Class.new(Pinky::Aggregate) {
+        field :type, String
+        invariant("the type is known", refusal: :unknown) { |a| a.type.length < 100 }
+        evolve do
+          creates(attached) { |e| new(type: e.type) }
+          on(renamed) { |a, e| a.with(type: e.type) }
+        end
+      })
+      const_set(:Attach, Class.new(Pinky::Operation) {
+        creates attachment
+        emits attached
+        input { field :type, String; field :size, Integer }
+        class_exec(&more)
+        requires("the type is allowed", refusal: :type_not_allowed, next: "Use a photo.", &guard)
+        define_method(:decide) { |input| [attached.new(type: input.type)] }
+      })
+      const_set(:Rename, Class.new(Pinky::Operation) {
+        changes attachment
+        emits renamed
+        define_method(:decide) { |_attachment, _input| [renamed.new(type: "text/plain")] }
+      })
+      exposes :attach, :rename
+    end
+  end
+
+  STOPPED = /Next: no text the search tries gets past the guard "the type is allowed" of \S+Attach \(type\)\. The search tries "" and "a", and no bound changes that: write a test in test\/ that makes the call with a text the guard allows\./
+
+  def test_a_guard_that_no_tried_text_gets_past_is_named
+    found = levels(attachments).vacuous
+
+    assert_equal %i[never_created never_accepted never_accepted], found.map(&:what)
+    found.each { |never| assert_match(STOPPED, never.message) }
+    found.each { |never| refute_match(/raise|or expose/, never.message) }
+  end
+
+  # Each guard refuses calls too, but its answer depends on something else than the text, or a tried text gets past it.
+  def test_a_guard_is_not_blamed_when_another_value_could_get_the_text_past_it
+    { "another field" => proc { |i| i.size > 5 || i.type == "image/png" }, "a tried text" => proc { |i| i.type == "a" && i.size > 5 },
+      "no text" => proc { |i| i.size > 5 }, "the input itself" => proc { |i| i.type == "image/png" || i == 3 } }.each do |why, guard|
+      never = levels(attachments(guard:)).vacuous.find { |v| v.what == :never_accepted }
+
+      assert never, why
+      refute_match(/no text the search tries/, never.message, why)
+    end
+  end
+
+  # The guard before it keeps "" out, on which it never ends. Asked by itself, it is given a limited time.
+  def test_a_guard_that_never_ends_on_a_tried_text_is_not_blamed
+    more = proc { requires("the type is given", refusal: :no_type, next: "Name it.") { |i| !i.type.empty? } }
+    guard = proc do |i|
+      sleep if i.type.empty?
+      i.type == "image/png"
+    end
+    never = levels(attachments(guard:, more:)).vacuous.find { |v| v.what == :never_accepted }
+
+    refute_match(/no text the search tries/, never.message)
+  end
+
+  # A flow's part refuses every text the flow is given. When an earlier part answers the text, the search didn't choose it.
+  def test_a_part_that_no_tried_text_gets_past_is_named_unless_an_earlier_part_answers_the_text
+    never = levels(LABELS).vacuous.select { |v| v.what == :never_accepted }.to_h { |v| [v.on, v.message] }
+
+    assert_equal [LABELS.const_get(:Given), LABELS.const_get(:Answered)], never.keys
+    assert_match(/no text the search tries gets past the guard "the label is a colour" of LevelsTest::Labels::Stick \(text\)/, never.values.first)
+    refute_match(/no text the search tries/, never.values.last)
+  end
+
+  module Labels
+    extend Pinky::Module
+    exposes :print, :given, :answered
+
+    class Printed < Pinky::Event
+      field :text, String
+    end
+
+    class Label < Pinky::Aggregate
+      field :text, String
+      evolve { creates(Printed) { |e| new(text: e.text) } }
+    end
+
+    class Print < Pinky::Operation
+      creates Label
+      emits Printed
+      answers :text
+      def decide(_input) = [Printed.new(text: "grey")]
+    end
+
+    class Stick < Pinky::Operation
+      creates Label
+      emits Printed
+      input { field :text, String }
+      requires("the label is a colour", refusal: :no_colour, next: "Pick one.") { |i| i.text == "red" }
+      def decide(input) = [Printed.new(text: input.text)]
+    end
+
+    class Given < Pinky::Flow
+      part Stick
+    end
+
+    class Answered < Pinky::Flow
+      part Print, label_id: :first_id
+      part Stick
+    end
+  end
+  LABELS = Labels
+
   # Without its guard, the loop runs for as long as the input says: the proof must still end.
   def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
     mod = bank(exposes: %i[open deposit withdraw repeat])

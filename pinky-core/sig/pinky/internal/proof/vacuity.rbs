@@ -34,6 +34,8 @@ module Pinky
         def true_postconditions: (singleton(Operation) operation) -> Array[Vacuous]
         def contradictory: (kind aggregate) -> Array[Vacuous]
 
+        def in_guard_time: [T] () { () -> T } -> T?
+
         private
 
         def always?: (bool answer, *Limited unknowns, ?declared: bool) { (*Hash[Symbol, unknown]) -> bool } -> bool
