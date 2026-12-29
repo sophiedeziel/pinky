@@ -211,19 +211,35 @@ An unconfirmed case of the proof names `inputs:` too, as one reason why no run r
 
 The contract file records `inputs:` with the other bounds. For each call over the limit, it records its fields in their
 order, and how many values each one was given. How many ids there are depends on the state, so a field that takes an id
-has no number. It is marked as an id, and **a plain `Pinky::Id` field also has the names of the kinds it is given, in the
-search's order.** Their number alone wouldn't show that one kind took the place of another. The count of inputs is in the
-report, and not in the file. `exhausted` is false, also when all the steps are covered.
+has no number. The count of inputs is in the report, and not in the file.
+
+**For every call that the search made, over the limit or not, a plain `Pinky::Id` field has the names of the kinds it is
+given,** in the search's order. Their number alone wouldn't show that one kind took the place of another. And a call under
+the limit needs them too, so that a later file can show that a kind is new. The price is that a new kind of aggregate
+changes the contract file of each module in the search that has such a call.
+
+`exhausted` is false, also when all the steps are covered.
 
 | Change | `pnk diff` |
 |---|---|
 | `inputs:` is lower | **weakening**, as for every bound |
-| A call that was tried whole is now over the limit | **weakening**, even if it gets more inputs than before, and whatever took it there: a field, `values:`, a new kind of aggregate, or a higher `steps:` or `per_kind:`, which give more ids |
+| A call that was tried whole is now over the limit, and what it is given changed: a field, the number of values of a field, or the kinds of a plain id | **weakening**, even if it gets more inputs than before, and also when a bound is higher too |
+| A call that was tried whole is now over the limit, and what it is given is the same, as after a higher `steps:` or `per_kind:` | shown |
 | A value that is still allowed is in no chosen input any more | **weakening** (RFC 0016) |
 | A call over the limit has a new field, a new value, or its fields in another order | shown |
 | `values:` goes from `field_limits` to `field_limits_and_samples`, for a call over the limit before and after | shown. For a call under the limit before and after, it stays compatible (RFC 0017) |
 | The search has another kind of aggregate, or its kinds in another order, for a call over the limit with a plain `Pinky::Id` field | shown |
-| A new call is over the limit | shown |
+| A call over the limit is new, or the search made it for the first time | shown |
+
+**Why a higher `steps:` or `per_kind:` isn't a weakening here.** What a call is given depends on the call and on the state,
+and not on those bounds. So from each state that the smaller search reached, the call has the same inputs as before. Only
+new states, with more ids, take it over the limit. Every run that was played still is, which is RFC 0012's reason for not
+calling a higher bound a weakening. If the search now stops earlier and covers fewer steps, that is still one.
+
+**How `pnk diff` tells them apart.** It compares the call in the two files: the same fields, as many values for each, and
+the same kinds for each plain id. For a call that was tried whole, the number of values is that of the values tried, which
+RFC 0016 already records. When all of that is the same, only the states can have more ids, whatever the reason. When
+something differs, or a file doesn't say, it is a weakening.
 
 **One small change can replace nearly every chosen input, or all of them.** In the call with 250,000,000 inputs, this many
 of the 10,000 stayed the same:
@@ -251,7 +267,8 @@ Next: if a search found a run with this call that broke a rule, write that run a
 The test keeps the input that the next choice may lose. The message ends with the same `Next:` whatever changed the choice.
 
 **Under `ratchet:`,** `search:` takes `inputs:`, as it takes `steps:`. It lets calls with more than that many inputs be
-tried in part, once and with a reason. Without it, a call could never gain the field that takes it over the limit.
+tried in part, once and with a reason. Without it, a call could never gain the field that takes it over the limit. A call
+that goes over it only because a bound was raised needs no entry, since that isn't a weakening.
 
 ```yaml
 ratchet:
@@ -266,12 +283,13 @@ ratchet:
 | RFC 0012, "New names" and "Setting them" | A fourth bound, `inputs:`. "Exhausted" and "steps covered" as defined above. |
 | RFC 0012, "The defaults" | `inputs:` is 10,000. An operation with 15,625 inputs on one aggregate is now tried in part. |
 | RFC 0012, "A search that stops" | A search can be incomplete without stopping early, and has its own words. |
-| RFC 0012, "In the contract" | The bounds include `inputs:`, and a call that goes over it is a weakening. |
+| RFC 0012, "In the contract" | The bounds include `inputs:`. A call that goes over it because what it is given changed is a weakening. |
 | RFC 0012, "Left to later RFCs" | "A cap on calls" is answered for one call. A cap on a whole search isn't added. |
 | RFC 0017, "The level says it" | The sentence also says which inputs were left out. `values:` is applied first, and the inputs are counted after it. |
 | RFC 0017, "A finding names `values:`" | When a call that could have shown it is over the limit, `inputs:` is named before `values:`. |
 | RFC 0017, "In `pnk diff`" | For a call over the limit, only the values in a chosen input count as tried, and going back to samples is shown. |
-| RFC 0008, "Comparing two contracts" | A call that goes over the limit is a weakening. |
+| RFC 0008, "Comparing two contracts" | A call that goes over the limit because what it is given changed is a weakening. |
+| RFC 0008, "The contract file" | It also records the kinds of each plain id field. |
 | RFC 0016, "Loosening it" | `search:` takes `inputs:`. A value under `keep:` counts as tried only when a chosen input has it. |
 
 ### What this costs
@@ -286,11 +304,12 @@ ratchet:
 
 - `pinky.yml`: takes `inputs:` under `search:` and each module — an app can try more of a call, or less. *Compatible.*
 - `pinky.yml`: `search:` under `ratchet:` takes `inputs:` — a call may go over the limit on purpose. *Compatible.*
-- The contract file: records `inputs:`, and for each call over the limit its fields, with how many values they had or
-  the kinds of a plain id — it is part of the claim. *Compatible*: the format is provisional.
+- The contract file: records `inputs:`, for each call over the limit its fields and how many values they had, and for
+  every plain id field the kinds it is given — it is part of the claim. *Compatible*: the format is provisional.
 - The contract file: `exhausted` can be false with every step covered — inputs were left out. *Compatible*, for the same
   reason.
-- `pnk diff`: a call that goes over the limit is a weakening — fewer of its inputs are tried. *Compatible*: no release
+- `pnk diff`: a call that goes over the limit because what it is given changed is a weakening — it was tried whole, and
+  isn't any more. *Compatible*: no release
   has the command.
 
 ## Rule changes
@@ -347,6 +366,11 @@ can have. So no value is in no chosen input. The same holds for the app's second
 
 **Three other apps,** and the same app's second module, have no call over the limit with the settings they were run with.
 Their largest had 7,938 inputs. So their searches don't change, whatever the choice is.
+
+**A higher bound loses no run.** The limit was set to 5,000 for one app, so that its largest call goes over it only in the
+larger search. From 3 steps to 4, and from 1 of each kind to 2, every call from every state of the smaller search was in
+the larger one, with the same inputs: 884 and 1,240 pairs of a call and a state. With 2 of each kind and `states: 200`, the
+larger search stopped early, covered 3 steps in place of 4, and 767 of the 1,240 were gone.
 
 ## Grounding
 
@@ -432,3 +456,6 @@ only blocker.
   with `inputs: 210`: all 5 steps were covered in 1,156 states, with one printer. But its second large call was then never
   accepted, so that is a smaller claim in another way.
 - It would like an app to name the inputs that one call is tried with. That is left for after v0.1.0.
+
+**The maintainer:** a higher `steps:` or `per_kind:` that takes a call over the limit loses no run. The revised draft
+called it a weakening. Corrected: it is shown, and the contract file records what tells it apart.
