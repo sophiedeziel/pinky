@@ -147,6 +147,27 @@ class ExplainTest < Minitest::Test
     end
   end
 
+  # Every rule then reads as checked at runtime only, which would be a false claim about it (#229, #234).
+  def test_a_file_read_while_it_checks_leaves_no_level_to_say
+    app("template")
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    write("lib/lazy.rb", "module Lazy\nend\n")
+    change("app/passes/operations/use_rides.rb", "      input.rides <=", "      require File.expand_path(\"lib/lazy.rb\") if input.rides == 2\n      input.rides <=")
+    out, err, code = explain
+
+    assert_equal 2, code
+    assert_match(/^What must stay true\. How strongly isn't known, since the check behind this has no answer:\n  a pass never has fewer than zero rides left \(Pass\)$/, out)
+    refute_match(/Checked at runtime only|Proved|Searched up to/, out)
+    assert_match(/:not_enough_rides unless the pass has enough rides/, out)
+    assert_match(%r{it read lib/lazy\.rb while it ran.*\nNext: require lib/lazy\.rb where the app loads its code}, err)
+
+    # What it says to do gives the levels.
+    change("app.rb", 'require "pinky"', "require \"pinky\"\nrequire_relative \"lib/lazy\"")
+    out, err, code = explain
+    assert_equal [0, ""], [code, err]
+    assert_match(/^  Proved: /, out)
+  end
+
   # What a clock changed can't be made to happen on purpose here, so the solver says that it did.
   def test_levels_that_may_be_others_on_another_run_are_no_answer
     app("template")

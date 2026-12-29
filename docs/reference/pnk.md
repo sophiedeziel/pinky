@@ -168,7 +168,7 @@ refuses, the statuses that a machine allows, and how strongly each rule is known
 | What happens | Exit code |
 |---|---|
 | The app is explained, also when `pnk check` would fail on it. The last lines then say so. | 0 |
-| A level may be another one on the next run, since time ran out or another thread got in the way | 2 |
+| How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet

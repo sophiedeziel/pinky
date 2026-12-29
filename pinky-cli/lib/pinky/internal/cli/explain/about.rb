@@ -140,6 +140,10 @@ module Pinky
           def rules
             rules = @check.rules.select { |rule| Contract.in?(rule.on, @module) }
             return ["It has no rule."] if rules.empty?
+            # Without an answer, every rule reads as checked at runtime only (#229), and that isn't what is known of it.
+            if @check.levels.unsteady
+              return [["What must stay true. How strongly isn't known, since the check behind this has no answer:", *rules.map { |rule| "  #{told(rule)}" }].join("\n")]
+            end
 
             known = rules.group_by { |rule| strength(rule) }.sort_by { |_, same| Levels::KNOWN.index(same.fetch(0).level) || Levels::KNOWN.size }
             ["What must stay true, and how strongly that is known:",
