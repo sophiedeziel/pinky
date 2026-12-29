@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    class Contract
+      module Passed
+        def self.check: (Check check) -> void
+        private def self.told: (Levels::Guarantee rule) -> String
+        private def self.judged_on: (Check check) -> void
+      end
+    end
+  end
+end

@@ -1,0 +1,57 @@
+module Pinky
+  module Internal
+    module TLA
+      class Expressions
+        class Unread < StandardError
+          attr_reader line: Integer
+
+          def initialize: (String what, Integer line) -> void
+        end
+
+        BUILT_IN: Hash[String, String]
+        STANDARD: Hash[String, String]
+        PINKYS: Array[String]
+        INSTEAD: Hash[String, String]
+        WRITTEN: Hash[String, String]
+        NAME: Regexp
+
+        @entries: Hash[String, XML]
+
+        def self.variable?: (XML declaration) -> bool
+
+        def initialize: (Hash[String, XML] entries) -> void
+        def entry: (XML reference) -> XML
+        def home: (XML definition) -> String
+        def definition: (XML node) -> Spec::Definition
+        def read: (XML node) -> Spec::Expression
+        def unread: (String what, XML node) -> bot
+
+        private
+
+        def made: (XML node, Symbol form, ?Spec::Expression::value value, ?Array[Spec::Expression] parts, ?definitions: Array[Spec::Definition]) -> Spec::Expression
+        def label: (XML node) -> Spec::Expression
+        def let: (XML node) -> Spec::Expression
+        def operands: (XML node) -> Array[XML]
+        def applied: (XML node, XML operator) -> Spec::Expression
+        def declared: (XML node, XML operator) -> Spec::Expression
+        def defined: (XML node, XML operator) -> Spec::Expression
+        def level: (XML node) -> Spec::Expression
+        def all: (XML node) -> Array[Spec::Expression]
+        def built_in: (XML node, String name) -> Spec::Expression
+        def primed: (XML node) -> Spec::Expression
+        def unchanged: (XML node) -> Spec::Expression
+        def bounds: (XML node) -> Array[[String, Spec::Expression]]
+        def bound: (XML node, Symbol form) -> Spec::Expression
+        def function: (XML node) -> Spec::Expression
+        def pairs: (Array[XML] nodes) -> Array[[XML, XML]]
+        def arms: (XML node) -> Spec::Expression
+        def tuple: (XML node) -> Spec::Expression
+        def fields: (XML node, Symbol form) -> Spec::Expression
+        def field: (XML node) -> Spec::Expression
+        def except: (XML node) -> Spec::Expression
+        def always: (XML node) -> Spec::Expression
+        def parameter: (XML node, XML place) -> String
+      end
+    end
+  end
+end

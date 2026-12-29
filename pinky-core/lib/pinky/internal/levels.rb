@@ -32,12 +32,13 @@ module Pinky
       # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
       # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was
       # played: that never reads like a search that finished. `covered` is the steps it covered then: every state
-      # reachable in that many steps was checked (RFC 0012, "A search that stops").
-      Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered) do
+      # reachable in that many steps was checked (RFC 0012, "A search that stops"). `values` says which integers it tried
+      # (RFC 0017): a search with field limits only never reads like one with samples.
+      Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered, :values) do
         # @implements Search
 
         def words
-          kinds = "with #{per_kind} of each kind and a few sample values per field"
+          kinds = "with #{per_kind} of each kind and #{values == :field_limits ? Internal::Search::FIELD_LIMITS : "a few sample values per field"}"
           return "searched up to #{Levels.counted(steps, "step")}, #{kinds}" if exhausted
 
           "searched, stopped early: at #{Levels.grouped(states)} states, every run of up to #{Levels.counted(covered, "step")} " \

@@ -13,18 +13,25 @@ module Pinky
       # A state's scratch store, which gives the store's id for each of the search's.
       type scratch = ScratchStore[Hash[Id, Id]]
 
+      # Which integers a field with both a min: and a max: is given (RFC 0017).
+      type values = :field_limits_and_samples | :field_limits
+
       class Bounds < Data
         attr_reader steps: Integer
         attr_reader per_kind: Integer
         attr_reader integers: Array[Integer]
         attr_reader strings: Array[String]
         attr_reader states: Integer
+        attr_reader values: values
 
-        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer) -> instance
-        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer) -> instance
+        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer, values: values) -> instance
+        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer, ?values: values) -> instance
+        def field_limits?: () -> bool
+        def next_step: (String otherwise) -> String
       end
 
       BOUNDS: Bounds
+      FIELD_LIMITS: String
 
       class Result < Data
         attr_reader findings: Array[Finding]
