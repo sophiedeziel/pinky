@@ -48,9 +48,9 @@ module Pinky
           @refused << [operation, guard] if guard
         end
 
-        # What an accepted step reached, from a system and its histories: the state after it, and the machine's lines
+        # What an accepted step reached, from a system and its streams: the state after it, and the machine's lines
         # that the events it appended took. Returns what it reached.
-        def step(system, histories, reached)
+        def step(system, streams, reached)
           after, kept = reached
           after.each do |id, aggregate|
             @created << id.kind
@@ -60,7 +60,7 @@ module Pinky
             status = machine.status_of(aggregate)
             @statuses << [id.kind, status] if status
           end
-          kept.each { |id, events| took(id.kind, system[id], events.drop(histories[id]&.size || 0)) }
+          kept.each { |id, events| took(id.kind, system[id], events.drop(streams[id]&.size || 0)) }
           reached
         end
 

@@ -30,7 +30,7 @@ module Pinky
         def full: (singleton(Operation) | singleton(Flow) called, kind kind) -> void
         def accepted: (*(singleton(Operation) | singleton(Flow)) called) -> void
         def refused: (singleton(Operation) operation, Refusal refusal) -> void
-        def step: (system system, histories histories, reached reached) -> reached
+        def step: (system system, streams streams, reached reached) -> reached
         def coverage: () -> Coverage
 
         private

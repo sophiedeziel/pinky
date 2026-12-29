@@ -2,13 +2,14 @@ module Pinky
   module Internal
     class Attempt
       class Done < Data
+        attr_reader id: Id
         attr_reader before: Aggregate?
         attr_reader after: Aggregate
         # escape: as for Answer#value.
         attr_reader value: Hash[Symbol, untyped]
 
         # escape: as for Answer#value.
-        def self.new: (before: Aggregate?, after: Aggregate, value: Hash[Symbol, untyped]) -> instance
+        def self.new: (id: Id, before: Aggregate?, after: Aggregate, value: Hash[Symbol, untyped]) -> instance
       end
 
       NOT_FOUND_NEXT: String

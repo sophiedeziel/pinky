@@ -181,7 +181,7 @@ class LevelsTest < Minitest::Test
     rule = level(bank(more: proc { invariant("the label is a text") { |a| a.label.length >= 0 } }), "the label is a text")
 
     refute_equal :proved, rule.level
-    assert_match(/shown impossible: the rule "the label is a text" .* is true whatever the state/, rule.reason)
+    assert_match(/protects nothing: the rule "the label is a text" .* is true whatever the state/, rule.reason)
   end
 
   def test_contradictory_invariants_prove_nothing
@@ -665,17 +665,105 @@ class LevelsTest < Minitest::Test
     assert(found.vacuous.any? { |v| v.what == :always_true })
   end
 
-  def stock(refusal:)
+  # #147: a code that a guard uses says nothing about why the rule is true. Without the limits, this one still is.
+  def test_a_tautology_with_a_guards_refusal_code_is_vacuous
+    assert_tautology counter { |c| c.n == c.n }
+  end
+
+  def test_a_tautology_is_vacuous_though_an_unrelated_field_has_limits
+    assert_tautology counter(min: 0, max: 9) { |c| c.n == c.n }
+  end
+
+  # Within the limits the solver settles it. Outside them Pinky doesn't translate bit_length, so nothing shows that the
+  # limits are what make it true (here they aren't: no bit length is negative).
+  def test_an_invariant_that_no_state_is_shown_to_break_without_the_limits_is_vacuous
+    found = levels(stock(refusal: :not_reserved) { |i| i.reserved >= 0 || i.reserved.bit_length >= 0 })
+
+    assert_equal [:runtime, false, []], [found.rules.first.level, found.rules.first.pass?, found.rules.first.notes]
+    assert(found.vacuous.any? { |v| v.what == :always_true })
+  end
+
+  # Without min: it raises at zero and is never false, so the limit isn't what makes it true.
+  def test_a_tautology_that_only_raises_without_the_limits_is_vacuous
+    found = levels(stock(refusal: :not_reserved, min: 1) { |i| 100 / i.reserved == 100 / i.reserved })
+
+    assert_equal [:runtime, false, []], [found.rules.first.level, found.rules.first.pass?, found.rules.first.notes]
+    assert(found.vacuous.any? { |v| v.what == :always_true })
+  end
+
+  # A rule that the prover can't follow gets no vacuity finding. Here a step passes the unknown field to it, so it isn't
+  # proved either.
+  def test_a_tautology_that_the_prover_cannot_follow_in_a_step_is_not_proved
+    rule = levels(counter { |c| c.n.bit_length >= 0 }).rules.first
+
+    assert_equal [:searched, false, []], [rule.level, rule.pass?, rule.notes]
+    assert_match(/bit_length/, rule.reason)
+  end
+
+  def assert_tautology(mod)
+    found = levels(mod)
+    rule = found.rules.first
+
+    assert_equal [:runtime, false, []], [rule.level, rule.pass?, rule.notes]
+    finding = found.vacuous.find { |v| v.what == :always_true && v.subject.sentence == "at most one" }
+    assert_match(/Next: remove it/, finding.message)
+  end
+
+  # Here the prover can't tell whether min: 0 is what makes the rule true, so it may be the rule that names the limit.
+  def test_a_named_limit_that_the_prover_cannot_settle_is_never_told_to_be_removed
+    found = levels(stock(refusal: :not_reserved) { |i| i.reserved >= 0 || i.reserved.bit_length >= 0 })
+    message = found.vacuous.find { |v| v.what == :always_true }.message
+
+    assert_match(/\Amay protect nothing: /, message)
+    assert_match(/couldn't tell whether the limits are what make it true\.\nNext: write the limit plainly.*or keep the rule/, message)
+    refute_match(/remove/, message)
+    assert_includes found.rules.first.problems.join, "write the limit plainly"
+  end
+
+  # A counter with a guard and a postcondition that use the code :full, so that the guard is justified. The block is its
+  # invariant, with the same code. The limits are those of a second field that no rule reads.
+  def counter(min: nil, max: nil, &predicate)
+    Module.new do
+      extend Pinky::Module
+      exposes :open, :increment
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      added = const_set(:Added, Class.new(Pinky::Event))
+      item = const_set(:Counter, Class.new(Pinky::Aggregate) {
+        field :n, Integer
+        field :other, Integer, min: min, max: max
+        invariant("at most one", refusal: :full, &predicate)
+        evolve do
+          creates(opened) { |_| new(n: 0, other: 0) }
+          on(added) { |c, _| c.with(n: c.n + 1) }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates item
+        emits opened
+        define_method(:decide) { |_input| [opened.new] }
+      })
+      const_set(:Increment, Class.new(Pinky::Operation) {
+        changes item
+        emits added
+        requires("there is room", refusal: :full, next: "Open another.") { |c, _| c.n < 1 }
+        ensures("the result is at most one", refusal: :full) { |_, after, _| after.n <= 1 }
+        define_method(:decide) { |_counter, _input| [added.new] }
+      })
+    end
+  end
+
+  def stock(refusal:, min: 0, &predicate)
+    predicate ||= proc { |i| i.reserved >= 0 }
     Module.new do
       extend Pinky::Module
       exposes :open, :ship, :release
       opened = const_set(:Opened, Class.new(Pinky::Event))
       taken = const_set(:Taken, Class.new(Pinky::Event))
       item = const_set(:Item, Class.new(Pinky::Aggregate) {
-        field :reserved, Integer, min: 0
-        invariant("no unit leaves the reserved ones that wasn't reserved", refusal:) { |i| i.reserved >= 0 }
+        field :reserved, Integer, min: min
+        invariant("no unit leaves the reserved ones that wasn't reserved", refusal:, &predicate)
         evolve do
-          creates(opened) { |_| new(reserved: 1) }
+          creates(opened) { |_| new(reserved: min + 1) }
           on(taken) { |i, _| i.with(reserved: i.reserved - 1) }
         end
       })
@@ -688,7 +776,7 @@ class LevelsTest < Minitest::Test
         const_set(name, Class.new(Pinky::Operation) {
           changes item
           emits taken
-          requires("a unit is reserved", refusal: :not_reserved, next: "Reserve one.") { |i, _| i.reserved.positive? }
+          requires("a unit is reserved", refusal: :not_reserved, next: "Reserve one.") { |i, _| i.reserved > min }
           define_method(:decide) { |_item, _input| [taken.new] }
         })
       end

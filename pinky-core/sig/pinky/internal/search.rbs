@@ -3,10 +3,10 @@ module Pinky
     class Search
       # A system state: every aggregate, by its id.
       type system = Hash[Id, Aggregate]
-      # The history of each aggregate of a system state, by its id, from which a flow's store is made.
-      type histories = Hash[Id, Array[Event]]
+      # The event stream of each aggregate of a system state, by its id, from which a flow's store is made.
+      type streams = Hash[Id, Array[Event]]
       # What a step is given, and what an accepted one leads to.
-      type reached = [system, histories]
+      type reached = [system, streams]
       # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input,
       # and the part's place in the flow.
       type judged = [Refusal, singleton(Operation), Aggregate?, Input, Integer]
@@ -53,10 +53,10 @@ module Pinky
 
       class Change < Data
         attr_reader states: system
-        attr_reader events: histories
+        attr_reader events: streams
 
-        def self.new: (states: system, events: histories) -> instance
-        def from: (system system, histories histories) -> reached
+        def self.new: (states: system, events: streams) -> instance
+        def from: (system system, streams streams) -> reached
       end
 
       @operations: Array[singleton(Operation)]
@@ -89,29 +89,29 @@ module Pinky
 
       private
 
-      def start: () -> Array[[system, histories, Array[Run::Step]]]
+      def start: () -> Array[[system, streams, Array[Run::Step]]]
       def no_values: () -> Hash[Symbol, field_value]
       def result: (Integer states, Integer covered) -> Result
       def coverage: () -> Coverage
-      def explore: (system system, histories histories, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
+      def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
       def choices: (Field field, system system) -> Array[field_value]
       def integers: (Field field) -> Array[Integer]
-      def play: (singleton(Operation) operation, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
+      def play: (singleton(Operation) operation, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
       def remembers?: (singleton(Operation) | singleton(Flow) called) -> bool
       def recalled: (singleton(Operation) | singleton(Flow) called) -> true
       def forget: (singleton(Operation) | singleton(Flow) called) { () -> void } -> void
       def accepted: (singleton(Operation) operation, Aggregate? before, Hash[Symbol, field_value] given, Array[Run::Step] steps) -> Transition::Accepted?
       def taken: (Array[Run::Step] steps, singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> Array[Run::Step]
       def known: (Aggregate state) -> Aggregate
-      def after: (system system, histories histories, Id id, Transition::Accepted accepted) -> reached
+      def after: (system system, streams streams, Id id, Transition::Accepted accepted) -> reached
       def unchanged: () -> Hash[Id, Set[Aggregate?]]
-      def play_flow: (singleton(Flow) flow, system system, histories histories, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> Change?
+      def play_flow: (singleton(Flow) flow, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> Change?
       def caught: (Array[Run::Step] steps) { () -> Change? } -> Change?
       def flow_change: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> Change?
       def kept: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
       def no_codes: () -> Array[Symbol]
-      def seed: (_Transaction transaction, histories histories) -> Hash[Id, Id]
+      def seed: (_Transaction transaction, streams streams) -> Hash[Id, Id]
       def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
       def attempt: (singleton(Operation) part) -> Attempt
       def flow_run: (singleton(Flow) flow) -> FlowRun
