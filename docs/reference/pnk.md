@@ -141,6 +141,11 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 
 - **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only.
   A field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
+- **Write a constant's path on one line.** `Limits::MOST` is followed. With `MOST` on the next line, it counts as not
+  written out.
+- **A shared limit may change with no line in any contract,** when only a guard or a rule reads it from `app/limits.rb`
+  ([#313](https://github.com/sophiedeziel/pinky/issues/313)). Until that is settled, give the module a constant that
+  names it, such as `MOST_RIDES = Limits::MOST`. Its value then shows each change.
 - **Don't assign a constant on a condition,** as in `GUARDED = 5 if ENV["SK"]`. Its name is then in the file only on a
   machine that has `SK`, so the file differs between machines. No value gets in.
 - **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
