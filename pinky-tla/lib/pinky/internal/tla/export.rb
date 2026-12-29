@@ -27,9 +27,14 @@ module Pinky
         def self.of(aggregate, modules, folder:, bounds: Search::BOUNDS, solver: {})
           slice = Slice.of(aggregate, modules)
           Proof::Ending.refused do
-            Prover::Solver.open(**solver) do |z3|
-              Proof.steadily { Export::Writer.new(slice, modules, Export::Code.new(z3, folder), bounds).export }
+            export, file, changed = Proof.noting_changes do
+              Prover::Solver.open(**solver) { |z3| Export::Writer.new(slice, modules, Export::Code.new(z3, folder), bounds).export }
             end
+            next export unless file || changed
+
+            # Part of it was followed without what changed, so it could say something else than the code does.
+            why = Proof.disturbed(file)
+            raise NoAnswer.new("There is no export of #{aggregate}: #{why.reason}.", "#{why.next_step}.")
           end
         end
       end
