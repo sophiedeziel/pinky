@@ -129,6 +129,10 @@ harmless file counts too, and so does one of Ruby's own or of a gem, such as `js
 method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
 conversion once when the app loads.
 
+**A file left to `autoload` counts too,** also when it holds an operation that a module exposes: the check reads it to
+find what to call. Only an app that requires its files by hand can have one, since `Pinky.load_app` refuses such an
+`autoload` in a module.
+
 **What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
 thread is still loading when the check ends.
 

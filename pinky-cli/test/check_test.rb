@@ -452,6 +452,68 @@ class CheckTest < Minitest::Test
     assert_match(%r{it read lib/lazy\.rb while it ran}, said)
   end
 
+  # printfarm's (#243): what the module exposes is looked up before any proof starts, and that reads the file, which sets a
+  # table that another operation reads. Only an app that requires its files by hand can leave one to autoload.
+  def left_to_autoload(rides: 0, required: false)
+    FileUtils.rm_rf(File.join(@folder, "app"))
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    write("app.rb", <<~RUBY)
+      require "pinky"
+      RIDES = { first: -1 }
+      module Cards
+        extend Pinky::Module
+        exposes :open, :make
+        autoload :Open, File.join(__dir__, "lib/open.rb")
+        class Made < Pinky::Event; field :rides, Integer; end
+        class Card < Pinky::Aggregate
+          field :rides, Integer
+          invariant("rides are left") { |card| card.rides >= 0 }
+          evolve { creates(Made) { |event| new(rides: event.rides) } }
+        end
+        class Make < Pinky::Operation
+          creates Card
+          emits Made
+          def decide(_input) = [Made.new(rides: RIDES[:first])]
+        end
+      end
+      #{'require_relative "lib/open"' if required}
+    RUBY
+    write("lib/open.rb", <<~RUBY)
+      RIDES[:first] = 5
+      module Cards
+        class Open < Pinky::Operation
+          creates Card
+          emits Made
+          def decide(_input) = [Made.new(rides: #{rides})]
+        end
+      end
+    RUBY
+  end
+
+  def test_a_file_read_to_find_what_a_module_exposes_is_no_answer
+    left_to_autoload
+    said = assert_code(2, %r{No level in this report can be trusted: it read lib/open\.rb while it ran})
+
+    refute_match(/The check passed|[1-9] proved/, said)
+  end
+
+  def test_a_broken_rule_is_still_said_beside_such_a_file
+    left_to_autoload(rides: -1)
+    said = assert_code(1, /^Problem 1\. A rule breaks: rides are left \(Cards::Open\)/)
+
+    assert_match(%r{it read lib/open\.rb while it ran}, said)
+  end
+
+  # Ruby reads files of its own for the encodings of pinky.yml, and they are none of the app's.
+  def test_a_file_that_the_app_requires_and_the_settings_leave_an_answer
+    left_to_autoload(required: true)
+    write("pinky.yml", "search:\n  steps: 2 # d\u00e9j\u00e0 vu\n")
+
+    [{}, { "LC_ALL" => "C" }].each do |env|
+      assert_match(/^Cards: 1 rule, 1 proved$/, assert_code(0, /^The check passed\./, env:))
+    end
+  end
+
   # What is wrong with the linked module's rule is said, and not the missing answer in its place (#234).
   def test_a_linked_accept_without_its_reason_is_said_beside_a_file_read_during_the_check
     linked(", accept: :searched", holds: "card.n >= 1")

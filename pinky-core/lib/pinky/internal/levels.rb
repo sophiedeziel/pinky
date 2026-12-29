@@ -36,7 +36,7 @@ module Pinky
 
       # How the problem starts that says which level a rule reached, and below what (Proof::Leveling#problems). An app's own
       # message may start with "It is " too.
-      LEVEL_SAID = /\AIt is [^\n]*, (?:below the level the app accepts|and Pinky expects) :\w+/
+      LEVEL_SAID = /\AIt is [^\n]*, (?:below the level the app accepts,|and Pinky expects) :\w+/
       private_constant :LEVEL_SAID
 
       # These levels when part of the check was made without what `why` says (#229). Every rule reads as checked at runtime

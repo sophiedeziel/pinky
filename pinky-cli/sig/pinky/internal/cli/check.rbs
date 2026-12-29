@@ -26,6 +26,7 @@ module Pinky
         def self.run: (Array[String] arguments) -> Integer
         def self.short: (String text) -> String
         def self.load_app: () -> void
+        def self.listening: () { () -> Array[Checked] } -> Array[Checked]
         def self.results: (Array[Settings::Planned] planned) -> Array[Checked]
         def self.planned: (String? name, ?String command) -> Array[Settings::Planned]
         private def self.no_module: (String name, Array[Pinky::Module] modules, String command) -> bot
