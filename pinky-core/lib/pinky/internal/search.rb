@@ -128,10 +128,12 @@ module Pinky
         groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
       end
 
-      # What a module exposes of one kind: its operations, or its flows.
+      # What a module exposes of one kind, its operations or its flows, in the order it exposes them. Ruby's own order of
+      # constants isn't the same on every version, and a search that stops early would reach other states (#238).
       def self.shown(mod, kind)
-        mod.constants.select { |constant| mod.exposes.include?(Names.snake(constant)) }
-           .map { |constant| mod.const_get(constant) }.select { |called| called < kind }
+        # escape: a module says what a name stands for in a private method, as its calls do.
+        home = _ = mod
+        mod.exposes.map { |name| home.__send__(:operation, name) }.select { |called| called < kind }
       end
       private_class_method :shown
 

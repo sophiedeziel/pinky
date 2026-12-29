@@ -286,6 +286,59 @@ class SearchBoundsTest < Minitest::Test
     assert without_two.exhausted
   end
 
+  # A module with four operations and four flows, exposed in the order of `names`. Each flow has its own states to reach.
+  def self.in_order(names)
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event) { field :size, Integer })
+      thing = const_set(:Thing, Class.new(Pinky::Aggregate) { field :size, Integer; evolve { creates(made) { |event| new(size: event.size) } } })
+      %w[Gift Award Grant Prize].each_with_index do |name, at|
+        make = const_set(:"Make#{name}", Class.new(Pinky::Operation) {
+          creates thing
+          emits made
+          define_method(:decide) { |_input| [made.new(size: at)] }
+        })
+        const_set(name, Class.new(Pinky::Flow) { part make })
+      end
+      extend Pinky::Module
+      exposes(*names)
+    end
+  end
+
+  CALLS = %i[make_gift gift make_award award make_grant grant make_prize prize].freeze
+  FLOWS = CALLS.grep_v(/make_/).freeze
+  # Each is a constant, since a flow finds its parts' module by name.
+  ORDERS = [CALLS, CALLS.reverse, CALLS.rotate(3), FLOWS, FLOWS.reverse].each_with_index.to_h { |names, at| [const_set("InOrder#{at}", in_order(names)), names] }.freeze
+
+  # Ruby lists constants in another order on each version, and a search that stops early would then reach other states and
+  # give other levels (#238). One Ruby has one order, so the same calls exposed the other way round have to be made that
+  # way round.
+  def test_the_calls_are_made_in_the_order_the_module_exposes_them
+    ORDERS.each do |mod, names|
+      made = Search.run(mod, bounds: Search::BOUNDS.with(steps: 1)).coverage.tried.keys.map { |called| Pinky::Internal::Names.snake(called.name.split("::").last) }
+
+      # The operations come first, and then the flows.
+      assert_equal names.partition { |name| name.start_with?("make_") }.flatten, made
+    end
+  end
+
+  # A module may be extended once its constants are there.
+  def test_the_constants_that_a_module_had_before_it_was_one_are_in_one_order
+    mod = Module.new
+    %i[Prize Gift Award Grant].each { |name| mod.const_set(name, Module.new) }
+    mod.extend(Pinky::Module)
+
+    assert_equal %i[Award Gift Grant Prize], mod.__send__(:inside)
+  end
+
+  def test_which_flow_a_stopped_search_reaches_follows_that_order
+    ORDERS.select { |_, names| names.size == FLOWS.size }.each do |mod, names|
+      stopped = Search.run(mod, bounds: Search::BOUNDS.with(states: 2))
+
+      refute stopped.exhausted
+      assert_equal names.first(2), stopped.accepted.map { |flow| Pinky::Internal::Names.snake(flow.name.split("::").last) }
+    end
+  end
+
   def test_a_module_is_searched_with_the_modules_its_flows_link_it_to
     assert_equal [[Passes, Crossings], [Depot]], Search.linked([Passes, Crossings, Depot])
     assert_equal [[Depot], [Crossings, Passes]], Search.linked([Depot, Crossings, Passes])
