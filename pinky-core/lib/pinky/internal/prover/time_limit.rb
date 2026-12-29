@@ -13,11 +13,21 @@ module Pinky
       class TimeLimit
         # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
         class OutOfTime < Interrupt; end
+
+        # A method, so that what it starts has its type.
+        def self.none = []
+        private_class_method :none
+
         # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
         FIRST_PAUSE = 0.001
         LONGEST_PAUSE = 1.0
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
-        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :PINKY
+        # Held to turn the hooks on or off, to end a walk, and to end the program: a hook that went on after its walk would stay
+        # on.
+        LOCK = Mutex.new
+        # Those whose time is out, while their code still runs.
+        LATE = none
+        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :PINKY, :LOCK, :LATE
 
         # The one that this code runs in, or nil. A thread that the code starts is in it too.
         def self.here = Fiber[:pinky_time_limit]
@@ -29,16 +39,26 @@ module Pinky
         def self.hearing(hooks, &walks) = (limit = here) ? limit.hearing(hooks, &walks) : walks.call
 
         # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before
-        # that happens, but not while its hooks are off, and a thread started meanwhile may do it later. So once the time is
-        # out, it is refused for good.
-        def self.unless_late(name, &) = (limit = here) ? limit.unless_late(name, &) : yield
+        # that happens, but not while its hooks are off. So it is refused in every thread until the code has ended, since the
+        # code can ask any of them. A thread that the code started may do it later, and is refused for good.
+        def self.unless_late(name)
+          locked = false
+          LOCK.synchronize do
+            locked = true
+            raise SystemExit, name if LATE.any? || here&.late?
+
+            yield
+          end
+        rescue ThreadError
+          raise if locked
+
+          yield # Ruby takes no lock in a signal's handler. The signal is from the person, not from the code.
+        end
 
         def initialize(deadline)
           @deadline = deadline
           @code = Thread.current
-          # Held to turn the hooks on or off, and to end a walk: a hook that went on after its walk would stay on.
-          @lock = Mutex.new
-          @hooks = none
+          @hooks = []
           @late = false
         end
 
@@ -60,6 +80,7 @@ module Pinky
             ensure
               timer.kill.join
               Fiber[:pinky_time_limit] = nil
+              LOCK.synchronize { LATE.delete(self) }
             end
           end
         rescue OutOfTime
@@ -67,7 +88,7 @@ module Pinky
         end
 
         def hearing(hooks)
-          @lock.synchronize do
+          LOCK.synchronize do
             # The time ran out while they went on, so the timer left them on. The walk mustn't start.
             raise OutOfTime if @late
 
@@ -75,29 +96,24 @@ module Pinky
           end
           yield
         ensure
-          @lock.synchronize { @hooks = none }
+          LOCK.synchronize { @hooks = [] }
         end
 
-        def unless_late(name)
-          @lock.synchronize do
-            raise SystemExit, name if @late
-
-            yield
-          end
-        end
+        def late? = @late
 
         private
 
         def stop
-          @lock.synchronize do
+          LOCK.synchronize do
             @late = true
+            LATE << self
             @hooks.each(&:disable)
             wait { !Watch.hearing?(@code) }
             @code.raise(OutOfTime)
           end
           # The walk may end meanwhile: then `run` ends this thread.
           wait { |pause| !@code.pending_interrupt?(OutOfTime) || (pause == LONGEST_PAUSE && held_back?) }
-          @lock.synchronize { @hooks.each(&:on) }
+          LOCK.synchronize { @hooks.each(&:on) }
         end
 
         def wait
@@ -115,9 +131,6 @@ module Pinky
             frame.base_label == "handle_interrupt" && !frame.path.to_s.start_with?(PINKY)
           end
         end
-
-        # A method, so that the variable it starts has its type.
-        def none = []
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end

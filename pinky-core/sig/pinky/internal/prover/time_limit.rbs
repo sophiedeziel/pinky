@@ -8,13 +8,15 @@ module Pinky
         FIRST_PAUSE: Float
         LONGEST_PAUSE: Float
         PINKY: String
+        LOCK: Mutex
+        LATE: Array[TimeLimit]
 
         @deadline: Float
         @code: Thread
-        @lock: Mutex
         @hooks: Array[Watch::Hook]
         @late: bool
 
+        private def self.none: () -> Array[TimeLimit]
         def self.here: () -> TimeLimit?
         def self.held: [T] () { () -> T } -> T
         def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
@@ -23,14 +25,13 @@ module Pinky
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
         def hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
-        def unless_late: [T] (String name) { () -> T } -> T
+        def late?: () -> bool
 
         private
 
         def stop: () -> void
         def wait: () { (Float pause) -> boolish } -> void
         def held_back?: () -> bool
-        def none: () -> Array[Watch::Hook]
         def now: () -> Float
       end
     end

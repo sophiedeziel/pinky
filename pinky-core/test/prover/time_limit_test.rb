@@ -96,6 +96,17 @@ class TimeLimitTest < Minitest::Test
     ends = { "exit!" => "exit!(0)", "Process.exit!" => "Process.exit!(0)", "exec" => "exec('true')", "fork" => "fork",
              "Process.fork" => "Process.fork", "_fork" => "Process._fork", "popen" => "IO.popen('-')",
              "a thread" => "raise Thread.new { begin; exit!(0); rescue SystemExit => e; e; end }.value" }
+    refused = { "Process.exit!" => "exit!", "Process.fork" => "fork", "_fork" => "fork", "popen" => "fork", "a thread" => "exit!" }
+    # Fibers that don't inherit the storage of the walk's, and threads that no limit is known to.
+    { "exit!" => "exit!(0)", "exec" => "exec('true')", "fork" => "fork" }.each do |name, code|
+      ends["#{name} in a fiber with its own storage"] = "Fiber.new(storage: {}) { #{code} }.resume"
+      ends["#{name} in a fiber made before"] = "made_before.resume(-> { #{code} })"
+      ends["#{name} in a thread from such a fiber"] = "raise Fiber.new(storage: {}) { Thread.new { begin; #{code}; rescue SystemExit => e; e; end }.value }.resume"
+      ends["#{name} in a thread that ran before"] = "asked << -> { #{code} }; raise answered.pop"
+      ["a fiber with its own storage", "a fiber made before", "a thread from such a fiber", "a thread that ran before"].each do |where|
+        refused["#{name} in #{where}"] = name
+      end
+    end
     out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
       require "pinky/internal/proof"
       include Pinky::Internal::Prover
@@ -106,11 +117,16 @@ class TimeLimitTest < Minitest::Test
         def stop = (@waits = 0) && super
         def wait = (@waits += 1) == 2 ? super { |pause| yield(pause) && $tried } : super
       end)
+      made_before = nil
+      asked = Queue.new
+      answered = Queue.new
+      Thread.new { loop { begin; asked.pop.call; answered << "went on"; rescue SystemExit => e; answered << e; end } }
       #{ends.map { |name, code| "tries = (tries || {}).merge(#{name.inspect} => -> { #{code} })" }.join("\n")}
       tries.each do |name, code|
         said = nil
         until said
           $tried = false
+          made_before = Fiber.new { |code| code.call }
           TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + #{SECONDS}).run do
             Exploration.paths(:a) do
               nil while true
@@ -133,8 +149,36 @@ class TimeLimitTest < Minitest::Test
     RUBY
 
     assert status.success?, err
-    refused = { "Process.exit!" => "exit!", "Process.fork" => "fork", "_fork" => "fork", "popen" => "fork", "a thread" => "exit!" }
     assert_equal ends.keys.map { |name| "#{name}: #{refused.fetch(name, name)}" }, out.lines(chomp: true)
+  end
+
+  def test_a_thread_that_the_code_started_cannot_end_the_check_later
+    go = Queue.new
+    late = nil
+    ending = lambda do
+      go.pop && TimeLimit.unless_late("exit!") { :ended }
+    rescue SystemExit => e
+      e
+    end
+    stopped { rescuing { late = Thread.new(&ending) } } until late
+    go << true
+
+    assert_kind_of SystemExit, late.value
+    assert_equal :ended, TimeLimit.unless_late("exit!") { :ended }
+  end
+
+  # The app's own handler of a signal, which can take no lock.
+  def test_a_signal_handler_can_still_end_the_program
+    _, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
+      require "pinky/internal/proof"
+      trap("USR1") { exit!(7) }
+      Pinky::Internal::Prover::TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run do
+        Process.kill(:USR1, Process.pid)
+        sleep
+      end
+    RUBY
+
+    assert_equal 7, status.exitstatus, err
   end
 
   # The timer doesn't know of hooks that are still going on, and leaves them on.

@@ -26,7 +26,8 @@ module Pinky
           def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : Prover::TimeLimit.unless_late("exec") { super }
         end
 
-        # Ruby calls `_fork` for every fork: Kernel#fork, Process.fork and IO.popen("-"). The child would go on with the check.
+        # Ruby calls `_fork` for Kernel#fork, Process.fork and IO.popen("-"), and not for Process.daemon. The child would go on
+        # with the check.
         module RefusedFork
           def _fork = Prover::TimeLimit.unless_late("fork") { super }
         end
