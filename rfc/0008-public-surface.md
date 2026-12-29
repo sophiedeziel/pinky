@@ -11,7 +11,8 @@
   amended 2026-12-24 by RFC 0012 (search bounds an app can set) ·
   amended 2026-12-25 by RFC 0013 (how an app's files are laid out) ·
   amended 2026-12-25 by RFC 0015 (the established names) ·
-  amended 2026-12-28 by RFC 0016 (the spec comes first)
+  amended 2026-12-28 by RFC 0016 (the spec comes first) ·
+  amended 2026-12-29 by RFC 0021 (`pnk help`)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -302,6 +303,7 @@ checks nor the solver.
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
 | `pnk export tla AGGREGATE` | Writes the first version of a spec, from the code (RFC 0016). |
 | `pnk spec [MODULE]` | Checks a spec, before or after its code exists (RFC 0016). |
+| `pnk help` | Lists the commands, with exit code 0. Also `pnk -h` and `pnk --help` (RFC 0021). |
 
 `diff` is here because it shows an app what an upgrade changed. `console` is here because the in-memory store
 forgets everything when the process ends, so trying an app takes several calls in one process. It needs no language of

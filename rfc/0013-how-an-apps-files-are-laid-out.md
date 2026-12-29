@@ -10,7 +10,8 @@
   2026-12-25) · accepted 2026-12-25 (merged as PR #87) ·
   amended 2026-12-25 by RFC 0014 (a Pinky module outside `app/`) ·
   amended 2026-12-25 by RFC 0015 (the established names, PR #109) ·
-  amended 2026-12-28 by RFC 0016 (the folder `spec/`)
+  amended 2026-12-28 by RFC 0016 (the folder `spec/`) ·
+  amended 2026-12-29 by RFC 0021 (a shared constant left in one class's file)
 
 ## Summary
 
@@ -191,6 +192,7 @@ name. Any mismatch raises, and every message ends with a `Next:` line:
 | `Issue` in the module's file itself | The same | Move it to `app/passes/operations/issue.rb` |
 | `Passes::Issue` in `crossings/operations/`, in a file that opens the other module | The same | Move it to `app/passes/operations/issue.rb` |
 | A file that names something not loaded yet, often because its folder is too early in the order | The file, the constant, and what was loaded so far | Move the class to the place for what it is, by its path. If it is there already, correct the name |
+| A file that names a constant which another file of the module's folder assigns (RFC 0021) | The file, the constant, and what was loaded so far | Move it from that file to the module's file, `app/passes.rb` |
 | `class Passes::Issue`, which doesn't find `Pass` | The same | Open the module, then the class |
 | A file that doesn't define what its name says, such as an empty one | The class it should define | Define it, or remove the file |
 | `exposes` a name that no file defines, with or without `to: :flows` | The name | Define the class, or correct the name |
