@@ -535,8 +535,11 @@ class ContractTest < Minitest::Test
     # In the second row the list of codes stays the same.
     [[OverUnitsOver, UnitsOverOver], [OverUnitsOver, OverUnitsOverTurned]].each do |before, after|
       assert_equal %i[over units], codes(before, after, &eleven)
-      assert breaking?(compared(before, after)), after.name
-      assert breaking?(compared(after, before)), after.name
+      [compared(before, after), compared(after, before)].each do |changes|
+        assert breaking?(changes), after.name
+        # A point that moved beside another of its code isn't one that is gone.
+        refute_includes changes.map(&:message).join, "fewer points", after.name
+      end
     end
 
     assert_equal %i[over over], codes(OverOverUnits, OverOverUnitsTurned, &eleven)
