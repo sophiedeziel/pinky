@@ -79,7 +79,9 @@ whether the passengers will be told, since #412 says so.
 
 - **All three are always there.** "None" is a valid answer for Out of scope and Follow up.
 - **An item is out of scope only if a reader could expect it.** "It doesn't make Pinky slower" isn't one.
-- **An item is in one list only.** If it has an issue because we mean to do it, it is a follow up.
+- **An item is in one of the three lists only.** If it has an issue because we mean to do it, it is a follow up.
+- **"Later" isn't a reason to be out of scope.** If we mean to do it, it is a follow up.
+- **A follow up is work beyond what the RFC decides.** Building the RFC isn't one.
 - **A follow up isn't accepted in advance.** If it needs an RFC of its own (RFC 0001), it still does.
 
 ### What stays elsewhere
@@ -89,6 +91,8 @@ whether the passengers will be told, since #412 says so.
 | A known gap or a limit of what is proposed | In Design, with what the proposal costs |
 | A question that must be settled before the RFC is accepted | Unresolved questions |
 | Another way to reach the same goal | Alternatives |
+
+A gap in Design that we mean to close is also a follow up, with its issue. One we don't mean to close says so in Design.
 
 So Unresolved questions no longer holds "what is deliberately left out".
 
@@ -151,3 +155,13 @@ section", and then "`in scope/out of scope/follow up` actually". Taken, with thr
 
 She was then asked which existing RFCs get it. Her answer: the open ones, except the one in #224, and merged ones don't
 change. Taken, under Migration path.
+
+### First round
+
+Two leads reviewed `0b49bb6`. Both approve, and both find an issue for each follow up worth its cost. A shop's lead also
+agrees with the three points that go past Sophie's words. Sophie merged that version, and these points were added after:
+
+- **A gap that we mean to close had two homes** (a to-do app's lead, and a shop's lead agrees). Taken: it stays in
+  Design, and is a follow up too.
+- **"Later" could be given as a reason, to avoid the issue** (a shop's lead). Taken.
+- **Is building the RFC a follow up?** (a shop's lead). No, and the text now says so.
