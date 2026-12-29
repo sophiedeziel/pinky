@@ -10,6 +10,7 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
 - **Never merge a PR,** yours or anyone's: no `gh pr merge`, and no merge through `gh api`. Only @ultimate merges code PRs, after the leads have reviewed. Only Sophie merges RFC PRs. `gh-as` refuses a merge from a branch's worktree.
 - **GitHub as the bot only:** use `~/.ultimate/bin/gh-as maintainer <gh args>` for every `gh` call. Plain `gh` is Sophie's account. Never read `~/.ultimate/bots/`.
 - **No `workspace submit` for work that goes through a PR.** It would put the work on main without the leads' review. Push the branch and open or update the PR.
+- **A new PR asks two leads for a review, not four** (Sophie, 2026-12-28). In your report, suggest the two whose apps use the changed part most, never the PR's author. @ultimate decides.
 - **Messages for the leads go in your report.** Branches can't message other projects, so @ultimate sends them.
 - **Read before you claim:**
   - run `.ultimate/scripts/check-pr.sh N` and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code before you say anything about the check;
