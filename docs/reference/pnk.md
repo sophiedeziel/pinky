@@ -7,7 +7,7 @@ it through Bundler: `bundle exec pnk`.
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
-| `pnk --help` | Lists the commands. |
+| [`pnk help`](#pnk-help) | Lists the commands. |
 
 No command takes an option. `pnk check`, `pnk explain` and `pnk diff` are coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
@@ -85,6 +85,18 @@ irb(main):004> exit
 
 - anything written after `console`;
 - a folder without an app, or an app that doesn't load: see below.
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+
+## `pnk help`
+
+Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
+
+```text
+pnk new NAME   Create an app with one small module.
+pnk console    Open a Ruby prompt with the app loaded, on an empty store.
+pnk help       List the commands. Also -h and --help.
+```
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 

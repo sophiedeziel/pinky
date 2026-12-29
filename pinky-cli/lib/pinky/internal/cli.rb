@@ -21,7 +21,7 @@ module Pinky
         case name
         when "new" then New.run(rest)
         when "console" then Console.run(rest)
-        when "--help" then puts USAGE
+        when "help", "-h", "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
         end
         DONE
@@ -33,6 +33,7 @@ module Pinky
       USAGE = <<~TEXT.chomp
         pnk new NAME   Create an app with one small module.
         pnk console    Open a Ruby prompt with the app loaded, on an empty store.
+        pnk help       List the commands. Also -h and --help.
       TEXT
       private_constant :USAGE
     end

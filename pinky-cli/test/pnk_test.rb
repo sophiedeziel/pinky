@@ -228,10 +228,12 @@ class PnkTest < Minitest::Test
   end
 
   def test_help_is_an_answer
-    out, err, code = pnk("--help")
+    %w[help -h --help].each do |asked|
+      out, err, code = pnk(asked)
 
-    assert_equal [0, ""], [code, err]
-    assert_match(/^pnk new NAME .*^pnk console /m, out)
+      assert_equal [0, ""], [code, err], asked
+      assert_match(/^pnk new NAME .*^pnk console .*^pnk help /m, out)
+    end
   end
 
   def test_a_command_that_does_not_exist
