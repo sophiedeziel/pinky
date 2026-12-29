@@ -350,6 +350,113 @@ class LoadAppTest < Minitest::Test
     end
   end
 
+  # The module's file loads first, so a constant there can't name Pass, and a method can (#216).
+  def test_a_shared_constant_that_names_a_class_of_the_module_becomes_a_method
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    void = "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    { "[Pass].freeze" => "Pass, which loads", "{ PassIssued => Pass }" => "PassIssued and Pass, which load" }.each do |value, names|
+      module_file "Passes", exposes
+      open_module "app/passes/operations/void.rb", "Passes", void
+      open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\n#{zone}"
+      assert_refused(/names Passes::Void::MOST, which isn't loaded yet/,
+                     "Next: write MOST from app/passes/operations/zone.rb as a method in the module's file, app/passes.rb: def self.most. " \
+                     "A constant there can't name #{names} later. Every class of the module then calls Passes.most.\n", **SHIPPED_PRISM)
+
+      module_file "Passes", "#{exposes}  def self.most = #{value}\n"
+      open_module "app/passes/operations/void.rb", "Passes", void.sub("MOST", "Passes.most")
+      open_module "app/passes/operations/zone.rb", "Passes", zone
+      assert_equal "1\n", run_app("p Passes.most.size")
+    end
+  end
+
+  # Zone loads after Void, so not even the method finds it while Void loads.
+  def test_a_shared_constant_that_names_a_class_not_loaded_yet_is_read_during_a_call
+    ferry
+    issue = "class Issue < Pinky::Operation\n  creates Pass\n  emits PassIssued\n  input { field :rides, Integer, min: 1 }\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    open_module "app/passes/operations/issue.rb", "Passes", "#{issue}  MINE = MOST\n  def decide(input) = [PassIssued.new(rides: input.rides)]\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = [Zone]\n#{zone}"
+    assert_refused(/names Passes::Issue::MOST/, "calls Passes.most, but only in code that a call runs, such as decide, since Zone isn't loaded yet here either.\n")
+
+    module_file "Passes", "  exposes :issue, :show_pass\n  def self.most = [Zone]\n"
+    open_module "app/passes/operations/issue.rb", "Passes", "#{issue}  def decide(input) = [PassIssued.new(rides: Passes.most.size)]\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    assert_equal "1\n", run_app("p Passes.show_pass(pass_id: Passes.issue(rides: 5).value[:pass_id]).value[:rides_left]")
+  end
+
+  # A lambda looks Pass up when it is called, and neither Integer nor a text is a class of the module.
+  def test_a_shared_constant_that_names_no_class_while_loading_still_moves
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    ["-> { Pass }", "[Integer, \"Pass\"]"].each do |value|
+      module_file "Passes", "  exposes :issue, :show_pass\n"
+      open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
+      assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb to the module's file")
+
+      module_file "Passes", "  exposes :issue, :show_pass\n  MOST = #{value}\n"
+      open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+      run_app
+    end
+  end
+
+  # What comes before :: may be no constant, and a constant may start with an accented letter (storefront, on #286).
+  def test_a_shared_constant_whose_value_starts_with_no_class_of_the_module_still_moves
+    ferry
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    { "self::BASE * 2" => "BASE = 4", "shelf::PI" => "def self.shelf = Math", "ÉTÉ * 2" => "ÉTÉ = 4" }.each do |value, needed|
+      open_module "app/passes/operations/zone.rb", "Passes", "class Zone < Pinky::Operation\n  #{needed}\n  MOST = #{value}\n  reads Pass\nend\n"
+      assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb to the module's file", **SHIPPED_PRISM)
+    end
+  end
+
+  def test_a_shared_constant_that_names_a_class_with_an_accent_becomes_a_method
+    ferry
+    events = File.read(File.join(@folder, "app/passes/events.rb"))
+    write "app/passes/events.rb", events.sub(/end\n\z/, "class Égaré < Pinky::Event\nend\nend\n")
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = [Égaré]\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
+    assert_refused(/names Passes::Void::MOST/, "def self.most. A constant there can't name Égaré, which loads later.", **SHIPPED_PRISM)
+  end
+
+  # A method of the value looks Pass up when it is called.
+  def test_a_shared_data_whose_method_names_a_class_still_moves
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    row = "Row = Data.define(:rides) do\n  def pass = Pass\nend\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = Row\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "#{row}#{zone}"
+    assert_refused(/names Passes::Void::Row/, "Next: move Row from app/passes/operations/zone.rb to the module's file")
+
+    module_file "Passes", "#{exposes}#{row}"
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    assert_equal "Passes::Pass\n", run_app("p Passes.module_eval('Row.new(rides: 1).pass')")
+  end
+
+  # Void may have forgotten its own, and moving another's would give it that one without a word (#216).
+  def test_a_constant_that_several_files_assign_is_for_the_reader_to_choose
+    ferry
+    holding = ->(name, line = "") { open_module "app/passes/operations/#{name.downcase}.rb", "Passes", "class #{name} < Pinky::Operation\n#{line}  reads Pass\nend\n" }
+    holding.call("Void", "  MINE = MOST\n")
+    holding.call("Yard", "  MOST = 280\n")
+    holding.call("Zone", "  MOST = 9\n")
+    assert_refused(/names Passes::Void::MOST/,
+                   "Next: choose the MOST that app/passes/operations/void.rb needs, since app/passes/operations/yard.rb and app/passes/operations/zone.rb each assign one. " \
+                   "For a value of its own, assign MOST in app/passes/operations/void.rb, above the line that reads it. " \
+                   "To share one, move one to the module's file, app/passes.rb. Every class of the module then finds it as MOST.\n", **SHIPPED_PRISM)
+
+    mine = "p Passes.module_eval('[Void::MINE, Yard::MOST]')"
+    holding.call("Void", "  MOST = 5\n  MINE = MOST\n")
+    assert_equal "[5, 280]\n", run_app(mine)
+
+    holding.call("Void", "  MINE = MOST\n")
+    holding.call("Zone")
+    module_file "Passes", "  exposes :issue, :show_pass\n  MOST = 9\n"
+    assert_equal "[9, 280]\n", run_app(mine)
+  end
+
   def test_a_small_letter_name_is_a_shared_constant_only_when_it_is_data
     ferry
     open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  ROW = Row\n  reads Pass\nend\n"
