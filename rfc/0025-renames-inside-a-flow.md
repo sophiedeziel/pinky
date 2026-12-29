@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#267
 - **Amends:** RFC 0019 (how a change to a flow is judged), RFC 0008 (the table of the kinds of change)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
 
