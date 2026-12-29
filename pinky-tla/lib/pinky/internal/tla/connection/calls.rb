@@ -326,7 +326,6 @@ module Pinky
             return if @whole.missing(here.body).any? || !can_run?(theirs.with(line: here.line))
 
             here.takes.each { |taken, set| wrong(here, "#{name} takes #{taken} from another set than in #{here.named.home}") if theirs.takes[taken]&.then { |one| made(one) } != set }
-            (theirs.takes.keys - here.takes.keys).each { |taken| wrong(here, "#{name} doesn't take #{taken}") }
             return if bare(here.body) == bare(theirs.body)
 
             wrong(here, "#{name} isn't what #{here.named.home} says it is: write #{name} for it, and UNCHANGED for the other variables")
@@ -367,7 +366,6 @@ module Pinky
             more = changed - without
             wrong(found.fetch(0), "#{NEIGHBOURS} leaves out #{left.join(", ")}") if left.any?
             wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
-            wrong(found.fetch(0), "#{NEIGHBOURS} stands for no module: take it out") if changed.empty?
           end
 
           # A rule about a state or a step: something that is true or false, and that no action is made of.

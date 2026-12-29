@@ -30,7 +30,8 @@ class ConnectionTest < Minitest::Test
     ["holder <- passes_holder", "holder <- <<>>"], ["HolderIds <- Passes_HolderIds", "HolderIds <- {}"],
     ["HolderIds_elsewhere <- Passes_HolderIds_elsewhere", "HolderIds_elsewhere <- {}"], ["Passes_HolderIds, Passes_HolderIds_elsewhere,\n", "\n"],
     ["VARIABLES sailing, passes_pass, passes_holder,", "VARIABLES sailing, passes_pass,"], [" /\\ passes_holder = <<>>", ""],
-    [/^Passes_Register.*\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [", passes_holder", ""], ["<<passes_holder, crew_member>>", "crew_member"]
+    [/^Passes_Register.*\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [", passes_holder", ""], ["<<passes_holder, crew_member>>", "crew_member"],
+    [" \\cup Passes!HolderIds_given", ""]
   ].freeze
 
   # Each has what is planted in Crossings, and what the answer has to name.
@@ -43,12 +44,25 @@ class ConnectionTest < Minitest::Test
     "new ids beside those of another aggregate" => [[["SailingIds \\ DOMAIN sailing", "SailingIds \\ DOMAIN passes_pass"]], /write SailingIds \\ DOMAIN sailing/],
     "another variable" => [[["pass <- passes_pass", "pass <- passes_holder"]], /Passes is given passes_holder for pass, and it should be passes_pass/],
     "an empty system for records that are here" => [[["holder <- passes_holder", "holder <- <<>>"]], /Passes is given <<>> for holder, and it should be passes_holder/],
+    "ids of another aggregate" => [[["PassIds_elsewhere <- Passes_PassIds_elsewhere", "PassIds_elsewhere <- Passes_HolderIds_elsewhere"]], /Passes is given Passes_HolderIds_elsewhere for PassIds_elsewhere/],
+    "ids that OtherKinds leaves out" => [[["OtherKinds <- SailingIds \\cup SailingIds_elsewhere", "OtherKinds <- SailingIds_elsewhere"]], /Passes is given SailingIds_elsewhere .* for OtherKinds, and the ids that it has no name for are SailingIds /],
+    "an id of any kind, without the sailings" => [[["AnyId_given == SailingIds_given \\cup", "AnyId_given =="]], /Passes!Note takes about_id from another set than in Passes/],
+    "a spec under another name" => [[["Passes == INSTANCE Passes", "Tickets == INSTANCE Passes"]], /Passes is used under the name Tickets/],
     "a second variable for one aggregate" => [[["VARIABLES sailing,", "VARIABLES passes_card, sailing,"]], /passes_card is no aggregate of Passes/],
     "a way of its own to use a ride" => [[["passes_pass_1 == Passes!UseRide_after(passes_pass, pass_id)", "passes_pass_1 == [passes_pass EXCEPT ![pass_id].rides = 9]"]], /Board changes passes_pass in a way of its own/],
     "a way of its own, in a flow that only changes a pass" => [[["passes_pass' = Passes!UseRide_after(passes_pass, pass_id)", "passes_pass' = [passes_pass EXCEPT ![pass_id].rides = 9]"]], /Hold changes passes_pass in a way of its own/],
     "a part that isn't asked" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ sailing'"]], /Board uses Passes!UseRide_after without its _allowed/],
     "a part that is asked about nothing" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)", "     /\\ (TRUE \\/ Passes!UseRide_allowed(passes_pass, pass_id))"]], /Board uses Passes!UseRide_after without its _allowed/],
     "a call that is filtered" => [[["Passes!Renew(pass_id, rides) /\\", "Passes!Renew(pass_id, rides) /\\ rides > 1 /\\"]], /Passes!Renew isn't what Passes says it is/],
+    "a call that the other spec doesn't have" => [[["  \\/ Neighbours_change\n", "  \\/ \\E pass_id \\in Passes!PassIds_given : Passes_Lose(pass_id)\n  \\/ Neighbours_change\n"], ["\nOperations ==", "Passes_Lose(pass_id) == passes_pass' = <<>> /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="]], /Passes has no Lose in its Operations/],
+    "a call with fewer values than there are" => [[["rides \\in Passes_Renew_rides : Passes_Renew", "rides \\in {1} : Passes_Renew"]], /Passes!Renew takes rides from another set than in Passes/],
+    "a condition in a branch" => [[[": Passes_Renew(pass_id, rides)\n", ": rides > 1 /\\ Passes_Renew(pass_id, rides)\n"]], /Pinky can't tell which call this branch of Environment is/],
+    "another module's call in Operations" => [[[/^  .*Passes_Register\(holder_id\)\n/, ""], ["\nEnvironment ==", "\n  \\/ \\E holder_id \\in Passes_HolderIds \\ DOMAIN passes_holder : Passes_Register(holder_id)\nEnvironment =="]], /Passes!Register is in Operations, and Passes declares it/],
+    "its own call in Environment" => [[[/^  .* : Schedule\(sailing_id\)\n/, ""], ["  \\/ Neighbours_change\n", "  \\/ Neighbours_change\n  \\/ \\E sailing_id \\in SailingIds \\ DOMAIN sailing : Schedule(sailing_id)\n"]], /Schedule is in Environment, and this module declares it/],
+    "no Environment" => [[[/^Environment ==.*?(?=^Next)/m, ""]], /it has no Environment/],
+    "an answer that can be an id that isn't made yet" => [[["Hold(sailing_id, pass_id) ==\n", "Hold(sailing_id, pass_id) ==\n  /\\ \\E answered \\in Passes_PassIds : answered = pass_id\n"]], /Hold takes a value from Passes_PassIds, which has ids that aren't made yet/],
+    "a flow that says two things of a variable" => [[["UNCHANGED <<sailing, passes_holder, crew_member>>", "UNCHANGED <<sailing, passes_pass, passes_holder, crew_member>>"]], /Hold says twice what happens to passes_pass/],
+    "neighbours that are there twice" => [[["  \\/ Neighbours_change\n", "  \\/ Neighbours_change\n  \\/ Neighbours_change\n"]], /Neighbours_change is there 2 times/],
     "values that are never tried" => [[["Renew_rides <- Passes_Renew_rides", "Renew_rides <- {}"]], /Passes!Renew never runs, since Passes!Renew_rides is given {}/],
     "a variable that a flow is silent about" => [[["UNCHANGED <<passes_holder, crew_member>>", "UNCHANGED passes_holder"]], /Board doesn't say what happens to crew_member/],
     "no neighbours" => [[["  \\/ Neighbours_change\n", ""]], /nothing says what else changes crew_member/],
@@ -74,6 +88,21 @@ class ConnectionTest < Minitest::Test
 
     assert_equal ["Passes!Holder_1"], without.unchecked
     refute_match(/Register/, assert_no_answer(/Sell/) { without.check("spec") }, "it changes holders alone, which aren't here")
+  end
+
+  # A module's requirements are about its own variables, and Outside lists what stands for something that isn't in the app.
+  def test_requirements_and_what_is_outside_the_app
+    write("CrossingsRequirements.tla", "---- MODULE CrossingsRequirements ----\nVARIABLES sailing, passes_letter\nSent == DOMAIN passes_letter = DOMAIN sailing\n====\n")
+    text = "---- MODULE Crossings ----\nVARIABLES sailing, passes_letter\nINSTANCE CrossingsRequirements\nOutside == <<passes_letter>>\nOperations == FALSE\nEnvironment == FALSE\n====\n"
+    read = TLA::Reader.new(real_java).read(write("Crossings.tla", text))
+    modules = app(APP)
+    checked = ->(**changed) { TLA::Connection.new(read.with(modules: read.modules.merge("Crossings" => read.root.with(**changed))), modules).check("spec") }
+
+    assert_nil checked.call
+    assert_no_answer(/passes_letter is no aggregate of Passes/) { checked.call(definitions: read.root.definitions.reject { |one| one.name == "Outside" }) }
+    needs = read.root.instances.fetch(0)
+    swapped = needs.class.new(**needs.to_h, with: needs.with.merge("sailing" => needs.with.fetch("passes_letter")))
+    assert_no_answer(/CrossingsRequirements is given passes_letter for sailing, and it should be sailing/) { checked.call(instances: [swapped]) }
   end
 
   # Desks uses Crossings, which uses Passes: a mistake in between, or about the last one, is named where it is.
@@ -162,8 +191,10 @@ class ConnectionTest < Minitest::Test
       CONSTANTS DeskIds, DeskIds_elsewhere, #{ids}
       VARIABLES desk, #{others}
       Crossings == INSTANCE Crossings WITH sailing <- crossings_sailing, SailingIds <- Crossings_SailingIds,
-                     SailingIds_elsewhere <- Crossings_SailingIds_elsewhere
-      #{crossings[/^Passes == INSTANCE.*?(?=^SailingIds_given)/m]}
+                     SailingIds_elsewhere <- Crossings_SailingIds_elsewhere, OtherKinds <- DeskIds \\cup DeskIds_elsewhere \\cup OtherKinds
+      #{crossings[/^Passes == INSTANCE.*?(?=^SailingIds_given)/m].sub("SailingIds \\cup SailingIds_elsewhere", "DeskIds \\cup DeskIds_elsewhere \\cup Crossings_SailingIds \\cup Crossings_SailingIds_elsewhere")}
+      AnyId_given == DOMAIN desk \\cup DeskIds_elsewhere \\cup Crossings!SailingIds_given \\cup Passes!PassIds_given \\cup Passes!HolderIds_given
+                       \\cup DOMAIN crew_member \\cup Crew_MemberIds_elsewhere \\cup OtherKinds
       Open(desk_id) == desk' = desk @@ (desk_id :> [number |-> 1]) /\\ UNCHANGED <<#{others}>>
       Crossings_Schedule(sailing_id) == Crossings!Schedule(sailing_id) /\\ UNCHANGED desk
       Crossings_Board(sailing_id, pass_id) == Crossings!Board(sailing_id, pass_id) /\\ UNCHANGED desk
@@ -206,7 +237,7 @@ class ConnectionTest < Minitest::Test
       changes.reduce(right) { |text, (from, to)| text.gsub(from) { to }.tap { |changed| refute_equal text, changed, "#{from.inspect} isn't there" } }
     end
     more = texts.values.each_with_index.flat_map do |text, at|
-      (defined(text).to_a - defined(right).to_a).map { |name, written| written.sub(name) { "#{name}__#{at}" } }
+      (defined(text).to_a - defined(right).to_a).map { |name, written| defined(right).key?(name) ? written.sub(name) { "#{name}__#{at}" } : written }
     end
     declared = texts.values.flat_map { |text| variables(text) }.uniq
     all = right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.join("\n")}\n====" }

@@ -2,12 +2,14 @@
 \* Written by hand for ConnectionTest. Crew has no spec.
 EXTENDS Integers, TLC
 CONSTANTS SailingIds, SailingIds_elsewhere, Passes_PassIds, Passes_PassIds_elsewhere, Passes_HolderIds, Passes_HolderIds_elsewhere,
-          Crew_MemberIds, Crew_MemberIds_elsewhere, Passes_Renew_rides
+          Crew_MemberIds, Crew_MemberIds_elsewhere, OtherKinds, Passes_Renew_rides
 VARIABLES sailing, passes_pass, passes_holder, crew_member
 Passes == INSTANCE Passes WITH pass <- passes_pass, holder <- passes_holder, PassIds <- Passes_PassIds,
             PassIds_elsewhere <- Passes_PassIds_elsewhere, HolderIds <- Passes_HolderIds,
-            HolderIds_elsewhere <- Passes_HolderIds_elsewhere, Renew_rides <- Passes_Renew_rides
+            HolderIds_elsewhere <- Passes_HolderIds_elsewhere, Renew_rides <- Passes_Renew_rides,
+            OtherKinds <- SailingIds \cup SailingIds_elsewhere \cup Crew_MemberIds \cup Crew_MemberIds_elsewhere \cup OtherKinds
 SailingIds_given == DOMAIN sailing \cup SailingIds_elsewhere
+AnyId_given == SailingIds_given \cup Passes!PassIds_given \cup Passes!HolderIds_given \cup DOMAIN crew_member \cup Crew_MemberIds_elsewhere \cup OtherKinds
 Init == sailing = <<>> /\ passes_pass = <<>> /\ passes_holder = <<>> /\ crew_member = <<>>
 
 Schedule(sailing_id) ==
@@ -30,6 +32,7 @@ Neighbours_change ==
   /\ \E ids \in SUBSET Crew_MemberIds : crew_member' = [id \in ids |-> [status |-> "active"]]
   /\ UNCHANGED <<sailing, passes_pass, passes_holder>>
 Passes_Renew(pass_id, rides) == Passes!Renew(pass_id, rides) /\ UNCHANGED <<sailing, crew_member>>
+Passes_Note(pass_id, about_id) == Passes!Note(pass_id, about_id) /\ UNCHANGED <<sailing, crew_member>>
 Passes_Register(holder_id) == Passes!Register(holder_id) /\ UNCHANGED <<sailing, crew_member>>
 Passes_Sell(pass_id, holder_id) == Passes!Sell(pass_id, holder_id) /\ UNCHANGED <<sailing, crew_member>>
 
@@ -38,6 +41,7 @@ Operations ==
   \/ \E sailing_id \in SailingIds_given, pass_id \in Passes!PassIds_given : Board(sailing_id, pass_id)
   \/ \E sailing_id \in SailingIds_given, pass_id \in Passes!PassIds_given : Hold(sailing_id, pass_id)
 Environment ==
+  \/ \E pass_id \in Passes!PassIds_given, about_id \in AnyId_given : Passes_Note(pass_id, about_id)
   \/ \E pass_id \in Passes!PassIds_given, rides \in Passes_Renew_rides : Passes_Renew(pass_id, rides)
   \/ \E holder_id \in Passes_HolderIds \ DOMAIN passes_holder : Passes_Register(holder_id)
   \/ \E pass_id \in Passes_PassIds \ DOMAIN passes_pass, holder_id \in Passes!HolderIds_given : Passes_Sell(pass_id, holder_id)

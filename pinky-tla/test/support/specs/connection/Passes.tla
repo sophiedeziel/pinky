@@ -1,10 +1,11 @@
 ---- MODULE Passes ----
 \* Written by hand for ConnectionTest. A pass belongs to a holder.
 EXTENDS Integers, TLC
-CONSTANTS PassIds, PassIds_elsewhere, HolderIds, HolderIds_elsewhere, Renew_rides
+CONSTANTS PassIds, PassIds_elsewhere, HolderIds, HolderIds_elsewhere, OtherKinds, Renew_rides
 VARIABLES pass, holder
 PassIds_given == DOMAIN pass \cup PassIds_elsewhere
 HolderIds_given == DOMAIN holder \cup HolderIds_elsewhere
+AnyId_given == PassIds_given \cup HolderIds_given \cup OtherKinds
 Init == pass = <<>> /\ holder = <<>>
 
 UseRide_allowed(before, pass_id) ==
@@ -23,8 +24,14 @@ Sell(pass_id, holder_id) ==
   /\ not_found:: holder_id \in DOMAIN holder
   /\ pass' = pass @@ (pass_id :> [rides |-> 1])
   /\ UNCHANGED holder
+\* What it is about can be of any kind.
+Note(pass_id, about_id) ==
+  /\ not_found:: pass_id \in DOMAIN pass
+  /\ pass' = [pass EXCEPT ![pass_id].about_id = about_id]
+  /\ UNCHANGED holder
 
 Operations ==
+  \/ \E pass_id \in PassIds_given, about_id \in AnyId_given : Note(pass_id, about_id)
   \/ \E pass_id \in PassIds_given, rides \in Renew_rides : Renew(pass_id, rides)
   \/ \E holder_id \in HolderIds \ DOMAIN holder : Register(holder_id)
   \/ \E pass_id \in PassIds \ DOMAIN pass, holder_id \in HolderIds_given : Sell(pass_id, holder_id)
