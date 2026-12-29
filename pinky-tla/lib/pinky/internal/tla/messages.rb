@@ -21,7 +21,8 @@ module Pinky
         STOP = /\A@!@!@ENDMSG (\d+) @!@!@\z/
         # What TLC calls errors, and its own bugs.
         ERRORS = [1, 2].freeze
-        private_constant :START, :STOP, :ERRORS
+        WARNING = 3
+        private_constant :START, :STOP, :ERRORS, :WARNING
 
         # In the order in which they began, and the lines outside them.
         attr_reader :all, :others
@@ -36,6 +37,7 @@ module Pinky
 
         def with(code) = all.select { |message| message.code == code }
         def errors = all.select { |message| ERRORS.include?(message.severity) }
+        def warnings = all.select { |message| message.severity == WARNING }
 
         private
 

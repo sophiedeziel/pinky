@@ -37,9 +37,16 @@ module Pinky
           download = DOWNLOADS.fetch(machine) do
             raise NoAnswer.new("Pinky has no Java to fetch for this machine (#{machine}).", "#{Java::INSTALL}.")
           end
-          FileUtils.mkdir_p(File.dirname(folder))
-          # Beside the folder, so that it takes its place in one move: a fetch that was stopped is never found.
-          Dir.mktmpdir("fetching-", File.dirname(folder)) { |fresh| put_in_place(unpack(download, fresh, fetch), folder) }
+          one_at_a_time(File.dirname(folder)) do |beside|
+            next if working(folder) # Another fetch ended in the meantime.
+
+            # Beside the folder, so that it takes its place in one move: a fetch that was stopped is never found.
+            Dir.mktmpdir("fetching-", beside) do |fresh|
+              unpacked = unpack(download, fresh, fetch)
+              FileUtils.rm_rf(folder)
+              File.rename(unpacked, folder)
+            end
+          end
           working(folder) or raise NoAnswer.new("The Java that was fetched into #{folder} doesn't work here.", "remove that folder, and #{Java::INSTALL}.")
         rescue SystemCallError => e
           raise NoAnswer.new("Java couldn't be kept in #{folder}: #{e.message}.", "correct that, then try again, or #{Java::INSTALL}.")
@@ -59,6 +66,17 @@ module Pinky
           "#{processor}-#{system}"
         end
 
+        # The system lets go of the lock when a process ends, also a killed one. So whatever another fetch left here is of no
+        # use to anyone, and goes.
+        def self.one_at_a_time(folder)
+          FileUtils.mkdir_p(folder)
+          File.open(File.join(folder, "fetching.lock"), File::RDWR | File::CREAT) do |lock|
+            lock.flock(File::LOCK_EX)
+            FileUtils.rm_rf(Dir.glob("fetching-*", base: folder).map { |left| File.join(folder, left) })
+            yield folder
+          end
+        end
+
         # What the archive holds is one folder, with Java in it.
         def self.unpack(download, fresh, fetch)
           archive = File.join(fresh, "java.tar.gz")
@@ -74,14 +92,6 @@ module Pinky
           raise NoAnswer.new("Unpacking the Java that was fetched took too long, so it was stopped.", "try again when the machine is less busy.")
         end
 
-        # Another check may have fetched it in the meantime: then that one stays.
-        def self.put_in_place(unpacked, folder)
-          return if working(folder)
-
-          FileUtils.rm_rf(folder)
-          File.rename(unpacked, folder)
-        end
-
         def self.working(folder)
           fetched(folder:).each do |program|
             java = Java.try(program)
@@ -89,7 +99,7 @@ module Pinky
           end
           nil
         end
-        private_class_method :unpack, :put_in_place, :working
+        private_class_method :one_at_a_time, :unpack, :working
       end
     end
   end

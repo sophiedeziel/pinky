@@ -17,6 +17,8 @@ module Pinky
         COUNTS: Integer
         FINISHED: Integer
         FALSE_ASSUME: Integer
+        HARMLESS: Array[Integer]
+        SANY_WARNED: Regexp
         PASSED: Integer
         COUNTED: Regexp
         FOUND: Hash[Integer, Symbol]
@@ -31,6 +33,9 @@ module Pinky
         def judge: (Process::Status status, Messages messages) -> Result?
         def found: (Messages messages) -> Integer?
         def nothing_found?: (Messages messages) -> bool
+        def warnings: (Messages messages) -> Array[Messages::Message]
+        def sany_warned?: (Messages messages) -> bool
+        def warned?: (Messages messages) -> bool
         def reason: (Messages messages, String err) -> String
         def unread?: (Messages messages) -> bool
         def next_step: (Messages messages) -> String

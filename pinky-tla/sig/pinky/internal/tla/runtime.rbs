@@ -15,7 +15,7 @@ module Pinky
         def self.folder: (?env: Java::_Environment) -> String
         def self.machine: (?String platform) -> String
         def self.unpack: (Download download, String fresh, fetching fetch) -> String
-        def self.put_in_place: (String unpacked, String folder) -> void
+        def self.one_at_a_time: [T] (String folder) { (String folder) -> T } -> T
         def self.working: (String folder) -> Java?
       end
     end

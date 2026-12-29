@@ -5,6 +5,7 @@ module Pinky
         JAR: String
         SHA256: String
         STANDARD: Array[String]
+        CLASSES: Array[String]
         UTF8: Array[String]
 
         @java: Java
@@ -17,6 +18,7 @@ module Pinky
 
         def check_jar: () -> void
         def check_spec: (String spec) -> void
+        def takes_a_name?: (String file) -> bool
       end
     end
   end
