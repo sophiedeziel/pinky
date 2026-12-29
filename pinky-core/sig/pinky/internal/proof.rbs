@@ -62,6 +62,7 @@ module Pinky
 
       @search: Search::Result
       @judged: Search::Result
+      @plays: Search
       @reached: Reached
       @watch: _Watch
       @solver: Prover::Solver

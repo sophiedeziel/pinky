@@ -715,24 +715,26 @@ class CheckTest < Minitest::Test
     end
   end
 
-  # printfarm's RegisterPrinter has 14 fields (#232). The list of its inputs is never made here: what is told of it stops
-  # the search first.
-  def test_a_call_with_too_many_inputs_is_said_before_they_are_made
-    told = nil
+  # printfarm's RegisterPrinter has 14 fields (#232). With the default, 10,000 of its inputs are tried (RFC 0023), so only
+  # an app that raises inputs: is warned.
+  def test_very_many_calls_are_said_before_they_are_made
     watch = Internal::Unwatched.dup
-    watch.define_singleton_method(:trying) { |called, calls| throw :told, told = [called, calls] }
-    catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS, watch:) }
-    assert_equal [Wide::Register, 4**14], told
+    watch.define_singleton_method(:trying) { |*told| throw :told, told }
+    { 10_000 => 10_000, 300_000_000 => 4**14 }.each do |inputs, calls|
+      told = catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS.with(inputs:), watch:) }
+      assert_equal [Wide::Register, calls, 4**14], told
+    end
+    told = [Wide::Register, 4**14, 4**14]
 
-    planned = Internal::CLI::Settings.new("", [Wide]).searches.first
+    planned = Internal::CLI::Settings.new("search:\n  inputs: 300_000_000\n", [Wide]).searches.first
     _, err = capture_io { 2.times { Check::Progress.new(planned, [Counted]).tap { |progress| 2.times { progress.trying(*told) } } } }
     assert_equal 2, err.scan("Next: ").size
-    assert_match(/\ACheckTest::Wide::Register can be called in 268,435,456 ways from one state.* very long, and a lot of memory\.\n/, err)
-    assert_match(/\nNext: press Ctrl-C to stop it, then check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
+    assert_match(/\AThe search makes 268,435,456 calls of CheckTest::Wide::Register from one state, with inputs: 300,000,000\. .* very long\.\n/, err)
+    assert_match(/\nNext: press Ctrl-C to stop it, and lower inputs: in pinky\.yml, or check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
 
     _, alone = capture_io { Check::Progress.new(planned).trying(*told) }
-    assert_match(/\nNext: press Ctrl-C to stop it\.\n\z/, alone)
-    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000) }
+    assert_match(/\nNext: press Ctrl-C to stop it, and lower inputs: in pinky\.yml\.\n\z/, alone)
+    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000, 100_000) }
   end
 
   def test_the_slowest_operation_comes_first
@@ -756,6 +758,181 @@ class CheckTest < Minitest::Test
     assert_match(/raise steps: above 1 in pinky\.yml\.$/, said)
     # A reader mustn't take "passed" for "everything was tried" (tickoff, on #232).
     assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
+  end
+
+  # printfarm, on #289: with no call over the limit, 33 aggregates make the calls so many, and lowering inputs: is no help.
+  def test_the_warning_names_the_bound_that_makes_the_calls_so_many
+    { [103_125, 3_125] => ["per_kind", "33"], [330_000, 15_625] => ["inputs", "10,000"] }.each do |(calls, inputs), (bound, now)|
+      planned = Internal::CLI::Settings.new("search:\n  per_kind: 33\n", [Wide]).searches.first
+      _, err = capture_io { Check::Progress.new(planned).trying(Wide::Register, calls, inputs) }
+
+      assert_match(/ from one state, with #{bound}: #{now}\. This can take very long\.\nNext: press Ctrl-C to stop it, and lower #{bound}: in pinky\.yml\.\n\z/, err)
+    end
+  end
+
+  # RFC 0023's example, and what it says of the two checks.
+  CABINS = {
+    "app/cabins.rb" => "module Cabins\n  extend Pinky::Module\n  exposes :reserve\n  exposes :book, to: :flows\nend\n",
+    "app/cabins/events.rb" => "module Cabins\n  class CabinBooked < Pinky::Event\n    field :people, Integer\n  end\nend\n",
+    "app/cabins/aggregates/booking.rb" => <<~RUBY,
+      module Cabins
+        class Booking < Pinky::Aggregate
+          field :people, Integer
+          invariant("a cabin holds four people", refusal: :cabin_full) { |booking| booking.people <= 4 }
+          evolve { creates(CabinBooked) { |event| new(people: event.people) } }
+        end
+      end
+    RUBY
+    "app/cabins/operations/book.rb" => <<~RUBY,
+      module Cabins
+        class Book < Pinky::Operation
+          creates Booking
+          emits CabinBooked
+          input { %i[adults seniors students children infants crew].each { |kind| field kind, Integer, min: 0, max: 9 } }
+          requires("someone travels", refusal: :nobody, next: "Add a traveller.") { |input| people(input).positive? }
+          requires("the cabin is large enough", refusal: :cabin_full, next: "Book a second cabin.") { |input| people(input) <= 4 }
+          def self.people(input) = input.adults + input.seniors + input.students + input.children + input.infants + input.crew
+          def decide(input) = [CabinBooked.new(people: Book.people(input))]
+        end
+      end
+    RUBY
+    "app/cabins/flows/reserve.rb" => <<~RUBY
+      module Cabins
+        class Reserve < Pinky::Flow
+          part Book
+          ensures("a reserved cabin has someone in it", refusal: :nobody) { |_before, after, _input| after.booking.people.positive? }
+        end
+      end
+    RUBY
+  }.freeze
+
+  def cabins = files(CABINS)
+
+  def files(texts)
+    texts.each do |file, text|
+      FileUtils.mkdir_p(File.dirname(File.join(@folder, file)))
+      write(file, text)
+    end
+  end
+
+  def test_a_call_with_too_many_inputs_is_searched_in_part
+    cabins
+    said = assert_code(0, /^Cabins: 2 rules, 1 proved, 1 searched$/, "Cabins")
+
+    assert_match(/^  Searched in part, up to 5 steps, .*, and 10,000 of the 15,625 inputs of Cabins::Reserve\.$/, said)
+    assert_match(/^searched in part: some inputs were left out\n  Cabins::Reserve: 10,000 of 15,625 inputs were tried\.$/, said)
+    assert_match(/^Never seen .*: the guard "someone travels" of Cabins::Book never refused a call\.\n/, said)
+    assert_match(/^Next: raise inputs: above 10,000 in pinky\.yml, since Cabins::Reserve was tried in part\.$/, said)
+    assert_match(/^The check passed, with 1 thing that no run reached and 1 call searched in part, listed above\. /, said)
+    refute_match(/stopped early|remove|no higher bound|raise states/, said)
+
+    # What Next: says to do.
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    whole = assert_code(0, /^The check passed\. /, "Cabins")
+    refute_match(/in part|Never seen|left out/, whole)
+  end
+
+  # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
+  # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
+  DESK = {
+    "app/desk.rb" => "module Desk\n  extend Pinky::Module\n  exposes :cut_key, :open_box\n  exposes :read_key, :turn_dials, :open, to: :flows\nend\n",
+    "app/desk/events.rb" => <<~RUBY,
+      module Desk
+        class Cut < Pinky::Event
+          field :teeth, Integer
+        end
+        class Opened < Pinky::Event
+          field :low, Integer
+          field :high, Integer
+        end
+      end
+    RUBY
+    "app/desk/aggregates/key.rb" => <<~RUBY,
+      module Desk
+        class Key < Pinky::Aggregate
+          field :teeth, Integer
+          evolve { creates(Cut) { |event| new(teeth: event.teeth) } }
+        end
+      end
+    RUBY
+    "app/desk/aggregates/box.rb" => <<~RUBY,
+      module Desk
+        class Box < Pinky::Aggregate
+          field :low, Integer
+          field :high, Integer
+          invariant("keys 1 and 2 open no box", accept: :searched, because: "a trial") { |box| !(box.low == 1 && box.high == 2) }
+          evolve { creates(Opened) { |event| new(low: event.low, high: event.high) } }
+        end
+      end
+    RUBY
+    "app/desk/operations/cut_key.rb" => <<~RUBY,
+      module Desk
+        class CutKey < Pinky::Operation
+          creates Key
+          emits Cut
+          input { field :teeth, Integer, min: 1, max: 2 }
+          def decide(input) = [Cut.new(teeth: input.teeth)]
+        end
+      end
+    RUBY
+    "app/desk/operations/read_key.rb" => "module Desk\n  class ReadKey < Pinky::Operation\n    reads Key\n    answers :teeth\n  end\nend\n",
+    "app/desk/operations/turn_dials.rb" => <<~RUBY,
+      module Desk
+        class TurnDials < Pinky::Operation
+          reads Key
+          answers :teeth
+          input { %i[a b].each { |name| field name, Integer, min: 0, max: 9 } }
+          requires("the dials are right", refusal: :wrong_dials, next: "Turn them.") { |_key, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+    "app/desk/operations/open.rb" => <<~RUBY,
+      module Desk
+        class Open < Pinky::Operation
+          creates Box
+          emits Opened
+          input { %i[low high].each { |name| field name, Integer } }
+          def decide(input) = [Opened.new(low: input.low, high: input.high)]
+        end
+      end
+    RUBY
+    "app/desk/flows/open_box.rb" => <<~RUBY
+      module Desk
+        class OpenBox < Pinky::Flow
+          part TurnDials, teeth: :low
+          part ReadKey, key_id: :second_key_id, teeth: :high
+          part Open
+          ensures("only the right dials open a box", refusal: :wrong_dials) { |_before, _after, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+  }.freeze
+
+  def test_a_call_that_only_the_proof_makes_in_part_is_said_everywhere
+    files(DESK)
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 100\n")
+    said = assert_code(0, /^The check passed, with 1 unconfirmed case and 1 call searched in part, listed above\. /, "Desk")
+
+    assert_match(/^  Searched in part, up to 2 steps, .*, and 100 of the 225 inputs of Desk::OpenBox\.$/, said)
+    assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
+    assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
+
+    # What Next: says to do.
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")
+    refute_match(/in part|UNCONFIRMED/, assert_code(1, /^The check failed: 1 problem, listed above\./, "Desk"))
+  end
+
+  def test_a_check_that_fails_counts_the_calls_searched_in_part_too
+    cabins
+    write("pinky.yml", "search:\n  steps: 1\n  inputs: 1\n")
+    said = assert_code(1, /^The check failed: \d+ problems?, listed above\..* 1 call was searched in part, listed above too\.$/, "Cabins")
+
+    # The signatures come right after, since #275.
+    assert_match(/listed above too\.\nThe signatures weren't compared with the code, .*\.\nNext: correct Problem 1/, said)
+    # Several things that no run reached, for one cause, and the flow whose rule nothing checked.
+    assert_equal 1, said.scan("Never seen").size
+    assert_equal 2, said.scan(/^ *Next: raise inputs: above 1 in pinky\.yml, since Cabins::Reserve was tried in part\.$/).size
+    refute_match(/remove|no higher bound/, said)
   end
 
   # One guard that no tried text gets past hides the creation, and all that needs a pass (tickoff's attachments).

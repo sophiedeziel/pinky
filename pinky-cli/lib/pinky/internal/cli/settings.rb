@@ -6,7 +6,7 @@ module Pinky
   module Internal
     module CLI
       # The app's settings file, `pinky.yml`, beside `app.rb`: how far Pinky searches the app and single modules (RFC
-      # 0012), and which integers it tries (RFC 0017). It is optional, and so is every line in it. Only pnk reads it, as
+      # 0012, RFC 0023), and which integers it tries (RFC 0017). It is optional, and so is every line in it. Only pnk reads it, as
       # plain values: nothing in it is run. A mistake in it raises Failure, so that it never reads as the defaults.
       class Settings
         FILE = "pinky.yml"
@@ -14,7 +14,7 @@ module Pinky
         MISNAMED = "pinky.yaml"
 
         # The bounds an app can set. Each is a whole number, at least 1.
-        BOUNDS = %w[steps per_kind states].freeze
+        BOUNDS = %w[steps per_kind states inputs].freeze
         # What an app can set for itself and for one module: the bounds, and which integers are tried (RFC 0017).
         KEYS = [*BOUNDS, "values"].freeze
 
