@@ -121,6 +121,14 @@ class LoadedDuringCheckTest < Minitest::Test
     refute_equal "proved", level
   end
 
+  # The file is loaded for an input that only a walk gives, after the search passed without it: the search is made again.
+  def test_a_file_loaded_by_a_walk_reaches_the_search_too
+    file = "class String\n  def size = -1\nend\nmodule Lazy\n  def self.score(_given) = 0\nend\n"
+    level, = check({ type: "String", given: '"a"', score: 'given == "archive" ? Lazy.score(given) : given.size' }, file, "require")
+
+    assert_equal "runtime", level
+  end
+
   def test_a_file_loaded_during_the_check_that_changes_nothing_of_rubys_own_keeps_the_rule_proved
     file = "module Lazy\n  def self.score(given) = given.empty? ? 1 : 0\nend\n"
     %w[require autoload].each do |way|
