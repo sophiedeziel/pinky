@@ -11,6 +11,7 @@ module Pinky
         BUILT_IN: Hash[String, String]
         STANDARD: Hash[String, String]
         PINKYS: Array[String]
+        INSTEAD: Hash[String, String]
         WRITTEN: Hash[String, String]
         NAME: Regexp
 

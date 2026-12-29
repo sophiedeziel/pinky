@@ -12,7 +12,10 @@ module Pinky
         READ = %w[OpDeclNode UserDefinedOpKind AssumeNode InstanceNode].freeze
         # What a person writes for the others.
         WRITTEN = { "ModuleNode" => "a module inside another one", "TheoremNode" => "THEOREM", "UseOrHideNode" => "a proof" }.freeze
-        private_constant :MOST, :READ, :WRITTEN
+        AXIOM = "AXIOM, which TLC never checks: write ASSUME"
+        # A text, a comment to the end of the line, and a comment that can have others inside.
+        APART = /"(?:[^"\\]|\\.)*+"|\\\*[^\n]*|(?<comment>\(\*(?:\g<comment>|(?!\*\)).)*+\*\))/m
+        private_constant :MOST, :READ, :WRITTEN, :AXIOM, :APART
 
         def initialize(java, sany: SANY.new(java))
           @sany = sany
@@ -25,10 +28,17 @@ module Pinky
           end
           @expressions = Expressions.new(entries)
           @unread = []
-          @nodes = entries.values.select { |entry| entry.name == "ModuleNode" }.to_h { |entry| [entry.called, entry] }
           units = entries.values.select { |entry| entry.name == "ModuleNode" && !theirs?(entry.called) }.to_h { |entry| [entry.called, unit(entry)] }
-          refuse(File.dirname(spec)) if @unread.any?
-          units.each_key { |unit| check_encoding(File.join(File.dirname(spec), "#{unit}.tla")) }
+          files = units.keys.filter_map { |name| file(name, File.dirname(spec))&.then { |file| [name, file] } }.to_h
+          files.each_value { |file| check_encoding(file) }
+          assumptions = files.transform_values { |file| Reader.assumptions(File.read(file, encoding: "UTF-8")) }
+          assumptions.each { |name, words| words.each { |line, word| @unread << [name, line, AXIOM] if word == "AXIOM" } }
+          refuse(files) if @unread.any?
+          # Each side was read apart, so a mistake in one of them shows.
+          units.each do |name, unit|
+            words = assumptions.fetch(name) { raise XML::Unexpected, "no file for the module #{name}" }
+            raise XML::Unexpected, "other assumptions than in #{name}.tla" if unit.assumptions.map(&:line) != words.map(&:first)
+          end
           Spec.new(name: xml.child("RootModule").text, modules: units)
         rescue XML::Unexpected => e
           raise NoAnswer.new("SANY's XML for #{spec} isn't what Pinky expects: #{e.message}.", XML::AGAIN)
@@ -38,8 +48,21 @@ module Pinky
 
         def theirs?(name) = Tools::STANDARD.include?(name) || name == Tools::PINKYS
 
-        def refuse(folder)
-          lines = @unread.uniq.sort.map { |unit, line, what| "  #{File.join(folder, "#{unit}.tla")}:#{line}: #{what}" }
+        # Where TLC and SANY find a module: beside the spec, or else in the folder of the module that comes with Pinky. A
+        # module inside another one has no file.
+        def file(name, folder) = [folder, @sany.library].compact.map { |place| File.join(place, "#{name}.tla") }.find { |file| File.file?(file) }
+
+        # SANY's XML doesn't tell an AXIOM from an ASSUME, and TLC never checks one. So each such word is taken from the file,
+        # with its line, outside the comments and the texts. None of the three can be a name.
+        def self.assumptions(text)
+          inside = text[/-{4,} *MODULE.*/m].to_s
+          before = text.delete_suffix(inside).count("\n")
+          code = inside.gsub(APART) { |apart| apart.gsub(/[^\n]/, " ") }[/\A.*?={4,}/m].to_s
+          code.lines.each_with_index.flat_map { |line, i| line.scan(/\b(?:ASSUME|ASSUMPTION|AXIOM)\b/).map { |word| [before + i + 1, word.to_s] } }
+        end
+
+        def refuse(files)
+          lines = @unread.uniq.sort.map { |unit, line, what| "  #{files.fetch(unit, "the module #{unit}")}:#{line}: #{what}" }
           more = "\n  and #{lines.size - MOST} more" if lines.size > MOST
           raise NoAnswer.new("Pinky doesn't read this part of TLA+:\n#{lines.first(MOST).join("\n")}#{more}",
                              "write it with the forms that Pinky reads, listed in RFC 0016, \"The part of TLA+ that Pinky reads\".")
@@ -59,7 +82,6 @@ module Pinky
           found = found.select { |part| part.name == "UserDefinedOpKind" ? own?(part, name) : part.file == name || part.name == "ModuleNode" }
           kinds = found.group_by(&:name)
           kinds.each { |kind, parts| parts.each { |part| note(name) { @expressions.unread(WRITTEN.fetch(kind, kind), part) } } unless READ.include?(kind) }
-          note_clashes(node, kinds.fetch("InstanceNode", []))
           declared = kinds.fetch("OpDeclNode", []).group_by { |part| Expressions.variable?(part) }
 
           Spec::Unit.new(name:, extends: about.flat_map(&:children).select { |part| part.name == "uniquename" }.map(&:text),
@@ -68,46 +90,6 @@ module Pinky
                          definitions: each(name, kinds["UserDefinedOpKind"]) { |part| @expressions.definition(part) },
                          instances: each(name, kinds["InstanceNode"]) { |part| instance(part) })
         end
-
-        # When a module takes one name from two others that each define it in their own way, SANY keeps one, and says so only
-        # for EXTENDS, and never in its XML. So the order of two names would decide what the spec means.
-        def note_clashes(node, instances)
-          extended = node.child("extends").children.flat_map { |from| offered(from.text, node) }
-          unnamed = instances.reject { |instance| instance.child?("uniquename") }.sort_by(&:line)
-          taken = extended + unnamed.flat_map { |instance| offered(instance.child("module").text, instance) }
-          taken.group_by(&:name).each do |name, ways|
-            first = ways.fetch(0)
-            other = ways.find { |way| way.meaning != first.meaning } or next
-            note(node.called) { @expressions.unread("#{name}, which #{first.from} and #{other.from} each define in their own way", other.place) }
-          end
-        end
-
-        # A name that a module takes from another one, at `place`. Two with the same meaning are one definition.
-        Taken = Data.define(:name, :from, :place, :meaning)
-        private_constant :Taken
-
-        # INSTANCE gives no declaration, and puts something in the place of each one: that is a part of the meaning.
-        def offered(from, place)
-          instance = place.name == "InstanceNode"
-          listed(from).filter_map do |reference|
-            part = @expressions.entry(reference)
-            next if part.name == "OpDeclNode" ? instance : part.name != "UserDefinedOpKind" || part.child?("local")
-
-            meaning = part.name == "OpDeclNode" ? reference.uid : meaning(reference, part)
-            Taken.new(name: part.called, from:, place:, meaning: instance && !fixed?(part) ? "#{meaning} at line #{place.line}" : meaning)
-          end
-        end
-
-        # A definition that came through INSTANCE is a copy, and means the same as the original only when nothing was replaced.
-        def meaning(reference, part)
-          copied = part.child("body").only.name == "SubstInNode"
-          copied && !fixed?(part) ? reference.uid : part.child("originalOperator").only.uid
-        end
-
-        # Whether its module declares nothing that could be replaced, as Integers.
-        def fixed?(definition) = listed(@expressions.home(definition)).none? { |reference| reference.name == "OpDeclNodeRef" }
-
-        def listed(name) = @nodes.fetch(name) { raise XML::Unexpected, "no module #{name}" }.children.select { |part| part.name.end_with?("Ref") }
 
         # Not what it takes through EXTENDS or INSTANCE.
         def own?(definition, name)

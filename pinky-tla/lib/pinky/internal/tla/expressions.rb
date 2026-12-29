@@ -29,6 +29,7 @@ module Pinky
         }.freeze
         # Those of the module that comes with Pinky.
         PINKYS = %w[Blank Sum Count NotCompared NotFollowed].freeze
+        INSTEAD = { "Cardinality" => "Cardinality: write Count, which comes with Pinky" }.freeze
         # What a person writes for a form that SANY names in its own way.
         WRITTEN = {
           "$BoundedChoose" => "CHOOSE", "$UnboundedChoose" => "CHOOSE", "$UnboundedForall" => "\\A without a set", "$UnboundedExists" => "\\E without a set",
@@ -38,7 +39,7 @@ module Pinky
           "$Nop" => "a name for a part of a definition, such as A!1", "\\equiv" => "<=>"
         }.freeze
         NAME = /\A\w+\z/
-        private_constant :BUILT_IN, :STANDARD, :PINKYS, :WRITTEN, :NAME
+        private_constant :BUILT_IN, :STANDARD, :PINKYS, :INSTEAD, :WRITTEN, :NAME
 
         # `entries` is SANY's table: what each UID stands for.
         def initialize(entries)
@@ -129,7 +130,7 @@ module Pinky
           return level(node) if own == "TLCGet"
 
           known = STANDARD[own] if home != Tools::PINKYS
-          made(node, :operator, known || unread(own, node), all(node))
+          made(node, :operator, known || unread(INSTEAD.fetch(own, own), node), all(node))
         end
 
         # The bound on steps, TLCGet("level") <= 5. Anything else that TLC counts would depend on how it runs.
