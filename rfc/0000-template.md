@@ -15,6 +15,14 @@
 
 <!-- The apps that need it, in their own words or code. -->
 
+## Scope
+
+**In scope:** <!-- What this RFC decides. -->
+
+**Out of scope:** <!-- What it could reasonably cover and doesn't, with the reason. It promises nothing. Or "None". -->
+
+**Follow up:** <!-- What we mean to do later, each with its issue. Or "None". -->
+
 ## Design
 
 <!-- Precise enough to implement. List every new name with its meaning and its source, in a "New names" table.
