@@ -153,6 +153,11 @@ class CheckTest < Minitest::Test
       said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. It passes because the app accepts :searched\.$/, *asked)
       assert_equal 1, said.scan("UNCONFIRMED").size
     end
+
+    # With bounds of its own, Cards has a search beside that of Passes, and only its own judges the rule (chirp, on #242).
+    write("pinky.yml", "search:\n  modules:\n    Cards:\n      steps: 3\n")
+    said = assert_code(0, /^UNCONFIRMED: n is allowed \(Cards::Card\) may break\. It passes because the app accepts :searched\.$/)
+    assert_equal [2, 1], [said.scan(/^  Searched up to \d steps/).size, said.scan("UNCONFIRMED").size]
   end
 
   # A linked rule that is a problem already isn't also a case that nobody judges (printfarm, on #242).
@@ -190,7 +195,7 @@ class CheckTest < Minitest::Test
     write("pinky.yml", "search:\n  steps: 1\n  values: field_limits\n")
     said = assert_code(0, /^Never seen/)
 
-    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries those too, and the search may then go less far\.$/, said)
+    assert_match(/^Next: .*raise steps: above 1 in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples for this module tries a few of those too, and the search may then go less far\.$/, said)
     write("pinky.yml", "search:\n  steps: 2\n  values: field_limits\n")
     refute_match(/no run had/, assert_code(0, /The check passed/))
   end
@@ -305,7 +310,9 @@ class CheckTest < Minitest::Test
     said = assert_code(0, /^stopped early: at 3 states, before the search was finished$/)
 
     assert_match(/^  Next: to look further, raise states: in pinky\.yml\.$/, said)
-    assert_match(/^The check passed/, said)
+    # The same on every Ruby, since the calls are made in the order of exposes (#238).
+    assert_match(/^  no run had Passes::ShowPass accepted.*\n  no run had Passes::UseRides accepted/, said)
+    assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
   end
 
   def test_there_is_no_answer_without_something_to_check

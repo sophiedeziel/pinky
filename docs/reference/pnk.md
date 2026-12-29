@@ -103,6 +103,10 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 
+**A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
+`exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
+holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
+
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, and a machine without Z3.
 

@@ -38,7 +38,7 @@ module Pinky
       end
       # What a next step says of the values that field limits leave out, once it has named a bound.
       ALSO_VALUES = "If that doesn't help, a value between an input's two limits may be what is missing: values: field_limits_and_samples " \
-                    "for this module tries those too, and the search may then go less far."
+                    "for this module tries a few of those too, and the search may then go less far."
       # How a search with field limits only says so, wherever it says how far it went (RFC 0017, "The level says it").
       FIELD_LIMITS = "each input with two limits tried at those limits only"
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.

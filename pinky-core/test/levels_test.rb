@@ -182,6 +182,8 @@ class LevelsTest < Minitest::Test
     never = found.vacuous.find { |v| v.what == :never_refuses }
     assert_equal :never_seen, never.evidence
     assert_match(/the guard "the account holds the amount" of .*Withdraw never refused a call/, never.message)
+    # With the default values too (chirp's planted fault, on #242).
+    assert_match(/\. If nothing can make it refuse, remove it\.\z/, never.message)
   end
 
   def test_a_status_no_run_reaches_and_a_line_no_run_takes_are_findings
