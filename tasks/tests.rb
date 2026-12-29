@@ -43,6 +43,9 @@ class Tests
     end
   end
 
+  # The calls whose block is a body of its own, which a `return` ends.
+  BODIES = %i[define_method define_singleton_method lambda].freeze
+
   # What Rake's own task reads as options for Minitest.
   OPTIONS = %w[TESTOPTS TESTOPT TEST_OPTS TEST_OPT].freeze
 
@@ -84,8 +87,8 @@ class Tests
     end.uniq
   end
 
-  # Whether a file has an __END__, or a `return` outside any method or block. The tests after it would never be defined, and
-  # nothing would say so.
+  # Whether a file has an __END__, or a `return` outside any method. The tests after it would never be defined, and nothing
+  # would say so. A `return` in a block ends the file too, unless the block is a method's or a lambda's body.
   def ends_early?(file)
     parsed = Prism.parse_file(file)
     return true if parsed.data_loc
@@ -94,7 +97,8 @@ class Tests
     while (node = nodes.pop)
       case node
       when Prism::ReturnNode then return true
-      when Prism::DefNode, Prism::BlockNode, Prism::LambdaNode then next
+      when Prism::DefNode, Prism::LambdaNode then next
+      when Prism::CallNode then next if BODIES.include?(node.name) && node.block
       end
       nodes.concat(node.compact_child_nodes)
     end
