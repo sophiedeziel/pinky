@@ -233,7 +233,7 @@ module Pinky
         def play(path, model, place)
           input = @input.plain(model, place.ids, path.conditions)
           problem = Plain.problem(@operation, @rule, place.state, input)
-          return disagreement(path, place.state, input) unless problem
+          return disagreement(path, model, place.state, input) unless problem
 
           values = place.id ? { @operation.id_name => place.id, **input } : input
           run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
@@ -260,9 +260,9 @@ module Pinky
           input = @input.plain(answer.model, [], path.conditions)
           excluded = @assumed.excluded(before) if before
           return excluded if excluded
-          return fault(before, input, nil) if before && !@assumed.really_allow?(before)
+          return unmade(path, answer.model) || fault(before, input, nil) if before && !@assumed.really_allow?(before)
 
-          problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, before, input)
+          problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, answer.model, before, input)
           field = passed(path, before, input)
           message = unconfirmed_message(problem, field, before, input)
           Finding.new(kind: field ? :past_limit : :unconfirmed, state: before, input:, run: nil, message:, field:)
@@ -299,9 +299,21 @@ module Pinky
         end
 
         # Plain Ruby doesn't go wrong where the prover did. When a value was lost in words on the way, that may be why.
-        def disagreement(path, before, input)
+        def disagreement(path, model, before, input)
           outcome = path.outcome
-          (outcome.written if outcome.is_a?(Prover::Raised)) || fault(before, input, nil)
+          (outcome.written if outcome.is_a?(Prover::Raised)) || unmade(path, model) || fault(before, input, nil)
+        end
+
+        # Why plain Ruby can't be asked about what the solver found, when a text of it couldn't be made, or nil.
+        def unmade(path, model)
+          return unless [@state, @input].any? { |unknowns| unknowns.unmade?(model, path.conditions) }
+
+          Prover::NoTranslation.new(
+            reason: "it compares a text with so many known ones that the prover can't make another one to play this path with, " \
+                    "and there may be none",
+            next_step: "compare the text with fewer known ones, or ask only whether it is blank",
+            location: @operation.to_s
+          )
         end
 
         def fault(state, input, run)

@@ -54,13 +54,16 @@ module Pinky
           wrong += named.to_a
           # A rule that a finding names was broken alone, or first: no other finding is needed.
           broken = broken_in_search(claim) if wrong.empty?
-          unseen = unsearched(claim) || broken || failed_in_search(claim)
-          level = if claim.proved? && empty.empty? && named.to_a.empty? && broken.nil? then :proved
+          proved = claim.proved? && empty.empty? && named.to_a.empty? && broken.nil?
+          untold = unshown(claim) if proved
+          unseen = unsearched(claim, proved_steps: !untold) || broken || failed_in_search(claim)
+          level = if proved && !untold then :proved
                   elsif wrong.empty? && empty.empty? && unseen.nil? then :searched
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
           reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
+          reasons << untold_reason(claim, untold, level) if untold
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -69,6 +72,36 @@ module Pinky
                                 pinkys:, accept:, because:, search: @bounds,
                                 problems: problems(rule, level, expected, [*wrong, *broken].compact, reasons),
                                 notes: [*@kept[rule.object_id], *notes(level, expected, accept, pinkys)])
+        end
+
+        # Why nothing shows that a rule which would be proved checks anything, or nil when something does: it may be true
+        # whatever happens, in a way that the prover can't follow, while every step gave it values it could. One that names
+        # a limit is true by design.
+        def unshown(claim)
+          rule = claim.rule
+          return unless rule.is_a?(Rule) && !@kept.key?(rule.object_id)
+
+          found = @vacuity.falsified(claim.on, rule)
+          found unless found == :shown
+        end
+
+        # It leads with "Not proved": after "searched up to 5 steps", a reader takes what follows for a pass (tickoff). The
+        # states of an aggregate with its own way of making one aren't known, so nothing was tried: that is the reason.
+        def untold_reason(claim, untold, level)
+          lead = "Not proved: Pinky couldn't tell whether this rule checks anything"
+          on = claim.on
+          kind = on < Operation ? on.aggregate : on
+          own = Proof.own_making(kind) if kind < Aggregate
+          return "#{lead}: #{own.reason}.\nNext: #{own.next_step}." if own
+
+          follows = "write it with what the prover follows, such as a comparison like n.revision > 0, or keep it with " \
+                    "accept: #{level.inspect} and a because:."
+          if untold == :out_of_time
+            return "#{lead}: trying it ran past the #{Vacuity::GUARD_SECONDS} seconds that Pinky gives a rule, " \
+                   "so on a less loaded machine the level may differ.\nNext: make the rule quicker, #{follows}"
+          end
+
+          "#{lead}: it found no state that breaks it, and can't follow it far enough to say that none does.\nNext: #{follows}"
         end
 
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
@@ -157,15 +190,16 @@ module Pinky
 
         # Why the search didn't check the rule, or nil when it did. A rule is as strong as its weakest step (RFC 0007), so
         # the search must have accepted every operation whose step isn't proved, and created the aggregate an invariant or
-        # a machine is about, or accepted the flow whose postcondition it is.
-        def unsearched(claim)
+        # a machine is about, or accepted the flow whose postcondition it is. Where nothing shows that the rule checks
+        # anything, no step's proof counts: `proved_steps` is false, and every operation must have been accepted.
+        def unsearched(claim, proved_steps:)
           on = claim.on
           if on < Aggregate && !@coverage.created.include?(on)
             return "No run of the search created #{article(on)}, so it never checked this rule, #{@bounds.words}."
           end
           return unaccepted(on) if on < Flow && !@coverage.accepted.include?(on)
 
-          missed = claim.steps.reject(&:proved?).filter_map(&:operation).uniq.reject { |operation| @coverage.accepted.include?(operation) }
+          missed = claim.steps.reject { |step| proved_steps && step.proved? }.filter_map(&:operation).uniq.reject { |operation| @coverage.accepted.include?(operation) }
           return if missed.empty?
 
           "No run of the search accepted #{missed.join(", ")}, so the search never checked #{missed.size == 1 ? "its step" : "their steps"} " \
