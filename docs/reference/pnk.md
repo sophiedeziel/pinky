@@ -7,9 +7,10 @@ it through Bundler: `bundle exec pnk`.
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
+| [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | `pnk --help` | Lists the commands. |
 
-No command takes an option. `pnk check`, `pnk explain` and `pnk diff` are coming
+Only `pnk export` takes an option. `pnk check`, `pnk explain` and `pnk diff` are coming
 ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 ## `pnk new NAME`
@@ -87,6 +88,61 @@ irb(main):004> exit
 - a folder without an app, or an app that doesn't load: see below.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+
+## `pnk export tla AGGREGATE`
+
+Writes the first **spec** of a part of the app: what the code does today, in TLA+, a language for describing systems. It
+runs none of the app's calls. A person then corrects what isn't what they meant, and the file is theirs.
+
+**Arguments:**
+
+| Argument | What it is |
+|---|---|
+| `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
+| `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
+
+**What it needs:** the gem `pinky-tla`, in the app's `Gemfile`, and Z3. It doesn't need Java.
+
+**Example,** in an app with a module `Crossings`:
+
+```sh
+bundle exec pnk export tla Crossings::Sailing
+```
+
+```text
+Created spec/Crossings.tla and spec/Crossings.cfg. An export never writes over them, so from here they are yours.
+Next: read spec/Crossings.tla, and correct what isn't what you meant.
+```
+
+**What it writes:**
+
+| File | What it holds |
+|---|---|
+| `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. How far it goes comes from `pinky.yml`. |
+
+- **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
+  more than the code does. The command lists each one, and so does the top of the file.
+- **Another module's operations** are replaced by `Neighbours_change`: any of its records change, each to anything that its
+  rules allow. The comment above it says which of those rules are proved.
+- **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
+  ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
+
+**What it refuses,** each with exit code 2:
+
+- anything else after `export`, or a name that isn't an aggregate of the app;
+- a spec that exists already. It is left as it was:
+
+  ```text
+  spec/Crossings.tla exists already, and an export never writes over a spec.
+  Next: change that file by hand. To copy from a new export, write one elsewhere: pnk export tla Crossings::Sailing --to tmp/spec.
+  ```
+
+- a bundle without `pinky-tla`, or a machine without Z3;
+- a name that TLA+ can't write, such as a field called `é`;
+- a folder without an app, or an app that doesn't load: see below.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 
 ## How `pnk` finds the app
 

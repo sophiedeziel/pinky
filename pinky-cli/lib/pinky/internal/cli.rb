@@ -21,6 +21,7 @@ module Pinky
         case name
         when "new" then New.run(rest)
         when "console" then Console.run(rest)
+        when "export" then Export.run(rest)
         when "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
         end
@@ -31,8 +32,9 @@ module Pinky
       end
 
       USAGE = <<~TEXT.chomp
-        pnk new NAME   Create an app with one small module.
-        pnk console    Open a Ruby prompt with the app loaded, on an empty store.
+        pnk new NAME              Create an app with one small module.
+        pnk console               Open a Ruby prompt with the app loaded, on an empty store.
+        pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
       TEXT
       private_constant :USAGE
     end
@@ -43,3 +45,4 @@ require_relative "cli/app"
 require_relative "cli/settings"
 require_relative "cli/new"
 require_relative "cli/console"
+require_relative "cli/export"

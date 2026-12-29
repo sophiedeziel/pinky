@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    module CLI
+      module Export
+        FOLDER: String
+        USAGE: String
+
+        def self.run: (Array[String] arguments) -> void
+        private def self.read: (Array[String] arguments) -> [String, String]
+        private def self.require_tla: () -> void
+        private def self.modules: () -> Array[::Module & Pinky::Module]
+        private def self.find: (String name) -> kind
+        private def self.refuse: (Array[String] files, String name, String folder) -> void
+        private def self.written_by_pinky: () { () -> TLA::Export } -> TLA::Export
+        private def self.write: (String folder, Hash[String, String] files) -> void
+        private def self.report: (Array[String] files, TLA::Export export) -> void
+      end
+    end
+  end
+end
