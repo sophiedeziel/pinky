@@ -44,12 +44,26 @@ module Pinky
       # lets through, and nil for a guard that the app wrote.
       Guard = Data.define(:operation, :sentence, :refusal, :statuses)
 
-      # One operation of a flow, and where each of its inputs comes from.
-      Part = Data.define(:operation, :takes)
+      # One operation of a flow, where each of its inputs comes from, and the codes it can refuse with there, in order. The
+      # flow's own are :invalid_input for its input, then those of each part.
+      Part = Data.define(:operation, :takes, :refusals)
 
       # `from` is "caller", with the flow's own `input`, or else the operation of an earlier part, with its place in the
       # flow, from 1, and the `answer` that is used. The same call means something else when this changes (#149).
-      Taken = Data.define(:name, :from, :input, :part, :answer)
+      #
+      # `type`, `of`, `min` and `max` are what the part asks of an earlier part's answer. Each is there only when the answer
+      # could fail it, by the limits that it was kept in: one that always fits says nothing, and starts to when it may not.
+      Taken = Data.define(:name, :from, :input, :part, :answer, :type, :of, :min, :max) do
+        # @implements Taken
+
+        def initialize(name:, from:, input: nil, part: nil, answer: nil, type: nil, of: nil, min: nil, max: nil) = super
+
+        # Whether the part can refuse the value.
+        def refusable? = [type, of, min, max].any?
+
+        # Where the value comes from, whatever the part asks of it.
+        def source = [from, input, part, answer]
+      end
 
       # `on` is what declares the rule, and `kind` "invariant", "machine" or "postcondition". `level` may be one that this
       # version doesn't know. `accept` and `because` are the app's own line.
@@ -102,3 +116,4 @@ require_relative "contract/text"
 require_relative "contract/reader"
 require_relative "contract/passed"
 require_relative "contract/declared"
+require_relative "contract/comparison"
