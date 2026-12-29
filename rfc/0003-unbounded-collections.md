@@ -53,6 +53,136 @@ Any app with a list that grows with its users hits the same wall.
 
 ## Design
 
+### An example
+
+A ferry company publishes timetables, and passengers subscribe to one with their pass. A timetable can have any number
+of subscriptions. The company wants to show how many there are, and to count no pass twice.
+
+This part is ordinary Pinky, and runs today. Each subscription is an aggregate of its own. `Passes` is the module that
+`pnk new` creates. The operation `Publish` and the event `TimetablePublished` are left out:
+
+```ruby
+module Timetables
+  extend Pinky::Module
+  exposes :publish, :subscribe, :show_timetable
+
+  class Subscribed < Pinky::Event
+    field :timetable_id, Pinky::Id
+    field :pass_id, Pinky::Id
+  end
+
+  class Subscription < Pinky::Aggregate
+    field :timetable_id, Pinky::Id
+    field :pass_id, Pinky::Id
+
+    evolve do
+      creates(Subscribed) { |event| new(timetable_id: event.timetable_id, pass_id: event.pass_id) }
+    end
+  end
+
+  class Subscribe < Pinky::Operation
+    creates Subscription
+    emits Subscribed
+    input do
+      field :timetable_id, Pinky::Id
+      field :pass_id, Pinky::Id
+    end
+
+    def decide(input) = [Subscribed.new(timetable_id: input.timetable_id, pass_id: input.pass_id)]
+  end
+end
+```
+
+The timetable then declares its subscriptions, their count and the rule. `collection`, `count` and `rule` with
+`pairs:` are what this RFC adds, and aren't built yet:
+
+```ruby
+module Timetables
+  class Timetable < Pinky::Aggregate
+    field :crossings_a_day, Integer, min: 1
+
+    collection :subscriptions, of: Subscription, by: :timetable_id
+    count :subscription_count, of: :subscriptions
+
+    rule "a pass subscribes to a timetable at most once", pairs: :subscriptions, key: :pass_id do |a, b|
+      a.id == b.id
+    end
+
+    evolve do
+      creates(TimetablePublished) { |event| new(crossings_a_day: event.crossings_a_day) }
+    end
+  end
+
+  class ShowTimetable < Pinky::Operation
+    reads Timetable
+    answers :crossings_a_day, :subscription_count
+  end
+end
+```
+
+The rule reads: two subscriptions to the same timetable, with the same pass, are one and the same. No code adds to
+`subscription_count`, because Pinky does. This is what the calls will answer:
+
+```ruby
+timetable = Timetables.publish(crossings_a_day: 6).value[:timetable_id]
+pass = Passes.issue(rides: 10).value[:pass_id]
+
+Timetables.subscribe(timetable_id: timetable, pass_id: pass).ok?  # true
+Timetables.show_timetable(timetable_id: timetable).value          # {crossings_a_day: 6, subscription_count: 1}
+```
+
+A second subscription with the same pass won't be stored, and the count will stay at 1. Without the rule, as today, both
+are stored.
+
+This is what `pnk check` will say of the two rules, the one written above and the one that `count` declares. The
+wording may change:
+
+```text
+Timetables: 2 rules, 2 proved for any size
+  a pass subscribes to a timetable at most once: compares subscriptions with the same pass_id
+  subscription_count equals the number of subscriptions
+```
+
+However many subscriptions a timetable has, a new one makes Pinky read only those with the same pass, and add 1 to the
+count:
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Module as Timetables
+  participant Store as The store
+  Caller->>Module: subscribe(timetable_id: t, pass_id: p)
+  Module->>Store: start a transaction
+  Module->>Store: append Subscribed(timetable_id: t, pass_id: p)
+  Module->>Store: which other subscriptions to t have pass p?
+  Store-->>Module: none, found through an index
+  Note over Module: The rule holds.<br/>No other subscription is read.
+  Module->>Store: add 1 to the subscription_count of t
+  Module->>Store: commit
+  Module-->>Caller: accepted, with the subscription's id
+  Caller->>Module: show_timetable(timetable_id: t)
+  Module-->>Caller: crossings_a_day: 6, subscription_count: 1
+```
+
+**The likely mistake** is to write the rule as Ruby would say it of a list:
+
+```ruby
+invariant("a pass subscribes to a timetable at most once") do |timetable|
+  timetable.subscriptions.map(&:pass_id).uniq.size == timetable.subscriptions.size
+end
+```
+
+It would read every subscription on each write. Pinky will refuse it when the app loads. This is what it will say, and
+the wording may change:
+
+```text
+The rule "a pass subscribes to a timetable at most once" reads the whole collection subscriptions, which has no limit.
+A rule over it has one of three shapes: a pair rule (rule with pairs:), a count or a sum, or a selection.
+Next: bound the collection with max: instead.
+```
+
+Here no bound is needed: the first shape says the same thing, as in the timetable above.
+
 ### Names
 
 | Name | Meaning |
