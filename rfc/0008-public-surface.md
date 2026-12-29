@@ -239,8 +239,8 @@ Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
-- **where each value in a flow comes from,** one of its inputs or an earlier part, by what it answered or the id it
-  created: each value that a part takes, and each that the flow answers (RFC 0019);
+- **each flow's parts, in order, and where each value in it comes from,** one of its inputs or an earlier part, by what
+  it answered or the id it created: each value that a part takes, and each that the flow answers (RFC 0019);
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
@@ -273,7 +273,8 @@ A new refusal code is breaking because a call that used to be accepted is now re
 seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
 rules that name its code, since they may have lost their protection. Rules and guards are known by their sentences, so a
 reworded one shows as one gone and one new. **A gap to name:** a guard made stricter under the same sentence doesn't show,
-and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk.
+and only a reviewer can catch it. Changes to events are shown but not judged until a store keeps history on disk. A
+changed order of a flow's parts is shown as "not judged", neither breaking nor compatible (RFC 0019).
 
 **Across a change of Pinky's version.** When an app's code and its `pinky.yml` are the same on both sides and only Pinky
 differs, Pinky caused every difference between the two contracts. `pnk diff` shows them in two places:
