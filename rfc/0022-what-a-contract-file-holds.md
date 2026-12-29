@@ -48,6 +48,78 @@ release had stays readable.
 
 ## Design
 
+### An example, from start to end
+
+A ferry company sells passes. Its module has five constants:
+
+```ruby
+# app/passes.rb
+module Passes
+  extend Pinky::Module
+  exposes :issue, :use_rides, :show_pass
+
+  MOST_RIDES = 100
+  SEASON_DAYS = 26 * 7
+  MOST_GROUP_RIDES = MOST_RIDES * 10
+  HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
+  PIERS = ["North"]
+  PIERS << "South"
+end
+```
+
+**1. You run `pnk check`, and commit the file it writes.** This is the constants' part of `contracts/passes.json`:
+
+```json
+"constants": [
+  {"name": "HELP_EMAIL", "value": "not written out in the code"},
+  {"name": "MOST_GROUP_RIDES", "value": "1000"},
+  {"name": "MOST_RIDES", "value": "100"},
+  {"name": "PIERS", "value": "not written out in the code"},
+  {"name": "SEASON_DAYS", "value": "182"}
+]
+```
+
+Three values can be worked out from the text of the code. `HELP_EMAIL` comes from the environment, and `PIERS` no
+longer holds what its line says. So the file has only their names.
+
+**2. You change `MOST_RIDES` to 120 on a branch,** and run `pnk check`, then `pnk diff main`:
+
+```
+shown  Passes: the constant MOST_GROUP_RIDES was 1000, and is now 1200
+shown  Passes: the constant MOST_RIDES was 100, and is now 120
+```
+
+`MOST_GROUP_RIDES` has a line too, since its value follows. Neither is judged: a reviewer decides whether it was meant.
+
+**3. Someone sets `HELP_EMAIL=boss@ferry.example` on their machine,** and runs `pnk check`. The file is the same,
+byte for byte, so there is nothing to commit, and `pnk diff` shows no change. **It also shows none when you change the
+default, `"help@ferry.example"`, in the code.** That is what the rule costs.
+
+The same example, for `MOST_RIDES` and `HELP_EMAIL`:
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant pnk
+  participant Code as app/passes.rb
+  participant File as contracts/passes.json
+  participant Main as the same file on main
+  You->>pnk: pnk check
+  pnk->>Code: load the app, search and prove
+  pnk->>Code: when all is well, read the text of the file
+  Code-->>pnk: MOST_RIDES = 120, HELP_EMAIL = ENV.fetch(…)
+  pnk->>File: write MOST_RIDES with 120, HELP_EMAIL by name only
+  You->>pnk: pnk diff main
+  pnk->>File: read
+  File-->>pnk: MOST_RIDES is 120
+  pnk->>Main: read
+  Main-->>pnk: MOST_RIDES is 100
+  pnk-->>You: MOST_RIDES was 100, and is now 120
+```
+
+**None of this is built yet.** The values come from running a sketch of the rule on this module, and the changes from
+the comparison that is on `main`. How `pnk diff` prints them may change, and it also prints what it can't show.
+
 ### New names
 
 | Name | Meaning | Source |
@@ -254,3 +326,8 @@ None that block acceptance.
 - **The maintainer** found that a file under `app/` can be ignored by Git too. It is a named limit.
 - **The shop's lead** then looked at its two changes, tried the steps that take a number out, and approves. Taken: the
   number can be in more than one module's file, and `lose:` would name the value beside it too.
+
+### After it was accepted
+
+- **Sophie** asked for an example of using what is proposed, and for a call diagram. Both are at the start of the
+  Design. No decision changed.
