@@ -145,11 +145,12 @@ sequenceDiagram
   optional.
 - **Both lines have the same type and limits.** Otherwise the app doesn't load, and `Next:` says to give both the
   same. To change a limit, change both lines. A tighter one is breaking, as today.
-- **Giving both is refused with `:invalid_input`,** even with equal values: "cents is deprecated by price, and both
-  were given".
+- **Giving two of its names is refused with `:invalid_input`,** even with equal values: "cents and price are one
+  input, and only one of its names can be given". `Next:` names the one to give.
 - **A second rename only marks one more line.** When `price` becomes `amount`, `price` says `deprecated_by: :amount`,
-  and the line of `cents` stays as it is. A call that gives any of the three works, and the warning names `amount`.
-  Each name replaces one other, and the oldest goes first: deleting `price` while `cents` still names it is refused.
+  and the line of `cents` stays as it is. A call that gives any one of the three works, and the warning names
+  `amount`. Any two of them together are refused, `cents` and `price` too. Each name replaces one other, and the
+  oldest goes first: deleting `price` while `cents` still names it is refused.
 
 ### An operation, a flow or a listing
 
@@ -331,8 +332,9 @@ guards, postconditions, levels and place of a renamed operation, are compared wi
 without it. `deprecated_by` comes right after. Until then a rename is breaking, with no smooth way.
 
 **None of this is built yet.** A throwaway version gave the answers in the tables, the warnings, the signatures and
-what Steep says of them. There, `pnk diff`'s comparison took the marks from the code of each side. Not run: the
-contract file with the old names in it, and the report's own words, "announced" among them.
+what Steep says of them, with one old name and with two in a row. There, `pnk diff`'s comparison took the marks from
+the code of each side. Not run: the contract file with the old names in it, and the report's own words, "announced"
+among them.
 
 ### Pinky's own names
 
