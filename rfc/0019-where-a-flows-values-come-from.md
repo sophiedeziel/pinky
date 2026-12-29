@@ -1,11 +1,12 @@
 # RFC 0019: A flow's contract says where each value comes from
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** chirp (lead)
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#205
 - **Amends:** RFC 0008 (what the contract file records for a flow, and how a change to a flow is judged)
-- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29)
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
+  accepted 2026-12-29 (merged as PR #205)
 
 ## Summary
 
