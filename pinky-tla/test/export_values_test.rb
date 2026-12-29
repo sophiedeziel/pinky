@@ -374,6 +374,23 @@ class ExportValuesTest < Minitest::Test
     assert_checked found
   end
 
+  # A call gets the first refusal only, so a value that both refuse says nothing of the second guard.
+  def test_a_guard_keeps_a_value_that_no_other_guard_refuses
+    two = 'requires("under ten", refusal: :ten) { |input| input.size < 10 }; requires("under five", refusal: :five) { |input| input.size < 5 }'
+    sizes = tried(files(5, { 'requires("it is at most 10 MB", refusal: :too_big) { |input| input.size <= 10_485_760 }' => two }), "Attach_size")
+
+    assert_includes sizes, 10
+    refute_empty sizes & (5..9).to_a
+  end
+
+  # The spec has a NotFollowed there, which lets every value through.
+  def test_a_guard_that_was_not_followed_past_its_limit_refuses_nothing
+    half = files(0, { "input.size <= 10_485_760" => "input.size <= 10_485_760 || input.size.digits.any?" })
+
+    assert_equal ['  Attach_size: Files::Attach: "it is at most 10 MB"'], half.untried.last(1)
+    assert_checked half
+  end
+
   # 280 is written small only where it is the length of a text.
   def test_a_number_that_is_a_length_too_is_tried_as_it_is
     both = files(0, { "!input.name.empty?" => "input.name.length <= 280", "10_485_760" => "280" })
