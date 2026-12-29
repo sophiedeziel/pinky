@@ -3,7 +3,7 @@
 - **Status:** draft
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#266
 - **Amends:** RFC 0019 (when a changed order of the parts is "not judged", and one more gap), RFC 0008 (the sentence on
   that order)
 - **History:** draft 2026-12-29
