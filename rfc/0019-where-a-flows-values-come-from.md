@@ -172,9 +172,9 @@ counts by app, and how to repeat them, are in the pull request.
    this, because the mistake would show as soon as the app starts. It would refuse one of the 56 flows, where both ids
    are always the same, and it would find no mistake. It also wouldn't catch any case in the motivation. Pinky already
    makes this check exactly, by comparing the ids of a call, when a rule asks for the name.
-   - **In its favour:** it is cheap now. The one flow needs one rename, at its `part` line, and its app's tests still
-     pass with it. Adding the refusal after the first tag would be a breaking change, and dropping it later wouldn't
-     be.
+   - **In its favour:** it is cheap now. The one flow needs one rename, at its `part` line. That adds a value to what the
+     flow answers, so one of its app's tests, which compares the whole answer, has to change. Adding the refusal after
+     the first tag would be a breaking change, and dropping it later wouldn't be.
 4. **Judge only a value that moves from the caller to a part.** It is what #149 first asked for. It would call the 107
    and the 207 of the motivation compatible.
 
