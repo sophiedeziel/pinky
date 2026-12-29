@@ -68,7 +68,7 @@ module Pinky
 
         private
 
-        def past_limit: (Pinky::Internal::given values) -> Symbol?
+        def past_limit: (Pinky::Internal::given values, Field field) -> PastLimit
         def outside?: (Field field, Integer value) -> bool
 
         interface _Unfit

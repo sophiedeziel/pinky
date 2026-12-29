@@ -167,31 +167,34 @@ module Pinky
         def plain(text) = SymbolicText === text ? (_ = text) : super # steep:ignore UnexpectedSuper
 
         # In a check, a value that a limit refuses says which field's, so that the proof can tell it from the other ways a
-        # state can't be built.
+        # state can't be built. Each field is judged once, in order, as Value.problem does, and a number past a limit is
+        # never put into words here.
         def unfit(values)
+          # `super` is for what isn't a limit: a field missing or unfit, or a name that is no field's.
           # escape: as for plain.
-          field = past_limit(values) or return super # steep:ignore UnexpectedSuper
-          words = -> { unbuildable(problem(values).to_s, values) }
-          # escape: only Value's classes are given this module, which Steep doesn't follow.
-          of = _ = self
-          return UnknownPastLimit.new(of:, field:, &words) if values.each_value.any? { |value| StandIn === value }
+          fields.each do |field|
+            # escape: as for plain.
+            return super unless values.key?(field.name) # steep:ignore UnexpectedSuper
 
-          PastLimit.new(words.call, of:, field:)
+            value = values[field.name]
+            return past_limit(values, field) if field.type == Integer && Integer === value && outside?(field, value)
+            # escape: as for plain.
+            return super if field.problem(value) # steep:ignore UnexpectedSuper
+          end
+          # escape: as for plain.
+          super if values.size > fields.size # steep:ignore UnexpectedSuper
         end
 
         private
 
-        # The name of the field whose limit these values pass, when that is what `problem` says of them, or nil. It puts
-        # no value into words.
-        def past_limit(values)
-          fields.each do |field|
-            return unless values.key?(field.name)
+        def past_limit(values, field)
+          words = -> { unbuildable(problem(values).to_s, values) }
+          # escape: only Value's classes are given this module, which Steep doesn't follow.
+          of = _ = self
+          name = field.name
+          return UnknownPastLimit.new(of:, field: name, &words) if values.each_value.any? { |value| StandIn === value }
 
-            value = values[field.name]
-            return field.name if field.type == Integer && Integer === value && outside?(field, value)
-            return if field.problem(value)
-          end
-          nil
+          PastLimit.new(words.call, of:, field: name)
         end
 
         # One limit after the other, as Field#problem asks, so that the prover is asked nothing new.
