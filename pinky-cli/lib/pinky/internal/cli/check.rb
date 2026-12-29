@@ -22,12 +22,12 @@ module Pinky
 
           # What to do about calls that no run accepted or made, when `cause` may have hidden them (Vacuous). More steps come
           # first: they show longer runs, where more of a kind makes every step larger. Trying only the limits of the inputs
-          # lets a search go further, at a price, so the price is said (RFC 0017).
+          # lets a search go further, at a price, so the price is said, and so is that of trying more again (RFC 0017).
           def further(cause)
             now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
             raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
-            ways = [*("set values: field_limits_and_samples for this module" if cause.include?(:values)), *("raise #{raised.join(" or ")}" if raised.any?)]
-            "check the guards and the limits of the inputs. If they are right, #{ways.join(", or ")} in pinky.yml.#{limits_only if raised.any?}"
+            raise_bounds = raised.empty? ? "" : "raise #{raised.join(" or ")} in pinky.yml.#{limits_only}"
+            "check the guards and the limits of the inputs. If they are right, #{bounds.next_step(raise_bounds, bound: raised.any?).delete_suffix(" Otherwise, ")}"
           end
 
           def bounds = search.bounds

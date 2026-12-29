@@ -367,9 +367,9 @@ class ProofTest < Minitest::Test
     [accounts, posts].each { |mod| const_set("Posting#{mod.object_id}", mod) }
   end
 
-  def written(steps: 5, rule: "a post is short", **)
+  def written(steps: 5, rule: "a post is short", bounds: {}, **)
     accounts, posts = self.class.posting(**)
-    bounds = Pinky::Internal::Search::BOUNDS.with(steps:)
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps:, **bounds)
     claims = Proof.run(accounts, posts, bounds:).claims
     findings(claims.find { |c| c.on == posts.const_get(:Post) && c.rule.sentence == rule }).first
   end
@@ -425,6 +425,24 @@ class ProofTest < Minitest::Test
     assert_match(/WritePost has it as a part, but the search accepted no run of it within 2 steps\. It needs at least 4 steps\./, short.message)
     assert_match(/^Next: to find a run, raise steps: in pinky\.yml\./, short.message)
     assert_equal [:counterexample, 4], [long.kind, long.run.size]
+  end
+
+  # A bound comes before values: only where it is known to be short: too few steps for any run, or a search that stopped.
+  # Else a guard of an earlier part may wait for a value that no longer run gives, and raising steps: leads in a circle
+  # (chirp, on #242).
+  def test_with_field_limits_a_bound_comes_first_only_where_it_is_known_to_be_short
+    limits = { values: :field_limits }
+    closed = { order: %i[check write], check: proc { |_account, _input| false } }
+    first = ->(finding) { finding.message[/^Next: (.*)/, 1] }
+
+    assert_match(/\Ato find a run, raise steps: in pinky\.yml\. If that doesn't help, .*values: field_limits_and_samples/,
+                 first.call(written(steps: 2, order: %i[check write], also: %w[Topic Place], bounds: limits)))
+    assert_match(/\Ato find a run, raise states: in pinky\.yml\. If that doesn't help, /, first.call(written(**closed, bounds: { **limits, states: 2 })))
+    [2, 5, 6].each do |steps|
+      assert_match(/\Aset values: field_limits_and_samples .* Otherwise, to find a run, raise steps: in pinky\.yml\./, first.call(written(steps:, **closed, bounds: limits)))
+    end
+    # With samples there is no value to name.
+    assert_match(/\Ato find a run, raise steps: in pinky\.yml\. If a part refuses/, first.call(written(**closed)))
   end
 
   # The broken rule raises at once, so a part that comes later is never asked.
