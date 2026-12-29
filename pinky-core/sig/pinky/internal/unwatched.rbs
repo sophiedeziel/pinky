@@ -5,7 +5,6 @@ module Pinky
       def reached: (Integer states, Integer covered) -> void
       def trying: (singleton(Operation) | singleton(Flow) called, Integer calls) -> void
       def called: (singleton(Operation) | singleton(Flow) called, Integer calls, Float seconds) -> void
-      def again: () -> void
       def proving: (Integer steps) -> void
       def judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void
       def leveling: () -> void
@@ -15,7 +14,6 @@ module Pinky
       def self.reached: (Integer states, Integer covered) -> void
       def self.trying: (singleton(Operation) | singleton(Flow) called, Integer calls) -> void
       def self.called: (singleton(Operation) | singleton(Flow) called, Integer calls, Float seconds) -> void
-      def self.again: () -> void
       def self.proving: (Integer steps) -> void
       def self.judged: (singleton(Operation) operation, Integer paths, Float seconds) -> void
       def self.leveling: () -> void
