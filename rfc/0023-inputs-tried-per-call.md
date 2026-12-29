@@ -533,10 +533,10 @@ RFCs").
 
 ### First round
 
-tickoff and storefront reviewed, and chirp and printfarm commented. tickoff approves. storefront asked for one change, its
-only blocker.
+The leads of a to-do app and of a shop reviewed, and those of a social network and of the app for 3D printers commented.
+The to-do app's lead approves. The shop's lead asked for one change, the only blocker.
 
-**storefront (lead):**
+**A shop's lead:**
 - **Blocker:** the draft spoke only of calls that were never accepted. For a guard that never refused, today's words would
   tell an app to remove a guard that works. It ran one, on six numbers, with this RFC's
   limit and choice put over the search. Taken: the section now holds for everything
@@ -546,18 +546,18 @@ only blocker.
   that another kind in the same place shows too.
 - It agrees that a changed choice is shown and isn't a weakening.
 
-**tickoff (lead):**
+**A to-do app's lead:**
 - The last line of `pnk check` has to count the calls searched in part, because a newcomer stops reading at "The check
-  passed". Taken. storefront seconded it.
-- `pnk diff` should say to write the run as a test, at the moment it matters. Taken, as its `Next:`. storefront seconded
-  it.
+  passed". Taken. The shop's lead seconded it.
+- `pnk diff` should say to write the run as a test, at the moment it matters. Taken, as its `Next:`. The shop's
+  lead seconded it.
 
-**chirp (lead):**
+**A social network's lead:**
 - 10,000 is fine as the default, though one more text field would take its largest call over. The default stays.
 - A plain id field gets a value for each kind, so a call can cross the limit with no change of its own. Taken, under "The
   limit".
 
-**printfarm (lead):**
+**The lead of the app for 3D printers:**
 - An answer that needs a lower `states:` is better than none, and doesn't replace its own search tests: they cover 5
   steps. It guessed that the search spends its states on seven registered printers. The maintainer ran the prototype once
   with `inputs: 210`: all 5 steps were covered in 1,156 states, with one printer. But its second large call was then never
@@ -567,7 +567,7 @@ only blocker.
 **The maintainer:** a higher `steps:` or `per_kind:` that takes a call over the limit loses no run. The revised draft
 called it a weakening. Corrected: it is shown, and the contract file records what tells it apart.
 
-**Second look:** storefront approves, by reading: its blocker is settled.
+**Second look:** the shop's lead approves, by reading: the blocker is settled.
 
 **Sophie (decider)** asked for an example of someone using what is proposed, and for a diagram of the calls. Both are at the
 start of Design. They change no decision.
