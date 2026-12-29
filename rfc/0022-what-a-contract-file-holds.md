@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PRNUMBER
+- **Pull request:** sophiedeziel/pinky#224
 - **Amends:** RFC 0016 (which constants have their value in the contract file), RFC 0008 (the folder of the contract
   files is public, and which of their formats stay readable)
 - **History:** draft 2026-12-29 · discussion 2026-12-29
