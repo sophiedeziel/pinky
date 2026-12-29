@@ -119,7 +119,7 @@ module Pinky
         def self.called(mod)
           # escape: a module says what a name stands for in a private method, as its calls do.
           home = _ = mod
-          mod.exposes.map { |name| home.__send__(:operation, name) }.reject { |called| called < Listing }
+          mod.exposes.map { |name| home.__send__(:_operation, name) }.reject { |called| called < Listing }
         end
 
         def self.calls?(mod) = called(mod).any?

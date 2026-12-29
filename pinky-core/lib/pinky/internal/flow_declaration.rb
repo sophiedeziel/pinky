@@ -237,7 +237,7 @@ module Pinky
 
         home.exposes.filter_map do |name|
           # escape: the module finds what a name stands for in a private method, as its calls do.
-          found = home.__send__(:operation, name) #: singleton(Operation) | singleton(Listing) | singleton(Flow)
+          found = home.__send__(:_operation, name) #: singleton(Operation) | singleton(Listing) | singleton(Flow)
           found if found < Operation && found.verb == :reads && found.aggregate == kind
         end
       end
