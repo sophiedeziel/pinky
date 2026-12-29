@@ -42,6 +42,11 @@ class AttemptFitsTest < Minitest::Test
     def decide(_account, input) = [Limited.new(limit: input.limit)]
   end
 
+  class Show < Pinky::Operation
+    reads Account
+    answers :limit
+  end
+
   ID = Pinky::Internal.id(Account, 1)
   OTHER = Pinky::Internal.id(Pinky::Aggregate, 1)
   RIGHT = { account_id: ID, limit: 5, reason: "a", by: OTHER }.freeze
@@ -71,6 +76,33 @@ class AttemptFitsTest < Minitest::Test
     assert_equal ["limit must be at least 1, got 0", "limit must be at most 500, got 501"], [0, 501].map { |limit| judged.call(RIGHT.merge(limit:, reason: 1)) }
     assert_equal "limit is missing", judged.call(RIGHT.except(:limit, :by))
     assert_equal "limits is not known here. Did you mean limit?", judged.call(RIGHT.except(:limit).merge(limits: 5))
+  end
+
+  # What following `fits?` comes to on each path, with unknown inputs. The block gives the operation's own id, from an unknown one.
+  def followed(operation)
+    Prover::Exploration.paths(:id, :limit, :by) do |id, limit, by|
+      given = { limit:, reason: "a", by: Prover::SymbolicId.new(by) }.slice(*operation.input.fields.map(&:name))
+      Attempt.new(operation).fits?({ **given, **yield(Prover::SymbolicId.new(id)) })
+    end.map(&:outcome)
+  end
+
+  # Whoever follows a call takes each kind of id by itself.
+  def test_the_prover_follows_it_with_a_real_id_of_this_kind_and_of_another
+    { Limit => [false, false, true], Show => [true] }.each do |operation, answers|
+      assert_equal answers, followed(operation) { |_| { account_id: ID } }.map(&:value).sort_by(&:to_s), operation.to_s
+      assert_equal [false], followed(operation) { |_| { account_id: OTHER } }.map(&:value), operation.to_s
+    end
+    assert_equal [false, false, true], followed(Open) { |_| {} }.map(&:value).sort_by(&:to_s)
+  end
+
+  # Never an answer, which would be a guess at its kind.
+  def test_an_unknown_id_of_its_own_stops_the_prover
+    [Limit, Show].each do |operation|
+      outcomes = followed(operation) { |id| { account_id: id } }
+
+      assert_equal [Prover::NoTranslation], outcomes.map(&:class), operation.to_s
+      assert_match(/\APinky::Id#kind can't be translated/, outcomes.first.reason)
+    end
   end
 
   # For every number: 1 to 500 fit, and nothing else. The walk stops at no limit.

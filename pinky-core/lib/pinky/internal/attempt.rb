@@ -17,8 +17,9 @@ module Pinky
         @operation = operation
       end
 
-      # Whether the call is given what it asks for: when not, `judge` refuses it, and this says no more. It is what `judge`
-      # asks first, so whoever follows the code with unknown values gets production's own answer.
+      # Whether the call is given what it asks for: when not, `judge` refuses it, and this says no more. `judge` asks it
+      # first, so the prover gets production's own answer for unknown inputs. The operation's own id has to be a real one,
+      # of this kind or of another: the prover doesn't know the kind of an unknown id, and stops there.
       def fits?(values) = @operation.input.fit?(values, asked)
 
       # The id, or nil when the operation creates, with the declared input; or the refusal of the input. The id is
