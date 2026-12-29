@@ -62,13 +62,13 @@ These lines join RFC 0008's table:
 | Kind | When |
 |---|---|
 | **breaking** | An input is gone, or its type no longer accepts what it did. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before. |
-| **compatible** | A value is added to an answer, and every value the flow already had comes from where it did. |
+| **compatible** | A value is added to an answer, and every value in the module's own flows comes from where it did. |
 
 It doesn't matter which way a value moves: from the caller to a part, from a part to the caller, from one part to
 another, or from one input to another. Each can make the same call mean something else.
 
-**The change shows in the module that has the flow,** even when the operation that changed is in another module. The
-operation's own contract only gains an answer, which is compatible.
+**The change shows in the module that has the flow,** even when the operation that changed is in another module. In
+the operation's own module, the change only adds an answer, which is compatible.
 
 **It can report a change that makes no difference.** A part may answer the very value it was given, so that later parts
 can use it. The declarations don't say that the two are equal, so `pnk diff` reports the move as breaking. In an app's
@@ -99,7 +99,9 @@ part doesn't take that name.
 
 - **A part may answer a name that the flow already has,** as today. The latest answer is the one used.
 - **A name may stand for two aggregates in one call,** as today. That happens when a part answers another id under a
-  name that an earlier part used for its aggregate. A flow's rule that asks for that name raises `Pinky::Violation`.
+  name that an earlier part used for its aggregate. If a later part then acts on that id, a flow's rule that asks for
+  the name raises `Pinky::Violation`. If none does, the rule sees the first aggregate, and the flow answers the other
+  id.
 
 The reasons are under Alternatives, with what each refusal would cost.
 
@@ -169,12 +171,13 @@ counts by app, and how to repeat them, are in the pull request.
    - Exempting a part that takes the name would let those 12 through, but also the second row of the motivation, which
      is the silent one.
 3. **Refuse at load an answer under a name that an earlier part used for its aggregate's id.** Two leads preferred
-   this, because the mistake would show as soon as the app starts. It would refuse one of the 56 flows, where both ids
-   are always the same, and it would find no mistake. It also wouldn't catch any case in the motivation. Pinky already
-   makes this check exactly, by comparing the ids of a call, when a rule asks for the name.
-   - **In its favour:** it is cheap now. The one flow needs one rename, at its `part` line. That adds a value to what the
-     flow answers, so one of its app's tests, which compares the whole answer, has to change. Adding the refusal after
-     the first tag would be a breaking change, and dropping it later wouldn't be.
+   this, because the mistake would show as soon as the app starts. A check at load sees names and not ids, so it can't
+   tell a mistake from a part that answers the same id back. It would refuse one of the 56 flows, where both ids are
+   always the same, and it would find no mistake. It also wouldn't catch any case in the motivation.
+   - **In its favour:** today, nothing reports such an answer when no later part acts on it. The refusal is also cheap
+     now. The one flow needs one rename, at its `part` line. That adds a value to what the flow answers, so one of its
+     app's tests, which compares the whole answer, has to change. Adding the refusal after the first tag would be a
+     breaking change, and dropping it later wouldn't be.
 4. **Judge only a value that moves from the caller to a part.** It is what #149 first asked for. It would call the 107
    and the 207 of the motivation compatible.
 

@@ -239,8 +239,8 @@ Each module has one, kept in the app's repository. It records:
 
 - **what the module exposes, to everyone or to flows:** each operation, flow and listing, with its inputs and their
   limits, what it answers, its guards' sentences, and its refusal codes in the order they are judged;
-- **where each value in a flow comes from,** one of its inputs or an earlier part's answer: each value that a part takes,
-  and each that the flow answers (RFC 0019);
+- **where each value in a flow comes from,** one of its inputs or an earlier part, by what it answered or the id it
+  created: each value that a part takes, and each that the flow answers (RFC 0019);
 - **its rules:** each one's sentence, where it is declared, its guarantee level, the bounds of the search and
   how far it got (RFC 0012), and any lower level the app accepted, with the reason;
 - **its spec, if it has one:** each requirement and action, its status and its level, and the last result of checking it
@@ -267,7 +267,7 @@ A change to a module's contract is one of three kinds:
 |---|---|
 | **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An input is gone, or its type no longer accepts what it did. An answered value is gone, or its type changed. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before (RFC 0019). A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
-| **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in a flow, a limit is looser, a refusal is gone, a rule is new or stronger. |
+| **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in the module's own flows, a limit is looser, a refusal is gone, a rule is new or stronger. |
 
 A new refusal code is breaking because a call that used to be accepted is now refused, with a code its caller has never
 seen. A new guard under an old code is breaking for the first reason. When a guard or a refusal is gone, `diff` shows the
