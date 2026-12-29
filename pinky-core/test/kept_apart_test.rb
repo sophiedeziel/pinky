@@ -50,7 +50,7 @@ class KeptApartTest < Minitest::Test
     broken, kept = [proc { true }, proc { |t, _| t.n < 1000 }].map { |guard| claim(statuses(guard), "at most 1000") }
 
     assert_equal [:unconfirmed], findings(broken).map(&:kind)
-    assert_predicate kept, :proved?
+    assert every_step_proved?(kept)
   end
 
   # A thing is taken from only once it is live, and a run gets there.
@@ -298,7 +298,8 @@ class KeptApartTest < Minitest::Test
       end)
     end
 
-    assert_equal %i[runtime proved], [odd, fine].map { |found| level_of(found, "under the limit") }
+    # Not proved, since the walk of "short once closed" stops (#236).
+    assert_equal %i[runtime searched], [odd, fine].map { |found| level_of(found, "under the limit") }
   end
 
   # A rule that is true whatever the state is kept when a guard refuses with its code, and only a guard of its own aggregate.
