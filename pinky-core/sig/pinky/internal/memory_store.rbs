@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    class MemoryStore
+      # The event stream of each aggregate, by kind and id.
+      type streams = Hash[kind, Hash[Id, Array[Event]]]
+
+      @streams: streams
+      @last_key: Integer
+      @token: String
+      @turn: Mutex
+
+      def initialize: () -> void
+      def transaction: [T] () { (_Transaction transaction) -> T } -> T
+
+      private
+
+      def keep: (streams changed) -> void
+    end
+  end
+end

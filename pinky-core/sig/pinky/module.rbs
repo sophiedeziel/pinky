@@ -1,0 +1,35 @@
+module Pinky
+  # What `extend Pinky::Module` gives a Ruby module.
+  module Module : ::Module
+    include Internal::Keywords
+
+    @exposes: Array[Symbol]?
+    @to_flows: Array[Symbol]?
+    @inside: Array[Symbol]?
+    @loaded_from: String?
+
+    def self.extended: (::Module mod) -> void
+    def self.included: (::Module mod) -> void
+
+    def exposes: (*Symbol names, ?to: Symbol?) -> Array[Symbol]
+
+    private
+
+    def expose_to_everyone: (Array[Symbol] names) -> Array[Symbol]
+    def expose_to_flows: (Array[Symbol] names) -> Array[Symbol]
+    def offers: (*Symbol names) -> bot
+    def all_exposed: () -> Array[Symbol]
+    def pinky_keywords: () -> Array[Symbol]
+    def pinky_body: () -> String
+    def show: (String says, String line, Array[Symbol] names, Array[Symbol]? declared) -> Array[Symbol]
+    def check_shown: (String says, Symbol name) -> void
+    def loaded_from: (String folder) -> String
+    def inside: () -> Array[Symbol]
+    def const_added: (Symbol constant) -> void
+    def operation: (Symbol name) -> (singleton(Operation) | singleton(Flow) | singleton(Listing))
+    def refuse_listing_to_flows: (singleton(Listing) listing) -> bot
+    def refuse_flow_to_flows: (singleton(Flow) flow) -> bot
+    # escape: Ruby hands over whatever the unknown call was given.
+    def method_missing: (Symbol name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+  end
+end

@@ -1,0 +1,105 @@
+# frozen_string_literal: true
+
+require "timeout"
+
+module Pinky
+  module Internal
+    # A sequence of steps from the empty system (RFC 0007, "A run is a sequence of steps"). Each step has a kind and the
+    # values needed to play it again. A refused call is a step too, and leaves the state unchanged (RFC 0004).
+    class Run < Data.define(:steps)
+      # The kinds of step this version knows. v0.1.0 has one: an operation or a flow called with its input. A flow is
+      # stored whole, so a call to it is one step, however many parts it lists (RFC 0007).
+      KINDS = %i[call].freeze
+
+      # What the app's code can end with, beside a Pinky::Violation, for `rescue`. Nothing raises it itself.
+      # An `exit` in it must not end a check, which would look like a pass.
+      class Failure < Exception
+        # What comes from the person or the machine, and not from the code.
+        OTHERS = [SignalException, NoMemoryError, Timeout::ExitException].freeze
+
+        def self.===(error) = Exception === error && OTHERS.none? { |kind| kind === error }
+      end
+
+      # `operation` is what is called, an operation or a flow. `values` are the call's input by name, its own id
+      # included. An id is the one the run made (Run.made), or one that no run makes (Run.missing).
+      Step = Data.define(:kind, :operation, :values)
+
+      # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
+      # :violation with the message of a broken rule, or :error with the message of another bug in the app's code: any
+      # other Pinky::Violation, or a Failure that it raised.
+      Outcome = Data.define(:verdict, :code, :message)
+
+      # The id of the aggregate that the run creates `number`th, counting every kind, from 1.
+      def self.made(kind, number) = Internal.id(kind, number)
+
+      # An id of `kind` that no run makes.
+      def self.missing(kind) = Internal.id(kind, 0)
+
+      # What a step came to when the app's code raised `error`, a Failure.
+      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
+
+      # The number of steps. A run with a step of a kind this version doesn't know isn't counted (RFC 0007).
+      def size = known.steps.size
+
+      # Plays the run again as plain Ruby, through the calls an app makes, on an empty store (Pinky.from_empty), and gives
+      # the outcome of each step. A run with a step of a kind this version doesn't know isn't played, since skipping it
+      # would play another run. The block, if any, is given what a step raised.
+      def replay(&raised)
+        steps = known.steps
+        made = Hash.new
+        Pinky.from_empty { steps.map { |step| play(step, made, &raised) } }
+      end
+
+      private
+
+      # The run's ids are of no store, so each one the run made stands for the id that the store gave in its place. A
+      # flow's parts that create are counted in their order, as the search counts them, and each id is the one its part
+      # made, whatever the flow answers under that name (#164).
+      def play(step, made, &raised)
+        values = step.values.transform_values { |value| made.fetch(value, value) }
+        answer, created = call(step.operation, values)
+        created.each { |id| made[Run.made(id.kind, made.size + 1)] = id }
+        answer.ok? ? accepted : refused(answer.refusal)
+      rescue Violation => e
+        raised&.call(e)
+        Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
+      rescue Failure => e
+        raised&.call(e)
+        Run.error(e)
+      end
+
+      # Calls an operation or a flow, as an app does through its module, and gives its answer with the ids of the
+      # aggregates it created, in order.
+      def call(called, values)
+        if called < Flow
+          created = none_created
+          answer = Internal.run_flow(called, values) { |ids| created = ids }
+          # A store that ran the call again may have refused it in the end, after a run that created something.
+          return [answer, answer.ok? ? created : none_created]
+        end
+        raise ArgumentError, "#{called} is neither an operation nor a flow" unless called < Operation
+
+        answer = Internal.call(called, values)
+        # An operation answers with a hash; only a listing answers with rows. No operation answers another value under
+        # the name of its own id.
+        value = answer.value
+        [answer, called.verb == :creates && value.is_a?(Hash) ? [value.fetch(called.id_name)] : []]
+      end
+
+      # What a refused flow creates. A method, so that the variable it starts has its type.
+      def none_created = []
+
+      def accepted = Outcome.new(verdict: :accepted, code: nil, message: nil)
+
+      def refused(refusal) = Outcome.new(verdict: :refused, code: refusal&.code, message: refusal&.message)
+
+      def known
+        unknown = steps.find { |step| !KINDS.include?(step.kind) } or return self
+
+        raise ArgumentError, "this run has a step of the kind #{unknown.kind.inspect}, which this version of Pinky doesn't " \
+                             "know, so it can be shown but neither played nor counted.\n" \
+                             "Next: use the version of Pinky that made the run, or one that knows #{unknown.kind.inspect}."
+      end
+    end
+  end
+end

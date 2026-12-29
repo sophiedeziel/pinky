@@ -1,0 +1,54 @@
+module Pinky
+  module Internal
+    module Prover
+      class Satisfiable < Data
+        attr_reader model: Hash[Symbol, Integer]
+
+        def self.new: (Hash[Symbol, Integer] model) -> instance
+      end
+
+      class Unsatisfiable < Data
+        def self.new: () -> instance
+      end
+
+      class Solver
+        type answer = Satisfiable | Unsatisfiable | Unsettled
+
+        MAX_WORK: Integer
+        TIMEOUT: Integer
+        AGAIN: String
+        CHECK: String
+        OUT_OF_WORK: Regexp
+
+        @command: String
+        @max_work: Integer
+        @timeout: Numeric
+        @z3: IO?
+
+        attr_reader stops: Array[[::Module?, Path]]
+        @about: ::Module?
+        def about: [T] (::Module subject) { () -> T } -> T
+        @unnoted: bool
+        def unnoted: [T] () { () -> T } -> T
+        def stopped: (Path path) -> void
+        attr_reader unsteady: Unsettled | NoTranslation | nil
+
+        def self.open: [T] (?command: String, ?max_work: Integer, ?timeout: Numeric) { (Solver) -> T } -> T
+        def initialize: (?command: String, ?max_work: Integer, ?timeout: Numeric) -> void
+        # escape: as for Exploration.paths.
+        def paths: (*Symbol unknowns, ?limits: Array[term]) { (*untyped) -> top } -> Array[Path]
+        def ask: (Array[term] conditions, Array[Symbol] unknowns) -> answer
+        def close: () -> void
+
+        private
+
+        def answer_to: (Array[term] conditions, Array[Symbol] unknowns) -> answer
+        def question: (Array[term] conditions, Array[Symbol] unknowns) -> String
+        def why_unknown: () -> String
+        def value_of: (Symbol name) -> Integer
+        def put: (String text) -> String
+        def z3: () -> IO
+      end
+    end
+  end
+end

@@ -1,0 +1,17 @@
+module Pinky
+  module Internal
+    class Call
+      @attempt: Attempt
+      @operation: singleton(Operation)
+      @store: _Store
+
+      def initialize: (singleton(Operation) operation, _Store store) -> void
+      def run: (given values, ?Array[top] unnamed) -> Answer
+      def self.name_inputs: (Symbol? first) -> String
+
+      private
+
+      def name_inputs: () -> String
+    end
+  end
+end

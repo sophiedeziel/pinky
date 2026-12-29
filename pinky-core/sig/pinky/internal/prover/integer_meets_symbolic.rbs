@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    module Prover
+      module IntegerMeetsSymbolic : Object
+        def eql?: (Object other) -> bool
+        def equal?: (Object other) -> bool
+
+        module Type : ::Class
+          def ===: (Object other) -> bool
+        end
+      end
+    end
+  end
+end

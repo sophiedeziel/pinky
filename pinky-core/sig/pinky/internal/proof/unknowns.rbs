@@ -1,0 +1,38 @@
+module Pinky
+  module Internal
+    class Proof
+      class Unknowns
+        LONGEST: Integer
+        ALWAYS: Prover::Term::Application
+        SPACE: Array[String]
+        NUL: String
+        WIDE_SPACE: Array[String]
+        LETTERS: Array[String]
+
+        @fields: Array[Field]
+        @named: Hash[Symbol, Field]
+        @characters: Hash[Field, Symbol]
+
+        def initialize: (String owner, Array[Field] fields) -> void
+        def names: () -> Array[Symbol]
+        def symbolic: (Array[Prover::SymbolicInteger] integers) -> Hash[Symbol, Prover::SymbolicInteger | Prover::SymbolicText | Prover::SymbolicId]?
+        def plain: (Hash[Symbol, Integer] model, Array[Id] ids, Array[Prover::term] conditions) -> values
+        def same_as: (Aggregate state, Array[Id] ids) -> Prover::Term::Application
+        def in?: (Hash[Symbol, Integer] model, Aggregate state, Array[Id] ids) -> bool
+        def unmade?: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> bool
+        def short: (?Integer longest) -> Array[Prover::term]
+
+        private
+
+        def integers: (Aggregate state, Array[Id] ids) -> Hash[Symbol, Integer]
+        def text: (Field field, Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> String?
+        def kinds: (Integer length, Integer number) -> Array[Enumerator::Lazy[String, void]]
+        def about?: (Prover::term term, Symbol name) -> bool
+        # escape: a term is a number or a truth, and which one its function says, which Steep doesn't follow.
+        def value: (Prover::term term, Hash[Symbol, Integer] values) -> untyped
+        def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
+        def id: (Integer integer, Array[Id] ids) -> Id
+      end
+    end
+  end
+end

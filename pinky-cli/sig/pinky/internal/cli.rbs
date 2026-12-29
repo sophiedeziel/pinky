@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    module CLI
+      DONE: Integer
+      FOUND: Integer
+      NO_ANSWER: Integer
+      USAGE: String
+
+      class Failure < StandardError
+        def initialize: (String problem, String next_step) -> void
+      end
+
+      def self.run: (Array[String] arguments) -> Integer
+    end
+  end
+end

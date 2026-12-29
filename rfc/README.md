@@ -10,3 +10,25 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 |---|---|---|
 | [0001](0001-how-rfcs-work.md) | How RFCs work | accepted |
 | [0003](0003-unbounded-collections.md) | Rules over unbounded collections | discussion |
+| [0004](0004-domain-model.md) | The domain model | accepted |
+| [0005](0005-repository-and-versions.md) | Repository and versions | accepted |
+| [0006](0006-the-store.md) | The store | accepted |
+| [0007](0007-verification.md) | Verification | accepted |
+| [0008](0008-public-surface.md) | The public API | accepted |
+| [0009](0009-no-cross-app-gate.md) | Releases protect apps: no cross-app gate | accepted |
+| [0010](0010-types.md) | Types | accepted |
+| [0011](0011-how-pnk-finds-an-app.md) | How `pnk` finds an app | accepted |
+| [0012](0012-search-bounds.md) | Search bounds an app can set | accepted |
+| [0013](0013-how-an-apps-files-are-laid-out.md) | How an app's files are laid out | accepted |
+| [0014](0014-a-pinky-module-outside-app.md) | A Pinky module outside `app/` | accepted |
+| [0015](0015-use-the-established-names.md) | Use the established names | accepted |
+| [0016](0016-plan-with-the-spec.md) | The spec comes first: requirements, behaviour, conformance | accepted |
+| [0017](0017-search-limit-values.md) | An app can search a field's limits only | accepted |
+| [0018](0018-minor-versions-before-1-0.md) | Before 1.0, a new feature bumps the minor version | accepted |
+| [0019](0019-where-a-flows-values-come-from.md) | A flow's contract says where each value comes from | accepted |
+| [0020](0020-what-a-caller-passes.md) | A module says what a caller passes | accepted |
+| [0021](0021-pnk-help-and-shared-constants.md) | `pnk help`, and a shared constant left in one class's file | accepted |
+| [0022](0022-what-a-contract-file-holds.md) | Which constants a contract file records, and where the files go | accepted |
+| [0023](0023-inputs-tried-per-call.md) | A call with too many inputs is tried in part | accepted |
+| [0024](0024-when-a-new-order-of-parts-breaks.md) | A new order of a flow's parts is breaking when two of their refusals change places | accepted |
+| [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | discussion |

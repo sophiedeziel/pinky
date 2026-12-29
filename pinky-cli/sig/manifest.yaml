@@ -1,0 +1,4 @@
+# Standard libraries whose signatures these refer to.
+dependencies:
+  - name: fileutils
+  - name: json

@@ -1,0 +1,3 @@
+module Pinky
+  VERSION: String
+end

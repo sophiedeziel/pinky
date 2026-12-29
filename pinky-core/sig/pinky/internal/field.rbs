@@ -1,0 +1,33 @@
+module Pinky
+  module Internal
+    class Field < Data
+      TYPES: Array[field_type]
+
+      attr_reader name: Symbol
+      attr_reader type: field_type
+      attr_reader min: Integer?
+      attr_reader max: Integer?
+      attr_reader kind: kind?
+
+      def self.new: (name: Symbol, type: field_type, min: Integer?, max: Integer?, kind: kind?) -> instance
+      def self.own_id: (kind aggregate) -> Field
+      def self.declare: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> Field
+
+      # escape: the value is judged against a type that is only known when the app has loaded.
+      def problem: (untyped value) -> String?
+
+      # escape: as for problem.
+      def next_step: (untyped value) -> String?
+
+      private
+
+      def written: (Object value) -> String
+      def how_to_encode: (String text) -> String
+      def encodes?: (String text) -> bool
+      def not_utf8: (String text) -> String
+      def utf8_or_ascii?: (String text) -> bool
+      def type_name: () -> String
+      def article: () -> String
+    end
+  end
+end

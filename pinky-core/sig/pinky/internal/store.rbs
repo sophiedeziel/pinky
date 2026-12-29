@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    # What a store promises (RFC 0006). Calls, flows and listings are typed against it, and not against one store.
+    interface _Store
+      def transaction: [T] () { (_Transaction transaction) -> T } -> T
+    end
+
+    interface _Transaction
+      def create: (kind kind, Array[Event] events) -> Id
+      def append: (Id id, Array[Event] events) -> void
+      def load: (Id id) -> Array[Event]?
+      def made?: (Id id) -> bool
+      def list: (kind kind) -> Hash[Id, Array[Event]]
+    end
+  end
+end

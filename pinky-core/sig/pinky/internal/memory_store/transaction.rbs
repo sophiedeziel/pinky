@@ -1,0 +1,26 @@
+module Pinky
+  module Internal
+    class MemoryStore
+      class Transaction
+        @kept: streams
+        @token: String
+        @next_key: ^() -> Integer
+        @changed: streams
+        @closed: bool
+
+        def initialize: (streams kept, String token) { () -> Integer } -> void
+        def close: () -> streams
+        def create: (kind kind, Array[Event] events) -> Id
+        def append: (Id id, Array[Event] events) -> void
+        def load: (Id id) -> Array[Event]?
+        def made?: (Id id) -> bool
+        def list: (kind kind) -> Hash[Id, Array[Event]]
+
+        private
+
+        def check_open: () -> void
+        def change: (Id id, Array[Event] stream) -> void
+      end
+    end
+  end
+end

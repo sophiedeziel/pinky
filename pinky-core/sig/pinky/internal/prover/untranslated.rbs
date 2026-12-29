@@ -1,0 +1,18 @@
+module Pinky
+  module Internal
+    module Prover
+      interface _Stopping
+        def no_translation: (Symbol name) -> bot
+      end
+
+      module Untranslated
+        SAFE: Array[Symbol]
+        COPIES: Array[Symbol]
+
+        def self.methods_of: (::Class `type`) -> ::Module
+        def self.stopping: (::Module mod, Symbol name) -> void
+        def self.catch_up: (singleton(SymbolicInteger) | singleton(SymbolicText) symbolic, ::Class `type`) -> void
+      end
+    end
+  end
+end

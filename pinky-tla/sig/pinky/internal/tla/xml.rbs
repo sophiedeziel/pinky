@@ -1,0 +1,33 @@
+module Pinky
+  module Internal
+    module TLA
+      class XML < Data
+        # An element as the other process writes it: its name, its text and its children.
+        type plain = [String, String, Array[plain]]
+
+        class Unexpected < StandardError
+        end
+
+        SCRIPT: String
+        ABOUT: Array[String]
+        AGAIN: String
+
+        attr_reader name: String
+        attr_reader text: String
+        attr_reader children: Array[XML]
+
+        def self.new: (name: String, text: String, children: Array[XML]) -> instance
+        def self.read: (String text, timeout: Integer | Float) -> XML
+        def self.from: (plain plain) -> XML
+        def child?: (String name) -> bool
+        def child: (String name) -> XML
+        def inside: () -> Array[XML]
+        def only: () -> XML
+        def uid: () -> String
+        def called: () -> String
+        def file: () -> String
+        def line: () -> Integer
+      end
+    end
+  end
+end

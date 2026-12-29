@@ -8,7 +8,19 @@
     }
   },
   "capacity": {
-    "maxBranches": 2
+    "maxBranches": 7
+  },
+  "lander": {
+    "checks": [
+      "bundle exec rake test"
+    ]
+  },
+  "isolates": {
+    "worktree": {
+      "setup": [
+        "bundle install"
+      ]
+    }
   },
   "app": {
     "name": "Ultimate - pinky",

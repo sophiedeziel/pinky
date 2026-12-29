@@ -1,0 +1,57 @@
+module Pinky
+  module Internal
+    module Prover
+      class Walk
+        class Stopped < Exception
+          attr_reader failure: NoTranslation
+
+          def initialize: (NoTranslation failure) -> void
+        end
+
+        class StoppedElsewhere < StandardError
+          attr_reader failure: NoTranslation
+
+          def initialize: (NoTranslation failure) -> void
+        end
+
+        CHANGING: String
+        KEPT: String
+        PURE: String
+        OWN_FRAMES: Array[String]
+
+        @given_answers: answers
+        @max_questions: Integer
+        @answers: Hash[term, bool]
+        @finished: bool
+        @ended_elsewhere: bool
+        @thread: Thread
+        @impure: bool
+
+        attr_reader failure: NoTranslation?
+        attr_reader written: NoTranslation?
+        attr_reader turns_not_taken: Array[answers]
+
+        def self.conditions: (answers | Hash[term, bool] answers) -> Array[term]
+
+        def initialize: (answers given_answers, max_questions: Integer) -> void
+        def yes?: (term condition) -> bool
+        def stop: (String reason, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> bot
+        def kept: () -> bot
+        def note: (String reason, ?kind: :not_yet | :cannot, ?next_step: String, ?unsteady: bool) -> NoTranslation
+        def write: (String reason, ?kind: :not_yet | :cannot, ?next_step: String) -> NoTranslation
+        def note_stopped: (Stopped | StoppedElsewhere stopped) -> void
+        def finish: () -> void
+        def finished?: () -> bool
+        def ended_elsewhere?: () -> bool
+        def conditions: () -> Array[term]
+
+        private
+
+        def here?: () -> bool
+        def answer: (term condition) -> bool
+        def repeat: (term condition, term expected, bool answer) -> bool
+        def app_location: () -> String
+      end
+    end
+  end
+end

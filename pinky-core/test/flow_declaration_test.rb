@@ -1,0 +1,397 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "pinky"
+require_relative "support/misdeclared"
+
+# What a flow may be made of, and what its rules may see (RFC 0004, "Boundaries"; RFC 0008, "The DSL").
+class FlowDeclarationTest < Minitest::Test
+  include Misdeclared
+
+  module Passes
+    extend Pinky::Module
+    exposes :issue, :top_up, :show_pass
+    exposes :use_rides, to: :flows
+
+    class PassIssued < Pinky::Event
+      field :rides, Integer
+    end
+
+    class RidesUsed < Pinky::Event
+      field :rides, Integer
+    end
+
+    class Pass < Pinky::Aggregate
+      field :rides_left, Integer
+
+      evolve do
+        creates(PassIssued) { |event| new(rides_left: event.rides) }
+        on(RidesUsed) { |pass, event| pass.with(rides_left: pass.rides_left - event.rides) }
+      end
+    end
+
+    class Issue < Pinky::Operation
+      creates Pass
+      emits PassIssued
+      input { field :rides, Integer, min: 1 }
+
+      def decide(input) = [PassIssued.new(rides: input.rides)]
+    end
+
+    class TopUp < Pinky::Operation
+      changes Pass
+      emits RidesUsed
+
+      def decide(_pass, _input) = [RidesUsed.new(rides: -1)]
+    end
+
+    class ShowPass < Pinky::Operation
+      reads Pass
+      answers :rides_left
+    end
+
+    class UseRides < Pinky::Operation
+      changes Pass
+      emits RidesUsed
+      input { field :rides, Integer, min: 1 }
+
+      requires("the pass has enough rides", refusal: :not_enough_rides) { |pass, input| input.rides <= pass.rides_left }
+
+      def decide(_pass, input) = [RidesUsed.new(rides: input.rides)]
+    end
+  end
+
+  # Exposes rides to flows, and exposes a read of the pass, so a flow's rules see what that read answers.
+  module Cards
+    extend Pinky::Module
+    exposes :issue_card, :show_card
+    exposes :use_card_rides, to: :flows
+
+    class CardIssued < Pinky::Event
+      field :rides, Integer
+    end
+
+    class CardRidesUsed < Pinky::Event
+      field :rides, Integer
+    end
+
+    class Card < Pinky::Aggregate
+      field :rides_left, Integer
+      field :secret, String
+
+      evolve do
+        creates(CardIssued) { |event| new(rides_left: event.rides, secret: "x") }
+        on(CardRidesUsed) { |card, event| card.with(rides_left: card.rides_left - event.rides) }
+      end
+    end
+
+    class IssueCard < Pinky::Operation
+      creates Card
+      emits CardIssued
+      input { field :rides, Integer, min: 1 }
+
+      def decide(input) = [CardIssued.new(rides: input.rides)]
+    end
+
+    class UseCardRides < Pinky::Operation
+      changes Card
+      emits CardRidesUsed
+      input { field :rides, Integer, min: 1 }
+
+      def decide(_card, input) = [CardRidesUsed.new(rides: input.rides)]
+    end
+
+    class ShowCard < Pinky::Operation
+      reads Card
+      answers :rides_left
+    end
+  end
+
+  # Exposes a part to flows, and exposes no read: a flow's rules see nothing of its vouchers.
+  module Vouchers
+    extend Pinky::Module
+    exposes :hand_out
+    exposes :redeem, to: :flows
+
+    class VoucherHandedOut < Pinky::Event
+    end
+
+    class VoucherRedeemed < Pinky::Event
+    end
+
+    class Voucher < Pinky::Aggregate
+      field :used, Integer
+
+      evolve do
+        creates(VoucherHandedOut) { |_event| new(used: 0) }
+        on(VoucherRedeemed) { |voucher, _event| voucher.with(used: voucher.used + 1) }
+      end
+    end
+
+    class HandOut < Pinky::Operation
+      creates Voucher
+      emits VoucherHandedOut
+
+      def decide(_input) = [VoucherHandedOut.new]
+    end
+
+    class Redeem < Pinky::Operation
+      changes Voucher
+      emits VoucherRedeemed
+
+      def decide(_voucher, _input) = [VoucherRedeemed.new]
+    end
+  end
+
+  # Its gift holds a voucher of its own: a reader named like the Vouchers aggregate it can't see.
+  module Gifts
+    extend Pinky::Module
+    exposes :wrap
+
+    class GiftWrapped < Pinky::Event
+      field :voucher, Integer
+    end
+
+    class Gift < Pinky::Aggregate
+      field :voucher, Integer
+
+      evolve do
+        creates(GiftWrapped) { |event| new(voucher: event.voucher) }
+      end
+    end
+
+    class Wrap < Pinky::Operation
+      creates Gift
+      emits GiftWrapped
+      input { field :value, Integer, min: 1 }
+
+      def decide(input) = [GiftWrapped.new(voucher: input.value)]
+    end
+  end
+
+  module Trips
+    extend Pinky::Module
+    exposes :two_passes, :with_card
+
+    # Two passes: each part's pass_id is renamed, so the flow asks for both.
+    class TwoPasses < Pinky::Flow
+      part Passes::UseRides, pass_id: :my_pass_id, rides: :my_rides
+      part Passes::UseRides, pass_id: :your_pass_id, rides: :your_rides
+
+      ensures("both passes paid") do |before, after, input|
+        before.my_pass.rides_left - after.my_pass.rides_left == input.my_rides &&
+          before.your_pass.rides_left - after.your_pass.rides_left == input.your_rides
+      end
+    end
+
+    class WithCard < Pinky::Flow
+      part Cards::UseCardRides
+
+      ensures("the card paid") { |before, after, input| before.card.rides_left - after.card.rides_left == input.rides }
+    end
+  end
+
+  def flow(home = Trips, &) = Class.new(Pinky::Flow, &).tap { |made| home.const_set(:"Made#{made.object_id}", made) }
+
+  def test_renamed_parts_take_values_of_their_own
+    assert_equal %i[my_pass_id my_rides your_pass_id your_rides], Trips::TwoPasses.plan.input.fields.map(&:name)
+
+    Pinky.from_empty do
+      mine, yours = [3, 5].map { |rides| Passes.issue(rides:).value.fetch(:pass_id) }
+
+      answer = Trips.two_passes(my_pass_id: mine, my_rides: 1, your_pass_id: yours, your_rides: 2)
+
+      assert_equal({ my_pass_id: mine, your_pass_id: yours }, answer.value)
+      assert_equal :not_enough_rides, Trips.two_passes(my_pass_id: mine, my_rides: 1, your_pass_id: yours, your_rides: 4).refusal.code
+    end
+  end
+
+  def test_another_modules_aggregate_is_seen_through_its_exposed_read
+    Pinky.from_empty do
+      card = Cards.issue_card(rides: 4).value.fetch(:card_id)
+
+      assert_predicate Trips.with_card(card_id: card, rides: 3), :ok?
+    end
+  end
+
+  def test_a_rule_can_not_see_what_the_exposed_read_does_not_answer
+    made = flow do
+      part Cards::UseCardRides
+      ensures("the secret stays") { |before, after, _input| before.card.secret == after.card.secret }
+    end
+
+    Pinky.from_empty do
+      card = Cards.issue_card(rides: 4).value.fetch(:card_id)
+      assert_raises(NoMethodError) { Pinky::Internal.run_flow(made, { card_id: card, rides: 1 }) }
+    end
+  end
+
+  def test_a_rule_that_names_an_aggregate_with_no_exposed_read_is_refused
+    made = flow do
+      part Vouchers::Redeem
+      ensures("the voucher is used once") { |before, after, _input| after.voucher.used == before.voucher.used + 1 }
+    end
+
+    error = assert_misdeclared { made.plan }
+    assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+
+    silent = flow do
+      part Vouchers::Redeem
+      ensures("nothing to see") { |_before, _after, _input| true }
+    end
+    Pinky.from_empty do
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      assert_predicate Pinky::Internal.run_flow(silent, { voucher_id: voucher }), :ok?, "a rule that doesn't name it is fine"
+    end
+  end
+
+  def test_a_reader_of_the_flows_own_aggregate_may_share_a_hidden_aggregates_name
+    made = flow(Gifts) do
+      part Gifts::Wrap
+      part Vouchers::Redeem
+      ensures("the gift holds its value") { |_before, after, input| after.gift.voucher == input.value }
+    end
+
+    Pinky.from_empty do
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      assert_predicate Pinky::Internal.run_flow(made, { value: 5, voucher_id: voucher }), :ok?
+    end
+  end
+
+  def test_a_hidden_aggregate_is_refused_on_before_and_after_however_they_are_named
+    rules = [
+      proc { |before, _after, _input| before.voucher.used.zero? },
+      proc { |_before, after, _input| after.voucher.used == 1 },
+      proc { _2.voucher.used == 1 }
+    ]
+    rules.each do |rule|
+      made = flow do
+        part Vouchers::Redeem
+        ensures("the voucher is used", &rule)
+      end
+
+      error = assert_misdeclared { made.plan }
+      assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    end
+  end
+
+  # From Ruby 3.4, `it` is the block's first value, before. Until then it is a method call like any other (RFC 0004,
+  # "Between modules"), so the rule names no aggregate when declared, and raises when it runs.
+  def test_a_hidden_aggregate_named_through_it
+    made = flow do
+      part Vouchers::Redeem
+      ensures("the voucher is unused") { it.voucher.used.zero? }
+    end
+
+    if RUBY_VERSION >= "3.4"
+      error = assert_misdeclared { made.plan }
+      assert_match(/about voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    else
+      made.plan
+      Pinky.from_empty do
+        voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+        error = assert_raises(NameError) { Pinky::Internal.run_flow(made, { voucher_id: voucher }) }
+        assert_equal :it, error.name
+      end
+    end
+  end
+
+  def test_a_hidden_aggregate_read_through_another_value_raises_when_the_rule_asks_for_it
+    made = flow do
+      part Vouchers::Redeem
+      ensures("the voucher is used") do |_before, after, _input|
+        seen = after
+        seen.voucher.used == 1
+      end
+    end
+
+    made.plan
+    Pinky.from_empty do
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      error = assert_raises(Pinky::Violation) { Pinky::Internal.run_flow(made, { voucher_id: voucher }) }
+      assert_match(/asked for voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message)
+    end
+  end
+
+  def test_a_part_only_exposed_by_another_module_is_refused
+    made = flow { part Passes::TopUp }
+
+    error = assert_misdeclared { made.plan }
+    assert_match(/has a part .*TopUp, which .*Passes exposes to everyone, not to flows\.\nNext: move :top_up to exposes …, to: :flows in /, error.message)
+  end
+
+  def test_an_operation_of_the_flows_own_module_need_not_be_exposed_to_flows
+    made = Class.new(Pinky::Flow) { part Passes::Issue }
+    Passes.const_set(:OwnFlow, made)
+
+    assert_equal [:rides], made.plan.input.fields.map(&:name)
+  end
+
+  def test_pinky_is_refused_as_a_renamed_name
+    error = assert_misdeclared { flow { part Passes::UseRides, rides: :pinky } }
+    assert_match(/no input may be called pinky/, error.message)
+  end
+
+  def test_a_rename_is_a_name_of_its_own
+    assert_misdeclared { flow { part Passes::UseRides, rides: "rides" } }
+    assert_misdeclared { flow { part Passes::UseRides, rides: :hash } }
+    assert_misdeclared { flow { part Passes::UseRides, rides: :n, pass_id: :n } }
+  end
+
+  def test_two_parts_that_answer_the_same_id_are_refused
+    made = flow(Cards) do
+      part Cards::IssueCard
+      part Cards::IssueCard, rides: :more
+    end
+
+    error = assert_misdeclared { made.plan }
+    assert_match(/two parts that answer card_id\.\nNext: rename one with card_id: :another_name/, error.message)
+
+    renamed = flow(Cards) do
+      part Cards::IssueCard
+      part Cards::IssueCard, card_id: :spare
+    end
+    Pinky.from_empty do
+      answer = Pinky::Internal.run_flow(renamed, { rides: 2 })
+      refute_equal answer.value.fetch(:card_id), answer.value.fetch(:spare)
+    end
+  end
+
+  def test_a_part_is_an_operation
+    assert_misdeclared { flow { part Passes } }
+    assert_misdeclared { flow { part Class.new(Pinky::Flow) } }
+    assert_misdeclared { flow {}.plan }
+  end
+
+  def test_two_kinds_of_one_name_are_refused
+    made = flow do
+      part Passes::UseRides, rides: :n
+      part Cards::UseCardRides, card_id: :n
+    end
+    assert_misdeclared { made.plan }
+  end
+
+  def test_a_flow_is_never_exposed_to_flows
+    made = Class.new(Pinky::Flow) { part Passes::Issue }
+    assert_misdeclared do
+      Module.new do
+        extend Pinky::Module
+        const_set(:Both, made)
+        exposes :both, to: :flows
+      end
+    end
+  end
+
+  def test_a_flow_can_not_inherit
+    assert_misdeclared { Class.new(Trips::TwoPasses) }
+  end
+
+  def test_a_rule_is_given_three_values
+    made = flow do
+      part Cards::UseCardRides
+      ensures("too many") { |_before, _after, _input, _more| true }
+    end
+    assert_misdeclared { made.plan }
+    assert_misdeclared { flow { ensures("twice") { true }; ensures("twice") { true } } }
+  end
+end

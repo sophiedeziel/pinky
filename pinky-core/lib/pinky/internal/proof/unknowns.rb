@@ -1,0 +1,176 @@
+# frozen_string_literal: true
+
+require_relative "../spaces"
+
+module Pinky
+  module Internal
+    class Proof
+      # The declared fields of a state or an input, each one standing for any value it may have. Each is one unknown
+      # integer: the value of an Integer, the length of a String, or which aggregate a Pinky::Id is of. A String has a
+      # second one, the number of its characters (Prover::SymbolicText).
+      class Unknowns
+        # The longest text that is made to play a finding again.
+        LONGEST = 100_000
+        # What a text is made of when the solver leaves it open: spaces that `strip` takes, the NUL, which only it takes,
+        # spaces that only the pattern of spaces counts, and letters, which neither does.
+        # The space and the no-break space come first, as the ones that a person is likely to meet.
+        SPACE, WIDE_SPACE = [" ", "\u00A0", *Spaces::ALL].uniq.partition { |space| space.strip.empty? }.map(&:freeze)
+        NUL = "\0"
+        LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
+        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS
+
+        def initialize(owner, fields)
+          @fields = fields
+          @named = fields.to_h { |field| [:"#{owner} #{field.name}", field] }
+          @characters = fields.select { |field| field.type == String }.to_h { |field| [field, :"#{owner} #{field.name}, its characters"] }
+        end
+
+        def names = @named.keys + @characters.values
+
+        # What stands for each field, by name, or nil when these integers aren't values that the fields may have.
+        def symbolic(integers)
+          return unless @fields.each_with_index.all? { |field, at| allowed?(field, integers.fetch(at)) }
+
+          characters = @characters.keys.zip(integers.drop(@fields.size)).to_h
+          @fields.each_with_index.to_h do |field, at|
+            integer = integers.fetch(at)
+            [field.name, if field.type == String then Prover::SymbolicText.new(integer, characters.fetch(field))
+                         elsif field.type == Id then Prover::SymbolicId.new(integer)
+                         else integer
+                         end]
+          end
+        end
+
+        # Real values for what the solver found. A number from 1 is the place of an id in `ids`. Any other
+        # number is an id that no run makes. `conditions` are those that the model satisfies: a text that they leave open must
+        # not be one that they ask about.
+        def plain(model, ids, conditions)
+          @named.to_h do |name, field|
+            integer = model.fetch(name)
+            [field.name, if field.type == String then text(field, model, conditions) || (" " * integer)
+                         elsif field.type == Id then id(integer, ids)
+                         else integer
+                         end]
+          end
+        end
+
+        # Whether a text of the model is one that no real text can be made for: the code asks about each one that would do. What
+        # Z3 found then need not exist, as when the code lists every blank text of one character (#130).
+        def unmade?(model, conditions)
+          @named.any? { |name, field| field.type == String && model.fetch(name) <= LONGEST && !text(field, model, conditions) }
+        end
+
+        # Says that the unknowns are those of `state`, whose ids are all in `ids`.
+        def same_as(state, ids)
+          terms = integers(state, ids).map do |name, integer|
+            Prover::Term.apply(:"=", Prover::Term::Unknown.new(name), Prover::Term::Constant.new(integer))
+          end
+          Prover::Term.apply(:and, ALWAYS, *terms)
+        end
+
+        # Whether the unknowns of the model are those of `state`.
+        def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
+
+        # Says that every text is short enough to be made.
+        def short(longest = LONGEST)
+          @named.select { |_, field| field.type == String }.keys.map do |name|
+            Prover::Term.apply(:<=, Prover::Term::Unknown.new(name), Prover::Term::Constant.new(longest))
+          end
+        end
+
+        ALWAYS = Prover::Term.apply(:"=", Prover::Term::Constant.new(0), Prover::Term::Constant.new(0))
+        private_constant :ALWAYS
+
+        private
+
+        # What `state` has for each unknown.
+        def integers(state, ids)
+          characters = @characters.to_h { |field, name| [name, Prover::SymbolicText.number(state.instance_variable_get(:"@#{field.name}"))] }
+          known = @named.transform_values do |field|
+            value = state.instance_variable_get(:"@#{field.name}") # what the field holds, whatever the app's own reader says
+            if value.is_a?(String) then value.length
+            elsif value.is_a?(Id) then ids.index(value).to_i + 1
+            else value
+            end
+          end
+          known.merge(characters)
+        end
+
+        # The text of this length whose characters have the number of the model. When no text has both, any other one of this
+        # length will do that answers the same to all that the code asked about the characters. Or nil.
+        def text(field, model, conditions)
+          name = @named.key(field)
+          length = model.fetch(name)
+          return "" if length.zero?
+
+          characters = @characters.fetch(field)
+          number = model.fetch(characters)
+          exact = Prover::SymbolicText.numbered(number)
+          return exact if exact && exact.length == length
+
+          asked = conditions.select { |condition| about?(condition, characters) }
+          fits = lambda do |text|
+            values = model.merge(characters => Prover::SymbolicText.number(text))
+            asked.all? { |condition| value(condition, values) }
+          end
+          # Texts of one kind differ only in which known ones they are, and each question rules out one at most. So one more of
+          # each kind than the questions is enough.
+          kinds(length, number).lazy.flat_map { |texts| texts.first(asked.size + 1) }.find(&fits)
+        end
+
+        # The texts of this length that can be made, one kind after another: made of one character, blank ones first when the
+        # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
+        # another, without a NUL or with one. Those after a NUL come first when the number leaves 1, which asks for them.
+        # The texts of one kind answer alike to all but which known ones they are.
+        def kinds(length, number)
+          blank = [SPACE, [NUL]]
+          other = [LETTERS, WIDE_SPACE]
+          made = (number.negative? ? blank + other : other + blank).map { |characters| characters.lazy.map { |character| character * length } }
+          return made if length < 2
+
+          between = WIDE_SPACE.lazy.map { |character| NUL + character * (length - 1) }
+          mixed = [SPACE.permutation(2).to_a, SPACE.product([NUL]) + [NUL].product(SPACE)].map do |pairs|
+            pairs.lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
+          end
+          number.abs % 3 == 1 ? [between, *made, *mixed] : [*made, between, *mixed]
+        end
+
+        def about?(term, name)
+          case term
+          when Prover::Term::Unknown then term.name == name
+          when Prover::Term::Application then term.arguments.any? { |argument| about?(argument, name) }
+          else false
+          end
+        end
+
+        # What a condition about the characters of a text comes to, with these values. SymbolicText asks nothing else of them.
+        def value(term, values)
+          case term
+          when Prover::Term::Unknown then values.fetch(term.name)
+          when Prover::Term::Constant then term.value
+          else
+            one, *rest = term.arguments.map { |argument| value(argument, values) }
+            case term.function
+            when :not then !one
+            when :and then [one, *rest].all?
+            when :or then [one, *rest].any?
+            when :abs then one.abs
+            when :mod then one % rest.fetch(0)
+            when :"=" then one == rest.fetch(0)
+            when :< then one < rest.fetch(0)
+            else one <= rest.fetch(0)
+            end
+          end
+        end
+
+        def allowed?(field, integer)
+          return integer >= 0 if field.type == String
+
+          [field.min].compact.all? { |min| integer >= min } && [field.max].compact.all? { |max| integer <= max }
+        end
+
+        def id(integer, ids) = integer.between?(1, ids.size) ? ids.fetch(integer - 1) : Internal.id(Aggregate, "no. #{integer}")
+      end
+    end
+  end
+end

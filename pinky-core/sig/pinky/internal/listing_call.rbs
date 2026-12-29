@@ -1,0 +1,19 @@
+module Pinky
+  module Internal
+    class ListingCall
+      @listing: singleton(Listing)
+      @store: _Store
+
+      def initialize: (singleton(Listing) listing, _Store store) -> void
+      def run: (given values, ?Array[top] unnamed) -> Answer
+
+      private
+
+      def kind: () -> kind
+      # escape: as for Answer#value.
+      def rows: (_Transaction transaction, Input input) -> Array[Hash[Symbol, untyped]]
+      def meets?: (Aggregate state, Input input) -> bool
+      def name_inputs: () -> String
+    end
+  end
+end

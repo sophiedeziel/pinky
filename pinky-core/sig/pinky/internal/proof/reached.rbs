@@ -1,0 +1,30 @@
+module Pinky
+  module Internal
+    class Proof
+      class Reached
+        class Place < Data
+          attr_reader id: Id?
+          attr_reader state: Aggregate?
+          attr_reader ids: Array[Id]
+          attr_reader steps: Array[Run::Step]
+
+          def self.new: (id: Id?, state: Aggregate?, ids: Array[Id], steps: Array[Run::Step]) -> instance
+        end
+
+        @places: Hash[[kind, Symbol?], Array[Place]]
+        @systems: Hash[Array[Run::Step], Search::system]
+
+        attr_reader systems: Hash[Array[Run::Step], Search::system]
+
+        def initialize: () -> void
+        def add: (Search::system system, Array[Run::Step] steps) -> void
+        def of: (kind aggregate, Symbol? status) -> Array[Place]
+        def after: (Array[Run::Step] steps, field_value? id) -> Aggregate?
+
+        private
+
+        def status: (Aggregate state) -> Symbol?
+      end
+    end
+  end
+end

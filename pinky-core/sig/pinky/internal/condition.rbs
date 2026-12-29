@@ -1,0 +1,13 @@
+module Pinky
+  module Internal
+    interface _Conditional
+      def sentence: () -> String
+      def condition: () -> Proc
+    end
+
+    module Condition : _Conditional
+      # escape: passes on to the app's block what it is given.
+      def holds?: (*untyped) -> bool
+    end
+  end
+end

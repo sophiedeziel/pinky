@@ -1,0 +1,81 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Asked < Data
+          attr_reader text: String
+
+          def self.new: (text: String) -> instance
+        end
+
+        class Formula
+          class Written < Data
+            attr_reader text: String
+            attr_reader level: Integer
+
+            def self.new: (text: String, level: Integer) -> instance
+          end
+
+          ATOM: Integer
+          ARITHMETIC: Integer
+          COMPARISON: Integer
+          JUNCTION: Integer
+          OPEN: Integer
+          WIDTH: Integer
+          SIGNS: Hash[Symbol, String]
+          OPPOSITE: Hash[String, String]
+          STRIPPED: String
+          UNSTRIPPED: String
+          UNWRITTEN: String
+
+          self.@questions: Hash[Prover::term, Symbol | String]?
+
+          @numbers: Numbers
+          @written: Hash[Symbol, String]
+          @lengths: Hash[Symbol, String]
+          @texts: Hash[Symbol, String]
+          @statuses: Hash[String, String]
+
+          def self.question: () { (Prover::SymbolicText) -> top } -> Prover::term
+          def self.questions: () -> Hash[Prover::term, Symbol | String]
+          def self.asked: (Prover::term term) -> (Symbol | String | nil)
+          def self.blank?: (Prover::term term) -> bool
+          def self.plain: (Prover::term term, Symbol characters) -> Prover::term
+          def self.unknowns: (Prover::term term) -> Array[Symbol]
+          def self.known: (Prover::Term::Application asked) -> String?
+          def self.quoted: (String text) -> String?
+          def self.not_followed: (String where) -> String
+          def self.hang: (String prefix, String text) -> String
+          def self.list: (String sign, Array[line] parts) -> String
+          def self.lines: (String sign, Array[String] texts) -> String
+          def self.comment: (String? sentence) -> Array[String]
+          def self.status: (Symbol name) -> String
+
+          def initialize: (Numbers numbers) -> void
+          def give: (Subject subject) { (Symbol name) -> String } -> self
+          def sayable: (tree tree, String place) -> tree
+          def truth: (tree tree) -> String
+          def value: (tree tree, ?String? instead) -> String
+
+          private
+
+          def truth_of: (tree tree) -> Written
+          def choice: (Choice tree) -> Written
+          def settled?: (tree side) -> bool
+          def split: (tree tree, bool ending) -> Array[Written]
+          def joined: (String sign, Array[Written] parts) -> Written
+          def conditional: (Choice tree) { (tree side) -> Written } -> Written
+          def value_of: (tree tree, String? instead) -> Written
+          def within: (Written written, Integer level) -> String
+          def condition: (condition asked, bool holds) -> Written
+          def status: (InStatus asked, bool holds) -> Written
+          def text_condition: (Symbol name, Prover::Term::Application asked, bool holds) -> Written
+          def unsayable: (condition asked) -> String?
+          def about_text: (Prover::term asked) -> Symbol?
+          def number: (Prover::term term, ?bool lengths) -> Written
+          def constant: (Integer value, bool lengths) -> Written
+        end
+      end
+    end
+  end
+end

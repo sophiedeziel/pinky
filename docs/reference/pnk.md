@@ -1,0 +1,331 @@
+# The `pnk` command
+
+`pnk` is Pinky's command line. It comes in the gem `pinky-cli`, which an app needs only in development. In an app, run
+it through Bundler: `bundle exec pnk`.
+
+| Command | What it does |
+|---|---|
+| [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
+| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, and says what it found. |
+| [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
+| [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
+| [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
+| [`pnk help`](#pnk-help) | Lists the commands. |
+
+Only `pnk export` takes an option. `pnk diff` is coming
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+## `pnk new NAME`
+
+Creates an app in a new folder, `NAME`, inside the current one.
+
+**Argument:** `NAME`, required. It starts with a letter, and holds only letters, digits, `-` and `_`.
+
+**Example:**
+
+```sh
+bundle exec pnk new ferry
+```
+
+```text
+Created ferry, with one module: ferry/app/passes.rb.
+Next: cd ferry, then bundle install, then bundle exec rake test.
+```
+
+**What it creates:**
+
+| File | What it holds |
+|---|---|
+| `Gemfile` | `pinky-core` and `pinky-cli`, from Pinky's repository, with `minitest` and `rake`. It names the release tag of the `pnk` that created it, or `main` when that `pnk` isn't a release. |
+| `app.rb` | The entry file, which loads the app. |
+| `app/passes.rb`, `app/passes/` | The module `Passes`, in Pinky's file layout. |
+| `test/passes_test.rb`, `Rakefile` | Two tests, and the task that runs them. |
+| `Steepfile` | Settings for Steep, a type checker. Optional. |
+
+**What it refuses,** each with exit code 2:
+
+- a missing name, or more than one;
+- a name with other characters:
+
+  ```text
+  "1st" can't name an app.
+  Next: use letters, digits, - and _, and start with a letter.
+  ```
+
+- a file or folder that exists already. It is left as it was:
+
+  ```text
+  ferry exists already.
+  Next: choose another name, or remove it first.
+  ```
+
+- a folder that can't be created, for example without permission.
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md),
+[RFC 0013](../../rfc/0013-how-an-apps-files-are-laid-out.md)
+
+## `pnk check [MODULE]`
+
+Loads the app in the current folder, plays runs of calls to look for one that breaks a rule (the search), and tries to
+show that no call can break one (the proof). It needs [Z3](https://github.com/Z3Prover/z3), the program that settles the
+proof's questions.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is checked.
+A module is always searched together with those that flows link it to.
+
+**Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
+
+```text
+Problem 1. A rule breaks: a pass never has fewer than zero rides left (Passes::UseRides)
+  1. Passes.issue(rides: 1) # creates pass_1
+  2. Passes.use_rides(pass_id: pass_1, rides: 2)
+  Passes::UseRides broke the rule "a pass never has fewer than zero rides left".
+  Next: the guard "the pass has enough rides" let this call through: tighten it.
+
+The check failed: 1 problem, listed above.
+Next: correct Problem 1, then run pnk check again.
+```
+
+**What it prints before that,** for each search: how many rules reached each level, how far the search went, what each
+operation and flow cost, what no run reached, and the rules that pass without being proved, with the reason. What no run
+reached may come from the same mistake as a problem, so start with Problem 1.
+
+**On standard error,** a check of more than a few seconds shows how far it is. It also warns before it tries a very large
+number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
+
+| What it finds | Exit code |
+|---|---|
+| A run that breaks a rule, or code that fails, also in a module that is only linked to the one you name | 1 |
+| A guard that refuses a call for no rule, also when every rule passes | 1 |
+| A rule below the level that is expected, or that the app accepts. With `MODULE`, only that module's rules are judged by their level, and not those of the modules linked to it. | 1 |
+| A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
+| A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
+| A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |
+| A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
+| An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+
+**A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
+`exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
+holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app with nothing to check, and a machine without Z3.
+
+### A file read while the check runs
+
+The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
+was already checked without it, so the check then gives no answer: every rule reads as checked at runtime only, and the
+report names the file. It is the same when `Integer` or `String` change while the check runs. What broke a rule is still
+listed, but a break that only the file brings about, or takes away, may not be found.
+
+```text
+No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
+Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads
+it again while the code runs.
+```
+
+**What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
+harmless file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a
+method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
+conversion once when the app loads.
+
+**What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
+thread is still loading when the check ends.
+
+**Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
+after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It
+still passes, unless the search never reached what it is about. A file that the code would load after that place
+was never read, and could change what the other rules rest on. The reason names the place. Taking out what stops the
+proof there brings proved back.
+
+**What it doesn't see:**
+
+- **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
+- **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
+
+**It writes no contract file yet,** and `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
+[RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0012](../../rfc/0012-search-bounds.md)
+
+## `pnk explain [MODULE]`
+
+Says in plain language what each module does: what can be called, with which inputs, what a call answers and what it
+refuses, the statuses that a machine allows, and how strongly each rule is known to hold. The first lines of a module
+count what follows, and say what `:invalid_input` is for.
+
+**Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is explained.
+
+**Example,** a part of what it says of the app that `pnk new` creates:
+
+```text
+  Passes.use_rides(pass_id:, rides:): changes a pass
+    pass_id: the id of a pass
+    rides: a whole number, at least 1
+    It answers pass_id.
+    It refuses, in this order:
+      :invalid_input
+      :not_found when there is no such pass
+      :not_enough_rides unless the pass has enough rides
+        Next: Buy more rides.
+```
+
+- **For a flow, it lists every refusal of each part,** as the contract does. An earlier part may already rule some of them
+  out, and it doesn't work out which.
+- **It takes as long as `pnk check`,** and needs Z3 too: how strongly a rule holds is only known once it is searched and
+  proved.
+- **For a flow, it says where each value comes from:** the caller, or a part. A part that changes something answers the
+  id that it was given, so that id is said to come from where it was first. When a part answers another id under
+  a name that an earlier part used, this is where it shows. `pnk check` says nothing of it.
+
+| What happens | Exit code |
+|---|---|
+| The app is explained, also when `pnk check` would fail on it. The last lines then say how many problems it finds. | 0 |
+| How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
+
+**What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
+doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
+([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+
+## `pnk console`
+
+Loads the app in the current folder, and opens a Ruby prompt (irb). The store starts empty, whatever the app stored
+while it loaded, and is forgotten when you leave.
+
+**Arguments:** none.
+
+**Example,** in the app that `pnk new` creates:
+
+```text
+The app is loaded, on an empty store. What you do here is forgotten when you leave.
+irb(main):001> id = Passes.issue(rides: 3).value[:pass_id]
+=> #<Pinky::Id Passes::Pass 1>
+irb(main):002> Passes.show_pass(pass_id: id)
+=> ok {rides_left: 3}
+irb(main):003> Passes.use_rides(pass_id: id, rides: 9)
+=> refused :not_enough_rides: needs: the pass has enough rides (Next: Buy more rides.)
+irb(main):004> exit
+```
+
+**What it refuses,** each with exit code 2:
+
+- anything written after `console`;
+- a folder without an app, or an app that doesn't load: see below.
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+
+## `pnk export tla AGGREGATE`
+
+Writes the first **spec** of a part of the app: what the code does today, in TLA+, a language for describing systems. It
+runs none of the app's calls. A person then corrects what isn't what they meant, and the file is theirs.
+
+**Arguments:**
+
+| Argument | What it is |
+|---|---|
+| `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
+| `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
+
+**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It doesn't need Java.
+
+**Example,** in an app with a module `Crossings`:
+
+```sh
+bundle exec pnk export tla Crossings::Sailing
+```
+
+```text
+Created spec/Crossings.tla and spec/Crossings.cfg. An export never writes over them, so from here they are yours.
+Next: read spec/Crossings.tla, and correct what isn't what you meant.
+```
+
+**What it writes:**
+
+| File | What it holds |
+|---|---|
+| `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that the code compares with and that isn't tried, since there would be too many calls. How far it goes comes from `pinky.yml`. |
+
+- **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
+  more than the code does. The command lists each one, and so does the top of the file.
+- **Another module's operations** are replaced by `Neighbours_change`: any of its records change, each to anything that its
+  rules allow. The comment above it says which of those rules are proved.
+- **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
+  ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
+
+**What it refuses,** each with exit code 2:
+
+- anything else after `export`, or a name that isn't an aggregate of the app;
+- a spec that exists already, or that someone saves while the export runs. It is left as it was:
+
+  ```text
+  spec/Crossings.tla exists already, and an export never writes over a spec.
+  Next: change that file by hand. To copy from a new export, write one elsewhere: pnk export tla Crossings::Sailing --to tmp/spec.
+  ```
+
+- a folder inside `app/`, where Pinky loads every file: the app wouldn't load with a spec there;
+- a folder on a disk that can't make hard links. Each file is written whole under another name first, such as
+  `Crossings.tla.0123456789abcdef.new`, and then linked, so that a file saved meanwhile is never written over. A run that is killed
+  can leave that other file, which you can remove;
+- a bundle without `pinky-tla`, or a machine without Z3;
+- a name that TLA+ can't write, such as a field called `é`;
+- a folder without an app, or an app that doesn't load: see below.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
+## `pnk help`
+
+Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
+
+```text
+pnk new NAME              Create an app with one small module.
+pnk check [MODULE]        Search and prove the app's rules, and say what was found.
+pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+pnk console               Open a Ruby prompt with the app loaded, on an empty store.
+pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+pnk help                  List the commands. Also -h and --help.
+```
+
+**Decided in:** [RFC 0021](../../rfc/0021-pnk-help-and-shared-constants.md)
+
+## How `pnk` finds the app
+
+`pnk` loads the `app.rb` of the current folder. It looks in no other folder, and nothing can name another file. Loading
+`app.rb` must load the whole app, need nothing from outside, such as a database, and finish.
+
+| Case | What `pnk` prints |
+|---|---|
+| No `app.rb` in the current folder | `There is no app.rb in this folder.` |
+| Loading raises an error | The error, and the app's own file and line |
+| The app calls `exit` or `abort` while it loads | That it ends the program, and where |
+| The app calls `exit` or `abort` later, from a thread | `The program was ended while pnk was running.` |
+
+Each is exit code 2, and ends with a `Next:` line. For example, with `raise "no database"` at the end of `app.rb`:
+
+```text
+The app doesn't load: no database (RuntimeError, at app.rb:8)
+Next: correct it, then run this again.
+```
+
+**Decided in:** [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command did what you asked. |
+| 1 | `pnk check` found a problem. |
+| 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
+
+- **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
+  release. The exit codes and the line itself are public.
+- **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
+  which end or replace the process before `pnk` can act. `pnk check` stops them only in the code
+  that it tries, such as a guard. With `exit!(0)` at the end of `app.rb`, in its `at_exit`, or in a thread that it
+  started, the check prints nothing and gives 0.
+- **Leaving the console gives 0,** even with `exit 3`.
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)

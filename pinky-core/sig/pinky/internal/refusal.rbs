@@ -1,0 +1,19 @@
+module Pinky
+  module Internal
+    # The part of Ruby's PP that is used here.
+    interface _Printer
+      def text: (String) -> void
+    end
+
+    class Refusal < Data
+      attr_reader code: Symbol
+      attr_reader message: String
+      attr_reader next: String?
+
+      def self.new: (code: Symbol, message: String, next: String?) -> instance
+      def inspect: () -> String
+      alias to_s inspect
+      def pretty_print: (_Printer printer) -> void
+    end
+  end
+end

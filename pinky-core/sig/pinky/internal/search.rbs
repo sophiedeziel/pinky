@@ -1,0 +1,141 @@
+module Pinky
+  module Internal
+    class Search
+      # A system state: every aggregate, by its id.
+      type system = Hash[Id, Aggregate]
+      # The event stream of each aggregate of a system state, by its id, from which a flow's store is made.
+      type streams = Hash[Id, Array[Event]]
+      # What a step is given, and what an accepted one leads to.
+      type reached = [system, streams]
+      # What a refusal inside a flow is judged with: the refusal, the part, the state at that point of the flow, the input,
+      # and the part's place in the flow.
+      type judged = [Refusal, singleton(Operation), Aggregate?, Input, Integer]
+      # A state's scratch store, which gives the store's id for each of the search's.
+      type scratch = ScratchStore[Hash[Id, Id]]
+
+      # Which integers a field with both a min: and a max: is given (RFC 0017).
+      type values = :field_limits_and_samples | :field_limits
+
+      class Bounds < Data
+        attr_reader steps: Integer
+        attr_reader per_kind: Integer
+        attr_reader integers: Array[Integer]
+        attr_reader strings: Array[String]
+        attr_reader states: Integer
+        attr_reader values: values
+
+        def self.new: (steps: Integer, per_kind: Integer, integers: Array[Integer], strings: Array[String], states: Integer, values: values) -> instance
+        def with: (?steps: Integer, ?per_kind: Integer, ?integers: Array[Integer], ?strings: Array[String], ?states: Integer, ?values: values) -> instance
+        def field_limits?: () -> bool
+        def next_step: (String otherwise, ?bound: bool, ?last: String) -> String
+      end
+
+      BOUNDS: Bounds
+      FIELD_LIMITS: String
+      ALSO_VALUES: String
+
+      class Result < Data
+        attr_reader findings: Array[Finding]
+        attr_reader bounds: Bounds
+        attr_reader states: Integer
+        attr_reader exhausted: bool
+        attr_reader steps_covered: Integer
+        attr_reader accepted: Set[singleton(Flow)]
+        attr_reader coverage: Coverage
+
+        def self.new: (findings: Array[Finding], bounds: Bounds, states: Integer, exhausted: bool, steps_covered: Integer, accepted: Set[singleton(Flow)], coverage: Coverage) -> instance
+        def self.counted: (Integer number, String noun) -> String
+        def self.grouped: (Integer number) -> String
+        def stopped_early: () -> String?
+      end
+
+      class Finding < Data
+        attr_reader kind: :violation | :error | :unjustified_refusal | :fault
+        attr_reader run: Run
+        attr_reader message: String
+        attr_reader rule: (Rule | Machine)?
+        attr_reader by: (singleton(Operation) | singleton(Flow))?
+
+        def self.new: (kind: :violation | :error | :unjustified_refusal | :fault, run: Run, message: String, rule: (Rule | Machine)?, by: (singleton(Operation) | singleton(Flow))?) -> instance
+      end
+
+      class Change < Data
+        attr_reader states: system
+        attr_reader events: streams
+
+        def self.new: (states: system, events: streams) -> instance
+        def from: (system system, streams streams) -> reached
+      end
+
+      @operations: Array[singleton(Operation)]
+      @flows: Array[singleton(Flow)]
+      @bounds: Bounds
+      @watch: _Watch
+      @kinds: Array[kind]
+      WEIGHED_EVERY: Integer
+
+      @recalled: Hash[singleton(Operation) | singleton(Flow), Integer]
+      @weighed: Hash[singleton(Operation) | singleton(Flow), Integer]
+      @forgotten: Set[singleton(Operation) | singleton(Flow)]
+      @flow_steps: Hash[singleton(Flow), Hash[[Hash[Symbol, field_value], Integer?], Played]]
+      @played: Hash[singleton(Operation), Hash[Aggregate?, Hash[Hash[Symbol, field_value], Transition::Accepted?]]]
+      @known: Hash[Aggregate, Aggregate]
+      @attempts: Hash[singleton(Operation), Attempt]
+      @runs: Hash[singleton(Flow), FlowRun]
+      @found: Hash[Array[top], Finding]
+      @record: Recorder
+      @accepted: Set[singleton(Flow)]
+
+      def self.run: (*Pinky::Module modules, ?bounds: Bounds, ?watch: _Watch) ?{ (system, Array[Run::Step]) -> void } -> Result
+      def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
+      private def self.shown: (Pinky::Module mod, singleton(Operation) kind) -> Array[singleton(Operation)]
+                            | (Pinky::Module mod, singleton(Flow) kind) -> Array[singleton(Flow)]
+
+      def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds, ?watch: _Watch) -> void
+      def run: () ?{ (system, Array[Run::Step]) -> void } -> Result
+
+      def flow_calls: (singleton(Flow) flow, system system) -> Array[Hash[Symbol, field_value]]
+
+      private
+
+      def start: () -> Array[[system, streams, Array[Run::Step]]]
+      def no_values: () -> Hash[Symbol, field_value]
+      def result: (Integer states, Integer covered) -> Result
+      def coverage: () -> Coverage
+      def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
+      def calls: (singleton(Operation) operation, system system) -> Array[Hash[Symbol, field_value]]
+      def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, ?Integer ids) -> Array[Hash[Symbol, field_value]]
+      def choices: (Field field, system system) -> Array[field_value]
+      def integers: (Field field) -> Array[Integer]
+      def play: (singleton(Operation) operation, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> [Id?, Transition::Accepted?]
+      def remembers?: (singleton(Operation) | singleton(Flow) called) -> bool
+      def recalled: (singleton(Operation) | singleton(Flow) called) -> true
+      def forget: (singleton(Operation) | singleton(Flow) called) { () -> void } -> void
+      def accepted: (singleton(Operation) operation, Aggregate? before, Hash[Symbol, field_value] given, Array[Run::Step] steps) -> Transition::Accepted?
+      def taken: (Array[Run::Step] steps, singleton(Operation) | singleton(Flow) called, Hash[Symbol, field_value] values) -> Array[Run::Step]
+      def known: (Aggregate state) -> Aggregate
+      def after: (system system, streams streams, Id id, Transition::Accepted accepted) -> reached
+      def unchanged: () -> Hash[Id, Set[Aggregate?]]
+      def play_flow: (singleton(Flow) flow, system system, streams streams, Hash[Symbol, field_value] values, Array[Run::Step] steps) { () -> scratch } -> Change?
+      def caught: (Array[Run::Step] steps) { () -> Change? } -> Change?
+      def flow_change: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Array[Run::Step] steps) -> Change?
+      def kept: (singleton(Flow) flow, scratch scratch, Reading reading, Hash[Symbol, field_value] values, Integer at, Symbol code) -> Array[Symbol]
+      def no_codes: () -> Array[Symbol]
+      def seed: (_Transaction transaction, streams streams) -> Hash[Id, Id]
+      def refusal: (FlowRun::Refused refused, _Transaction transaction) -> judged?
+      def attempt: (singleton(Operation) part) -> Attempt
+      def flow_run: (singleton(Flow) flow) -> FlowRun
+      def no_change: () -> Change?
+      def unjudged: () -> judged?
+      def unseeded: () -> scratch?
+      def read_back: (_Transaction transaction, Hash[Id, Id] ids, Hash[Id, Array[Event]] appended, Array[Id] created) -> Change
+      def fold: (Id id, Array[Event] events) -> Aggregate
+      def renamed: (Array[Event] events, Hash[Id, Id] ids) -> Array[Event]
+      def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
+      def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps, ?kept: Array[Symbol]) -> nil
+      def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last, ?rule: (Rule | Machine)?, ?by: (singleton(Operation) | singleton(Flow))?) -> nil
+      def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last) -> String
+      def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
+    end
+  end
+end

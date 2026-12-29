@@ -1,0 +1,62 @@
+module Pinky
+  module Internal
+    class Levels < Data
+      KNOWN: Array[Symbol]
+      LEVEL_SAID: Regexp
+
+      attr_reader rules: Array[Guarantee]
+      attr_reader vacuous: Array[Vacuous]
+      attr_reader search: Search
+      attr_reader unsteady: Unsteady?
+
+      def self.new: (rules: Array[Guarantee], vacuous: Array[Vacuous], search: Search, unsteady: Unsteady?) -> instance
+      def self.at_least?: (Symbol level, Symbol floor) -> bool
+      def self.counted: (Integer number, String noun) -> String
+      def self.grouped: (Integer number) -> String
+      def pass?: () -> bool
+      def unanswered: (Unsteady why) -> Levels
+
+      class Unsteady < Data
+        attr_reader reason: String
+        attr_reader next_step: String
+
+        def self.new: (reason: String, next_step: String) -> instance
+      end
+
+      class Search < Data
+        attr_reader steps: Integer
+        attr_reader per_kind: Integer
+        attr_reader states: Integer
+        attr_reader exhausted: bool
+        attr_reader covered: Integer
+        attr_reader values: Internal::Search::values
+
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer, values: Internal::Search::values) -> instance
+        def words: () -> String
+      end
+
+      class Guarantee < Data
+        attr_reader on: kind | singleton(Operation) | singleton(Flow)
+        attr_reader rule: Rule | Machine
+        attr_reader level: Symbol
+        attr_reader expected: Symbol
+        attr_reader reason: String?
+        attr_reader pinkys: bool
+        attr_reader accept: level?
+        attr_reader because: String?
+        attr_reader search: Search
+        attr_reader problems: Array[String]
+        attr_reader notes: Array[String]
+        attr_reader out_of_time: bool
+
+        def self.new: (on: kind | singleton(Operation) | singleton(Flow), rule: Rule | Machine, level: Symbol, expected: Symbol, reason: String?, pinkys: bool,
+                       accept: level?, because: String?, search: Search, problems: Array[String], notes: Array[String], out_of_time: bool) -> instance
+        def pass?: () -> bool
+        def floor: () -> Symbol
+        def sentence: () -> String
+        def words: () -> String
+        def to_s: () -> String
+      end
+    end
+  end
+end

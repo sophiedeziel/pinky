@@ -1,0 +1,167 @@
+# frozen_string_literal: true
+
+module Pinky
+  # A bounded context: one model, one vocabulary, and the only boundary between parts of an app (RFC 0004). A Ruby
+  # module becomes one with `extend Pinky::Module`.
+  #
+  # Every constant defined in it is private, so code outside can't name its aggregates, its events or anything else.
+  # The operations it exposes, to everyone or to flows, stay public, because another module's flow names them.
+  module Module
+    include Internal::Keywords
+
+    def self.extended(mod)
+      if !mod.is_a?(::Module) || mod.is_a?(::Class)
+        Internal.misdeclared "#{mod} is not a Ruby module", "write module Name, and extend Pinky::Module inside it."
+      end
+      # Saying it again of a module that load_app has checked changes nothing.
+      return if mod.instance_variable_defined?(:@loaded_from)
+
+      # The file that says extend: none for code evaluated from a string, which has only the path it was given.
+      line = caller_locations(1, 1)&.first
+      Internal::Layout.made(mod, (line&.absolute_path || line&.path).to_s)
+      # Sorted, since Ruby's own order isn't the same on every version (#238).
+      mod.constants(false).sort.each { |name| mod.send(:const_added, name) }
+    end
+
+    def self.included(mod)
+      Internal.misdeclared "#{mod} includes Pinky::Module", "write extend Pinky::Module."
+    end
+
+    # Names the operations, flows and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run
+    # `Board`. With `to: :flows`, names the operations that a flow of any module may use as a part, and that nobody can
+    # call alone. A listing is never one of those, since nothing is decided from it (RFC 0006). Without any names,
+    # returns those declared.
+    def exposes(*names, to: nil)
+      unless to.nil? || to == :flows
+        Internal.misdeclared "#{self} exposes to: #{to.inspect}, and to: takes only :flows",
+                             "write to: :flows, or leave to: out for what anyone may call."
+      end
+      return ((to ? @to_flows : @exposes) || []).freeze if names.empty?
+
+      to ? expose_to_flows(names) : expose_to_everyone(names)
+    end
+
+    private
+
+    def expose_to_everyone(names)
+      @exposes = shown = show("exposes", "exposes", names, @exposes)
+      names.each do |name|
+        define_singleton_method(name) do |*unnamed, **values|
+          # escape: Ruby's own signature forgets that self is still this module, and what the block is given.
+          # @type self: ::Module & Module
+          # @type var values: Internal::given
+          called = operation(name)
+          next Internal.list(called, values, unnamed:) if called < Listing
+
+          # escape: Steep doesn't narrow the union by the comparisons here.
+          runs = _ = called
+          called < Flow ? Internal.run_flow(runs, values, unnamed:) : Internal.call(runs, values, unnamed:)
+        end
+      end
+      shown
+    end
+
+    def expose_to_flows(names)
+      @to_flows = shown = show("exposes to flows", "exposes …, to: :flows", names, @to_flows)
+      inside.each do |constant|
+        next if !shown.include?(Internal::Names.snake(constant)) || autoload?(constant, false)
+
+        found = const_get(constant, false)
+        refuse_listing_to_flows(found) if found.is_a?(::Class) && found < Listing
+        refuse_flow_to_flows(found) if found.is_a?(::Class) && found < Flow
+      end
+      shown
+    end
+
+    # What `exposes …, to: :flows` replaces (RFC 0015). No longer a keyword: it only says what to write, from the app's line.
+    def offers(*names)
+      line = caller_locations(1, 1)&.first
+      written = names.any? && names.all?(Symbol) ? names.map(&:inspect).join(", ") : ":x"
+      raise ArgumentError, "#{self} has no keyword offers, at #{line&.path}:#{line&.lineno}: it is now exposes …, to: :flows.\n" \
+                           "Next: write exposes #{written}, to: :flows.", caller(1), cause: nil
+    end
+
+    # Every name it exposes, to everyone or to flows.
+    def all_exposed = [*exposes, *exposes(to: :flows)]
+
+    def pinky_keywords = %i[exposes]
+
+    def pinky_body = "<module:"
+
+    # `says` is what a sentence says the module does, and `line` is what it writes.
+    def show(says, line, names, declared)
+      Internal.misdeclared "#{self} has two #{line} lines", "name every operation in one." if declared
+
+      names.each { |name| check_shown(says, name) }
+      Internal.misdeclared "#{self} #{says} an operation twice", "name each one once." if names.uniq!
+
+      inside.each { |constant| public_constant(constant) if names.include?(Internal::Names.snake(constant)) }
+      names.freeze
+    end
+
+    def check_shown(says, name)
+      unless name.is_a?(Symbol) && name.match?(/\A[a-z][a-z\d_]*\z/)
+        Internal.misdeclared "#{self} #{says} #{name.inspect}, which is not the name of a call",
+                             "write the operation's class in small letters: :board_with_pass for BoardWithPass."
+      end
+      if all_exposed.include?(name)
+        Internal.misdeclared "#{self} exposes #{name} both to everyone and to flows",
+                             "keep one: an operation exposed to flows is never called alone."
+      end
+      return unless ::Module.method_defined?(name) || Module.method_defined?(name)
+
+      Internal.misdeclared "#{self} #{says} #{name}, which is already a method of every module",
+                           "give the operation another name."
+    end
+
+    def loaded_from(folder) = @loaded_from = folder
+
+    # The names of the constants defined here. Ruby doesn't list the private ones.
+    def inside = @inside ||= []
+
+    # Ruby calls this for each constant defined here, also for one that is loaded later.
+    def const_added(constant)
+      super
+      inside << constant
+      # Set once load_app has checked the app.
+      folder = @loaded_from
+      Internal::Layout.refuse_later(self, constant, folder) if folder
+      name = Internal::Names.snake(constant)
+      return private_constant(constant) unless all_exposed.include?(name)
+
+      operation(name) unless autoload?(constant, false)
+    end
+
+    # The operation, the flow or the listing that a call's name stands for.
+    def operation(name)
+      constant = inside.find { |c| Internal::Names.snake(c) == name }
+      found = const_get(constant, false) if constant
+      return refuse_listing_to_flows(found) if found.is_a?(::Class) && found < Listing && exposes(to: :flows).include?(name)
+      return refuse_flow_to_flows(found) if found.is_a?(::Class) && found < Flow && exposes(to: :flows).include?(name)
+      return found if found.is_a?(::Class) && (found < Operation || found < Flow || found < Listing)
+
+      wanted = name.name.split("_").map(&:capitalize).join
+      Internal.misdeclared "#{self} shows #{name}, but #{constant ? "#{constant} is not an operation, a flow or a listing" : "has no #{wanted}"}",
+                           "define class #{wanted} < Pinky::Operation, Pinky::Flow or Pinky::Listing in it, or correct the name."
+    end
+
+    # Nothing is decided from a listing, so no flow may use one (RFC 0006, "Listing many aggregates").
+    def refuse_listing_to_flows(listing)
+      Internal.misdeclared "#{self} exposes #{listing} to flows, and it is a listing",
+                           "write it in exposes without to:, since a listing is never a part of a flow: nothing is decided from it."
+    end
+
+    # A part of a flow is one operation, so a flow is never one (RFC 0008, "part").
+    def refuse_flow_to_flows(flow)
+      Internal.misdeclared "#{self} exposes #{flow} to flows, and it is a flow",
+                           "write it in exposes without to:, or expose to flows the operations it runs: a part of a flow is one operation."
+    end
+
+    def method_missing(name, ...)
+      return super unless exposes(to: :flows).include?(name)
+
+      raise NoMethodError.new("#{self} exposes #{name} to flows only, so nobody can call it alone.\n" \
+                              "Next: call a flow that uses it, or write it in exposes without to:.", name, receiver: self)
+    end
+  end
+end

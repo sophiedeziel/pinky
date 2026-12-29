@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    module AtLoad
+      def self.watch: (singleton(Operation) operation) -> void
+
+      private
+
+      def self.check: (singleton(Operation) operation) -> void
+    end
+  end
+end

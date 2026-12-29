@@ -1,0 +1,15 @@
+module Pinky
+  class Aggregate < Internal::Value
+    self.@evolve: Internal::Evolve?
+    self.@invariants: Array[Internal::Rule]?
+    self.@machine: Internal::Machine?
+
+    def self.evolve: () ?{ (Internal::Evolve) [self: Internal::Evolve] -> void } -> Internal::Evolve
+    def self.invariant: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Internal::level?, ?because: String?) { (instance state) -> bool } -> void
+    def self.machine: (Symbol name, refusal: Symbol, ?next: String?, ?accept: Internal::level?, ?because: String?) { (Internal::Machine) [self: Internal::Machine] -> void } -> Internal::Machine
+                    | () -> Internal::Machine?
+    def self.invariants: () -> Array[Internal::Rule]
+    private def self.pinky_keywords: () -> Array[Symbol]
+    private def self.inherited: (Class kind) -> void
+  end
+end

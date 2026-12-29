@@ -1,0 +1,37 @@
+module Pinky
+  class Operation
+    extend Internal::Inputs
+    extend Internal::Answers
+    extend Internal::Keywords
+
+    type verb = :creates | :changes | :reads
+
+    self.@verb: verb?
+    self.@aggregate: Internal::kind?
+    self.@emits: Array[Internal::event_class]?
+    self.@guards: Array[Internal::Guard]?
+    self.@postconditions: Array[Internal::Rule]?
+    self.@id_field: Internal::Field?
+
+    attr_reader self.verb: verb?
+    def self.aggregate: () -> Internal::kind
+
+    def self.creates: (Internal::kind aggregate) -> void
+    def self.changes: (Internal::kind aggregate) -> void
+    def self.reads: (Internal::kind aggregate) -> void
+    def self.emits: (*Internal::event_class events) -> Array[Internal::event_class]
+    # escape: the block gets the app's own state and input, which only the app's generated signatures can name (#49).
+    def self.requires: (String sentence, refusal: Symbol, ?next: String?) { (*untyped) -> bool } -> void
+    # escape: as for requires.
+    def self.ensures: (String sentence, ?refusal: Symbol?, ?next: String?, ?accept: Internal::level?, ?because: String?) { (*untyped) -> bool } -> void
+    def self.guards: () -> Array[Internal::Guard]
+    def self.postconditions: () -> Array[Internal::Rule]
+    def self.id_name: () -> Symbol
+    def self.id_field: () -> Internal::Field
+
+    private def self.act: (verb verb, Internal::kind aggregate) -> void
+    private def self.check_new: (String sentence, Array[Internal::Guard] | Array[Internal::Rule] declared) -> void
+    private def self.pinky_keywords: () -> Array[Symbol]
+    private def self.inherited: (Class kind) -> void
+  end
+end

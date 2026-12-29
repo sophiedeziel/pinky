@@ -1,0 +1,49 @@
+module Pinky
+  module Internal
+    class Search
+      class Reading
+        @ours: Hash[Id, Id]
+        @system: system
+        @read: Hash[Id, Aggregate?]
+        @made: Set[Id]
+        @appended: Hash[Id, Array[Event]]
+        @transaction: _Transaction?
+
+        attr_reader read: Hash[Id, Aggregate?]
+        attr_reader appended: Hash[Id, Array[Event]]
+
+        def initialize: (Hash[Id, Id] ours, system system) -> void
+        def on: (_Transaction transaction) -> self
+        def create: (kind kind, Array[Event] events) -> Id
+        def append: (Id id, Array[Event] events) -> void
+        def load: (Id id) -> Array[Event]?
+        def made?: (Id id) -> bool
+        def list: (kind kind) -> Hash[Id, Array[Event]]
+
+        private
+
+        def transaction: () -> _Transaction
+        def note: (Id id) -> void
+      end
+
+      class Played
+        @id: Id?
+        @change: Change?
+        @ended: bool
+        @branches: Hash[Aggregate?, Played]
+
+        attr_reader id: Id?
+        attr_reader change: Change?
+
+        def initialize: () -> void
+        def from: (system system) -> Played?
+        def keep: (Hash[Id, Aggregate?] read, Change? change) -> void
+        def root: () -> Played
+        def ended?: () -> bool
+        def branch: (Aggregate? state) -> Played?
+        def grow: (Id id, Aggregate? state) -> Played?
+        def finish: (Change? change) -> void
+      end
+    end
+  end
+end
