@@ -333,8 +333,8 @@ class ExportValuesTest < Minitest::Test
       class Open < Pinky::Operation
         creates Order
         emits Opened
-        input { field :units, Integer, min: 1, max: 10 }
-        def decide(input) = [Opened.new(units: input.units, total: input.units > 5 ? input.units * 90 : (input.units * 100) + 500)]
+        input { field :units, Integer, min: 3, max: 10 }
+        def decide(input) = [Opened.new(units: input.units, total: input.units < 6 ? (input.units * 100) + 500 : input.units * 90)]
       end
       class Pay < Pinky::Operation
         changes Order
@@ -351,14 +351,19 @@ class ExportValuesTest < Minitest::Test
     never_paid = 'Never_paid == \\A id \\in DOMAIN order : order[id].status # "paid"'
     found = export("Orders::Order", ORDERS)
 
-    assert_includes tried(found, "Open_units"), 1
-    assert_includes tried(found, "Pay_amount"), 600
+    turned = export("Orders::Order", ORDERS, { "input.units < 6 ? (input.units * 100) + 500 : input.units * 90" => "input.units > 5 ? input.units * 90 : (input.units * 100) + 500" })
+    [found, turned].each do |one|
+      paying = tried(one, "Open_units").select { |units| units.between?(3, 5) }.map { |units| (units * 100) + 500 }
+      refute_empty tried(one, "Pay_amount") & paying
+      # The guard doesn't ask about the units.
+      assert_empty tried(one, "Pay_amount") & (3..10).to_a
+    end
     assert_equal :invariant, broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3)
     # Without that amount, no order is ever paid, and nothing shows it.
     assert_nil broken(real_java, found, more: never_paid, rules: ["Never_paid"], steps: 3, values: { "Pay_amount" => "{1, 2}" })
     # An amount that wasn't followed is no example.
     lost = export("Orders::Order", ORDERS, { "(input.units * 100) + 500" => "input.units.digits.sum" })
-    refute_includes tried(lost, "Pay_amount"), 600
+    assert_empty tried(lost, "Pay_amount").select { |amount| amount > 100 }
     assert_checked lost
   end
 
@@ -401,13 +406,23 @@ class ExportValuesTest < Minitest::Test
     refute_match(/\b11\b/, named)
   end
 
+  # The effect asks, and no guard about the name alone, so none keeps one of them. The first guard only lets the name have a character.
   def test_a_blank_text_that_is_not_tried_is_named
-    ["strip.match?(/\\A[[:space:]]*\\z/)", "strip.empty?"].zip(['"", " "', '""']) do |asked, texts|
-      blank = files(14, { "input.name.empty?" => "input.name.#{asked}" })
+    asked = "size: input.name.strip.match?(/\\A[[:space:]]*\\z/) ? 1 : input.size"
+    blank = files(14, { "!input.name.empty?" => "input.name.length >= input.n1", "size: input.size" => asked })
 
-      assert_equal ['"a"'], tried(blank, "Attach_name")
-      assert_includes blank.untried, "  Attach_name: #{texts}"
-    end
+    refute_includes tried(blank, "Attach_name"), '""'
+    assert_includes blank.untried, '  Attach_name: "", " "'
+  end
+
+  # A guard of the flow's part asks it of the pass, and no rule does.
+  def test_what_a_guard_asks_of_another_modules_record_is_tried_or_named
+    guard = 'requires("it has enough", refusal: :too_few)'
+    found = ferry({ guard => "requires(\"not that many\", refusal: :too_few) { |pass, _| pass.rides != 77 }\n    #{guard}" })
+    named = found.untried.grep(/^  Passes_Pass_rides: /).join
+
+    assert_equal !tried(found, "Passes_Pass_rides").include?(77), named.match?(/\b77\b/)
+    assert_checked found
   end
 
   # 280 is written small only where it is the length of a text.
