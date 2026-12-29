@@ -194,6 +194,9 @@ module Pinky
 
       def run
         @assumed = {}
+        # The flows that the proof calls by itself: one search for all of them, which says what it left out (RFC 0023). With
+        # the higher limit of the two searches, so that whatever it leaves out is over the limit of both.
+        @plays = Search.new([], @exposed_flows, @search.bounds.with(inputs: [@search, @judged].map { |one| one.bounds.inputs }.max.to_i))
         @watch.proving(@aggregates.sum { |aggregate| writing(aggregate).sum { |o| about(aggregate).size + o.postconditions.size } })
         claims = @aggregates.flat_map do |aggregate|
           writing = writing(aggregate)
@@ -202,6 +205,9 @@ module Pinky
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
         @watch.leveling
+        same = @judged.equal?(@search)
+        @search = @search.played(@plays.left_out)
+        @judged = same ? @search : @judged.played(@plays.left_out)
         levels, elsewhere = levels(claims)
         # No claim is proved where no rule reads proved (#236).
         claims = claims.map { |claim| elsewhere && claim.proved? ? claim.with(steps: [*claim.steps, unproved(elsewhere)]) : claim }
@@ -295,7 +301,7 @@ module Pinky
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
                                                  exposed: @exposed.include?(operation), flows: @exposed_flows,
-                                                 solver: @solver, search: @search).judge
+                                                 solver: @solver, search: @search, plays: @plays).judge
         end
         findings = cases.flat_map(&:findings).uniq(&:kind)
         found = violation(operation, rule)
