@@ -40,6 +40,8 @@ module Pinky
         # Why nothing can be concluded from this path if it ends well: the code put an unknown value into words. An error
         # message that names the value is the usual case, so the code goes on, and an error stays an error.
         attr_reader :written
+        # How many times a value was put into words. `written` keeps only the first reason.
+        attr_reader :writes
         # The answers to give to later walks, one list for each "no" that this walk didn't follow.
         attr_reader :turns_not_taken
 
@@ -52,6 +54,7 @@ module Pinky
           @ended_elsewhere = false
           @thread = Thread.current
           @impure = false
+          @writes = 0
         end
 
         # Yes or no to a condition. The same question gets the same answer all along a path.
@@ -89,6 +92,7 @@ module Pinky
         def ended_elsewhere? = @ended_elsewhere
 
         def write(reason, kind: :cannot, next_step: REWRITE)
+          @writes += 1
           @written ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:)
         end
 

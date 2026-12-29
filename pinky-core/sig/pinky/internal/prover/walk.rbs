@@ -29,6 +29,7 @@ module Pinky
 
         attr_reader failure: NoTranslation?
         attr_reader written: NoTranslation?
+        attr_reader writes: Integer
         attr_reader turns_not_taken: Array[answers]
 
         def self.conditions: (answers | Hash[term, bool] answers) -> Array[term]

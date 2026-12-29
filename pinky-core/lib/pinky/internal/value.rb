@@ -9,11 +9,21 @@ module Pinky
     module PastLimit
       NOTE = :pinky_past_limit
 
-      # `exact` is whether the walk had followed every value until then, or nil when no unknown value was given.
-      Note = Data.define(:error, :of, :field, :exact)
+      # `walk` is the prover's, or nil when no unknown value was given. `exact` is whether it had followed every value until
+      # then, and `writes` how many it had put into words once the error was written.
+      Note = Data.define(:error, :of, :field, :walk, :exact, :writes) do
+        # @implements Note
 
-      def self.note(error, of:, field:, exact:)
-        Fiber[NOTE] = Note.new(error:, of:, field:, exact:)
+        # Whether every value was followed, also by what the app's code did after it rescued the error. Nil when there was
+        # no walk to ask.
+        def followed
+          walk = self.walk or return
+          exact && walk.writes == writes
+        end
+      end
+
+      def self.note(error, of:, field:, walk:, exact:)
+        Fiber[NOTE] = Note.new(error:, of:, field:, walk:, exact:, writes: walk&.writes)
       end
 
       # Keeps the note on the error, once it has left the app's code, when it says that the state of `kind` couldn't be

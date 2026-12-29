@@ -571,7 +571,7 @@ class ProofTest < Minitest::Test
     finding, *others = findings(claims.last)
     assert_empty others
     assert_equal [:past_limit, :epoch, nil, 1000], [finding.kind, finding.field, finding.run, finding.state.epoch]
-    assert_match(/^Next: if a run can, refuse this call with a guard, or raise the limit of epoch, or search further/, finding.message)
+    assert_match(/^Next: refuse this call with a guard, or raise the limit of epoch, or search further/, finding.message)
   end
 
   # What `evolve` puts into words is lost to the prover, which then takes it for a text of 16 characters. That must not

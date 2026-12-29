@@ -7,12 +7,15 @@ module Pinky
         attr_reader error: Violation
         attr_reader of: singleton(Value)
         attr_reader field: Symbol
+        attr_reader walk: Prover::Walk?
         attr_reader exact: bool?
+        attr_reader writes: Integer?
 
-        def self.new: (error: Violation, of: singleton(Value), field: Symbol, exact: bool?) -> instance
+        def self.new: (error: Violation, of: singleton(Value), field: Symbol, walk: Prover::Walk?, exact: bool?, writes: Integer?) -> instance
+        def followed: () -> bool?
       end
 
-      def self.note: (Violation error, of: singleton(Value), field: Symbol, exact: bool?) -> void
+      def self.note: (Violation error, of: singleton(Value), field: Symbol, walk: Prover::Walk?, exact: bool?) -> void
       def self.of_state: (Violation error, singleton(Value) kind) -> void
       def self.in: (Exception error) -> Note?
     end

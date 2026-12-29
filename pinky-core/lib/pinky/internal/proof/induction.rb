@@ -77,9 +77,9 @@ module Pinky
           return unless outcome.is_a?(Prover::Raised)
 
           note = PastLimit.in(outcome.error) or return
-          exact = note.exact
-          exact = !outcome.written if exact.nil?
-          note.field if exact
+          followed = note.followed
+          followed = !outcome.written if followed.nil?
+          note.field if followed
         end
 
         def ask(path, *more)
@@ -214,7 +214,7 @@ module Pinky
           field = passed(path, finding.state, input)
           return finding unless field && raised && PastLimit.in(raised)&.field == field
 
-          message = Words.past_limit(@operation, finding.message, field, finding.state, finding.input.to_h)
+          message = Words.past_limit(@operation, finding.message, field, finding.state, input)
           finding.with(kind: :past_limit, field:, message:)
         end
 
@@ -258,31 +258,40 @@ module Pinky
         end
 
         def unconfirmed_message(problem, field, before, input)
+          advice = Words.past_limit_next(field, problem) if field
           problem = field ? Words.past_limit_problem(@operation, problem, field) : problem.split("\nNext: ").first
-          return unconfirmed_creation(problem, field, input) unless before
+          return unconfirmed_creation(problem, advice, input) unless before
 
           words = Words.new(before, input)
           <<~TEXT.chomp
             #{problem}
             This happens from #{words.state} with #{words.input}. #{why_unconfirmed}
-            Next: if no run can lead there, add the invariant that is missing: one that this state breaks.
-            Next: if a run can, #{field ? Words.past_limit_next(field) : "correct the operation or its guards"}#{further_to_see if @exposed}.
+            #{next_steps(advice).join("\n")}
           TEXT
         end
 
         # More steps show the run only when the search tries every input on the way.
+        # The two ways out of a state that no run reached. A limit's guard comes first: the number only has to get there.
+        def next_steps(advice)
+          missing = "add the invariant that is missing: one that this state breaks"
+          further = further_to_see if @exposed
+          return ["Next: if no run can lead there, #{missing}.", "Next: if a run can, correct the operation or its guards#{further}."] unless advice
+
+          ["Next: #{advice}#{further}.", "Next: if no run can lead there, add an invariant that this state breaks instead."]
+        end
+
         def further_to_see
           ", or search further than #{@bounds.steps} steps to see that run. The search may try no input that leads there, " \
             "and then no number of steps shows it#{": values: field_limits_and_samples for this module in pinky.yml tries more" if @bounds.field_limits?}"
         end
 
         # Nothing exists before a creation, so no invariant can be missing. A module that exposes it has a counterexample.
-        def unconfirmed_creation(problem, field, input)
+        def unconfirmed_creation(problem, advice, input)
           [
             problem,
             "This happens when it creates with #{Words.new(nil, input).input}. #{why_unconfirmed}",
             too_short,
-            "Next: #{field ? Words.past_limit_next(field) : "correct its decide or evolve, or refuse this input with a guard"}. " \
+            "Next: #{advice || "correct its decide or evolve, or refuse this input with a guard"}. " \
             "It is judged by itself, whatever a flow gives it."
           ].compact.join("\n")
         end

@@ -14,14 +14,17 @@ module Pinky
         end
 
         # What to do about it.
-        def self.past_limit_next(field) = "refuse this call with a guard, or raise the limit of #{field}"
+        # `problem` says which of the two limits was passed.
+        def self.past_limit_next(field, problem)
+          "refuse this call with a guard, or #{problem.include?("#{field} must be at least ") ? "lower" : "raise"} the limit of #{field}"
+        end
 
         # The whole of it, for a run that shows it. The state is nil when the operation creates.
         def self.past_limit(operation, problem, field, state, input)
           words = new(state, input)
           "#{past_limit_problem(operation, problem, field)}\n" \
             "This happens #{"from #{words.state} " if state}with #{words.input}.\n" \
-            "Next: #{past_limit_next(field)}."
+            "Next: #{past_limit_next(field, problem)}."
         end
 
         # A message that names the other fields this operation takes past their limits too, before its next steps.

@@ -207,13 +207,14 @@ module Pinky
         def unfit(values)
           # Asked before the error is written, which puts the number into words.
           stand_in = values.values.find { |value| StandIn === value }
-          exact = stand_in ? !stand_in.__send__(:pinky_walk).written : nil
+          walk = stand_in&.__send__(:pinky_walk)
+          exact = !walk.written if walk
           # escape: as for plain.
           error = super or return # steep:ignore UnexpectedSuper
           field = past_limit(values)
           # escape: only Value's classes are given this module, which Steep doesn't follow.
           of = _ = self
-          PastLimit.note(error, of:, field:, exact:) if field
+          PastLimit.note(error, of:, field:, walk:, exact:) if field
           error
         end
 
