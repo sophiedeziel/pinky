@@ -646,6 +646,10 @@ Payments == INSTANCE Payments WITH payment <- payments_payment, PaymentIds <- Pa
 - **A set that the other spec has is given this spec's set of the same aggregate.** When `Payments` has `OrderIds` too,
   for a part that it needs, the line says `OrderIds <- OrderIds`. When two specs both use a third one, they are given
   the same sets for it.
+- **Each aggregate has one variable, however many specs reach it.** `Intake` and `Billing` both use `Accounts`, so both
+  are given the same `accounts_account`. A part that is copied, for a module with no spec, uses it too. With a variable
+  each, an account opened through `Intake` doesn't exist for `Billing`, and a reward that is wrong only for such
+  accounts is never found.
 - **Its `OtherKinds` is given every other id that this spec knows:** its own, those of every spec that it uses, directly
   or not, and its own `OtherKinds`. With an id left out, a correct app breaks `Fields`. With an id given twice, the
   `ASSUME` is false.
@@ -655,6 +659,11 @@ Payments == INSTANCE Payments WITH payment <- payments_payment, PaymentIds <- Pa
   one's without a word, and a correct app looks broken.
 - **An operation or a flow there that takes a plain id is written out in `Environment`,** with `AnyId_given`, and
   replaces its branch of `Payments!Operations`. That branch would give it ids that this store hasn't made yet.
+- **The spec that is checked writes out all of these itself,** also those that a spec in between has in its own
+  `Environment`. `Directory` uses `Jobs`, which uses `Links`, and anyone can add a link. `Jobs!Operations` doesn't have
+  that branch, so without it no link is ever added, and a mistake there is missed. `Jobs!Environment` has it, but with
+  the ids that `Jobs` knows, so a link could name an entry that isn't made yet. `Directory` writes it with its own
+  `AnyId_given`.
 
 **`pnk spec` checks the `ASSUME`s of every spec that this one uses, directly or not, with the values given here.** TLC
 doesn't: it checks only those of the spec that it runs. Give the same id to `Passes_PassIds` and
@@ -1451,9 +1460,10 @@ share, with an `_ensures` that says otherwise. Another is a limit that goes from
 those of the adversarial review: a negative divisor, a design-only rule that hides another, a `VIEW`, a contract file
 that isn't committed, a node that is its own parent, a `lose:` used twice, and a sailing that has departed. Two come
 from the leads: `Pay(2)`, whose mistake is in a flow of another module, and a guard that the export couldn't follow. So
-do seven more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
+do nine more: a narrower `Spec`, a reply stored before its post is checked, a flow that uses one operation twice, a
 field that holds ids of two aggregates, a payment that names an order of another spec, or an item of a third one, a spec
-whose `Payments` has the order ids already, and a filter in `Next`. Each comes with its correct twin.
+whose `Payments` has the order ids already, a filter in `Next`, an account that two specs reach, and a link that is
+added through a spec in between. Each comes with its correct twin.
 
 ### Left to later RFCs
 
@@ -1935,3 +1945,10 @@ now:
 | An id of a third spec, or one that the other spec has already, broke a correct shop | storefront | "Flows" |
 | A filter in `Next` could hide a mistake | storefront | "Checking a spec" |
 | A saved result with no Git revision could count for another build | tickoff | "Checking a spec" |
+
+**A fourth review meant to break the text** looked only at the rules on ids. **Both findings are taken:**
+
+| Finding | Where it is answered |
+|---|---|
+| Two specs that reach the same aggregate could each have their own records | "Flows" |
+| A branch that a spec in between writes out was lost, or took ids that aren't made yet | "Flows" |
