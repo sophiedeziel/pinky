@@ -18,13 +18,15 @@ module Pinky
             violation: "A rule breaks", error: "The code fails", unjustified_refusal: "A guard refuses for no rule",
             counterexample: "A rule breaks", fault: "Pinky disagrees with itself"
           }.freeze
+          # A case that no run confirms, of a rule that passes.
+          Unconfirmed = Data.define(:check, :rule, :finding)
           private_constant :KINDS
 
           attr_reader :checks, :problems
 
           def initialize(checks, unloaded)
             @checks = checks
-            @problems = unloaded.map { |path| forgotten(path) } + checks.flat_map { |check| found(check) + below(check) }.uniq
+            @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
           end
 
           def code
@@ -50,10 +52,45 @@ module Pinky
               "or write it with what the prover follows, such as a comparison like n.revision > 0."
           end
 
+          # What no run reached, in the modules judged here.
+          def never_seen = @checks.flat_map(&:vacuous).select { |found| found.evidence == :never_seen }
+
+          # The cases that the proof found and no run confirms, of the rules that pass, each with its check, its rule and its
+          # finding. One search may reach what another one, with other bounds, doesn't: then it is a problem, said with its run.
+          def unconfirmed
+            @checks.flat_map do |check|
+              check.rules.select(&:pass?).flat_map do |rule|
+                check.claims.select { |claim| claim.on == rule.on && claim.rule.equal?(rule.rule) }.flat_map(&:steps).flat_map do |step|
+                  next [] if confirmed?(rule.rule, step.operation)
+
+                  step.findings.select { |finding| finding.kind == :unconfirmed }.map { |finding| Unconfirmed.new(check:, rule:, finding:) }
+                end
+              end
+            end
+          end
+
+          # Whether a run breaks the rule, or shows a fault in Pinky, in any of the searches: they may have other bounds.
+          def broken?(rule)
+            @checks.any? do |check|
+              check.search.findings.any? { |found| found.rule.equal?(rule) } ||
+                check.proof.claims.any? { |claim| claim.rule.equal?(rule) && claim.steps.any? { |step| confirmed(step).any? } }
+            end
+          end
+
           private
 
+          def confirmed?(rule, operation)
+            @checks.any? do |check|
+              check.search.findings.any? { |found| found.rule.equal?(rule) && found.by == operation } ||
+                check.proof.claims.any? { |claim| claim.rule.equal?(rule) && claim.steps.any? { |step| step.operation == operation && confirmed(step).any? } }
+            end
+          end
+
+          # What a step goes wrong with in a run played as plain Ruby, or that shows a fault in Pinky.
+          def confirmed(step) = step.findings.select { |finding| %i[counterexample fault].include?(finding.kind) }
+
           def forgotten(path)
-            Problem.new(where: [], about: "#{path} wasn't loaded, so nothing in it was checked", run: nil,
+            Problem.new(where: [], about: "#{path} wasn't required, so what is in it may not have been checked", run: nil,
                         message: "Next: require the file from app.rb, or remove it.")
           end
 
@@ -70,29 +107,57 @@ module Pinky
 
           def named(rule) = rule.is_a?(Machine) ? "the machine #{rule.name}" : rule.sentence
 
-          # The rules that don't pass. One that a run breaks is shown by the run. The others are together when they say the
-          # same, as when one flow that was never accepted leaves ten rules unsearched.
-          def below(check)
-            shown = check.search.findings.map(&:message)
-            failing = check.rules.reject(&:pass?)
-            runs = failing.flat_map do |rule|
-              broken(check, rule).reject { |finding| shown.include?(finding.message) }.map do |finding|
-                Problem.new(where: [home(rule.on)], about: "#{KINDS.fetch(finding.kind)}: #{rule.sentence} (#{rule.on})", run: finding.run,
-                            message: ending(finding.message))
-              end
-            end
-            left = failing.reject { |rule| broken(check, rule).any? || (unsure?(check, rule) && !unexplained?(rule)) }
-            runs + left.group_by { |rule| told(check, rule) }.map do |message, rules|
-              names = rules.map { |rule| "#{rule.sentence} (#{rule.on})" }
-              about = names.size == 1 ? "A rule doesn't reach its level: #{names.first}" : "#{names.size} rules don't reach their level:\n#{names.join("\n")}"
-              Problem.new(where: rules.map { |rule| home(rule.on) }.uniq, about:, run: nil, message:)
+          # Every run that goes wrong, of the searches and then of the proofs, once each. It counts whichever module its rule is
+          # in, since a caller can make it: bounds change which runs are found, and never whether one is real.
+          def runs
+            searched = @checks.flat_map { |check| found(check) }.uniq { |problem| [problem.about, problem.message] }
+            said = searched.map(&:message)
+            proved = @checks.flat_map { |check| check.proof.claims.flat_map { |claim| wrong(claim) } }
+            searched + proved.reject { |problem| said.include?(problem.message) }.uniq { |problem| [problem.about, problem.message] }
+          end
+
+          def wrong(claim)
+            claim.steps.flat_map { |step| confirmed(step) }.map do |finding|
+              Problem.new(where: [home(claim.on)], about: "#{KINDS.fetch(finding.kind)}: #{named(claim.rule)} (#{claim.on})", run: finding.run,
+                          message: ending(finding.message))
             end
           end
 
-          # The runs that break the rule, or that show a fault in Pinky.
-          def broken(check, rule)
-            check.claims.select { |claim| claim.on == rule.on && claim.rule.equal?(rule.rule) }
-                 .flat_map(&:steps).flat_map(&:findings).select { |finding| %i[counterexample fault].include?(finding.kind) }
+          # The rules that don't pass, but for those that a run breaks: the run says it. They are together when they say the
+          # same. The flows that no run accepted for the same bounds are one problem: its cause is the search, not each flow.
+          def below(check)
+            left = check.rules.reject { |rule| rule.pass? || broken?(rule.rule) || (unsure?(check, rule) && !unexplained?(rule)) }
+            unreached, others = left.partition { |rule| hidden_by(check, rule) }
+            unreached.group_by { |rule| hidden_by(check, rule) }.map { |cause, rules| level(rules, never_accepted(check, cause || [], rules)) } +
+              (others.group_by { |rule| told(check, rule) }.to_a + linked(check)).map { |message, rules| level(rules, message) }
+          end
+
+          def level(rules, message)
+            names = rules.map { |rule| "#{rule.sentence} (#{rule.on})" }
+            about = names.size == 1 ? "A rule doesn't reach its level: #{names.first}" : "#{names.size} rules don't reach their level:\n#{names.join("\n")}"
+            Problem.new(where: rules.map { |rule| home(rule.on) }.uniq, about:, run: nil, message:)
+          end
+
+          # Of a module that is only linked, no level is judged: it may have other bounds. But an accept: without its reason is
+          # wrong whatever the bounds. Where the module is judged in this check too, it is said there.
+          def linked(check)
+            judged = @checks.flat_map(&:modules)
+            rules = check.levels.rules.select { |rule| unexplained?(rule) && !broken?(rule.rule) && judged.none? { |mod| Contract.in?(rule.on, mod) } }
+            rules.map { |rule| [rule.problems.fetch(0), [rule]] }
+          end
+
+          # The bounds that may have hidden every run of the flow whose rule this is, or nil. Only the search checks such a rule.
+          def hidden_by(check, rule)
+            return if !(rule.on < Flow) || unexplained?(rule)
+
+            cause = check.levels.vacuous.find { |found| found.what == :never_accepted && found.on == rule.on }&.cause
+            cause if cause && cause.any? && cause != [:texts]
+          end
+
+          def never_accepted(check, cause, rules)
+            flows = rules.map { |rule| rule.on.to_s }.uniq
+            "No run of the search accepted #{flows.join(", ")}, so nothing checked #{rules.size == 1 ? "this rule" : "these rules"}: it #{check.levels.search.words}. " \
+              "Pinky can't prove the rule of a flow yet.\nNext: #{check.further(cause)}"
           end
 
           # Whether another run may give the rule its level.

@@ -22,7 +22,7 @@ module Pinky
               home, _, own = called.name.to_s.rpartition("::")
               # The last call is the one that goes wrong, so it creates nothing.
               made = created(called) if at < @run.steps.size - 1
-              "#{at + 1}. #{home}.#{Names.snake(own)}(#{given})#{" # creates #{made.join(" and ")}" if made&.any?}"
+              "#{at + 1}. #{home}.#{Names.snake(own)}(#{given})#{" # creates #{made.join(" and ")}" if made&.any?}#{missing(step)}"
             end
           end
 
@@ -34,7 +34,7 @@ module Pinky
             operations = called < Flow ? called.parts.map(&:operation) : [_ = called]
             operations.select { |operation| operation.verb == :creates }.map do |operation|
               kind = operation.aggregate
-              word = Names.words(kind).tr(" ", "_")
+              word = word(kind)
               @names[Run.made(kind, @names.size + 1)] = "#{word}_#{@counts[word] += 1}"
             end
           end
@@ -42,8 +42,19 @@ module Pinky
           def written(value)
             return value.inspect unless value.is_a?(Id)
 
-            @names[value] || "an id that names no #{Names.words(value.kind)}"
+            @names[value] || "missing_#{word(value.kind)}"
           end
+
+          # An app can't build an id, but one of another store finds nothing in this one.
+          def missing(step)
+            step.values.values.uniq.map do |id|
+              next unless id.is_a?(Id) && !@names.key?(id)
+
+              " # missing_#{word(id.kind)} names no #{Names.words(id.kind)}, as an id made in Pinky.from_empty { … } does here"
+            end.join
+          end
+
+          def word(kind) = Names.words(kind).tr(" ", "_")
         end
       end
     end

@@ -18,7 +18,8 @@ module Pinky
           def never_seen: (Checked check) -> Array[String]
           def next_step: (Vacuous found) -> String
           def unseen: (Array[Vacuous] found, String next_step) -> String
-          def raise_bound: (Checked check, Array[Vacuous::cause] cause) -> String
+          def not_proved: (Checked check) -> Array[String]
+          def to_look_at: () -> String?
           def unconfirmed: (Checked check) -> Array[String]
           def problems: () -> Array[String]
           def verdict: () -> String

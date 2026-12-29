@@ -415,7 +415,7 @@ module Pinky
           return [:states] unless @search.exhausted
 
           full = @coverage.full.any?
-          return @coverage.deeper ? %i[per_kind steps] : [:per_kind] if full
+          return @coverage.deeper ? %i[steps per_kind] : [:per_kind] if full
 
           @coverage.deeper ? [:steps] : []
         end
@@ -435,13 +435,13 @@ module Pinky
           flows = flows_of(calls & (@called | @exposed))
           full = @coverage.full.filter_map { |called, kind| kind if flows.include?(called) }.uniq
           unless full.empty?
-            steps = ", or steps:," if @coverage.deeper
-            return "raise per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")}#{steps} in pinky.yml"
+            steps = "steps:, or " if @coverage.deeper
+            return "raise #{steps}per_kind: to #{@search.bounds.per_kind + 1} for #{full.join(" and ")} in pinky.yml"
           end
 
           # A kind was full, but not where these calls are made: whether more of it would give them other states, the search
           # can't tell.
-          @coverage.deeper ? "raise per_kind: or steps: in pinky.yml" : "#{NO_BOUND.split(",").first}, or raise per_kind: in pinky.yml"
+          @coverage.deeper ? "raise steps: or per_kind: in pinky.yml" : "#{NO_BOUND.split(",").first}, or raise per_kind: in pinky.yml"
         end
 
         # Whether the search tries a call from the empty system with all it will ever give it: an operation or a flow that

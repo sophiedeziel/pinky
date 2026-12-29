@@ -16,6 +16,10 @@ module Pinky
           def rules: () -> Array[Levels::Guarantee]
           def vacuous: () -> Array[Vacuous]
           def claims: () -> Array[Proof::Claim]
+          def further: (Array[Vacuous::cause] cause) -> String
+          def bounds: () -> Search::Bounds
+          def limits_only: () -> String?
+          def two_limits?: (called called) -> bool
           def own?: (Class declared) -> bool
         end
 
@@ -23,6 +27,7 @@ module Pinky
         private def self.short: (String text) -> String
         private def self.planned: (String? name) -> Array[Settings::Planned]
         private def self.no_module: (String name, Array[Pinky::Module] modules) -> bot
+        def self.called: (Pinky::Module mod) -> Array[called]
         private def self.calls?: (Pinky::Module mod) -> bool
         private def self.check: (Settings::Planned planned) -> Checked
         private def self.undisturbed: () { () -> Array[Checked] } -> Array[Checked]
