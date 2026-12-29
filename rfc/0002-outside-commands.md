@@ -105,6 +105,85 @@ names and their meanings are what this RFC asks to decide.
 | **expectation** | A condition on the resource's current state that a command needs, checked before it leaves. |
 | **deadline** | The latest time a dispatch may leave. A dispatch not sent by then is `expired` and never sent. |
 
+### An example: a start whose reply is lost
+
+An agent starts job 12 on printer 3. The printer starts, but its reply never arrives.
+
+**This is not built.** `outside`, `command` and their options are what this RFC proposes, and the answers are what Pinky
+*will* say. `exposes`, `emits`, `input`, `decide` and the shape of an answer (`ok …`, `refused …`) are Pinky's today.
+
+The farm writes this, in its `Printers` module:
+
+```ruby
+exposes :start_print, :show_printer
+
+outside :printer do
+  honours_keys false                    # a resend could start a second print
+  reconcile { |printer| adapter.status(printer.address) }
+end
+
+command :start_print, on: Printer do
+  key :command_id                       # the caller chooses it
+  expects { |p| p.status == :operational && p.bed_confirmed_clear }
+  fresh_within 10                       # seconds since the printer was last heard
+  deadline 30                           # never sent more than 30 s after the decision
+  timeout 10                            # no reply within 10 s: unknown
+
+  emits StartDecided
+  input { field :job, Integer, min: 1 }
+  def decide(_printer, input) = [StartDecided.new(job: input.job)]
+end
+```
+
+The adapter (the farm's code that talks to the printer) and the read `show_printer` are left out. So are fencing
+(section 4) and the `now` that each call takes (section 7).
+
+The agent calls it, and this is what it will get back:
+
+```ruby
+# t=0: decided and recorded. Nothing has been sent yet.
+Printers.start_print(printer_id: printer_3, command_id: "c-77", job: 12)
+# ok {printer_id: …, command_id: "c-77", outcome: :pending}
+
+# t=11 s: the relay sent it, and no reply came within 10 s. The agent retries with the same key: nothing is sent.
+Printers.start_print(printer_id: printer_3, command_id: "c-77", job: 12)
+# ok {printer_id: …, command_id: "c-77", outcome: :unknown}
+
+# t=12 s: another start, with a new key. Nobody knows what the printer is doing, so it is refused.
+Printers.start_print(printer_id: printer_3, command_id: "c-78", job: 15)
+# refused :resource_unknown: the printer's state is unknown (Next: wait until the printer has been read.)
+
+# t=14 s: a reconciliation has read the printer, which is printing job 12. So c-77 succeeded.
+Printers.show_printer(printer_id: printer_3)
+# ok {status: :printing, job: 12}
+```
+
+The same example, as calls:
+
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant P as Printers module
+  participant R as Relay and adapter
+  participant M as Printer 3
+  A->>P: start_print, key c-77, job 12
+  P-->>A: ok, outcome pending
+  R->>P: check c-77 again, mark it sent
+  R->>M: start job 12
+  Note over P,M: The printer starts, but no reply comes within 10 s. c-77 and printer 3 are now unknown.
+  A->>P: start_print, key c-77, job 12 (retry)
+  P-->>A: ok, outcome unknown (nothing sent)
+  A->>P: start_print, key c-78, job 15
+  P-->>A: refused, resource_unknown
+  R->>M: what are you printing?
+  M-->>R: job 12
+  R->>P: c-77 succeeded, printer 3 is printing
+  A->>P: show_printer
+  P-->>A: ok, printing job 12
+```
+
+One print started, and the agent was never told something Pinky didn't know. The sections below give each rule.
+
 ### 1. Idempotency keys
 
 A command takes a key chosen by the caller (an agent, a person's form, a job's stable key). Pinky stores the key
