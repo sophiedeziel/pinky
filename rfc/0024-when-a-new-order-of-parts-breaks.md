@@ -130,8 +130,8 @@ breaking. In an app's own changes that is a report, and the app decides (RFC 000
 
 ### What it leaves out
 
-**A part's input that is renamed.** The comparison shows it today as one input gone and one new, both "not judged", also
-when its value comes from somewhere else in the same edit (#263). How a rename is judged is for an RFC of its own.
+**Renames have an RFC of their own** (#263). Until then, a part's input that is renamed shows as one input gone and one
+new, both "not judged".
 
 **The flow's own meaning.** That the ticket costs 4887 and not 4250 is for a rule of the flow, or a test. The
 comparison only says that the order changed.
@@ -186,7 +186,7 @@ None that block acceptance.
 
 ### First round
 
-- **Sophie (decider)** wants renames to be breaking, and asked for an RFC of its own on them, to keep the scope of this one.
-  Taken: the section that named a renamed input as a gap is gone, with its alternative.
+- **Sophie (decider)** decided that a renamed input is breaking, moved or not, and asked for another RFC on renames, to keep
+  the scope of this one. Taken: the gap that this RFC named is gone, here and in RFC 0019, with its alternative.
 - **The to-do app's lead** approves, and read the example without knowing RFC 0019. Taken: the sentence that explains it comes
   first, the parts are beside their codes, what each part does with `passengers` is said, and the four conditions are a list.
