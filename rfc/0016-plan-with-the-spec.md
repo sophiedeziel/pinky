@@ -391,10 +391,12 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 | `\A sailing_id \in DOMAIN sailing : …` | An invariant |
 | `Passes!UseRides_after(…)` | A part from another module, from that module's own spec |
 
-**Inside them:** whole numbers with `+ - * \div %`, comparisons, `/\ \/ ~ =>`, `IF`, `CASE`, `LET`, `\in` with a range
-or a listed set, records, `DOMAIN`, `\`, `SUBSET`, `\cup`, `@@` and `:>`, functions such as `[ids -> …]`, `EXCEPT` and
-`@`, `UNCHANGED`, texts compared with `=`, `Len`, `Blank`, `Sum`, `Count`, and definitions made of these. A set of
-yes-or-no values, such as the materials that a printer takes, is written as a number, and read with `\div` and `%`.
+**Inside them:** whole numbers with `+ - * \div %`, comparisons, `/\ \/ ~ =>`, `\A` and `\E`, `IF`, `CASE`, `LET`, `\in`
+with a range or a listed set, records, `DOMAIN`, `\`, `SUBSET`, `\cup`, `\cap`, `\subseteq`, `\notin`, `@@` and `:>`,
+functions such as `[ids -> …]`, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`, `Len`, `Blank`, `Sum`, `Count`,
+`TRUE`, `FALSE` and `<<>>`, and definitions made of these. Around them: `EXTENDS`, `CONSTANTS`, `VARIABLES`, `ASSUME`,
+`INSTANCE … WITH`, and for rules, `[][…]_vars`, `<>` and fairness. A set of yes-or-no values, such as the materials that
+a printer takes, is written as a number, and read with `\div` and `%`.
 
 **`\div` and `%` need a divisor above 0.** With one below 0, Ruby answers and TLC stops: `5 % -2` is -1 in Ruby, and an
 error in TLC. So conformance asks, for every value, whether the divisor is above 0 wherever the spec divides. If it may
@@ -459,7 +461,7 @@ Three sets of values are easy to mix up. Each one has its own place:
   can't give one that this store hasn't made yet. So there are two sets, with nothing in common: `SailingIds`, which
   this store makes, and `SailingIds_elsewhere`. A branch takes the caller's id from `SailingIds_given`, which is those
   that exist and those from elsewhere. The latter are refused with `:not_found`, or stored when the input is a plain id.
-  Conformance takes any id of each kind, and TLC a few.
+  Conformance takes any id that a caller can give, and TLC a few.
 - **A field that holds a plain id takes both sets:** `post_id: PostIds \cup PostIds_elsewhere`. The export writes it so.
   A flow can store a reply, and only then check that its post exists. Between the two parts, the reply may name a post
   from elsewhere, and the app is correct. With `PostIds` alone, the check on calls would report it. That the post exists
@@ -834,8 +836,10 @@ state, the first ones included, and each rule about a step on every step.
 treats different states as one: it says that a payment always settles, when it can be stuck. A line can also put another
 definition in the place of a rule, or leave a rule out. So the `.cfg` may hold `Init` and `Next`, or `Spec` for a rule
 about "eventually", the values of the constants, a smaller number for a limit such as `MaxKey`, also in a spec that this
-one uses, a bound on steps, and `CHECK_DEADLOCK FALSE`. It has to list every rule of the spec. Anything else, such as
-`VIEW`, `SYMMETRY` or an action that is replaced, is exit code 2, with the line.
+one uses, a bound on steps, and `CHECK_DEADLOCK FALSE`. The bound has one form, a constraint that is exactly
+`TLCGet("level") <= N`. Any other constraint can cut states out: with `aboard < 3`, TLC never sees a full ferry. The
+`.cfg` has to list every rule of the spec. Anything else, such as `VIEW`, `SYMMETRY` or an action that is replaced, is
+exit code 2, with the line.
 
 **`Spec` is `Init /\ [][Next]_vars`, where `vars` is all the variables, and fairness. Anything else is exit code 2.** A
 narrower one hides mistakes. Say that `Deposit` adds 1 or 2, and that a requirement says "never more than 1". With
@@ -938,8 +942,8 @@ the row gives the calls that were tried.
 
 **A requirement about several aggregates is compared one step at a time.** In a shop, one rule guards the money: an
 order's payments add up to what the order says it was paid. No run of the search is long enough to break it. So the
-search starts from small states where the rules and the requirements already hold, plays one call, and looks whether
-they still do.
+search starts from small states where the rules, and the requirements that are compared with the code, already hold,
+plays one call, and looks whether they still do.
 
 **What that shows is exactly that, and no more:** one step, from the states that were tried, with the calls that were
 tried. The row gives all three. It doesn't cover every run. A bug that only happens at 3 is missed when no start has a
@@ -1063,7 +1067,7 @@ What is outside the spec is always **open**: take it out of the module, or have 
 |---|---|---|---|
 | **`pnk check`** | The module's own rules and guards pass, **however far the spec is built**. | A finding in the module itself, as today. | There is no answer: a spec that can't be read or compared, or no Java. |
 | **`pnk check --strict`** | Also, every row is done, nothing is outside, and `pnk spec` gave exit code 0 on the spec as it is now. | Also, one of those isn't so. | The same |
-| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. If it is a defining change, `pnk spec` gave exit code 0 on every spec as it is now. | Something did, or it mixes them. | There is no answer: no such commit, or a contract file that can't be read. |
+| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. If it is a defining change, `pnk spec` gave exit code 0 on every spec as it is now. The contract files in the commit are those that `pnk check` wrote. | Something did, or it mixes them. Or a defining change has a `pnk spec` that didn't pass. Or a contract file isn't in the commit as `pnk check` wrote it. | There is no answer: no such commit, or a contract file that can't be read. |
 
 - **Progress is not a failure.** An agent runs `pnk check` many times on the way, and a half-built module can be merged.
 - **`--strict` is for the end:** for an agent, when it says that it is done, and for an app, before it releases. Without
