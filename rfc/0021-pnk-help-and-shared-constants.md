@@ -181,15 +181,17 @@ line, such as a constant made with `const_set`, an assignment written with the m
 itself. If another class forgot to write its own, an app that follows the line loads, and that class takes the first
 one's value.
 
-**When several files assign a constant of that name,** the `Next:` names each of them and says to choose: assign a value of
-its own in the file that failed, or move one to the module's file. The other classes keep their own.
+**When several files assign a constant of that name,** or one file does so more than once, the `Next:` names each file and
+says to choose: assign a value of its own in the file that failed, or move one to the module's file (as a method, if one
+of the values names a class). The other classes keep their own.
 
 A constant read only inside a block, such as a rule's, is looked up when the block runs. The app then loads, and the
 first call that needs it raises Ruby's `NameError`.
 
 **When the constant's value names a class of the module,** it can't go in the module's file, which loads first. The `Next:`
-says to write it as a method there, such as `def self.most`. When the value reaches the class only through another
-method, Pinky doesn't see it, and the line still says to move the constant.
+says to write it as a method there, such as `def self.most`. Pinky doesn't always see the class: not when the value
+reaches it through a method or another constant, and not when it is an event that isn't loaded yet. The line then still
+says to move the constant.
 
 ## Contract changes
 
