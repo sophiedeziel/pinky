@@ -151,6 +151,16 @@ class ReaderTest < Minitest::Test
     assert_no_answer(/no file for the module Forms(Passes|Requirements)/) { TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}")).read(path("Forms.tla")) }
   end
 
+  # SANY's part is the recorded one, which has the two assumptions of Forms.tla. Its file here has them, and then a third.
+  def test_an_assumption_that_is_in_the_file_and_not_in_what_sany_gave_is_no_answer
+    FileUtils.cp(Dir["#{SPECS}/Forms*.tla"], @folder)
+    reader = TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}"))
+    assert_equal 2, reader.read(path("Forms.tla")).root.assumptions.size
+
+    write("Forms.tla", File.read(path("Forms.tla")).sub(/^={4,}/) { |ending| "ASSUME 1 = 2\n#{ending}" })
+    assert_no_answer(/other assumptions than in Forms\.tla/) { reader.read(path("Forms.tla")) }
+  end
+
   def test_with_java_a_file_that_is_not_utf8_is_refused_with_its_line
     java = real_java
 
