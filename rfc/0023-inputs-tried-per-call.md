@@ -30,6 +30,26 @@ was stopped after 32 minutes, at up to 18.7 GB, with no result (#233).
 
 So the app tests its other calls through an operation that exists only for the tests, and `pnk check` can't do that.
 
+## Scope
+
+**In scope:**
+- how many inputs of one call the search tries from one state, and the setting that changes it, `inputs:`;
+- which inputs it chooses when there are more, the same on every machine;
+- what the report, the levels, the contract file, `pnk diff` and `ratchet:` say about a call that was tried in part.
+
+**Out of scope:**
+- **A limit on the whole search, in calls or in time.** One number of calls doesn't fit every app, and a time limit gives
+  another result on another machine (see Alternatives). `states:` stays the bound on a whole search.
+- **A bound for one operation or for one field.** `inputs:` is set for the app or for a module, and it changes nothing for
+  the calls under it. No app has shown that it needs a finer one.
+- **Values that an app adds for one field.** They would change which values are tried, and this RFC is about how many
+  combinations of them are. RFC 0012 leaves them to a later RFC.
+
+**Follow up:**
+- An app names the inputs that one call is searched with (#257).
+- A search of only some calls (#140).
+- A proof whose time grows more slowly (#226). In the app above, the proof takes nearly all of the check.
+
 ## Design
 
 ### An example
@@ -526,9 +546,6 @@ larger search stopped early, covered 3 steps in place of 4, and 767 of the 1,240
 
 None that block acceptance.
 
-**Not decided here:** a bound for one operation or for one field, and values that an app adds (RFC 0012, "Left to later
-RFCs").
-
 ## Discussion
 
 ### First round
@@ -570,4 +587,5 @@ called it a weakening. Corrected: it is shown, and the contract file records wha
 **Second look:** the shop's lead approves, by reading: the blocker is settled.
 
 **Sophie (decider)** asked for an example of someone using what is proposed, and for a diagram of the calls. Both are at the
-start of Design. They change no decision.
+start of Design. They change no decision. She also asked for a Scope section. It
+takes in what "Unresolved questions" listed as not decided here.
