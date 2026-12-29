@@ -152,7 +152,7 @@ module Pinky
           def call(name, arguments, place)
             inner = place.names[name]
             definition, home = inner.is_a?(Array) ? inner : self.definition(name, place)
-            return number(:call, name, arguments) unless definition && home
+            raise ArgumentError, "no definition of #{name} in #{place.unit.name}" unless definition && home
             return number(:call, [home.unit.name, definition.name], arguments) if !@whole && name.include?("!")
 
             of(definition.body, home.with(names: home.names.merge(definition.parameters.zip(arguments).to_h), depth: place.depth))

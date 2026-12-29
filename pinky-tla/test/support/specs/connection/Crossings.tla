@@ -11,6 +11,9 @@ Passes == INSTANCE Passes WITH pass <- passes_pass, holder <- passes_holder, Pas
             OtherKinds <- SailingIds \cup SailingIds_elsewhere \cup Crew_MemberIds \cup Crew_MemberIds_elsewhere \cup OtherKinds
 SailingIds_given == DOMAIN sailing \cup SailingIds_elsewhere
 AnyId_given == SailingIds_given \cup Passes!PassIds_given \cup Passes!HolderIds_given \cup DOMAIN crew_member \cup Crew_MemberIds_elsewhere \cup OtherKinds
+AnyId == SailingIds \cup SailingIds_elsewhere \cup Passes_PassIds \cup Passes_PassIds_elsewhere \cup Passes_HolderIds \cup Passes_HolderIds_elsewhere
+           \cup Crew_MemberIds \cup Crew_MemberIds_elsewhere \cup OtherKinds
+ASSUME Crew_Member_holder_id \subseteq AnyId
 Init == sailing = <<>> /\ passes_pass = <<>> /\ passes_holder = <<>> /\ crew_member = <<>>
 
 Schedule(sailing_id) ==

@@ -51,8 +51,10 @@ module Pinky
           def name_absent_flows: (Hash[String, Array[Branch]] read, Hash[String, Hash[String, Array[Branch]]] theirs) -> void
           def refuse_copies: () -> void
           def compare_rules: () -> void
+          def compare_starts: () -> void
+          def starts: (Expansion::Place place) -> Array[Integer]
           def compare_with_code: (Array[Branch] here) -> void
-          def wrong: (Branch | Integer at, String problem) -> void
+          def wrong: (Branch | Spec::Definition | Integer at, String problem) -> void
           def environment: () -> Integer
           def used: () -> Hash[Spec::Unit, Expansion::Place]
           def named: (Spec::Unit unit, String called) -> Named
@@ -60,7 +62,8 @@ module Pinky
           def lists: (Expansion::Place place) -> Hash[String, Array[Branch]]
           def check_next: (Expansion::Place place) -> void
           def branches: (String list, Expansion::Place place) -> Array[Branch]
-          def split: (Spec::Expression body) -> Array[Spec::Expression]
+          def split: (Spec::Expression body, Spec::Unit unit) -> Array[Spec::Expression]
+          def call?: (Spec::Expression body) -> bool
           def branch: (Spec::Expression body, Expansion::Place place, String list) -> Branch?
           def written: (Expansion expansion, Array[[String, Spec::Expression]] binds, Hash[String, String] names, Spec::Expression action, Expansion::Place place) -> [Hash[String, Integer], Integer]
           def compare_lists: (Hash[String, Array[Branch]] read) -> void

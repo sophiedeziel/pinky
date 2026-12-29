@@ -56,6 +56,7 @@ module Pinky
             compare_with_code(all)
             name_absent_flows(read, theirs)
             compare_rules
+            compare_starts
             @problems.uniq
           end
 
@@ -123,6 +124,26 @@ module Pinky
             resting(@whole.root).each { |unit, one, missing| @problems << [unit.name, one.line, "#{one.name} reads #{missing.join(", ")}, which this spec doesn't have, so it can't check it: take it out"] }
           end
 
+          # The records of another module start as its own spec says. What this module's own start as is for conformance to compare.
+          def compare_starts
+            here = starts(@whole.root)
+            used.each do |unit, place|
+              variables = unit.variables.keys.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
+              theirs = starts(place).reject { |one| @whole.missing(one).any? }
+              next if theirs.sort == here.select { |one| @whole.all(one).any? { |node| node.form == :variable && variables.include?(node.value) } }.sort
+
+              wrong(@root.definitions.find { |one| one.name == "Init" } || 1, "Init says something else of #{variables.join(", ")} than the Init of #{unit.name}")
+            end
+          end
+
+          def starts(place)
+            definition, home = @whole.definition("Init", place)
+            return [] unless definition && home
+
+            number = @whole.of(definition.body, home)
+            (@whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]).uniq
+          end
+
           # A call of a module whose spec isn't used here is seen only in the code.
           def compare_with_code(here)
             specs = [@root.name, *used.keys.map(&:name)]
@@ -187,14 +208,20 @@ module Pinky
               @problems << [place.unit.name, 1, "it has no #{list}: write one, or #{list} == FALSE"]
               return Array.new
             end
-            split(definition.body).filter_map { |body| branch(body, home, list) }
+            split(definition.body, home.unit).filter_map { |body| branch(body, home, list) }
           end
 
-          def split(body)
+          # Its branches, also those that have a name together, such as Of_passes == A \/ B.
+          def split(body, unit)
+            named = unit.definitions.find { |one| one.name == body.value && one.parameters.empty? } if body.form == :call
+            return split(named.body, unit) if named && named.body.value == "\\/" && split(named.body, unit).all? { |part| call?(part) }
             return [body] unless body.form == :operator && %w[FALSE \\/].include?(body.value)
 
-            body.parts.flat_map { |part| split(part) } # FALSE has none.
+            body.parts.flat_map { |part| split(part, unit) } # FALSE has none.
           end
+
+          # Whether it is a call, after each \E.
+          def call?(body) = body.form == :exists ? call?(body.parts.fetch(1)) : body.form == :call
 
           def branch(body, place, list)
             line = body.line

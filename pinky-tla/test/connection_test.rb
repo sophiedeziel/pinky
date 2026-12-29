@@ -42,6 +42,8 @@ class ConnectionTest < Minitest::Test
   ON_HOLDERS = [["  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n  /\\ UNCHANGED <<sailing, passes_holder",
                  "  /\\ Passes!UseRide_allowed(passes_holder, pass_id)\n  /\\ passes_holder' = Passes!UseRide_after(passes_holder, pass_id)\n  /\\ UNCHANGED <<sailing, passes_pass"]].freeze
 
+  OF_PASSES = File.read("#{SPECS}/Crossings.tla")[/^Environment ==\n(.*?)^  .. Neighbours_change/m, 1]
+
   # Written in another way, and right.
   RIGHT = {
     "as the export writes it" => [],
@@ -51,6 +53,8 @@ class ConnectionTest < Minitest::Test
     "the values under other names" => [["\\E pass_id \\in Passes!PassIds_given, rides \\in Passes_Renew_rides : Passes_Renew(pass_id, rides)", "\\E one \\in Passes!PassIds_given, two \\in Passes_Renew_rides : Passes_Renew(one, two)"]],
     "an effect in a LET" => [[HOLDS, "  /\\ (LET used == passes_pass' = Passes!UseRide_after(passes_pass, pass_id) IN used)\n"]],
     "two ways to go, each whole" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ (sailing' = sailing @@ (sailing_id :> [aboard |-> 0]) \\/ sailing' = sailing @@ (sailing_id :> [aboard |-> 1]))\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>"]],
+    "the calls of Passes in a definition of their own" => [[/^  .*Passes_Note\(pass_id, about_id\)\n/, ""], [/^  .*Passes_Renew\(pass_id, rides\)\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [/^  .*Passes_Sell\(pass_id, holder_id\)\n/, ""],
+                                                            ["\nEnvironment ==\n", "\nOf_passes ==\n#{OF_PASSES}\nEnvironment ==\n  \\/ Of_passes\n"]],
     "one neighbour at a time" => [[/^  \\E crew_member_ids .*?(?=^      .. UNCHANGED)/m, "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"]]
   }.freeze
 
@@ -105,6 +109,11 @@ class ConnectionTest < Minitest::Test
     "one value for an input" => [[["cars \\in Load_cars", "cars \\in {1}"]], /Load takes cars from a set that Pinky can't work out/],
     "an input that is narrowed" => [[["cars \\in Load_cars", "cars \\in Load_cars \\ {500}"]], /Load takes cars from a set that Pinky can't work out/],
     "an input from a set of ids" => [[["cars \\in Load_cars", "cars \\in Crew_MemberIds_elsewhere"]], /Load takes cars from a set that Pinky can't work out/],
+    "an input from the ids to try" => [[["cars \\in Load_cars", "cars \\in Crew_Member_holder_id"]], /Load takes cars from a set that Pinky can't work out/],
+    "an id from the numbers to try" => [[[BOARDS, "pass_id \\in Load_cars : Board"]], ANY_PASS],
+    "an id of two aggregates" => [[["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ pass_id \\in DOMAIN passes_holder\n     /\\ sailing'"]], /Board takes pass_id from a set that Pinky can't work out/],
+    "a new id for two aggregates" => [[["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ crew_member' = crew_member @@ (sailing_id :> [name |-> \"\"])\n  /\\ UNCHANGED <<passes_pass, passes_holder>>"]], /Schedule takes sailing_id for a new record of sailing and of crew_member/],
+    "a change in the set of a \\E" => [[[HOLDS, "  /\\ \\E one \\in {passes_pass'} : one = one\n#{HOLDS}"]], /Hold says what happens to a variable inside the set of a \\E/],
     # A part, and the aggregate that it is about.
     "a pass's part used on the holders" => [ON_HOLDERS, /Hold uses Passes!UseRide_after on something else than passes_pass/],
     "a part whose second parameter names nothing" => [[], /Hold uses Passes!UseRide_after on something else than the records of one aggregate/, [["UseRide_after(before, pass_id) == [before EXCEPT ![pass_id]", "UseRide_after(before, card_id) == [before EXCEPT ![card_id]"]]],
@@ -131,6 +140,12 @@ class ConnectionTest < Minitest::Test
     "a part whose result is thrown away" => [[["     /\\ passes_pass' = passes_pass_1\n     /\\ UNCHANGED <<passes_holder", "     /\\ passes_pass_1 = passes_pass_1\n     /\\ UNCHANGED <<passes_pass, passes_holder"]], /Board uses Passes!UseRide_after and keeps nothing of it/],
     "an aggregate of the app among what is outside" => [[["\nBoard(", "\nOutside == <<crew_member>>\n\nBoard("]], /crew_member is in Outside, and it is an aggregate of the app/],
     "a NotFollowed of its own" => [[], /Passes\.tla:\d+: it has a NotFollowed of its own/, [["\nRenew(", "NotFollowed(where, value) == FALSE\n\nRenew("]]],
+    # Init, about the records of the other spec.
+    "a pass that is there from the start" => [[["/\\ passes_pass = <<>>", "/\\ passes_pass = (1 :> [rides |-> 5])"]], /Init says something else of passes_pass, passes_holder than the Init of Passes/],
+    "a start that says nothing of the holders" => [[[" /\\ passes_holder = <<>>", ""]], /Init says something else of passes_pass, passes_holder than the Init of Passes/],
+    "a start with a way out" => [[["/\\ passes_pass = <<>>", "/\\ (passes_pass = <<>> \\/ passes_pass = (1 :> [rides |-> 5]))"]], /Init says something else of passes_pass, passes_holder than the Init of Passes/],
+    # A condition of the neighbours that says nothing of the new record, in the words of one that does.
+    "neighbours with a rule that is false for anyone" => [[["  /\\ record.name # \"\"", "  /\\ 1 = 2"]], /Neighbours_change has a condition that isn't about the new records/],
     # Next.
     "a filter in Next" => [[["Next == Operations \\/ Environment", "Next == (Operations \\/ Environment) /\\ sailing = <<>>"]], /Next has to be Operations \\\/ Environment, and nothing else/],
     "a call beside the lists in Next" => [[["Next == Operations \\/ Environment", "Next == Operations \\/ Environment \\/ Neighbours_change"]], /Next has to be Operations \\\/ Environment, and nothing else/],
@@ -305,6 +320,7 @@ class ConnectionTest < Minitest::Test
       #{crossings[/^Passes == INSTANCE.*?(?=^SailingIds_given)/m].sub("SailingIds \\cup SailingIds_elsewhere", "DeskIds \\cup DeskIds_elsewhere \\cup Crossings_SailingIds \\cup Crossings_SailingIds_elsewhere")}
       AnyId_given == DOMAIN desk \\cup DeskIds_elsewhere \\cup Crossings!SailingIds_given \\cup Passes!PassIds_given \\cup Passes!HolderIds_given
                        \\cup DOMAIN crew_member \\cup Crew_MemberIds_elsewhere \\cup OtherKinds
+      Init == desk = <<>> /\\ crossings_sailing = <<>> /\\ passes_pass = <<>> /\\ passes_holder = <<>> /\\ crew_member = <<>>
       Open(desk_id) == desk' = desk @@ (desk_id :> [number |-> 1]) /\\ UNCHANGED <<#{others}>>
       Crossings_Schedule(sailing_id) == Crossings!Schedule(sailing_id) /\\ UNCHANGED desk
       Crossings_Board(sailing_id, pass_id) == Crossings!Board(sailing_id, pass_id) /\\ UNCHANGED desk

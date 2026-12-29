@@ -7,7 +7,6 @@ module Pinky
           type change = [Integer, Integer, Array[Integer]]
 
           SAYS: Array[Symbol]
-          NEVER: Array[Symbol]
           TYPES: Array[String]
           WORDS: Hash[Symbol, String]
           OPEN: String

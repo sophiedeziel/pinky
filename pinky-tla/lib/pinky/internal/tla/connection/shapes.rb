@@ -8,12 +8,10 @@ module Pinky
         # a mistake that isn't named. Each method gives what is wrong, or nil.
         class Shapes
           SAYS = %i[primed unchanged].freeze
-          # What no action has in it. A :call is a definition that isn't there to read.
-          NEVER = %i[always eventually weak_fairness strong_fairness call].freeze
           TYPES = %w[Int Nat STRING].freeze
           WORDS = { if: "an IF", all: "a \\A", case: "a CASE", label: "a condition" }.freeze
           OPEN = "NotFollowed"
-          private_constant :SAYS, :NEVER, :TYPES, :WORDS
+          private_constant :SAYS, :TYPES, :WORDS
 
           def initialize(whole, links, root)
             @whole = whole
@@ -88,9 +86,8 @@ module Pinky
           def elsewhere(number, where)
             nodes = @whole.all(number)
             return "says what happens to a variable inside #{where}" if nodes.any? { |node| SAYS.include?(node.form) }
-            return "asks TLC how far it is, with TLCGet, so it can be off after the first steps" if nodes.any? { |node| node.value == "TLCGet" }
 
-            "has a form that no action has" if nodes.any? { |node| NEVER.include?(node.form) }
+            "asks TLC how far it is, with TLCGet, so it can be off after the first steps" if nodes.any? { |node| node.value == "TLCGet" }
           end
 
           # The variables that an id can be of by its name, when the action looks for it nowhere.
