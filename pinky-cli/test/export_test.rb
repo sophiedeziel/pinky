@@ -140,6 +140,14 @@ class PnkExportTest < Minitest::Test
     assert_equal "mine", File.read(path("spec/Passes.tla"))
     assert_equal "", removed(err)
     assert_match(%r{spec/Passes\.tla was made by this run and has changed since, so it was left}, err)
+    FileUtils.rm_r(path("spec"))
+
+    # The same text in a file that someone else made.
+    again = "text = File.read('spec/Passes.tla'); File.write('spec/theirs', text); File.rename('spec/theirs', 'spec/Passes.tla')"
+    _, err, code = meanwhile(format(full, again), "export", "tla", "Passes::Pass")
+    assert_equal 2, code
+    assert_equal ["spec/Passes.tla"], files
+    assert_match(%r{spec/Passes\.tla was made by this run and has changed since}, err)
   end
 
   def test_the_next_step_names_a_folder_that_is_free
@@ -203,6 +211,18 @@ class PnkExportTest < Minitest::Test
     assert_match(%r{^In spec/Passes\.cfg:$}, out)
     assert_match(/^ +Issue_n1: .*any above 9/, out)
     out[/^In spec.*?(?=^(?:Next|Not followed))/m].lines.drop(1).each { |line| assert_includes File.read(path("spec/Passes.cfg")), line.strip }
+  end
+
+  # A link to nothing is a file that someone put there, in the folder that is asked for and in the one that is suggested.
+  def test_a_link_to_nothing_is_not_a_free_place
+    %w[spec tmp/spec].each do |folder|
+      FileUtils.mkdir_p(path(folder))
+      File.symlink(path("nowhere"), path("#{folder}/Passes.tla"))
+    end
+
+    assert_no_answer(%r{\Aspec/Passes\.tla exists already, without .* --to tmp/spec2\.$}m, "export", "tla", "Passes::Pass")
+    assert File.symlink?(path("spec/Passes.tla"))
+    refute_path_exists path("nowhere")
   end
 
   # As pnk check does, whatever the app does with the current folder.
