@@ -8,8 +8,8 @@ require "shellwords"
 # Runs each test file in a process of its own, as many at once as there are cores. In one shared process, what the earlier
 # tests leave in memory makes each later proof slower.
 #
-# A file passes only when its process ends well after Minitest's summary, with at least one test run. So a file that
-# doesn't load, that is killed or that exits halfway fails.
+# A file passes only when its process ends well, after a summary from Minitest with at least one test and nothing failed. So
+# a file that doesn't load, that is killed or that exits halfway fails (WholeFile).
 class Tests
   COUNTS = %w[runs assertions failures errors skips].freeze
   SUMMARY = /^#{COUNTS.map { |name| "(\\d+) #{name}" }.join(", ")}/
@@ -20,10 +20,12 @@ class Tests
   Result = Data.define(:library, :file, :command, :output, :status, :seconds) do
     # Minitest's five numbers, or nil when it didn't get to its summary.
     def counts = output.scan(SUMMARY).last&.map(&:to_i)
-    def passed? = status.success? && !counts.nil? && counts.first.positive?
+    # The exit code isn't enough: a test file can set its own once the tests are done.
+    def passed? = status.success? && !counts.nil? && counts.first.positive? && counts[2, 2].sum.zero?
 
     def problem
       return "didn't finish its tests (#{status.to_s.sub(/\Apid \d+ /, "")})" unless counts
+      return "was interrupted during its tests" if output.include?("Interrupted. Exiting...")
       return "ran no test" if counts.first.zero?
 
       names = output.scan(FAILED).flatten
@@ -33,17 +35,23 @@ class Tests
     end
   end
 
-  # SEED sets the order of the tests, and TEST picks the files, as with Rake's own task. For one test, run the command that
-  # a failure prints, with `--name`.
+  # What Rake's own task reads as options for Minitest.
+  OPTIONS = %w[TESTOPTS TESTOPT TEST_OPTS TEST_OPT].freeze
+
+  # SEED sets the order of the tests, and TEST picks the files, as with Rake's own task.
   def initialize(*libraries)
     @libraries = libraries
     @seed = Integer(ENV["SEED"] || rand(0xFFFF))
   end
 
   def run
-    files = @libraries.flat_map { |library| files_of(library).map { |file| [library, file] } }
+    given = OPTIONS.find { |name| ENV[name] }
+    abort "#{given} isn't read here.\nNext: set SEED=n for the order, or run one file with --name, as in #{command("LIBRARY", "FILE")} --name NAME." if given
+
+    files = picked(@libraries.flat_map { |library| Dir["#{library}/test/**/*_test.rb"].map { |file| [library, file] } })
     abort "No test file found." if files.empty?
 
+    $stdout.sync = true # Each file's line at once, on a pipe too.
     puts "#{files.size} test files, #{Etc.nprocessors} at once, with SEED=#{@seed}"
     results = run_all(files)
     failed = results.reject(&:passed?).sort_by(&:file)
@@ -54,9 +62,15 @@ class Tests
 
   private
 
-  def files_of(library)
-    files = Dir["#{library}/test/**/*_test.rb"]
-    ENV["TEST"] ? files & Dir[ENV["TEST"]] : files
+  # Those that TEST names: paths or patterns, with commas between them.
+  def picked(files)
+    return files unless ENV["TEST"]
+
+    ENV["TEST"].split(/,(?![^{]*\})/).flat_map do |pattern|
+      paths = Dir[pattern].map { |path| File.realpath(path) }
+      found = files.select { |_, file| paths.include?(File.realpath(file)) }
+      found.empty? ? abort("No test file found for TEST=#{pattern}.") : found
+    end.uniq
   end
 
   # The slowest first, since one started last would run alone at the end: the prover's, then the longest files.
@@ -77,11 +91,13 @@ class Tests
   end
 
   def run_file(library, file)
-    arguments = ["-w", "-I#{library}/lib", "-I#{library}/test", file, "--seed", @seed.to_s]
     start = now
-    output, status = Open3.capture2e(RbConfig.ruby, *arguments)
-    Result.new(library:, file:, command: "bundle exec ruby #{arguments.shelljoin}", output: output.scrub, status:, seconds: now - start)
+    output, status = Open3.capture2e(RbConfig.ruby, *arguments(library, file))
+    Result.new(library:, file:, command: command(library, file), output: output.scrub, status:, seconds: now - start)
   end
+
+  def arguments(library, file) = ["-w", "-I#{library}/lib", "-I#{library}/test", "-r./tasks/whole_file", file, "--seed", @seed.to_s]
+  def command(library, file) = "bundle exec ruby #{arguments(library, file).shelljoin}"
 
   # Ruby's warnings are shown for a file that passes too.
   def report(result)
