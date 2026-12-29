@@ -23,6 +23,7 @@ module Pinky
         def initialize: (claims: Array[Claim], search: Search::Result, seeds: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
                          flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuity: Vacuity, vacuous: Array[Vacuous], solver: Prover::Solver) -> void
         def levels: () -> Levels
+        def unsteady: () -> Levels::Unsteady?
         attr_reader elsewhere: PinkyGap?
 
         private
@@ -31,7 +32,6 @@ module Pinky
         def place: (Prover::Path path) -> String?
         def bounds_of: (Search::Result search) -> Levels::Search
         def with_values: (String next_step, Array[singleton(Operation) | singleton(Flow)] calls, ?last: String) -> String
-        def unsteady: () -> Levels::Unsteady?
         def guarantee: (Claim claim) -> Levels::Guarantee
         def told: (gap gap, Symbol level) -> String
         def unaccepted: (singleton(Flow) flow) -> String

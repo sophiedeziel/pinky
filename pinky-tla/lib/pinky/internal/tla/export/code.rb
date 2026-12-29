@@ -235,7 +235,7 @@ module Pinky
 
           # Values for the fields of these subjects with which the conditions hold, or nil. Small ones are asked for first.
           def found(subjects, conditions)
-            unknowns = subjects.map { |subject| Proof::Vacuity::Limited.new(subject.owner, subject.fields) }
+            unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
             names = unknowns.flat_map(&:names)
             conditions += unknowns.flat_map(&:limits) + unknowns.flat_map { |one| one.short(Numbers::LONGEST) }
             numbers = subjects.flat_map do |subject|

@@ -1,0 +1,27 @@
+module Pinky
+  module Internal
+    class Proof
+      class FileWalks
+        MAX_COMBINATIONS: Integer
+
+        @solver: Prover::Solver
+
+        def initialize: (Prover::Solver solver) -> void
+        def operation: (singleton(Operation) operation) -> void
+        def listing: (singleton(Listing) listing) -> void
+        def flow: (singleton(Flow) flow) -> void
+
+        private
+
+        def combinations: (Array[Array[Symbol?]] lists) -> Array[Array[Symbol?]]
+        # escape: the fields are what stands for each value.
+        def sight_of: (FlowDeclaration::Plan plan, kind kind, Symbol name, Hash[Symbol, untyped] fields, Symbol? status) -> Object?
+        # escape: an input of a flow's own class, made without its checks, with what stands for each value.
+        def input_of: (FlowDeclaration::Plan plan, Hash[Symbol, untyped] values) -> untyped
+        def statuses: (kind kind) -> Array[Symbol?]
+        # escape: the block is given what stands for the values of each list of unknowns.
+        def walk: (Array[Unknowns] unknowns) { (*untyped) -> top } -> Array[Prover::Path]
+      end
+    end
+  end
+end

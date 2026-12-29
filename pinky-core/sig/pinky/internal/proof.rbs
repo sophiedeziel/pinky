@@ -68,6 +68,7 @@ module Pinky
       @aggregates: Array[kind]
       @operations: Array[singleton(Operation)]
       @flows: Array[singleton(Flow)]
+      @listings: Array[singleton(Listing)]
       @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
       @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
@@ -97,6 +98,8 @@ module Pinky
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
       def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
       def unproved: (gap gap) -> Step
+      def walk_for_files: () -> void
+      def unwalked?: (singleton(Operation) operation) -> bool
       def writing: (kind aggregate) -> Array[singleton(Operation)]
       def about: (kind aggregate) -> Array[rule]
       def step: (singleton(Operation) operation, rule rule) -> Step
