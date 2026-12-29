@@ -56,9 +56,9 @@ class CheckTest < Minitest::Test
   def test_an_app_whose_rules_hold_passes
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
-    assert_match(/^The check passed\. .*No contract file is written: /, said)
+    assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with the code\.$}, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
-    assert_equal %w[Rakefile Steepfile app app.rb sig test], Dir.children(@folder).sort
+    assert_equal %w[Rakefile Steepfile app app.rb contracts sig test], Dir.children(@folder).sort
   end
 
   PASSES = "sig/pinky/passes.rbs"
@@ -78,7 +78,7 @@ class CheckTest < Minitest::Test
     assert_match(/^The check failed: 1 problem, listed above\. Every rule passes\.\nNext: review the change in Problem 1, then run pnk check again\.\n\z/, said)
     assert_includes read(PASSES), "attr_reader bikes: Integer"
     assert_equal ["passes.rbs"], Dir.children(File.join(@folder, "sig/pinky"))
-    assert_code(0, /The check passed\. No/)
+    assert_code(0, %r{The check passed\. Updated contracts/passes\.json\.})
   end
 
   # Neither a check that finds something nor one without an answer writes.

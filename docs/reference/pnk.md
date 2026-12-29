@@ -6,7 +6,7 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
-| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's signatures. |
+| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
@@ -112,9 +112,42 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
 doesn't have, an app with nothing to check, a machine without Z3, a file in `sig/pinky/` that Pinky didn't write, where
-it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`, since what is behind it may be another app's,
-and two modules whose signatures would be in one file, such as `PDFExport` and `PdfExport`. That is refused with `MODULE`
-too, whichever two they are.
+it needs to write one, a `.json` file in `contracts/` that isn't a contract, a link in place of the folder `sig/`,
+`sig/pinky/` or `contracts/`, since what is behind it may be another app's, and two modules whose files would be the same,
+such as `PDFExport` and `PdfExport`. That is refused with `MODULE` too, whichever two they are.
+
+### The contracts it writes
+
+A **contract file** records what a module promises and how strongly: its calls with their limits and refusals, its rules
+with their levels, how far the search got, and more. A check that passes writes one per module, such as
+`contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the change.
+Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**A constant's value is recorded only when the code writes it out,** so that no key from the environment gets in:
+
+```ruby
+MOST_RIDES = 100
+MOST_GROUP_RIDES = MOST_RIDES * 10
+HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
+```
+
+```json
+{"name": "HELP_EMAIL", "value": "not written out in the code"},
+{"name": "MOST_GROUP_RIDES", "value": "1000"},
+{"name": "MOST_RIDES", "value": "100"}
+```
+
+- **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only. A
+  field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
+- **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
+- **A changed contract fails nothing.** The last lines name the files that are new, changed or removed.
+- **A check that finds a problem, has no answer, or finds signatures out of date writes no contract.**
+- **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file of a
+  module that is gone.
+- **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so take
+  the file of the other commit when a merge can't settle one, and run `pnk check` again.
+- **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
+- **When a file can't be written,** the exit code is 2, as for the signatures below.
 
 ### The signatures it writes
 
@@ -125,7 +158,7 @@ app declares to `sig/pinky/`, one file per module, in RBS, Ruby's format for the
 **Example:** in the app that `pnk new` creates, the first check ends with:
 
 ```text
-The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code. No contract file is written: this version of pnk doesn't write them yet.
+The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code. Created contracts/passes.json. Commit contracts/ with your code.
 ```
 
 After `field :holder, String` is added to `Pass`, every rule still passes, but the file is out of date. The check writes
@@ -186,12 +219,11 @@ proof there brings proved back.
 - **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
 - **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
-**It writes no contract file yet,** and `--json` isn't built yet
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0010](../../rfc/0010-types.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md),
-[RFC 0012](../../rfc/0012-search-bounds.md)
+[RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md)
 
 ## `pnk explain [MODULE]`
 

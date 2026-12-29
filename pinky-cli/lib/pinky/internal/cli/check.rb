@@ -67,8 +67,10 @@ module Pinky
           end
 
           signatures = SignatureFiles.new(name)
+          contracts = ContractFiles.new(name)
           verdict = Verdict.new(results(planned), unloaded)
           signatures.update(verdict)
+          contracts.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -155,3 +157,4 @@ require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
 require_relative "check/signature_files"
+require_relative "check/contract_files"

@@ -1,0 +1,35 @@
+module Pinky
+  module Internal
+    class Contract
+      class WrittenOut
+        # A number, a text or a list of those, or NOT.
+        type said = Object
+
+        MATH: Array[Symbol]
+        NOT: Object
+
+        @inside: String
+        @parsed: Hash[String, Array[Prism::ConstantWriteNode]]
+
+        def initialize: (String folder) -> void
+        def value: (::Module home, Symbol name, ?Array[[::Module, Symbol]] seen) -> said
+
+        private
+
+        def assigned: (::Module home, Symbol name) -> Prism::ConstantWriteNode?
+        def lines: (String file) -> Array[Prism::ConstantWriteNode]
+        def bodies: (Prism::Node? statements) -> Array[Prism::Node]
+        def read: (Prism::Node node, ::Module home, Array[[::Module, Symbol]] seen) -> said
+        def joined: (Array[Prism::Node] parts) -> said
+        def alone: (Prism::Node? body, ::Module home, Array[[::Module, Symbol]] seen) -> said
+        def all: (Array[Prism::Node] nodes, ::Module home, Array[[::Module, Symbol]] seen) -> said
+        def call: (Prism::CallNode node, ::Module home, Array[[::Module, Symbol]] seen) -> said
+        def place: (String path, ::Module home) -> [::Module, Symbol]?
+        def seen_from: (::Module home) -> Array[::Module]
+        def owner: (Array[::Module] modules, Symbol name) -> [::Module, Symbol]?
+        # escape: a constant may hold anything, also what is no Object.
+        def same?: (said said, untyped held) -> bool
+      end
+    end
+  end
+end

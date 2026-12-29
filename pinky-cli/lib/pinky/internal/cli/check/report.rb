@@ -120,15 +120,25 @@ module Pinky
                       "Next: correct Problem 1, then run pnk check again.#{after}"].join("\n")
             end
             # When every rule passes and a file can't be written, they were compared.
-            return ["The check has no answer.", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
+            return ["The check has no answer.#{created}", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
 
-            "The check passed#{to_look_at}.#{created} No contract file is written: this version of pnk doesn't write them yet."
+            "The check passed#{to_look_at}.#{created}#{recorded}"
           end
 
           # A missing file fails nothing, since it hid nothing (RFC 0010).
           def created
             files = @verdict.signatures&.created.to_a
             " Created #{list(files)}, for type checkers and editors. Commit #{Signatures::FOLDER}/ with your code." if files.any?
+          end
+
+          # What a reviewer has to look at. Nothing is said when no contract changed.
+          def recorded
+            files = @verdict.contracts
+            return unless files&.changed?
+
+            did = [*("created #{list(files.created)}" if files.created.any?), *("updated #{list(files.updated)}" if files.updated.any?),
+                   *("removed #{list(files.removed)}, since #{files.removed.size == 1 ? "its module is" : "their modules are"} gone" if files.removed.any?)]
+            " #{sentence(did.join("; "))}. #{files.stale? ? "Review what changed there, and commit" : "Commit"} #{Contract::Files::FOLDER}/ with your code."
           end
 
           # A reader mustn't take "passed" for "everything was tried".

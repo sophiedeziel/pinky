@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    class Contract
+      class Files
+        FOLDER: String
+
+        @folder: String
+        @files: ModuleFiles
+
+        def initialize: (String folder) -> void
+        def check: (Array[Pinky::Module] modules) -> Hash[String, String]
+        def update: (Array[Check] checks, Array[Pinky::Module] modules, whole: bool) -> ModuleFiles::Written
+
+        private
+
+        def known: (String path) -> [String, String]
+      end
+    end
+  end
+end

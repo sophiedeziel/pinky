@@ -1,0 +1,16 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class ContractFiles
+          @whole: bool
+          @modules: Array[Pinky::Module]
+          @files: Contract::Files
+
+          def initialize: (String? name) -> void
+          def update: (Verdict verdict) -> void
+        end
+      end
+    end
+  end
+end
