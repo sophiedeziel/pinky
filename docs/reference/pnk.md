@@ -141,7 +141,9 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
   A field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
 - **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
 - **A changed contract fails nothing.** The last lines name the files that are new, changed or removed.
-- **A check that finds a problem, has no answer, or finds signatures out of date writes no contract.**
+- **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
+  [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
+  passes and writes the contract.
 - **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
   of a module that is gone.
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
