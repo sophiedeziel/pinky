@@ -14,6 +14,10 @@ module Pinky
         def stale?: () -> bool
       end
 
+      class Unfinished < StandardError
+        def initialize: (Exception error, Array[String] done) -> void
+      end
+
       def self.write: (String folder) -> Written
       def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> Written
       def self.check_names: (Array[Pinky::Module] modules) -> void
@@ -22,7 +26,8 @@ module Pinky
       private def self.path: (Pinky::Module mod) -> String
       private def self.there?: (String file) -> bool
       private def self.ours?: (String file) -> bool
-      private def self.replace: (String file, String text) -> void
+      private def self.above: (String inside) -> Array[String]
+      private def self.replace: (String folder, Hash[String, String] texts, Array[String] removed) -> void
     end
   end
 end

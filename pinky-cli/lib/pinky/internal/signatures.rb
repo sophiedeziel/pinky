@@ -23,6 +23,13 @@ module Pinky
         def stale? = updated.any? || removed.any?
       end
 
+      # What stopped a run that had changed some files already, which it names: the next run finds nothing wrong with those.
+      class Unfinished < StandardError
+        def initialize(error, done)
+          super("#{error.message.delete_suffix(".")}. Before that, this run changed #{done.join(", ")}")
+        end
+      end
+
       # Loads the app in `folder` with Pinky.load_app, and brings its files up to date. Raises before it writes anything if
       # the app isn't declared whole. An app whose app.rb requires more than its modules is loaded by that file first:
       # loading it again here runs nothing twice.
@@ -41,8 +48,7 @@ module Pinky
         updated, created = wanted.keys.partition { |path| File.exist?("#{folder}/#{path}") }
         updated.reject! { |path| File.binread("#{folder}/#{path}") == wanted.fetch(path).b }
 
-        (created + updated).each { |path| replace("#{folder}/#{path}", wanted.fetch(path)) }
-        removed.each { |path| File.delete("#{folder}/#{path}") }
+        replace(folder, wanted.slice(*created, *updated), removed)
         Written.new(created:, updated:, removed:)
       end
 
@@ -54,9 +60,16 @@ module Pinky
         Internal.misdeclared "#{same.map(&:name).join(" and ")} would have their signatures in one file, #{path}", "rename one of them."
       end
 
-      # Raises if something that Pinky didn't write is where the file of one of these modules goes.
+      # Raises if something that Pinky didn't write is where the file of one of these modules goes. A folder that is a link
+      # leads to files that may be another app's, so nothing is written or removed through one.
       def self.check(folder, modules)
-        modules.map { |mod| path(mod) }.each do |path|
+        paths = modules.map { |mod| path(mod) }
+        link = [FOLDER, *paths.map { |path| File.dirname(path) }].flat_map { |inside| above(inside) }.find { |inside| File.symlink?("#{folder}/#{inside}") }
+        if link
+          Internal.misdeclared "#{link} is a link, and Pinky writes and removes files only in the app's own folders", "put a folder there in place of the link."
+        end
+
+        paths.each do |path|
           next if !there?("#{folder}/#{path}") || ours?("#{folder}/#{path}")
 
           Internal.misdeclared "#{path} isn't a file that Pinky wrote, and Pinky writes one there",
@@ -78,6 +91,10 @@ module Pinky
       def self.path(mod) = "#{FOLDER}/#{mod.name.to_s.split("::").map { |name| Names.snake(name) }.join("/")}.rbs"
       private_class_method :path
 
+      # `sig`, then `sig/pinky`, and so on.
+      def self.above(inside) = inside.split("/").then { |parts| parts.each_index.map { |last| parts.take(last + 1).join("/") } }
+      private_class_method :above
+
       # Also a link that leads nowhere.
       def self.there?(file) = File.exist?(file) || File.symlink?(file)
       private_class_method :there?
@@ -86,16 +103,23 @@ module Pinky
       def self.ours?(file) = File.file?(file) && !File.symlink?(file) && File.binread(file, MARK.bytesize) == MARK
       private_class_method :ours?
 
-      # The file is whole at every moment, also when the program is killed: the text is written beside it first, under a name
-      # that no type checker reads.
-      def self.replace(file, text)
-        FileUtils.mkdir_p(File.dirname(file))
-        beside = "#{file}.#{SecureRandom.hex(8)}.new"
+      # Every text is written beside its place first, under a name that no type checker reads, so what most often fails, such
+      # as a full disk, fails before any file has changed. And a file is whole at every moment, also when the program is killed.
+      def self.replace(folder, texts, removed)
+        # escape: an empty list doesn't say what it will hold.
+        done = [] #: Array[String]
+        beside = texts.to_h { |path, _| [path, "#{folder}/#{path}.#{SecureRandom.hex(8)}.new"] }
         begin
-          File.binwrite(beside, text)
-          File.rename(beside, file)
+          texts.each do |path, text|
+            FileUtils.mkdir_p(File.dirname("#{folder}/#{path}"))
+            File.binwrite(beside.fetch(path), text)
+          end
+          beside.each { |path, file| File.rename(file, "#{folder}/#{path}") and done << path }
+          removed.each { |path| File.delete("#{folder}/#{path}") and done << "#{path} (removed)" }
+        rescue SystemCallError => e
+          raise done.empty? ? e : Unfinished.new(e, done)
         ensure
-          FileUtils.rm_f(beside)
+          beside.each_value { |file| FileUtils.rm_f(file) }
         end
       end
       private_class_method :replace

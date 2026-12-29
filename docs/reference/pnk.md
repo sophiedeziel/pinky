@@ -110,8 +110,8 @@ number of inputs, which can take very long and a lot of memory. Ctrl-C stops it.
 holds, in the modules that flows link to it too. A search that finishes doesn't depend on it.
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a module that the app
-doesn't have, an app with nothing to check, a machine without Z3, and a file in `sig/pinky/` that Pinky didn't write, where
-it needs to write one.
+doesn't have, an app with nothing to check, a machine without Z3, a file in `sig/pinky/` that Pinky didn't write, where
+it needs to write one, and a link in place of the folder `sig/` or `sig/pinky/`: what is behind it may be another app's.
 
 ### The signatures it writes
 
@@ -144,7 +144,8 @@ Next: review the change in Problem 1, then run pnk check again.
   may then be out of date, and the check doesn't say so. Run `pnk check` without `MODULE` before Steep.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
-- **When a file can't be written,** such as in a folder without permission, the exit code is 2.
+- **When a file can't be written,** such as on a full disk, the exit code is 2. If some files had changed before that, the
+  message names them.
 - **No file is ever half written.** A run that is killed can leave one such as `passes.rbs.0123456789abcdef.new`, which you
   can remove.
 

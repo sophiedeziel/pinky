@@ -125,6 +125,45 @@ class CheckTest < Minitest::Test
     assert_equal "# Written by Pinky\n", read("elsewhere.rbs")
   end
 
+  # The next run finds nothing wrong with a file that this one changed, so this one has to name it.
+  def test_a_write_that_fails_changes_nothing_or_names_what_it_changed
+    linked(holds: "card.n >= 1")
+    FileUtils.mkdir_p(File.join(@folder, "sig/pinky"))
+    old = "# Written by Pinky, long ago\n"
+    files = %w[cards gone passes].map { |name| "sig/pinky/#{name}.rbs" }
+    { "binwrite" => [files, nil],
+      "rename" => [files.drop(1), "sig/pinky/cards.rbs"],
+      "delete" => [["sig/pinky/gone.rbs"], "sig/pinky/cards.rbs, sig/pinky/passes.rbs"] }.each do |step, (kept, changed)|
+      files.each { |file| write(file, old) }
+      fails = step == "delete" ? "gone" : "passes"
+      write("fail.rb", "File.singleton_class.prepend(Module.new { def #{step}(file, *) = file.include?(\"sig/pinky/#{fails}\") ? raise(Errno::ENOSPC) : super })\n")
+      said = assert_code(2, /can't be written: No space left on device/, env: { "RUBYOPT" => "-r#{@folder}/fail.rb" })
+
+      changed ? assert_includes(said, "Before that, this run changed #{changed}.\n") : refute_match(/Before that/, said)
+      assert_equal kept, files.select { |file| read(file) == old }, step
+      assert_equal files.map { |file| File.basename(file) }, Dir.children(File.join(@folder, "sig/pinky")).sort
+    end
+  end
+
+  # What is behind a link may be another app's.
+  def test_nothing_is_written_or_removed_through_a_folder_that_is_a_link
+    Dir.mktmpdir do |other|
+      FileUtils.mkdir_p("#{other}/pinky")
+      %W[#{other}/other.rbs #{other}/pinky/other.rbs].each { |file| File.write(file, "# Written by Pinky\n") }
+      { "sig/pinky" => other, "sig" => other }.each do |link, target|
+        FileUtils.rm_rf(File.join(@folder, "sig"))
+        FileUtils.mkdir_p(File.dirname(File.join(@folder, link)))
+        File.symlink(target, File.join(@folder, link))
+        [[], ["Passes"]].each do |asked|
+          out, err, code = check(*asked)
+          assert_equal [2, ""], [code, out]
+          assert_match(/\A#{link} is a link, .*\nNext: put a folder there/, err)
+        end
+      end
+      assert_equal %w[other.rbs pinky pinky/other.rbs], Dir.glob("**/*", base: other).sort
+    end
+  end
+
   def test_signatures_that_cannot_be_written_are_no_answer
     write("sig", "a file\n")
 
