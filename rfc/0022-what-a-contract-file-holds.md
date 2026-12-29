@@ -1,12 +1,13 @@
 # RFC 0022: Which constants a contract file records, and where the files go
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#224
 - **Amends:** RFC 0016 (which constants have their value in the contract file), RFC 0008 (the folder of the contract
   files is public, and which of their formats stay readable)
-- **History:** draft 2026-12-29 · discussion 2026-12-29
+- **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
+  accepted 2026-12-29 (merged as PR #224)
 
 ## Summary
 
