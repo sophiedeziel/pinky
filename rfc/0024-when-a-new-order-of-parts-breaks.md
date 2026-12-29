@@ -47,8 +47,8 @@ answer:
 | 2 passengers | `confirm_booking(booking_id: id, bikes: 9, meals: 0)` | `:full` | `:invalid_input` |
 | 7 passengers | `confirm_booking(booking_id: id, bikes: 0, meals: 0)` | ok | ok |
 
-So `pnk diff` says that it is breaking. The command isn't built yet. This is what the comparison behind it says, and
-the wording may change:
+So `pnk diff` says that it is breaking. The command isn't built yet. This is what the comparison behind it says, with
+the names of the parts shortened and three lines about other orders left out. The wording may change:
 
 ```text
 breaking    Crossings: confirm_booking: two of its parts that refuse with different codes changed places,
@@ -149,8 +149,8 @@ None. No app has a contract file yet.
 - **Orders of small sets of parts were compared,** with real calls on both sides: 2,592 pairs of orders with parts
   that ask different things of one value, and 3,080 without. With this rule, no pair where a call got another code
   went without a breaking line. When what is asked of a value was left out of the comparison, 32 of the 2,592 did. The
-  rule called 62 of the first and 84 of the second breaking where no call that was tried got another code. The script
-  and the counts are in #260.
+  rule called 62 of the first and 84 of the second breaking where no call that was tried got another code. The counts
+  are in #260.
 
 ## Grounding
 
