@@ -619,7 +619,7 @@ class ExplorationTest < Minitest::Test
         ->(a) { Table.new.compare_by_identity.has(a) },
         ->(a) { Names.new.compare_by_identity.has(a) },
         ->(a) { table.has(a) },
-        ->(a) { table.method(:key?).to_proc.call(a) },
+        ->(a) { table.method(:key?).call(a) },
         ->(a) { table.__send__(:fetch, a, 1) },
         ->(a) { Fiber.new { table[a] }.resume },
         ->(a) { Enumerator.new { |out| out << table.key?(a) }.next }

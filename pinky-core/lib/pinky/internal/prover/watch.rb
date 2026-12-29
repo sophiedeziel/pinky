@@ -219,7 +219,7 @@ module Pinky
         # Whether `called` and `called_elsewhere` can do anything at all for this call. Most calls can't, and every one of
         # them is seen, so they are told apart first (#93). Anything that either of those acts on must be let through here:
         # a name in NAMES, a class in OWNERS, a receiver that may look things up by identity, and every call after a `raise`
-        # or after another thread ended the walk. It runs none of the app's code.
+        # or after another thread ended the walk. It asks the object nothing: only Ruby's own classes are asked what it is.
         def matters?(walk, name, owner, object)
           return true if NAMES.key?(name) || OWNERS.key?(owner) || @raising_at || walk.ended_elsewhere?
 
