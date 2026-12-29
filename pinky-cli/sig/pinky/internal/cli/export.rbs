@@ -11,6 +11,7 @@ module Pinky
         private def self.modules: () -> Array[::Module & Pinky::Module]
         private def self.find: (String name) -> kind
         private def self.refuse_inside_app: (String folder, String name, String home) -> void
+        private def self.inside_app?: (String folder) -> bool
         private def self.nearest: (String path) -> Pathname
         private def self.refuse: (Array[String] files, String name) -> void
         private def self.exists: (String file, String name, ?String? alone) -> Failure
@@ -19,8 +20,8 @@ module Pinky
         private def self.full: (String path) -> String
         private def self.written_by_pinky: () { () -> TLA::Export } -> TLA::Export
         private def self.write: (String folder, Hash[String, String] files, String name) -> void
-        private def self.create: (String file, String text, Hash[String, File::Stat] made) -> bool
-        private def self.take_away: (String path, File::Stat stat, String text, bool whole) -> bool
+        private def self.create: (String file, String text, Array[String] made) -> bool
+        private def self.link: (String beside, String path, String file) -> void
         private def self.report: (Array[String] files, TLA::Export export) -> void
       end
     end

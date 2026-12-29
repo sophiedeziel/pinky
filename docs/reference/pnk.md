@@ -267,6 +267,9 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   ```
 
 - a folder inside `app/`, where Pinky loads every file: the app wouldn't load with a spec there;
+- a folder on a disk that can't make hard links. Each file is written whole under another name first, such as
+  `Crossings.tla.0123456789abcdef.new`, and then linked, so that a file saved meanwhile is never written over. A run that is killed
+  can leave that other file, which you can remove;
 - a bundle without `pinky-tla`, or a machine without Z3;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
