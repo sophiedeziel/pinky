@@ -7,7 +7,8 @@
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24, and after the second round, 2026-12-24) · accepted 2026-12-24 (merged in da0e662, PR #1) ·
   amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
-  amended 2026-12-25 by RFC 0015 (the established names)
+  amended 2026-12-25 by RFC 0015 (the established names) ·
+  amended 2026-12-29 by RFC 0018 (before 1.0, a new feature bumps the minor version)
 
 ## Summary
 
@@ -53,10 +54,12 @@ An RFC is needed for:
   runtime;
 - a change to **this process**.
 
-No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests,
-and bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
+No RFC is needed for internal refactors, performance work that changes nothing observable, documentation, tests, and
+bug fixes that restore documented behaviour. These are issues and plain PRs. A fix that restores a documented
 guarantee ships the same way, but it still goes through Pinky's CI and gets a line under Fixed in the changelog,
-because an app may have come to depend on the bug.
+because an app may have come to depend on the bug. Before 1.0, when it lowers a level that was wrong or makes a check
+that passed fail, it has a line under Breaking too, and it still needs no RFC and no deprecation, unless it
+also lowers a level that was right (RFC 0018).
 
 When in doubt, it needs one. A PR that should have been an RFC is closed with a pointer to this section.
 
@@ -157,13 +160,16 @@ RFC and passes the same CI as every other framework PR.
 
 - **One version for every library in the monorepo**, tagged `vX.Y.Z` on `main`. An app built on Pinky either pins a
   released tag through Bundler or tracks `main`.
-- **Semantic versioning.** Before 1.0, a breaking change bumps the minor version (0.y.0) and anything else the
-  patch. From 1.0, a breaking change bumps the major version, and there should be very few.
+- **Semantic versioning.** Before 1.0, a breaking change, a new feature or a deprecation bumps the minor version
+  (0.y.0), and only a fix bumps the patch (RFC 0018). From 1.0, a breaking change bumps the major version, and there
+  should be very few.
 - **A release is a tag on a green `main`**: every library's checks pass, and so do the checks and proofs of Pinky's own
   example apps. The maintainer tags when there is something worth releasing; there is no fixed cadence.
 - **`CHANGELOG.md`** lists each release under Breaking, Deprecated, Added and Fixed. Each line links its RFC or PR.
   Every weakened guarantee is listed under Breaking. So is a weaker promise of the store, or a change to how a call is
-  judged or decided again, even when no contract changes. A release with a breaking change has an **Upgrading** section:
+  judged or decided again, even when no contract changes. Before 1.0, a minor release after the first that breaks
+  nothing says "No breaking changes". A change to a provisional format (RFC 0008) always has a line under Fixed that
+  says what to regenerate or change (RFC 0018). A release with a breaking change has an **Upgrading** section:
   the steps, in order, with the codemod to run. It covers every removal since the oldest version that still had the old
   form, so upgrading across several releases at once is one page to read.
 - **Announcing:** the GitHub release carries the changelog section, and the maintainer tells the lead of every app
@@ -197,7 +203,7 @@ An app that lowers its own rule records that choice in its own code, which tells
 1. **Announce.** The accepted RFC lists the change under Contract changes, with its Migration path.
 2. **Deprecate.** The new form ships beside the old one, compatibly. The old one is marked deprecated: in
    development and test it warns once per process, with a `Next:` line saying what to change. The release notes
-   say so.
+   say so. A patch release never deprecates anything (RFC 0018).
 3. **Remove.** The old form is removed at least two minor releases after the one that deprecated it; patch
    releases don't count. Before 1.0 the removal ships in a minor release, from 1.0 in a major one. Using a removed
    form fails with a clear error that names the version that removed it and gives the `Next:` step.
@@ -280,9 +286,9 @@ None: there is no code and no app yet.
 3. **Fixed comment periods** (for example a minimum and a maximum number of days per state). Declined: a deadline
    doesn't make feedback better. Sophie merges when she is satisfied that the comments are addressed, and reviewers
    help by marking their final comment.
-4. **One release between deprecation and removal.** Faster for the framework, but an app that pins a tag and skips a
-   release could miss the warning entirely. Two minor releases, with the removal error and the Upgrading section,
-   make that rare and tell the app what to do when it happens.
+4. **Removal in the first minor release after the deprecation.** Faster for the framework, but an app that pins a tag
+   and skips a release could miss the warning entirely. Two minor releases, with the removal error and the Upgrading
+   section, make that rare and tell the app what to do when it happens.
 
 ## Unresolved questions
 
