@@ -44,6 +44,9 @@ class ConnectionTest < Minitest::Test
 
   OF_PASSES = File.read("#{SPECS}/Crossings.tla")[/^Environment ==\n(.*?)^  .. Neighbours_change/m, 1]
 
+  NEIGHBOURS = /^  \\E crew_member_ids .*?(?=^      .. UNCHANGED)/m
+  ONE_NEIGHBOUR = "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"
+
   # Written in another way, and right.
   RIGHT = {
     "as the export writes it" => [],
@@ -55,7 +58,7 @@ class ConnectionTest < Minitest::Test
     "two ways to go, each whole" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ (sailing' = sailing @@ (sailing_id :> [aboard |-> 0]) \\/ sailing' = sailing @@ (sailing_id :> [aboard |-> 1]))\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>"]],
     "the calls of Passes in a definition of their own" => [[/^  .*Passes_Note\(pass_id, about_id\)\n/, ""], [/^  .*Passes_Renew\(pass_id, rides\)\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [/^  .*Passes_Sell\(pass_id, holder_id\)\n/, ""],
                                                             ["\nEnvironment ==\n", "\nOf_passes ==\n#{OF_PASSES}\nEnvironment ==\n  \\/ Of_passes\n"]],
-    "one neighbour at a time" => [[/^  \\E crew_member_ids .*?(?=^      .. UNCHANGED)/m, "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"]]
+    "one neighbour at a time" => [[NEIGHBOURS, ONE_NEIGHBOUR]]
   }.freeze
 
   # Each has what is planted in Crossings, what the answer has to name, and what is planted in Passes.
@@ -129,6 +132,10 @@ class ConnectionTest < Minitest::Test
     "neighbours with no ids" => [[["SUBSET Crew_MemberIds", "SUBSET {}"]], /Neighbours_change changes crew_member in another form: write/],
     "neighbours with a record that can't be" => [[["status: {\"active\", \"left\"}", "status: {}"]], /Neighbours_change changes crew_member in another form: write/],
     "neighbours that lose their records" => [[["new_crew_member @@ crew_member", "new_crew_member"]], /Neighbours_change changes crew_member in another form: write/],
+    "neighbours that take the records of another aggregate" => [[["new_crew_member @@ crew_member", "new_crew_member @@ passes_holder"]], /Neighbours_change changes crew_member in another form: write/],
+    "one neighbour at a time, and only from elsewhere" => [[[NEIGHBOURS, ONE_NEIGHBOUR.sub("Crew_MemberIds", "Crew_MemberIds_elsewhere")]], /Neighbours_change changes crew_member in another form: write/],
+    "neighbours whose holder can only be a pass" => [[["holder_id \\in AnyId_given \\cup crew_member_ids", "holder_id \\in Passes!PassIds_given \\cup crew_member_ids"]], /Neighbours_change has a condition that isn't about the new records/],
+    "neighbours with a rule for more ids than change" => [[["\\A member_id \\in crew_member_ids", "\\A member_id \\in Crew_MemberIds"]], /Neighbours_change has a condition that isn't about the new records/],
     "neighbours that take from an empty set too" => [[["\\E crew_member_ids \\in SUBSET Crew_MemberIds :", "\\E crew_member_ids \\in SUBSET Crew_MemberIds, none \\in {} :"]], /Neighbours_change takes a value from a set that no change uses/],
     "a rule that isn't written, and is false" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", FALSE)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
     "a rule that isn't written, and says something" => [[["NotFollowed(\"app/crew.rb:12\", TRUE)", "NotFollowed(\"app/crew.rb:12\", sailing = <<>>)"]], /Neighbours_change has a NotFollowed that isn't NotFollowed\("where", TRUE\)/],
@@ -225,6 +232,7 @@ class ConnectionTest < Minitest::Test
 
     assert_nil checked.call
     assert_no_answer(/passes_letter is no aggregate of Passes/) { checked.call(definitions: read.root.definitions.reject { |one| one.name == "Outside" }) }
+    assert_no_answer(/it EXTENDS CrossingsRequirements, which declares sailing, passes_letter/) { checked.call(extends: ["CrossingsRequirements"]) }
     needs = read.root.instances.fetch(0)
     swapped = needs.class.new(**needs.to_h, with: needs.with.merge("sailing" => needs.with.fetch("passes_letter")))
     assert_no_answer(/CrossingsRequirements is given passes_letter for sailing, and it should be sailing/) { checked.call(instances: [swapped]) }
