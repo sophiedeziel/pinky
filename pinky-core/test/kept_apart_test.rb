@@ -100,6 +100,68 @@ class KeptApartTest < Minitest::Test
                  [broken, kept].map { |found| ["never negative", "the machine status"].map { |sentence| level_of(found, sentence) } }
   end
 
+  # The prover can't follow Bump's guard, so only the search shows that the fourth step fails, from n = 2 and from no other
+  # state of that run (found by storefront). With the twin's guard, no step fails.
+  def test_a_run_that_fails_is_judged_from_the_state_before_its_last_step
+    failing, sound = [8, 2].map do |bits|
+      mod = app(:make, :bump, events: { Made: [], Bumped: [] }) do |made:, bumped:|
+        counter = an_aggregate(:Counter) do
+          field :n, Integer, min: 0, max: 2
+          invariant("not negative", accept: :runtime, because: "it is only a trial") { |c| c.n >= 0 }
+          evolve { creates(made) { |_| new(n: 0) }; on(bumped) { |c, _| c.with(n: c.n + 1) } }
+        end
+        an_operation(:Make) { creates counter; emits made; define_method(:decide) { |_| [made.new] } }
+        an_operation(:Bump) do
+          changes counter
+          emits bumped
+          requires("few bits", refusal: :big) { |c, _| c.n.bit_length < bits }
+          define_method(:decide) { |_, _| [bumped.new] }
+        end
+      end
+      Pinky::Internal::Proof.run(mod)
+    end
+
+    assert_equal [[:counterexample, 2]], findings(failing.claims.first).map { |found| [found.kind, found.state.n] }
+    assert_empty findings(sound.claims.first)
+    assert_equal [false, true], [failing, sound].map { |result| result.levels.rules.first.pass? }
+  end
+
+  # A flow makes two counters, of 0 and of `second`. Only a bump from 2 fails, and only the search shows it, as above.
+  def self.pair(second)
+    Module.new do
+      made = const_set(:Made, Class.new(Pinky::Event) { field :n, Integer })
+      bumped = const_set(:Bumped, Class.new(Pinky::Event))
+      counter = const_set(:Counter, Class.new(Pinky::Aggregate) {
+        field :n, Integer, min: 0, max: 2
+        invariant("not negative", accept: :runtime, because: "it is only a trial") { |c| c.n >= 0 }
+        evolve { creates(made) { |event| new(n: event.n) }; on(bumped) { |c, _| c.with(n: c.n == 2 ? 3 : c.n) } }
+      })
+      low, high = { Low: 0, High: second }.map do |name, n|
+        const_set(name, Class.new(Pinky::Operation) { creates counter; emits made; define_method(:decide) { |_| [made.new(n:)] } })
+      end
+      const_set(:Bump, Class.new(Pinky::Operation) {
+        changes counter
+        emits bumped
+        requires("few bits", refusal: :big) { |c, _| c.n.bit_length < 8 }
+        define_method(:decide) { |_, _| [bumped.new] }
+      })
+      const_set(:Both, Class.new(Pinky::Flow) { part low, counter_id: :low_id; part high, counter_id: :high_id })
+      extend Pinky::Module
+      exposes :both, :bump
+      exposes :low, :high, to: :flows
+    end
+  end
+  PairThatFails = pair(2)
+  PairThatHolds = pair(1)
+
+  def test_a_run_that_fails_is_judged_from_the_state_of_the_aggregate_that_failed
+    failing, sound = [PairThatFails, PairThatHolds].map { |mod| Pinky::Internal::Proof.run(mod) }
+
+    assert_equal [[:counterexample, 2]], findings(failing.claims.first).map { |found| [found.kind, found.state.n] }
+    assert_empty findings(sound.claims.first)
+    assert_equal [false, true], [failing, sound].map { |result| result.levels.rules.first.pass? }
+  end
+
   # Only another aggregate is ever created.
   def test_the_creation_of_one_aggregate_never_stands_for_that_of_another
     lost, made = [false, true].map do |created|
@@ -277,6 +339,56 @@ class KeptApartTest < Minitest::Test
     end
 
     assert_equal %i[runtime proved], [unborn, born]
+  end
+
+  # A flow makes a Tag and then a Thing, and its own rule raises. The run ended there, so it says nothing of the Thing's rule.
+  # The prover can't follow that rule, so it rests on the search alone.
+  module Parcels
+    extend Pinky::Module
+    exposes :make, :both, :other
+
+    class Made < Pinky::Event
+      field :n, Integer
+    end
+
+    class Tag < Pinky::Aggregate
+      field :n, Integer
+      evolve { creates(Made) { |event| new(n: event.n) } }
+    end
+
+    class Thing < Pinky::Aggregate
+      field :n, Integer
+      invariant("short", accept: :searched, because: "it is only a trial") { |thing| thing.n.bit_length < 200 }
+      evolve { creates(Made) { |event| new(n: event.n) } }
+    end
+
+    class Apart < Pinky::Aggregate
+      field :n, Integer
+      invariant("short too", accept: :searched, because: "it is only a trial") { |apart| apart.n.bit_length < 200 }
+      evolve { creates(Made) { |event| new(n: event.n) } }
+    end
+
+    { Make: Thing, MakeTag: Tag, Other: Apart }.each do |name, kind|
+      const_set(name, Class.new(Pinky::Operation) {
+        creates kind
+        emits Made
+        input { field :n, Integer, min: 0, max: 1 }
+        define_method(:decide) { |input| [Made.new(n: input.n)] }
+      })
+    end
+    exposes :make_tag, to: :flows
+
+    class Both < Pinky::Flow
+      part MakeTag, n: :tag
+      part Make
+      ensures("it is told") { |_before, _after, input| input.n == 1 ? raise("boom") : true }
+    end
+  end
+
+  def test_an_error_in_a_flow_counts_against_the_aggregates_of_its_parts_alone
+    rules = levels(Parcels).rules.select { |rule| rule.sentence.start_with?("short") }
+
+    assert_equal [["short", :runtime, false], ["short too", :searched, true]], rules.map { |rule| [rule.sentence, rule.level, rule.pass?] }.sort
   end
 
   # Both have a status closed, and only the door is ever closed.
