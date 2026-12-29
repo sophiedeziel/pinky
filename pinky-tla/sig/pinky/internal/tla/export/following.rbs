@@ -1,0 +1,123 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        type condition = Prover::Term::Application | InStatus | SameStatus
+        # escape: a tree ends with what its maker keeps: true and false, a value, or a whole effect. Steep can't tell which one.
+        type tree = untyped
+        type statuses = Array[Symbol?]
+
+        class Choice < Data
+          attr_reader condition: condition
+          attr_reader yes: tree
+          attr_reader no: tree
+
+          def self.new: (condition: condition, yes: tree, no: tree) -> instance
+        end
+
+        class InStatus < Data
+          attr_reader owner: String
+          attr_reader statuses: Array[Symbol]
+
+          def self.new: (owner: String, statuses: Array[Symbol]) -> instance
+        end
+
+        class SameStatus < Data
+          attr_reader owner: String
+          attr_reader other: String
+
+          def self.new: (owner: String, other: String) -> instance
+        end
+
+        class Unfollowed < Data
+          attr_reader where: String
+          attr_reader reason: String
+
+          def self.new: (where: String, reason: String) -> instance
+        end
+
+        class Text < Data
+          attr_reader value: String
+
+          def self.new: (value: String) -> instance
+        end
+
+        class Subject < Data
+          attr_reader owner: String
+          attr_reader kind: singleton(Value)
+          attr_reader statuses: statuses
+
+          def self.new: (owner: String, kind: singleton(Value), statuses: statuses) -> instance
+          def self.state: (String owner, kind aggregate, ?statuses statuses) -> Subject
+          def self.input: (singleton(Input) input) -> Subject
+          def self.statuses: (kind aggregate) -> statuses
+          def fields: () -> Array[Field]
+          def aggregate: () -> kind?
+          # escape: what stands for a value has the methods of an Integer, a String or an Id, as the app's code expects.
+          def within?: (Hash[Symbol, untyped] values) -> bool
+          def make: (Hash[Symbol, top] values, Symbol? status) -> Value
+        end
+
+        module Tree
+          # escape: as for tree.
+          def self.leaves: (tree tree) -> Array[untyped]
+          def self.conditions: (tree tree) -> Array[condition]
+          def self.map: (tree tree) { (tree leaf) -> tree } -> tree
+        end
+
+        class Following
+          MAX_PATHS: Integer
+          MAX_STATUSES: Integer
+          WHICH: Symbol
+          OUTSIDE: Object
+          TRUE: Prover::Term::Application
+          FALSE: Prover::Term::Application
+          IMPOSSIBLE: Unfollowed
+
+          class Result < Data
+            attr_reader owners: Array[String]
+            attr_reader trees: Hash[statuses, tree]
+
+            def self.new: (owners: Array[String], trees: Hash[statuses, tree]) -> instance
+            def tree: () -> tree
+            def holds: (statuses statuses) -> Prover::term
+
+            private
+
+            def same_status: (Hash[statuses, tree] trees) -> Choice?
+            def join: (Array[String] owners, Hash[statuses, tree] trees) -> tree
+          end
+
+          @solver: Prover::Solver
+          @folder: String
+          @impossible: Hash[Array[Prover::term], bool]
+
+          def self.term: (tree tree) -> Prover::Term::Application
+          def self.question: (Prover::term condition) -> Prover::Term::Application
+          def self.settle: (Prover::SymbolicInteger which, Range[Integer] range) -> Integer
+          def self.settled: (Array[Prover::term] conditions, Range[Integer] range) -> Integer
+
+          def initialize: (Prover::Solver solver, String folder) -> void
+          # escape: the block is the app's code, and is given what stands for its values.
+          def follow: (Array[Subject] subjects, place: String, ?limited: bool, ?knowing: ^(statuses) -> Array[Prover::term], ?result: ^(untyped) -> tree) { (*untyped) -> top } -> Result
+          def written: (String place) -> String
+
+          private
+
+          def too_many: (Array[Subject] subjects, String place) -> Prover::NoTranslation?
+          def combine: (Array[statuses] lists) -> Array[statuses]
+          # escape: as for follow.
+          def explore: (Array[Subject] subjects, Array[Proof::Vacuity::Limited] unknowns, Array[statuses] combinations, bool limited) { (*untyped) -> top } -> Array[Array[Prover::Path]]
+          # escape: as for follow.
+          def grow: (Array[Prover::Path] paths, Integer depth, String place, ^(untyped) -> tree result) -> tree
+                  # escape: as for follow.
+          def outcome: (Prover::outcome outcome, String place, ^(untyped) -> tree result) -> tree
+          def unfollowed: (Prover::NoTranslation gap, String place) -> Unfollowed
+          def prune: (tree tree, Array[Prover::term] known, Array[Prover::term] knowing) -> tree
+          def related: (Prover::term asked, Array[Prover::term] known) -> Array[Prover::term]
+          def impossible?: (Array[Prover::term] conditions) -> bool
+        end
+      end
+    end
+  end
+end

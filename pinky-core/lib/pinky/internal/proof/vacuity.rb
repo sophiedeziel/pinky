@@ -31,7 +31,6 @@ module Pinky
 
           def allowed?(_field, _integer) = true
         end
-        private_constant :Limited
 
         # How long the app's code may run to show that one guard can refuse. Without the guard it gets values that it was
         # never written for, and may not end: then nothing is shown, and the finding stays.

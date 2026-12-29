@@ -1,0 +1,91 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Values
+          type value = Integer | String | Named
+
+          class Value < Data
+            attr_reader value: value
+            attr_reader rank: Integer
+            attr_reader past: String?
+            attr_reader asked: Array[String]
+
+            def self.new: (value: value, rank: Integer, ?past: String?, ?asked: Array[String]) -> instance
+            def initialize: (value: value, rank: Integer, ?past: String?, ?asked: Array[String]) -> void
+            def missed: () -> Array[String]
+          end
+
+          class Named < Data
+            attr_reader name: String
+
+            def self.new: (name: String) -> instance
+            def to_s: () -> String
+          end
+
+          class Near < Data
+            attr_reader tried: Integer
+            attr_reader real: Integer?
+
+            def self.new: (tried: Integer, real: Integer?) -> instance
+          end
+
+          class Judge < Data
+            attr_reader name: String
+            attr_reader tree: tree
+
+            def self.new: (name: String, tree: tree) -> instance
+          end
+
+          class Hints < Data
+            attr_reader at: Array[Prover::Term::Application]
+            # escape: the values of a field, whose type says which they are. For an id, they are the aggregates that it can name.
+            attr_reader examples: Array[untyped]
+            attr_reader judges: Array[Judge]
+
+            # escape: as for examples.
+            def self.new: (at: Array[Prover::Term::Application], examples: Array[untyped], judges: Array[Judge]) -> instance
+            def +: (Hints other) -> Hints
+          end
+
+          REFUSED: Integer
+          OTHER: String
+          NONE: Hints
+
+          @numbers: Numbers
+          @ids: Array[[kind, String, String]]
+
+          def self.about: (Array[tree] trees, String owner, Field field) -> Array[Prover::Term::Application]
+          # escape: as for Hints#examples.
+          def self.often: (Array[untyped] values) -> Array[untyped]
+          def self.same?: (Prover::Term::Application asked) -> bool
+          private def self.only?: (Prover::term term, Symbol name) -> bool
+          def self.judges: (Hash[String, tree] trees, String owner, Field field) -> Array[Judge]
+          private def self.about_alone: (tree tree, Symbol name) -> tree
+          private def self.alone: (Prover::Term::Application term, Symbol name) -> Prover::Term::Application
+          def self.rewritten: (Prover::Term::Application term) { (Prover::Term::Unknown | Prover::Term::Constant leaf) -> Prover::term } -> Prover::Term::Application
+
+          def initialize: (Numbers numbers, Array[[kind, String, String]] ids) -> void
+          def of: (Scope::Constant constant) -> Array[Value]
+          def no_other: (Scope::Constant constant, Array[Value] values) -> Array[String]
+          def never_refuse: (Scope::Constant constant, Array[Value] values) -> Array[String]
+
+          private
+
+          def ranked: (Array[Value] values) -> Array[Value]
+          def allowed: (Array[Value] values, Scope::Constant constant) -> Array[Value]
+          def with_refused: (Array[Value] values, Scope::Constant constant) -> Array[Value]
+          def refuses?: (Judge judge, value value) -> bool
+          def come_to?: (Prover::Term::Application asked, value value) -> bool
+          def smaller: (Prover::Term::Application term, bool lengths) -> Prover::Term::Application
+
+          def ids: (Scope::Constant constant) -> Array[Value]
+          def integers: (Scope::Constant constant) -> Array[Value]
+          def near: (Scope::Constant constant, bool lengths) -> Array[Near]
+          def texts: (Scope::Constant constant) -> Array[Value]
+          def long: (Integer length) -> String
+        end
+      end
+    end
+  end
+end
