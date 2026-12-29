@@ -8,6 +8,10 @@ module Pinky
       # Each rule has a walk of its own. So one that the prover can't follow stops no other walk, and a step that breaks two
       # rules is found for both. The other rules then read searched at most (Leveling#elsewhere).
       class Induction
+        # The file of Pinky's where `machine` makes a status reader, named as Ruby names it for what it defines.
+        MADE_IN = Aggregate.method(:machine).source_location&.first
+        private_constant :MADE_IN
+
         # How many states are compared in one question.
         BATCH = 500
 
@@ -48,9 +52,11 @@ module Pinky
             fields = @state.symbolic(integers.first(@state.names.size)) or return true
             before = Proof.state(@operation.aggregate, fields, @status)
             # A call that the status guard refuses reaches no other guard and no `decide`, so no rule can break, whatever
-            # the invariants say of the state: they aren't asked, which is most of what a walk costs (#125). It is the
-            # guard itself that is asked, as production asks it, so it doesn't matter how the app reads a status.
-            return true if refused?(before)
+            # the invariants say of the state: they aren't asked, which is most of what a walk costs (#125). The guard
+            # itself is asked, as production asks it. It is asked first only for the reader that Pinky wrote: one of the
+            # app's own may raise on a state that the invariants exclude, or answer by what an invariant did before it, so
+            # there the invariants come first, as when production stores a state and then judges a call.
+            return true if own_reader? && Transition.new(@operation).refuses?(before)
             return true unless @assumed.allow?(before)
           end
 
@@ -60,14 +66,16 @@ module Pinky
           !(outcome.is_a?(Transition::Broken) && outcome.rule.equal?(@rule))
         end
 
-        # Whether the status guard refuses the call from this state. It is asked before the invariants are, so also of a
-        # state that they exclude, which an app's own status reader may not expect. When it raises, whatever it raises, they
-        # are asked first, and the guard is asked again with the call. A walk that the prover stopped stays stopped, since the
-        # walk remembers why.
-        def refused?(before)
-          Transition.new(@operation).refuses?(before)
-        rescue Violation, Run::Failure
-          false
+        # Whether a state's status is read by the reader that `machine` made, which only gives what the machine wrote: one
+        # made in the same file as `machine` itself, so not one that the app defines, prepends or makes with an
+        # `attr_reader` of its own, and reached by Ruby's own `public_send`, as Machine#status_of reaches it. A mistake here
+        # only picks which question comes first.
+        def own_reader?
+          aggregate = @operation.aggregate
+          machine = aggregate.machine or return false
+
+          aggregate.public_method_defined?(machine.name) && aggregate.instance_method(:public_send).owner == Kernel &&
+            aggregate.instance_method(machine.name).source_location&.first == MADE_IN
         end
 
         # What one path shows: a finding, the reason why the prover can't say, or nil when nothing goes wrong on it.

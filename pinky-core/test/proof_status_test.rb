@@ -4,7 +4,8 @@ require "minitest/autorun"
 require "pinky/internal/proof"
 
 # Where the status guard refuses a call, the proof asks no invariant of the state (#125; RFC 0004, RFC 0007). The call never
-# reaches another guard or `decide` there, so no rule can break. The guard is asked as production asks it.
+# reaches another guard or `decide` there, so no rule can break. The guard is asked as production asks it, and first only
+# where Pinky wrote the status reader.
 class ProofStatusTest < Minitest::Test
   # A door that only opens when shut.
   def self.gate(more: proc {}, through_a_flow: false)
@@ -111,6 +112,11 @@ class ProofStatusTest < Minitest::Test
       when :public_send then box.class_eval { define_method(:public_send) { |name, *rest| name == :status ? :open : super(name, *rest) } }
       when :one_value then box.class_eval { remove_method(:status) && define_method(:status) { @status == :closed && n == 1 ? :open : @status } }
       when :untranslated then box.class_eval { remove_method(:status) && define_method(:status) { n.bit_length < 64 ? @status : :open } }
+      when :raising_with_a_field
+        box.invariant("at most 100") { |one| one.n <= 100 }
+        box.class_eval { remove_method(:status) && define_method(:status) { n > 100 ? raise(ArgumentError, "a box of #{n}") : @status } }
+      when :raising_where_allowed
+        box.class_eval { remove_method(:status) && define_method(:status) { n == 3 ? raise("no such box") : @status } }
       when :raising, :exiting
         box.invariant("not negative") { |one| one.n >= 0 }
         ends = shape == :raising ? proc { raise "no such box" } : proc { exit }
@@ -145,12 +151,64 @@ class ProofStatusTest < Minitest::Test
 
   # Production never stores a state that breaks an invariant, so a reader may well raise on one.
   def test_a_reader_that_raises_on_a_state_the_invariants_exclude_shows_nothing
-    %i[raising exiting].each do |shape|
+    %i[raising exiting raising_with_a_field].each do |shape|
       result = Pinky::Internal::Proof.run(self.class.box(shape))
 
       assert_empty result.claims.flat_map { |claim| claim.steps.flat_map(&:findings) }, shape.to_s
       assert result.claims.all?(&:proved?), shape.to_s
     end
+  end
+
+  # No invariant excludes 3, so production can have the box, and the call raises there.
+  def test_a_reader_that_raises_where_production_goes_is_not_proved
+    refute_predicate claim(self.class.box(:raising_where_allowed), "small"), :proved?
+  end
+
+  # An invariant leaves something behind that the reader goes by. Production asks the invariants when it stores a state, so
+  # the closed box is read as open there. Found by chirp.
+  def self.hot
+    Module.new do
+      opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
+      closed = const_set(:Closed, Class.new(Pinky::Event))
+      pushed = const_set(:Pushed, Class.new(Pinky::Event))
+      box = const_set(:Box, Class.new(Pinky::Aggregate) {
+        field :n, Integer
+        machine(:status, refusal: :wrong) do
+          on opened, to: :open
+          on closed, from: :open, to: :closed
+          on pushed, from: :open
+        end
+        remove_method(:status)
+        define_method(:status) { $hot_box && @status == :closed ? :open : @status }
+        invariant("small") { |one| ($hot_box = one.n == 7) || true }
+        evolve do
+          creates(opened) { |event| new(n: event.n) }
+          on(closed) { |one, _| one }
+          on(pushed) { |one, _| one }
+        end
+      })
+      const_set(:Open, Class.new(Pinky::Operation) {
+        creates box
+        emits opened
+        input { field :n, Integer, min: 0, max: 100 }
+        define_method(:decide) { |input| [opened.new(n: input.n)] }
+      })
+      const_set(:Close, Class.new(Pinky::Operation) { changes box; emits closed; define_method(:decide) { |_, _| [closed.new] } })
+      const_set(:Push, Class.new(Pinky::Operation) {
+        changes box
+        emits pushed
+        ensures("a closed box is not pushed") { |before, _, _| before.instance_variable_get(:@status) != :closed }
+        define_method(:decide) { |_, _| [pushed.new] }
+      })
+      extend Pinky::Module
+      exposes :open, :close, :push
+    end
+  end
+
+  def test_a_reader_that_goes_by_what_an_invariant_did_is_read_after_it
+    refute_predicate claim(self.class.hot, "a closed box is not pushed"), :proved?
+  ensure
+    $hot_box = nil
   end
 
   # The app writes a status through its own `instance_variable_set`, which swaps the two. Production's door is open after
