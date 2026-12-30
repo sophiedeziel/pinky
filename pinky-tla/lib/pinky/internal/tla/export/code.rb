@@ -85,22 +85,11 @@ module Pinky
             end
           end
 
-          # Each postcondition of a flow, about any states of what it touches. `seen` has a Seen for each name that its rules know
+          # Each postcondition of a flow, about any of the states that it asks for. `seen` has a Seen for each name that its rules know
           # an aggregate by. A name in `split` may stand for two aggregates.
           def flow_postconditions(flow, seen, split)
-            plan = flow.plan
-            states = seen.values.flat_map(&:states)
-            hidden = plan.sights.select { |_, sight| sight.hidden? }.keys
-            shown = seen.except(*hidden, *split)
-            flow.postconditions.to_h do |rule|
-              found = @following.follow([*states, Subject.input(plan.input)], place: place(rule)) do |*given|
-                by_owner = states.map(&:owner).zip(given).to_h
-                before = shown.to_h { |name, one| [name, plan.sights.fetch(name).of(by_owner[one.before])] }
-                after = shown.to_h { |name, one| [name, plan.sights.fetch(name).of(by_owner[one.after])] }
-                rule.holds?(Internal::Seen.new(before, hidden, split), Internal::Seen.new(after, hidden, split), given.last)
-              end
-              [rule, found]
-            end
+            hidden = flow.plan.sights.select { |_, sight| sight.hidden? }.keys
+            flow.postconditions.to_h { |rule| [rule, follow_flow_rule(flow.plan, rule, seen.except(*hidden, *split), hidden, split)] }
           end
 
           # What every guard of the operation says yes to: the fields of a state that keeps the rules, unless it creates, and an
@@ -196,6 +185,48 @@ module Pinky
           end
 
           private
+
+          # Follows the rule with none of the flow's states, and again with each one that it asked for and that wasn't there, until it
+          # asks for no other. So a state that it never asks for multiplies nothing (#253). That state isn't there at all, so no way
+          # to read it goes unseen. A round that lacked one says nothing, whatever the rule made of that.
+          #
+          # Each round but the last adds a state, so there is at most one more than the flow has states.
+          def follow_flow_rule(plan, rule, shown, hidden, split)
+            states = shown.values.flat_map(&:states)
+            # escape: Steep has to be told what an empty list is for.
+            there = [] #: Array[Subject]
+            loop do
+              # escape: the same.
+              asked = [] #: Array[String]
+              found = @following.follow([*there, Subject.input(plan.input)], place: place(rule)) do |*given|
+                by_owner = there.map(&:owner).zip(given).to_h
+                hold_flow_rule(plan, rule, shown, hidden, split, by_owner, given.last) { |owner| asked |= [owner] }
+              end
+              needed = states.select { |state| there.include?(state) || asked.include?(state.owner) }
+              return found if needed == there
+
+              there = needed
+            end
+          end
+
+          # Whether the rule holds of these states, by their owners. The block is told each one that the rule asks for. One that isn't
+          # there ends the rule at once: no `rescue` catches a `return`, as it could an error, and then goes on or starts again. Only an
+          # `ensure` that leaves by itself, with `next` or `break`, goes on, and what it comes to is thrown away too.
+          #
+          # A limit: a loop that such an `ensure` keeps going, and that only ends once it has the state, never ends here, as in
+          # `while n < 1; begin; n += 1 if after.one; ensure; next; end; end`. Any stop of the prover inside such a loop does the same.
+          def hold_flow_rule(plan, rule, shown, hidden, split, states, input)
+            sides = %i[before after].map do |side|
+              Proof::FileWalks::Side.new(shown.keys) do |name|
+                owner = shown.fetch(name).public_send(side) or next # The flow creates it.
+                yield owner
+                return false unless states.key?(owner)
+
+                plan.sights.fetch(name).of(states.fetch(owner))
+              end
+            end
+            rule.holds?(Internal::Seen.new(sides.fetch(0), hidden, split), Internal::Seen.new(sides.fetch(1), hidden, split), input)
+          end
 
           def follow_effect(operation)
             at = place(operation)

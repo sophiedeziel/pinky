@@ -63,6 +63,9 @@ module Pinky
 
           private
 
+          def follow_flow_rule: (FlowDeclaration::Plan plan, Rule rule, Hash[Symbol, Seen] shown, Array[Symbol] hidden, Array[Symbol] split) -> Following::Result
+          # escape: as for Following#follow.
+          def hold_flow_rule: (FlowDeclaration::Plan plan, Rule rule, Hash[Symbol, Seen] shown, Array[Symbol] hidden, Array[Symbol] split, Hash[String, untyped] states, untyped input) { (String owner) -> void } -> bool
           def follow_effect: (operation operation) -> Effect
           def source: (operation operation) -> [String, Integer]?
           def past: (operation operation, Array[Following::Result] guards) -> (^(statuses) -> Array[Prover::term])
