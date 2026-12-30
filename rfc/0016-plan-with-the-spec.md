@@ -14,7 +14,7 @@
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
-  corrected when an export needs Java (issue #186)
+  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181)
 
 ## Summary
 
@@ -1327,6 +1327,8 @@ it,** with or without `--ratchet`.
 - **A wrong requirement.** Only a person knows what was meant. Of nine mistakes that one trial planted in its spec, TLC
   found three: the others broke nothing that was written down.
 - **A need that nobody wrote as a requirement.** The code and the spec can agree and both miss it.
+- **A choice that the code never takes.** When the spec allows several states after a call and the code always gives the
+  same one, the action is done, and its row says that the spec allows more.
 - **The words of a refusal.** Its code is compared, and so is the order of the codes. The message and its next step
   aren't. An implementing agent can change them, and the test that checks them, so a reviewer has to look.
 - **What is marked `NotCompared`,** and the requirements that read such a field. The report names each one, with its
