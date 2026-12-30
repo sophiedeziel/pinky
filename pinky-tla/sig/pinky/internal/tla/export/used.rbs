@@ -9,8 +9,9 @@ module Pinky
             attr_reader values: Array[Values::Value]
             attr_reader ranges: Array[Range[Integer]]
             attr_reader fields: Array[[kind, Field]]
+            attr_reader own: bool
 
-            def self.new: (name: String, type: String, values: Array[Values::Value], ranges: Array[Range[Integer]], fields: Array[[kind, Field]]) -> instance
+            def self.new: (name: String, type: String, values: Array[Values::Value], ranges: Array[Range[Integer]], fields: Array[[kind, Field]], own: bool) -> instance
             def left: (Array[Values::Value] values) -> Array[String]
           end
 
@@ -34,6 +35,7 @@ module Pinky
 
           @settings: Settings
           @written: Array[String]
+          @by_own: Array[String]
           @opened: Hash[String, [kind, Field]?]
           @files: Hash[String, String]
           @units: Hash[String, Spec::Unit]
@@ -56,6 +58,7 @@ module Pinky
           def kind: (Scope::Kind kind, String short) -> Scope::Kind
           def parts: (operation operation, String called, Array[Symbol] answers) -> Operations::Parts
           def written_here: (Array[String] names) -> void
+          def own_flows_are_written: () -> void
           def calls: (Array[String] variables) -> Array[[String, Array[[String, String]]]]
           def borrowed: () -> Array[Borrowed]
           def instance: (Array[String] variables, Array[String] sets) -> String

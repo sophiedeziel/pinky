@@ -8,8 +8,9 @@ module Pinky
         # goes by its name there, such as Passes!UseRides_after, and nothing of it is written again (RFC 0016, "Flows").
         class Used
           # A constant of that spec whose values this one has to give: its name here, the set of its type, and the values to try. `ranges` has
-          # the numbers of that spec's own .cfg, and `fields` those, each with its aggregate, that a flow of this spec leaves open with it.
-          Borrowed = Data.define(:name, :type, :values, :ranges, :fields) do
+          # the numbers of that spec's own .cfg, and `fields` those, each with its aggregate, that a flow of this spec leaves open with it. `own` is
+          # whether one of this module's own flows does, and not only half of another one.
+          Borrowed = Data.define(:name, :type, :values, :ranges, :fields, :own) do
             # @implements Borrowed
 
             # The numbers there that aren't among these values, such as "3 to 5".
@@ -60,6 +61,7 @@ module Pinky
             @homes = homes.sort_by { |one| [-one.size, one] }
             @opened = {}
             @written = []
+            @by_own = []
             @reads = {}
             @numbers = {}
             @definitions = seen(unit).flat_map(&:definitions).reverse.to_h { |one| [one.name, one] }
@@ -95,6 +97,9 @@ module Pinky
             @written = names
           end
 
+          # What was left open until now, a flow of the module that is written leaves open.
+          def own_flows_are_written = @by_own = @opened.keys
+
           # Each call of that module's own that changes one of these variables: the name of its action there, and the set of each value that
           # it takes, as this spec writes it.
           def calls(variables)
@@ -118,7 +123,7 @@ module Pinky
           def borrowed = @borrowed ||= needed.map do |name|
             ours = @opened.select { |set, _| reached([set]).fetch(:constant, []).include?(name) }
             values, ranges = tried(name, every: ours.any?)
-            Borrowed.new(name: here(name), type: type(name), values:, ranges:, fields: ours.values.compact.uniq)
+            Borrowed.new(name: here(name), type: type(name), values:, ranges:, fields: ours.values.compact.uniq, own: ours.keys.intersect?(@by_own))
           end
 
           # `Passes == INSTANCE Passes WITH …`, for a spec with these variables and these sets of ids.

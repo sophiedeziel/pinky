@@ -1,0 +1,41 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Texts
+          HANDING_ON: Array[String]
+          COMPARING: Array[String]
+          NAMING: Array[Symbol]
+
+          @definitions: Array[Spec::Definition]
+          @called: Hash[String, Array[Spec::Definition]]
+          @least: Integer
+          @goes: Hash[String, Array[String]]
+          @asked: Array[String]
+          @lengths: Array[String]
+          @known: Array[String]
+          @sure: bool
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Integer ids) -> void
+          def unread?: (String name) -> bool
+          def few: (String name, Array[String] texts, open: bool) -> Array[String]
+
+          private
+
+          def reached: (String name) -> Array[String]
+          def each_part: (Spec::Expression expression) { (Spec::Expression part) -> void } -> void
+          def names: (Spec::Expression expression) -> Array[String]
+          def hand_on: (Spec::Expression expression, String to) -> Array[String]
+          def look: (Spec::Expression part) -> void
+          def operator: (Spec::Expression part) -> void
+          def empty?: (Spec::Expression value) -> bool
+          def type?: (Spec::Expression set) -> bool
+          def read_by_code: (Array[untyped] classes) -> void # escape: what a module defines, an operation or an aggregate among others.
+          def operation: (operation operation, Array[String] found, Array[String] open) -> void
+          def rules: (kind aggregate, Array[String] found, Array[String] open) -> void
+          def note: (Array[Array[Symbol]]? fields) -> void
+        end
+      end
+    end
+  end
+end
