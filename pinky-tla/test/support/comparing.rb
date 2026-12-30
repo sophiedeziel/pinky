@@ -18,7 +18,8 @@ module Comparing
   Followed = Evaluator::Followed
   Store = Evaluator::Store
   Boat = Boats.const_get(:Boat)
-  # Of the boats, the call names OURS, there is BESIDE, there is no NOWHERE, and nothing is known about UNKNOWN.
+  # Of the boats, the call names OURS, there is BESIDE, there is no NOWHERE, and nothing is known about UNKNOWN. The spec has names for two
+  # ids: One is UNKNOWN and Two is BESIDE, or else one of them is the very id that the call is about.
   OURS, BESIDE, NOWHERE, ELSEWHERE, UNKNOWN = (1..5).map { |key| Internal.id(Boat, key) }
   # In every store there is a record that no spec can name. It is one of those that nobody knows, and a comparison of two stores sees it.
   UNNAMED = Internal.id(Pinky::Aggregate, 6)
@@ -68,21 +69,30 @@ module Comparing
     creates = operation.verb == :creates
     boats = Boat.machine.statuses.product([OURS]) + [[nil, NOWHERE], [nil, ELSEWHERE], [nil, ANOTHER_KIND]]
     Prover::Solver.open(**solver) do |z3|
-      (creates ? [[nil, NOWHERE]] : boats).each { |status, id| add(z3, operation, action, status, id, paths, found) }
+      (creates ? [[nil, NOWHERE]] : boats).each do |status, id|
+        [{}, *(%w[One Two] & named(action.body)).map { |name| { name => id } }].each { |own| add(z3, operation, action, status, id, { "One" => UNKNOWN, "Two" => BESIDE, **own }, paths, found) }
+      end
     end
     found
   end
 
-  def add(solver, operation, action, status, id, paths, found)
+  # The constants that an expression reads, also through the definitions that it calls. It stays the same whatever the others are.
+  def named(expression, seen = [])
+    called = Evaluating.spec.modules.values.flat_map(&:definitions).select { |one| expression.form == :call && one.name == expression.value && !seen.include?(one.name) }
+    inner = expression.parts + expression.definitions.map(&:body) + called.map(&:body)
+    [*(expression.value if expression.form == :constant), *inner.flat_map { |one| named(one, seen + called.map(&:name)) }].uniq
+  end
+
+  def add(solver, operation, action, status, id, constants, paths, found)
     unknown = Internal::Proof::Unknowns.new("state", status ? Boat.fields : [])
     asked = Internal::Proof::Unknowns.new("input", operation.input.fields.map { |field| field.with(min: nil, max: nil) }) # any number, also one that is refused
-    spec = Followed.new(Evaluating.spec, constants: { "One" => UNKNOWN, "Two" => BESIDE })
+    spec = Followed.new(Evaluating.spec, constants:)
     followed = spec.paths(:beside, *unknown.names, *asked.names, max_paths: paths) do |beside, *integers|
       state = unknown.symbolic(integers.shift(unknown.names.size)).then { |fields| fields && status && Internal::Proof.state(Boat, fields, status) }
       input = asked.symbolic(integers)
       next if input.nil? || (status && !state) || (state && !Boat.invariants.all? { |rule| rule.holds?(state) })
 
-      judge(spec, operation, action, before(state, id, beside), state, id, input)
+      judge(spec, operation, action, before(state, id, beside, constants["Two"]), state, id, input, fields: !constants.value?(id))
     end
     followed.each { |path| settle(solver, path, found) }
   end
@@ -112,7 +122,7 @@ module Comparing
     error.is_a?(Evaluator::Unevaluated) ? "no value: #{error.message}, at #{error.unit}.tla:#{error.line}" : "#{error.class}: #{error.message}"
   end
 
-  def judge(spec, operation, action, before, state, id, input)
+  def judge(spec, operation, action, before, state, id, input, fields:)
     creates = operation.verb == :creates
     attempt = Internal::Attempt.new(operation)
     kept = Kept.new(state, id != ELSEWHERE)
@@ -133,22 +143,43 @@ module Comparing
     after = before.merge("sailing" => creates ? before["sailing"].over(map(id => boat(done.after))) : before["sailing"].put(id, boat(done.after)))
     return [:different, "the state after isn't the spec's"] unless spec.evaluate(action.body, before:, after:, given:)
 
-    free = after.keys.find { |name| free?(spec, action, name, before:, after:, given:) }
-    free ? [:different, "the spec leaves #{free} free"] : [:agrees, :accepted]
+    free = after.lazy.flat_map { |name, store| others(name, store, fields:) }.find { |_, other| spec.evaluate(action.body, before:, after: after.merge(other), given:) }
+    free ? [:different, "the spec leaves #{free.first} free"] : [:agrees, :accepted]
   end
 
-  # The whole state before, with the boats and the passes that nobody knows.
-  def before(state, id, beside)
+  # The whole state before, with the boats and the passes that nobody knows. `two` has a pass too, whatever boat it is.
+  def before(state, id, beside, two)
     boats = { UNNAMED => record(changed: 0), BESIDE => boat_of(aboard: beside, capacity: 5, name: "b", captain: BESIDE, status: "boarding") }
     boats[id] = boat(state) if state
-    { "sailing" => Store.new(boats, missing: state ? [NOWHERE] : [NOWHERE, ELSEWHERE]), "pass" => Store.new({ UNNAMED => record(changed: 0), BESIDE => record(rides: beside) }) }
+    { "sailing" => Store.new(boats, missing: state ? [NOWHERE] : [NOWHERE, ELSEWHERE]), "pass" => Store.new({ UNNAMED => record(changed: 0), two => record(rides: beside) }) }
   end
 
   def boat(state) = boat_of(**%i[aboard capacity name captain].to_h { |name| [name, state.instance_variable_get(:"@#{name}")] }, status: state.status.to_s)
   def boat_of(**fields) = record(**fields)
 
-  # Whether the action also holds when a record of this variable that it can't name has changed. What stops here is open.
-  def free?(spec, action, name, before:, after:, given:)
-    spec.evaluate(action.body, before:, after: after.merge(name => after[name].put(UNNAMED, record(changed: 1))), given:)
+  # This variable with one other value in it, for each field of each record that is known: what is free, and the variable. When the action
+  # holds for one of them too, it says nothing of that field. A value that is near could be another one that the spec allows, as in
+  # aboard + n \/ aboard + n + 1, so these are far away. What stops when it is asked is open.
+  # With `fields: false`, only a record that the spec can't name is asked about, which is enough for a whole variable.
+  def others(name, store, fields:)
+    records = store.__send__(:records)
+    (fields ? records : records.slice(UNNAMED)).flat_map do |id, record|
+      record.pairs.flat_map do |field, value|
+        free = id == UNNAMED ? name : "#{name}[#{id == BESIDE ? "another" : "its"}].#{field}"
+        far(value).map { |other| [free, { name => store.put(id, record.put(field, other)) }] }
+      end
+    end
+  end
+
+  FAR = 1_000_003
+  private_constant :FAR
+
+  def far(value)
+    case value
+    when Prover::SymbolicId then [Prover::SymbolicId.new(value.__send__(:number) + FAR)]
+    when Pinky::Id then [UNNAMED]
+    when String then ["#{FAR}"].reject { |other| value == other }
+    else [value + FAR, value - FAR]
+    end
   end
 end

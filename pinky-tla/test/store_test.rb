@@ -49,7 +49,16 @@ class StoreTest < Minitest::Test
     assert_equal [1, 0], [ONE, TWO].map { |id| joined.at(id).at("aboard") }
     assert_equal 1, evaluate("Over", store, map(ONE => record(aboard: 9, capacity: 9))).at(ONE).at("aboard")
     assert_unfollowed(/whether a store has a record/, "Over", store, map(THREE => record(aboard: 0, capacity: 1)))
-    assert_unfollowed(/every record/, "Over", one, store)
+    # What is on the left comes first, also for a record that nothing is known about, and the others stay the same ones.
+    before = store
+    nine = record(aboard: 9, capacity: 9)
+    put = evaluate("Over", map(ONE => nine, THREE => nine), before)
+    assert_equal [9, 9], [ONE, THREE].map { |id| put.at(id).at("aboard") }
+    refute put.has?(TWO)
+    assert evaluate("Same", evaluate("Over", map(ONE => nine), before), before.put(ONE, nine))
+    refute evaluate("Same", evaluate("Over", map(ONE => nine), before), before)
+    assert_unfollowed(/whether a store has a record/, "Same", put, before)
+    assert_unfollowed(/whether two stores/, "Same", evaluate("Over", map(ONE => nine), before), store.put(ONE, nine))
     assert_unfollowed(/every record/, "Over", store, store)
   end
 
@@ -68,7 +77,7 @@ class StoreTest < Minitest::Test
 
   # Whatever a function answers, a store answers itself or stops.
   def test_nothing_else_is_asked_of_a_store_in_silence
-    answered = %i[has? at put over domain same?]
+    answered = %i[has? at put over under domain same?]
     left = Values::Function.public_instance_methods(false) - answered
 
     assert_equal %i[pairs values], left.sort

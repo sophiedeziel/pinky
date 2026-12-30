@@ -168,6 +168,34 @@ Board_and_the_pass_if_not_three(a, n) == sailing' = [sailing EXCEPT ![a].aboard 
 Board_and_the_pass_or_one_unknown(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ pass[One].rides = 3)
 Board_and_one_unknown_or_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (pass[One].rides = 3 \/ UNCHANGED pass)
 Board_and_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+\* These are wrong only for a boat that the spec names.
+Board_wrong_for_two(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = Two THEN 0 ELSE @ + n] /\ UNCHANGED pass
+Board_wrong_for_one(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = One THEN 0 ELSE @ + n] /\ UNCHANGED pass
+Board_and_the_pass_but_for_named(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ a \in {One, Two})
+Board_right_for_two(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = Two THEN n + @ ELSE @ + n] /\ UNCHANGED pass
+Board_not_two(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing /\ a /= Two
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Sail_wrong_for_two(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> IF a = Two THEN 1 ELSE 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+\* These leave one field free.
+Board_any_name(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = sailing'[a].name] /\ UNCHANGED pass
+Board_any_captain(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].captain = sailing'[a].captain] /\ UNCHANGED pass
+Board_any_status(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].status = sailing'[a].status] /\ UNCHANGED pass
+Board_any_capacity_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].capacity = sailing'[Two].capacity] /\ UNCHANGED pass
+Board_at_least(a, n) == sailing' = [sailing EXCEPT ![a].aboard = sailing'[a].aboard] /\ sailing'[a].aboard >= sailing[a].aboard + n /\ UNCHANGED pass
+\* The code never does the second one. RFC 0016 asks only that the state after is one that the spec allows.
+Board_or_one_more(a, n) == (sailing' = [sailing EXCEPT ![a].aboard = @ + n] \/ sailing' = [sailing EXCEPT ![a].aboard = @ + n + 1]) /\ UNCHANGED pass
+Board_or_not(a, n) == (sailing' = [sailing EXCEPT ![a].aboard = @ + n] \/ sailing' = sailing) /\ UNCHANGED pass
+Board_over(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ sailing /\ UNCHANGED pass
+Board_over_another_too(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ (Two :> [sailing[Two] EXCEPT !.aboard = 0]) @@ sailing /\ UNCHANGED pass
 Board_and_no_word_of_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n]
 Sail_with_one(a, capacity, name, captain) ==
   /\ invalid_input:: capacity \in 1..500

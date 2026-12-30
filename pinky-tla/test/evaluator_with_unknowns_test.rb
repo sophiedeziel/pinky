@@ -186,8 +186,34 @@ class EvaluatorWithUnknownsTest < Minitest::Test
   def test_the_other_records_and_the_other_variables_are_compared
     ["Board_another_too", "Board_and_a_pass"].each { |name| assert_different "the state after isn't the spec's", name }
     assert_different "the spec leaves sailing free", "Board_without_a_word_on_the_boats"
-    assert_different "the spec leaves sailing free", "Board_and_no_word_of_the_others"
+    others = compare(operation("Board"), action("Board_and_no_word_of_the_others"))
+    # When the call is about Two, it says that this boat changes and that it stays the same.
+    assert_equal ["the spec leaves sailing free", "the state after isn't the spec's"], others.different.map(&:first).uniq.sort
     assert_different "the spec leaves pass free", "Board_and_no_word_of_the_pass"
+  end
+
+  # The boat of the call can be one that the spec names (storefront's, on #327).
+  def test_what_is_wrong_only_for_a_boat_that_the_spec_names_is_found
+    after = "the state after isn't the spec's"
+    %w[Board_wrong_for_one Board_wrong_for_two Sail_wrong_for_two].each { |name| assert_different after, name }
+    assert_different "the spec leaves pass free", "Board_and_the_pass_but_for_named"
+    refute_predicate compare(operation("Board"), action("Board_not_two")), :proved?
+    assert_predicate compare(operation("Board"), action("Board_right_for_two")), :proved?
+  end
+
+  # One field of a boat that the spec knows (storefront's, on #327).
+  def test_a_field_that_is_left_free_is_found
+    { "Board_any_name" => "its].name", "Board_any_captain" => "its].captain", "Board_any_status" => "its].status", "Board_at_least" => "its].aboard", "Board_any_capacity_beside" => "another].capacity" }.each do |name, field|
+      assert_includes compare(operation("Board"), action(name)).different.map(&:first), "the spec leaves sailing[#{field} free", name
+    end
+    # RFC 0016 asks that the state after is one that the spec allows, and these allow it.
+    %w[Board_or_not Board_or_one_more].each { |name| assert_predicate compare(operation("Board"), action(name)), :proved?, name }
+  end
+
+  # tickoff's, on #327: the boat on the left of @@ comes first.
+  def test_a_boat_that_is_put_before_the_store
+    assert_predicate compare(operation("Board"), action("Board_over")), :proved?
+    assert_different "the state after isn't the spec's", "Board_over_another_too"
   end
 
   # Whichever side comes first, the pass is free when it has three rides, and only then.
@@ -204,9 +230,11 @@ class EvaluatorWithUnknownsTest < Minitest::Test
 
   # Each of them is what only the search can compare.
   def test_what_depends_on_records_that_nobody_knows_stops_with_its_line
-    { "Board_every" => "every id of a store", "Board_one_that_may_be_there" => "whether a store has a record that nothing is known about" }.each do |name, what|
-      assert_open(/\Astopped: it asks for #{what}, at Values\.tla:#{line(name)}\z/, compare(operation("Board"), action(name)))
-    end
+    assert_open(/\Astopped: it asks for every id of a store, at Values\.tla:#{line("Board_every")}\z/, compare(operation("Board"), action("Board_every")))
+    # It is wrong when the call is about One, and otherwise nobody knows.
+    found = compare(operation("Board"), action("Board_one_that_may_be_there"))
+    assert_equal ["the state after isn't the spec's"], found.different.map(&:first).uniq
+    assert_equal ["stopped: it asks for whether a store has a record that nothing is known about, at Values.tla:#{line("Board_one_that_may_be_there")}"], found.open.uniq
     assert_open(/\Ano value: a store that has nothing for an id, at Values\.tla:\d+\z/, compare(operation("Board"), action("Board_never_missing")))
   end
 

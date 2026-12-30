@@ -36,6 +36,9 @@ module Pinky
           # This store, and the records of `other` where this one has nothing. `other` is no store: its records would have to be known.
           def over(other) = with(@pairs.merge(other.pairs.reject { |key, _| has?(key) }))
 
+          # f @@ store: what f has, and this store for every other id. The others stay as they are, whatever they are.
+          def under(other) = with(@pairs.merge(other.pairs))
+
           # Its ids can be asked for, and not gone over.
           def domain = Values::Group.new(-> { unfollowed("every id of a store") }) { |key| has?(key) }
 
