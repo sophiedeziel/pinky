@@ -22,14 +22,14 @@ module Pinky
         end
 
         module Refused
-          def exit!(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exit!") : Prover::TimeLimit.unless_late("exit!") { super }
-          def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : Prover::TimeLimit.unless_late("exec") { super }
+          def exit!(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exit!") : Prover::TimeLimit.unless_deaf("exit!") { super }
+          def exec(...) = Fiber[:pinky_ending] ? raise(SystemExit, "exec") : Prover::TimeLimit.unless_deaf("exec") { super }
         end
 
         # Ruby calls `_fork` for Kernel#fork, Process.fork and IO.popen("-"), and not for Process.daemon. The child would go on
         # with the check.
         module RefusedFork
-          def _fork = Prover::TimeLimit.unless_late("fork") { super }
+          def _fork = Prover::TimeLimit.unless_deaf("fork") { super }
         end
 
         module RefusedInside

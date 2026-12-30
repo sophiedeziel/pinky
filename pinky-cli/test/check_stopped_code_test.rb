@@ -1,0 +1,93 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+# `pnk check` on code that runs out of time and then waits for ever, or starts a thread that does (#220). A guard keeps the
+# endless code out of every real call, so the check has to end, with its report. In a file of its own, since each case takes
+# the whole time that Pinky gives a rule.
+class CheckStoppedCodeTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  PNK = [RbConfig.ruby, "-W0", "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
+  # In seconds. Only a check that hangs comes near it.
+  LONGEST = 180
+  THEN = {
+    "nothing" => "nil",
+    "a pop" => "Queue.new.pop",
+    "a sleep" => "sleep",
+    "a join on a thread from before" => "WORKER.join",
+    "a join on a new thread" => "Thread.new { sleep }.join",
+    "a new thread that sleeps" => "Thread.new { sleep }"
+  }.freeze
+  APP = <<~'RUBY'
+    require "pinky"
+    WORKER = Thread.new { sleep }
+    module Bank
+      extend Pinky::Module
+      exposes :open, :move
+      class Opened < Pinky::Event; end
+      class Moved < Pinky::Event
+        field :amount, Integer
+      end
+      class Account < Pinky::Aggregate
+        field :balance, Integer
+        invariant("the balance is never negative") { |account| account.balance >= 0 }
+        evolve do
+          creates(Opened) { |_| new(balance: 0) }
+          on(Moved) { |account, event| account.with(balance: account.balance + event.amount) }
+        end
+      end
+      class Open < Pinky::Operation
+        creates Account
+        emits Opened
+        def decide(_input) = [Opened.new]
+      end
+      class Move < Pinky::Operation
+        changes Account
+        emits Moved
+        input { field :size, Integer, min: 0 }
+        requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_account, input| input.size <= 1000 }
+        def decide(_account, input)
+          endless if input.size > 1000
+          [Moved.new(amount: 0)]
+        end
+
+        private
+
+        def endless
+          nil while true
+        ensure
+          %s
+        end
+      end
+    end
+  RUBY
+
+  # All at once, since they mostly wait.
+  def test_the_check_ends_whatever_the_code_does_after_it_was_stopped
+    ended = THEN.to_h { |kind, code| [kind, Thread.new { check(code) }] }.transform_values(&:value)
+
+    ended.each do |kind, (out, status)|
+      refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      assert_match(/^Bank: 1 rule/, out, kind)
+      refute_predicate status, :signaled?, kind
+    end
+  end
+
+  # What it wrote and how it ended, or nil when it had to be stopped.
+  def check(code)
+    Dir.mktmpdir("pnk-stopped") do |folder|
+      File.write("#{folder}/app.rb", format(APP, code))
+      File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
+      Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
+        input.close
+        text = Thread.new { output.read }
+        ended = running.join(LONGEST)
+        Process.kill(:KILL, running.pid) unless ended
+        [text.value, (running.value if ended)]
+      end
+    end
+  end
+end

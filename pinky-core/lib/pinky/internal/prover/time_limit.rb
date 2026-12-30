@@ -7,12 +7,25 @@ module Pinky
       # nothing of an unknown value, or asleep.
       #
       # An error from another thread that lands in a hook can end Ruby with "exception reentered (fatal)", which nothing can
-      # rescue (#220). A walk has hooks on. So the timer turns them off, waits until the code is out of the one it may be
-      # in, and only then stops it. They go on again once the code was stopped: it may rescue that, and then wait for a
-      # thread that ended, which only Watch stops.
+      # rescue (#220). A walk has hooks on. So the timer turns them off, waits until the code is out of the one it may be in,
+      # and only then stops it.
+      # The stop turns them on again as it arrives, before any more of the code runs: the code may rescue it, and then wait
+      # for ever, start a thread or end the program, and Watch has to see that.
       class TimeLimit
         # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
-        class OutOfTime < Interrupt; end
+        class OutOfTime < Interrupt
+          def initialize(limit = nil)
+            super("out of time")
+            @limit = limit
+          end
+
+          # Ruby asks for it as it raises the error in the stopped thread, before any `rescue` or `ensure` there. Nothing in
+          # here may raise.
+          def backtrace
+            @limit&.arrived
+            super
+          end
+        end
 
         # A method, so that what it starts has its type.
         def self.none = []
@@ -22,14 +35,13 @@ module Pinky
         FIRST_PAUSE = 0.001
         LONGEST_PAUSE = 1.0
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
-        # Held to turn the hooks on or off, to end a walk, and to end the program: a hook that went on after its walk would stay
-        # on.
+        # Held to turn the hooks off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
         LOCK = Mutex.new
-        # Those whose time is out, while their code still runs.
-        LATE = none
-        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :PINKY, :LOCK, :LATE
+        # Those whose walk has its hooks off.
+        DEAF = none
+        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :PINKY, :LOCK, :DEAF
 
-        # The one that this code runs in, or nil. A thread that the code starts is in it too.
+        # The one that this code runs in, or nil.
         def self.here = Fiber[:pinky_time_limit]
 
         # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
@@ -39,13 +51,12 @@ module Pinky
         def self.hearing(hooks, &walks) = (limit = here) ? limit.hearing(hooks, &walks) : walks.call
 
         # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before
-        # that happens, but not while its hooks are off. So it is refused in every thread until the code has ended, since the
-        # code can ask any of them. A thread that started meanwhile may do it later, and is refused for good.
-        def self.unless_late(name)
+        # that happens, but not while its hooks are off.
+        def self.unless_deaf(name)
           locked = false
           LOCK.synchronize do
             locked = true
-            raise SystemExit, name if LATE.any? || here&.late? || Thread.current.thread_variable_get(:pinky_late)
+            raise SystemExit, name if DEAF.any?
 
             yield
           end
@@ -60,6 +71,7 @@ module Pinky
           @code = Thread.current
           @hooks = []
           @late = false
+          @deaf = false
         end
 
         # What the block gives, or nil when the deadline passes first. The code can rescue what stops it, so the time is
@@ -68,7 +80,7 @@ module Pinky
           left = @deadline - now
           return if left <= 0
 
-          before = Thread.list
+          outer = TimeLimit.here
           TimeLimit.held do
             timer = Thread.new do
               sleep left
@@ -80,10 +92,8 @@ module Pinky
               value if !@late && now < @deadline
             ensure
               timer.kill.join
-              Fiber[:pinky_time_limit] = nil
-              # A thread doesn't inherit the storage from a fiber that has its own.
-              (Thread.list - before).each { |thread| thread.thread_variable_set(:pinky_late, true) } if @late
-              LOCK.synchronize { LATE.delete(self) }
+              Fiber[:pinky_time_limit] = outer
+              DEAF.delete(self)
             end
           end
         rescue OutOfTime
@@ -102,21 +112,33 @@ module Pinky
           LOCK.synchronize { @hooks = [] }
         end
 
-        def late? = @late
+        # The stop is in the thread of the code. It takes no lock: the walk that has these hooks can't end meanwhile, since
+        # it is this thread's.
+        def arrived = (listen if Thread.current.equal?(@code))
 
         private
 
         def stop
           LOCK.synchronize do
             @late = true
-            LATE << self
+            DEAF << self
+            @deaf = true
             @hooks.each(&:disable)
             wait { !Watch.hearing?(@code) }
-            @code.raise(OutOfTime)
+            @code.raise(OutOfTime.new(self))
           end
           # The walk may end meanwhile: then `run` ends this thread.
-          wait { |pause| !@code.pending_interrupt?(OutOfTime) || (pause == LONGEST_PAUSE && held_back?) }
-          LOCK.synchronize { @hooks.each(&:on) }
+          wait { |pause| !@deaf || (pause == LONGEST_PAUSE && held_back?) }
+          LOCK.synchronize { listen }
+        end
+
+        # Turns the hooks on again, once: the timer and the stop may both ask.
+        def listen
+          deaf, @deaf = @deaf, false
+          return unless deaf
+
+          @hooks.each(&:on)
+          DEAF.delete(self)
         end
 
         def wait
