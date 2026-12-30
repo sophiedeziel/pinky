@@ -34,7 +34,8 @@ module Pinky
               "a listing, and a refusal's message or its next step. Only a review of the code can find them."
 
         NEW_IN_PART = "it is new, and some of its inputs are left out"
-        private_constant :NEW_IN_PART
+        FIRST_MADE = "the search makes it for the first time, and tries it in part"
+        private_constant :NEW_IN_PART, :FIRST_MADE
 
         # Compares the contracts of an app, by module name. A module on one side only is all gone, or all new.
         def self.of_app(before, after)
@@ -249,7 +250,7 @@ module Pinky
         # with more ids, take it over the limit. A file that doesn't say what it was given can't show that.
         # `note` is what else a reader has to know of a loss.
         def compare_newly_in_part(was, now, changed, note = "")
-          return add(:shown, now.name, "the search makes it for the first time, and tries it in part") if never_made?(was)
+          return add(:shown, now.name, FIRST_MADE) if never_made?(was)
 
           changed += unsaid(was, now)
           if changed.empty?
@@ -487,13 +488,16 @@ module Pinky
 
         # The rules of every module that was searched with this one: those that flows link it to, directly or through others
         # (RFC 0012, "One search per module").
-        def linked_rules
-          links = @app.flat_map(&:values).flat_map { |contract| contract.calls.flat_map(&:parts).compact.map { |part| [contract.module, part.operation.rpartition("::").first] } }
+        def linked_rules = linked_modules(@app).sort.flat_map { |name| rules_of(name) }
+
+        # This module and those that flows link it to in these apps, directly or through others: they are searched together.
+        def linked_modules(apps)
+          links = apps.flat_map(&:values).flat_map { |contract| contract.calls.flat_map(&:parts).compact.map { |part| [contract.module, part.operation.rpartition("::").first] } }
           names = [@after.module]
           while (more = links.select { |link| link.any? { |name| names.include?(name) } }.flatten - names).any?
             names |= more
           end
-          names.sort.flat_map { |name| rules_of(name) }
+          names
         end
 
         # What its parts are, and where each value comes from: one that a part takes, or that the flow answers. A value that
@@ -680,9 +684,26 @@ module Pinky
             else compare_newly_linked(name, call)
             end
           end
-          (was.keys - now.keys).each do |name|
-            add(:shown, "search: #{name}", "this search left some of its inputs out, and now leaves none out") unless said_there?(name)
+          was.except(*now.keys).each { |name, call| compare_no_longer_linked(name, call) unless said_there?(name) }
+        end
+
+        # A call that this search left inputs out of, and doesn't any more. If it still has too many inputs, it isn't made: else
+        # some would be left out. How many it has can come from the other module's file (`given_here`).
+        def compare_no_longer_linked(name, was)
+          home = @app.last&.fetch(name.rpartition(".").first, nil)
+          now = home&.calls&.find { |call| call.name == name.rpartition(".").last }
+          if home && !(now && now.to == "everyone" && linked_modules(@app.last(1)).include?(home.module))
+            return add(:shown, was.name, "this search left some of its inputs out, and no longer makes it: it is gone, or no flow links it to this module")
           end
+
+          given = given_here(now, home.search, @after.search, was, @before.search) if home && now
+          least = given ? given.inputs.reduce(1) { |all, input| all * [input.kinds&.size || input.given.to_i, 1].max.to_i } : 0
+          if least > (@after.search.inputs || least)
+            return add(:weakening, was.name, "this search tried it in part, and no longer makes it: it has more inputs than inputs: allows, and none was left out.\n" \
+                                             "Next: raise per_kind: or steps: in pinky.yml, so that the search makes it.", linked_rules)
+          end
+
+          add(:shown, was.name, "this search left some of its inputs out, and now leaves none out. No file says whether it still makes it")
         end
 
         # By the module and the name, each as a call that this search made.
@@ -717,27 +738,46 @@ module Pinky
 
           was = before&.calls&.find { |call| call.name == name.rpartition(".").last }
           return add(:shown, now.name, NEW_IN_PART) unless before && was
+          # With no link between them, the two modules weren't searched together.
+          return add(:shown, now.name, FIRST_MADE) unless linked_modules(@app.first(1)).include?(home)
 
           unless before.search.bounds == @before.search.bounds
-            was = given_here(was, before.search, now)
+            was = given_here(was, before.search, @before.search, now, @after.search)
             note = " No file says whether this search made the call before, so it counts as one that did."
           end
           was = was.with(in_part: nil)
           compare_newly_in_part(was, now, given_changes(was, now), note.to_s)
         end
 
-        # What this module's search gave a call that the file of its own module has from another search. The number of values
-        # is the same when both had the same `values:`. It is also as it is now, when neither the limits of the field nor
-        # `values:` changed. Else no file says it. Whether this search made the call isn't said either, so it counts as made.
-        def given_here(call, search, now)
+        # What this module's search (`here`) gave a call that the file of its own module has from another search (`home`). The
+        # number of values is the same when both had the same `values:`. It is also that of the `other` side, before or after,
+        # when neither the limits of the field nor `values:` changed. The kinds are those of the modules that are searched
+        # together, whatever the bounds. Else no file says it. Whether this search made the call isn't said either, so it counts
+        # as made.
+        def given_here(call, home, here, other, others)
           inputs = call.inputs.map do |input|
-            after = now.inputs.find { |other| other.name == input.name }
-            same = after && [input.type, input.min, input.max] == [after.type, after.min, after.max] && @before.search.values == @after.search.values
+            there = other.inputs.find { |one| one.name == input.name }
+            same = there && [input.type, input.min, input.max] == [there.type, there.min, there.max] && here.values == others.values
             count = valued(input)
-            count = same ? after&.given : nil unless count.to_i.positive? && search.values == @before.search.values
-            input.with(tried: nil, given: count, kinds: (input.kinds if input.kinds&.any?))
+            count = same ? there&.given : nil unless count.to_i.positive? && home.values == here.values
+            kinds = input.kinds&.any? ? input.kinds : (there&.kinds if input.plain_id? && same_kinds?)
+            input.with(tried: nil, given: count, kinds:)
           end
           call.with(inputs:)
+        end
+
+        # Whether the files show that a search of these modules has the same kinds of aggregate on both sides: the same modules
+        # are linked, with the same calls, which take and answer the ids of the same kinds. A part that only reads may be an
+        # operation that no module exposes. What it takes says which aggregate it reads: its own module's, by the name of the id.
+        def same_kinds?
+          before, after = @app.map do |contracts|
+            linked_modules([contracts]).sort.map do |name|
+              contracts[name]&.calls&.map do |call|
+                [call.name, call.to, call.parts.to_a.map { |part| [part.operation, part.takes.map(&:name)] }, (call.inputs + call.answers).filter_map(&:of)]
+              end
+            end
+          end
+          before == after && before.to_a.none?(&:nil?)
         end
 
         # A file of format 1 has no `inputs:`. Every call was tried whole then, so nothing says that the bound was lower.

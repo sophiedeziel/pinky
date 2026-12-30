@@ -891,6 +891,58 @@ class ContractTest < Minitest::Test
     end.to_h
   end
 
+  # Modules inside a module, as an app that loads its own files may have (RFC 0022).
+  module Harbour
+    module Pier
+      class Tied < Pinky::Event
+        field :row, Integer
+      end
+
+      class Ring < Pinky::Aggregate
+        field :row, Integer
+        evolve { creates(Tied) { |event| new(row: event.row) } }
+      end
+
+      class Tie < Pinky::Operation
+        creates Ring
+        emits Tied
+        input { %i[row height].each { |name| field name, Integer, min: 0, max: 9 } }
+        def decide(input) = [Tied.new(row: input.row)]
+      end
+
+      extend Pinky::Module
+      exposes :tie, to: :flows
+    end
+
+    module Lane
+      class ComeIn < Pinky::Flow
+        part Pier::Tie
+      end
+
+      extend Pinky::Module
+      exposes :come_in
+    end
+  end
+
+  def test_a_linked_call_of_a_module_inside_another_one
+    modules = [Harbour::Pier, Harbour::Lane]
+    before, after = [100, 10].map do |inputs|
+      modules.zip([inputs, 10_000]).flat_map do |mod, limit|
+        bounds = BOUNDS.with(inputs: limit)
+        search = Internal::Search.run(*modules, bounds:)
+        Contract.write([Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(*modules, bounds:, levels: search))]).to_a
+      end.to_h
+    end
+    pier = after.fetch(Harbour::Pier.name)
+
+    assert_equal [[Harbour::Lane.name, "come_in"]], pier.search.linked_in_part.map { |call| [call.module, call.name] }
+    assert_equal pier, Contract.read(pier.to_s, pier.module)
+    # The other module's file is found by that name: it says that the call is no other than before.
+    said = Contract::Comparison.of_app(before, after).select { |change| change.where == "#{pier.module}: search: #{Harbour::Lane.name}.come_in" }
+    assert_equal [:shown], said.map(&:kind)
+    assert_match(/It has the same fields, with as many values/, said.first.message)
+  end
+
   # RFC 0023: a higher bound alone loses no run. Here with what real searches write, for a call of a linked module.
   def test_a_linked_call_that_only_a_higher_bound_takes_over_the_limit_is_no_weakening
     { { steps: 1, per_kind: 2 } => { steps: 2, per_kind: 2 }, { steps: 3, per_kind: 1 } => { steps: 3, per_kind: 2 } }.each do |lower, higher|

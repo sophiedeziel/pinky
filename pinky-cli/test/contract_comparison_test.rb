@@ -501,7 +501,67 @@ class ContractComparisonTest < Minitest::Test
     wider = on_the_linked(app(part, many), app([row([0, 1, 10], given: 6, max: 10)], many))
     assert_includes kinds(wider), :weakening # 9 is allowed, and no longer tried
     assert_match(/its chosen inputs changed: row was given 5 values, and is now given 6/, wider.map(&:message).join)
-    assert_equal [[:shown, "this search left some of its inputs out, and now leaves none out"]], on_the_linked(app(part, many), app(nil, many)).map { |one| [one.kind, one.message] }
+  end
+
+  # storefront, round 2 of #320. With 25 inputs and none left out, the search can't have made it. With one setting for both
+  # modules, the values that are gone say the same.
+  def test_a_linked_call_that_is_no_longer_in_part_is_a_weakening_when_it_cannot_have_been_made
+    part = [row([0, 1, 9], given: 5, max: 9)]
+    many = arrive(row([0, 1, 2, 8, 9], max: 9))
+    never = arrive(row([], max: 9))
+    # Street's search makes it, or makes it no more either: then the count is that of before.
+    [many, never].each do |flow|
+      lost = only(on_the_linked(app(part, many), app(nil, flow)))
+      assert_equal :weakening, lost.kind
+      assert_match(/\Athis search tried it in part, and no longer makes it: .*\.\nNext: raise per_kind: or steps: /, lost.message)
+      assert_equal ["a row has a number"], lost.related.map { |related| related.rule.sentence }
+    end
+
+    # Each input may be tried now, and may not: no file says.
+    few = only(on_the_linked(app(part, many), app(nil, arrive(row([0, 1], max: 1)))))
+    raised = only(on_the_linked(app(part, many), app(nil, many, depot: { inputs: 5 })))
+    [few, raised].each { |said| assert_equal [:shown, "this search left some of its inputs out, and now leaves none out. No file says whether it still makes it"], [said.kind, said.message] }
+
+    # A flow that is gone, or that no longer has a part of Depot, is no loss for this module's rules.
+    [nil, many.with(parts: [])].each do |flow|
+      said = only(on_the_linked(app(part, many), app(nil, flow)))
+      assert_equal :shown, said.kind
+      assert_match(/it is gone, or no flow links it/, said.message)
+    end
+  end
+
+  # storefront, round 2 of #320. Street's search never makes the flow, so its file has no kinds. The two modules have the same
+  # calls as before, so the kinds are the same too.
+  def test_only_more_steps_is_no_weakening_for_a_linked_call_that_its_own_search_never_makes
+    id = ->(kinds, **more) { field("about", "Pinky::Id", kinds:, **more) }
+    never = arrive(row([], max: 9), id.([]))
+    part = [row([0, 9], given: 5, max: 9), id.(%w[Depot::Slot])]
+    longer = { depot: { steps: 6, steps_covered: 6 } }
+    assert_equal %i[shown], kinds(on_the_linked(app(nil, never), app(part, never, **longer)))
+    refute_includes kinds(Comparison.of_app(app(nil, never), app(part, never, **longer))), :weakening
+
+    # With another call that takes ids of a kind, no file says which kinds there were.
+    more = app(part, never, **longer)
+    more["Street"] = more["Street"].with(calls: [never, place(name: "pave", inputs: [field("road_id", "Pinky::Id", of: "Street::Road")])])
+    lost = only(on_the_linked(app(nil, never), more))
+    assert_equal :weakening, lost.kind
+    assert_match(/the file before doesn't say which kinds about was given/, lost.message)
+
+    # A hidden part that reads another aggregate than before: only the id that it takes shows it.
+    reads = lambda do |id_name|
+      look = Contract::Part.new(operation: "Street::Look", takes: [Contract::Taken.new(name: id_name, from: "Depot::Park", part: 1, answer: "about")], refusals: [])
+      arrive(row([], max: 9), id.([])).then { |flow| flow.with(parts: [*flow.parts, look]) }
+    end
+    assert_equal :weakening, only(on_the_linked(app(nil, reads.("lane_id")), app(part, reads.("road_id"), **longer))).kind
+    assert_equal :shown, only(on_the_linked(app(nil, reads.("lane_id")), app(part, reads.("lane_id"), **longer))).kind
+  end
+
+  # storefront, round 2 of #320. No flow linked the modules, so they weren't searched together.
+  def test_a_flow_that_links_two_modules_for_the_first_time_is_no_weakening
+    before = app(nil, arrive(row([0, 1], max: 1)).with(parts: []))
+    said = only(on_the_linked(before, app([row([0, 1, 9], given: 5, max: 9)], arrive(row([0, 1, 2, 8, 9], max: 9)))))
+
+    assert_equal [:shown, "the search makes it for the first time, and tries it in part"], [said.kind, said.message]
   end
 
   # One search for both modules: the flow's own line says it.
