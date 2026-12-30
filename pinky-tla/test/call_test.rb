@@ -119,6 +119,18 @@ class CallTest < Minitest::Test
     end
   end
 
+  # #181: an id of another aggregate gets :invalid_input. Pinky checks that itself, so the mistake is planted in how an input is judged.
+  def test_an_id_of_another_kind_has_to_be_refused
+    input = Boats.const_get(:Board).input
+    judged = input.method(:fit?)
+    input.define_singleton_method(:fit?) { |values, *asked| (values.key?(:boat_id) && values[:boat_id].kind != Boats.const_get(:Boat)) || judged.call(values, *asked) }
+
+    assert_open(/\Athe code takes an id of another kind, /, "Board")
+  ensure
+    input.singleton_class.send(:remove_method, :fit?)
+    assert_done "Board"
+  end
+
   def test_what_nobody_can_follow_is_open
     assert_open(/\APinky can't follow it: it asks for every id of a store, at Values\.tla:\d+\z/, "Board_every")
     assert_open(/\Athe spec has no value there: a store that has nothing for an id, at Values\.tla:\d+\z/, "Board_never_missing")
