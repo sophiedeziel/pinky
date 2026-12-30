@@ -252,7 +252,9 @@ class ContractFilesTest < Minitest::Test
     files = -> { Dir.glob("{contracts,sig}/**/*", base: @folder).sort }
     before = files.call
     unless Process.uid.zero?
-      %w[contracts/gone contracts sig/pinky/gone sig/pinky sig].product([0o000, 0o444, 0o111]).each do |folder, mode|
+      inside = %w[contracts/gone contracts sig/pinky/gone sig/pinky].product([0o000, 0o444, 0o111])
+      # sig/ only has to be opened, since nothing in it is listed (chirp, on #377).
+      [*inside, ["sig", 0o000], ["sig", 0o666]].each do |folder, mode|
         File.chmod(mode, path(folder))
         assert_match(/\AThe folder #{folder} can't be read, so what is in it can't be compared\.\nNext: give yourself the right to read it and to open it, for example with chmod u\+rx, then run this again\.\n\z/, check(2))
       ensure
@@ -260,8 +262,15 @@ class ContractFilesTest < Minitest::Test
       end
       assert_equal before, files.call
     end
-    # What it says to do: then the check finds the old signature.
-    assert_match(%r{sig/pinky/gone/old\.rbs}, check(1))
+    # What it says to do: then the check finds the old signature. It does with a sig/ that can't be listed too, and then passes.
+    [0o111, 0o333].each do |mode|
+      write("sig/pinky/gone/old.rbs", read("sig/pinky/passes.rbs"))
+      File.chmod(mode, path("sig"))
+      assert_match(%r{sig/pinky/gone/old\.rbs}, check(1))
+      check(0)
+    ensure
+      File.chmod(0o755, path("sig"))
+    end
   end
 
   # As when the folder turns read-only once the texts are beside their places (#336). The first error stays the main one.
