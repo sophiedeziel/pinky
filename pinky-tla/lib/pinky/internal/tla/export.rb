@@ -33,12 +33,12 @@ module Pinky
           there = others.names.select { |name| beside.file(Export::Others.written(name)) }
           obstacle = others.obstacle(modules.map { |mod| mod.name.to_s }.select { |name| beside.file(Export::Others.written(name)) }) if there.any?
           notes = Export.notes(others, there, obstacle, beside)
-          write = lambda do |used, read, more = []|
+          write = lambda do |used, more = []|
             Export.followed(aggregate) do
-              Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, more + notes, read).export }
+              Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, more + notes).export }
             end
           end
-          there.empty? || obstacle ? write.call([], nil) : Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
+          there.empty? || obstacle ? write.call([]) : Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
         end
 
         # What the block writes, unless the app's code changed meanwhile: it could say something else than the code does.
@@ -76,8 +76,6 @@ require_relative "export/formula"
 require_relative "export/names"
 require_relative "export/numbers"
 require_relative "export/values"
-require_relative "export/block"
-require_relative "export/texts"
 require_relative "export/code"
 require_relative "export/scope"
 require_relative "export/records"

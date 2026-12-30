@@ -135,6 +135,39 @@ class ExportHalfNamesTest < Minitest::Test
     end
   end
 
+  # With a constant in the place of a definition, the .cfg would say what the half allows (storefront's second review of #394).
+  def test_each_name_stays_the_kind_of_thing_that_the_export_writes
+    real_java
+    [[OPEN, "MarkTill_any_code", "{0}"], [LARGE, "Limit_3000000000", "1"], [LARGE, "TillIds_given", "{}"]].each do |changes, name, value|
+      export = desk(changes)
+      bare = export.tla.sub(/^#{name} == .*\n/, "")
+      write("spec/Desk.cfg", "#{export.cfg.gsub(/^  #{name} .*\n/, "")}  #{name} = #{value}\n")
+      constant = bare.sub("CONSTANTS\n", "CONSTANTS\n  #{name},\n").sub(/^VARIABLES/, "ASSUME #{name} \\subseteq Int\nVARIABLES")
+
+      assert_no_answer(/Mall!Leave names #{name}, which is no constant of the export: it writes #{name} ==/) { compare_text(constant) }
+      write("spec/Desk.cfg", export.cfg)
+      assert_no_answer(/Mall!Leave names #{name}, which is no variable of the export/) { compare_text(bare.sub(/^VARIABLES /, "VARIABLES #{name}, ")) }
+    end
+  end
+
+  def test_a_constant_stays_one_with_its_own_assume
+    real_java
+    export = desk(LARGE)
+    text = export.tla
+    write("spec/Desk.cfg", export.cfg.gsub(/^  Mall_Leave_code .*\n/, ""))
+    defined = text.sub(/^  Mall_Leave_code,?\n/, "").sub(/^ASSUME Mall_Leave_code .*\n/, "").sub(/^VARIABLES.*\n/) { |line| "#{line}Mall_Leave_code == {0}\n" }
+
+    assert_no_answer(/it has no constant Mall_Leave_code, which the export has there/) { compare_text(defined) }
+    write("spec/Desk.cfg", export.cfg)
+    more = /takes values from a constant with another ASSUME than the export writes/
+    less = /takes values from a constant without the ASSUME that the export writes for it/
+    refused(text, "ASSUME Mall_Leave_code \\subseteq Int", "ASSUME Mall_Leave_code \\subseteq STRING", more)
+    refused(text, /^(ASSUME Mall_Leave_code .*)$/, "\\1\nASSUME Mall_Leave_code = {0}", more)
+    refused(text, /^Init ==/, "Few == Mall_Leave_code\nASSUME Few \\subseteq {0}\nInit ==", more)
+    refused(text, /^ASSUME Mall_Leave_code .*\n/, "", less)
+    refused(text, /^ASSUME TillIds \\cap.*\n/, "", less)
+  end
+
   private
 
   def refused(text, right, wrong, words)

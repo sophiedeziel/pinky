@@ -97,6 +97,16 @@ module Pinky
             @written = names
           end
 
+          # Whether this is a constant whose values this spec has to give. What the halves leave open isn't known yet when this is asked.
+          def takes?(constant) = needed.any? { |name| here(name) == constant }
+
+          # Each text that it and the specs which it uses write out, but for one that is only stored in a field.
+          def texts
+            parts = @units.values.flat_map(&:definitions).flat_map { |one| to_enum(:each_part, one.body).to_a }
+            stored = parts.select { |part| part.form == :record }.flat_map(&:parts)
+            parts.select { |part| part.form == :text && stored.none? { |one| one.equal?(part) } }.map { |part| part.value.to_s }.uniq
+          end
+
           # What was left open until now, a flow of the module that is written leaves open.
           def own_flows_are_written = @by_own = @opened.keys
 

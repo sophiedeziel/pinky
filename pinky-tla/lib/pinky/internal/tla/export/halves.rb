@@ -16,20 +16,31 @@ module Pinky
             def initialize(slice, code, used, root)
               super(slice, code, used)
               @root = root
+              @types = {}
+              plain! if root.constants.key?("OtherKinds")
               # Nothing inside a half can have a name of the file. A limit and an …_any_… are written again under their own names, to compare them.
               [*root.constants.keys, *root.variables.keys, *root.definitions.map(&:name)].grep_v(/\ALimit_|_any_/).each { |name| names.take(name) }
             end
 
-            def constant(name, _field, _hints, within: false)
-              @root.constants.keys.find { |one| one.sub(/__\d+\z/, "") == name } || raise(NoAnswer.new("it has no constant #{name}, which the export has there", "declare it."))
+            # The type of each constant that the export declares for the halves, by its name in the file.
+            attr_reader :types
+
+            def constant(name, field, _hints, within: false)
+              found = @root.constants.keys.find { |one| one.sub(/__\d+\z/, "") == name } || raise(NoAnswer.new("it has no constant #{name}, which the export has there", "declare it."))
+              @types[found] = { String => "STRING", Integer => "Int" }.fetch(field.type, "AnyId")
+              found
             end
+
+            def assumptions = Writer.assumptions(Writer.sets(self)) + @types.map { |name, type| "ASSUME #{name} \\subseteq #{type}" }
 
             # Only the postconditions of a whole flow need it.
             def origin(_parts, _source) = nil
             def define(name, ...) = super("Half_#{name}", ...)
 
+            def any = plain? ? ["AnyId == #{Writer.sets(self).join(" \\cup ")}"] : []
+
             # What the export writes under this name.
-            def text_of(name) = [*Writer.given(self), *numbers.definitions, *definitions.map { |one| one.delete_prefix("Half_") }].find { |one| one.start_with?("#{name} ==") }.to_s.gsub(/\s+/, " ")
+            def text_of(name) = [*any, *Writer.given(self), *numbers.definitions, *definitions.map { |one| one.delete_prefix("Half_") }].find { |one| one.start_with?("#{name} ==") }.to_s.gsub(/\s+/, " ")
           end
 
           # The parts that are written in the file, by the names that the export gives them.
@@ -146,13 +157,19 @@ module Pinky
           # judges each:
           # - what a part says (_allowed, _after and its answers): conformance compares it with the operation, and Keeping its _keeps;
           # - what another spec says: Used and Shapes look at its sets, and the rest is compared where it is written;
-          # - the values of a constant: the .cfg says how much is tried, and never what is allowed. Calls looks at its ASSUME.
+          # - the values of a constant that the export declares too, with the same ASSUME: the .cfg says how much is tried, and never what is allowed.
+          # Each name is also the same kind of thing: with a constant in the place of a definition, the .cfg would say what is allowed.
           def named(here, branch)
             found = [here]
+            constants = Array.new
             bodies = [here.body, branch]
             bodies.each do |body|
               parts = [body]
               parts.each { |part| parts.concat(part.parts, part.definitions.map(&:body)) }
+              strange = parts.find { |part| %i[constant variable primed].include?(part.form) && !declared.include?(part.value.to_s) }
+              return [strange.line, "names #{strange.value}, which is no #{strange.form == :constant ? "constant" : "variable"} of the export#{": it writes #{scope.text_of(strange.value.to_s)}" if @named.key?(strange.value.to_s)}"] if strange
+
+              constants |= parts.select { |part| part.form == :constant }.map { |part| part.value.to_s }
               inside = parts.flat_map(&:definitions).map(&:name)
               names = parts.select { |part| part.form == :call }.map { |part| part.value.to_s }.uniq.reject { |name| name.include?("!") || inside.include?(name) || operations.judged.include?(name) }
               names.each do |name|
@@ -167,7 +184,41 @@ module Pinky
                 bodies << its.body
               end
             end
-            nil
+            assumed(constants, here.line)
+          end
+
+          # The constants and the variables that the export declares for the halves.
+          def declared = @declared ||= [*Writer.sets(scope), *scope.types.keys, *scope.kinds.values.map(&:variable)]
+
+          # What the file assumes of these constants is what the export writes, no more and no less.
+          def assumed(constants, line)
+            about = ->(one) { reached(one.body).intersect?(constants) }
+            said = seen(@root).flat_map(&:assumptions).select(&about)
+            more = said.find { |one| !another?(one.body) && @assumptions.none? { |its| other(one.body, its.body, Hash.new).nil? } }
+            return [more.line, "takes values from a constant with another ASSUME than the export writes: take this one out"] if more
+
+            left = @assumptions.select(&about).find { |its| said.none? { |one| other(one.body, its.body, Hash.new).nil? } }
+            [line, "takes values from a constant without the ASSUME that the export writes for it: #{scope.assumptions.fetch(@assumptions.index(left).to_i)}"] if left
+          end
+
+          # An input of another call can be an id of any kind.
+          def another?(body)
+            of, type = body.parts
+            return false unless of && type && body.value == "\\subseteq"
+
+            of.form == :constant && !declared.include?(of.value.to_s) && type.value == "AnyId"
+          end
+
+          # The constants that this is about, also through a definition.
+          def reached(body)
+            parts = [body]
+            names = Array.new
+            parts.each do |part|
+              its = @defined[part.value.to_s] if part.form == :call && !names.include?(part.value.to_s)
+              names << part.value.to_s if %i[call constant].include?(part.form)
+              parts.concat(part.parts, part.definitions.map(&:body), [its&.body].compact)
+            end
+            names
           end
 
           # The place in a NotFollowed changes with the code around it.
@@ -220,10 +271,11 @@ module Pinky
 
           def read(texts)
             written = texts.flat_map { |action, branch| [action, "Branch_#{action[/^Half_(\w+)/, 1]} ==\n  #{branch.gsub("\n", "\n  ")}"] }
-            sets = [*Writer.given(scope), *scope.numbers.definitions].map { |one| "Half_#{one}" }
-            text = "---- MODULE #{NAME} ----\nEXTENDS #{@root.name}\n\n#{[*written, *sets, *scope.definitions].join("\n\n")}\n====\n"
-            beside.read([NAME], { NAME => text }) { |path| @reader.read(path) }.fetch(NAME).root.definitions.to_h { |one| [one.name, one] }.tap do |read|
-              @named = read.transform_keys { |name| name.delete_prefix("Half_") }
+            sets = [*scope.any, *Writer.given(scope), *scope.numbers.definitions].map { |one| "Half_#{one}" }
+            text = "---- MODULE #{NAME} ----\nEXTENDS #{@root.name}\n\n#{[*scope.assumptions, *written, *sets, *scope.definitions].join("\n\n")}\n====\n"
+            beside.read([NAME], { NAME => text }) { |path| @reader.read(path) }.fetch(NAME).root.then do |unit|
+              @assumptions = unit.assumptions
+              unit.definitions.to_h { |one| [one.name, one] }.tap { |read| @named = read.transform_keys { |name| name.delete_prefix("Half_") } }
             end
           end
 

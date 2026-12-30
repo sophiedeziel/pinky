@@ -16,8 +16,8 @@ module Pinky
           private_constant :PLAIN
 
           # `branches` are what can be called, and `any` how many values each field has of the records that
-          # the environment makes, by their kind. `texts` says how few texts of other modules are enough, in a spec with half of a flow.
-          def initialize(scope, records, branches, any, bounds, texts = nil)
+          # the environment makes, by their kind.
+          def initialize(scope, records, branches, any, bounds)
             @scope = scope
             @records = records
             @branches = branches
@@ -32,9 +32,8 @@ module Pinky
             @left_out = []
             @fewer = []
             @tried = {}
-            @texts = texts
             @few = {}
-            take_few_texts(borrowed) if texts
+            take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
             trim
           end
 
@@ -96,26 +95,29 @@ module Pinky
             borrowed.fields.flat_map { |aggregate, field| chooser.of(Scope::Constant.new(name: borrowed.name, field:, hints: @records.hints(aggregate, field), within: true)) }
           end
 
-          # The texts that aren't tried, by the constant. What one of this module's own flows leaves open keeps all of its values.
+          # With half of a flow, every value is tried with every other. So a text of another module gets two, the shortest and the longest, or as
+          # many as there are ids of a kind, and each one that a spec writes out. What this module's own flows leave open keeps all of its values.
           def take_few_texts(borrowed)
             halves = @scope.slice.flows.reject(&:own).map { |found| "#{@scope.called(found.flow)}_" }
-            open = borrowed.select { |one| one.type == "STRING" && !one.own }.to_h { |one| [one.name, one.fields.any?] }
-            open.merge!(@scope.constants.select { |one| one.field.type == String && one.name.start_with?(*halves) }.to_h { |one| [one.name, false] }) if halves.any?
-            open.each do |name, any|
+            names = borrowed.select { |one| one.type == "STRING" && !one.own }.to_h { |one| [one.name, one.fields.any?] }
+            names.merge!(@scope.constants.select { |one| one.field.type == String && one.name.start_with?(*halves) }.to_h { |one| [one.name, false] }) if halves.any?
+            written = @scope.definitions.flat_map { |one| one.gsub(/\|-> "[^"]*"/, "").scan(/"([^"]*)"/) }.flatten | @scope.used.each_value.flat_map(&:texts)
+            names.each do |name, open|
               all = @values.fetch(name)
-              kept = @texts&.few(name, all.map { |one| one.value.to_s }, open: any) || next
+              texts = all.map { |one| one.value.to_s }.sort_by { |text| [text.length, text] }
+              # What a part leaves open can be empty as well as any other text.
+              full = open || texts.all?(&:empty?) ? texts : texts.reject(&:empty?)
+              kept = (texts & written) | [full.first, full.max_by(&:length)].compact
+              kept |= ([*full, *("a".."z")].uniq - kept).first([[2, @bounds.per_kind].max - kept.size, 0].max.to_i)
               @values[name] = kept.map { |text| all.find { |one| one.value == text } || Values::Value.new(value: text, rank: 0) }
               @few[name] = all - @values.fetch(name)
             end
           end
 
           def few_texts
-            alone = @few.keys.select { |name| @texts&.unread?(name) }
-            left = (@few.keys - alone).select { |name| @few.fetch(name).any? }.map { |name| "  #{name}: #{shown(@few.fetch(name))}" }
+            left = @few.select { |_, values| values.any? }.map { |name, values| "  #{name}: #{shown(values)}" }
             left.unshift("Only half of a flow is here, so fewer texts of other modules are tried than their own .cfg has. Left out are:") if left.any?
-            alone = alone.map { |name| "  #{name}: only #{shown(@values.fetch(name))}" }
-            alone.unshift("One text each, since nothing in this spec asks about it, and no guard or rule that isn't followed is given it. Add others if the app reads it in another way:") if alone.any?
-            left + alone
+            left
           end
 
           def shown(values) = values.map { |one| one.value.to_s.inspect }.join(", ")

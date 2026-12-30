@@ -3,7 +3,6 @@ module Pinky
     module TLA
       class Export < Data
         class Writer
-          @read: (^(String text) -> Spec)?
           @slice: Slice
           @modules: Array[::Module & Pinky::Module]
           @bounds: Search::Bounds
@@ -14,14 +13,15 @@ module Pinky
           @name: String
           @notes: Array[String]
 
-          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes, ?(^(String text) -> Spec)? read) -> void
+          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes) -> void
           def export: () -> Export
+          def self.assumptions: (Array[String] sets) -> Array[String]
+          def self.sets: (Scope scope) -> Array[String]
           def self.given: (Scope scope) -> Array[String]
           def self.branch: (Actions::Branch branch) -> String
 
           private
 
-          def texts: () -> Texts?
           def write_operations: () -> void
           def branches: (Array[Slice::Flow] flows, Array[Slice::Operation] operations) -> Array[Actions::Branch]
           def calls_of_others: () -> Array[Actions::Branch]
@@ -34,7 +34,6 @@ module Pinky
           def levels: (Array[kind] kinds) -> Hash[Rule, bool]
           def text: (Array[String] tried) -> String
           def uses: () -> Array[String]
-          def assumptions: (Array[String] sets) -> Array[String]
           def any_id: (Array[String] sets) -> Array[String]
           def of_type: (field_type `type`, String set) -> Array[String]
           def header: () -> Array[String]

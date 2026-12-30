@@ -6,8 +6,7 @@ module Pinky
       class Export
         # Puts the parts of a spec together, in the order that TLA+ needs: each name before it is used.
         class Writer
-          def initialize(slice, modules, code, bounds, used = [], notes = [], read = nil)
-            @read = read
+          def initialize(slice, modules, code, bounds, used = [], notes = [])
             @notes = notes
             @slice = slice
             @modules = modules
@@ -20,6 +19,19 @@ module Pinky
             taken = [*Tools::STANDARD, *Tools::CLASSES, Tools::PINKYS].find { |theirs| theirs.casecmp?(@name) } or return
             raise NoAnswer.new("The spec of #{@name} would be #{@name}.tla, and #{taken} comes with TLC or Pinky.", "give the module another name.")
           end
+
+          # No two sets share an id.
+          def self.assumptions(sets)
+            sets.each_with_index.filter_map do |set, at|
+              others = sets.drop(at + 1)
+              next if others.empty?
+
+              "ASSUME #{set} \\cap #{others.size == 1 ? others.first : "(#{others.join(" \\cup ")})"} = {}"
+            end
+          end
+
+          # Every set of ids.
+          def self.sets(scope) = scope.kinds.values.flat_map { |kind| [kind.ids, kind.elsewhere] } + (scope.plain? ? ["OtherKinds"] : [])
 
           # The ids that a caller can give, of each kind and of any.
           def self.given(scope)
@@ -58,19 +70,13 @@ module Pinky
             write_next(own, others, outside.any?)
             invariants = @records.write_invariants + rules_of_others
             @scope.plain! if borrowed.any? { |one| one.type == "AnyId" }
-            config = Config.new(@scope, @records, own + others, any, @bounds, texts)
+            config = Config.new(@scope, @records, own + others, any, @bounds)
             tried = config.definitions
             cfg = config.text(invariants)
             Export.new(name: @name, tla: text(tried), cfg:, gaps: @scope.gaps, remarks: @scope.remarks, untried: config.left_out, notes: @notes, uses: @scope.used.each_value.map(&:file))
           end
 
           private
-
-          # In a spec with half of a flow, how the texts of other modules are used, as this spec will say it.
-          def texts
-            read = @read
-            Texts.new(read.call(text([])), @modules, @bounds.per_kind) if read && @slice.flows.any? { |flow| flow.callable && !@slice.whole?(flow) }
-          end
 
           # Every operation that an action needs is written before the actions.
           def write_operations
@@ -107,7 +113,7 @@ module Pinky
           def size(set)
             kind = @scope.kinds.values.find { |one| set == one.given || set.start_with?("#{one.ids} \\ ") }
             return kind.aggregate if kind
-            return set if @scope.used.each_value.any? { |used| used.borrowed.any? { |one| one.name == set } }
+            return set if @scope.used.each_value.any? { |used| used.takes?(set) }
 
             @scope.plain! if set == "AnyId_given"
             nil
@@ -149,11 +155,11 @@ module Pinky
 
           def text(tried)
             ids = @scope.kinds.values
-            sets = ids.flat_map { |kind| [kind.ids, kind.elsewhere] } + (@scope.plain? ? ["OtherKinds"] : [])
+            sets = Writer.sets(@scope)
             variables = ids.map(&:variable)
             [
               "---- MODULE #{@name} ----", *header, "EXTENDS #{uses.join(", ")}",
-              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name) + borrowed.map(&:name)).join(",\n  ")}", *assumptions(sets),
+              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name) + borrowed.map(&:name)).join(",\n  ")}", *Writer.assumptions(sets),
               *of_type(String, "STRING"), *of_type(Integer, "Int"),
               *borrowed.reject { |one| one.type == "AnyId" }.map { |one| "ASSUME #{one.name} \\subseteq #{one.type}" },
               "VARIABLES #{variables.join(", ")}", "", *@scope.used.each_value.flat_map { |used| [*used.instance(variables, sets).split("\n"), ""] },
@@ -170,16 +176,6 @@ module Pinky
           end
 
           def borrowed = @scope.used.each_value.flat_map(&:borrowed)
-
-          # No two sets share an id.
-          def assumptions(sets)
-            sets.each_with_index.filter_map do |set, at|
-              others = sets.drop(at + 1)
-              next if others.empty?
-
-              "ASSUME #{set} \\cap #{others.size == 1 ? others.first : "(#{others.join(" \\cup ")})"} = {}"
-            end
-          end
 
           def any_id(sets)
             return [] unless @scope.plain?

@@ -16,7 +16,6 @@ PATH
   specs:
     pinky-tla (0.1.0.dev)
       pinky-core (= 0.1.0.dev)
-      prism (>= 0.19)
       rexml (>= 3.3.9)
 
 GEM

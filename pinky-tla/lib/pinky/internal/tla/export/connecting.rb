@@ -31,14 +31,12 @@ module Pinky
               unused |= spec.left_out
             end
             copy = copied(units, homes)
-            return yield([], nil, [copy]) if copy
+            return yield([], [copy]) if copy
 
             files = units.keys.to_h { |name| [name, @beside.file(name).to_s] }
             settings = @there.to_h { |name| [name, @beside.values(name)] }
             used = settings.map { |name, one| Used.new(name, files, units, one, home: @name, homes:, unused:) }
-            # What a text says as a spec, before anyone has it.
-            read = ->(text) { @beside.read([@name], { @name => text }) { |path| reader.read(path) }.fetch(@name) }
-            yield(used, read).tap do |export|
+            yield(used).tap do |export|
               problems = problems(export.tla, reader, settings.transform_values { |one| one.rules.keys })
               refuse(problems) if problems.any?
             end

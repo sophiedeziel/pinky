@@ -9,7 +9,7 @@ module Pinky
           @beside: Beside
 
           def initialize: (String home, Array[::Module & Pinky::Module] modules, Array[String] there, Beside beside) -> void
-          def export: () { (Array[Used] used, (^(String text) -> Spec)? read, ?Array[String] more) -> Export } -> Export
+          def export: () { (Array[Used] used, ?Array[String] more) -> Export } -> Export
 
           private
 

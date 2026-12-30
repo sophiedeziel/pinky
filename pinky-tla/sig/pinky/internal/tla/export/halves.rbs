@@ -8,6 +8,10 @@ module Pinky
           class There < Scope
             @root: Spec::Unit
 
+            attr_reader types: Hash[String, String]
+
+            def assumptions: () -> Array[String]
+            def any: () -> Array[String]
             def initialize: (Slice slice, Code code, Array[Used] used, Spec::Unit root) -> void
             def text_of: (String name) -> String
           end
@@ -36,6 +40,8 @@ module Pinky
           @reader: Reader
           @folder: String
           @scope: There
+          @declared: Array[String]
+          @assumptions: Array[Spec::Assumption]
           @defined: Hash[String, Spec::Definition]
           @named: Hash[String, Spec::Definition]
           @operations: Parts
@@ -50,6 +56,10 @@ module Pinky
           def beside: () -> Beside
           def compare: (Connection::Calls::Branch branch, [String, String] said, Hash[String, Spec::Definition] read) -> [Integer, String]?
           def named: (Spec::Definition here, Spec::Expression branch) -> [Integer, String]?
+          def declared: () -> Array[String]
+          def assumed: (Array[String] constants, Integer line) -> [Integer, String]?
+          def another?: (Spec::Expression body) -> bool
+          def reached: (Spec::Expression body) -> Array[String]
           def other_said: (Spec::Definition here, Spec::Definition wanted) -> Integer?
           def seen: (Spec::Unit unit) -> Array[Spec::Unit]
           def plain: (String name) -> String
