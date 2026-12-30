@@ -233,8 +233,11 @@ module Pinky
               found = unit.definitions.reject { |one| used.include?("#{unit.name}!#{one.name}") || called.any? { |part| part?(one, part) } }
               found.map { |one| "#{one.name} (#{@files.fetch(unit.name)}:#{one.line})" }
             end
+            # An export writes these too. One that is about no call here is a rule that nobody checks, as any other.
+            after, rules = left.partition { |one| one[/\A(\w+)_ensures /, 1]&.then { |call| [*called, *@definitions.keys].include?(call) } }
             constants = @unit.constants.keys.reject { |name| ids?(name) || name == Connection::Links::OTHERS } - reached(@definitions.keys).fetch(:constant, [])
-            [("Nothing uses these and no .cfg lists them, so nothing checks what they say: #{left.join(", ")}." if left.any?),
+            [("Nothing uses these and no .cfg lists them, so nothing checks what they say: #{rules.join(", ")}." if rules.any?),
+             ("Postconditions that aren't checked here, and that pnk spec will check (#180): #{after.join(", ")}." if after.any?),
              *constants.map { |name| "#{@file}:#{@unit.constants.fetch(name)} has a constant #{name} that nothing uses." },
              ("#{@file} doesn't use #{@name}Requirements.tla, which is beside it, so nothing checks the rules there." if @unused)].compact
           end

@@ -38,7 +38,10 @@ class ExportOtherSpecTest < Minitest::Test
     "an ASSUME" => Row.new(tla: { DECLARED => "ASSUME 1 = 2\n#{DECLARED}" }, says: %r{\Aspec/Passes\.tla:\d+ has an ASSUME of its own, which isn't checked here\.\z}),
     "a rule that a .cfg lists" => Row.new(tla: { RULED => "\nR == #{ANY} < 9\n#{RULED}" }, more: "INVARIANT R\n", says: :used, rule: "Passes_R"),
     "a rule that no .cfg lists" => Row.new(tla: { RULED => "\nR == #{ANY} = 0\n#{RULED}" }, says: /#{format(UNLISTED.source, 'R \(spec\/Passes\.tla:\d+\)')}/),
-    "a postcondition of its own" => Row.new(tla: { RULED => "\nTopUp_ensures(before, after, pass_id, rides) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, 'TopUp_ensures \(spec\/Passes\.tla:\d+\)')}/),
+    "a postcondition" => Row.new(tla: { RULED => "\nTopUp_ensures(before, after, pass_id, rides) == FALSE\n#{RULED}" }, says: %r{\APostconditions that aren't checked here, and that pnk spec will check \(#180\): TopUp_ensures \(spec/Passes\.tla:\d+\)\.\z}),
+    # UseRide has a UseRide_allowed too, and what a flow may take from it isn't named.
+    "a postcondition of a flow's part" => Row.new(tla: { RULED => "\nUseRide_ensures(before, after, pass_id) == FALSE\n#{RULED}" }, says: %r{\APostconditions that aren't checked here, and that pnk spec will check \(#180\): UseRide_ensures \(spec/Passes\.tla:\d+\)\.\z}),
+    "a postcondition of no call" => Row.new(tla: { RULED => "\nGhost_ensures(before, after) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, 'Ghost_ensures \(spec\/Passes\.tla:\d+\)')}/),
     "a constant that nothing uses" => Row.new(tla: { "  TopUp_rides\n" => "  TopUp_rides,\n  Most\n" }, more: "CONSTANT Most = 1\n", says: %r{\Aspec/Passes\.tla:\d+ has a constant Most that nothing uses\.\z}),
     "a constant that a rule uses" => Row.new(tla: { "  TopUp_rides\n" => "  TopUp_rides,\n  Most\n", RULED => "\nR == #{ANY} < Most\n#{RULED}" }, more: "INVARIANT R\nCONSTANT Most = 1\n", says: [%r{spec/Passes\.cfg:\d+: .*no value for Most}]),
     "a variable that a call changes" => Row.new(tla: { DECLARED => "VARIABLES pass, clock\n", "  /\\ pass = <<>>" => "  /\\ pass = <<>>\n  /\\ clock = 0", "rides + rides]" => "rides + rides]\n  /\\ clock' = 1" }, says: [/TopUp needs Passes!clock/]),
