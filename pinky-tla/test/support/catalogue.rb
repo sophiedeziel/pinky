@@ -44,10 +44,12 @@ module Catalogue
   # its name, and `required` are those of the requirements file, which is left out without any. The block can change the whole spec.
   def contents(*cases, instead: {}, required: [])
     all = Catalogue.spec.root.definitions
+    assumptions = Catalogue.spec.root.assumptions.select { |one| one.name.nil? || cases.include?(one.name) }
+    cases -= assumptions.map(&:name)
     right = all.take_while { |one| one.name != FIRST_CASE }
     named = ->(name) { all.find { |one| one.name == name } || flunk("no #{name} in Rides.tla") }
     definitions = right.map { |one| instead.key?(one.name) ? named.(instead[one.name]).with(name: one.name) : one }
-    root = Catalogue.spec.root.with(definitions: definitions + cases.map(&named), instances: required.empty? ? [] : Catalogue.spec.root.instances)
+    root = Catalogue.spec.root.with(assumptions:, definitions: definitions + cases.map(&named), instances: required.empty? ? [] : Catalogue.spec.root.instances)
     modules = Catalogue.spec.modules.merge("Rides" => root)
     file = modules.delete("RidesRequirements")
     modules["RidesRequirements"] = file.with(definitions: file.definitions.select { |one| required.include?(one.name) }) if required.any?

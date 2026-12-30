@@ -4,8 +4,8 @@ module Pinky
   module Internal
     module TLA
       # What a spec says, as plain data: `modules` has the one named `name` and every module of the app that it uses, by
-      # name. TLA+'s own modules aren't in it.
-      Spec = Data.define(:name, :modules) do
+      # name. TLA+'s own modules aren't in it. `left_out` has each of them whose …Requirements.tla is beside it, and which doesn't use it.
+      Spec = Data.define(:name, :modules, :left_out) do
         # @implements Spec
 
         def root = modules.fetch(name)

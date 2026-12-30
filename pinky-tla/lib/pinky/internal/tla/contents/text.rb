@@ -80,16 +80,22 @@ module Pinky
           # Whether what it says is true or false: true, false for any other value, or nil when Pinky can't tell.
           def truth?(definition) = truth(definition.body, unit(definition), Hash.new)
 
-          def marks(definition)
-            reach([definition]).flat_map do |one|
-              nodes(one).select { |node| node.form == :operator && MARKS.include?(node.value) }.map do |node|
-                said = node.parts.first
-                Mark.new(word: node.value.to_s, said: (said.value.to_s if said&.form == :text), unit: unit(one).name, line: node.line)
-              end
-            end.uniq
+          def marks(definition) = marks_in(definition.body, unit(definition))
+
+          # The marks of an expression of this module, and of all that it calls.
+          def marks_in(expression, unit)
+            read = look(expression, unit, [])
+            (marked(read.nodes, unit) + reach(read.calls).flat_map { |one| marked(nodes(one), unit(one)) }).uniq
           end
 
           private
+
+          def marked(nodes, unit)
+            nodes.select { |node| node.form == :operator && MARKS.include?(node.value) }.map do |node|
+              said = node.parts.first
+              Mark.new(word: node.value.to_s, said: (said.value.to_s if said&.form == :text), unit: unit.name, line: node.line)
+            end
+          end
 
           def beside(unit) = [*unit.extends, *unit.instances.map(&:of)].filter_map { |name| @spec.modules[name] }
           def seen_from(unit) = [*unit.extends, *unit.instances.reject(&:name).map(&:of)].filter_map { |name| @spec.modules[name] }
@@ -126,7 +132,7 @@ module Pinky
             parts = expression.parts
             case expression.form
             when :operator then MARKS.include?(expression.value) ? truth(parts.fetch(1), unit, locals) : TRUTHS.include?(expression.value)
-            when :constant then false if set?(expression.value.to_s)
+            when :constant then false if set?(expression.value.to_s, unit)
             when :if then either(parts.drop(1), unit, locals)
             when :case then either(parts.each_slice(2).map { |arm| arm.fetch(-1) }, unit, locals)
             when :let then truth(parts.fetch(0), unit, locals.merge(expression.definitions.to_h { |one| [one.name, one] }))
@@ -138,11 +144,25 @@ module Pinky
             end
           end
 
-          # Whether an ASSUME says that this constant is a set, as in Issue_rides \subseteq Int. Without one, it could be TRUE.
-          def set?(constant)
-            modules.flat_map(&:assumptions).any? do |one|
-              one.body.form == :operator && one.body.value == "\\subseteq" && one.body.parts.first.then { |set| set&.form == :constant && set.value == constant }
+          # Whether this constant is known to be a set, or another value that isn't TRUE or FALSE. In the spec's own modules, an ASSUME says it, as
+          # in Issue_rides \subseteq Int. In another one, only what WITH gives says it: TLC doesn't check the ASSUMEs there. A module that is
+          # used in both ways needs both.
+          def set?(constant, unit)
+            here = shared(@spec.root)
+            return false if here.include?(unit) && here.flat_map(&:assumptions).none? { |one| says_set?(one.body, constant) }
+
+            modules.all? do |user|
+              given = user.instances.select { |one| shared(@spec.modules.fetch(one.of)).include?(unit) }
+              given.all? { |one| truth(one.with.fetch(constant), user, Hash.new) == false }
             end
+          end
+
+          # A module and those that it EXTENDS, directly or not: they share their constants.
+          def shared(unit) = [unit, *unit.extends.filter_map { |name| @spec.modules[name] }.flat_map { |other| shared(other) }]
+
+          def says_set?(body, constant)
+            set = body.parts.first
+            body.form == :operator && body.value == "\\subseteq" && set&.form == :constant && set.value == constant
           end
 
           # One side that is true or false says it of the other one too.

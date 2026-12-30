@@ -27,7 +27,7 @@ class ContentsTest < Minitest::Test
     found = contents
 
     assert_equal %w[Deep Environment Fields Init Issue Operations Pass Pass_1 Shared_let UseRides UseRides_ensures], found.open.select { |one| one.reason == NOT_YET }.map(&:name).sort
-    assert_equal ["Rides", 37, "a pass never has fewer than zero rides left"], item(found, "Pass_1").then { |one| [one.unit, one.line, one.meaning] }
+    assert_equal ["Rides", 40, "a pass never has fewer than zero rides left"], item(found, "Pass_1").then { |one| [one.unit, one.line, one.meaning] }
   end
 
   def test_a_rule_is_open_however_it_is_written
@@ -62,8 +62,9 @@ class ContentsTest < Minitest::Test
   end
 
   def test_what_may_be_true_or_false_is_open_and_never_taken_for_a_value
-    %w[Unclear Unclear_named Unclear_constant].each do |name|
-      found = item(contents("Unclear", "Unclear_named", "Unclear_constant"), name)
+    names = %w[Unclear Unclear_named Unclear_constant Unclear_flag Unclear_if Unclear_case]
+    names.each do |name|
+      found = item(contents(*names), name)
 
       assert_empty found.uses, name
       assert_equal "Pinky can't tell what it is for: it may be true or false, and nothing in it says which", found.reason, name
@@ -108,6 +109,13 @@ class ContentsTest < Minitest::Test
                  %w[Few Falls Fewer].map { |name| item(found, name).then { |one| [one.unit, one.uses, one.reason] } }
   end
 
+  # ReaderTest has the file itself. Its twin is the test above.
+  def test_a_requirements_file_that_is_left_out_is_no_answer
+    assert_no_answer(/\ARides\.tla doesn't use RidesRequirements\.tla, which is beside it, so nothing reads the rules there\.\nNext: write INSTANCE RidesRequirements in Rides\.tla/) do
+      contents { |spec| spec.with(left_out: ["Rides"]) }
+    end
+  end
+
   # `Fewer`, above, is the twin: it has a primed variable, and says what a step may do.
   def test_an_action_in_the_requirements_is_no_answer
     %w[Take Keep Take_one].each do |name|
@@ -124,13 +132,21 @@ class ContentsTest < Minitest::Test
   end
 
   def test_a_not_followed_is_found_where_no_evaluation_gets_to_it
-    found = contents("Hidden", "Hidden_helped", "Uses_hidden", "Hidden_in_let", instead: { "UseRides_allowed" => "Hidden_guard" })
+    found = contents("Hidden", "Hidden_helped", "Uses_hidden", "Hidden_in_let", "Hidden_in_steps", "Hidden_in_fairness", instead: { "UseRides_allowed" => "Hidden_guard" })
 
-    %w[Hidden Hidden_helped Uses_hidden Hidden_in_let UseRides_allowed UseRides].each do |name|
+    %w[Hidden Hidden_helped Uses_hidden Hidden_in_let Hidden_in_steps Hidden_in_fairness UseRides_allowed UseRides].each do |name|
       assert_match(/\Aa person still has to write NotFollowed: pass\.rb:12 \(Rides\.tla:\d+\)\z/, item(found, name).reason, name)
       assert_equal [["NotFollowed", "pass.rb:12"]], item(found, name).marks.map { |mark| [mark.word, mark.said] }, name
     end
     assert_empty contents.items.flat_map(&:marks)
+  end
+
+  # The one of the requirements is two lines below the start of its definition, and is reached from another module.
+  def test_each_mark_is_named_with_its_own_place
+    found = item(contents("Uses_needed", required: ["Needed"]), "Uses_needed")
+    line = Catalogue.spec.modules["RidesRequirements"].definitions.find { |one| one.name == "Needed" }.line
+
+    assert_equal "a person still has to write NotFollowed: needs.rb:1 (Rides.tla:#{found.line}), NotFollowed: needs.rb:2 (RidesRequirements.tla:#{line + 2})", found.reason
   end
 
   def test_a_not_compared_is_named_with_its_reason
@@ -138,6 +154,44 @@ class ContentsTest < Minitest::Test
 
     assert_equal [["NotCompared", "a list kept in a text"]], found.marks.map { |mark| [mark.word, mark.said] }
     assert_equal [[:rule], NOT_YET], [found.uses, found.reason]
+  end
+
+  # No definition has it. An ASSUME with nothing to say is in no item.
+  def test_a_mark_in_an_assume_is_named
+    found = contents("Assumed_hidden", "Assumed_apart")
+
+    assert_equal [[:assumption], "a person still has to write NotFollowed: pass.rb:12 (Rides.tla:#{item(found, "Assumed_hidden").line})"], item(found, "Assumed_hidden").then { |one| [one.uses, one.reason] }
+    assert_equal [["NotCompared"], nil], item(found, "Assumed_apart").then { |one| [one.marks.map(&:word), one.reason] }
+    assert_equal 2, found.items.count { |one| one.uses == [:assumption] }
+    assert_empty contents.items.select { |one| one.uses == [:assumption] }
+    unnamed = contents("Assumed_hidden") { |spec| spec.with(modules: spec.modules.merge("Rides" => spec.root.with(assumptions: spec.root.assumptions.map { |one| one.with(name: nil) }))) }
+    assert_equal "ASSUME", unnamed.items.find { |one| one.uses == [:assumption] }.name
+  end
+
+  # The ASSUME of Rides is about its own constant. What the requirements are given can be something else.
+  def test_a_constant_of_the_requirements_is_what_it_is_given
+    expression = ->(form, value, *parts) { TLA::Spec::Expression.new(form:, value:, parts:, definitions: [], line: 9) }
+    one = expression.call(:number, 1)
+    known = [[:value], nil]
+
+    assert_equal known, item(contents(required: %w[Few Given]), "Given").then { |found| [found.uses, found.reason] }
+    assert_equal known, given(expression.call(:set, nil, one))
+    ["Issue_rides", "Flag"].each { |name| assert_equal [[], "Pinky can't tell what it is for: it may be true or false, and nothing in it says which"], given(expression.call(:constant, name)), name }
+    [expression.call(:operator, "TRUE"), expression.call(:operator, "=", one, one)].each { |value| assert_match(/it may be true or false/, given(value).last) }
+  end
+
+  # The use of Given and why it is open, when the requirements are given this for UseRides_rides.
+  def given(value)
+    found = contents(required: %w[Few Given]) do |spec|
+      instances = spec.root.instances.map { |used| TLA::Spec::Instance.new(name: used.name, of: used.of, with: used.with.merge("UseRides_rides" => value), line: used.line) }
+      spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances:)))
+    end
+    item(found, "Given").then { |item| [item.uses, item.reason] }
+  end
+
+  def test_only_a_limit_on_the_steps_is_a_bound
+    assert_equal [[:rule], NOT_YET], item(contents("Not_a_bound"), "Not_a_bound").then { |one| [one.uses, one.reason] }
+    assert_equal [[:bound], nil], item(contents, "Within_steps").then { |one| [one.uses, one.reason] }
   end
 
   # The first two have the shape and the name of a part that a flow of another module would use. Pinky doesn't guess that one does.
@@ -168,9 +222,14 @@ class ContentsTest < Minitest::Test
   # A narrower Spec hides mistakes, since Pinky compares Next (RFC 0016, "Checking a spec").
   def test_a_spec_has_one_form
     %w[Spec_right Spec_listed Spec_alone].each { |name| assert_equal [[:spec]] * 2, uses(with_spec(name, "Fair"), "Spec", name == "Spec_right" ? "Fair" : "Spec"), name }
-    wrong = cases("Spec_") - %w[Spec_right Spec_listed Spec_alone]
+    # Fairness for each record is fairness.
+    assert_equal [:spec], item(with_spec("Spec_fair_each"), "Spec").uses
+    found = with_spec("Spec_fair_named", "Fair_each", "Fair_unused")
+    assert_equal [[:spec], [:spec]], uses(found, "Spec", "Fair_each")
+    assert_equal [[:run_rule], "only TLC checks it, since it is about a whole run"], item(found, "Fair_unused").then { |one| [one.uses, one.reason] }, "Spec doesn't use it"
+    wrong = cases("Spec_") - %w[Spec_right Spec_listed Spec_alone Spec_fair_each Spec_fair_named]
 
-    assert_equal 7, wrong.size
+    assert_equal 9, wrong.size
     wrong.each { |name| assert_no_answer(/\ARides\.tla:\d+: Spec isn't Init/) { with_spec(name) } }
   end
 

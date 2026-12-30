@@ -7,18 +7,20 @@ module Pinky
       # code starts from it (RFC 0016, "Conformance"), so that nothing in the spec is left out in silence.
       #
       #   contents = TLA::Contents.of(TLA::Reader.new(java).read("spec/Crossings.tla"))
-      #   contents.items # every definition of the spec, of what it EXTENDS and of its requirements file
+      #   contents.items # every definition of the spec, of what it EXTENDS and of its requirements file, and each ASSUME with a mark
       #   contents.open  # those that nothing compares with the code yet, or whose use Pinky can't tell, each with the reason
       #
       # A use comes from what a definition says and from what calls it. Its name counts only where RFC 0016 gives the name: Init,
       # Next, Operations, Environment, Spec, Outside and …_ensures.
       #
-      # It reads the spec alone, and not the code. It says nothing of the variables, the ASSUMEs and the sets that a branch takes
+      # One limit: a variable that is true or false, under a name that is also used as a list of variables, isn't open.
+      #
+      # It reads the spec alone, and not the code. It says nothing of the variables, what the ASSUMEs say and the sets that a branch takes
       # its values from: what is wrong there is no answer, and never an open item (#186).
       Contents = Data.define(:items) do
         # @implements Contents
 
-        # Raises NoAnswer for a spec that uses another module's (#186), and for what RFC 0016 refuses in a definition.
+        # Raises NoAnswer for a spec that uses another module's (#186) or leaves out its requirements file, and for what RFC 0016 refuses in a definition.
         def self.of(spec) = new(items: Contents::Finder.new(spec).items)
 
         def open = items.select(&:reason)
@@ -35,6 +37,7 @@ module Pinky
         #   :of_rule, :of_assumption   what a rule, a postcondition or Init uses; what an ASSUME uses
         #   :records, :variables       a set of records; a list of variables
         #   :bound                     TLCGet("level") <= N
+        #   :assumption                an ASSUME that has a NotFollowed or a NotCompared. Its name is ASSUME when it has none.
         #   :value                     any other value without parameters. It is neither true nor false, so it can't be a rule.
         #
         # With none of them, Pinky can't tell what it is for. `marks` are the NotFollowed and NotCompared in it and in all that it

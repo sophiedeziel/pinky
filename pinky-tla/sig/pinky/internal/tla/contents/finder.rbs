@@ -41,6 +41,9 @@ module Pinky
           def rule: (Spec::Definition definition) -> purpose
           def item: (Spec::Definition definition, Array[purpose] uses) -> Item
           def reason: (Spec::Definition definition, Array[purpose] uses, Array[Mark] marks) -> String?
+          def refuse_requirements_left_out: () -> void
+          def marked_assumptions: () -> Array[Item]
+          def unwritten: (Array[Mark] marks) -> String?
           def kept_open: (Array[purpose] uses) -> String?
           def unclear?: (Spec::Definition definition, Array[purpose] uses) -> bool
           def unknown: (Spec::Definition definition) -> String

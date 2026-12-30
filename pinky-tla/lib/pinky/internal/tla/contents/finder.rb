@@ -17,6 +17,7 @@ module Pinky
 
           def initialize(spec)
             @spec = spec
+            refuse_requirements_left_out
             refuse_other_specs
             @text = Text.new(spec)
             @fixed = Hash.new.compare_by_identity
@@ -36,10 +37,22 @@ module Pinky
               uses << :of_assumption if assumed.key?(one)
               uses << :value if uses.empty? && one.parameters.empty? && @text.truth?(one) == false
               item(one, uses)
-            end
+            end + marked_assumptions
           end
 
           private
+
+          # No definition has what is written in an ASSUME itself.
+          def marked_assumptions
+            @text.modules.flat_map do |unit|
+              unit.assumptions.filter_map do |one|
+                marks = @text.marks_in(one.body, unit)
+                next if marks.empty?
+
+                Item.new(unit: unit.name, name: one.name || "ASSUME", line: one.line, meaning: "", uses: [:assumption].freeze, marks: marks.freeze, reason: unwritten(marks))
+              end
+            end
+          end
 
           def set(definitions)
             # escape: an empty hash doesn't say what it will hold.
@@ -62,6 +75,12 @@ module Pinky
           def refuse(unit, line, problem, next_step) = raise(NoAnswer.new("#{unit.name}.tla:#{line}: #{problem}.", next_step))
 
           def requirements = "#{@spec.name}Requirements"
+
+          # Nothing would say that the rules there aren't read.
+          def refuse_requirements_left_out
+            name = @spec.left_out.first or return
+            raise NoAnswer.new("#{name}.tla doesn't use #{name}Requirements.tla, which is beside it, so nothing reads the rules there.", "write INSTANCE #{name}Requirements in #{name}.tla, after its variables.")
+          end
 
           def refuse_other_specs
             @spec.modules.each_value do |unit|
@@ -106,6 +125,7 @@ module Pinky
 
           def fairness?(expression)
             return true if FAIRNESS.include?(expression.form)
+            return fairness?(expression.parts.fetch(1)) if expression.form == :all
             return expression.parts.all? { |one| fairness?(one) } if and?(expression)
 
             called = @text.find(@spec.root, expression.value.to_s) if expression.form == :call
@@ -174,10 +194,14 @@ module Pinky
           end
 
           def reason(definition, uses, marks)
-            left = marks.select { |mark| mark.word == "NotFollowed" }
-            said = [*(unknown(definition) if uses.empty? || unclear?(definition, uses)), *("a person still has to write #{left.join(", ")}" if left.any?)].join("; ")
+            said = [(unknown(definition) if uses.empty? || unclear?(definition, uses)), unwritten(marks)].compact.join("; ")
             said = kept_open(uses) if said.empty?
             uses.intersect?(RULES) && uses.include?(:part) ? "#{said}. An action uses it too" : said
+          end
+
+          def unwritten(marks)
+            left = marks.select { |mark| mark.word == "NotFollowed" }
+            "a person still has to write #{left.join(", ")}" if left.any?
           end
 
           # Why it is open although Pinky can tell what it is for, and all of it is written.
