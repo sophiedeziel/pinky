@@ -226,6 +226,7 @@ Step_empty_premise == [][\A id \in DOMAIN sailing : sailing[id].capacity < 10 =>
 Step_empty_status == [][\A id \in DOMAIN sailing : sailing[id].status = "departed" /\ sailing'[id].status = "boarding" => sailing'[id].aboard = 0]_sailing
 
 \* None of these is on the list.
+Step_primed == \A id \in DOMAIN sailing : sailing'[id].capacity >= 10
 Step_off_whole == [][\A id \in DOMAIN sailing : sailing' = sailing]_sailing
 Step_off_domain == [][\A id \in DOMAIN sailing : id \in DOMAIN sailing']_sailing
 Step_off_other == [][\A id \in DOMAIN sailing : passes_pass'[id].rides >= 0]_sailing
