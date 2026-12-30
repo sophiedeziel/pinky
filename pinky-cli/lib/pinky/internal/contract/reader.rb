@@ -246,7 +246,7 @@ module Pinky
         # A search that covered every step made each call in part, so each of its fields has a value that was tried. One that
         # stopped early may have stopped inside the call, or before it when only the proof made it: then nothing is under `tried`.
         def check_tried(calls, linked)
-          [*calls.select(&:in_part), *linked].each do |call|
+          [*calls.select(&:in_part), *linked.to_a].each do |call|
             field = call.inputs.find { |input| input.given && input.tried.to_a.empty? }
             wrong "the input #{field.name} of #{call.name} was given values, and none was tried" if field
           end
