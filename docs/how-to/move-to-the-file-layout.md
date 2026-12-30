@@ -175,7 +175,7 @@ file it goes in:
 
 ```text
 The app doesn't load: app/passes.rb names Passes::Issue::Pass, which isn't loaded yet. (ArgumentError, at app/passes.rb:5)
-Loaded before it: nothing.
+Loaded before it: the limits.
 Next: move Passes::Issue, an operation, to app/passes/operations/issue.rb.
 ```
 
@@ -185,7 +185,7 @@ Here, `Again` and `Issue` both use `MAX_RIDES`, which is in the file of `Issue`:
 
 ```text
 The app doesn't load: app/passes/operations/again.rb names Passes::Again::MAX_RIDES, which isn't loaded yet. (ArgumentError, at app/passes/operations/again.rb:5)
-Loaded before it: each module's file, events, aggregates.
+Loaded before it: the limits, each module's file, events, aggregates.
 Next: move MAX_RIDES from app/passes/operations/issue.rb to the module's file, app/passes.rb. Every class of the module then finds it as MAX_RIDES.
 ```
 
