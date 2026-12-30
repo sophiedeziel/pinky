@@ -146,7 +146,7 @@ module Pinky
           # The questions about the characters of a text in a condition.
           def self.about_texts(term)
             return [] unless term.is_a?(Prover::Term::Application)
-            return [term] if Formula.asked(term) || Formula.known(term)
+            return [term] if Formula.asked(term) || Formula.known(term) || Formula.compared(term)
 
             term.arguments.flat_map { |argument| about_texts(argument) }
           end

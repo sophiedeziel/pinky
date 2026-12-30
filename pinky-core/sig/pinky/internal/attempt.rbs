@@ -18,11 +18,13 @@ module Pinky
       @operation: singleton(Operation)
 
       def initialize: (singleton(Operation) operation) -> void
+      def fits?: (given values) -> bool
       def judge: (given values) -> ([Id?, Input] | Refusal)
       def run: (_Transaction transaction, Id? id, Input input, ?guarded: bool) -> (Done | Refusal)
 
       private
 
+      def asked: () -> Array[Field]
       def kind: () -> kind
       def load: (_Transaction transaction, Id id) -> Aggregate?
       def keep: (_Transaction transaction, Id? id, Array[Event] events) -> Id
