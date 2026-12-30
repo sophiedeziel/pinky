@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step"].each { |gap| assert_includes Comparison::GAP, gap }
+    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out", "a method of the app computes", "what an operation does with its inputs", "which events it emits"].each { |gap| assert_includes Comparison::GAP, gap }
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -309,6 +309,64 @@ class ContractComparisonTest < Minitest::Test
                  "the same call may now mean something else", changes.first.message
   end
 
+  # RFC 0019, "What `pnk diff` says": where to rename depends on what the part that answers takes.
+  def test_a_moved_value_says_how_to_move_it_back
+    caller, moved = [CALLER, ANSWERED].map { |rate| checkout(%w[quote_id rate], [], rate) }
+    said = ->(before, after) { between(before, after).find { |change| change.message.include?("takes rate from") }.next_step }
+
+    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in the flow: part Quotes::Lookup, rate: :another_name. " \
+                 "Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request.", said[caller, moved]
+    taking = moved.with(parts: [moved.parts[0].with(takes: [Contract::Taken.new(name: "rate", from: "caller", input: "rate")]), moved.parts[1]])
+    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in its answers. One that emits has it from its event, " \
+                 "and one that reads from its aggregate, where a method can give it another name. Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request.", said[caller, taking]
+    # No new answer moved it: from a part to the caller, or from one input to another.
+    other = checkout(%w[quote_id rate], [], { **CALLER, input: "quote_id" })
+    # Nor when the flow used that answer already, or no longer has the part that the value came from.
+    used = ->(rate) { checkout(%w[quote_id rate], [], rate).then { |flow| flow.with(answers: [field("rate")], answered: [Contract::Taken.new(name: "rate", **ANSWERED)]) } }
+    from = ->(operation) { moved.with(parts: [moved.parts[0].with(operation:), moved.parts[1].with(takes: [moved.parts[1].takes[0].with(from: operation)])]) }
+    [[moved, caller], [caller, other], [used[CALLER], used[ANSWERED]], [from["Quotes::Old"], from["Quotes::New"]]].each { |before, after| assert_match(/\Amake sure that every caller still means the same/, said[before, after]) }
+  end
+
+  # `parts` are operations with the flow's name for the rate that each answers, and Place takes the last "rate" of them.
+  def rated(*parts)
+    from = ->(at, name) { Contract::Taken.new(name:, from: parts[at][0], part: at + 1, answer: "rate") }
+    last = parts.rindex { |_, name| name == "rate" }
+    answered = parts.each_index.to_h { |at| [parts[at][1], from[at, parts[at][1]]] }
+    place(name: "checkout", kind: "flow", inputs: [field("quote_id")], answers: answered.keys.map { |name| field(name) }, answered: answered.values,
+          parts: [*parts.map { |operation, _| Contract::Part.new(operation:, takes: [], refusals: []) }, Contract::Part.new(operation: "Orders::Place", takes: [from[last, "rate"]], refusals: [])])
+  end
+
+  # chirp, on #322: following a rename that doesn't lead back broke the call further.
+  def test_a_value_that_moved_from_part_to_part
+    lookup, tax = ["Quotes::Lookup", "rate"], ["Quotes::Tax", "rate"]
+    renamed = ["Quotes::Lookup", "other"]
+    said = ->(before, after) { between(rated(*before), rated(*after)).find { |change| change.message.include?("takes rate from") }.next_step }
+    general = /\Amake sure that every caller still means the same/
+
+    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\. If not, answer it there again first\. Then run pnk check and pnk diff again\. If the two/, said[[lookup], [lookup, tax]])
+    # Another part of the same operation: which line it is.
+    assert_match(/rename rate of Quotes::Lookup in the flow, at its part 2: part Quotes::Lookup, rate: :another_name\./, said[[lookup], [lookup, lookup]])
+    # The old answer has another name now, comes after the new one, or is gone with its part.
+    assert_match(general, said[[lookup], [renamed, tax]])
+    assert_match(general, said[[lookup, lookup], [lookup, renamed]])
+    assert_match(general, said[[lookup], [tax]])
+    before, after = rated(lookup), rated(tax)
+    late = after.with(parts: [*after.parts, before.parts[0], Contract::Part.new(operation: "Quotes::Last", takes: [], refusals: [])],
+                      answered: [Contract::Taken.new(name: "rate", from: "Quotes::Last", part: 4, answer: "rate")])
+    assert_match(general, between(before, late).find { |change| change.message.include?("Place takes rate from") }.next_step)
+    # Two that changed places: the one that is first now is hidden.
+    assert_match(/\Aif Quotes::Tax still answers rate, .* rename rate of Quotes::Lookup in the flow: /, said[[lookup, tax], [tax, lookup]])
+  end
+
+  # RFC 0022, "What this costs".
+  def test_a_constant_that_is_not_written_out_says_so_the_first_time_only
+    constant = ->(value) { orders(constants: [Contract::Constant.new(name: "KEY", value:)]) }
+    out, not_out = constant["1"], constant[Contract::NOT_WRITTEN_OUT]
+
+    [[orders, not_out], [out, not_out]].each { |before, after| assert_match(/\Anothing, unless its value should be written out/, changes(before, after).first.next_step) }
+    [[orders, out], [not_out, out], [not_out, orders]].each { |before, after| assert_equal [nil], changes(before, after).map(&:next_step) }
+  end
+
   def test_a_new_answer_that_no_later_part_uses_is_compatible
     assert_equal %i[compatible], kinds(between(checkout(%w[quote_id rate], [], CALLER), checkout(%w[quote_id rate], %w[merchant], CALLER)))
   end
@@ -328,7 +386,7 @@ class ContractComparisonTest < Minitest::Test
   def test_a_part_that_refuses_with_nothing_any_more_says_so
     refusing = ->(one, two) { checkout(%w[rate], [], CALLER).then { |flow| flow.with(parts: [flow.parts[0].with(refusals: one), flow.parts[1].with(refusals: two)]) } }
 
-    assert_includes between(refusing[%w[not_found], []], refusing[[], %w[not_found]]).map(&:message), "Quotes::Lookup refused with :not_found, and now with no code"
+    assert_includes between(refusing[%w[not_found], []], refusing[[], %w[not_found]]).map(&:message), "Quotes::Lookup refused with :not_found, which another part of the flow does now"
   end
 
   def test_the_parts_of_a_flow_in_another_order_are_not_judged
@@ -390,7 +448,8 @@ class ContractComparisonTest < Minitest::Test
       in_part(any, units(given: 2)) => /its fields are in another order/ }.each do |after, words|
       [{}, { steps: 6, steps_covered: 6 }, { inputs: 20_000 }].each do |now|
         weaker = tried(whole, after, now:).find { |change| change.kind == :weakening } || flunk("no weakening: #{words}")
-        assert_match(/\Anone of its inputs was left out, and now some are: .*#{words}.*\.\nNext: ask for less in this call, or raise inputs: in pinky\.yml\.\z/, weaker.message)
+        assert_match(/\Anone of its inputs was left out, and now some are: .*#{words}/, weaker.message)
+        assert_equal "ask for less in this call, or raise inputs: in pinky.yml.", weaker.next_step
       end
     end
   end
@@ -418,7 +477,7 @@ class ContractComparisonTest < Minitest::Test
 
       assert_equal :shown, said.kind
       assert_match(words, said.message)
-      assert_match(/\nNext: if a search found a run with this call that broke a rule, write that run as a test\.\z/, said.message)
+      assert_equal "if a search found a run with this call that broke a rule, write that run as a test.", said.next_step
       refute_includes kinds(tried(in_part, after)), :weakening
     end
     assert_empty tried(in_part, in_part)
@@ -428,9 +487,10 @@ class ContractComparisonTest < Minitest::Test
   def test_an_allowed_value_that_no_chosen_input_has_is_a_weakening_that_names_inputs
     lost = tried(in_part, in_part(units([1], given: 2), any))
 
-    assert_match(/no longer tries 2 for the input units, which its limits allow\nNext: raise inputs: in pinky\.yml, /, only(lost).message)
+    assert_match(/no longer tries 2 for the input units, which its limits allow\z/, only(lost).message)
+    assert_match(/\Araise inputs: in pinky\.yml, /, only(lost).next_step)
     assert_equal [:weakening], kinds(lost)
-    refute_match(/Next:/, only(tried(whole, whole(units([1]), any))).message)
+    assert_nil only(tried(whole, whole(units([1]), any))).next_step
   end
 
   def test_going_back_to_samples_is_shown_for_a_call_in_part_both_times_only
@@ -509,7 +569,8 @@ class ContractComparisonTest < Minitest::Test
     lost = only(on_the_linked(app(nil, few), app([row([0, 1, 9], given: 5, max: 9)], many)))
 
     assert_equal :weakening, lost.kind
-    assert_match(/\Anone of its inputs was left out, and now some are: row was given 2 values, and is now given 5\. No file says whether this search made the call before, so it counts as one that did\.\nNext: ask for less/, lost.message)
+    assert_match(/\Anone of its inputs was left out, and now some are: row was given 2 values, and is now given 5\. No file says whether this search made the call before, so it counts as one that did\.\z/, lost.message)
+    assert_match(/\Aask for less/, lost.next_step)
     assert_equal ["a row has a number"], lost.related.map { |related| related.rule.sentence }
 
     # Only more steps: the same fields and as many values. No line is a weakening.
@@ -541,7 +602,8 @@ class ContractComparisonTest < Minitest::Test
     [many, never].each do |flow|
       lost = only(on_the_linked(app(part, many), app(nil, flow)))
       assert_equal :weakening, lost.kind
-      assert_match(/\Athis search tried it in part, and no longer makes it: .*\.\nNext: raise per_kind: or steps: /, lost.message)
+      assert_match(/\Athis search tried it in part, and no longer makes it: /, lost.message)
+      assert_match(/\Araise per_kind: or steps: /, lost.next_step)
       assert_equal ["a row has a number"], lost.related.map { |related| related.rule.sentence }
     end
 

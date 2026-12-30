@@ -8,16 +8,19 @@ module Pinky
 
         KINDS: Array[Symbol]
         GAP: String
+        NOT_WRITTEN: String
         NEW_IN_PART: String
         FIRST_MADE: String
 
         class Change < Data
           attr_reader kind: change_kind
+          attr_reader module: String
           attr_reader where: String
           attr_reader message: String
           attr_reader related: Array[Related]
+          attr_reader next_step: String?
 
-          def self.new: (kind: change_kind, where: String, message: String, related: Array[Related]) -> instance
+          def self.new: (kind: change_kind, module: String, where: String, message: String, related: Array[Related], next_step: String?) -> instance
         end
 
         class Related < Data
@@ -46,7 +49,7 @@ module Pinky
         private
 
         def none: () -> Array[Change]
-        def add: (change_kind kind, String? where, String message, ?Array[Related] related) -> void
+        def add: (change_kind kind, String? where, String message, ?Array[Related] related, ?next_step: String?) -> void
         def match: [T] (Array[T] before, Array[T] after) { (T) -> Object } -> [Array[T], Array[T], Array[[T, T]]]
         def pair: [T] (T one, T other) -> [T, T]
         def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after, ?kind: change_kind) -> void
@@ -107,6 +110,11 @@ module Pinky
         def sourced: (Taken taken, Array[Part]? parts) -> String
         def gone_parts: (Call now, Array[[Part, Integer]] parts) -> void
         def compare_source: (Call was, Call now, String what, Taken before, Taken after) -> void
+        def moved: (Call was, Call now, Taken before, Taken after) -> String
+        def known_source?: (Call flow, Taken after, Call now) -> bool
+        def hidden?: (Call was, Call now, Taken before, Taken after) -> bool
+        def same_part?: (Call was, Call now, Integer old, Integer place) -> bool
+        def known_answer?: (Call flow, Taken before, Call was) -> bool
         def names_in_order?: (Array[Part] before, Array[Part] after) -> bool
         def identity: (Rule rule) -> Array[String]
         def compare_rules: () -> void
@@ -128,7 +136,7 @@ module Pinky
         def compare_limit_of_inputs: (Search was, Search now) -> void
         def compare_bound: (String name, Integer before, Integer after) -> void
         def compare_shown: () -> void
-        def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where) { (T) -> String } -> void
+        def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where, ?next_step: String?) { (T) -> String } -> void
         def names: (Array[_Named] listed) -> Array[String]
         def said: (String text) -> String
         def described: (Field field) -> String
