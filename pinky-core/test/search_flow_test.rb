@@ -259,7 +259,7 @@ class SearchFlowTest < Minitest::Test
 
     assert_empty others
     assert_equal [:error, [[:start], [:count_twice]]], [finding.kind, steps(finding)]
-    assert_match(/\A#{Counting::CountTwice} raised RuntimeError: can't count past 1\.\nNext: /, finding.message)
+    assert_match(/\A#{Counting::CountTwice} raised RuntimeError: can't count past 1\.\nIt was raised in \S+::Count, part 2 of \S+::CountTwice\.\nNext: correct the code, /, finding.message)
     assert_equal %i[accepted error], finding.run.replay.map(&:verdict)
   end
 

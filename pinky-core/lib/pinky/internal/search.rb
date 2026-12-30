@@ -612,6 +612,7 @@ module Pinky
       def no_change = nil
       def unjudged = nil
       def unseeded = nil
+      def nothing_playing = nil
 
       # What the flow changed, by the search's ids: the aggregates it appended to, then the ones its parts created,
       # which are counted in the order of the parts, as a replay counts them. Each one's state is folded from its whole
@@ -670,17 +671,24 @@ module Pinky
         return if @found.key?(key)
 
         expected = [*Array.new(steps.size - 1) { Run::Outcome.new(verdict: :accepted, code: nil, message: nil) }, last]
-        replayed = run.replay
+        playing = nothing_playing
+        replayed = run.replay { |_, at| playing = at }
         @found[key] = if replayed == expected
-                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last), rule:, by:)
+                        Finding.new(kind:, run:, message: message(kind, steps.last.operation, last, playing), rule:, by:)
                       else
                         Finding.new(kind: :fault, run:, message: fault(last, replayed.last), rule:, by:)
                       end
         nil
       end
 
-      def message(kind, operation, last)
+      # An error in a flow names what was running, since a flow has no code of its own but its rules (#341).
+      def message(kind, operation, last, playing)
         text = last.message.to_s
+        if kind == :error && operation < Flow
+          text = "#{operation} raised #{text}.\n#{Run::CORRECT}" unless text.include?("\nNext: ")
+          # escape: the line above asked whether it is a flow.
+          return Run.with_line(text, "It was raised #{FlowRun.place(_ = operation, playing)}.")
+        end
         return text if kind == :violation || (kind == :error && text.include?("\nNext: "))
         return "#{operation} raised #{text}.\nNext: correct decide or evolve, or refuse this call with a guard." if kind == :error
 

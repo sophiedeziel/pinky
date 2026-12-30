@@ -34,6 +34,8 @@ module Pinky
 
       attr_reader playing: playing
 
+      def self.place: (singleton(Flow) flow, playing playing) -> String
+
       @flow: singleton(Flow)
       @plan: FlowDeclaration::Plan
       @attempts: Array[Attempt]

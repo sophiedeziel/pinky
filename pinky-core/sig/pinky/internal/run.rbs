@@ -32,6 +32,8 @@ module Pinky
       def self.missing: (kind kind) -> Id
 
       def self.error: (Exception error) -> Outcome
+      CORRECT: String
+      def self.with_line: (String message, String line) -> String
 
       def size: () -> Integer
       def replay: () ?{ (Exception, FlowRun::playing) -> void } -> Array[Outcome]

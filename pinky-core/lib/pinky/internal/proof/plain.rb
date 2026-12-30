@@ -34,7 +34,7 @@ module Pinky
         def self.error(called, error)
           return error.message if error.is_a?(Violation)
 
-          "#{called} raised #{error.class}: #{error.message}.\nNext: correct the code, or refuse this call with a guard."
+          "#{called} raised #{error.class}: #{error.message}.\n#{Run::CORRECT}"
         end
 
         # Why the step goes wrong, as a sentence with a next step, or nil when it doesn't.

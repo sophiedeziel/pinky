@@ -38,6 +38,15 @@ module Pinky
       # What a step came to when the app's code raised `error`, a Failure.
       def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
 
+      # What a finding says to do about an error that the app's code raised.
+      CORRECT = "Next: correct the code, or refuse this call with a guard."
+
+      # The message of a finding with one more line, before its next step.
+      def self.with_line(message, line)
+        problem, next_step = message.split("\nNext: ", 2)
+        ["#{problem}\n#{line}", next_step].compact.join("\nNext: ")
+      end
+
       # The number of steps. A run with a step of a kind this version doesn't know isn't counted (RFC 0007).
       def size = known.steps.size
 

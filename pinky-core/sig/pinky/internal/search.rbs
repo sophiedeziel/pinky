@@ -157,7 +157,8 @@ module Pinky
       def broke: (Transition::Broken broken, singleton(Operation) operation, Array[Run::Step] steps) -> nil
       def judge: (Refusal refusal, singleton(Operation) operation, Aggregate? before, Input input, Array[Run::Step] steps, ?kept: Array[Symbol]) -> nil
       def found: (:violation | :error | :unjustified_refusal kind, Array[Run::Step] steps, Run::Outcome last, ?rule: (Rule | Machine)?, ?by: (singleton(Operation) | singleton(Flow))?) -> nil
-      def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last) -> String
+      def message: (:violation | :error | :unjustified_refusal kind, singleton(Operation) | singleton(Flow) called, Run::Outcome last, FlowRun::playing playing) -> String
+      def nothing_playing: () -> FlowRun::playing
       def fault: (Run::Outcome expected, Run::Outcome? replayed) -> String
     end
   end
