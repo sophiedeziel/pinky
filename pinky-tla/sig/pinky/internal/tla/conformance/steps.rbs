@@ -48,10 +48,15 @@ module Pinky
           def follow_from: (singleton(Operation) operation, Array[Check] checks, Symbol? status) -> Integer
           # escape: the block is given the values of each of the unknowns.
           def walk: (Array[Proof::Unknowns] unknowns) { (*untyped) -> top } -> Array[Prover::Path]
-          def call: (singleton(Operation) operation, Array[Check] checks, Symbol? status, Proof::Assumed assumed, inputs known, inputs values) -> Array[said]?
+          def stored: (singleton(Operation) operation, Prover::outcome outcome) -> (Stored | Prover::outcome)?
+          def stop: (Array[Prover::Path] paths, Prover::outcome outcome, Array[Check] checks) -> void
+          def judge: (singleton(Operation) operation, Check check, Stored stored, Array[Prover::Path] same, Array[Proof::Unknowns] unknowns, Symbol? status, Proof::Assumed assumed) -> void
+          def news?: (Check check, Prover::outcome outcome) -> bool
+          def none?: (Prover::Path path, Array[Prover::Path] ways) -> bool
+          def accepted: (singleton(Operation) operation, Symbol? status, Proof::Assumed assumed, inputs known, inputs values) -> Aggregate?
           def step: (kind kind, Aggregate? before, Aggregate after, inputs values) -> Step
           def said: (Check check, Step step) -> said
-          def settle: (Prover::Path path, Array[Check] checks, Array[Proof::Unknowns] unknowns, String what, Symbol? status, Proof::Assumed assumed) -> void
+          def settle: (Prover::Path path, Check check, Array[Proof::Unknowns] unknowns, String what, Symbol? status, Proof::Assumed assumed) -> void
         end
       end
     end

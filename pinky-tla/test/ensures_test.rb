@@ -238,6 +238,16 @@ class EnsuresTest < Minitest::Test
     end
   end
 
+  # The operation is followed once, and what it leaves is made again for each check. What can't be made again leaves the row open.
+  def test_what_an_operation_stores_in_a_way_that_can_not_be_made_again_is_open
+    stores = ->(value) { { "aboard: sailing.aboard + event.passengers" => "aboard: #{value}" } }
+    row = board("premise", changes: stores.call("(sailing.aboard + 600) / event.passengers"))
+    assert_equal [:open, :untold], [row.status, row.checks_nothing]
+    assert_match(/Pinky can't follow it: it stores a number computed with div, in a way that Pinky can't work out again, at Crossings::Board/, row.reasons.join)
+    # Its twin divides by a number that the code knows.
+    assert_equal [:done, []], board("never_false", changes: stores.call("(sailing.aboard + event.passengers) / 3")).then { |one| [one.status, one.reasons] }
+  end
+
   # One walk serves everything that is asked of an operation, and each check says what it finds by itself.
   def test_one_walk_answers_each_check
     aboard = ->(state, step) { state.at(step.id).at("aboard") }
@@ -270,17 +280,6 @@ class EnsuresTest < Minitest::Test
       assert_equal alone, [all[0].reasons, all[2].reasons], name
       assert all[0].seen?, name
       refute_empty all[1].reasons, name
-    end
-  end
-
-  def test_a_text_that_can_not_exist_is_trouble_and_a_copy_starts_without_it
-    path = Pinky::Internal::Prover::Path.new(unknowns: [], conditions: [], outcome: nil)
-    unmade = Object.new.tap { |one| one.define_singleton_method(:unmade?) { |*| true } }
-    Pinky::Internal::Prover::Solver.open do |solver|
-      tally = TLA::Conformance::Tally.new(solver, [])
-      tally.add(path, [unmade], true, [], [])
-      assert_equal [true, false], [tally.trouble?, tally.seen?]
-      refute tally.dup.trouble?
     end
   end
 
