@@ -96,7 +96,9 @@ module Pinky
           def refuse_actions_in_requirements
             unit = @spec.modules[requirements] or return
             in_steps = set(@text.reach(@text.definitions.flat_map { |one| @text.called_in_steps(one) }))
-            action = @text.definitions.find { |one| @text.unit(one).equal?(unit) && @text.effect?(one) && (called.key?(one) || !in_steps.key?(one)) } or return
+            # Spec says Next of every step, so what a step of the spec does is looked at first.
+            steps = set(@text.reach(%w[Next Operations Environment].map { |name| fixed(name) }))
+            action = @text.definitions.find { |one| @text.unit(one).equal?(unit) && @text.effect?(one) && (steps.key?(one) || !in_steps.key?(one)) } or return
             refuse(unit, action.line, "#{action.name} says what happens to a variable, and the requirements never say how",
                    "move it to #{@spec.name}.tla, or write a rule about each step, with [][…]_v.")
           end
@@ -142,7 +144,7 @@ module Pinky
           # What it is for by itself and as what a branch calls. A rule stays one when a guard asks it too.
           def own_uses(definition)
             fixed = @fixed[definition] and return [fixed]
-            return @text.own?(@text.unit(definition)) ? [:spec] : %i[spec run_rule] if of_spec?(definition)
+            return @text.own?(@text.unit(definition), except: requirements) ? [:spec] : %i[spec run_rule] if of_spec?(definition)
 
             effect = @text.effect?(definition)
             uses = [*((effect ? :action : :part) if called.key?(definition)), *shape(definition)]

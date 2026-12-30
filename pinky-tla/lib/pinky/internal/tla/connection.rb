@@ -47,6 +47,13 @@ module Pinky
         # be, a flow that no spec has whole.
         def remarks = @calls.remarks
 
+        # What each call of Operations takes, as Calls::Asked. Raises NoAnswer as `check` does: in a spec that connects in another way, a
+        # call or a type could be missing.
+        def asked(folder)
+          check(folder)
+          @calls.asked
+        end
+
         # A module's name as a spec writes it.
         def self.written(mod) = mod.name.to_s.gsub("::", "_")
 
@@ -57,11 +64,13 @@ module Pinky
 
         # Every aggregate of the code.
         def self.kinds(modules)
-          modules.flat_map do |mod|
-            # escape: only a private method of the module knows its private constants.
-            found = mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
-            found.select { |one| one.is_a?(Class) && one < Pinky::Aggregate }.map { |one| owned(one) }
-          end
+          modules.flat_map { |mod| classes(mod).select { |one| one < Pinky::Aggregate }.map { |one| owned(one) } }
+        end
+
+        # Every class that a module of the code defines, private ones too.
+        def self.classes(mod)
+          # escape: only a private method of the module knows its private constants.
+          mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }.grep(Class)
         end
 
         # What each call of the code changes.

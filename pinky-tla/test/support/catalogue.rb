@@ -59,7 +59,17 @@ module Catalogue
 
   # The right spec with this case as its Spec.
   def with_spec(name, *, required: [])
-    contents(name, *, required:) { |spec| change(spec) { |one| one.name == name ? one.with(name: "Spec") : one } }
+    contents(name, *, required:) { |spec| as_spec(spec, name) }
+  end
+
+  def as_spec(spec, name) = change(spec) { |one| one.name == name ? one.with(name: "Spec") : one }
+
+  # The spec without its own definition `name`: the requirements have it, and there it is their `from`.
+  def from_requirements(spec, from, name, instances:)
+    spec = change(spec) { |one| one unless one.name == name }
+    file = spec.modules["RidesRequirements"]
+    file = file.with(definitions: file.definitions.map { |one| one.name == from ? one.with(name:) : one })
+    spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances:), "RidesRequirements" => file))
   end
 
   # The spec with what the block makes of each definition of its own module.
