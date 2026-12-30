@@ -67,13 +67,14 @@ class ExportFewTextsTest < Minitest::Test
     assert_equal %w[a b c], values(desk(per_kind: 3), SALT), "as many as there are ids of a kind"
   end
 
-  # A text that the other spec writes out stays, beside the shortest and the longest.
+  # A text that the other spec writes out stays, also when it is neither the shortest nor the longest.
   def test_a_text_that_is_written_out_stays
     real_java
-    named = desk(guard("input.holder != \"main\""))
+    named = values(desk(guard("input.holder != \"main\" && input.holder != \"the longest\"")), HOLDER)
 
-    assert_includes values(named, HOLDER), "main"
-    assert_operator values(named, HOLDER).size, :>=, 2
+    assert_includes named, "main"
+    assert_includes named, "the longest"
+    refute_includes [named.min_by(&:length), named.max_by(&:length)], "main"
   end
 
   # Only the half of Leave leaves the holder open, and it can be empty then. Desk::Ride can't be called here.
