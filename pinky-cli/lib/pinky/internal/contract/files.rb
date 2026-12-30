@@ -22,9 +22,6 @@ module Pinky
           (@files.all | paths.select { |path| @files.there?(path) }).to_h { |path| known(path) }
         end
 
-        # The files that these modules have already.
-        def of(modules) = modules.map { |mod| @files.path(mod.name.to_s) }.select { |path| @files.there?(path) }
-
         # Writes the contracts of these checks. With `whole`, the modules are all that the app has, and the file of one that is
         # gone is removed.
         def update(checks, modules, whole:)

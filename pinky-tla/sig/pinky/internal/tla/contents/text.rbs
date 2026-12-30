@@ -1,0 +1,62 @@
+module Pinky
+  module Internal
+    module TLA
+      class Contents < Data
+        class Text
+          TRUTHS: Array[String]
+          TRUE_FORMS: Array[Symbol]
+          VALUES: Array[Symbol]
+          MARKS: Array[String]
+          EFFECTS: Array[Symbol]
+          OF_STEPS: Array[Symbol]
+
+          class Read < Data
+            attr_reader nodes: Array[Spec::Expression]
+            attr_reader calls: Array[Spec::Definition]
+            attr_reader direct_nodes: Array[Spec::Expression]
+            attr_reader direct_calls: Array[Spec::Definition]
+
+            def self.new: (nodes: Array[Spec::Expression], calls: Array[Spec::Definition], direct_nodes: Array[Spec::Expression], direct_calls: Array[Spec::Definition]) -> instance
+          end
+
+          @spec: Spec
+          @units: Hash[Spec::Definition, Spec::Unit]
+          @read: Hash[Spec::Definition, Read]
+
+          attr_reader modules: Array[Spec::Unit]
+
+          def initialize: (Spec spec) -> void
+          def definitions: () -> Array[Spec::Definition]
+          def unit: (Spec::Definition definition) -> Spec::Unit
+          def own?: (Spec::Unit unit) -> bool
+          def find: (Spec::Unit unit, String name) -> Spec::Definition?
+          def reach: (Array[Spec::Definition] from, ?direct: bool) -> Array[Spec::Definition]
+          def nodes: (Spec::Definition definition) -> Array[Spec::Expression]
+          def calls: (Spec::Definition definition) -> Array[Spec::Definition]
+          def called_in_steps: (Spec::Definition definition) -> Array[Spec::Definition]
+          def called: (Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Definition]
+          def effect?: (Spec::Definition definition) -> bool
+          def changes?: (Spec::Definition definition) -> bool
+          def truth?: (Spec::Definition definition) -> bool?
+          def marks: (Spec::Definition definition) -> Array[Mark]
+          def marks_in: (Spec::Expression expression, Spec::Unit unit) -> Array[Mark]
+
+          private
+
+          def marked: (Array[Spec::Expression] nodes, Spec::Unit unit) -> Array[Mark]
+          def beside: (Spec::Unit unit) -> Array[Spec::Unit]
+          def seen_from: (Spec::Unit unit) -> Array[Spec::Unit]
+          def read: (Spec::Definition definition) -> Read
+          def look: (Spec::Expression expression, Spec::Unit unit, Array[String] locals) -> Read
+          def of_steps: (Spec::Expression expression, Spec::Unit unit, Array[String] locals) -> Read
+          def own_call: (Spec::Expression expression, Spec::Unit unit, Array[String] locals) -> Array[Spec::Definition]
+          def truth: (Spec::Expression expression, Spec::Unit unit, Hash[String, Spec::Definition] locals) -> bool?
+          def set?: (String constant, Spec::Unit unit) -> bool
+          def shared: (Spec::Unit unit) -> Array[Spec::Unit]
+          def says_set?: (Spec::Expression body, String constant) -> bool
+          def either: (Array[Spec::Expression] sides, Spec::Unit unit, Hash[String, Spec::Definition] locals) -> bool?
+        end
+      end
+    end
+  end
+end

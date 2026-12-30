@@ -166,7 +166,7 @@ module Pinky
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
             unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
-            found = gap ? combinations.map { [] } : explore(subjects, unknowns, combinations, limited, &code)
+            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, &watched) }
             limits = unknowns.flat_map(&:limits)
             trees = combinations.zip(found).to_h do |statuses, paths|
               tree = gap ? unfollowed(gap, place) : grow(paths.to_a, 0, place, result)
@@ -179,6 +179,26 @@ module Pinky
           def written(place) = Layout.utf8(place.to_s).delete_prefix("#{@folder}/")
 
           private
+
+          # The prover lets a NoMemoryError through, since it can come from the machine. One that the app's code ended with is no answer,
+          # and gets words. Any other is Pinky's own, and stays as it is.
+          def with_memory(place, code)
+            # escape: Steep has to be told what nil is for.
+            ended = nil #: NoMemoryError?
+            yield(lambda do |*given|
+              code.call(*given)
+            rescue NoMemoryError => e
+              ended = e
+              raise
+            end)
+          rescue NoMemoryError => e
+            raise unless e.equal?(ended)
+
+            # One that Ruby raises itself has no backtrace.
+            line = app_line(e)
+            raise NoAnswer.new("The app can't be exported: #{e.message} (#{e.class}), #{line ? "at #{written(line)}" : "in what #{written(place)} runs"}.",
+                               "if the app's own code doesn't explain it, report this to Pinky.")
+          end
 
           # Each status of each state is followed apart, so a rule about many states can't be followed.
           def too_many(subjects, place)
@@ -261,12 +281,15 @@ module Pinky
             case outcome
             when Prover::Returned then OUTSIDE.equal?(outcome.value) ? IMPOSSIBLE : result.call(outcome.value)
             when Prover::Raised
-              line = outcome.error.backtrace.to_a.map { |frame| Layout.utf8(frame) }.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
+              line = app_line(outcome.error)
               said = outcome.error.message.lines.first.to_s.strip
               Unfollowed.new(where: written(line || place), reason: "it fails there, with #{outcome.error.class}: #{said}")
             else unfollowed(outcome, place)
             end
           end
+
+          # Where in the app's code an error comes from, or nil.
+          def app_line(error) = error.backtrace.to_a.map { |frame| Layout.utf8(frame) }.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
 
           def unfollowed(gap, place)
             Unfollowed.new(where: written(Layout.utf8(gap.location).start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)

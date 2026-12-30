@@ -15,8 +15,9 @@ module Pinky
         attr_reader deeper: bool
         attr_reader tried: tried
         attr_reader left_out: Hash[called, Integer]
+        attr_reader kinds: Array[kind]
 
-        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine], full: Array[[singleton(Operation) | singleton(Flow), kind]], deeper: bool, tried: tried, left_out: Hash[called, Integer]) -> instance
+        def self.new: (created: Array[kind], statuses: Array[[kind, Symbol]], accepted: Array[singleton(Operation) | singleton(Flow)], refused: Array[[singleton(Operation), Guard]], moves: Array[[kind, Machine::Move]], broken: Array[Rule | Machine], full: Array[[singleton(Operation) | singleton(Flow), kind]], deeper: bool, tried: tried, left_out: Hash[called, Integer], kinds: Array[kind]) -> instance
       end
 
       class Recorder
@@ -30,8 +31,9 @@ module Pinky
         @deeper: bool
         @tried: tried
         @left_out: Hash[called, Integer]
+        @kinds: Array[kind]
 
-        def initialize: () -> void
+        def initialize: (?Array[kind] kinds) -> void
         def deeper: () -> void
         def tried: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, Inputs calls) -> void
         def left_out: (called called, Integer count) -> Integer
