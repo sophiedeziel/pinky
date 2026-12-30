@@ -22,10 +22,15 @@ class CheckStoppedCodeTest < Minitest::Test
     "a new thread that sleeps" => "Thread.new { sleep }"
   }.transform_values { |code| "begin; nil while true; ensure; #{code}; end" }.freeze
   # The code holds the stop back itself, and goes on once the stop is there and Pinky's hooks are on as before.
-  HELD_BACK = { "a pop" => "Queue.new.pop", "a new thread that sleeps" => "Thread.new { sleep }" }.to_h do |kind, code|
-    ["#{kind}, with the stop held back",
-     "Thread.handle_interrupt(Interrupt => :never) { on = hooks; nil until Thread.pending_interrupt?; nil until hooks == on; #{code} }"]
-  end.freeze
+  WAITS = "on = hooks; nil until Thread.pending_interrupt?; nil until hooks == on; "
+  HELD_BACK = {
+    "a pop" => "#{WAITS}Queue.new.pop",
+    "a new thread that sleeps" => "#{WAITS}Thread.new { sleep }",
+    "a pop in a fiber" => "Fiber.new { #{WAITS}Queue.new.pop }.resume",
+    "a join in a fiber" => "Fiber.new { #{WAITS}WORKER.join }.resume",
+    "a new thread in a fiber" => "Fiber.new { #{WAITS}Thread.new { sleep } }.resume",
+    "a pop in an enumerator" => "Enumerator.new { |all| #{WAITS}all << Queue.new.pop }.next"
+  }.to_h { |kind, code| ["#{kind}, with the stop held back", "Thread.handle_interrupt(Interrupt => :never) { #{code} }"] }.freeze
   APP = <<~'RUBY'
     require "pinky"
     WORKER = Thread.new { sleep }

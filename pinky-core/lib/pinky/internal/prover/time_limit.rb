@@ -151,11 +151,14 @@ module Pinky
 
         # Whether the code may hold the stop back itself, with a handle_interrupt of its own. The hooks then go on before the
         # stop arrives: with them off, a wait or a new thread in there would keep the check from ever ending. It is a choice
-        # and no proof: the stop could still land in a hook (#220), but only in such code.
+        # and no proof: the stop could still land in a hook (#220), but only in such code, and in a fiber of the code.
         def held_back?
           frames = @code.backtrace_locations.to_a
           # Only what `run` runs: who calls it may use handle_interrupt too, as `pnk check` does.
           inside = frames.take_while { |frame| frame.base_label != "run" || frame.path != __FILE__ }
+          # The code is in another fiber. Ruby gives only the frames of the one that runs, so nobody sees what is around it.
+          return true if inside.size == frames.size
+
           inside.any? { |frame| frame.base_label == "handle_interrupt" && !frame.path.to_s.start_with?(PINKY) }
         end
 

@@ -303,22 +303,29 @@ class TimeLimitTest < Minitest::Test
   end
 
   # The timer sleeps once, until the time is out, and not again before it turns the hooks on.
+  # Also in a fiber, where the timer can't see the handle_interrupt around it: a pause would leave time to start a wait.
   def test_the_hooks_go_on_at_once_when_the_code_holds_the_stop_back
-    holds = false
-    slept = []
-    until holds
-      slept.clear
-      one = limit
-      one.define_singleton_method(:sleep) { |seconds| (slept << seconds) && super(seconds) }
-      one.run do
-        Thread.handle_interrupt(Interrupt => :never) do
-          holds = true
-          Kernel.sleep 0.001 until one.instance_variable_get(:@late) && !one.instance_variable_get(:@deaf)
+    { "no fiber" => ->(code) { code.call }, "a fiber" => ->(code) { Fiber.new(&code).resume },
+      "a fiber in a fiber" => ->(code) { Fiber.new { Fiber.new(&code).resume }.resume },
+      "an enumerator" => ->(code) { Enumerator.new { |all| all << code.call }.next } }.each do |kind, inside|
+      holds = false
+      slept = []
+      until holds
+        slept.clear
+        one = limit
+        one.define_singleton_method(:sleep) { |seconds| (slept << seconds) && super(seconds) }
+        one.run do
+          Thread.handle_interrupt(Interrupt => :never) do
+            inside.call(lambda do
+              holds = true
+              Kernel.sleep 0.001 until one.instance_variable_get(:@late) && !one.instance_variable_get(:@deaf)
+            end)
+          end
         end
       end
-    end
 
-    assert_equal 1, slept.size
+      assert_equal 1, slept.size, kind
+    end
   end
 
   # A timer that is still at work could stop what comes after, or turn hooks on there.
