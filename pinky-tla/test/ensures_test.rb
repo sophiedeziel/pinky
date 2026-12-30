@@ -199,6 +199,18 @@ class EnsuresTest < Minitest::Test
   def whole(row) = row.with(paths: 0, rests_on: row.rests_on.map(&:sentence))
   def alone(name) = whole(compare(name).fetch(name[/\A.+(?=__)/]))
 
+  # Nothing goes wrong here, so what the shared walk finds is what counts. One check can split a path of the other, which then has more
+  # examples of the same break.
+  def test_a_postcondition_and_a_rule_about_a_step_say_together_what_they_say_alone
+    %w[right off_by_one].product(%w[right broken]).each do |post, step|
+      names = ["Board_ensures__#{post}", "Step__#{step}"]
+      rows = compare(*names)
+      together = [whole(rows.fetch("Board_ensures")), whole(rows.fetch("Step"))]
+      kinds = ->(row) { row.with(reasons: row.reasons.map { |one| one.sub(/for example with .*?(?=, in the status)/, "") }.uniq) }
+      assert_equal names.map { |name| kinds.call(alone(name)) }, together.map(&kinds), names.join(" and ")
+    end
+  end
+
   # chirp's, on #391: all that is asked of an operation shares a walk, and what can't be read says nothing of the rest.
   def test_a_rule_about_a_step_that_can_not_be_read_leaves_only_its_own_row_open
     right = alone("Board_ensures__right")
