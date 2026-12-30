@@ -71,6 +71,9 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   and `rake types`, about 50 seconds. No full check again when `main` moved, and none on `main` after the merge. `--quick`
   counts only for a head that already has a full PASS: a new commit, also one that only takes `main` in, needs its own.
   A release needs a full PASS on its exact commit.
+- **What Java answered is replayed** (#390). `rake test` needs no Java for `pinky-tla`. `rake recorded` asks the real Java
+  and the prover again and compares: run it before a release, and on a PR that changes recorded answers, after reading the
+  changed spec text.
 - **For now, message the leads directly** (`project:storefront`, `project:chirp`, `project:tickoff`,
   `project:printfarm`) as soon as an RFC is ready for their comments or a revision needs their eyes. Sophie allowed
   this on 2026-12-24 to iterate fast until Pinky has a solid base. She will say when it stops. Keep each message
