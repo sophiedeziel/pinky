@@ -552,7 +552,8 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
   each other, or when a flow of `Crossings` has only parts of other modules. The command and the top of the file then say
   `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by
-  itself. Export it again into another folder once Pinky can connect it.
+  itself. Export it again into another folder once Pinky can connect it. It also says so when a spec that it would use was
+  exported too early, and which one to export again.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
   ([#180](https://github.com/sophiedeziel/pinky/issues/180)).

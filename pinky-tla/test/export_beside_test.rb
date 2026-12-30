@@ -86,6 +86,16 @@ class ExportBesideTest < Minitest::Test
     assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(half, ["Passes"])
   end
 
+  # Passes sells two passes at once by itself. Its own spec has all of that flow, so Desk takes it from there and doesn't write it again.
+  def test_a_flow_that_a_used_spec_has_whole_is_not_written_here
+    pair = { "exposes :sell_pass, to: :flows" => "exposes :sell_pass, to: :flows\n  exposes :sell_pair", /^end\nmodule Desk$/ => "  class SellPair < Pinky::Flow\n    part SellPass\n  end\nend\nmodule Desk" }
+    source = pair.reduce(APP) { |text, (right, wrong)| text.sub(right) { wrong }.tap { |changed| refute_equal text, changed, right.to_s } }
+
+    assert_equal [["Desk::Sell", true]], flows(others(source, "Desk::Till"), ["Passes"])
+    # With half of a Shop's flow beside it, only that half is written.
+    assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(others(source + SHOP, "Desk::Till"), ["Passes"])
+  end
+
   # Kiosk sells passes and has nothing else. Desk has all of its flow, and doesn't use Kiosk.
   def test_a_flow_of_a_module_that_the_spec_does_not_use
     kiosk = "module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"

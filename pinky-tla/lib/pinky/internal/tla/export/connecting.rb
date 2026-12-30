@@ -14,7 +14,8 @@ module Pinky
             @beside = beside
           end
 
-          # The export that the block writes with these specs, as Used.
+          # The export that the block writes with these specs, as Used. Or with none of them, and a note, when one has its own copy of what
+          # another one has: nothing compares the two.
           def export
             java = Java.find
             reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::ONLY_TO_READ)))
@@ -29,6 +30,9 @@ module Pinky
               units.merge!(spec.modules)
               unused |= spec.left_out
             end
+            copy = copied(units, homes)
+            return yield([], nil, [copy]) if copy
+
             files = units.keys.to_h { |name| [name, @beside.file(name).to_s] }
             settings = @there.to_h { |name| [name, @beside.values(name)] }
             used = settings.map { |name, one| Used.new(name, files, units, one, home: @name, homes:, unused:) }
@@ -41,6 +45,20 @@ module Pinky
           end
 
           private
+
+          # What to do about the first spec that has records of a module whose spec is there, and doesn't use that one. It was exported before.
+          def copied(units, homes)
+            links = Connection::Links.new(Spec.new(name: @name, modules: units, left_out: []), homes, Connection.kinds(@modules))
+            units.slice(*homes).each_value do |unit|
+              held = (unit.variables.keys - links.outside(unit)).map { |variable| links.owner(unit, variable).home }.uniq
+              other = (held - [unit.name, *unit.instances.map(&:of)]).find { |home| @beside.file(home) } or next
+              file = @beside.file(unit.name)
+              return "NOT CONNECTED to #{files}: #{file} has its own copy of what it needs from #{other}, and doesn't use #{@beside.file(other)}. " \
+                     "This file has its own copy too, and won't be updated by itself. To connect them, export #{unit.name} again into another folder, put that in the place of #{file} " \
+                     "with what was changed there by hand, then export this one again."
+            end
+            nil
+          end
 
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
           def problems(text, reader, listed)
