@@ -154,17 +154,34 @@ class TimeLimitTest < Minitest::Test
 
   def test_a_thread_that_the_code_started_cannot_end_the_check_later
     go = Queue.new
-    late = nil
     ending = lambda do
       go.pop && TimeLimit.unless_late("exit!") { :ended }
     rescue SystemExit => e
       e
     end
-    stopped { rescuing { late = Thread.new(&ending) } } until late
-    go << true
+    { "a thread" => -> { Thread.new(&ending) },
+      "one from a fiber with its own storage" => -> { Fiber.new(storage: {}) { Thread.new(&ending) }.resume } }.each do |kind, start|
+      late = nil
+      stopped { rescuing { late = start.call } } until late
+      go << true
 
-    assert_kind_of SystemExit, late.value
+      assert_kind_of SystemExit, late.value, kind
+    end
     assert_equal :ended, TimeLimit.unless_late("exit!") { :ended }
+  end
+
+  # `pnk check` runs all of this in a handle_interrupt of its own. That holds no stop back, so the hooks must stay off while
+  # Ruby does: here, while it asks an error for its backtrace inside `raise`.
+  def test_a_handle_interrupt_around_the_check_doesnt_turn_the_hooks_on_before_the_stop_arrives
+    answers = []
+    late = Module.new { define_method(:held_back?) { super().tap { |answer| answers << answer } } }
+    slow = Class.new(StandardError) { define_method(:backtrace) { (sleep 0.001 while answers.empty?) || super() } }
+    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1)
+    limit.singleton_class.prepend(late)
+
+    assert_nil(Thread.handle_interrupt(SystemExit => :never) { limit.run { Exploration.paths(:a) { raise slow } } })
+    refute_includes answers, true
+    refute_empty answers
   end
 
   # The app's own handler of a signal, which can take no lock.

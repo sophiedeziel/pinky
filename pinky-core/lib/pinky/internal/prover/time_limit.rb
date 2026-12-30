@@ -40,12 +40,12 @@ module Pinky
 
         # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before
         # that happens, but not while its hooks are off. So it is refused in every thread until the code has ended, since the
-        # code can ask any of them. A thread that the code started may do it later, and is refused for good.
+        # code can ask any of them. A thread that started meanwhile may do it later, and is refused for good.
         def self.unless_late(name)
           locked = false
           LOCK.synchronize do
             locked = true
-            raise SystemExit, name if LATE.any? || here&.late?
+            raise SystemExit, name if LATE.any? || here&.late? || Thread.current.thread_variable_get(:pinky_late)
 
             yield
           end
@@ -68,6 +68,7 @@ module Pinky
           left = @deadline - now
           return if left <= 0
 
+          before = Thread.list
           TimeLimit.held do
             timer = Thread.new do
               sleep left
@@ -80,6 +81,8 @@ module Pinky
             ensure
               timer.kill.join
               Fiber[:pinky_time_limit] = nil
+              # A thread doesn't inherit the storage from a fiber that has its own.
+              (Thread.list - before).each { |thread| thread.thread_variable_set(:pinky_late, true) } if @late
               LOCK.synchronize { LATE.delete(self) }
             end
           end
@@ -127,9 +130,10 @@ module Pinky
         # Whether the code itself holds the stop back. It then arrives as Ruby leaves that handle_interrupt, which is outside
         # any hook, so they can go on before.
         def held_back?
-          @code.backtrace_locations.to_a.any? do |frame|
-            frame.base_label == "handle_interrupt" && !frame.path.to_s.start_with?(PINKY)
-          end
+          frames = @code.backtrace_locations.to_a
+          # Only what `run` runs: who calls it may use handle_interrupt too, as `pnk check` does.
+          inside = frames.take_while { |frame| frame.base_label != "run" || frame.path != __FILE__ }
+          inside.any? { |frame| frame.base_label == "handle_interrupt" && !frame.path.to_s.start_with?(PINKY) }
         end
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
