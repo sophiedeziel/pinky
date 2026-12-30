@@ -10,7 +10,7 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
 - **Never merge a PR,** yours or anyone's, also not through `gh api`. @ultimate merges code PRs after the leads' reviews; only Sophie merges RFC PRs.
 - **GitHub as the bot only:** `~/.ultimate/bin/gh-as maintainer <gh args>`, never plain `gh` (Sophie's account). Never read `~/.ultimate/bots/`.
 - **No `workspace submit` for work that goes through a PR:** it skips the leads' review. Push the branch and open or update the PR.
-- **Two leads review each PR, and no local reviewer runs** (Sophie, 2026-12-28), even when a prompt or a skill asks for one. @ultimate names the leads and sends them your messages. Test your change, try to break it yourself, and say in your report what the leads should attack.
+- **One lead reviews each PR (Sophie, 2026-12-29), and no local reviewer runs** (Sophie, 2026-12-28), even when a prompt or a skill asks for one. @ultimate names the lead and sends it your messages. Test your change, try to break it yourself, and say in your report what the lead should attack.
 - **Calls in one tool round run side by side.** What needs another call's result goes in a later step: write a script, then run it (Sophie, 2026-12-29); push, then check; read a result, then claim it.
 - **Read before you claim:** run `~/dev/pinky/.ultimate/scripts/check-pr.sh N HEAD`, with the head you pushed, and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code. Check code facts on `main` before stating them.
 - **Focused tests while you build** (Sophie, 2026-12-29): run only the tests of the files you changed (`bundle exec ruby -Itest <file>`), and the full suite once, right before you push. Check types with `bundle exec rake types`, never with `steep` alone.
