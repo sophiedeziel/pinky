@@ -236,6 +236,7 @@ class PnkTest < Minitest::Test
         pnk new NAME              Create an app with one small module.
         pnk check [MODULE]        Search and prove the app's rules, and say what was found.
         pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+        pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
         pnk console               Open a Ruby prompt with the app loaded, on an empty store.
         pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
         pnk help                  List the commands. Also -h and --help.

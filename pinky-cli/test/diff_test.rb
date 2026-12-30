@@ -1,0 +1,265 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "digest"
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "pinky-cli"
+
+# `pnk diff BASE` (#29; RFC 0008, "Comparing two contracts"), as a person and as a script see it. How each change is judged
+# is in contract_comparison_test.rb.
+class DiffTest < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk"].freeze
+  Contract = Pinky::Internal::Contract
+  PASSES = "contracts/passes.json"
+  # Nothing of the person's own settings.
+  GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL, "GIT_AUTHOR_NAME" => "t", "GIT_AUTHOR_EMAIL" => "t@example.com",
+          "GIT_COMMITTER_NAME" => "t", "GIT_COMMITTER_EMAIL" => "t@example.com" }.freeze
+  WRITTEN = "This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again."
+
+  # An app in a folder of its repository. pnk diff never loads it, so app.rb would fail.
+  def setup
+    @repository = File.realpath(Dir.mktmpdir("pnk-diff"))
+    @app = "#{@repository}/apps/ferry"
+    write("app.rb", "raise 'pnk diff loaded the app'\n")
+    git("init", "-q", "-b", "main", at: @repository)
+    commit("no contracts")
+    save(contract)
+    commit("contracts")
+  end
+
+  def teardown = FileUtils.remove_entry(@repository)
+
+  def git(*arguments, at: @app)
+    out, status = Open3.capture2e(GIT, "git", "-C", at, *arguments)
+    assert status.success?, out
+    out
+  end
+
+  def commit(message)
+    git("add", "-A", at: @repository)
+    git("commit", "-q", "-m", message)
+  end
+
+  def write(file, text)
+    FileUtils.mkdir_p(File.dirname("#{@app}/#{file}"))
+    File.write("#{@app}/#{file}", text)
+  end
+
+  def diff(*arguments, at: @app, env: {})
+    out, err, status = Open3.capture3({ **GIT, **env }, *PNK, "diff", *arguments, chdir: at)
+    [out, err, status.exitstatus]
+  end
+
+  def says(expected, words, *arguments, **)
+    out, err, code = diff(*arguments, **)
+    assert_equal expected, code, out + err
+    assert_match(words, expected == 2 ? err : out)
+    assert_empty expected == 2 ? out : err
+    assert_match(/^Next: /, err) if expected == 2
+    out + err
+  end
+
+  def field(name, **more) = Contract::Field.new(name:, type: "Integer", of: nil, min: nil, max: nil, tried: nil, not_allowed: nil).with(**more)
+  def rule(sentence, level: "proved") = Contract::Rule.new(on: "Pass", kind: "invariant", sentence:, level:, refusal: nil, accept: nil, because: nil)
+
+  # As a check writes it: a value that a raised limit no longer allows is remembered.
+  def contract(name: "Passes", min: 1, constants: {}, rules: [rule("a")], tried: [min, min + 1])
+    call = Contract::Call.new(name: "use_rides", kind: "operation", to: "everyone", inputs: [field("rides", min:, tried:, not_allowed: ([*1...min] if min > 1))], answers: [], guards: [],
+                              refusals: ["invalid_input"], parts: nil, answered: nil)
+    search = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
+    Contract.new(format: 1, module: name, calls: [call], rules:, search:, constants: constants.map { |known, value| Contract::Constant.new(name: known, value:) },
+                 aggregates: [], events: [])
+  end
+
+  def save(contract) = write("contracts/#{contract.module.downcase}.json", contract.to_s)
+
+  # "No difference" alone would say that the code breaks nothing.
+  def test_no_difference_says_what_was_compared
+    said = says(0, /^No contract differs from main \(\h{7}\)\. #{WRITTEN}\n\z/, "main")
+
+    assert_includes said, Contract::Comparison::GAP
+    refute_match(/^(breaking|weakening|Next)/, said)
+  end
+
+  # Committed or not.
+  def test_what_breaks_or_claims_less_comes_first_in_the_whole_app
+    save(contract(name: "Aboard"))
+    commit("two modules")
+    save(contract(name: "Aboard", constants: { "MOST" => "9" }, rules: []))
+    save(contract(min: 2))
+    said = says(1, /^Found 1 breaking change and 1 weakening, listed first\. #{WRITTEN}\nNext: make sure that every caller .* and that each weakening is meant\. .*\n\z/, "main")
+
+    assert_match(/\ACompared contracts\/ with main \(\h{7}\)\.\n\nbreaking  Passes: .*\n\nweakening  Aboard: .*\n\nshown  Aboard: .*\n\ncompatible  Passes: .*\n\nSome changes don't show/, said)
+    assert_includes said, Contract::Comparison::GAP
+  end
+
+  def test_what_is_only_shown_gives_exit_code_0
+    save(contract(constants: { "MOST" => "9" }))
+    says(0, /^Nothing is breaking or weaker, in 1 change, listed above\. #{WRITTEN}\n\z/, "main")
+  end
+
+  # The example of RFC 0022.
+  def test_the_constants_of_rfc_0022
+    save(contract(constants: { "MOST_GROUP_RIDES" => "1000", "MOST_RIDES" => "100" }))
+    commit("constants")
+    save(contract(constants: { "MOST_GROUP_RIDES" => "1200", "MOST_RIDES" => "120" }))
+
+    assert_includes says(0, /shown/, "main"), <<~TEXT
+      shown  Passes: the constant MOST_GROUP_RIDES was 1000, and is now 1200
+      shown  Passes: the constant MOST_RIDES was 100, and is now 120
+    TEXT
+  end
+
+  # storefront counted one raised limit with 73 rules for each value.
+  def test_the_rules_that_a_change_may_leave_weaker_are_named_once_and_counted
+    rules = ("a".."f").map { |sentence| rule(sentence) }
+    save(contract(rules:))
+    save(contract(name: "Aboard", rules:))
+    commit("rules")
+    save(contract(rules: rules.first(2), tried: [1]))
+    said = says(1, /^weakening  Passes: use_rides: the search no longer tries 2 for the input rides, which its limits allow$/, "main")
+    assert_includes said, "\n  This may leave 6 rules weaker: \"a\" of Passes::Pass, \"b\" of Passes::Pass, \"c\" of Passes::Pass and 3 more.\n"
+
+    save(contract(rules:, tried: [1]))
+    said = says(1, /^  This may leave 6 rules weaker/, "main")
+    assert_equal 1, said.scan("weaker: ").size
+  end
+
+  def test_what_names_a_commit
+    git("tag", "v1")
+    git("branch", "feature/limits")
+    save(contract(min: 2))
+    commit("breaks")
+    sha = git("rev-parse", "HEAD~1").strip
+
+    ["v1", "feature/limits", "HEAD~1", sha, sha[0, 9]].each { |base| says(1, /^breaking  Passes: use_rides/, base) }
+    says(1, /\ACompared contracts\/ with #{sha[0, 7]}\.$/, sha)
+    says(0, /\ACompared contracts\/ with HEAD \(\h{7}\)\.$/, "HEAD")
+  end
+
+  # What starts with - would be an option: --output writes a file.
+  def test_what_names_no_commit
+    says(2, /\AHEAD:apps is a tree in this repository, and no commit\.$/, "HEAD:apps")
+    says(2, /\AHEAD:apps\/ferry\/app\.rb is a blob /, "HEAD:apps/ferry/app.rb")
+    ["nope", "^main", "main..main", "main\nx", "main~9"].each { |base| says(2, /\AGit knows no commit /, base) }
+    ["--output=#{@app}/written", "-h", "--all", "", "--"].each { |base| says(2, /\Apnk diff takes one commit to compare with\.$/, base) }
+    [[], %w[main main]].each { |arguments| says(2, /\Apnk diff takes one commit/, *arguments) }
+    %w[--json --ratchet].each { |later| says(2, /\Apnk diff #{later} isn't built yet\.$/, "main", later) }
+    refute_path_exists "#{@app}/written"
+  end
+
+  def test_a_base_that_moved_on_is_said_first_and_its_command_works_when_pasted
+    git("switch", "-q", "-c", "it's-mine")
+    git("switch", "-q", "main")
+    git("branch", "-m", "main", "ma$in")
+    save(contract(name: "Gained"))
+    commit("main moves on")
+    git("switch", "-q", "it's-mine")
+    said = says(1, /^breaking  Gained: use_rides: it is no longer exposed$/, "ma$in")
+    assert_match(/\A.*\n\nma\$in has commits that the current one doesn't have\. What they added reads as gone here/, said)
+
+    # In a shell, with pnk in the place of bundle exec pnk.
+    command = said[/run bundle exec (pnk diff .*)$/, 1].sub("pnk", PNK.map { |word| "'#{word}'" }.join(" "))
+    out, status = Open3.capture2e(GIT, "sh", "-c", command, chdir: @app)
+    assert_equal 0, status.exitstatus, out
+    assert_match(/^No contract differs from \h{7}\./, out)
+    refute_match(/has commits/, out)
+  end
+
+  def test_two_histories_with_nothing_in_common
+    git("switch", "-q", "--orphan", "other")
+    write("app.rb", "")
+    save(contract)
+    commit("another start")
+
+    assert_match(/^main and the current commit have no commit in common in this clone/, says(0, /No contract differs/, "main"))
+  end
+
+  def test_no_contracts_on_one_side_is_no_answer
+    says(2, /\AThere is no contract in main~1 \(\h{7}\), .*\nNext: if this app has just started with contracts, commit contracts\/\. The comparison works from that commit on\./, "main~1")
+    FileUtils.rm_r("#{@app}/contracts")
+    says(2, /\AThere is no contract in contracts\/ in this folder, .*\nNext: run pnk check/, "main")
+  end
+
+  def test_a_module_on_one_side_only
+    save(contract(name: "Aboard"))
+    says(0, /^compatible  Aboard: use_rides: it is new/, "main")
+    FileUtils.rm("#{@app}/#{PASSES}")
+    says(1, /^breaking  Passes: use_rides: it is no longer exposed$/, "main")
+  end
+
+  # Never "no difference" (RFC 0009).
+  def test_a_file_that_cannot_be_read_is_no_answer_on_either_side
+    whole = contract.to_s
+    { "{}" => /isn't a contract that Pinky wrote/, whole.sub('"format": 1', '"format": 99') => /has the format 99/, "<<<<<<< HEAD\n#{whole}" => /marks of a merge conflict/ }.each do |text, words|
+      write(PASSES, text)
+      assert_match(/That is in contracts\/ in this folder\.$/, says(2, words, "main"))
+      commit("broken")
+      write(PASSES, whole)
+      assert_match(/That is in contracts\/ in main \(\h{7}\)\.\nNext: compare with another commit\./, says(2, words, "main"))
+      commit("whole")
+    end
+  end
+
+  # What is behind a link isn't in the commit.
+  def test_a_link_is_no_contract
+    FileUtils.mv("#{@app}/#{PASSES}", "#{@app}/elsewhere.json")
+    File.symlink("../elsewhere.json", "#{@app}/#{PASSES}")
+    says(2, /isn't a contract that Pinky wrote.*in this folder\.$/, "main")
+    commit("a linked file")
+    FileUtils.rm("#{@app}/#{PASSES}")
+    save(contract)
+    says(2, /isn't a contract that Pinky wrote.*in main/, "main")
+
+    FileUtils.mv("#{@app}/contracts", "#{@app}/others")
+    File.symlink("others", "#{@app}/contracts")
+    commit("a linked folder")
+    FileUtils.rm("#{@app}/contracts")
+    save(contract)
+    says(2, /in main/, "main")
+  end
+
+  def test_it_needs_an_app_a_repository_and_git
+    says(2, /\AThere is no app\.rb in this folder\.$/, "main", at: @repository)
+    says(2, /\Apnk diff needs Git, which isn't installed/, "main", env: { "PATH" => "#{@app}/nothing" })
+    Dir.mktmpdir do |folder|
+      FileUtils.cp_r("#{@app}/.", folder)
+      says(2, /\AGit finds no repository here: not a git repository/, "main", at: folder, env: { "GIT_CEILING_DIRECTORIES" => File.dirname(File.realpath(folder)) })
+    end
+  end
+
+  # As in CI.
+  def test_a_clone_without_the_whole_history_says_to_fetch_it
+    save(contract(min: 2))
+    commit("breaks")
+    Dir.mktmpdir do |folder|
+      git("clone", "-q", "--depth", "1", "file://#{@repository}", "#{folder}/clone")
+      app = "#{folder}/clone/apps/ferry"
+      says(2, /\AGit knows no commit HEAD~1 here, and this clone doesn't have the whole history\.\nNext: fetch it, for example with git fetch --unshallow/, "HEAD~1", at: app)
+      git("fetch", "-q", "--unshallow", at: app)
+      says(1, /^breaking/, "HEAD~1", at: app)
+    end
+  end
+
+  def test_it_writes_nothing_and_fetches_nothing
+    save(contract(min: 2))
+    state = -> { Dir.glob("#{@repository}/**/*", File::FNM_DOTMATCH).sort.select { |file| File.file?(file) }.to_h { |file| [file, [File.mtime(file), Digest::SHA256.file(file)]] } }
+    before = state.call
+    says(1, /^breaking/, "main")
+    assert_equal before, state.call
+
+    # A clone that left the files out has them fetched by whoever reads them.
+    git("config", "uploadpack.allowFilter", "true")
+    Dir.mktmpdir do |folder|
+      git("clone", "-q", "--no-checkout", "--filter=blob:none", "file://#{@repository}", "#{folder}/clone")
+      app = "#{folder}/clone/apps/ferry"
+      FileUtils.mkdir_p(File.dirname(app))
+      FileUtils.cp_r(@app, app)
+      says(2, /\AGit can't read main \(\h{7}\): .*\nNext: make sure that this clone has the whole of that commit/, "main", at: app)
+    end
+  end
+end

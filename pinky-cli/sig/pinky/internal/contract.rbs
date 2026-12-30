@@ -108,6 +108,8 @@ module Pinky
         def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer) -> instance
       end
 
+      NOT_WRITTEN_OUT: String
+
       class Constant < Data
         attr_reader name: String
         attr_reader value: String

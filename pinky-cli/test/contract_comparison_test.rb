@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step"].each { |gap| assert_includes Comparison::GAP, gap }
+    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out"].each { |gap| assert_includes Comparison::GAP, gap }
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -279,6 +279,30 @@ class ContractComparisonTest < Minitest::Test
     assert_equal %i[breaking compatible], kinds(changes)
     assert_equal "Orders::Place takes rate from what Quotes::Lookup answers as rate, and it came from the caller's rate: " \
                  "the same call may now mean something else", changes.first.message
+  end
+
+  # RFC 0019, "What `pnk diff` says": where to rename depends on what the part that answers takes.
+  def test_a_moved_value_says_how_to_move_it_back
+    caller, moved = [CALLER, ANSWERED].map { |rate| checkout(%w[quote_id rate], [], rate) }
+    said = ->(before, after) { between(before, after).find { |change| change.message.include?("takes rate from") }.next_step }
+
+    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in the flow: part Quotes::Lookup, rate: :another_name. " \
+                 "If the two are always equal, say so in the pull request.", said[caller, moved]
+    taking = moved.with(parts: [moved.parts[0].with(takes: [Contract::Taken.new(name: "rate", from: "caller", input: "rate")]), moved.parts[1]])
+    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in its answers, and in its event if it emits one. " \
+                 "If the two are always equal, say so in the pull request.", said[caller, taking]
+    # No new answer moved it: from a part to the caller, or from one input to another.
+    other = checkout(%w[quote_id rate], [], { **CALLER, input: "quote_id" })
+    [[moved, caller], [caller, other]].each { |before, after| assert_match(/\Amake sure that every caller still means the same/, said[before, after]) }
+  end
+
+  # RFC 0022, "What this costs".
+  def test_a_constant_that_is_not_written_out_says_so_the_first_time_only
+    constant = ->(value) { orders(constants: [Contract::Constant.new(name: "KEY", value:)]) }
+    out, not_out = constant["1"], constant[Contract::NOT_WRITTEN_OUT]
+
+    [[orders, not_out], [out, not_out]].each { |before, after| assert_match(/\Anothing, unless its value should be written out/, changes(before, after).first.next_step) }
+    [[orders, out], [not_out, out], [not_out, orders]].each { |before, after| assert_equal [nil], changes(before, after).map(&:next_step) }
   end
 
   def test_a_new_answer_that_no_later_part_uses_is_compatible

@@ -75,6 +75,8 @@ module Pinky
 
       # A constant's value is written as text, since it is only shown, and only when the code writes it out (RFC 0022).
       Constant = Data.define(:name, :value)
+      # What is recorded for a constant whose value the code doesn't write out. A text has its quotes, so none reads the same.
+      NOT_WRITTEN_OUT = "not written out in the code"
 
       Aggregate = Data.define(:name, :fields, :machine)
       Machine = Data.define(:name, :refusal, :moves)

@@ -20,8 +20,8 @@ module Pinky
       class Comparison
         # `where` is the module, with the call, the rule or the part that changed. `related` are the rules that a change may
         # leave weaker: those that name the code of a guard or a refusal that is gone, or that a search with fewer values
-        # stands for.
-        Change = Data.define(:kind, :where, :message, :related)
+        # stands for. `next_step` is what to do about it, when there is something to say of this change alone.
+        Change = Data.define(:kind, :module, :where, :message, :related, :next_step)
 
         # A rule, with the module that declares it.
         Related = Data.define(:module, :rule)
@@ -31,7 +31,11 @@ module Pinky
         # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name"; RFC 0016, "What
         # conformance can't see").
         GAP = "Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in " \
-              "a listing, and a refusal's message or its next step. Only a review of the code can find them."
+              "a listing, a refusal's message or its next step, and another value of a constant that isn't written out in the code. Only a review of the code can find them."
+
+        # RFC 0022, "What this costs".
+        NOT_WRITTEN = "nothing, unless its value should be written out. It may come from outside the code, so the contract doesn't have it."
+        private_constant :NOT_WRITTEN
 
         # Compares the contracts of an app, by module name. A module on one side only is all gone, or all new.
         def self.of_app(before, after)
@@ -76,8 +80,8 @@ module Pinky
 
         def none = []
 
-        def add(kind, where, message, related = [])
-          @changes << Change.new(kind:, where: [@after.module, *where].join(": "), message:, related:)
+        def add(kind, where, message, related = [], next_step: nil)
+          @changes << Change.new(kind:, module: @after.module, where: [@after.module, *where].join(": "), message:, related:, next_step:)
         end
 
         # What is on one side only, and what is on both, by what `key` gives.
@@ -408,7 +412,39 @@ module Pinky
         def compare_source(was, now, what, before, after)
           return if source(before, was.parts || []) == source(after, now.parts || [])
 
-          add(:breaking, now.name, "#{what} from #{sourced(after, now.parts)}, and it came from #{sourced(before, was.parts)}: the same call may now mean something else")
+          add(:breaking, now.name, "#{what} from #{sourced(after, now.parts)}, and it came from #{sourced(before, was.parts)}: the same call may now mean something else",
+              next_step: moved(was, now, before, after))
+        end
+
+        # What to do about a value that comes from somewhere else (RFC 0019, "What `pnk diff` says"). When what moved it is an
+        # answer that the flow didn't have, another name for that one leads back.
+        def moved(was, now, before, after)
+          part = now.parts&.fetch(after.part - 1) if after.part
+          unless part && !known_source?(was, after, now) && still_there?(now, before, was)
+            return "make sure that every caller still means the same by this call, or take the value from where it came."
+          end
+
+          kept = "to keep #{sourced(before, was.parts)}, rename #{after.answer} of #{after.from}"
+          equal = "If the two are always equal, say so in the pull request."
+          # Its part line would rename what it takes too, and ask callers for a new input.
+          return "#{kept} in its answers, and in its event if it emits one. #{equal}" if part.takes.any? { |taken| taken.name == after.answer }
+
+          "#{kept} in the flow: part #{part.operation.delete_prefix("#{@after.module}::")}, #{after.answer}: :another_name. #{equal}"
+        end
+
+        # Whether a value of the flow came from there. A flow answers all that its parts answer.
+        def known_source?(flow, after, now)
+          place = source(after, now.parts || [])
+          parts = flow.parts || []
+          (parts.flat_map(&:takes) + (flow.answered || [])).any? { |taken| source(taken, parts) == place }
+        end
+
+        # Whether the flow still has the part that the value came from. What the caller gives, it can give again.
+        def still_there?(now, before, was)
+          return true unless before.part
+
+          operation, _, nth = source(before, was.parts || [])
+          (now.parts || []).count { |part| part.operation == operation } >= nth.to_i
         end
 
         def names_in_order?(before, after) = before.map(&:operation) == after.map(&:operation)
@@ -517,7 +553,7 @@ module Pinky
 
         # Shown, and never judged.
         def compare_shown
-          compare_listed(@before.constants, @after.constants, "the constant") { |constant| constant.value }
+          compare_listed(@before.constants, @after.constants, "the constant", next_step: NOT_WRITTEN) { |constant| constant.value }
           compare_listed(@before.aggregates, @after.aggregates, "the aggregate") { |_| "" }
           _, _, both = match(@before.aggregates, @after.aggregates) { |one| one.name }
           both.each do |was, now|
@@ -527,12 +563,16 @@ module Pinky
           compare_events
         end
 
-        def compare_listed(before, after, what, where = nil, &told)
+        # `next_step` goes with one whose value isn't in the file, the first time.
+        def compare_listed(before, after, what, where = nil, next_step: nil, &told)
           gone, added, both = match(before, after) { |one| one.name }
           gone.each { |one| add(:shown, where, "#{what} #{one.name} is gone") }
-          added.each { |one| add(:shown, where, "#{what} #{one.name} is new#{said(told.call(one))}") }
+          first = ->(text) { next_step if text == NOT_WRITTEN_OUT }
+          added.each { |one| add(:shown, where, "#{what} #{one.name} is new#{said(told.call(one))}", next_step: first.call(told.call(one))) }
           both.each do |was, now|
-            add(:shown, where, "#{what} #{now.name} was #{told.call(was)}, and is now #{told.call(now)}") unless told.call(was) == told.call(now)
+            next if told.call(was) == told.call(now)
+
+            add(:shown, where, "#{what} #{now.name} was #{told.call(was)}, and is now #{told.call(now)}", next_step: first.call(told.call(now)))
           end
           compare_order(where, "#{what.delete_prefix("the ")}s", names(before), names(after))
         end
