@@ -316,4 +316,15 @@ class SettingsTest < Minitest::Test
       refute_path_exists File.join(folder, "ferry/pinky.yml")
     end
   end
+
+  # The second byte of \u00c9 is a control character in Latin-1, which YAML refuses (#321).
+  def test_the_file_is_read_as_utf_8_whatever_the_locale
+    Dir.mktmpdir do |folder|
+      File.write("#{folder}/pinky.yml", "# \u00c9t\u00e9\nsearch:\n  steps: 3\n")
+      code = "require 'pinky-cli'; print Pinky::Internal::CLI::Settings.read(ARGV[0], []).bounds(Kernel).steps"
+      out, status = Open3.capture2e(*RUBY, "-E", "ISO-8859-1", "-e", code, folder)
+
+      assert_equal ["3", true], [out, status.success?]
+    end
+  end
 end

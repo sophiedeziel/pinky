@@ -13,7 +13,7 @@ module Pinky
         def self.read(text, timeout:)
           Dir.mktmpdir("pinky-tla") do |folder|
             file = File.join(folder, "spec.xml")
-            File.write(file, text)
+            File.binwrite(file, text)
             done = Command.run(RbConfig.ruby, XML::SCRIPT, file, timeout:)
             raise NoAnswer.new("SANY's XML couldn't be read (#{done.ending}): #{done.err.scrub.lines.first&.strip}", XML::AGAIN) unless done.status.success?
 

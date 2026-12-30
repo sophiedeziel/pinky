@@ -148,7 +148,7 @@ module Pinky
         def self.create(file, text, made)
           path = full(file)
           beside = "#{path}.#{SecureRandom.hex(8)}.new"
-          File.open(beside, File::WRONLY | File::CREAT | File::EXCL) do |io|
+          File.open(beside, File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |io|
             io.write(text)
             io.close
             link(beside, path, file)

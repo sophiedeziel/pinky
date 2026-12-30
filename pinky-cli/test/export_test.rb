@@ -77,6 +77,16 @@ class PnkExportTest < Minitest::Test
     assert_checked
   end
 
+  # A spec is in UTF-8, whatever the encoding of what pnk prints (#321).
+  def test_a_spec_is_written_in_utf_8
+    file = path("app/passes/aggregates/pass.rb")
+    File.write(file, File.read(file).sub(/invariant\("/) { "#{$&}\u65e5 " })
+    out, err, code = pnk("export", "tla", "Passes::Pass", libraries: [*LIBRARIES, "-E", "ISO-8859-1:UTF-8"])
+
+    assert_equal 0, code, out + err
+    assert_includes File.read(path("spec/Passes.tla"), encoding: "UTF-8"), "\u65e5 "
+  end
+
   def test_it_never_writes_over_a_spec
     %w[tla cfg].each do |type|
       FileUtils.mkdir_p(path("spec"))
