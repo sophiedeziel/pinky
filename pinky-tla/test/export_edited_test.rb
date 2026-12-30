@@ -42,6 +42,24 @@ class ExportEditedTest < Minitest::Test
     refute_match(/Holder_1$/, rich.cfg)
   end
 
+  def test_a_part_takes_the_inputs_of_the_code_in_their_order
+    real_java
+    changes = {
+      "    emits RideUsed\n" => "    emits RideUsed\n    input { field :used, Integer, min: 1, max: 2; field :fee, Integer, min: 0, max: 2 }\n",
+      "def decide(_pass, _input) = [RideUsed.new]" => "def decide(_pass, input) = [RideUsed.new(used: input.used)]",
+      "class RideUsed < Pinky::Event; end" => "class RideUsed < Pinky::Event; field :used, Integer; end",
+      "on(RideUsed) { |pass, _event| pass.with(rides: pass.rides - 1) }" => "on(RideUsed) { |pass, event| pass.with(rides: pass.rides - event.used) }",
+      "pass.rides > 0 }" => "pass.rides >= _input.used }"
+    }
+    assert_equal ["spec/Passes.tla"], desk(changes:).uses
+    ["fee, used", "cost, used", "used, cost", "price, cost"].each do |wrong|
+      message = assert_no_answer(%r{\Aspec/Passes\.tla:\d+: UseRide_after takes before, pass_id, #{wrong}, and the code gives before, pass_id, used, fee\.}) do
+        desk(changes:, tla: { /^UseRide_after\(before, pass_id, used, fee\) ==.*?\n\n/m => "UseRide_after(before, pass_id, #{wrong}) == [before EXCEPT ![pass_id].rides = @ - #{wrong[/\w+/]}]\n\n" })
+      end
+      assert_match(/^Next: give it those, in that order\.$/, message)
+    end
+  end
+
   def test_a_range_is_read_and_what_is_not_tried_of_it_is_named
     real_java
     ranged = lambda do |values|
@@ -60,5 +78,22 @@ class ExportEditedTest < Minitest::Test
     real_java
 
     assert_match(/^  Passes_TopUp_rides = \{0, 1, 2\}$/, desk(cfg: { TRIED => "  TopUp_rides = {0, 1,\n    2}" }).cfg)
+  end
+
+  # What it asks for with after in front of the id is no other order.
+  def test_two_inputs_with_an_open_value_and_a_postcondition
+    real_java
+    changes = {
+      "    emits RideUsed\n" => "    emits RideUsed\n    input { field :used, Integer, min: 0, max: 5; field :fee, Integer, min: 0, max: 1 }\n" \
+                                  "    ensures(\"few rides are used\") { |before, after, input| after.rides >= before.rides - input.used - 100 }\n",
+      "class RideUsed < Pinky::Event; end" => "class RideUsed < Pinky::Event; field :used, Integer; field :fee, Integer; end",
+      "def decide(_pass, _input) = [RideUsed.new]" => "def decide(_pass, input) = [RideUsed.new(used: input.used, fee: input.fee)]",
+      "on(RideUsed) { |pass, _event| pass.with(rides: pass.rides - 1) }" => "on(RideUsed) { |pass, event| pass.with(rides: [pass.rides - event.used].max_by(&:hash)) }"
+    }
+
+    assert_match(/Passes!UseRide_keeps\(passes_pass, passes_pass_1, pass_id, used, fee\)/, desk(changes:).tla)
+    assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_keeps takes before, after, pass_id, fee, used}) do
+      desk(changes:, tla: { "UseRide_keeps(before, after, pass_id, used, fee)" => "UseRide_keeps(before, after, pass_id, fee, used)" })
+    end
   end
 end

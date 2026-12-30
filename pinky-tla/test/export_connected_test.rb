@@ -135,7 +135,7 @@ class ExportConnectedTest < Minitest::Test
     real_java
     more = { "UseRide_allowed(before, pass_id)" => "UseRide_allowed(before, pass_id, more)", "UseRide_allowed(pass, pass_id)" => "UseRide_allowed(pass, pass_id, 1)" }
 
-    assert_no_answer(%r{spec/Passes\.tla:\d+: .*UseRide_allowed takes 3 values, and the code gives 2}) { exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => more }) }
+    assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_allowed takes before, pass_id, more, and the code gives before, pass_id\.}) { exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => more }) }
   end
 
   # Leave changes a till now, so the spec of Desk has only half of it, and can't be connected to that of Passes. Nobody can correct

@@ -45,16 +45,15 @@ module Pinky
 
           # The definitions of an operation that is a part of a flow here.
           def parts(operation, called, answers)
-            given = 2 + operation.input.fields.size
-            allowed = part("#{called}_allowed", given)
+            given = [operation.id_name.name, *operation.input.fields.map { |field| field.name.name }]
+            allowed = word(part("#{called}_allowed", given).name)
             found = answers.to_h { |answer| ["#{called}_#{answer}", answer] }.to_h do |name, answer|
-              definition = @definitions[name] || lacks(name)
-              [answer, Operations::Answer.new(definition: word(name), open: opens(definition, called, given).first)]
+              [answer, Operations::Answer.new(definition: word(name), open: opens(part(name, given), called, given).first)]
             end
             return Operations::Parts.new(operation:, allowed:, after: nil, opens: [], keeps: nil, answers: found) if operation.verb == :reads
 
-            after = @definitions["#{called}_after"] || lacks("#{called}_after")
-            keeps = word("#{called}_keeps") if @definitions.key?("#{called}_keeps")
+            after = part("#{called}_after", given)
+            keeps = word(part("#{called}_keeps", ["after", *given]).name) if @definitions.key?("#{called}_keeps")
             Operations::Parts.new(operation:, allowed:, after: word(after.name), opens: opens(after, called, given), keeps:, answers: found)
           end
 
@@ -144,10 +143,15 @@ module Pinky
             raise NoAnswer.new("#{@settings.file}:#{given.line}: Pinky can't use this for another spec yet: #{what}.", "write it the way that pnk export tla does.")
           end
 
+          # A definition that takes the state before, and then what the code gives, by name: two that change places would be swapped here.
           def part(name, given)
             definition = @definitions[name] || lacks(name)
-            unknown(definition.body, "#{name} takes #{definition.parameters.size} values, and the code gives #{given}") if definition.parameters.size != given
-            word(name)
+            takes = definition.parameters.drop(1).map { |one| one.sub(/__\d+\z/, "") }
+            same = takes.first(given.size) == given && takes.drop(given.size).all? { |one| one.start_with?("any_") }
+            return definition if same
+
+            raise NoAnswer.new("#{@file}:#{definition.line}: #{name} takes #{definition.parameters.join(", ")}, and the code gives #{["before", *given].join(", ")}.",
+                               "give it those, in that order.")
           end
 
           def about?(rule, variables)
@@ -170,7 +174,7 @@ module Pinky
 
           # What a definition takes last, for what the prover couldn't follow: each from the set of its name.
           def opens(definition, called, given)
-            definition.parameters.drop(given).map { |parameter| Operations::Open.new(parameter:, set: word("#{called}_#{parameter}")) }
+            definition.parameters.drop(given.size + 1).map { |parameter| Operations::Open.new(parameter:, set: word("#{called}_#{parameter}")) }
           end
 
           def branches(body)
