@@ -30,10 +30,10 @@ class PnkExportTest < Minitest::Test
 
   # Pinky reads every spec in the folder back, and TLC finds no broken rule in it. The same text is checked once.
   def assert_checked
-    require "pinky-tla"
+    require_relative "../../pinky-tla/test/support/quick_java"
     tla = Pinky::Internal::TLA
     java = begin
-      tla::Java.find
+      QuickJava.find
     rescue tla::NoAnswer
       skip "it needs a real Java, #{tla::Java::OLDEST} or later: set JAVA_HOME to one"
     end

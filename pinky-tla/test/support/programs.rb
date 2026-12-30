@@ -3,6 +3,7 @@
 require "fileutils"
 require "tmpdir"
 require "pinky-tla"
+require_relative "quick_java"
 
 # A folder of its own for each test, whose name has a space and an accent, and programs that take the place of Java.
 module Programs
@@ -28,9 +29,10 @@ module Programs
   # A Java that runs `script`, whatever it is asked.
   def pretend(script) = TLA::Java.new(program: program("pretend", script), version: 21)
 
-  # The Java of this machine. Set JAVA_HOME to run these tests with one that isn't on the PATH.
-  def real_java
-    TLA::Java.find
+  # The Java of this machine. Set JAVA_HOME to run these tests with one that isn't on the PATH. `as_it_is` starts it as Pinky
+  # does, and otherwise it starts faster (QuickJava).
+  def real_java(as_it_is: false)
+    as_it_is ? TLA::Java.find : QuickJava.find
   rescue TLA::NoAnswer
     skip "it needs a real Java, #{TLA::Java::OLDEST} or later: set JAVA_HOME to one"
   end
