@@ -3,7 +3,7 @@
 require "minitest/autorun"
 require "digest"
 require "zlib"
-require "pinky/internal/tla/conformance/ensures"
+require "pinky/internal/tla/conformance/promises"
 require_relative "support/exported"
 
 # Postconditions in support/specs/ensures against the app below. The spec is its own export, and then each case under the name that it takes
@@ -120,8 +120,8 @@ class EnsuresTest < Minitest::Test
 
   def compare(*cases, changes: {})
     modules = app(APP, changes)
-    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Ensures.of(spec(*cases), modules, folder: SPECS, solver:) }
-    rows.to_h { |row| [row.name, row] }
+    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:) }
+    rows.select { |row| row.name.end_with?("_ensures") }.to_h { |row| [row.name, row] }
   end
 
   def board(name, **) = compare("Board_ensures__#{name}", **).fetch("Board_ensures")
@@ -142,7 +142,7 @@ class EnsuresTest < Minitest::Test
   def test_a_mistake_at_ten_that_no_tried_value_shows
     row = board("right", changes: { "[Boarded.new(passengers: input.passengers)]" => "[Boarded.new(passengers: input.passengers == 10 ? 0 : input.passengers)]" })
     assert_equal :open, row.status
-    assert_match(/\Aan accepted call breaks it, .*input passengers 10.*in the status boarding\. No run is known to reach it\z/, row.reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*input passengers 10.*in the status boarding\. No run is known to reach it\z/, row.reasons.first)
     assert_equal :untold, row.checks_nothing
   end
 
@@ -152,14 +152,14 @@ class EnsuresTest < Minitest::Test
     rows = compare("Schedule_ensures__wrong", "Depart_ensures__wrong")
     assert_equal %i[open open], rows.values.map(&:status)
     # From nothing, so the values are a run.
-    assert_match(/\Aan accepted call breaks it, .*input capacity 10[^.]*\z/, rows.fetch("Schedule_ensures").reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*input capacity 10[^.]*\z/, rows.fetch("Schedule_ensures").reasons.first)
   end
 
   # Boarding is right from the first status, and only from the second one does a call break it.
   def test_every_status_that_a_call_can_start_from_is_tried
     row = board("no_premise_state", changes: { "on Boarded, from: :boarding" => "on Boarded, from: :boarding\n      on Boarded, from: :departed" })
     assert_equal :open, row.status
-    assert_match(/\Aan accepted call breaks it, .*in the status departed/, row.reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*in the status departed/, row.reasons.first)
   end
 
   # Such a row never reads "proved" (#172), and #183 reads the field.
@@ -212,20 +212,36 @@ class EnsuresTest < Minitest::Test
     assert_match(/Pinky can't follow it: Ruby raises a TypeError.*crossings\.rb:/, row.reasons.join)
   end
 
-  # One walk serves several checks, and each says what it finds by itself.
+  # One walk serves everything that is asked of an operation, and each check says what it finds by itself.
   def test_one_walk_answers_each_check
-    operation = app(APP).last.const_get(:Board)
     aboard = ->(state, step) { state.at(step.id).at("aboard") }
-    checks = [
-      ->(step) { aboard.call(step.after, step) > aboard.call(step.before, step) },
-      ->(step) { step.values.fetch(:passengers) < 20 },
-      ->(step) { step.values.fetch(:passengers) != 3 || raise(TLA::Evaluator::Unevaluated.new("nothing", unit: "Crossings", line: 7)) }
-    ].map { |holds| TLA::Conformance::Steps::Check.new(premises: [], holds: ->(_, step) { holds.call(step) }) }
-    found = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Steps.new(EnsuresTest.recorded, solver).follow(operation, checks) }
+    grows = ->(step) { aboard.call(step.after, step) > aboard.call(step.before, step) }
+    few = ->(step) { step.values.fetch(:passengers) < 20 }
+    no_value = ->(step) { step.values.fetch(:passengers) != 3 || raise(TLA::Evaluator::Unevaluated.new("nothing", unit: "Crossings", line: 7)) }
+    all, paths = follow(grows, few, no_value)
+    assert_equal [], all[0].reasons
+    assert_match(/an accepted call of Crossings::Board breaks it, .*input passengers 20/, all[1].reasons.first)
+    assert_equal ["the spec has no value there: nothing, at Crossings.tla:7"], all[2].reasons
+    assert_equal follow(grows).last, follow(grows, grows).last
+    assert_operator paths, :>, 0
 
-    assert_equal [[], nil], [found[0].reasons, found[0].checks_nothing]
-    assert_match(/an accepted call breaks it, .*input passengers 20/, found[1].reasons.first)
-    assert_equal ["the spec has no value there: nothing, at Crossings.tla:7"], found[2].reasons
-    assert_equal 1, found.map(&:paths).uniq.size
+    # What Pinky can't follow in one of them says nothing of the others.
+    all, = follow(grows, ->(step) { step.values.fetch(:passengers).to_s.length > 5 })
+    assert_equal [], all[0].reasons
+    assert_match(/Pinky can't follow it/, all[1].reasons.first)
+  end
+
+  def follow(*checks)
+    operation = app(APP).last.const_get(:Board)
+    Pinky::Internal::Prover::Solver.open do |solver|
+      steps = TLA::Conformance::Steps.new(EnsuresTest.recorded, solver)
+      tallies = checks.map do |holds|
+        tally = TLA::Conformance::Tally.new(solver, [])
+        steps.ask(operation, TLA::Conformance::Steps::Check.new(tally:, holds: ->(_, step) { holds.call(step) }))
+        tally
+      end
+      steps.follow
+      [tallies, steps.paths(operation)]
+    end
   end
 end

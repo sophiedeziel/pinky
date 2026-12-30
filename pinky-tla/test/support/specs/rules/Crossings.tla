@@ -193,8 +193,53 @@ Off_joined == Sailing_1 /\ passes_pass = <<>>
 Off_joined_true == Sailing_1 /\ TRUE
 Off_arms == \A id \in DOMAIN sailing : CASE sailing[id].status = "boarding" -> TRUE
 Off_arms_premise == \A id \in DOMAIN sailing : (CASE sailing[id].crew < 9 -> FALSE) => sailing[id].capacity >= 10
-Off_step == [][\A id \in DOMAIN sailing : sailing'[id].capacity = sailing[id].capacity]_sailing
 Off_run == <>(sailing /= <<>>)
 Off_later == \A id \in DOMAIN sailing : NotCompared("the rates", sailing[id].capacity >= 10)
 Off_unwritten == \A id \in DOMAIN sailing : NotFollowed("app/crossings.rb:1", TRUE)
+
+\* Rules about a step. Each of these is right, and compared.
+Step_kept == [][\A id \in DOMAIN sailing : sailing'[id].capacity = sailing[id].capacity /\ sailing'[id].name = sailing[id].name]_sailing
+Step_grows == [][\A id \in DOMAIN sailing : sailing'[id].aboard >= sailing[id].aboard]_sailing
+Step_final == [][\A id \in DOMAIN sailing : sailing[id].status = "departed" => sailing'[id].aboard = sailing[id].aboard /\ sailing'[id].status = "departed"]_sailing
+Same_places(id) == sailing'[id].capacity = sailing[id].capacity
+Step_called == [][\A id \in DOMAIN sailing : Same_places(id)]_sailing
+Grew(was, now) == now.aboard >= was.aboard
+Step_given == [][\A id \in DOMAIN sailing : Grew(sailing[id], sailing'[id])]_sailing
+Step_let == [][\A id \in DOMAIN sailing : LET now == sailing'[id] IN now.aboard - sailing[id].aboard \in 0..20]_sailing
+Step_named == Step_kept
+Step_joined == Step_kept /\ Step_grows
+Both == <<sailing, passes_pass>>
+Step_listed == [][\A id \in DOMAIN sailing : Same_places(id)]_Both
+Step_two == [][(\A id \in DOMAIN sailing : Same_places(id)) /\ (\A id \in DOMAIN passes_pass : passes_pass'[id].rides <= passes_pass[id].rides)]_<<sailing, passes_pass>>
+Step_pass == [][\A id \in DOMAIN passes_pass : passes_pass'[id].rides < passes_pass[id].rides \/ passes_pass'[id].rides = passes_pass[id].rides]_passes_pass
+
+\* The code breaks each of these.
+Step_broken_aboard == [][\A id \in DOMAIN sailing : sailing'[id].aboard = sailing[id].aboard]_sailing
+Step_broken_few == [][\A id \in DOMAIN sailing : sailing'[id].aboard <= sailing[id].aboard + 19]_sailing
+Step_broken_status == [][\A id \in DOMAIN sailing : sailing'[id].status = "departed" => sailing[id].status = "departed"]_sailing
+Step_broken_alone == [][\A id \in DOMAIN sailing : sailing'[id].aboard > sailing[id].aboard \/ sailing'[id].status = "departed"]_sailing
+Step_broken_second == Step_kept /\ [][\A id \in DOMAIN passes_pass : passes_pass'[id].rides = passes_pass[id].rides]_passes_pass
+
+\* These check nothing.
+Step_empty == [][\A id \in DOMAIN sailing : sailing'[id].aboard = sailing'[id].aboard]_sailing
+Step_empty_premise == [][\A id \in DOMAIN sailing : sailing[id].capacity < 10 => sailing'[id].aboard = 0]_sailing
+Step_empty_status == [][\A id \in DOMAIN sailing : sailing[id].status = "departed" /\ sailing'[id].status = "boarding" => sailing'[id].aboard = 0]_sailing
+
+\* None of these is on the list.
+Step_off_whole == [][\A id \in DOMAIN sailing : sailing' = sailing]_sailing
+Step_off_domain == [][\A id \in DOMAIN sailing : id \in DOMAIN sailing']_sailing
+Step_off_other == [][\A id \in DOMAIN sailing : passes_pass'[id].rides >= 0]_sailing
+Step_off_two == [][\A id \in DOMAIN sailing : \A other \in DOMAIN sailing : sailing'[id].aboard >= sailing[other].aboard]_sailing
+Step_off_after == [][\A id \in DOMAIN sailing' : sailing'[id].capacity >= 10]_sailing
+Step_off_let_through == [][\A id \in DOMAIN sailing : Same_places(id)]_passes_pass
+Step_off_nothing == [][\A id \in DOMAIN sailing : Same_places(id)]_<<>>
+Step_off_first == Sailing_1 /\ Step_kept
+Step_off_not == ~Step_kept
+Step_off_action == [][Depart("a")]_sailing
+Step_off_unchanged == [][UNCHANGED sailing]_sailing
+Step_off_constant == [][\A id \in DOMAIN sailing : sailing'[id].capacity \in Schedule_capacity]_sailing
+Step_off_field == [][\A id \in DOMAIN sailing : sailing'[id].lifeboats = sailing[id].lifeboats]_sailing
+Step_off_divides == [][\A id \in DOMAIN sailing : sailing'[id].capacity \div sailing[id].crew >= 0]_sailing
+Step_off_unwritten == [][\A id \in DOMAIN sailing : NotFollowed("app/crossings.rb:1", TRUE)]_sailing
+Step_off_later == [][\A id \in DOMAIN sailing : NotCompared("the rates", TRUE)]_sailing
 ====

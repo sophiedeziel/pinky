@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require_relative "rules"
-require_relative "steps"
 
 module Pinky
   module Internal
@@ -9,8 +8,7 @@ module Pinky
       module Conformance
         # The postcondition of each operation, Board_ensures(before, after, id, …), held against every accepted call of the code: an action can have the
         # same mistake as the code, and then only this shows it (RFC 0016, "Conformance"). RuleForm says which forms are compared.
-        #
-        #   Prover::Solver.open { |solver| TLA::Conformance::Ensures.of(spec, modules, folder: "spec", solver:) } # a Rules::Row for each
+        # Promises has the rows.
         class Ensures
           STATES = %w[before after].freeze
           NOTES = {
@@ -20,23 +18,20 @@ module Pinky
           }.freeze
           private_constant :STATES, :NOTES
 
-          # Raises NoAnswer for a spec that connects in another way than Pinky works out.
-          def self.of(spec, modules, folder:, solver:)
-            Connection.new(spec, modules).asked(folder)
-            new(spec, modules, solver).rows
-          end
-
-          def initialize(spec, modules, solver)
+          def initialize(spec, modules, solver, steps)
             @root = spec.root
             @contents = Contents.of(spec)
             @text = Contents::Text.new(spec)
             @code = Code.new(spec, modules)
             @form = RuleForm.new(@text, {})
-            @steps = Steps.new(spec, solver)
+            @solver = solver
+            @steps = steps
           end
 
+          # A Rules::Row for each, or what gives it once the operations have been followed.
+          #
           # The name decides, also for one that isn't written as a postcondition can be. Without parameters it is a rule.
-          def rows
+          def asked
             @contents.items.select { |item| item.name.end_with?("_ensures") }.filter_map do |item|
               definition = @text.definitions.find { |one| one.name == item.name && @text.unit(one).name == item.unit }
               compare(item, definition) if definition&.parameters&.any?
@@ -45,10 +40,9 @@ module Pinky
 
           private
 
-          def row(item, status, reasons, found = nil)
-            nothing = found ? found.checks_nothing : :untold
+          def row(item, status, reasons, nothing: :untold, rests_on: [], paths: 0)
             note = NOTES.fetch(nothing) if status == :done && nothing
-            Rules::Row.new(name: item.name, unit: item.unit, status:, reasons:, notes: [note].compact, checks_nothing: nothing, rests_on: found&.rests_on.to_a, line: item.line, paths: found&.paths.to_i)
+            Rules::Row.new(name: item.name, unit: item.unit, status:, reasons:, notes: [note].compact, checks_nothing: nothing, rests_on:, line: item.line, paths:)
           end
 
           def compare(item, definition)
@@ -68,10 +62,22 @@ module Pinky
             id = definition.parameters.find { |one| plain(one) == operation.id_name }.to_s
             kind = operation.aggregate
             @form.check_postcondition(definition, id, [*kind.fields.map(&:name), *kind.machine&.name].map(&:to_s))
-            found = @steps.follow(operation, [check(definition, operation)]).fetch(0)
-            row(item, found.reasons.any? ? :open : :done, found.reasons, found)
+            check = check(definition, operation)
+            @steps.ask(operation, check)
+            -> { found(item, operation, check) }
           rescue RuleForm::Unlisted => e
             row(item, e.status, ["#{e.message} (#{e.unit}.tla:#{e.line})"])
+          end
+
+          def found(item, operation, check)
+            created = operation.verb == :creates
+            rests_on = @steps.rests_on(operation.aggregate, created:)
+            reasons = check.tally.reasons.uniq
+            reasons << "no call got through, so nothing was compared" if reasons.empty? && !check.tally.seen?
+            return row(item, :open, reasons, rests_on:, paths: @steps.paths(operation)) if reasons.any?
+
+            nothing = @steps.checks_nothing(operation.aggregate, check, inputs: operation.input.fields, created:)
+            row(item, :done, [], nothing:, rests_on:, paths: @steps.paths(operation))
           end
 
           # The names say what each one is, as for an action. Read by their places, before and after could be the other way round.
@@ -87,11 +93,12 @@ module Pinky
           def plain(name) = name.sub(/__\d+\z/, "").to_sym
 
           def check(definition, operation)
+            unit = @text.unit(definition)
             holds = lambda do |evaluator, step|
               asked = definition.parameters.drop(2).to_h { |one| [one, plain(one) == operation.id_name ? step.id : step.values.fetch(plain(one))] }
-              evaluator.evaluate(definition.body, given: { "before" => step.before, "after" => step.after, **asked })
+              evaluator.evaluate(definition.body, unit: unit.name, given: { "before" => step.before, "after" => step.after, **asked })
             end
-            Steps::Check.new(premises: Tally.premises(@text, definition.body, @text.unit(definition)), holds:)
+            Steps::Check.new(tally: Tally.new(@solver, Tally.premises(@text, definition.body, unit)), holds:)
           end
         end
       end

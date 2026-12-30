@@ -83,17 +83,23 @@ module Pinky
         def initialize(spec, constants: {})
           @root = spec.name
           @constants = constants
-          @definitions = extended(spec, spec.root).uniq(&:name).flat_map { |unit| unit.definitions.map { |one| [one.name, Known.new(definition: one, unit: unit.name)] } }.to_h
+          @spec = spec
+          @definitions = {}
         end
 
-        # `expression` is one of the spec's own module. `before` and `after` have the variables of a step, and `given` what the names that it doesn't
+        # `expression` is one of the module `unit`, the spec's own unless it is said. `before` and `after` have the variables of a step, and `given` what the names that it doesn't
         # bind itself stand for, such as the parameters of its definition. A variable that isn't given isn't evaluated.
-        def evaluate(expression, before: {}, after: {}, given: {})
+        def evaluate(expression, before: {}, after: {}, given: {}, unit: @root)
           names = given.transform_values { |value| Later.new { value } }
-          value(expression, Scope.new(before:, after:, names:, locals: {}, at: nil, unit: @root))
+          value(expression, Scope.new(before:, after:, names:, locals: {}, at: nil, unit:))
         end
 
         private
+
+        # What each name means in this module.
+        def definitions(unit)
+          @definitions[unit] ||= extended(@spec, @spec.modules.fetch(unit)).uniq(&:name).flat_map { |one| one.definitions.map { |found| [found.name, Known.new(definition: found, unit: one.name)] } }.to_h
+        end
 
         # A module, with those that it EXTENDS, directly or not. They share their names, their constants and their variables. What
         # it takes through INSTANCE has others.
@@ -164,7 +170,7 @@ module Pinky
           given = expression.parts.map { |part| Later.new { value(part, scope) } }
           return value(local.definition.body, local.scope.with(names: local.scope.names.merge(local.definition.parameters.zip(given).to_h))) if local
 
-          called = @definitions.fetch(name) { Values.unclear("#{name}, a definition of another spec") }
+          called = definitions(scope.unit).fetch(name) { Values.unclear("#{name}, a definition of another spec") }
           value(called.definition.body, scope.with(names: called.definition.parameters.zip(given).to_h, locals: {}, at: nil, unit: called.unit))
         end
 
@@ -220,7 +226,7 @@ module Pinky
 
           # A list of variables that has a name, such as vars.
           Values.unclear("UNCHANGED #{name(part)}, a name of a LET") if scope.locals.key?(name(part))
-          called = @definitions.fetch(name(part)) { |name| Values.unclear("#{name}, a definition of another spec") }
+          called = definitions(scope.unit).fetch(name(part)) { |name| Values.unclear("#{name}, a definition of another spec") }
           unchanged?(called.definition.body, scope.with(names: {}, locals: {}, at: nil, unit: called.unit))
         end
 

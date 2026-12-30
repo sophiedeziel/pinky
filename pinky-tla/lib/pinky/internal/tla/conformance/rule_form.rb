@@ -5,7 +5,7 @@ module Pinky
     module TLA
       module Conformance
         # The rules about a state that Pinky compares: \A id \in DOMAIN x : P, or several of them joined by /\, or named by another definition. And
-        # the postcondition of an operation, Board_ensures(before, after, id, …) == P.
+        # the postcondition of an operation, Board_ensures(before, after, id, …) == P. And the rules about a step, [][\A id \in DOMAIN x : P]_x.
         #
         # P is read against a closed list. Every node of it is looked at, also in a LET and in what it calls, before anything runs, and
         # whatever isn't on the list is Unlisted. A name means what it does in the module where it is written.
@@ -23,7 +23,8 @@ module Pinky
           end
 
           # What may be read at `id`: a variable, or before and after, whose names stand for :state then. `what` says it, and `fields` are the aggregate's.
-          Reads = Data.define(:what, :variable, :fields)
+          # With `step`, the variable after the step too.
+          Reads = Data.define(:what, :variable, :fields, :step)
           private_constant :Reads
 
           # One \A: the variable, the name that it binds, P, and the module where it is written.
@@ -42,23 +43,56 @@ module Pinky
           # Every \A of a rule. Raises Unlisted.
           def read(definition) = outer(definition.body, @text.unit(definition), [definition])
 
+          # Every \A of a rule about each step. Raises Unlisted.
+          def read_steps(definition) = steps(definition.body, @text.unit(definition), [definition])
+
           # Raises Unlisted for a postcondition that isn't on the list. `id` is the parameter that has the id, and the first two have the states.
           def check_postcondition(definition, id, fields)
             names = definition.parameters.each_with_index.to_h { |name, at| [name, at < 2 ? :state : :value] }.merge(id => :id)
-            inner(definition.body, @text.unit(definition), Reads.new(what: "before[#{id}] or after[#{id}]", variable: nil, fields:), names, [], [definition])
+            inner(definition.body, @text.unit(definition), Reads.new(what: "before[#{id}] or after[#{id}]", variable: nil, fields:, step: false), names, [], [definition])
           end
 
           private
 
-          def outer(expression, unit, from)
-            return expression.parts.flat_map { |part| outer(part, unit, from) } if operator?(expression, "/\\")
+          # Beside a [][…]_v, a rule about a state would only be about the first one.
+          def steps(expression, unit, from)
+            return expression.parts.flat_map { |part| steps(part, unit, from) } if operator?(expression, "/\\")
 
-            if expression.form == :call
-              found = own(expression, unit)
-              refuse("#{found.name} takes parameters", expression, unit) if found.parameters.any?
-              refuse("#{found.name} calls itself", expression, unit) if from.any? { |one| one.equal?(found) }
-              return outer(found.body, @text.unit(found), [*from, found])
+            found = named(expression, unit, from)
+            return steps(found.body, @text.unit(found), [*from, found]) if found
+
+            refuse("it isn't [][\\A id \\in DOMAIN x : …]_x", expression, unit) unless expression.form == :always
+            kept = variables(expression.parts.fetch(1), unit, from)
+            outer(expression.parts.fetch(0), unit, from, step: true).each do |one|
+              refuse("a step that changes only #{one.variable} is let through: write #{one.variable} after the ]_", expression, unit) unless kept.include?(one.variable)
             end
+          end
+
+          # Those of x, of <<x, y>>, or of a definition of either.
+          def variables(expression, unit, from)
+            return [expression.value.to_s] if expression.form == :variable
+            return expression.parts.flat_map { |part| variables(part, unit, from) } if expression.form == :tuple
+
+            found = named(expression, unit, from) || refuse("Pinky can't tell which variables are after the ]_", expression, unit)
+            variables(found.body, @text.unit(found), [*from, found])
+          end
+
+          # The definition without parameters that an expression names, or nil for another expression.
+          def named(expression, unit, from)
+            return unless expression.form == :call
+
+            found = own(expression, unit)
+            refuse("#{found.name} takes parameters", expression, unit) if found.parameters.any?
+            refuse("#{found.name} calls itself", expression, unit) if from.any? { |one| one.equal?(found) }
+            found
+          end
+
+          def outer(expression, unit, from, step: false)
+            return expression.parts.flat_map { |part| outer(part, unit, from, step:) } if operator?(expression, "/\\")
+
+            found = named(expression, unit, from)
+            return outer(found.body, @text.unit(found), [*from, found], step:) if found
+
             set = expression.parts.first
             unless expression.form == :all && set && operator?(set, "DOMAIN") && set.parts.fetch(0).form == :variable
               refuse("it isn't \\A id \\in DOMAIN of one variable, about each record by itself", expression, unit)
@@ -67,7 +101,7 @@ module Pinky
             variable = set.parts.fetch(0).value.to_s
             each = Each.new(variable:, id: expression.value.to_s, body: expression.parts.fetch(1), unit:)
             fields = @fields[variable] || refuse("the code has no aggregate for #{variable}", set, unit, status: :not_built)
-            inner(each.body, unit, Reads.new(what: "#{variable}[#{each.id}]", variable:, fields:), { each.id => :id }, [], from)
+            inner(each.body, unit, Reads.new(what: "#{variable}[#{each.id}]#{" or #{variable}'[#{each.id}]" if step}", variable:, fields:, step:), { each.id => :id }, [], from)
             [each]
           end
 
@@ -98,7 +132,11 @@ module Pinky
           def record(expression, unit, reads, names)
             of = expression.parts.fetch(0)
             at = expression.parts.fetch(1)
-            mine = of.form == :variable ? of.value == reads.variable : of.form == :parameter && names[of.value.to_s] == :state
+            mine = case of.form
+                   when :variable then of.value == reads.variable
+                   when :primed then reads.step && of.value == reads.variable
+                   else of.form == :parameter && names[of.value.to_s] == :state
+                   end
             refuse("it reads something else than #{reads.what}", expression, unit) unless mine && at.form == :parameter && names[at.value.to_s] == :id
           end
 
