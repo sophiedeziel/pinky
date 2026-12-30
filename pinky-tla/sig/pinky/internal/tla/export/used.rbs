@@ -7,9 +7,9 @@ module Pinky
             attr_reader name: String
             attr_reader type: String
             attr_reader values: Array[Values::Value]
-            attr_reader missed: Array[Integer]
+            attr_reader missed: Array[String]
 
-            def self.new: (name: String, type: String, values: Array[Values::Value], missed: Array[Integer]) -> instance
+            def self.new: (name: String, type: String, values: Array[Values::Value], missed: Array[String]) -> instance
           end
 
           SMALL: Integer
@@ -17,7 +17,9 @@ module Pinky
           TYPES: Array[String]
 
           @unit: Spec::Unit
-          @values: Array[String]
+          LIMIT: Regexp
+
+          @settings: Settings
           @home: String
           @homes: Array[String]
           @definitions: Hash[String, Spec::Definition]
@@ -27,13 +29,14 @@ module Pinky
           attr_reader name: String
           attr_reader file: String
 
-          def initialize: (String file, Spec::Unit unit, Array[String] values, home: String, homes: Array[String]) -> void
+          def initialize: (String file, Spec::Unit unit, Settings settings, home: String, homes: Array[String]) -> void
           def kind: (Scope::Kind kind, String short) -> Scope::Kind
           def parts: (operation operation, String called, Array[Symbol] answers) -> Operations::Parts
           def calls: (Array[String] variables) -> Array[[String, Array[[String, String]]]]
           def borrowed: () -> Array[Borrowed]
           def instance: (Array[String] variables, Array[String] sets) -> String
           def rules: (Array[String] variables) -> Array[String]
+          def unchecked: (Array[String] variables) -> Array[String]
           def limits: () -> Array[[Integer, String]]
           def silent: (Array[String] variables) -> Array[String]
           def word: (String name) -> String
@@ -44,7 +47,13 @@ module Pinky
           def ids?: (String name) -> bool
           def lacks: (String what) -> bot
           def unknown: (Spec::Expression expression, String what) -> bot
+          def undefined: (String | Values::Named name, Integer line, String correct) -> bot
+          def defined: (Settings::Given given) -> Spec::Definition
+          def unread: (Settings::Given given, String what) -> bot
           def part: (String name, Integer given) -> String
+          def about?: (String rule, Array[String] variables) -> bool
+          def written_in: (String name) -> Integer
+          def count: (Spec::Expression body) -> Integer?
           def opens: (Spec::Definition definition, String called, Integer given) -> Array[Operations::Open]
           def branches: (Spec::Expression body) -> Array[Spec::Expression]
           def written: (Spec::Expression set) -> String
@@ -53,9 +62,11 @@ module Pinky
           def each_part: (Spec::Expression expression) { (Spec::Expression part) -> void } -> void
           def type: (String name) -> String
           def conditions: (Spec::Expression body) -> Array[Spec::Expression]
-          def tried: (String name) -> [Array[Values::Value], Array[Integer]]
-          def ids_in: (String line) -> Array[Values::Value]
-          def listed: (String line) -> Array[Integer | String]
+          def tried: (String name) -> [Array[Values::Value], Array[String]]
+          def left: (Range[Integer] range, Array[Integer] small) -> Array[String]
+          # escape: what a set of a .cfg holds.
+          def ids: (String name, Settings::Given given, Array[untyped] all) -> Array[Values::Value]
+          def listed: (Spec::Expression set) -> Array[Integer | String | Range[Integer]]
           def literal: (Spec::Expression part) -> (Integer | String)
         end
       end

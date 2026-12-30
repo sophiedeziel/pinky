@@ -8,7 +8,7 @@ module Pinky
 
           def initialize: (Array[String] folders, app: String) -> void
           def file: (String name) -> String?
-          def values: (String name) -> Array[String]
+          def values: (String name) -> Settings
           def read: [T] (Array[String] names, ?Hash[String, String] more) { (String path) -> T } -> Hash[String, T]
 
           private

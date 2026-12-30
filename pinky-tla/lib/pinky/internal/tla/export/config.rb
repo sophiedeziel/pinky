@@ -24,7 +24,9 @@ module Pinky
             @bounds = bounds
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
-            scope.used.each_value { |used| used.borrowed.each { |one| @values[one.name] = declared(one.values) } }
+            borrowed = scope.used.each_value.flat_map(&:borrowed)
+            borrowed.each { |one| @values[one.name] = declared(one.values) }
+            @elsewhere = borrowed.to_h { |one| [one.name, one.missed + (one.values - @values.fetch(one.name)).flat_map(&:missed)] }
             @chooser = chooser
             @left_out = []
             @fewer = []
@@ -69,8 +71,11 @@ module Pinky
             many = calls.select { |_, count| count > MOST }.map { |name, count| "  #{name}: #{Search::Result.grouped(count)} calls" }
             many << "  Neighbours_change: #{Search::Result.grouped(changes)} changes" if changes > MOST_CHANGES
             many.unshift("Too many to try from one state, even so. Take out what isn't needed:") if many.any?
-            large = @scope.used.each_value.flat_map(&:borrowed).select { |one| one.missed.any? }.map { |one| "  #{one.name}: #{one.missed.join(", ")}" }
-            large.unshift("Of what other modules do by themselves, only small values are tried. Their own .cfg also has:") if large.any?
+            large = @elsewhere.select { |_, missed| missed.any? }.map { |name, missed| "  #{name}: #{missed.join(", ")}" }
+            if large.any?
+              large.unshift("Of what other modules do by themselves, not every value is tried. Their own .cfg also has:")
+              large << "A call of theirs that needs one of these never runs here, so TLC says nothing about it, also when it finds no error."
+            end
             few + never + large + many
           end
 

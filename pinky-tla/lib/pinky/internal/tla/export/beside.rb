@@ -21,13 +21,13 @@ module Pinky
           # The file of a module's spec, by the app's name for it, or nil.
           def file(name) = @files[name]
 
-          # The values of that spec, as the lines of its .cfg.
+          # What the .cfg of that spec says.
           def values(name)
             file = @files.fetch(name).sub(/tla\z/, "cfg")
             path = File.expand_path(file, @app)
             raise NoAnswer.new("There is no #{file}, and #{@files.fetch(name)} needs it to be used.", "write that file, with the values to try.") unless File.file?(path)
 
-            File.readlines(path, chomp: true, encoding: "UTF-8")
+            Settings.new(file, File.read(path, encoding: "UTF-8"))
           end
 
           # The specs called `names`, as the block reads each file. `more` are texts by their module's name, which take the place of a

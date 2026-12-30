@@ -22,6 +22,8 @@ module Pinky
 
           def export
             check_names
+            variables = @scope.kinds.values.map(&:variable)
+            @notes += @scope.used.each_value.flat_map { |used| used.unchecked(variables) }
             @records.write_sets
             write_operations
             own = branches(@slice.flows.select(&:own), @slice.operations)

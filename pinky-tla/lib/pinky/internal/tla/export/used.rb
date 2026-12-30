@@ -16,20 +16,24 @@ module Pinky
           ENVIRONMENT = %w[Environment Next].freeze
           # What an ASSUME may say of a value: its type, and nothing narrower.
           TYPES = %w[Int STRING AnyId].freeze
-          private_constant :SMALL, :ENVIRONMENT, :TYPES
+          LIMIT = /\ALimit_(minus_)?(\d+)(?:__\d+)?\z/
+          private_constant :SMALL, :ENVIRONMENT, :TYPES, :LIMIT
 
           attr_reader :name, :file
 
-          # `file` is the app's name for the spec, `unit` what it says, and `values` the lines of its .cfg. `homes` are the names of all
+          # `file` is the app's name for the spec, `unit` what it says, and `settings` its .cfg. `homes` are the names of all
           # modules, as a spec writes them, and `home` that of the spec that is written.
-          def initialize(file, unit, values, home:, homes:)
+          def initialize(file, unit, settings, home:, homes:)
             @file = file
             @unit = unit
             @name = unit.name
-            @values = values
+            @settings = settings
             @home = home
             @homes = homes.sort_by { |one| [-one.size, one] }
             @definitions = unit.definitions.to_h { |one| [one.name, one] }
+            # A value for anything else would change what a name means there, and not here.
+            odd = settings.given.values.find { |one| one.of ? !one.name.match?(LIMIT) : !unit.constants.key?(one.name) && !one.name.match?(LIMIT) }
+            unread(odd, "a value for #{odd.name}") if odd
           end
 
           # How this spec calls one of its aggregates.
@@ -90,14 +94,16 @@ module Pinky
           end
 
           # Its rules about records that this spec has too.
-          def rules(variables)
-            @values.drop_while { |line| line != "INVARIANTS" }.drop(1).take_while { |line| line.start_with?("  ") }.map(&:strip).select do |rule|
-              rule != "Fields" && @definitions.key?(rule) && reached([rule]).fetch(:variable, []).all? { |name| variables.include?(here(name)) }
-            end
+          def rules(variables) = @settings.rules.keys.select { |rule| rule != "Fields" && about?(rule, variables) }
+
+          # What its .cfg has checked there and this spec doesn't check, as sentences.
+          def unchecked(variables)
+            rules = @settings.rules.keys.reject { |rule| rule == "Fields" || about?(rule, variables) }.map { |rule| "INVARIANT #{rule}" }
+            (rules + @settings.others).map { |one| "#{@settings.file} has #{one}, which isn't checked here." }
           end
 
           # The numbers that its .cfg puts a small one in the place of.
-          def limits = @values.filter_map { |line| line[/\A  Limit_(minus_)?(\d+) /] && [Regexp.last_match(2).to_i * (Regexp.last_match(1) ? -1 : 1), line[/Limit_\w+/].to_s] }
+          def limits = @settings.given.values.select { |one| !one.of && one.name.match?(LIMIT) }.map { |one| [written_in(one.name), one.name] }
 
           # The variables that it says nothing of.
           def silent(variables) = variables - @unit.variables.keys.map { |name| here(name) }
@@ -123,14 +129,43 @@ module Pinky
             raise NoAnswer.new("#{@file} has no #{what}, and this spec needs it from there.", "add it to that file, or write this one where no spec of #{@name} is.")
           end
 
+          # A name that its .cfg has and its .tla doesn't.
+          def undefined(name, line, correct)
+            raise NoAnswer.new("#{@settings.file}:#{line}: it names #{name}, which #{@file} doesn't define.", "#{correct}, or define it in #{@file}.")
+          end
+
+          def defined(given) = @definitions[given.value.to_s] || undefined(given.value, given.line, "name another one there")
+
           def unknown(expression, what)
-            raise NoAnswer.new("#{@file}:#{expression.line}: Pinky can't use #{what} in another spec yet.", "write it the way that pnk export tla does.")
+            raise NoAnswer.new("#{@file}:#{expression.line}: Pinky can't use this in another spec yet: #{what}.", "write it the way that pnk export tla does.")
+          end
+
+          def unread(given, what)
+            raise NoAnswer.new("#{@settings.file}:#{given.line}: Pinky can't use this for another spec yet: #{what}.", "write it the way that pnk export tla does.")
           end
 
           def part(name, given)
             definition = @definitions[name] || lacks(name)
-            unknown(definition.body, "#{name} with #{definition.parameters.size} values, where the code gives #{given}") if definition.parameters.size != given
+            unknown(definition.body, "#{name} takes #{definition.parameters.size} values, and the code gives #{given}") if definition.parameters.size != given
             word(name)
+          end
+
+          def about?(rule, variables)
+            undefined(rule, @settings.rules.fetch(rule), "take it out there") unless @definitions.key?(rule)
+            reached([rule]).fetch(:variable, []).all? { |name| variables.include?(here(name)) }
+          end
+
+          def written_in(name) = name[LIMIT, 2].to_i * (name[LIMIT, 1] ? -1 : 1)
+
+          def count(body)
+            value = body.value
+            return value if body.form == :number && value.is_a?(Integer)
+            return written_in(body.value.to_s) if body.form == :call && body.value.to_s.match?(LIMIT)
+
+            parts = body.parts.filter_map { |part| count(part) }
+            return if body.form != :operator || !%w[+ - *].include?(body.value) || parts.size < body.parts.size
+
+            parts.size == 1 ? -parts.fetch(0) : parts.reduce(body.value.to_s.to_sym)
           end
 
           # What a definition takes last, for what the prover couldn't follow: each from the set of its name.
@@ -203,45 +238,63 @@ module Pinky
 
           def conditions(body) = body.form == :operator && body.value == "/\\" ? body.parts.flat_map { |part| conditions(part) } : [body]
 
-          # Its own values to try, the small ones first, and those that are left out.
+          # Its own values to try, the small ones first, and those that are left out, as words.
           def tried(name)
-            line = @values.find { |one| one.match?(/\A  #{name} (=|<-) /) } || lacks("values for #{name} in its .cfg")
-            return [ids_in(line), []] if type(name) == "AnyId"
+            given = @settings.given[name]
+            raise NoAnswer.new("#{@settings.file} has no values for #{name}, and this spec needs them.", "add them to that file.") unless given
 
-            set = line[/ <- (\w+)\z/, 1]
-            all = set ? (@definitions[set] || lacks(set)).body.parts.map { |part| literal(part) } : listed(line)
-            numbers = all.filter_map { |one| one if one.is_a?(Integer) }
-            words = all.filter_map { |one| one if one.is_a?(String) }
+            all = given.arrow ? listed(defined(given).body) : given.value
+            unread(given, "no value for #{name}, or something else than a set") unless all.is_a?(Array) && all.any?
+            return [ids(name, given, all), []] if type(name) == "AnyId"
+
+            unread(given, "a value for #{name} that isn't a number or a text") unless all.all? { |one| one.is_a?(Integer) || one.is_a?(String) || one.is_a?(Range) }
+            # escape: Steep has to be told what these empty lists are for.
+            words = [] #: Array[String]
+            # escape: the same.
+            ranges = [] #: Array[Range[Integer]]
+            all.each { |one| one.is_a?(String) ? words << one : ranges << (one.is_a?(Range) ? one : (one..one)) }
+            near = ranges.uniq.flat_map { |range| [(-SMALL..SMALL), (range.begin..range.begin + 2), (range.end - 2..range.end)].flat_map(&:to_a).select { |one| range.cover?(one) } }.uniq
             # The smallest three too: with a limit such as at least 10, a call that is only given 9 would never run.
-            small = numbers.select { |one| one.abs <= SMALL } | numbers.min_by(3, &:abs)
+            small = near.select { |one| one.abs <= SMALL } | near.min_by(3, &:abs)
             values = words + small.sort_by { |one| [one <= 0 ? 1 : 0, one.abs] }
-            [values.each_with_index.map { |one, at| Values::Value.new(value: one, rank: at, asked: [one.inspect]) }, (numbers - small).sort]
-          rescue ArgumentError
-            raise NoAnswer.new("Pinky can't read the values for #{name} in the .cfg of #{@file}.", "write them as a set of numbers or texts.")
+            [values.each_with_index.map { |one, at| Values::Value.new(value: one, rank: at, asked: [one.inspect]) }, ranges.uniq.sort_by(&:begin).flat_map { |range| left(range, small) }]
+          end
+
+          # What of a range isn't among these, such as "3 to 5".
+          def left(range, small)
+            cuts = small.select { |one| range.cover?(one) }.sort
+            [range.begin - 1, *cuts, range.end + 1].each_cons(2).filter_map do |pair|
+              before, after = pair.fetch(0), pair.fetch(1)
+              next if after - before < 2
+
+              after - before == 2 ? (before + 1).to_s : "#{before + 1} to #{after - 1}"
+            end
           end
 
           # Ids go by the name of their variable, such as pass_id_1 there and passes_pass_id_1 here.
-          def ids_in(line)
-            line[/\{(.*)\}/, 1].to_s.scan(/\w+/).each_with_index.map do |found, at|
-              id = found.to_s
-              Values::Value.new(value: Values::Named.new(name: id == Values::OTHER ? id : here(id)), rank: at)
+          def ids(name, given, all)
+            all.each_with_index.map do |found, at|
+              unread(given, "a value for #{name} that isn't an id") unless found.is_a?(Values::Named)
+
+              id = found.name == Values::OTHER ? found.name : here(found.name)
+              Values::Value.new(value: Values::Named.new(name: id), rank: at, asked: [id])
             end
           end
 
-          # `{0, 1, "a"}` in a .cfg.
-          def listed(line)
-            line[/\{(.*)\}/, 1].to_s.scan(/"[^"]*"|-?\w+/).map do |found|
-              text = found.to_s
-              text.start_with?('"') ? text.delete('"') : Integer(text)
-            end
+          # `{0, 1, "a"}`, `0..5`, or several of those, in a definition.
+          def listed(set)
+            return set.parts.map { |part| literal(part) } if set.form == :set
+            return set.parts.flat_map { |part| listed(part) } if set.form == :operator && set.value == "\\cup"
+            return unknown(set, "values that aren't written out") unless set.form == :operator && set.value == ".."
+
+            low, high = set.parts.map { |part| literal(part) }
+            unknown(set, "a range that has no number in it") unless low.is_a?(Integer) && high.is_a?(Integer) && low <= high
+            [low..high]
           end
 
           def literal(part)
-            value = part.value
-            return value if value.is_a?(Integer) || (part.form == :text && value.is_a?(String))
-
-            number = part.parts.first&.value if part.form == :operator && value == "-" && part.parts.size == 1
-            number.is_a?(Integer) ? -number : unknown(part, "a value that isn't a number or a text")
+            value = part.form == :text ? part.value : count(part)
+            value.is_a?(Integer) || value.is_a?(String) ? value : unknown(part, "a value that isn't a number or a text")
           end
         end
       end

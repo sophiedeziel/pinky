@@ -130,7 +130,7 @@ class ExportBesideTest < Minitest::Test
 
     assert_equal "can't read tmp/spec/Passes.tla:3\nNext: correct tmp/spec/Passes.tla.", message
     assert_no_answer(%r{There is no tmp/spec/Passes\.cfg}) { beside.values("Passes") }
-    assert_equal ["INIT Init"], TLA::Export::Beside.new(["spec"], app: @folder).values("Passes")
+    assert_empty TLA::Export::Beside.new(["spec"], app: @folder).values("Passes").others
     assert_nil TLA::Export::Beside.new(["not_there"], app: @folder).file("Passes")
   end
 end

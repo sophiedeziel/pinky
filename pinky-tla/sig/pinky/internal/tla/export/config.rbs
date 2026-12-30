@@ -18,6 +18,7 @@ module Pinky
           @values: Hash[String, Array[Values::Value]]
           @left_out: Array[[String, Values::Value?]]
           @fewer: Array[Scope::Kind]
+          @elsewhere: Hash[String, Array[String]]
           @tried: Hash[String, String]
 
           def self.id: (Scope::Kind kind, Integer number) -> String
