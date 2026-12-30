@@ -18,6 +18,8 @@ module Pinky
           def exposed: () -> Array[untyped] # escape: as for @exposed.
           def operations: () -> Hash[String, singleton(Operation)]
           def flows: () -> Array[String]
+          def changing: (kind kind) -> Array[singleton(Operation)]
+          def twice: (kind kind) -> Array[String]
           def kinds: () -> Hash[String, kind?]
           def held: () -> Array[kind]
           def outside: () -> Array[String]

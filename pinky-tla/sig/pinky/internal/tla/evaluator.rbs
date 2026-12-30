@@ -51,13 +51,15 @@ module Pinky
 
         @root: String
         @constants: state
-        @definitions: Hash[String, Known]
+        @spec: Spec
+        @definitions: Hash[String, Hash[String, Known]]
 
         def initialize: (Spec spec, ?constants: state) -> void
-        def evaluate: (Spec::Expression expression, ?before: state, ?after: state, ?given: state) -> Values::value
+        def evaluate: (Spec::Expression expression, ?before: state, ?after: state, ?given: state, ?unit: String) -> Values::value
 
         private
 
+        def definitions: (String unit) -> Hash[String, Known]
         def extended: (Spec spec, Spec::Unit unit) -> Array[Spec::Unit]
         def value: (Spec::Expression expression, Scope scope) -> Values::value
         def found: (Spec::Expression expression, Scope scope) -> Values::value

@@ -24,8 +24,9 @@ module Pinky
             attr_reader what: String
             attr_reader variable: String?
             attr_reader fields: Array[String]
+            attr_reader step: bool
 
-            def self.new: (what: String, variable: String?, fields: Array[String]) -> instance
+            def self.new: (what: String, variable: String?, fields: Array[String], step: bool) -> instance
           end
 
           type names = Hash[String, Symbol]
@@ -38,11 +39,15 @@ module Pinky
 
           def initialize: (Contents::Text text, Hash[String, Array[String]?] fields) -> void
           def read: (Spec::Definition definition) -> Array[Each]
+          def read_steps: (Spec::Definition definition) -> Array[Each]
           def check_postcondition: (Spec::Definition definition, String id, Array[String] fields) -> void
 
           private
 
-          def outer: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[Each]
+          def steps: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[Each]
+          def variables: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[String]
+          def named: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Spec::Definition?
+          def outer: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from, ?step: bool) -> Array[Each]
           def inner: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names, Array[String] lets, Array[Spec::Definition] from) -> void
           def record: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names) -> void
           def local: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names, Array[String] lets, Array[Spec::Definition] from) -> void

@@ -11,16 +11,17 @@ module Pinky
           @text: Contents::Text
           @code: Code
           @form: RuleForm
+          @solver: Prover::Solver
           @steps: Steps
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Rules::Row]
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver) -> void
-          def rows: () -> Array[Rules::Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps) -> void
+          def asked: () -> Array[Rules::asked]
 
           private
 
-          def row: (Contents::Item item, Symbol status, Array[String] reasons, ?Steps::Found? found) -> Rules::Row
-          def compare: (Contents::Item item, Spec::Definition definition) -> Rules::Row
+          def row: (Contents::Item item, Symbol status, Array[String] reasons, ?nothing: Symbol?, ?rests_on: Array[Rule], ?paths: Integer) -> Rules::Row
+          def compare: (Contents::Item item, Spec::Definition definition) -> Rules::asked
+          def found: (Contents::Item item, singleton(Operation) operation, Steps::Check check) -> Rules::Row
           def other_parameters: (Spec::Definition definition, singleton(Operation) operation) -> String?
           def plain: (String name) -> Symbol
           def check: (Spec::Definition definition, singleton(Operation) operation) -> Steps::Check

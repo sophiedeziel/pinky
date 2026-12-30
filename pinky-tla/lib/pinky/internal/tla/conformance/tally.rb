@@ -28,15 +28,22 @@ module Pinky
             @doubt = false
             @asked = []
             @met = []
+            @breaks = 0
           end
 
           # Whether some values got to it.
           def seen? = @seen
 
+          # How many paths broke it.
+          attr_reader :breaks
+
+          # Whether a path on which it holds would say anything new.
+          def news?(asked, met) = !@seen || (asked - @asked).any? || (met - @met).any?
+
           # One path on which it `holds` or doesn't, with the premises that were asked and true there. The block says what breaks it, for the values
           # that take this path.
           def add(path, unknowns, holds, asked, met)
-            return if holds && @seen && (asked - @asked).empty? && (met - @met).empty?
+            return if holds && !news?(asked, met)
 
             model = found(path) or return
             # No real text is like that, so it shows nothing.
@@ -45,12 +52,16 @@ module Pinky
             @seen = true
             @asked |= asked
             @met |= met
-            @reasons.concat(yield(model)) unless holds
+            return if holds
+
+            @breaks += 1
+            @reasons.concat(yield(model))
           end
 
           # One path that ended without an answer.
           def stop(path, outcome)
-            @reasons << Said.outcome(outcome) if found(path)
+            said = Said.outcome(outcome)
+            @reasons << said if !@reasons.include?(said) && found(path)
           end
 
           # Why it checks nothing, or nil when something shows that it does. Each of `walks` has the paths over free values, the limits of these and

@@ -208,4 +208,26 @@ BoardWithPass_ensures__flow(before, after, sailing_id, pass_id, passengers) ==
   after[sailing_id].aboard >= passengers
 Fly_ensures__unknown(before, after, sailing_id) ==
   after[sailing_id].aboard >= 0
+
+\* Rules about a step, for what is asked of one operation together. The first two are right, and the others can't be read, each in its own way.
+Step__right == [][\A id \in DOMAIN sailing : sailing'[id].aboard >= sailing[id].aboard]_sailing
+Step__broken == [][\A id \in DOMAIN sailing : sailing'[id].aboard = sailing[id].aboard]_sailing
+Step__number == [][\A id \in DOMAIN sailing : sailing'[id].aboard]_sailing
+Step__text == [][\A id \in DOMAIN sailing : sailing'[id].name]_sailing
+Step__inside == [][\A id \in DOMAIN sailing : sailing'[id].aboard >= 0 /\ sailing[id].capacity]_sailing
+Step__mixed == [][\A id \in DOMAIN sailing : sailing'[id].name = 3]_sailing
+Step__divides == [][\A id \in DOMAIN sailing : 100 \div sailing[id].crew >= 0]_sailing
+Step__no_arm == [][\A id \in DOMAIN sailing : CASE sailing[id].crew < 5 -> TRUE]_sailing
+Step__sets == [][\A id \in DOMAIN sailing : {sailing'[id].aboard, sailing[id].capacity} = {sailing[id].capacity, sailing'[id].aboard}]_sailing
+\* The same in a postcondition.
+Board_ensures__bad_number(before, after, sailing_id, passengers) ==
+  IF passengers > 0 THEN after[sailing_id].aboard ELSE after[sailing_id].aboard
+Board_ensures__bad_inside(before, after, sailing_id, passengers) ==
+  after[sailing_id].aboard >= 0 /\ before[sailing_id].capacity
+Board_ensures__bad_mixed(before, after, sailing_id, passengers) ==
+  after[sailing_id].name = 3
+Board_ensures__bad_divides(before, after, sailing_id, passengers) ==
+  100 \div before[sailing_id].crew >= 0
+Board_ensures__bad_sets(before, after, sailing_id, passengers) ==
+  {after[sailing_id].aboard, before[sailing_id].capacity} = {before[sailing_id].capacity, after[sailing_id].aboard}
 ====

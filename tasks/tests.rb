@@ -17,6 +17,8 @@ class Tests
   FAILED = /^ +\d+\) (?:Failure|Error):\n(\S+#\S+?)(?: \[|:$)/
   # The files that take longest, first. A name that is missing or out of date only costs time.
   SLOWEST = %w[
+    export_connected export_edited_numbers export_edited_rules export_edited_parts export_edited_files
+    export_other_spec_tla export_other_spec_cfg export_other_spec_requirements export_other_spec_rules
     check contract export_values export_tried export export_not_followed levels_in_time explain contract_unsteady reader levels proof tlc
     load_app pnk loaded_during_check unknown_argument unknown_argument_in_a_collection text_translation
     proof_of_texts signatures reader_names exploration translation_with_a_known_value translation

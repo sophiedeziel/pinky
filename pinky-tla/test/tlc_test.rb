@@ -202,11 +202,13 @@ class TLCTest < Minitest::Test
     assert_predicate check(real_java, "INVARIANT Forges"), :pass?
   end
 
+  # It has no answer to record, so only `rake recorded` runs it.
   def test_with_java_a_run_without_end_is_stopped
-    java = real_java
     write("Counter.tla", SPEC.sub("count < Most /\\ ", ""))
     config = write("a.cfg", "INIT Init\nNEXT Next\nCONSTANTS\n  Most = 1\n  Ids = {a, b}\n")
 
-    assert_no_answer(/was stopped after 3 s,/) { TLA::TLC.new(java).check(path("Counter.tla"), config:, timeout: 3) }
-  end
+    RecordedJava.unrecorded do |java|
+      assert_no_answer(/was stopped after 3 s,/) { TLA::TLC.new(java).check(path("Counter.tla"), config:, timeout: 3) }
+    end
+  end if RecordedJava::MODE == :compare
 end

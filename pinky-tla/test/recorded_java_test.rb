@@ -1,0 +1,138 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require_relative "support/programs"
+
+# How the tests record what Java answers, with a small program in the place of Java and each run in a Ruby of its own.
+class RecordedJavaTest < Minitest::Test
+  include Programs
+
+  ASKING = <<~RUBY
+    require "minitest/autorun"
+    require "%<support>s/programs"
+    class AskingTest < Minitest::Test
+      include Programs
+      def ask(body) = TLA::SANY.new(real_java).xml(write("Ferry.tla", "---- MODULE Ferry ----\\n\#{body}\\n====\\n"))
+      def test_one = assert_includes(ask("A == 1"), "in \#{@folder}")
+      def test_two = assert_includes(ask(ENV.fetch("BODY", "B == 2")), "</modules>")
+      # As pnk does: a program of its own, which looks for a Java.
+      def test_across
+        spec = write("Ferry.tla", "---- MODULE Ferry ----\n\#{ENV.fetch("ACROSS")}\n====\n")
+        code = "require 'pinky-tla'; tla = Pinky::Internal::TLA; print tla::SANY.new(tla::Java.find).xml(ARGV[0])"
+        out = RecordedJava.across { |option, env| IO.popen([env, RbConfig.ruby, *$LOAD_PATH.grep(/pinky/).map { |one| "-I\#{one}" }, option, "-e", code, spec, { err: File::NULL }], &:read) }
+        assert_includes out, "in \#{@folder}"
+      end if ENV["ACROSS"]
+      def test_that_starts_one = system("java", "-version", err: File::NULL) if ENV["STARTS"]
+    end
+  RUBY
+
+  # Runs that file, and gives whether it passed and what it said. The Java says its version, and `says` as SANY's XML.
+  def asking(*options, says: "one", **env)
+    write("asking_test.rb", format(ASKING, support: File.join(__dir__, "support")))
+    program("jdk/bin/java", <<~SH)
+      case "$*" in
+        *-version*) #{Programs.version(12)} ;;
+        *XMLExporter*) echo x >> '#{path("asked")}'; echo "<modules>#{says} in $PWD</modules>" ;;
+      esac
+    SH
+    env = { "RECORD" => nil, "RECORDED" => nil, "JAVA_HOME" => path("jdk"), "RECORDED_ANSWERS" => path("answers"), **env.transform_keys(&:to_s) }
+    said, status = Open3.capture2e(env, RbConfig.ruby, *$LOAD_PATH.grep(/pinky/).map { |folder| "-I#{folder}" }, path("asking_test.rb"), *options)
+    [status.success?, said]
+  end
+
+  def answers = File.binread(path("answers/asking_test.gz"))
+  def asked = File.file?(path("asked")) ? File.readlines(path("asked")).size : 0
+
+  def test_an_answer_that_is_not_recorded_fails_its_test_and_says_what_to_do
+    passed, said = asking
+
+    refute passed
+    assert_match(/There is no recorded answer of tla2sany\.xml\.XMLExporter of Ferry\.tla.*\nNext: read what changed in the spec first\..* RECORD=1 bundle exec ruby .*asking_test\.rb/, said)
+    assert_match(/2 runs, .* 2 failures, 0 errors, 0 skips/, said)
+    assert_equal 0, asked
+  end
+
+  def test_what_is_recorded_is_replayed_in_another_folder_without_java
+    passed, said = asking(RECORD: "1")
+    assert passed, said
+    assert_match(/4 new answers and 0 dropped, asked for by:\n  AskingTest#test_(one|two): /, said)
+    assert_match(/read what changed in the text of these specs/, said)
+    refute_includes Zlib.gunzip(answers), @folder
+    assert_equal [true, 2], [asking.first, asked]
+  end
+
+  def test_the_same_answers_make_the_same_file_and_those_that_nothing_asks_for_are_dropped
+    asking("--seed", "1", RECORD: "1")
+    first = answers
+    FileUtils.rm_r(path("answers"))
+    asking("--seed", "2", RECORD: "1")
+    assert_equal first, answers
+
+    # With one test left out, nothing says that its answers aren't needed.
+    asking("-n", "test_one", RECORD: "1")
+    assert_equal first, answers
+    assert_match(/2 new answers and 2 dropped/, asking(RECORD: "1", BODY: "C == 3").last)
+    refute asking.first
+    assert asking(BODY: "C == 3").first
+  end
+
+  def test_a_java_that_starts_fails_the_test_that_started_it
+    asking(RECORD: "1")
+    passed, said = asking(STARTS: "1")
+
+    refute passed
+    assert_match(/AskingTest#test_that_starts_one.*\n?.*A Java was started, with "-version", and rake test never starts one\.\nNext: /, said)
+    assert_match(/3 runs, .* 1 failures, 0 errors, 0 skips/, said)
+  end
+
+  def test_what_a_program_that_a_test_starts_asks_is_recorded_too
+    passed, said = asking(ACROSS: "A == 1")
+    refute passed
+    assert_match(/AskingTest#test_across .*\n?There is no recorded answer of tla2sany\.xml\.XMLExporter of Ferry\.tla/, said)
+
+    passed, said = asking(RECORD: "1", ACROSS: "D == 4")
+    assert passed, said
+    assert_match(/6 new answers and 0 dropped.*AskingTest#test_across: /m, said)
+    before = asked
+    assert_equal [true, before], [asking(ACROSS: "D == 4").first, asked]
+    # It isn't dropped as one that nothing asks for.
+    first = answers
+    asking(RECORD: "1", ACROSS: "D == 4")
+    assert_equal first, answers
+
+    passed, said = asking(RECORDED: "compare", ACROSS: "D == 4", says: "another")
+    refute passed
+    assert_match(/3 runs, .* 3 failures/, said)
+  end
+
+  # What TLC writes of itself is made the same, and what the spec prints is kept (storefront, on #390).
+  def test_only_the_times_that_java_writes_are_replaced
+    places = [["/tmp/one".b, "{SCRATCH}".b]]
+    calm = ->(text) { RecordedJava.send(:plain, text, places) }
+    said = ->(date, took, speed, number, machine) { <<~TEXT }
+      Running breadth-first search Model-Checking with fp 0 and seed 0 with 1 worker on #{machine}
+      Parsing file /tmp/one/tlc-#{number}/Integers.tla (jar:file:x.jar!/Integers.tla)
+      Starting... (#{date})
+      Finished computing initial states: 1 distinct state generated at #{date}.
+      Progress(2) at #{date}: 17 states generated (#{speed} s/min), 5 distinct states found (#{speed} ds/min), 0 states left on queue.
+      Checking temporal properties for the complete state space with 4 total distinct states at (#{date})
+      Finished checking temporal properties in #{took} at #{date}
+      Finished in #{took} at (#{date})
+    TEXT
+
+    assert_equal calm.(said.("2026-12-30 04:11:13", "117ms", "3,763", 163, "10 cores")), calm.(said.("2027-01-02 05:00:00", "01min 02s", "9", 7, "2 cores"))
+    ['"seen 2026-01-01 00:00:00"', '"Finished in 3s at (2026-01-01 00:00:00)"', '"Parsing file /x/tlc-7"', '<<"Progress(2)", "(5 s/min)">>', "<StringValue>in 3s at 2026-01-01 00:00:00</StringValue>"].each do |text|
+      assert_equal text.b, calm.(text)
+    end
+  end
+
+  def test_another_answer_than_the_recorded_one_is_found
+    asking(RECORD: "1")
+    assert_equal true, asking(RECORDED: "compare").first
+    passed, said = asking(RECORDED: "compare", says: "another")
+
+    refute passed
+    assert_match(/another answer than the recorded one, for tla2sany\.xml\.XMLExporter of Ferry\.tla: line 1 of its output was\n  <modules>one in \{FOLDER\}<\/modules>\nand is now\n  <modules>another in /, said)
+  end
+end

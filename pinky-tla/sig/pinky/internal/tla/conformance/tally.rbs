@@ -21,6 +21,8 @@ module Pinky
           def self.held: (Prover::Returned outcome) -> untyped
           def initialize: (Prover::Solver solver, Array[Spec::Expression] premises) -> void
           def seen?: () -> bool
+          attr_reader breaks: Integer
+          def news?: (Array[place] asked, Array[place] met) -> bool
           def add: (Prover::Path path, Array[Proof::Unknowns] unknowns, bool holds, Array[place] asked, Array[place] met) { (Hash[Symbol, Integer] model) -> Array[String] } -> void
           def stop: (Prover::Path path, Prover::outcome outcome) -> void
           def checks_nothing: (Enumerator::Lazy[free, top] walks) -> Symbol?
