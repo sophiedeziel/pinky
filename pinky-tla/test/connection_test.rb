@@ -22,7 +22,18 @@ class ConnectionTest < Minitest::Test
     end
     module Crew
       extend Pinky::Module
-      class Member < Pinky::Aggregate; end
+      class Joined < Pinky::Event; end
+      class Left < Pinky::Event; end
+      class Member < Pinky::Aggregate
+        evolve do
+          creates(Joined) { |_event| new }
+          on Left
+        end
+        machine :status, refusal: :gone, next: "Pick another one." do
+          on Joined, to: :active
+          on Left, from: :active, to: :left
+        end
+      end
     end
   RUBY
   # Crossings has no holders: it gives an empty system for them, in which each rule about them is true.
@@ -84,7 +95,9 @@ class ConnectionTest < Minitest::Test
     "two ways to go, each whole" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ (sailing' = sailing @@ (sailing_id :> [aboard |-> 0]) \\/ sailing' = sailing @@ (sailing_id :> [aboard |-> 1]))\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>"]],
     "the calls of Passes in a definition of their own" => [[/^  .*Passes_Note\(pass_id, about_id\)\n/, ""], [/^  .*Passes_Renew\(pass_id, rides\)\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [/^  .*Passes_Sell\(pass_id, holder_id\)\n/, ""],
                                                             ["\nEnvironment ==\n", "\nOf_passes ==\n#{OF_PASSES}\nEnvironment ==\n  \\/ Of_passes\n"]],
-    "one neighbour at a time" => [[NEIGHBOURS, ONE_NEIGHBOUR]]
+    "one neighbour at a time" => [[NEIGHBOURS, ONE_NEIGHBOUR]],
+    "neighbours that never leave" => [["status: {\"active\", \"left\"}", "status: {\"active\"}"]],
+    "neighbours with one name" => [["name: Crew_Member_name", "name: {\"x\"}"]]
   }.freeze
 
   # Each has what is planted in Crossings, what the answer has to name, and what is planted in Passes.
@@ -257,9 +270,13 @@ class ConnectionTest < Minitest::Test
       message = assert_no_answer(words) { connections.fetch(name).check("spec") }
       assert_match(%r{^  spec/\w+\.tla:\d+: }, message, name)
     end
-    single = "Neighbours_change changes one record of crew_member at a time, and one call may change several"
+    said = RIGHT.to_h { |name, _| [name, connections.fetch(name).remarks.reject { |one| one.include?("nobody has written yet") }] }.reject { |_, all| all.empty? }
 
-    assert_equal(["one neighbour at a time"], RIGHT.keys.select { |name| connections.fetch(name).remarks.include?(single) })
+    assert_equal({
+                   "one neighbour at a time" => ["Neighbours_change changes one record of crew_member at a time, and one call may change several"],
+                   "neighbours that never leave" => ["Neighbours_change tries only some values of crew_member's status, without left, and other modules may set others"],
+                   "neighbours with one name" => ["Neighbours_change tries only some values of crew_member's name, and other modules may set others"]
+                 }, said)
     without = connections.fetch("a call that needs records given as empty")
 
     assert_equal ["Passes!Holder_1"], without.unchecked
@@ -393,6 +410,58 @@ class ConnectionTest < Minitest::Test
     refute_match(/doesn't use Desks\.tla/, refused.call(/nothing says what else changes desks_desk/))
     write("spec/Desks.tla", "")
     refused.call(/it has records of Desks, and doesn't use Desks\.tla/)
+  end
+
+  # tickoff's RemoveFile: its code looks up the owner in other modules, and a spec written by hand has a constant in that place.
+  def test_a_flow_without_the_records_that_its_code_reads_is_named
+    text = <<~'TLA'
+      ---- MODULE Files ----
+      EXTENDS Integers
+      CONSTANTS FileIds, FileIds_elsewhere, Owner
+      VARIABLE file
+      Init == file = <<>>
+      Remove(file_id) == file_id \in DOMAIN file /\ Owner = 1 /\ file' = [file EXCEPT ![file_id].status = "removed"]
+      Operations == \E file_id \in DOMAIN file \cup FileIds_elsewhere : Remove(file_id)
+      Environment == FALSE
+      Next == Operations \/ Environment
+      ====
+    TLA
+    source = <<~RUBY
+      module Tasks
+        extend Pinky::Module
+        exposes :owner_of_task, to: :flows
+        class Task < Pinky::Aggregate; field :owner, String; end
+        class OwnerOfTask < Pinky::Operation
+          reads Task
+          answers :owner
+        end
+      end
+      module Files
+        extend Pinky::Module
+        exposes :remove
+        class FileRemoved < Pinky::Event; end
+        class File < Pinky::Aggregate; end
+        class RemoveFile < Pinky::Operation
+          changes File
+          emits FileRemoved
+          def decide(_file, _input) = [FileRemoved.new]
+        end
+        class Remove < Pinky::Flow
+          part RemoveFile
+          part Tasks::OwnerOfTask
+        end
+      end
+    RUBY
+    read = TLA::Reader.new(real_java).read(write("Files.tla", text))
+    connection = TLA::Connection.new(read, app(source))
+
+    assert_nil connection.check("spec")
+    assert_equal ["Remove uses Tasks's task in the code, and this spec has no such records"], connection.remarks
+
+    right = TLA::Connection.new(read, app(source, { "\n    part Tasks::OwnerOfTask" => "" }))
+
+    assert_nil right.check("spec")
+    assert_empty right.remarks
   end
 
   # A call that only the code has, since the spec doesn't use the one of the module that declares it.

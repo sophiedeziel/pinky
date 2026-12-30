@@ -26,7 +26,7 @@ module Pinky
         def initialize(spec, modules)
           homes = modules.map { |mod| Connection.written(mod) }
           @links = Links.new(spec, homes, Connection.kinds(modules))
-          @calls = Calls.new(spec, @links, homes, Connection.changed(modules))
+          @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules))
         end
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.
@@ -44,7 +44,7 @@ module Pinky
         def unchecked = @calls.unchecked
 
         # What the connection rests on and nobody has checked: a rule that isn't written yet, an environment that is narrower than it may
-        # be, a flow that no spec has whole.
+        # be, a flow that no spec has whole, or one that is here without the records that its code reads.
         def remarks = @calls.remarks
 
         # A module's name as a spec writes it.
@@ -55,32 +55,44 @@ module Pinky
           Links::Owned.new(home: kind.name.to_s.rpartition("::").first.gsub("::", "_"), name: Internal::Names.id_of(kind).name.delete_suffix("_id"))
         end
 
-        # Every aggregate of the code.
-        def self.kinds(modules)
+        # Every aggregate of the code, by its name in the specs.
+        def self.kinds(modules) = aggregates(modules).map { |one| owned(one) }
+
+        # The status of each aggregate that has one: the field's name, and every value of it.
+        def self.statuses(modules)
+          aggregates(modules).filter_map { |one| one.machine&.then { |machine| [owned(one), [machine.name.to_s, machine.statuses.map(&:to_s)]] } }.to_h
+        end
+
+        def self.aggregates(modules)
           modules.flat_map do |mod|
             # escape: only a private method of the module knows its private constants.
             found = mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }
-            found.select { |one| one.is_a?(Class) && one < Pinky::Aggregate }.map { |one| owned(one) }
+            found.select { |one| one.is_a?(Class) && one < Pinky::Aggregate }
           end
         end
 
         # What each call of the code changes.
-        def self.changed(modules)
+        def self.changed(modules) = calls(modules) { |operations| operations.reject { |one| one.verb == :reads } }
+
+        # What each call of the code changes or reads.
+        def self.touched(modules) = calls(modules) { |operations| operations }
+
+        # The aggregates of the operations that the block keeps, for each call that has any.
+        def self.calls(modules)
           pairs = modules.flat_map do |mod|
             mod.exposes.map do |name|
               # escape: a module says what a name stands for in a private method, as its calls do.
               call = mod.__send__(:_operation, name)
-              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), changes(call)]
+              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), yield(operations(call)).map { |one| owned(one.aggregate) }.uniq]
             end
           end
           pairs.to_h.reject { |_, owned| owned.empty? }
         end
 
-        def self.changes(call)
-          operations = if call < Pinky::Flow then call.parts.map(&:operation)
-                       else call < Pinky::Operation ? [call] : Array.new
-                       end
-          operations.reject { |one| one.verb == :reads }.map { |one| owned(one.aggregate) }.uniq
+        def self.operations(call)
+          return call.parts.map(&:operation) if call < Pinky::Flow
+
+          call < Pinky::Operation ? [call] : Array.new
         end
 
         private

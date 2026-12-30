@@ -27,8 +27,10 @@ module Pinky
           CALLS = [*LISTS, "Next"].freeze
           private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
-          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
-          def initialize(spec, links, homes, changed)
+          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned, `touched` also those that it reads, and `statuses` the name and
+          # the values of each one's status.
+          def initialize(spec, links, homes, changed, touched, statuses)
+            @touched = touched
             @spec = spec
             @links = links
             @changed = changed
@@ -36,7 +38,7 @@ module Pinky
             @whole = Expansion.new(spec)
             @kept = Expansion.new(spec, whole: false)
             @root = spec.root
-            @shapes = Shapes.new(@whole, links, @root)
+            @shapes = Shapes.new(@whole, links, @root, statuses)
           end
 
           def problems
@@ -61,6 +63,7 @@ module Pinky
             compare_neighbours(neighbours)
             compare_with_code(all)
             name_absent_flows(read, theirs)
+            name_absent_records(all)
             compare_rules
             compare_starts
             @problems.uniq
@@ -94,6 +97,18 @@ module Pinky
               has = lists.values.flatten.map(&:named)
               absent = @changed.select { |named, owned| named.home == home && !has.include?(named) && owned.none? { |one| one.home == home } }
               @remarks.concat(absent.map { |named, _| "#{named} is in the code and not in #{home}.tla, which is the one that can have it whole" })
+            end
+          end
+
+          # A flow of this module that is here without what its code looks up elsewhere: the spec says something of its own in that place.
+          def name_absent_records(here)
+            here.each do |branch|
+              next if branch.named.home != @root.name
+
+              absent = @touched.fetch(branch.named, []).reject { |one| @root.variables.key?(@links.called(@root, one)) }
+              next if absent.empty?
+
+              @remarks << "#{branch.named.name} uses #{absent.map { |one| "#{one.home}'s #{one.name}" }.join(" and ")} in the code, and this spec has no such records"
             end
           end
 
