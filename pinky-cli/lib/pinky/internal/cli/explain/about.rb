@@ -18,7 +18,7 @@ module Pinky
             @module = mod
             @check = check
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
-            @contract = Contract::Declared.new((_ = mod), Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof), nil).contract
+            @contract = Contract::Declared.new((_ = mod), Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof), nil, folder: App.folder).contract
           end
 
           def to_s = [title, *calls("everyone"), *calls("flows"), *statuses, *rules].join("\n\n")

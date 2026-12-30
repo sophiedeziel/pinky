@@ -67,15 +67,25 @@ module Pinky
           load_app
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
-          planned = planned(name)
-          unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
-            raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
-                              "name one after exposes, in the module's file.")
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          signatures = nil #: SignatureFiles?
+          # escape: the same.
+          contracts = nil #: ContractFiles?
+          checks = listening do
+            planned = planned(name)
+            unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
+              raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
+                                "name one after exposes, in the module's file.")
+            end
+            # Before the search, since they refuse a file that Pinky didn't write.
+            signatures = SignatureFiles.new(name)
+            contracts = ContractFiles.new(name)
+            results(planned)
           end
 
-          signatures = SignatureFiles.new(name)
-          verdict = Verdict.new(results(planned), unloaded)
-          signatures.update(verdict)
+          verdict = Verdict.new(checks, unloaded)
+          signatures&.update(verdict)
+          contracts&.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -84,10 +94,23 @@ module Pinky
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = text.gsub("#{App.folder}/", "")
 
-        # Loads the app, and the prover, which only the commands that check it need.
+        # Loads the app, and what only the commands that check it need, before they listen for files.
         def self.load_app
           App.load
           require "pinky/internal/proof"
+          Settings.warm_up(App.folder)
+        end
+
+        # The checks that the block makes. Finding out what to search looks up what the modules expose, and that reads a file
+        # which was left to autoload, before any proof listens. So this listens from before the first look-up until the last
+        # check ends, and a file that was read leaves none of them an answer (#243).
+        def self.listening
+          checks, file, changed = Proof.noting_changes { yield }
+          return checks unless file || changed
+
+          # A proof that heard the same has said so already.
+          why = Proof.disturbed(file)
+          checks.map { |check| check.levels.unsteady == why ? check : check.with(proof: Proof.unanswered(check.proof, file)) }
         end
 
         # What each of these searches and its proof found.
@@ -162,3 +185,4 @@ require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
 require_relative "check/signature_files"
+require_relative "check/contract_files"

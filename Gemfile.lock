@@ -4,6 +4,7 @@ PATH
     pinky-cli (0.1.0.dev)
       irb (>= 1.13)
       pinky-core (= 0.1.0.dev)
+      prism (>= 0.19)
 
 PATH
   remote: pinky-core
