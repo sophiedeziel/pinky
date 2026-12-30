@@ -1,0 +1,14 @@
+# What names a type of Prism. An app's type checker doesn't load a folder of a gem that starts with _, and rbs collection
+# can't find Prism's signatures unless the app has the gem itself (#288).
+module Pinky
+  module Internal
+    class Layout
+      private
+
+      def assigned: (String path, String name) -> Array[Prism::Node]
+      def data?: (Prism::Node value) -> bool
+      def classes_named: (Prism::Node node, String home) -> Array[String]
+      def shared_nodes: (Prism::Node? statements, Integer depth) -> Array[Prism::Node]
+    end
+  end
+end
