@@ -5,6 +5,7 @@ module Pinky
         FILE: String
 
         def self.load: () -> void
+        def self.entry: () -> String
         self.@folder: String?
         self.@sources: Hash[String, String]?
 

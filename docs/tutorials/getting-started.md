@@ -50,7 +50,7 @@ git "https://github.com/sophiedeziel/pinky.git", branch: "main" do
 end
 ```
 
-Install Pinky. The output ends with a line that starts with `Bundle complete!`:
+Install Pinky. The output has a line that starts with `Bundle complete!`:
 
 ```sh
 bundle install

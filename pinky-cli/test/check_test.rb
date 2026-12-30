@@ -921,7 +921,8 @@ class CheckTest < Minitest::Test
     assert_equal [%w[Street arrive]], after["Depot"].search.linked_in_part.map { |call| [call.module, call.name] }
     weaker = Internal::Contract::Comparison.of_app(before, after).select { |change| change.kind == :weakening }
     assert_equal ["Depot: search: Street.arrive"], weaker.map(&:where)
-    assert_match(/row was given 2 values, and is now given 5; height was given 2 values, and is now given 5\. No file says whether .*\.\nNext: /, weaker.first.message)
+    assert_match(/row was given 2 values, and is now given 5; height was given 2 values, and is now given 5\. No file says whether /, weaker.first.message)
+    assert_match(/\Aask for less in this call, or raise inputs: /, weaker.first.next_step)
   end
 
   PORT = {

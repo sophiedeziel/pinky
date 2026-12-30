@@ -11,12 +11,8 @@ module Pinky
         # `exit 0`, a check of nothing would look like a pass. An Interrupt goes through, since it comes from the person.
         # `exit!` can't be caught.
         def self.load
-          @folder = folder = here
-          file = "#{folder}/#{FILE}"
-          unless File.file?(file)
-            raise Failure.new("There is no #{FILE} in this folder.", "go to the app's folder, or create an app with pnk new NAME.")
-          end
-
+          file = entry
+          folder = self.folder
           @sources = sources
           begin
             require file
@@ -30,6 +26,15 @@ module Pinky
             message, next_step = e.message.split("\nNext: ", 2)
             raise Failure.new(problem(message.to_s, e, folder), next_step || "correct it, then run this again.")
           end
+        end
+
+        # The file that loads the app, in the folder where pnk started, or Failure when that is no app's.
+        def self.entry
+          @folder = here
+          file = "#{@folder}/#{FILE}"
+          return file if File.file?(file)
+
+          raise Failure.new("There is no #{FILE} in this folder.", "go to the app's folder, or create an app with pnk new NAME.")
         end
 
         # The folder that pnk started in. The app may have changed the current one since.
