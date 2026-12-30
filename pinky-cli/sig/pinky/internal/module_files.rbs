@@ -12,7 +12,7 @@ module Pinky
       end
 
       class Unfinished < StandardError
-        def initialize: (Exception error, Array[String] done) -> void
+        def initialize: (Exception error, Array[String] done, Array[String] left) -> void
       end
 
       @app: String
@@ -37,6 +37,7 @@ module Pinky
       def closed?: (String folder) -> bool
       def above: (String folder) -> Array[String]
       def replace: (Hash[String, String] texts, Array[String] removed) -> void
+      def remove: (String file) -> bool
     end
   end
 end

@@ -165,6 +165,8 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
   take the file of the other commit when a merge can't settle one, and run `pnk check` again.
 - **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
+- **A folder in `contracts/` that can't be read** gives exit code 2 before the search. A file of a module that is gone could
+  stay in it unseen. The same goes for `sig/pinky/`.
 - **When a file can't be written,** the exit code is 2, as for the signatures below. The same goes for a Ruby file under
   `app/` that changed while the check ran: the check was of other code than there is now, so no contract is written. Run
   `pnk check` again.
@@ -206,7 +208,7 @@ Next: review the change in Problem 1, then run pnk check again.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
 - **When a file can't be written,** such as on a full disk, the exit code is 2. If some files had changed before that, the
-  message names them.
+  message names them. It also names a `.new` file that it couldn't remove.
 - **No file is ever half written.** A run that is killed can leave one such as `passes.rbs.0123456789abcdef.new`, which you
   can remove.
 
