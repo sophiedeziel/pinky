@@ -1,0 +1,54 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Rules
+          class Row < Data
+            attr_reader name: String
+            attr_reader unit: String
+            attr_reader status: Symbol
+            attr_reader reasons: Array[String]
+            attr_reader notes: Array[String]
+            attr_reader checks_nothing: Symbol?
+            attr_reader rests_on: Array[Rule]
+            attr_reader line: Integer
+            attr_reader paths: Integer
+
+            def self.new: (name: String, unit: String, status: Symbol, reasons: Array[String], notes: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], line: Integer, paths: Integer) -> instance
+          end
+
+          NOTES: Hash[Symbol, String]
+
+          @spec: Spec
+          @root: Spec::Unit
+          @contents: Contents
+          @text: Contents::Text
+          @code: Code
+          @solver: Prover::Solver
+          @form: RuleForm
+          @reasons: Array[String]
+          @paths: Integer
+          @assumed: Hash[[kind, Symbol?], Proof::Assumed]
+          @rests_on: Array[Rule]
+
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver) -> void
+          def rows: () -> Array[Row]
+
+          private
+
+          def row: (Contents::Item item, Symbol status, Array[String] reasons, ?notes: Array[String], ?checks_nothing: Symbol?, ?rests_on: Array[Rule], ?paths: Integer) -> Row
+          def rule: (Contents::Item item, Spec::Definition definition) -> Row
+          def requirements: () -> String
+          def other_requirements: () -> String?
+          def records?: (Spec::Definition definition) -> bool
+          def compare: (Contents::Item item, Array[RuleForm::Each] rules) -> Row
+          def each: (RuleForm::Each one) -> Symbol?
+          def assumed: (kind kind, Symbol? status) -> Proof::Assumed
+          def follow: (Watching evaluator, RuleForm::Each one, kind kind, Symbol? status, Proof::Unknowns state, Proof::Assumed assumed) -> Array[Prover::Path]
+          def shown: (Hash[Symbol, Integer] model, Symbol? status) -> String
+        end
+      end
+    end
+  end
+end

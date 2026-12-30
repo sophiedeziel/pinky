@@ -21,6 +21,9 @@ module Pinky
           # Every operation of the app, by the name that the spec has for it: a part can be another module's.
           def operations = @operations ||= @modules.flat_map { |mod| Connection.classes(mod) }.select { |one| one < Pinky::Operation }.to_h { |one| [called(one), one] }
 
+          # The names of every flow of the app, as the spec would write them.
+          def flows = @flows ||= @modules.flat_map { |mod| Connection.classes(mod) }.select { |one| one < Pinky::Flow }.map { |one| called(one) }
+
           # The aggregates of the code that the spec has the records of, each with its variable.
           def kinds
             @kinds ||= begin

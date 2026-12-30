@@ -1,0 +1,59 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Steps
+          # escape: what stands for a value answers as the value does, which Steep doesn't know.
+          type inputs = Hash[Symbol, untyped]
+          type said = [bool, Array[place], Array[place]] | Evaluator::Unevaluated
+
+          class Step < Data
+            attr_reader before: Evaluator::Store
+            attr_reader after: Evaluator::Store
+            attr_reader id: Id
+            attr_reader values: inputs
+
+            def self.new: (before: Evaluator::Store, after: Evaluator::Store, id: Id, values: inputs) -> instance
+          end
+
+          class Check < Data
+            attr_reader premises: Array[Spec::Expression]
+            attr_reader holds: ^(Watching, Step) -> Evaluator::Values::value
+
+            def self.new: (premises: Array[Spec::Expression], holds: ^(Watching, Step) -> Evaluator::Values::value) -> instance
+          end
+
+          class Found < Data
+            attr_reader reasons: Array[String]
+            attr_reader checks_nothing: Symbol?
+            attr_reader rests_on: Array[Rule]
+            attr_reader paths: Integer
+
+            def self.new: (reasons: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], paths: Integer) -> instance
+          end
+
+          NONE: Rule
+
+          @evaluator: Watching
+          @solver: Prover::Solver
+          @assumed: Hash[[kind, Symbol?], Proof::Assumed]
+
+          def initialize: (Spec spec, Prover::Solver solver) -> void
+          def follow: (singleton(Operation) operation, Array[Check] checks) -> Array[Found]
+
+          private
+
+          def creates?: (singleton(Operation) operation) -> bool
+          def fields: (singleton(Operation) operation) -> Array[Field]
+          def statuses: (singleton(Operation) operation) -> Array[Symbol?]
+          def assumed: (singleton(Operation) operation, Symbol? status) -> Proof::Assumed
+          def walk: (singleton(Operation) operation, Array[Check] checks, Symbol? status, Proof::Unknowns state, Proof::Unknowns input, Proof::Assumed assumed) -> Array[Prover::Path]
+          def step: (singleton(Operation) operation, Aggregate? before, Aggregate after, inputs values) -> Step
+          def said: (Check check, Step step) -> said
+          def settle: (Prover::Path path, Array[Tally] tallies, Array[Proof::Unknowns] unknowns, singleton(Operation) operation, Symbol? status, Proof::Assumed assumed) -> void
+          def free: (singleton(Operation) operation, Check check) -> Enumerator::Lazy[Tally::free, top]
+        end
+      end
+    end
+  end
+end

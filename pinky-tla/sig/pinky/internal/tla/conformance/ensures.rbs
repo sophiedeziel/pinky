@@ -1,0 +1,31 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Ensures
+          STATES: Array[String]
+          NOTES: Hash[Symbol, String]
+
+          @root: Spec::Unit
+          @contents: Contents
+          @text: Contents::Text
+          @code: Code
+          @form: RuleForm
+          @steps: Steps
+
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Rules::Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver) -> void
+          def rows: () -> Array[Rules::Row]
+
+          private
+
+          def row: (Contents::Item item, Symbol status, Array[String] reasons, ?Steps::Found? found) -> Rules::Row
+          def compare: (Contents::Item item, Spec::Definition definition) -> Rules::Row
+          def other_parameters: (Spec::Definition definition, singleton(Operation) operation) -> String?
+          def plain: (String name) -> Symbol
+          def check: (Spec::Definition definition, singleton(Operation) operation) -> Steps::Check
+        end
+      end
+    end
+  end
+end

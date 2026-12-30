@@ -1,0 +1,14 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        module Said
+          def self.values: (Hash[Symbol, Integer] model) -> String
+          def self.outcome: (Prover::outcome outcome) -> String
+          def self.left_out: (Proof::Assumed assumed) -> Array[String]
+          def self.record: (Aggregate state) -> Evaluator::Values::Function
+        end
+      end
+    end
+  end
+end
