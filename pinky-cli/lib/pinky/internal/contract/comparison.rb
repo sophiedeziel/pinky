@@ -31,7 +31,7 @@ module Pinky
         # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name"; RFC 0016, "What
         # conformance can't see").
         GAP = "Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in " \
-              "a listing, a refusal's message or its next step, and another value of a constant that isn't written out in the code. Only a review of the code can find them."
+              "a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them."
 
         # RFC 0022, "What this costs".
         NOT_WRITTEN = "nothing, unless its value should be written out. It may come from outside the code, so the contract doesn't have it."
@@ -389,7 +389,7 @@ module Pinky
               # Of two parts that act on one aggregate, the first says that it isn't found. When they change places, a call
               # still gets that code.
               add(names_in_order?(was.parts, now.parts) ? :breaking : :not_judged, now.name,
-                  "#{after.operation} refused with #{coded(before.refusals)}, and now with #{coded(after.refusals)}")
+                  "#{after.operation} refused with #{coded(before.refusals)}, #{after.refusals.empty? ? "which another part of the flow does now" : "and now with #{coded(after.refusals)}"}")
             end
             gone, added, inputs = match(before.takes, after.takes) { |one| one.name }
             gone.each do |one|
@@ -417,19 +417,24 @@ module Pinky
         end
 
         # What to do about a value that comes from somewhere else (RFC 0019, "What `pnk diff` says"). When what moved it is an
-        # answer that the flow didn't have, another name for that one leads back.
+        # answer that took the name of the one before, another name for the new one leads back.
         def moved(was, now, before, after)
           part = now.parts&.fetch(after.part - 1) if after.part
-          unless part && !known_source?(was, after, now) && still_there?(now, before, was)
+          unless part && !known_source?(was, after, now) && hidden?(was, now, before, after)
             return "make sure that every caller still means the same by this call, or take the value from where it came."
           end
 
-          kept = "to keep #{sourced(before, was.parts)}, rename #{after.answer} of #{after.from}"
+          # No contract says that an operation stopped answering what its flow doesn't use.
+          still = "if #{before.from} still answers #{before.answer}, " if before.part
+          kept = "#{still}to keep #{sourced(before, was.parts)}, rename #{after.answer} of #{after.from}"
           equal = "If the two are always equal, say so in the pull request."
           # Its part line would rename what it takes too, and ask callers for a new input.
-          return "#{kept} in its answers, and in its event if it emits one. #{equal}" if part.takes.any? { |taken| taken.name == after.answer }
+          if part.takes.any? { |taken| taken.name == after.answer }
+            return "#{kept} in its answers. One that emits has it from its event, and one that reads from its aggregate, where a method can give it another name. #{equal}"
+          end
 
-          "#{kept} in the flow: part #{part.operation.delete_prefix("#{@after.module}::")}, #{after.answer}: :another_name. #{equal}"
+          line = ", at its part #{after.part}" if now.parts.to_a.count { |one| one.operation == part.operation } > 1
+          "#{kept} in the flow#{line}: part #{part.operation.delete_prefix("#{@after.module}::")}, #{after.answer}: :another_name. #{equal}"
         end
 
         # Whether a value of the flow came from there. A flow answers all that its parts answer.
@@ -439,12 +444,19 @@ module Pinky
           (parts.flat_map(&:takes) + (flow.answered || [])).any? { |taken| source(taken, parts) == place }
         end
 
-        # Whether the flow still has the part that the value came from. What the caller gives, it can give again.
-        def still_there?(now, before, was)
+        # Whether the new answer hides the one that the value came from. That one is in an earlier part then, and the flow
+        # doesn't answer it: under another name, it would. What the caller gives, it can give again.
+        def hidden?(was, now, before, after)
           return true unless before.part
 
           operation, _, nth = source(before, was.parts || [])
-          (now.parts || []).count { |part| part.operation == operation } >= nth.to_i
+          place = numbered(now.parts || []).index { |part, at| part.operation == operation && at == nth }
+          !place.nil? && place + 1 < after.part.to_i && !known_answer?(now, before, was)
+        end
+
+        def known_answer?(flow, before, was)
+          place = source(before, was.parts || [])
+          (flow.answered || []).any? { |taken| source(taken, flow.parts || []) == place }
         end
 
         def names_in_order?(before, after) = before.map(&:operation) == after.map(&:operation)

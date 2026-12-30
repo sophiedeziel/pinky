@@ -51,13 +51,14 @@ class DiffTest < Minitest::Test
     File.write("#{@app}/#{file}", text)
   end
 
-  def diff(*arguments, at: @app, env: {})
+  # Not `diff`, which Minitest calls to show a failed assert_equal.
+  def pnk_diff(*arguments, at: @app, env: {})
     out, err, status = Open3.capture3({ **GIT, **env }, *PNK, "diff", *arguments, chdir: at)
     [out, err, status.exitstatus]
   end
 
   def says(expected, words, *arguments, **)
-    out, err, code = diff(*arguments, **)
+    out, err, code = pnk_diff(*arguments, **)
     assert_equal expected, code, out + err
     assert_match(words, expected == 2 ? err : out)
     assert_empty expected == 2 ? out : err
@@ -102,6 +103,29 @@ class DiffTest < Minitest::Test
   def test_what_is_only_shown_gives_exit_code_0
     save(contract(constants: { "MOST" => "9" }))
     says(0, /^Nothing is breaking or weaker, in 1 change, listed above\. #{WRITTEN}\n\z/, "main")
+  end
+
+  # Between what claims less and what is shown, with its own Next:, also of the change after it (chirp, on #322).
+  def test_what_is_not_judged_gives_exit_code_0_and_each_change_has_its_own_next_step
+    save(flow(%w[Look Tax]))
+    commit("a flow")
+    save(flow(%w[Tax Look]).with(constants: [Contract::Constant.new(name: "MOST", value: "9")]))
+    said = says(0, /^Nothing is breaking or weaker, in \d changes/, "main")
+    assert_match(/\ACompared .*\n\nnot judged  Shop: checkout: its parts were .*\n\n(shown  Shop: .*\n)+\nSome changes/, said)
+
+    save(flow(%w[Look Tax], price: 1, rate: 2))
+    commit("a source")
+    save(flow(%w[Look Tax New], price: 3, rate: 1))
+    said = says(1, /^Found 2 breaking changes/, "main")
+    assert_match(/^breaking  .* takes price .*\n  Next: if Shop::Look still answers price, to keep .* New, price: :another_name\..*\nbreaking  .* takes rate .*\n  Next: make sure that every caller still means/, said)
+  end
+
+  # `price` and `rate` are the places of the parts that Place takes them from.
+  def flow(operations, price: nil, rate: nil)
+    taken = { "price" => price, "rate" => rate }.compact.map { |name, part| Contract::Taken.new(name:, from: "Shop::#{operations[part - 1]}", part:, answer: name) }
+    parts = [*operations.map { |name| ["Shop::#{name}", []] }, ["Shop::Place", taken]].map { |operation, takes| Contract::Part.new(operation:, takes:, refusals: []) }
+    call = Contract::Call.new(name: "checkout", kind: "flow", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts:, answered: [])
+    contract(name: "Shop", rules: []).with(calls: [call])
   end
 
   # The example of RFC 0022.

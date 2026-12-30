@@ -341,7 +341,7 @@ breaking  Passes: use_rides: the input rides had min: 1, and now has min: 2
 
 compatible  Passes: use_rides: the search now tries 3 for the input rides
 
-Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in a listing, a refusal's message or its next step, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
+Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
 
 Found 1 breaking change, listed first. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
 Next: make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.

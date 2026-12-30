@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out"].each { |gap| assert_includes Comparison::GAP, gap }
+    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out", "a method of the app computes"].each { |gap| assert_includes Comparison::GAP, gap }
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -289,14 +289,45 @@ class ContractComparisonTest < Minitest::Test
     assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in the flow: part Quotes::Lookup, rate: :another_name. " \
                  "If the two are always equal, say so in the pull request.", said[caller, moved]
     taking = moved.with(parts: [moved.parts[0].with(takes: [Contract::Taken.new(name: "rate", from: "caller", input: "rate")]), moved.parts[1]])
-    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in its answers, and in its event if it emits one. " \
-                 "If the two are always equal, say so in the pull request.", said[caller, taking]
+    assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in its answers. One that emits has it from its event, " \
+                 "and one that reads from its aggregate, where a method can give it another name. If the two are always equal, say so in the pull request.", said[caller, taking]
     # No new answer moved it: from a part to the caller, or from one input to another.
     other = checkout(%w[quote_id rate], [], { **CALLER, input: "quote_id" })
     # Nor when the flow used that answer already, or no longer has the part that the value came from.
     used = ->(rate) { checkout(%w[quote_id rate], [], rate).then { |flow| flow.with(answers: [field("rate")], answered: [Contract::Taken.new(name: "rate", **ANSWERED)]) } }
     from = ->(operation) { moved.with(parts: [moved.parts[0].with(operation:), moved.parts[1].with(takes: [moved.parts[1].takes[0].with(from: operation)])]) }
     [[moved, caller], [caller, other], [used[CALLER], used[ANSWERED]], [from["Quotes::Old"], from["Quotes::New"]]].each { |before, after| assert_match(/\Amake sure that every caller still means the same/, said[before, after]) }
+  end
+
+  # `parts` are operations with the flow's name for the rate that each answers, and Place takes the last "rate" of them.
+  def rated(*parts)
+    from = ->(at, name) { Contract::Taken.new(name:, from: parts[at][0], part: at + 1, answer: "rate") }
+    last = parts.rindex { |_, name| name == "rate" }
+    answered = parts.each_index.to_h { |at| [parts[at][1], from[at, parts[at][1]]] }
+    place(name: "checkout", kind: "flow", inputs: [field("quote_id")], answers: answered.keys.map { |name| field(name) }, answered: answered.values,
+          parts: [*parts.map { |operation, _| Contract::Part.new(operation:, takes: [], refusals: []) }, Contract::Part.new(operation: "Orders::Place", takes: [from[last, "rate"]], refusals: [])])
+  end
+
+  # chirp, on #322: following a rename that doesn't lead back broke the call further.
+  def test_a_value_that_moved_from_part_to_part
+    lookup, tax = ["Quotes::Lookup", "rate"], ["Quotes::Tax", "rate"]
+    renamed = ["Quotes::Lookup", "other"]
+    said = ->(before, after) { between(rated(*before), rated(*after)).find { |change| change.message.include?("takes rate from") }.next_step }
+    general = /\Amake sure that every caller still means the same/
+
+    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\./, said[[lookup], [lookup, tax]])
+    # Another part of the same operation: which line it is.
+    assert_match(/rename rate of Quotes::Lookup in the flow, at its part 2: part Quotes::Lookup, rate: :another_name\./, said[[lookup], [lookup, lookup]])
+    # The old answer has another name now, comes after the new one, or is gone with its part.
+    assert_match(general, said[[lookup], [renamed, tax]])
+    assert_match(general, said[[lookup, lookup], [lookup, renamed]])
+    assert_match(general, said[[lookup], [tax]])
+    before, after = rated(lookup), rated(tax)
+    late = after.with(parts: [*after.parts, before.parts[0], Contract::Part.new(operation: "Quotes::Last", takes: [], refusals: [])],
+                      answered: [Contract::Taken.new(name: "rate", from: "Quotes::Last", part: 4, answer: "rate")])
+    assert_match(general, between(before, late).find { |change| change.message.include?("Place takes rate from") }.next_step)
+    # Two that changed places: the one that is first now is hidden.
+    assert_match(/\Aif Quotes::Tax still answers rate, .* rename rate of Quotes::Lookup in the flow: /, said[[lookup, tax], [tax, lookup]])
   end
 
   # RFC 0022, "What this costs".
@@ -327,7 +358,7 @@ class ContractComparisonTest < Minitest::Test
   def test_a_part_that_refuses_with_nothing_any_more_says_so
     refusing = ->(one, two) { checkout(%w[rate], [], CALLER).then { |flow| flow.with(parts: [flow.parts[0].with(refusals: one), flow.parts[1].with(refusals: two)]) } }
 
-    assert_includes between(refusing[%w[not_found], []], refusing[[], %w[not_found]]).map(&:message), "Quotes::Lookup refused with :not_found, and now with no code"
+    assert_includes between(refusing[%w[not_found], []], refusing[[], %w[not_found]]).map(&:message), "Quotes::Lookup refused with :not_found, which another part of the flow does now"
   end
 
   def test_the_parts_of_a_flow_in_another_order_are_not_judged

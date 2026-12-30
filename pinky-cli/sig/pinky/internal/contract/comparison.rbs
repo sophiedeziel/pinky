@@ -93,7 +93,8 @@ module Pinky
         def compare_source: (Call was, Call now, String what, Taken before, Taken after) -> void
         def moved: (Call was, Call now, Taken before, Taken after) -> String
         def known_source?: (Call flow, Taken after, Call now) -> bool
-        def still_there?: (Call now, Taken before, Call was) -> bool
+        def hidden?: (Call was, Call now, Taken before, Taken after) -> bool
+        def known_answer?: (Call flow, Taken before, Call was) -> bool
         def names_in_order?: (Array[Part] before, Array[Part] after) -> bool
         def identity: (Rule rule) -> Array[String]
         def compare_rules: () -> void
