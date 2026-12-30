@@ -4,6 +4,7 @@ module Pinky
       class Induction
         MADE_IN: String
         BATCH: Integer
+        FURTHER: Integer
 
         @operation: singleton(Operation)
         @rule: rule
@@ -20,6 +21,7 @@ module Pinky
         @input: Unknowns
         @questions: Integer
         @elsewhere: Array[Finding]
+        @further: Integer
 
         def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], solver: Prover::Solver, search: Search::Result, plays: Search) -> void
         def judge: () -> Step

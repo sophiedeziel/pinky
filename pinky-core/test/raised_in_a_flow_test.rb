@@ -9,6 +9,7 @@ class RaisedInAFlowTest < Minitest::Test
   include Claims
 
   SEARCH = Pinky::Internal::Search::BOUNDS.with(steps: 2)
+  INDUCTION = Pinky::Internal::Proof::Induction
   NEVER = ->(_tier) { false }
 
   # Go has a part Early, which reads, and a part Make, which creates. `early`, `make` and `rule` say for which tiers each
@@ -141,6 +142,26 @@ class RaisedInAFlowTest < Minitest::Test
     assert_equal [:unconfirmed], twin.map(&:kind)
   end
 
+  # An app can give the flow's input a check of its own, which runs before any part.
+  def test_an_error_of_the_flows_input_check_blames_no_part
+    raises = ->(tier) { tier == 19 }
+    own_check = lambda do |fails|
+      shop(make: raises).tap do |mod|
+        mod.const_get(:Go).plan.input.define_singleton_method(:judge) do |values|
+          raise ArgumentError, "retired tier" if fails.call(values[:tier])
+
+          super(values)
+        end
+      end
+    end
+    _, found = check(own_check.call(raises))
+    _, twin = check(own_check.call(NEVER))
+
+    assert_raised(/as \S+::Go judged its input, before any part ran/, found.first)
+    refute_match(/Early|part \d/, found.first.message)
+    assert_match(/\A\S+::Make raised/, twin.first.message)
+  end
+
   # Early is there twice, and only the second one is given the tier that it raises for.
   def test_a_part_that_is_used_twice_is_told_by_its_place
     parts = %i[Early Early Make]
@@ -185,5 +206,52 @@ class RaisedInAFlowTest < Minitest::Test
     assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, few)
     assert_match(/\A\S+::Make raised/, many.message)
     assert_equal %w[OpenLate Go], called(many)
+  end
+
+  # The good run is the 2nd after the first one found.
+  def test_the_limit_on_looking_further_drops_nothing
+    mod = shop(early: ->(tier, account) { tier == 19 && account.n == 0 }, make: ->(tier) { tier == 19 }, late: true)
+    { 0 => "Early", 1 => "Early", 2 => "Make" }.each do |further, raiser|
+      level, found = looking_further(further) { check(mod, bounds: SEARCH) }
+
+      assert_equal [:runtime, 1], [level.level, found.size]
+      raiser == "Make" ? assert_match(/\A\S+::Make raised/, found.first.message) : assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, found.first)
+    end
+  end
+
+  # Each of the operation's paths raises at a tier of its own, and its first run is the 2nd that is tried. The runs after
+  # that one are counted for all of the paths together, and each path still has its first run.
+  def test_the_paths_of_a_step_share_the_limit
+    played = [1, 4].map do |paths|
+      tiers = (19...(19 + paths)).to_a
+      mod = shop(early: ->(tier) { tiers.any? { |one| tier == one } }, make: ->(tier) { tiers.any? { |one| tier == one } })
+      _, found = nil
+      runs = counting_runs { looking_further(5) { _, found = check(mod) } }
+      assert_match(/It was raised in \S+::Early/, found.first.message)
+      runs
+    end
+
+    assert_equal [2 + 5, (4 * 2) + 5], played
+  end
+
+  def looking_further(runs)
+    usual = INDUCTION.send(:remove_const, :FURTHER)
+    INDUCTION.const_set(:FURTHER, runs)
+    yield
+  ensure
+    INDUCTION.send(:remove_const, :FURTHER)
+    INDUCTION.const_set(:FURTHER, usual)
+  end
+
+  # How many runs of a flow the proof plays in the block.
+  def counting_runs
+    runs = 0
+    usual = INDUCTION.instance_method(:play_flow)
+    INDUCTION.define_method(:play_flow) { |*given| usual.bind_call(self, *given).tap { runs += 1 } }
+    yield
+    runs
+  ensure
+    INDUCTION.define_method(:play_flow, usual)
+    INDUCTION.send(:private, :play_flow)
   end
 end

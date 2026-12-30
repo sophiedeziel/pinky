@@ -16,6 +16,11 @@ module Pinky
         # How many states are compared in one question.
         BATCH = 500
 
+        # How many runs one step tries after a run in which something else in the flow raised the error, all its paths together
+        # (#169). A number of runs and not of seconds, so that every machine shows the same one. In storefront's largest search
+        # 1,000 take about 0.3 s, and one error is looked for again for each of 20 rules. All 200,000 took 76 s for one rule.
+        FURTHER = 1_000
+
         def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
@@ -32,6 +37,7 @@ module Pinky
           @input = Unknowns.new("input", operation.input.fields)
           @questions = 0
           @elsewhere = nothing_elsewhere
+          @further = FURTHER
         end
 
         def judge
@@ -137,8 +143,8 @@ module Pinky
         # explore states.
         #
         # Another part, or a rule of the flow, may raise the same error in the operation's place (#169). Then a run in which the
-        # operation raises it is looked for further. Without one, the first run stays the finding, since it does go wrong,
-        # and says where.
+        # operation raises it is looked for further, in at most FURTHER runs. Without one, the first run stays the finding,
+        # since it does go wrong, and says where.
         def through_a_flow(path)
           return if calling_flows.empty?
 
@@ -149,10 +155,14 @@ module Pinky
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
           first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|
-            finding, elsewhere = play_flow(part, run, found) || next
-            return finding unless elsewhere
+            finding, elsewhere = play_flow(part, run, found)
+            return finding if finding && !elsewhere
 
             first ||= finding
+            next unless first
+            break if @further.zero?
+
+            @further -= 1
           end
           @elsewhere << first if first
           first
