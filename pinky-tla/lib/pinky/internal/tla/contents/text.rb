@@ -1,0 +1,159 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Contents
+        # The definitions of a spec that stands alone, what is written in each, and which others it calls.
+        class Text
+          # What is true or false whatever is in it.
+          TRUTHS = %w[= /= < > <= >= /\\ \\/ ~ => \\in \\notin \\subseteq TRUE FALSE Blank].freeze
+          TRUE_FORMS = %i[label all exists unchanged always eventually weak_fairness strong_fairness].freeze
+          VALUES = %i[number text set tuple record record_set function functions except].freeze
+          MARKS = %w[NotCompared NotFollowed].freeze
+          EFFECTS = %i[primed unchanged].freeze
+          # What says something of every step, and so can name an action without being one.
+          OF_STEPS = %i[always weak_fairness strong_fairness].freeze
+          private_constant :TRUTHS, :TRUE_FORMS, :VALUES, :EFFECTS, :OF_STEPS
+
+          # What one definition has in it: every expression, and the definitions that it calls. The direct ones
+          # aren't in what says something of every step, such as [][…]_v.
+          Read = Data.define(:nodes, :calls, :direct_nodes, :direct_calls)
+          private_constant :Read
+
+          def initialize(spec)
+            @spec = spec
+            @units = Hash.new.compare_by_identity
+            modules = [spec.root]
+            modules.each { |unit| modules.concat(beside(unit) - modules) }
+            modules.each { |unit| unit.definitions.each { |one| @units[one] = unit } }
+            @modules = modules
+            @read = Hash.new.compare_by_identity
+          end
+
+          # The module of the spec, what it EXTENDS and its requirements.
+          attr_reader :modules
+
+          def definitions = @units.keys
+          def unit(definition) = @units.fetch(definition)
+
+          # The definition that `name` means in a module, or nil. A module doesn't see those of one that extends it.
+          def find(unit, name)
+            first, rest = name.split("!", 2)
+            instance = unit.instances.find { |one| one.name == first } if rest
+            return find(@spec.modules.fetch(instance.of), rest.to_s) if instance
+
+            unit.definitions.find { |one| one.name == name } || seen_from(unit).lazy.filter_map { |other| find(other, name) }.first
+          end
+
+          # These definitions and all that they call, directly or not. With `direct`, not through [][…]_v or fairness.
+          def reach(from, direct: false)
+            # escape: an empty hash doesn't say what it will hold.
+            found = Hash.new.compare_by_identity #: Hash[Spec::Definition, bool]
+            left = from.dup
+            while (one = left.pop)
+              next if found.key?(one)
+
+              found[one] = true
+              left.concat(direct ? read(one).direct_calls : read(one).calls)
+            end
+            found.keys
+          end
+
+          def nodes(definition) = read(definition).nodes
+          def calls(definition) = read(definition).calls
+
+          # What this definition calls in what it says of every step.
+          def called_in_steps(definition)
+            read = read(definition)
+            read.calls.reject { |one| read.direct_calls.any? { |other| other.equal?(one) } }
+          end
+
+          # The definitions that an expression of this module calls.
+          def called(expression, unit) = look(expression, unit, []).calls
+
+          # Whether it says what happens to a variable, as an action does.
+          def effect?(definition)
+            reach([definition], direct: true).any? { |one| read(one).direct_nodes.any? { |node| EFFECTS.include?(node.form) } }
+          end
+
+          # Whether what it says is true or false: true, false for any other value, or nil when Pinky can't tell.
+          def truth?(definition) = truth(definition.body, unit(definition), Hash.new)
+
+          def marks(definition)
+            reach([definition]).flat_map do |one|
+              nodes(one).select { |node| node.form == :operator && MARKS.include?(node.value) }.map do |node|
+                said = node.parts.first
+                Mark.new(word: node.value.to_s, said: (said.value.to_s if said&.form == :text), unit: unit(one).name, line: node.line)
+              end
+            end.uniq
+          end
+
+          private
+
+          def beside(unit) = [*unit.extends, *unit.instances.map(&:of)].filter_map { |name| @spec.modules[name] }
+          def seen_from(unit) = [*unit.extends, *unit.instances.reject(&:name).map(&:of)].filter_map { |name| @spec.modules[name] }
+
+          def read(definition) = @read[definition] ||= look(definition.body, unit(definition), [])
+
+          # `locals` are the names of the LETs around it. They come first: a module that extends this one can have the same.
+          def look(expression, unit, locals)
+            return of_steps(expression, unit, locals) if OF_STEPS.include?(expression.form)
+
+            locals += expression.definitions.map(&:name)
+            inside = [*expression.parts, *expression.definitions.map(&:body)].map { |part| look(part, unit, locals) }
+            own = own_call(expression, unit, locals)
+            Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: [*own, *inside.flat_map(&:calls)],
+                     direct_nodes: [expression, *inside.flat_map(&:direct_nodes)], direct_calls: [*own, *inside.flat_map(&:direct_calls)])
+          end
+
+          def of_steps(expression, unit, locals)
+            inside = expression.parts.map { |part| look(part, unit, locals) }
+            Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: inside.flat_map(&:calls), direct_nodes: [expression], direct_calls: [])
+          end
+
+          def own_call(expression, unit, locals)
+            name = expression.value.to_s
+            return [] if expression.form != :call || locals.include?(name)
+
+            [find(unit, name) || raise(ArgumentError, "no definition of #{name} in #{unit.name}")]
+          end
+
+          def truth(expression, unit, locals)
+            return true if TRUE_FORMS.include?(expression.form)
+            return false if VALUES.include?(expression.form)
+
+            parts = expression.parts
+            case expression.form
+            when :operator then MARKS.include?(expression.value) ? truth(parts.fetch(1), unit, locals) : TRUTHS.include?(expression.value)
+            when :constant then false if set?(expression.value.to_s)
+            when :if then either(parts.drop(1), unit, locals)
+            when :case then either(parts.each_slice(2).map { |arm| arm.fetch(-1) }, unit, locals)
+            when :let then truth(parts.fetch(0), unit, locals.merge(expression.definitions.to_h { |one| [one.name, one] }))
+            when :call
+              local = locals[expression.value.to_s]
+              return truth(local.body, unit, locals) if local
+
+              own_call(expression, unit, []).fetch(0).then { |one| truth?(one) }
+            end
+          end
+
+          # Whether an ASSUME says that this constant is a set, as in Issue_rides \subseteq Int. Without one, it could be TRUE.
+          def set?(constant)
+            modules.flat_map(&:assumptions).any? do |one|
+              one.body.form == :operator && one.body.value == "\\subseteq" && one.body.parts.first.then { |set| set&.form == :constant && set.value == constant }
+            end
+          end
+
+          # One side that is true or false says it of the other one too.
+          def either(sides, unit, locals)
+            found = sides.map { |side| truth(side, unit, locals) }
+            return true if found.include?(true)
+
+            found.include?(nil) ? nil : false
+          end
+        end
+      end
+    end
+  end
+end
