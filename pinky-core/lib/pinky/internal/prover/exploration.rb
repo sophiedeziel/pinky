@@ -23,7 +23,23 @@ module Pinky
 
         # Why no code can be followed as Ruby stands now, or nil. It is asked before a walk, and by the proof after all of
         # them, since a walk can load a file (#198).
-        def self.refusal = RubysOwn.changed || Watch.hidden_change || Watch.hidden_lookup
+        #
+        # It goes through the objects that Ruby holds, and one that nothing refers to any more does no harm: a Method, a
+        # refinement or a proc that the app is done with. Ruby takes it away at a time of its own, and the level would change
+        # with that (#223). So what is found counts only when it is still there once Ruby has collected. A method that the app
+        # redefined, or a `method_added` that hides a change, is there for good, so it is the answer at once.
+        def self.refusal
+          changed = RubysOwn.changed
+          return changed if changed && changed.location != RubysOwn::REFINEMENT
+
+          hidden = Watch.hidden_change
+          return hidden if hidden
+          return unless changed || Watch.hidden_lookup
+
+          GC.start
+          # All of it again: a finalizer of the app has run since, and can have left any of these.
+          Watch.hidden_change || RubysOwn.changed || Watch.hidden_lookup
+        end
 
         def self.paths(*unknowns, max_paths: MAX_PATHS, max_questions: MAX_QUESTIONS, looked: false, &code)
           new(unknowns, code, max_paths:, max_questions:, looked:).paths

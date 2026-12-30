@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require_relative "code"
+require_relative "call"
+
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        # Each operation that a branch of Operations calls, compared with its action for every value. A flow isn't here (#182), nor a branch
+        # without an operation, for which Declared has a row.
+        #
+        #   Prover::Solver.open { |solver| TLA::Conformance::Calls.of(spec, modules, folder: "spec", solver:) } # a Row for each
+        module Calls
+          # `status` is :done, for every value, or :open, with the reasons. `notes` is what a person should know of one that is done.
+          Row = Data.define(:name, :status, :reasons, :notes, :line, :paths)
+
+          # Raises NoAnswer for a spec that connects in another way than Pinky works out, and for an action that doesn't say what a call does.
+          def self.of(spec, modules, folder:, solver:)
+            asked = Connection.new(spec, modules).asked(folder) # First: nothing here says anything of a branch that is narrower than a call.
+            code = Code.new(spec, modules)
+            kinds = code.kinds.compact
+            asked.filter_map do |branch|
+              operation = code.own[branch.name] || code.own[branch.name.sub(/__\d+\z/, "")]
+              next unless operation && operation < Pinky::Operation && operation.verb != :reads && kinds.value?(operation.aggregate)
+
+              definition = spec.root.definitions.find { |one| one.name == branch.name } || raise(ArgumentError, "no definition of #{branch.name}")
+              found = Call.new(spec, kinds, operation, definition, solver).result
+              Row.new(name: branch.name, status: found.status, reasons: found.reasons, notes: found.notes, line: definition.line, paths: found.paths)
+            end
+          end
+        end
+      end
+    end
+  end
+end

@@ -14,4 +14,6 @@ SharedRise(listed, n) == LET named == listed + n IN named
 SharedNameAfter(a) == LET named == sailing'[a].name IN named
 SharedGiven(given) == given
 shared_alias == shared_vars
+Afloat(a) == full:: sailing[a].aboard >= 0
+Weight(a) == sailing[a].aboard
 ====

@@ -37,10 +37,11 @@ class ExportOpenValuesTest < Minitest::Test
     assert_match(/^  Passes_Pass_left = \{0, 1, 2, 7, 8, 9\}$/, right.cfg)
   end
 
-  # The other .cfg has no 8, since only Desk's flow asks for it. What the .cfg says is left out stays true.
+  # The other .cfg has no 8, since only Desk's flow asks for it, and a 5 that a person added, which isn't among the smallest three. What the .cfg
+  # says is left out stays true.
   def test_a_value_that_only_this_spec_needs
     real_java
-    export = desk({ **LEFT, **cash("== 8") }, "Passes.cfg" => { /^  Pass_left = .*$/ => "  Pass_left = {0, 5}" })
+    export = desk({ **LEFT, **cash("== 8") }, "Passes.cfg" => { /^  Pass_left = .*$/ => "  Pass_left = {0, 1, 2, 5}" })
 
     assert_match(/^  Passes_Pass_left = \{0, 1, 2, 5, 7, 8, 9\}$/, export.cfg)
     refute_match(/Passes_Pass_left: /, export.cfg)

@@ -56,6 +56,15 @@ class EvaluatorTest < Minitest::Test
     assert_equal 1, evaluate("Counted", set(set(1, 2), set(2, 1)))
   end
 
+  # EvaluatorAgainstTLCTest asks TLC the same, and needs Java.
+  def test_the_left_side_of_two_functions_joined_comes_first
+    one = map(1 => 2, 3 => 5)
+    other = map(1 => 3, 2 => 4)
+
+    assert_equal({ 1 => 2, 2 => 4, 3 => 5 }, evaluate("Over", one, other).pairs)
+    assert_equal({ 1 => 3, 2 => 4, 3 => 5 }, evaluate("Over", other, one).pairs)
+  end
+
   # A divisor is judged where evaluation gets to it. The twins are the same division with nothing around it.
   def test_a_divisor_that_is_not_above_0_is_unevaluated_only_where_it_is_reached
     [0, -2].each do |divisor|

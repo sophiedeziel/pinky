@@ -49,15 +49,11 @@ module Pinky
             @text: Contents::Text
             @root: Spec::Unit
             @modules: Array[::Module & Pinky::Module]
-            @links: Connection::Links
+            @code: Code
             @limits: Limits
-            @module: (::Module & Pinky::Module)?
             @rows: Array[Row]
             @compared: Array[Agrees]
             @uncompared: Array[Left]
-            @own: Hash[String, untyped] # escape: an operation or a flow, which share no type.
-            @exposed: Array[untyped] # escape: the same, or a listing.
-            @kinds: Hash[String, kind?]
 
             def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, String folder) -> void
             def declared: () -> Declared
@@ -70,13 +66,7 @@ module Pinky
             def short: (Class named) -> String
             def plain: (String name) -> String
             def find: (String name) -> Spec::Definition
-            def own: () -> Hash[String, untyped] # escape: as for @own.
-            def exposed: () -> Array[untyped] # escape: as for @exposed.
-            def kinds: () -> Hash[String, kind?]
-            def held: () -> Array[kind]
-            def called: (Class named) -> String
             def calls: () -> void
-            def written: (untyped call) -> Array[kind] # escape: as for @exposed.
             def compare: (Connection::Calls::Asked asked, untyped call) -> void # escape: as for @own.
             def inputs: (singleton(Pinky::Operation) operation) -> [Array[Field], Array[String]]
             def flow: (singleton(Pinky::Flow) call) -> Slice::Flow
@@ -84,7 +74,8 @@ module Pinky
             def taken: (Slice::Flow found) -> [Array[Field], Array[String]]
             def names: (Connection::Calls::Asked asked, Spec::Definition action, Array[Field] fields, Array[String] new_ids) -> void
             def type: (Connection::Calls::Asked asked, Spec::Definition action, Field field) -> void
-            def asks: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
+            def asks: (Spec::Expression body, ?deep: bool, ?lets: Array[Spec::Definition]) -> Array[Spec::Expression]
+            def inside: (Spec::Expression expression, Array[Spec::Definition] lets) -> Spec::Expression
             def with: (Spec::Expression expression, Hash[String, Spec::Expression] given) -> Spec::Expression
             def conditions: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
             def invalid?: (Spec::Expression expression) -> bool

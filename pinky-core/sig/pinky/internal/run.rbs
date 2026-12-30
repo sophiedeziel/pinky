@@ -23,6 +23,7 @@ module Pinky
         attr_reader message: String?
 
         def self.new: (verdict: :accepted | :refused | :violation | :error, code: Symbol?, message: String?) -> instance
+        def initialize: (verdict: :accepted | :refused | :violation | :error, code: Symbol?, message: String?) -> void
       end
 
       attr_reader steps: Array[Step]
@@ -32,6 +33,9 @@ module Pinky
       def self.missing: (kind kind) -> Id
 
       def self.error: (Exception error) -> Outcome
+      CORRECT: String
+      def self.text: (String? message) -> String
+      def self.with_line: (String message, String line) -> String
 
       def size: () -> Integer
       def replay: () ?{ (Exception, FlowRun::playing) -> void } -> Array[Outcome]

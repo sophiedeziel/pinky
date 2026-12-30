@@ -285,4 +285,20 @@ class AggregateTest < Minitest::Test
       assert_match(/\nNext: end the block with new/, error.message)
     end
   end
+
+  # What evolve knows of an aggregate's fields and machine follows what is declared, also after an event was applied.
+  def test_a_field_and_a_machine_declared_after_the_first_event_count
+    made = Class.new(Pinky::Event) { field :row, Integer }
+    slot = Class.new(Pinky::Aggregate) do
+      field :row, Integer
+      evolve { creates(made) { |event| new(**fields.to_h { |field| [field.name, event.row] }) } }
+    end
+    seen = ->(state) { state.instance_variables.to_h { |name| [name, state.instance_variable_get(name)] } }
+
+    assert_equal({ :@row => 1 }, seen.(slot.evolve.apply(nil, made.new(row: 1))))
+    slot.field :height, Integer
+    assert_equal({ :@row => 1, :@height => 1 }, seen.(slot.evolve.apply(nil, made.new(row: 1))))
+    slot.machine(:status, refusal: :wrong) { on made, to: :open }
+    assert_equal({ :@row => 1, :@height => 1, :@status => :open }, seen.(slot.evolve.apply(nil, made.new(row: 1))))
+  end
 end

@@ -1,0 +1,113 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Call
+          class Result < Data
+            attr_reader status: Symbol
+            attr_reader reasons: Array[String]
+            attr_reader notes: Array[String]
+            attr_reader paths: Integer
+
+            def self.new: (status: Symbol, reasons: Array[String], notes: Array[String], paths: Integer) -> instance
+          end
+
+          class Agrees < Data
+            attr_reader refused: Integer?
+            attr_reader more: bool
+
+            def self.new: (refused: Integer?, more: bool) -> instance
+          end
+
+          class Differs < Data
+            attr_reader what: String
+
+            def self.new: (String what) -> instance
+          end
+
+          class Unsaid < Data
+            def self.new: () -> instance
+          end
+
+          class Kept
+            class Stream < Data
+              attr_reader state: Aggregate
+
+              def self.new: (state: Aggregate) -> instance
+              # escape: it stands for a list of events, whose reduce gives the state whatever the block does.
+              def reduce: (untyped start) ?{ (*untyped) -> untyped } -> untyped
+            end
+
+            @state: Aggregate?
+            @made: bool
+            @fresh: Id
+
+            attr_reader written: Array[[Id, Array[Event]]]
+
+            def initialize: (Aggregate? state, bool made, Id fresh) -> void
+            # escape: as for Stream.
+            def load: (Id id) -> untyped
+            def made?: (Id id) -> bool
+            def append: (Id id, Array[Event] events) -> void
+            def create: (kind kind, Array[Event] events) -> Id
+            def list: (kind kind) -> Hash[Id, Array[Event]]
+          end
+
+          # escape: what stands for a value answers as the value does, which Steep doesn't know.
+          type inputs = Hash[Symbol, untyped]
+          # nil when there is nothing to compare: no such call, or one that isn't in the spec.
+          type found = Agrees | Differs | Unsaid | nil
+
+          @root: Spec::Unit
+          @kinds: Hash[String, kind]
+          @operation: singleton(Operation)
+          @definition: Spec::Definition
+          @answered: Array[Symbol]?
+          @answers: Hash[Symbol, Spec::Expression]
+          @text: Contents::Text
+          @action: Action
+          @solver: Prover::Solver
+          @variable: String
+          @own: Id
+          @elsewhere: Id
+          @other: Id
+          @evaluator: Evaluator::Followed
+          @agrees: Array[Agrees]
+          @different: Array[String]
+          @open: Array[String]
+          @paths: Integer
+
+          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver, ?answered: Array[Symbol]?, ?answers: Hash[Symbol, Spec::Expression]) -> void
+          def result: () -> Result
+
+          private
+
+          def creates?: () -> bool
+          def other_inputs: () -> String?
+          def plain: (String name) -> Symbol
+          def places: () -> Array[[Id, Symbol?]]
+          def any?: (Symbol name) -> bool
+          def asked_fields: () -> Array[Field]
+          def ids: () -> Evaluator::state
+          def operation_kind?: (kind kind) -> bool
+          def only: () { (Evaluator::Values::value) -> bool } -> Evaluator::Values::Group
+          def follow: (Id id, Symbol? status) -> void
+          def compare: (Id id, Symbol? status, Proof::Unknowns state, Proof::Unknowns input, Proof::Assumed assumed, Array[Prover::SymbolicInteger] integers) -> found
+          def settle: (Prover::Path path) -> void
+          def shown: (Hash[Symbol, Integer] model) -> String
+          def said: (Prover::outcome outcome) -> String
+          def judge: (Id id, Aggregate? before, inputs values) -> found
+          def against: (Id id, Aggregate? before, inputs values, Symbol? code, Attempt::Done? done) -> found
+          def said_as: (Attempt::Done done, Symbol name) -> Evaluator::Values::value
+          def word: ((Symbol | String)? code) -> String
+          def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
+          def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state
+          def asked: (String name, Id id, inputs values) -> Evaluator::Values::value
+          def record: (Aggregate state) -> Evaluator::Values::Function
+          def notes: () -> Array[String]
+          def no_answer: () -> bot
+        end
+      end
+    end
+  end
+end

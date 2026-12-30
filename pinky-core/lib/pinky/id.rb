@@ -21,7 +21,10 @@ module Pinky
     def ==(other) = other.is_a?(Id) && kind == other.kind && key == other.key && store == other.store
     alias eql? ==
 
-    def hash = [Id, @kind, @key, @store].hash
+    # It makes no object, since a search asks for it all the time. The kind counts: ids of two kinds often have the same key,
+    # and a Hash is slow when many of its keys have the same hash. It isn't kept: an id that goes through Marshal to another
+    # process would bring a hash that is wrong there.
+    def hash = @kind.hash ^ @key.hash
 
     def inspect = "#<Pinky::Id #{@kind} #{@key}>"
     alias to_s inspect
