@@ -22,11 +22,18 @@ module Pinky
 
           # What to do about calls that no run accepted or made, when `cause` may have hidden them (Vacuous). More steps come
           # first: they show longer runs, where more of a kind makes every step larger. Trying only the limits of the inputs
-          # lets a search go further, at a price, so the price is said, and so is that of trying more again (RFC 0017).
+          # lets a search go further, at a price, so the price is said, and so is that of trying more again (RFC 0017). But when
+          # inputs were left out, the missing one may be among them, so `inputs:` comes before all else (RFC 0023).
           def further(cause)
             now = { steps: bounds.steps, per_kind: bounds.per_kind, states: Levels.grouped(bounds.states) }
             raised = cause.filter_map { |name| "#{name}: above #{now[name]}" if now.key?(name) }
             raise_bounds = raised.empty? ? "" : "raise #{raised.join(" or ")} in pinky.yml.#{limits_only}"
+            inputs = search.raise_inputs if cause.include?(:inputs)
+            if inputs
+              then_bounds = " If that doesn't help, check the guards and the limits of the inputs. If they are right, #{raise_bounds}" if raised.any?
+              return bounds.next_step("#{inputs}#{then_bounds}", bound: true)
+            end
+
             "check the guards and the limits of the inputs. If they are right, #{bounds.next_step(raise_bounds, bound: raised.any?).delete_suffix(" Otherwise, ")}"
           end
 
@@ -60,15 +67,25 @@ module Pinky
           load_app
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
-          planned = planned(name)
-          unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
-            raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
-                              "name one after exposes, in the module's file.")
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          signatures = nil #: SignatureFiles?
+          # escape: the same.
+          contracts = nil #: ContractFiles?
+          checks = listening do
+            planned = planned(name)
+            unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
+              raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
+                                "name one after exposes, in the module's file.")
+            end
+            # Before the search, since they refuse a file that Pinky didn't write.
+            signatures = SignatureFiles.new(name)
+            contracts = ContractFiles.new(name)
+            results(planned)
           end
 
-          signatures = SignatureFiles.new(name)
-          verdict = Verdict.new(results(planned), unloaded)
-          signatures.update(verdict)
+          verdict = Verdict.new(checks, unloaded)
+          signatures&.update(verdict)
+          contracts&.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -77,10 +94,23 @@ module Pinky
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = text.gsub("#{App.folder}/", "")
 
-        # Loads the app, and the prover, which only the commands that check it need.
+        # Loads the app, and what only the commands that check it need, before they listen for files.
         def self.load_app
           App.load
           require "pinky/internal/proof"
+          Settings.warm_up(App.folder)
+        end
+
+        # The checks that the block makes. Finding out what to search looks up what the modules expose, and that reads a file
+        # which was left to autoload, before any proof listens. So this listens from before the first look-up until the last
+        # check ends, and a file that was read leaves none of them an answer (#243).
+        def self.listening
+          checks, file, changed = Proof.noting_changes { yield }
+          return checks unless file || changed
+
+          # A proof that heard the same has said so already.
+          why = Proof.disturbed(file)
+          checks.map { |check| check.levels.unsteady == why ? check : check.with(proof: Proof.unanswered(check.proof, file)) }
         end
 
         # What each of these searches and its proof found.
@@ -110,7 +140,7 @@ module Pinky
         def self.called(mod)
           # escape: a module says what a name stands for in a private method, as its calls do.
           home = _ = mod
-          mod.exposes.map { |name| home.__send__(:operation, name) }.reject { |called| called < Listing }
+          mod.exposes.map { |name| home.__send__(:_operation, name) }.reject { |called| called < Listing }
         end
 
         def self.calls?(mod) = called(mod).any?
@@ -155,3 +185,4 @@ require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
 require_relative "check/signature_files"
+require_relative "check/contract_files"

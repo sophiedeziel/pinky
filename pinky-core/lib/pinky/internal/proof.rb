@@ -113,8 +113,8 @@ module Pinky
                    "Integer or String changed while it ran, so part of it was made before that change"
                  end
         next_step = if file
-                      "require #{file} where the app loads its code, so that production has it too, and take out any line " \
-                        "that loads it again while the code runs"
+                      "require #{file} where the app loads its code, with require_relative if it's the app's own file, so that " \
+                        "production has it too, and take out any line that loads it again while the code runs"
                     else
                       "make that change where the app loads its code, so that production has it too"
                     end
@@ -156,7 +156,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :none_read, :unanswered, :stood_on
+      private_class_method :attempt, :none_read, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
@@ -188,12 +188,15 @@ module Pinky
         @operations.each { |operation| Declaration.check(operation) }
         @flows = under(inside, Flow).each(&:plan)
         # escape: a module says what a name stands for in a private method, as its calls do.
-        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:operation, name) } }
+        @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
         @exposed_flows = under(@exposed, Flow)
       end
 
       def run
         @assumed = {}
+        # The flows that the proof calls by itself: one search for all of them, which says what it left out (RFC 0023). With
+        # the higher limit of the two searches, so that whatever it leaves out is over the limit of both.
+        @plays = Search.new([], @exposed_flows, @search.bounds.with(inputs: [@search, @judged].map { |one| one.bounds.inputs }.max.to_i))
         @watch.proving(@aggregates.sum { |aggregate| writing(aggregate).sum { |o| about(aggregate).size + o.postconditions.size } })
         claims = @aggregates.flat_map do |aggregate|
           writing = writing(aggregate)
@@ -202,6 +205,9 @@ module Pinky
         end
         claims += @flows.flat_map { |flow| flow.postconditions.map { |rule| of_flow(flow, rule) } }
         @watch.leveling
+        same = @judged.equal?(@search)
+        @search = @search.played(@plays.left_out)
+        @judged = same ? @search : @judged.played(@plays.left_out)
         levels, elsewhere = levels(claims)
         # No claim is proved where no rule reads proved (#236).
         claims = claims.map { |claim| elsewhere && claim.proved? ? claim.with(steps: [*claim.steps, unproved(elsewhere)]) : claim }
@@ -250,7 +256,7 @@ module Pinky
       def constants_of(mod)
         # escape: the proof needs the private constants too, since an operation that no one can call may be a flow's part.
         # Only a private method of the module knows them.
-        names = mod.__send__(:inside) #: Array[Symbol]
+        names = mod.__send__(:_inside) #: Array[Symbol]
         names.select { |name| mod.const_defined?(name, false) || mod.autoload?(name, false) }.map do |name|
           mod.const_get(name, false)
         rescue ScriptError, StandardError => e
@@ -295,7 +301,7 @@ module Pinky
         cases = statuses(operation).map do |status|
           Induction.new(operation, rule, status, assumed: assumed(operation, status), reached: @reached,
                                                  exposed: @exposed.include?(operation), flows: @exposed_flows,
-                                                 solver: @solver, search: @search).judge
+                                                 solver: @solver, search: @search, plays: @plays).judge
         end
         findings = cases.flat_map(&:findings).uniq(&:kind)
         found = violation(operation, rule)

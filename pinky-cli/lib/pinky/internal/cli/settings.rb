@@ -6,13 +6,15 @@ module Pinky
   module Internal
     module CLI
       # The app's settings file, `pinky.yml`, beside `app.rb`: how far Pinky searches the app and single modules (RFC
-      # 0012), and which integers it tries (RFC 0017). It is optional, and so is every line in it. Only pnk reads it, as
+      # 0012, RFC 0023), and which integers it tries (RFC 0017). It is optional, and so is every line in it. Only pnk reads it, as
       # plain values: nothing in it is run. A mistake in it raises Failure, so that it never reads as the defaults.
       class Settings
         FILE = "pinky.yml"
+        # The same name with YAML's other ending. Read by nobody, so it is refused: its bounds would seem to be used.
+        MISNAMED = "pinky.yaml"
 
         # The bounds an app can set. Each is a whole number, at least 1.
-        BOUNDS = %w[steps per_kind states].freeze
+        BOUNDS = %w[steps per_kind states inputs].freeze
         # What an app can set for itself and for one module: the bounds, and which integers are tried (RFC 0017).
         KEYS = [*BOUNDS, "values"].freeze
 
@@ -22,9 +24,26 @@ module Pinky
 
         # Reads the settings file of `folder` for an app that has `modules`. Without the file, every bound is Pinky's.
         def self.read(folder, modules)
-          file = File.join(folder, FILE)
-          new(File.file?(file) ? File.read(file) : "", modules)
+          if File.file?(File.join(folder, MISNAMED))
+            raise Failure.new("Pinky reads #{FILE}, and not #{MISNAMED}.",
+                              File.file?(File.join(folder, FILE)) ? "move what you need from #{MISNAMED} to #{FILE}, then remove it." : "rename it to #{FILE}.")
+          end
+          new(text(folder), modules)
         end
+
+        # Has Ruby load what it needs to read this YAML: files of its own, for encodings, and which ones depends on the
+        # machine's language. A check does this before it listens for files, so that they aren't taken for the app's (#243).
+        def self.warm_up(folder)
+          Psych.parse_stream(text(folder))
+        rescue Psych::SyntaxError
+          nil # `read` says what is wrong.
+        end
+
+        def self.text(folder)
+          file = File.join(folder, FILE)
+          File.file?(file) ? File.read(file) : ""
+        end
+        private_class_method :text
 
         def initialize(text, modules)
           @modules = modules

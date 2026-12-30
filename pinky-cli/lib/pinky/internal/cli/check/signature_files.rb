@@ -12,7 +12,7 @@ module Pinky
           def initialize(name)
             @whole = name.nil?
             all = App.modules
-            Signatures.check_names(all)
+            Signatures.files(App.folder).check_names(all)
             @modules = all.select { |mod| @whole || mod.name == name }
             Signatures.check(App.folder, @modules)
           rescue ArgumentError, SystemCallError => e

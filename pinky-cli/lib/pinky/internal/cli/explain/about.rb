@@ -18,7 +18,7 @@ module Pinky
             @module = mod
             @check = check
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
-            @contract = Contract::Declared.new((_ = mod), Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof), nil).contract
+            @contract = Contract::Declared.new((_ = mod), Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof), nil, folder: App.folder).contract
           end
 
           def to_s = [title, *calls("everyone"), *calls("flows"), *statuses, *rules].join("\n\n")
@@ -57,7 +57,7 @@ module Pinky
 
           def call(call)
             # escape: a module says what a name stands for in a private method, as its calls do.
-            called = (_ = @module).__send__(:operation, call.name.to_sym)
+            called = (_ = @module).__send__(:_operation, call.name.to_sym)
             lines = ["#{@module.name}.#{call.name}#{"(#{call.inputs.map { |input| "#{input.name}:" }.join(", ")})" if call.inputs.any?}: #{does(called)}"]
             lines += call.inputs.map { |input| "  #{input.name}: #{typed(input)}" }
             lines += parts(call, called) + answers(call, called)

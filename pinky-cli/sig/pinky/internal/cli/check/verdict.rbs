@@ -25,21 +25,26 @@ module Pinky
 
           attr_reader checks: Array[Checked]
           attr_reader problems: Array[Problem]
-          attr_reader signatures: Signatures::Written?
+          attr_reader signatures: ModuleFiles::Written?
+          attr_reader contracts: ModuleFiles::Written?
+          attr_reader left: Array[Pinky::Module]?
+          attr_reader kept: Array[String]?
           attr_reader unwritten: String?
 
           def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
-          def wrote: (Signatures::Written signatures) -> void
+          def wrote: (ModuleFiles::Written signatures) -> void
+          def recorded: (ModuleFiles::Written contracts, left: Array[Pinky::Module], kept: Array[String]) -> void
           def not_written: (String reason) -> void
           def code: () -> Integer
           def no_answer: () -> String?
           def never_seen: () -> Array[Vacuous]
+          def in_part: () -> Array[called]
           def unconfirmed: () -> Array[Unconfirmed]
           def broken?: (Rule | Machine rule) -> bool
 
           private
 
-          def outdated: (Signatures::Written signatures) -> Problem
+          def outdated: (ModuleFiles::Written signatures) -> Problem
           def unseen: (Array[String] created) -> String?
           def forgotten: (String path) -> Problem
           def found: (Checked check) -> Array[Problem]

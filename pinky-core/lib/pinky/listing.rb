@@ -42,7 +42,7 @@ module Pinky
 
       private
 
-      def pinky_keywords = %i[reads where input answers]
+      def _pinky_keywords = %i[reads where input answers]
 
       # A subclass would have the condition without being declared whole, so there is none.
       def inherited(kind)

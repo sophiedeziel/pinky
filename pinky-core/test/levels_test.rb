@@ -68,6 +68,18 @@ class LevelsTest < Minitest::Test
     assert_match(/above the level the app accepts.*\nNext: remove accept: and because:/, rule.notes.join)
   end
 
+  # The sentence says a level that the rule no longer has. The reason stays (#234, #243).
+  def test_a_rule_without_an_answer_says_no_earlier_level_whatever_the_app_accepts
+    why = Levels::Unsteady.new(reason: "it read a file", next_step: "require it")
+    [{}, { accept: :proved, because: "a reason" }].each do |accept|
+      before = levels(bank(rule: UNFOLLOWED, accept:))
+      after = before.unanswered(why).rules.first
+
+      assert_match(/\AIt is searched up to 5 steps/, before.rules.first.problems.join, accept.inspect)
+      assert_equal ["No answer: it read a file.\nNext: require it.", before.rules.first.reason], after.problems, accept.inspect
+    end
+  end
+
   def test_a_rule_below_what_the_app_accepts_fails
     rule = level(bank(rule: UNFOLLOWED, guard: proc { true }, accept: { accept: :searched, because: "a reason" }))
 

@@ -56,16 +56,16 @@ class CheckTest < Minitest::Test
   def test_an_app_whose_rules_hold_passes
     said = assert_code(0, /^Passes: 1 rule, 1 proved$/)
 
-    assert_match(/^The check passed\. .*No contract file is written: /, said)
+    assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with your code\.$}, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
-    assert_equal %w[Rakefile Steepfile app app.rb sig test], Dir.children(@folder).sort
+    assert_equal %w[Rakefile Steepfile app app.rb contracts sig test], Dir.children(@folder).sort
   end
 
   PASSES = "sig/pinky/passes.rbs"
 
   # RFC 0010: a missing file hid nothing, and one that is out of date may have.
   def test_a_check_that_passes_writes_the_signatures_and_a_stale_file_fails_one_run
-    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. No contract}, assert_code(0, /1 proved/))
+    assert_match(%r{^The check passed\. Created sig/pinky/passes\.rbs, for type checkers and editors\. Commit sig/pinky/ with your code\. Created contracts/}, assert_code(0, /1 proved/))
     assert_equal read_support("passes.rbs"), read(PASSES)
     long_ago = Time.at(0)
     File.utime(long_ago, long_ago, File.join(@folder, PASSES))
@@ -78,7 +78,7 @@ class CheckTest < Minitest::Test
     assert_match(/^The check failed: 1 problem, listed above\. Every rule passes\.\nNext: review the change in Problem 1, then run pnk check again\.\n\z/, said)
     assert_includes read(PASSES), "attr_reader bikes: Integer"
     assert_equal ["passes.rbs"], Dir.children(File.join(@folder, "sig/pinky"))
-    assert_code(0, /The check passed\. No/)
+    assert_code(0, %r{The check passed\. Updated contracts/passes\.json\.})
   end
 
   # Neither a check that finds something nor one without an answer writes.
@@ -150,6 +150,17 @@ class CheckTest < Minitest::Test
       assert_equal kept, files.select { |file| read(file) == old }, step
       assert_equal files.map { |file| File.basename(file) }, Dir.children(File.join(@folder, "sig/pinky")).sort
     end
+  end
+
+  # storefront, #290.
+  def test_a_signature_file_with_a_merge_conflict_on_its_first_line_is_to_be_removed
+    assert_code(0, /The check passed/)
+    ours = read(PASSES)
+    write(PASSES, "<<<<<<< HEAD\n#{ours}=======\n#{ours}>>>>>>> theirs\n")
+    assert_code(2, %r{\Asig/pinky/passes\.rbs has the marks of a merge conflict\.\nNext: remove it: a check that passes writes it again\.$})
+    FileUtils.rm(File.join(@folder, PASSES))
+    assert_code(0, /The check passed/)
+    assert_equal ours, read(PASSES)
   end
 
   # What is behind a link may be another app's.
@@ -558,7 +569,7 @@ class CheckTest < Minitest::Test
 
     assert_equal 2, code, out + err
     assert_match(%r{No level in this report can be trusted: it read lib/lazy\.rb while it ran}, err)
-    assert_match(%r{^Next: require lib/lazy\.rb where the app loads its code, so that production has it too}, err)
+    assert_match(%r{^Next: require lib/lazy\.rb where the app loads its code, with require_relative if it's the app's own file, so that production has it too}, err)
     refute_match(/The check passed/, out)
   end
 
@@ -568,6 +579,128 @@ class CheckTest < Minitest::Test
     said = assert_code(1, /^Problem 1\. A rule breaks: a pass never has fewer than zero rides left/)
 
     assert_match(%r{it read lib/lazy\.rb while it ran}, said)
+  end
+
+  # printfarm's (#243): what the module exposes is looked up before any proof starts, and that reads the file, which sets a
+  # table that another operation reads. Only an app that requires its files by hand can leave one to autoload.
+  def left_to_autoload(rides: 0, first: -1, sets: "RIDES[:first] = 5")
+    FileUtils.rm_rf(File.join(@folder, "app"))
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    write("app.rb", <<~RUBY)
+      require "pinky"
+      RIDES = { first: #{first} }
+      module Cards
+        extend Pinky::Module
+        exposes :open, :make
+        autoload :Open, File.join(__dir__, "lib/open.rb")
+        class Made < Pinky::Event; field :rides, Integer; end
+        class Card < Pinky::Aggregate
+          field :rides, Integer
+          invariant("rides are left") { |card| card.rides >= 0 }
+          evolve { creates(Made) { |event| new(rides: event.rides) } }
+        end
+        class Make < Pinky::Operation
+          creates Card
+          emits Made
+          def decide(_input) = [Made.new(rides: RIDES[:first])]
+        end
+      end
+    RUBY
+    write("lib/open.rb", <<~RUBY)
+      #{sets}
+      module Cards
+        class Open < Pinky::Operation
+          creates Card
+          emits Made
+          def decide(_input) = [Made.new(rides: #{rides})]
+        end
+      end
+    RUBY
+  end
+
+  def test_a_file_read_to_find_what_a_module_exposes_is_no_answer
+    left_to_autoload
+    said = assert_code(2, %r{No level in this report can be trusted: it read lib/open\.rb while it ran})
+
+    refute_match(/The check passed|[1-9] proved/, said)
+    # Nothing is written from a check without an answer (#49, #29).
+    %w[sig contracts].each { |folder| refute_path_exists File.join(@folder, folder) }
+  end
+
+  # No flow links the two modules, so each has its own search. The file of Cards still changes what Early reads.
+  def test_a_file_read_for_one_module_leaves_no_answer_for_another_that_no_flow_links_to_it
+    left_to_autoload
+    write("app.rb", <<~RUBY)
+      #{read("app.rb")}
+      module Early
+        extend Pinky::Module
+        exposes :start
+        class Started < Pinky::Event; field :rides, Integer; end
+        class Trip < Pinky::Aggregate
+          field :rides, Integer
+          invariant("a trip has rides") { |trip| trip.rides >= 0 }
+          evolve { creates(Started) { |event| new(rides: event.rides) } }
+        end
+        class Start < Pinky::Operation
+          creates Trip
+          emits Started
+          def decide(_input) = [Started.new(rides: RIDES[:first])]
+        end
+      end
+    RUBY
+
+    [[], ["Early"], ["Cards"]].each do |named|
+      said = assert_code(2, %r{No level in this report can be trusted: it read lib/open\.rb while it ran}, *named)
+
+      assert_match(/^Early: 1 rule, 1 checked at runtime only$/, said) unless named == ["Cards"]
+      refute_match(/The check passed|[1-9] proved/, said)
+    end
+  end
+
+  # The search never starts, so nothing is said of the file that was read.
+  def test_a_file_that_pinky_did_not_write_is_refused_before_the_search
+    left_to_autoload
+    { "contracts/cards.json" => "a contract", "sig/pinky/cards.rbs" => "a file" }.each do |file, kind|
+      FileUtils.mkdir_p(File.dirname(File.join(@folder, file)))
+      write(file, "# mine\n")
+      said = assert_code(2, /\A#{Regexp.escape(file)} isn't #{kind} that Pinky wrote/)
+
+      refute_match(/Searched|it read/, said)
+      assert_equal "# mine\n", read(file)
+      File.delete(File.join(@folder, file))
+    end
+  end
+
+  # chirp's (#294): the check asks for the module's name before it looks up anything that the module exposes, to know the
+  # files that it will write too.
+  def test_a_file_that_a_modules_own_name_reads_is_no_answer
+    left_to_autoload
+    change("app.rb", "  autoload :Open, File.join(__dir__, \"lib/open.rb\")\n", "")
+    change("app.rb", "exposes :open, :make", "exposes :make\n  def self.name = (require File.expand_path(\"lib/open.rb\", __dir__); super)")
+    write("lib/open.rb", "RIDES[:first] = 5\n")
+
+    assert_code(2, %r{it read lib/open\.rb while it ran})
+  end
+
+  def test_a_broken_rule_is_still_said_beside_such_a_file
+    left_to_autoload(rides: -1)
+    said = assert_code(1, /^Problem 1\. A rule breaks: rides are left \(Cards::Open\)/)
+
+    assert_match(%r{it read lib/open\.rb while it ran}, said)
+  end
+
+  # Pinky can't tell a file that changes nothing from one that does. What it says to do gives the answer. Ruby reads files
+  # of its own for the encodings of pinky.yml, and they are none of the app's.
+  def test_a_harmless_file_is_no_answer_too_until_the_app_requires_it
+    left_to_autoload(first: 0, sets: "")
+    write("pinky.yml", "search:\n  steps: 2 # d\u00e9j\u00e0 vu\n")
+    said = assert_code(2, /^Next: require \S+ where the app loads its code, with require_relative if it's the app's own file/)
+
+    write("app.rb", "#{read("app.rb")}require_relative #{said[/^Next: require (\S+)/, 1].inspect}\n")
+    [{}, { "LC_ALL" => "C" }].each do |env|
+      assert_match(/^Cards: 1 rule, 1 proved$/, assert_code(0, /^The check passed\./, env:))
+      %w[sig/pinky/cards.rbs contracts/cards.json].each { |file| assert_path_exists File.join(@folder, file) }
+    end
   end
 
   # What is wrong with the linked module's rule is said, and not the missing answer in its place (#234).
@@ -607,24 +740,26 @@ class CheckTest < Minitest::Test
     end
   end
 
-  # printfarm's RegisterPrinter has 14 fields (#232). The list of its inputs is never made here: what is told of it stops
-  # the search first.
-  def test_a_call_with_too_many_inputs_is_said_before_they_are_made
-    told = nil
+  # printfarm's RegisterPrinter has 14 fields (#232). With the default, 10,000 of its inputs are tried (RFC 0023), so only
+  # an app that raises inputs: is warned.
+  def test_very_many_calls_are_said_before_they_are_made
     watch = Internal::Unwatched.dup
-    watch.define_singleton_method(:trying) { |called, calls| throw :told, told = [called, calls] }
-    catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS, watch:) }
-    assert_equal [Wide::Register, 4**14], told
+    watch.define_singleton_method(:trying) { |*told| throw :told, told }
+    { 10_000 => 10_000, 300_000_000 => 4**14 }.each do |inputs, calls|
+      told = catch(:told) { Internal::Search.run(Wide, bounds: Internal::Search::BOUNDS.with(inputs:), watch:) }
+      assert_equal [Wide::Register, calls, 4**14], told
+    end
+    told = [Wide::Register, 4**14, 4**14]
 
-    planned = Internal::CLI::Settings.new("", [Wide]).searches.first
+    planned = Internal::CLI::Settings.new("search:\n  inputs: 300_000_000\n", [Wide]).searches.first
     _, err = capture_io { 2.times { Check::Progress.new(planned, [Counted]).tap { |progress| 2.times { progress.trying(*told) } } } }
     assert_equal 2, err.scan("Next: ").size
-    assert_match(/\ACheckTest::Wide::Register can be called in 268,435,456 ways from one state.* very long, and a lot of memory\.\n/, err)
-    assert_match(/\nNext: press Ctrl-C to stop it, then check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
+    assert_match(/\AThe search makes 268,435,456 calls of CheckTest::Wide::Register from one state, with inputs: 300,000,000\. .* very long\.\n/, err)
+    assert_match(/\nNext: press Ctrl-C to stop it, and lower inputs: in pinky\.yml, or check another module by its name, such as pnk check CheckTest::Counted\.\n/, err)
 
     _, alone = capture_io { Check::Progress.new(planned).trying(*told) }
-    assert_match(/\nNext: press Ctrl-C to stop it\.\n\z/, alone)
-    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000) }
+    assert_match(/\nNext: press Ctrl-C to stop it, and lower inputs: in pinky\.yml\.\n\z/, alone)
+    assert_silent { Check::Progress.new(planned).trying(Wide::Register, 100_000, 100_000) }
   end
 
   def test_the_slowest_operation_comes_first
@@ -648,6 +783,217 @@ class CheckTest < Minitest::Test
     assert_match(/raise steps: above 1 in pinky\.yml\.$/, said)
     # A reader mustn't take "passed" for "everything was tried" (tickoff, on #232).
     assert_match(/^The check passed, with 2 things that no run reached, listed above\. /, said)
+  end
+
+  # printfarm, on #289: with no call over the limit, 33 aggregates make the calls so many, and lowering inputs: is no help.
+  def test_the_warning_names_the_bound_that_makes_the_calls_so_many
+    { [103_125, 3_125] => ["per_kind", "33"], [330_000, 15_625] => ["inputs", "10,000"] }.each do |(calls, inputs), (bound, now)|
+      planned = Internal::CLI::Settings.new("search:\n  per_kind: 33\n", [Wide]).searches.first
+      _, err = capture_io { Check::Progress.new(planned).trying(Wide::Register, calls, inputs) }
+
+      assert_match(/ from one state, with #{bound}: #{now}\. This can take very long\.\nNext: press Ctrl-C to stop it, and lower #{bound}: in pinky\.yml\.\n\z/, err)
+    end
+  end
+
+  # RFC 0023's example, and what it says of the two checks.
+  CABINS = {
+    "app/cabins.rb" => "module Cabins\n  extend Pinky::Module\n  exposes :reserve\n  exposes :book, to: :flows\nend\n",
+    "app/cabins/events.rb" => "module Cabins\n  class CabinBooked < Pinky::Event\n    field :people, Integer\n  end\nend\n",
+    "app/cabins/aggregates/booking.rb" => <<~RUBY,
+      module Cabins
+        class Booking < Pinky::Aggregate
+          field :people, Integer
+          invariant("a cabin holds four people", refusal: :cabin_full) { |booking| booking.people <= 4 }
+          evolve { creates(CabinBooked) { |event| new(people: event.people) } }
+        end
+      end
+    RUBY
+    "app/cabins/operations/book.rb" => <<~RUBY,
+      module Cabins
+        class Book < Pinky::Operation
+          creates Booking
+          emits CabinBooked
+          input { %i[adults seniors students children infants crew].each { |kind| field kind, Integer, min: 0, max: 9 } }
+          requires("someone travels", refusal: :nobody, next: "Add a traveller.") { |input| people(input).positive? }
+          requires("the cabin is large enough", refusal: :cabin_full, next: "Book a second cabin.") { |input| people(input) <= 4 }
+          def self.people(input) = input.adults + input.seniors + input.students + input.children + input.infants + input.crew
+          def decide(input) = [CabinBooked.new(people: Book.people(input))]
+        end
+      end
+    RUBY
+    "app/cabins/flows/reserve.rb" => <<~RUBY
+      module Cabins
+        class Reserve < Pinky::Flow
+          part Book
+          ensures("a reserved cabin has someone in it", refusal: :nobody) { |_before, after, _input| after.booking.people.positive? }
+        end
+      end
+    RUBY
+  }.freeze
+
+  def cabins = files(CABINS)
+
+  def files(texts)
+    texts.each do |file, text|
+      FileUtils.mkdir_p(File.dirname(File.join(@folder, file)))
+      write(file, text)
+    end
+  end
+
+  def test_a_call_with_too_many_inputs_is_searched_in_part
+    cabins
+    said = assert_code(0, /^Cabins: 2 rules, 1 proved, 1 searched$/, "Cabins")
+
+    assert_match(/^  Searched in part, up to 5 steps, .*, and 10,000 of the 15,625 inputs of Cabins::Reserve\.$/, said)
+    assert_match(/^searched in part: some inputs were left out\n  Cabins::Reserve: 10,000 of 15,625 inputs were tried\.$/, said)
+    assert_match(/^Never seen .*: the guard "someone travels" of Cabins::Book never refused a call\.\n/, said)
+    assert_match(/^Next: raise inputs: above 10,000 in pinky\.yml, since Cabins::Reserve was tried in part\.$/, said)
+    assert_match(/^The check passed, with 1 thing that no run reached and 1 call searched in part, listed above\. /, said)
+    refute_match(/stopped early|remove|no higher bound|raise states/, said)
+
+    # What Next: says to do.
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    whole = assert_code(0, /^The check passed\. /, "Cabins")
+    refute_match(/in part|Never seen|left out/, whole)
+  end
+
+  IN_PART = "a call was searched in part, and a contract can't record that yet."
+
+  # Until the contract has a place for what a search left out (RFC 0023, #233).
+  def test_a_search_in_part_passes_and_writes_no_contract_until_every_input_is_tried
+    cabins
+    said = assert_code(0, /No contract is written for Cabins: #{IN_PART}$/)
+    # Passes has a search of its own, which left nothing out.
+    assert_match(%r{Created contracts/passes\.json\. Commit}, said)
+    refute_match(/compared|bug in Pinky/, said)
+    assert_equal ["passes.json"], Dir.children(File.join(@folder, "contracts"))
+
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    refute_match(/No contract/, assert_code(0, %r{Created contracts/cabins\.json\. Commit}))
+    search = Internal::Contract.read(read("contracts/cabins.json"), "Cabins").search
+    assert_equal [true, 5], [search.exhausted, search.steps_covered]
+  end
+
+  def test_a_search_in_part_leaves_an_older_contract_as_it_is
+    cabins
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n      steps: 1\n")
+    assert_code(0, %r{Created contracts/cabins\.json})
+    before = read("contracts/cabins.json")
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      steps: 1\n")
+    2.times { assert_code(0, %r{No contract is written for Cabins: #{IN_PART} contracts/cabins\.json is from before, and wasn't compared or updated\.$}) }
+    assert_equal before, read("contracts/cabins.json")
+
+    # Also when the search stopped early, which a contract could record: it would hide the rest.
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
+    said = assert_code(0, /^stopped early: at 2 states/)
+    assert_match(/No contract is written for Cabins: #{IN_PART}/, said)
+    assert_equal before, read("contracts/cabins.json")
+  end
+
+  # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
+  # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
+  DESK = {
+    "app/desk.rb" => "module Desk\n  extend Pinky::Module\n  exposes :cut_key, :open_box\n  exposes :read_key, :turn_dials, :open, to: :flows\nend\n",
+    "app/desk/events.rb" => <<~RUBY,
+      module Desk
+        class Cut < Pinky::Event
+          field :teeth, Integer
+        end
+        class Opened < Pinky::Event
+          field :low, Integer
+          field :high, Integer
+        end
+      end
+    RUBY
+    "app/desk/aggregates/key.rb" => <<~RUBY,
+      module Desk
+        class Key < Pinky::Aggregate
+          field :teeth, Integer
+          evolve { creates(Cut) { |event| new(teeth: event.teeth) } }
+        end
+      end
+    RUBY
+    "app/desk/aggregates/box.rb" => <<~RUBY,
+      module Desk
+        class Box < Pinky::Aggregate
+          field :low, Integer
+          field :high, Integer
+          invariant("keys 1 and 2 open no box", accept: :searched, because: "a trial") { |box| !(box.low == 1 && box.high == 2) }
+          evolve { creates(Opened) { |event| new(low: event.low, high: event.high) } }
+        end
+      end
+    RUBY
+    "app/desk/operations/cut_key.rb" => <<~RUBY,
+      module Desk
+        class CutKey < Pinky::Operation
+          creates Key
+          emits Cut
+          input { field :teeth, Integer, min: 1, max: 2 }
+          def decide(input) = [Cut.new(teeth: input.teeth)]
+        end
+      end
+    RUBY
+    "app/desk/operations/read_key.rb" => "module Desk\n  class ReadKey < Pinky::Operation\n    reads Key\n    answers :teeth\n  end\nend\n",
+    "app/desk/operations/turn_dials.rb" => <<~RUBY,
+      module Desk
+        class TurnDials < Pinky::Operation
+          reads Key
+          answers :teeth
+          input { %i[a b].each { |name| field name, Integer, min: 0, max: 9 } }
+          requires("the dials are right", refusal: :wrong_dials, next: "Turn them.") { |_key, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+    "app/desk/operations/open.rb" => <<~RUBY,
+      module Desk
+        class Open < Pinky::Operation
+          creates Box
+          emits Opened
+          input { %i[low high].each { |name| field name, Integer } }
+          def decide(input) = [Opened.new(low: input.low, high: input.high)]
+        end
+      end
+    RUBY
+    "app/desk/flows/open_box.rb" => <<~RUBY
+      module Desk
+        class OpenBox < Pinky::Flow
+          part TurnDials, teeth: :low
+          part ReadKey, key_id: :second_key_id, teeth: :high
+          part Open
+          ensures("only the right dials open a box", refusal: :wrong_dials) { |_before, _after, input| [input.a, input.b] == [0, 2] }
+        end
+      end
+    RUBY
+  }.freeze
+
+  def test_a_call_that_only_the_proof_makes_in_part_is_said_everywhere
+    files(DESK)
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 100\n")
+    said = assert_code(0, /^The check passed, with 1 unconfirmed case and 1 call searched in part, listed above\. /, "Desk")
+
+    assert_match(/^  Searched in part, up to 2 steps, .*, and 100 of the 225 inputs of Desk::OpenBox\.$/, said)
+    assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
+    assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
+
+    assert_match(/No contract is written for Desk: #{IN_PART}/, said)
+    refute_path_exists File.join(@folder, "contracts/desk.json")
+
+    # What Next: says to do.
+    write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")
+    refute_match(/in part|UNCONFIRMED/, assert_code(1, /^The check failed: 1 problem, listed above\./, "Desk"))
+  end
+
+  def test_a_check_that_fails_counts_the_calls_searched_in_part_too
+    cabins
+    write("pinky.yml", "search:\n  steps: 1\n  inputs: 1\n")
+    said = assert_code(1, /^The check failed: \d+ problems?, listed above\..* 1 call was searched in part, listed above too\.$/, "Cabins")
+
+    # The signatures come right after, since #275.
+    assert_match(/listed above too\.\nThe signatures weren't compared with the code, .*\.\nNext: correct Problem 1/, said)
+    # Several things that no run reached, for one cause, and the flow whose rule nothing checked.
+    assert_equal 1, said.scan("Never seen").size
+    assert_equal 2, said.scan(/^ *Next: raise inputs: above 1 in pinky\.yml, since Cabins::Reserve was tried in part\.$/).size
+    refute_match(/remove|no higher bound/, said)
   end
 
   # One guard that no tried text gets past hides the creation, and all that needs a pass (tickoff's attachments).

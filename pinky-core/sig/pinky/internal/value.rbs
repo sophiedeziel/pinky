@@ -16,7 +16,7 @@ module Pinky
       def self.next_step: (given values, ?Array[Field] fields) -> String?
       def self.plain: (String text) -> String
       def self.utf8?: (String text) -> bool
-      private def self.pinky_keywords: () -> Array[Symbol]
+      private def self._pinky_keywords: () -> Array[Symbol]
       def self.declared: () -> Integer
       def self.count_field: () -> Integer
       private def self.add: (Field field) -> void

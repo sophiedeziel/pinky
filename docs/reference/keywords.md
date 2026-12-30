@@ -80,6 +80,11 @@ end
 - a flow or a listing with `to: :flows`;
 - any other value of `to:`.
 
+**Four names to avoid:** `method_missing`, `const_added`, `method_added` and `singleton_method_added`. Ruby calls
+methods with these names itself, with one Symbol. So a call that is wrongly given one Symbol without a name, such as
+`Passes.method_added(:x)`, isn't refused with `:invalid_input`. The last two then give `nil`, and the first two raise
+Ruby's own error. With its inputs given by name, such a call works.
+
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0015](../../rfc/0015-use-the-established-names.md)
 
 ## An event
@@ -155,7 +160,8 @@ invariant("no more passengers are aboard than the ferry carries", refusal: :full
           next: "Choose a later sailing.") { |sailing| sailing.aboard <= sailing.capacity }
 ```
 
-**Refuses:** a blank sentence, a missing block, and the same sentence twice in one aggregate. A block that gives anything
+**Refuses:** a blank sentence, a missing block, a block that needs a second value, and the same sentence twice in one
+aggregate. To compare with the state before, write an [`ensures`](#ensures) in the operation. A block that gives anything
 other than `true` or `false` raises `Pinky::Violation` during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
@@ -522,8 +528,7 @@ Adds an operation to the flow. The parts run in the order they are written.
 | operation | The operation's class: one of the flow's own module, or one that another module exposes to flows. |
 | `theirs: :ours` | Optional, once per name. Gives a value of the part another name in the flow. `theirs` is something the part takes or answers, its id included. |
 
-Two parts that ask for the same name get the same value. A name that the part doesn't have is ignored, without a message:
-if a rename seems to do nothing, check its spelling.
+Two parts that ask for the same name get the same value.
 
 **Example:** the flow's `passengers` is the `rides` of `UseRides`:
 
@@ -543,6 +548,7 @@ end
 - something that isn't an operation;
 - a new name that isn't a Symbol, that is `:pinky`, or that another rename of the same part uses;
 - (first use) a flow without a part;
+- (first use) a rename of a name that the part neither takes nor answers;
 - (first use) another module's operation that isn't exposed to flows;
 - (first use) two parts that ask for one name with different types or limits;
 - (first use) two parts that create an aggregate under the same id name. Rename one, such as
@@ -573,9 +579,10 @@ See [`refusal:`](#refusal).
 - (first use) a block that asks for more than three values;
 - (first use) a rule about another module's aggregate that no exposed read answers about.
 
-A block that asks for an aggregate that isn't in the flow, or gives anything other than `true` or `false`, raises
-`Pinky::Violation` during the call. Asking another module's aggregate for a value that no exposed read answers raises
-Ruby's `NoMethodError`, also during the call.
+A block raises `Pinky::Violation` during the call when it asks for an aggregate that isn't in the flow, or for a value that
+another module's aggregate has and that no read exposed to everyone answers. It does too when it gives anything other than
+`true` or `false`. A name that the aggregate doesn't have at all, such as a misspelled one, raises Ruby's `NoMethodError`,
+also during the call.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md)
 
@@ -700,6 +707,8 @@ invariant("the digits of a card's number add up to a multiple of 10", refusal: :
 Searched, and not proved:
   - the digits of a card's number add up to a multiple of 10 (Cards::Card)
   The app accepts it, because: the proof can't follow digits
+  The prover can't follow this code: Integer#digits can't be translated for an unknown value, at app/cards/operations/register.rb:10.
+  To raise it: write it with +, -, *, /, %, abs and comparisons, or accept the lower level beside the rule, with accept: :searched and because: "your reason".
 ```
 
 - **A rule below the level you accept fails the check.** One above it passes, and the check says to remove the two options.
@@ -709,8 +718,8 @@ Searched, and not proved:
 
 [How strongly a rule holds](../explanation/how-strongly-a-rule-holds.md) says when to accept less.
 
-**Refuses:** any other level. `pnk check` fails on an `accept:` whose `because:` is missing or empty, even when the rule
-reaches a higher level.
+**Refuses:** any other level, and `because:` without `accept:`. `pnk check` fails on an `accept:` whose `because:` is
+missing or empty, even when the rule reaches a higher level.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 

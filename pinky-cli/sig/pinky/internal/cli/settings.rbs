@@ -6,6 +6,7 @@ module Pinky
         type set = Hash[Symbol, Integer | Search::values]
 
         FILE: String
+        MISNAMED: String
         BOUNDS: Array[String]
         KEYS: Array[String]
 
@@ -22,6 +23,8 @@ module Pinky
         @single: Hash[String, set]
 
         def self.read: (String folder, Array[Pinky::Module] modules) -> Settings
+        def self.warm_up: (String folder) -> void
+        private def self.text: (String folder) -> String
 
         def initialize: (String text, Array[Pinky::Module] modules) -> void
         def bounds: (Pinky::Module mod) -> Search::Bounds

@@ -21,7 +21,7 @@ module Pinky
           Check.load_app
           # Before anything runs, as in a check.
           unloaded = App.unloaded
-          checks = Check.results(Check.planned(name, "explain"))
+          checks = Check.listening { Check.results(Check.planned(name, "explain")) }
           verdict = Check::Verdict.new(checks, unloaded)
           puts Check.short([*about(checks), *judged(verdict, name)].join("\n\n"))
           unsure = verdict.no_answer or return DONE

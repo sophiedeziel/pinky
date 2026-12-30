@@ -30,6 +30,12 @@ module Pinky
           # Why the files of a check that passes couldn't be written, or nil: the command didn't do what was asked.
           attr_reader :unwritten
 
+          # What the check wrote in contracts/, or nil when it didn't pass.
+          attr_reader :contracts
+
+          # The modules that got no contract, since a call was searched in part, and the files that they have from before.
+          attr_reader :left, :kept
+
           def initialize(checks, unloaded)
             @checks = checks
             @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
@@ -41,6 +47,11 @@ module Pinky
             @problems += [outdated(signatures)] if signatures.stale?
           end
 
+          def recorded(contracts, left:, kept:)
+            @contracts = contracts
+            @left = left
+            @kept = kept
+          end
           def not_written(reason) = @unwritten = reason
 
           def code
@@ -70,6 +81,9 @@ module Pinky
 
           # What no run reached, in the modules judged here.
           def never_seen = @checks.flat_map(&:vacuous).select { |found| found.evidence == :never_seen }
+
+          # The calls that some search made with only some of their inputs (RFC 0023), once each.
+          def in_part = @checks.flat_map { |check| check.search.left_out.keys }.uniq
 
           # The cases that the proof found and no run confirms, of the rules that pass and of those that aren't judged here,
           # each with its check, its rule and its finding. One search may reach what another one, with other bounds, doesn't:

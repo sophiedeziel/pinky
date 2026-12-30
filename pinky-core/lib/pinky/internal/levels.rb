@@ -36,7 +36,7 @@ module Pinky
 
       # How the problem starts that says which level a rule reached, and below what (Proof::Leveling#problems). An app's own
       # message may start with "It is " too.
-      LEVEL_SAID = /\AIt is [^\n]*, (?:below the level the app accepts|and Pinky expects) :\w+/
+      LEVEL_SAID = /\AIt is [^\n]*, (?:below the level the app accepts,|and Pinky expects) :\w+/
       private_constant :LEVEL_SAID
 
       # These levels when part of the check was made without what `why` says (#229). Every rule reads as checked at runtime
@@ -56,18 +56,33 @@ module Pinky
 
       # The bounds of a search, said in plain words wherever "searched" is said (RFC 0012; RFC 0015, row 14; #112).
       # `exhausted` is false when the search stopped at its cap on states, before every run within the other bounds was
-      # played: that never reads like a search that finished. `covered` is the steps it covered then: every state
-      # reachable in that many steps was checked (RFC 0012, "A search that stops"). `values` says which integers it tried
-      # (RFC 0017): a search with field limits only never reads like one with samples.
-      Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered, :values) do
+      # played, or left inputs out: neither ever reads like a search that finished. `covered` is the steps it covered: every
+      # state reachable in that many steps, with the inputs that were tried, was checked (RFC 0012, "A search that stops").
+      # `values` says which integers it tried (RFC 0017): a search with field limits only never reads like one with samples.
+      # `inputs` is the most inputs of one call that it tried, and `left_out` the calls that had more, each with how many
+      # (RFC 0023).
+      Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered, :values, :inputs, :left_out) do
         # @implements Search
 
         def words
           kinds = "with #{per_kind} of each kind and #{values == :field_limits ? Internal::Search::FIELD_LIMITS : "a few sample values per field"}"
           return "searched up to #{Levels.counted(steps, "step")}, #{kinds}" if exhausted
+          return "searched in part, up to #{Levels.counted(steps, "step")}, #{kinds}, #{some_inputs}" if covered == steps
 
-          "searched, stopped early: at #{Levels.grouped(states)} states, every run of up to #{Levels.counted(covered, "step")} " \
-            "of #{steps}, #{kinds}"
+          stopped = "stopped early: at #{Levels.grouped(states)} states, every run of up to #{Levels.counted(covered, "step")} of #{steps}"
+          return "searched, #{stopped}, #{kinds}" if left_out.empty?
+
+          "searched in part, and #{stopped} with the inputs tried, #{kinds}, #{some_inputs}"
+        end
+
+        private
+
+        # The call that had the most inputs, and how many others were tried in part.
+        def some_inputs
+          called, count = left_out.max_by { |_, inputs| inputs }
+          others = left_out.size - 1
+          "and #{Levels.grouped(inputs)} of the #{Levels.grouped(count.to_i)} inputs of #{called}" \
+            "#{" (#{Levels.counted(others, "other call")} #{others == 1 ? "was" : "were"} tried in part too)" if others.positive?}"
         end
       end
 
