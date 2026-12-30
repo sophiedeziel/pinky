@@ -9,52 +9,32 @@ require "tmpdir"
 require "pinky-cli"
 require "pinky/internal/proof"
 require_relative "support/contracts"
+require_relative "support/contract_modules"
+require_relative "support/saved_levels"
 
 # The contract file: what it records, when it is written, and reading it back (#27; RFC 0008, "The contract file"; RFC
 # 0012, "In the contract"; RFC 0016, "The ratchet" and "Constants and limits, without a spec").
 class ContractTest < Minitest::Test
   include Contracts
+  include SavedLevels
 
   ROOT = File.expand_path("../..", __dir__)
   SUPPORT = File.expand_path("support", __dir__)
   RUBY = [RbConfig.ruby, "-w", "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib"].freeze
 
-  # A shop whose flow looks a quote up, then places an order. `rate` are the names that the look-up answers, `most` the
-  # limit of the units, and `rule` what every order must keep.
-  def self.shop(rate: [], most: 10, level: {}, rule: proc { |order| order.units >= 1 })
-    Module.new do
-      quoted = const_set(:Quoted, Class.new(Pinky::Event) { field :rate, Integer })
-      placed = const_set(:Placed, Class.new(Pinky::Event) { field :units, Integer; field :rate, Integer })
-      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
-        field :rate, Integer
-        field :merchant, Integer
-        evolve { creates(quoted) { |event| new(rate: event.rate, merchant: 1) } }
-      })
-      order = const_set(:Order, Class.new(Pinky::Aggregate) {
-        field :units, Integer
-        field :rate, Integer
-        invariant("an order has units", **level, &rule)
-        evolve { creates(placed) { |event| new(units: event.units, rate: event.rate) } }
-      })
-      const_set(:MakeQuote, Class.new(Pinky::Operation) {
-        creates quote
-        emits quoted
-        define_method(:decide) { |_input| [quoted.new(rate: 7)] }
-      })
-      const_set(:Lookup, Class.new(Pinky::Operation) { reads quote; answers :merchant, *rate })
-      const_set(:Place, Class.new(Pinky::Operation) {
-        creates order
-        emits placed
-        input { field :units, Integer, min: 1, max: most; field :rate, Integer, min: 0, max: 9 }
-        define_method(:decide) { |input| [placed.new(units: input.units, rate: input.rate)] }
-      })
-      lookup, place = const_get(:Lookup), const_get(:Place)
-      const_set(:Checkout, Class.new(Pinky::Flow) { part lookup; part place })
-      extend Pinky::Module
-      exposes :make_quote, :checkout
-      exposes :lookup, :place, to: :flows
-    end
+  # The modules whose levels are saved.
+  LEVELED = [Shop, ShopThatAnswersTheRate, ShopOfTwo, ShopOfTwenty, ShopThatSettles, ShipBill, BillShip, PaintClean, CleanPaint, ShutLock, LockShut, BillPackTax, PackBillTax,
+             BillShipLooser, BillShipTighter, ShipBillLooser, ShipBillFive, BillShipFive, LeastPack, PackLeast, WholePack, PackWhole, OtherRate, ShipAlone, Doors, Paints].freeze
+  SavedLevels.record(LEVELED.to_h { |mod| [mod.name, new("record").check(mod)] }) if ENV["RECORD"]
+
+  # One module whose rule is proved, one whose rule is only searched, and one with a machine. The others aren't compared: a
+  # prover that gives one of them another level isn't noticed here, until a command of its own compares them all.
+  def test_the_saved_levels_give_the_contract_that_a_real_proof_gives
+    assert_equal LEVELED.map(&:name), SavedLevels.saved.keys
+    [Shop, ShopThatSettles, ShutLock].each { |mod| assert_equal contract(mod), contract_with_saved_levels(mod) }
   end
+
+  def contract_with_saved_levels(mod, before: {}) = Contract.write([check_with_saved_levels(mod)], before:).fetch(mod.name)
 
   # A flow whose first part gives a rate of at most `most`, and whose second takes one of 0 to 30. The rate comes from
   # an event, from an aggregate's field, or from a method of the aggregate.
@@ -247,85 +227,6 @@ class ContractTest < Minitest::Test
   ChangeThenRate = sourced([:Change, :Lookup, :Place], lookup: %i[rate])
   Renamed = sourced([:Lookup, :Order2], lookup: %i[merchant rate], place: :Order2)
 
-  # A flow of `Look`, which answers a rate and an id of any kind, then `parts`. `Ship` takes a rate of at least 5 and
-  # `Bill` and `Tax` one of at most 10, and `Pack` any. `Tax` limits another value too. `Paint` and `Clean` take the id as that of a door and of a car. Each may be refused by a
-  # guard too, and all with one code. `Shut` and `Lock` each have a machine that refuses with that code.
-  def self.asking(parts, look: {}, least: 5, most: 10)
-    Module.new do
-      made = const_set(:Made, Class.new(Pinky::Event) { field :rate, Integer; field :other, Integer; field :thing, Pinky::Id })
-      built = const_set(:Built, Class.new(Pinky::Event))
-      used = const_set(:Used, Class.new(Pinky::Event))
-      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
-        field :rate, Integer
-        field :other, Integer
-        field :thing, Pinky::Id
-        evolve { creates(made) { |event| new(**event.to_h) } }
-      })
-      const_set(:MakeQuote, Class.new(Pinky::Operation) {
-        creates quote
-        emits made
-        input { field :rate, Integer; field :other, Integer; field :thing, Pinky::Id }
-        define_method(:decide) { |input| [made.new(**input.to_h)] }
-      })
-      const_set(:Look, Class.new(Pinky::Operation) { reads quote; answers :rate, :other, :thing })
-      { Ship: { min: least }, Bill: { max: most }, Tax: { max: most }, Pack: {} }.each do |name, limit|
-        kind = const_set("#{name}ment", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
-        count = :"#{name.downcase}_count"
-        const_set(name, Class.new(Pinky::Operation) {
-          creates kind
-          emits built
-          input { field :rate, Integer, **limit; field count, Integer; field :other, Integer, max: 10 if name == :Tax }
-          requires("there are few", refusal: :full) { |input| input.public_send(count) < 3 }
-          define_method(:decide) { |_input| [built.new] }
-        })
-      end
-      # These have no guard: `Least` asks for a rate of at least 5, and `Whole` for a number where the value is an id.
-      { Least: [:rate, { min: least }], Whole: [:thing, {}] }.each do |name, (value, limit)|
-        kind = const_set("#{name}Note", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
-        const_set(name, Class.new(Pinky::Operation) {
-          creates kind
-          emits built
-          input { field value, Integer, **limit }
-          define_method(:decide) { |_input| [built.new] }
-        })
-      end
-      { Door: %i[Paint Shut], Car: %i[Clean Lock] }.each do |name, (change, close)|
-        closed = const_set("#{name}Closed", Class.new(Pinky::Event))
-        kind = const_set(name, Class.new(Pinky::Aggregate) {
-          machine(:status, refusal: :full, accept: :runtime, because: "the search is too short for it") { on built, to: :open; on used, from: :open; on closed, from: :open, to: :closed }
-          evolve { creates(built) { |_| new }; on(used); on(closed) }
-        })
-        const_set("Build#{name}", Class.new(Pinky::Operation) { creates kind; emits built; define_method(:decide) { |_input| [built.new] } })
-        const_set("Close#{name}", Class.new(Pinky::Operation) { changes kind; emits closed; define_method(:decide) { |_, _| [closed.new] } })
-        count = :"#{change.downcase}_count"
-        const_set(change, Class.new(Pinky::Operation) {
-          changes kind
-          emits used
-          input { field count, Integer }
-          requires("there are few", refusal: :full) { |_, input| input.public_send(count) < 3 }
-          define_method(:decide) { |_, _| [used.new] }
-        })
-        const_set(close, Class.new(Pinky::Operation) { changes kind; emits closed; define_method(:decide) { |_, _| [closed.new] } })
-      end
-      renames = { Look: look, Paint: { door_id: :thing }, Clean: { car_id: :thing } }
-      all = [:Look, *parts].map { |name| [const_get(name), renames.fetch(name, {})] }
-      const_set(:Run, Class.new(Pinky::Flow) { all.each { |one, names| part one, **names } })
-      extend Pinky::Module
-      exposes :make_quote, :build_door, :build_car, :close_door, :close_car, :run
-    end
-  end
-
-  ShipBill, BillShip, PaintClean, CleanPaint, ShutLock, LockShut =
-    [%i[Ship Bill], %i[Bill Ship], %i[Paint Clean], %i[Clean Paint], %i[Shut Lock], %i[Lock Shut]].map { |parts| asking(parts) }
-  # `Bill` and `Tax` ask for the same rate, so only the first of them can refuse it. `Tax` still refuses the other value.
-  BillPackTax, PackBillTax = [%i[Bill Pack Tax], %i[Pack Bill Tax]].map { |parts| asking(parts) }
-  BillShipLooser, BillShipTighter, ShipBillLooser = asking(%i[Bill Ship], least: 3, most: 12), asking(%i[Bill Ship], least: 6, most: 9), asking(%i[Ship Bill], least: 3, most: 12)
-  # At least 5 and at most 5: one number, and two things asked.
-  ShipBillFive, BillShipFive = [%i[Ship Bill], %i[Bill Ship]].map { |parts| asking(parts, most: 5) }
-  LeastPack, PackLeast, WholePack, PackWhole = [%i[Least Pack], %i[Pack Least], %i[Whole Pack], %i[Pack Whole]].map { |parts| asking(parts) }
-  OtherRate = asking(%i[Ship], look: { rate: :other, other: :rate })
-  ShipAlone = asking(%i[Ship])
-
   # A flow of `Take`, whose guards are `names` of GUARDS, and `Leave`, which has none.
   def self.guarded_part(names)
     Module.new do
@@ -369,13 +270,6 @@ class ContractTest < Minitest::Test
     end
   end
 
-  Shop = shop
-  ShopThatAnswersTheRate = shop(rate: [:rate])
-  ShopOfTwo = shop(most: 2)
-  ShopOfTwenty = shop(most: 20)
-  ShopThatSettles = shop(level: { accept: :searched, because: "it is only a trial" }, rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
-  ShopThatIsUnfollowed = shop(rule: proc { |order| order.units >= 1 && order.units.bit_length < 64 })
-
   # A note that is only created, with a revision of 1. The steps of these rules are proved, and only a sample can show that
   # one is false: "0" does for the first rule, and nothing does for the second.
   def self.note(level: { accept: :searched, because: "it is only a trial" }, &rule)
@@ -414,109 +308,6 @@ class ContractTest < Minitest::Test
 
     class Printer < Pinky::Aggregate
       WIDTH = 2
-    end
-  end
-
-  # A door that is shut only while it is open.
-  module Doors
-    extend Pinky::Module
-    exposes :build, :shut
-
-    class Built < Pinky::Event; end
-    class Closed < Pinky::Event; end
-
-    class Door < Pinky::Aggregate
-      machine :status, refusal: :wrong_status do
-        on Built, to: :open
-        on Closed, from: :open, to: :shut, refusal: :shut_already
-      end
-
-      evolve do
-        creates(Built) { |_| new }
-        on Closed
-      end
-    end
-
-    class Build < Pinky::Operation
-      creates Door
-      emits Built
-      def decide(_input) = [Built.new]
-    end
-
-    class Shut < Pinky::Operation
-      changes Door
-      emits Closed
-      def decide(_door, _input) = [Closed.new]
-    end
-  end
-
-  # Bookmarks name a door by a plain id, which may be of another kind. `Twice` paints the door of a bookmark two times,
-  # and `Fresh` one that it builds.
-  module Paints
-    extend Pinky::Module
-    exposes :keep, :build, :twice, :again, :fresh
-    exposes :follow, :paint, to: :flows
-
-    class Kept < Pinky::Event
-      field :door_id, Pinky::Id
-    end
-    class Built < Pinky::Event; end
-    class Painted < Pinky::Event; end
-
-    class Bookmark < Pinky::Aggregate
-      field :door_id, Pinky::Id
-      evolve { creates(Kept) { |event| new(door_id: event.door_id) } }
-    end
-
-    class Door < Pinky::Aggregate
-      field :coats, Integer
-      invariant("a door has at most three coats", refusal: :too_thick) { |door| door.coats <= 3 }
-      evolve do
-        creates(Built) { |_| new(coats: 0) }
-        on(Painted) { |door, _| door.with(coats: door.coats + 1) }
-      end
-    end
-
-    class Keep < Pinky::Operation
-      creates Bookmark
-      emits Kept
-      input { field :door_id, Pinky::Id }
-      def decide(input) = [Kept.new(door_id: input.door_id)]
-    end
-
-    class Build < Pinky::Operation
-      creates Door
-      emits Built
-      def decide(_input) = [Built.new]
-    end
-
-    class Follow < Pinky::Operation
-      reads Bookmark
-      answers :door_id
-    end
-
-    class Paint < Pinky::Operation
-      changes Door
-      emits Painted
-      requires("there is room for a coat", refusal: :too_thick) { |door, _input| door.coats < 3 }
-      def decide(_door, _input) = [Painted.new]
-    end
-
-    class Twice < Pinky::Flow
-      part Follow
-      part Paint
-      part Paint
-    end
-
-    class Again < Pinky::Flow
-      part Paint
-      part Paint
-    end
-
-    class Fresh < Pinky::Flow
-      part Build
-      part Paint
-      part Paint
     end
   end
 
@@ -617,6 +408,14 @@ class ContractTest < Minitest::Test
     unknown = known.with(proof: known.proof.with(levels: levels.with(rules: levels.rules.map { |rule| rule.with(level: :blessed) })))
 
     assert_match(/:blessed, a level this version of Pinky doesn't know.*\nNext: /, assert_raises(Contract::NotPassed) { Contract.write([unknown]) }.message)
+  end
+
+  # The tests that take saved levels rest on it too: a module that gets a rule can't pass for one without.
+  def test_a_rule_that_the_check_has_no_level_for_is_refused
+    known = check_with_saved_levels(Shop)
+    none = known.with(proof: known.proof.with(levels: known.proof.levels.with(rules: [])))
+
+    assert_match(/\Athe check has no level for a rule of ContractTest::Shop::Order\.\nNext: /, assert_raises(ArgumentError) { Contract.write([none]) }.message)
   end
 
   def test_levels_that_rest_on_another_search_are_refused
@@ -1002,17 +801,17 @@ class ContractTest < Minitest::Test
   end
 
   def test_an_operation_lists_its_own_id_among_its_inputs_and_the_status_it_needs
-    shut = call(contract(Doors), "shut")
+    shut = call(contract_with_saved_levels(Doors), "shut")
 
     assert_equal [["door_id", "Pinky::Id", "ContractTest::Doors::Door"]], shut.inputs.map { |input| [input.name, input.type, input.of] }
     assert_equal %w[invalid_input not_found shut_already], shut.refusals
     assert_equal [["the door's status allows it", ["open"]]], shut.guards.map { |guard| [guard.sentence, guard.statuses] }
-    assert_equal %w[invalid_input], call(contract(Doors), "build").refusals
+    assert_equal %w[invalid_input], call(contract_with_saved_levels(Doors), "build").refusals
   end
 
   # #149: the caller's `rate` is used, until the look-up answers one.
   def test_a_flow_says_where_each_input_of_its_parts_comes_from
-    before, after = [Shop, ShopThatAnswersTheRate].map { |mod| call(contract(mod), "checkout") }
+    before, after = [Shop, ShopThatAnswersTheRate].map { |mod| call(contract_with_saved_levels(mod), "checkout") }
     rate = ->(flow) { flow.parts.last.takes.find { |taken| taken.name == "rate" } }
 
     assert_equal ["caller", "rate", nil, nil], rate[before].deconstruct_keys(%i[from input part answer]).values
@@ -1024,19 +823,19 @@ class ContractTest < Minitest::Test
 
   # RFC 0019: each value that the flow answers comes from the last part that gave it.
   def test_a_flow_says_where_each_of_its_answers_comes_from
-    answered = ->(mod, name) { call(contract(mod), name).answered.map { |taken| [taken.name, taken.from.split("::").last, taken.input || [taken.part, taken.answer]] } }
+    answered = ->(mod, name) { call(contract_with_saved_levels(mod), name).answered.map { |taken| [taken.name, taken.from.split("::").last, taken.input || [taken.part, taken.answer]] } }
 
     assert_equal [["merchant", "Lookup", [1, "merchant"]], ["order_id", "Place", [2, "order_id"]]], answered[Shop, "checkout"]
     # `Paint` answers the id it was given: the caller's, a bookmark's, or the one that `Build` made.
     assert_equal [["door_id", "caller", "door_id"]], answered[Paints, "again"]
     assert_equal [["door_id", "Follow", [1, "door_id"]]], answered[Paints, "twice"]
     assert_equal [["door_id", "Build", [1, "door_id"]]], answered[Paints, "fresh"]
-    assert_nil call(contract(Paints), "build").answered
+    assert_nil call(contract_with_saved_levels(Paints), "build").answered
   end
 
   # RFC 0019: a part that changes an aggregate acts on the id it is given, and only one that creates gives a new one.
   def test_an_id_that_a_part_changes_keeps_the_place_it_came_from
-    contract = contract(Paints)
+    contract = contract_with_saved_levels(Paints)
     source = ->(name) { call(contract, name).parts.last.takes.map { |taken| [taken.from.split("::").last, taken.input || [taken.part, taken.answer]] } }
 
     assert_equal [["caller", "door_id"]], source["again"]
@@ -1076,7 +875,7 @@ class ContractTest < Minitest::Test
         given = from == :event ? { asked: most } : { region_id: mod.open(asked: most).value[:region_id] }
         mod.checkout(**given).refusal&.code
       end
-      listed = call(contract(mod), "checkout").refusals
+      listed = call(contract_with_saved_levels(mod), "checkout").refusals
       found = from == :event ? [] : ["not_found"]
 
       assert_equal [*(:invalid_input if most > 30)], [*code], mod.name
@@ -1089,8 +888,8 @@ class ContractTest < Minitest::Test
   def test_a_source_that_goes_past_the_limits_of_a_later_part_breaks
     %i[event field].each do |from|
       before, after = [30, 50].map { |most| RATES.fetch([from, most]) }
-      text = contract(after).to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
-      changes = Contract::Comparison.new(contract(before), Contract.read(text, before.name)).changes
+      text = contract_with_saved_levels(after).to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
+      changes = Contract::Comparison.new(contract_with_saved_levels(before), Contract.read(text, before.name)).changes
 
       assert_includes changes.select { |change| change.kind == :breaking }.map(&:message).join("\n"), "can now refuse with :invalid_input at more points", from
     end
@@ -1105,7 +904,7 @@ class ContractTest < Minitest::Test
   end
 
   # Each module is checked once in a test, which compares it in both directions. Never kept for another test.
-  def declared(mod) = (@declared ||= {})[mod] ||= Contract::Declared.new(mod, check(mod), nil).contract
+  def declared(mod) = (@declared ||= {})[mod] ||= Contract::Declared.new(mod, check_with_saved_levels(mod), nil).contract
 
   def codes(*modules, &call) = modules.map { |mod| Pinky.from_empty { call.call(mod).refusal&.code } }
   def breaking?(changes) = changes.any? { |change| change.kind == :breaking }
@@ -1114,6 +913,8 @@ class ContractTest < Minitest::Test
   def test_guards_of_two_codes_that_change_places_break
     eleven = ->(mod) { mod.make(n: 11) }
     three = ->(mod) { mod.make(n: 3) }
+    # The contract has them in the order they are judged.
+    assert_equal %w[small tiny not_three], call(declared(OverUnitsOver), "make").guards.map(&:sentence)
     # In the second row the list of codes stays the same.
     [[OverUnitsOver, UnitsOverOver], [OverUnitsOver, OverUnitsOverTurned]].each do |before, after|
       assert_equal %i[over units], codes(before, after, &eleven)
@@ -1165,11 +966,11 @@ class ContractTest < Minitest::Test
   end
 
   def test_what_a_part_asks_of_an_answer_is_recorded_only_when_it_could_fail
-    asked = ->(mod) { call(contract(mod), "checkout").parts.last.takes.map { |taken| [taken.min, taken.max] } }
+    asked = ->(mod) { call(contract_with_saved_levels(mod), "checkout").parts.last.takes.map { |taken| [taken.min, taken.max] } }
     assert_equal [[nil, 30], [nil, nil]], asked[From50To30]
     assert_equal [[nil, nil], [nil, nil]], asked[From10To30]
     # A bookmark's id may be of any kind, and the id that `Build` gives is a door's.
-    twice, fresh = %w[twice fresh].map { |name| call(contract(Paints), name).parts.last.takes.first.of }
+    twice, fresh = %w[twice fresh].map { |name| call(contract_with_saved_levels(Paints), name).parts.last.takes.first.of }
     assert_equal ["ContractTest::Paints::Door", nil], [twice, fresh]
   end
 
@@ -1438,7 +1239,7 @@ class ContractTest < Minitest::Test
   end
 
   def test_the_values_that_the_search_tried_for_each_input
-    contract = contract(Shop)
+    contract = contract_with_saved_levels(Shop)
 
     assert_equal [1, 2, 9, 10], input(contract, "checkout", "units").tried
     assert_equal [0, 1, 2, 8, 9], input(contract, "checkout", "rate").tried
@@ -1466,22 +1267,22 @@ class ContractTest < Minitest::Test
   # RFC 0016: a limit that goes from 10 to 2, and then to 20.
   def test_a_value_that_a_limit_no_longer_allows_is_remembered_until_it_is_allowed_again
     under = ->(mod, text) { { mod.name => text.gsub("ContractTest::Shop\"", "#{mod.name}\"").gsub("ContractTest::ShopOfTwo\"", "#{mod.name}\"") } }
-    ten = contract(Shop)
-    two = contract(ShopOfTwo, before: under[ShopOfTwo, ten.to_s])
+    ten = contract_with_saved_levels(Shop)
+    two = contract_with_saved_levels(ShopOfTwo, before: under[ShopOfTwo, ten.to_s])
     units = input(two, "checkout", "units")
     assert_equal [[1, 2], [9, 10]], [units.tried, units.not_allowed]
     # Checked again, it still remembers.
-    assert_equal two, contract(ShopOfTwo, before: { ShopOfTwo.name => two.to_s })
+    assert_equal two, contract_with_saved_levels(ShopOfTwo, before: { ShopOfTwo.name => two.to_s })
 
-    twenty = input(contract(ShopOfTwenty, before: under[ShopOfTwenty, two.to_s]), "checkout", "units")
+    twenty = input(contract_with_saved_levels(ShopOfTwenty, before: under[ShopOfTwenty, two.to_s]), "checkout", "units")
     assert_equal [[1, 2, 19, 20], nil], [twenty.tried, twenty.not_allowed]
     # With no file from before, there is nothing to remember.
-    assert_nil input(contract(ShopOfTwo), "checkout", "units").not_allowed
+    assert_nil input(contract_with_saved_levels(ShopOfTwo), "checkout", "units").not_allowed
   end
 
   # These aren't in a file under app/, so no value is recorded (RFC 0022): written_out_test.rb has those that are.
   def test_every_constant_has_its_name_and_only_one_written_out_under_app_its_value
-    constants = contract(Printers).constants.to_h { |constant| [constant.name, constant.value] }
+    constants = contract_with_saved_levels(Printers).constants.to_h { |constant| [constant.name, constant.value] }
 
     assert_equal %w[BEDS CODES HOTEND_CAP_C NAME NOWHERE Printer::WIDTH RATIO Sizes::MOST], constants.keys
     assert_equal ["not written out in the code"], constants.values.uniq
@@ -1489,14 +1290,14 @@ class ContractTest < Minitest::Test
 
   def test_a_contract_reads_back_as_it_was_written
     [Shop, ShopThatSettles, Doors, Printers].each do |mod|
-      contract = contract(mod)
+      contract = contract_with_saved_levels(mod)
 
       assert_equal contract, Contract.read(contract.to_s, mod.name)
     end
   end
 
   def test_a_level_from_a_later_version_is_read
-    text = contract(Shop).to_s.sub('"level": "proved"', '"level": "blessed"')
+    text = contract_with_saved_levels(Shop).to_s.sub('"level": "proved"', '"level": "blessed"')
 
     assert_equal "blessed", Contract.read(text, Shop.name).rules.first.level
   end
@@ -1511,7 +1312,7 @@ class ContractTest < Minitest::Test
   # What can't be read whole is an error that says what to do, and never a contract with less in it. Each edit is refused
   # for its own reason.
   def test_a_file_that_cannot_be_read_is_an_error
-    text = contract(Shop).to_s
+    text = contract_with_saved_levels(Shop).to_s
     checkout = ->(&edit) { edited(text) { |held| edit[held["calls"][0]] } }
     units = ->(&edit) { checkout.() { |call| edit[call["inputs"][1]] } }
     taken = ->(**more) { checkout.() { |call| call["parts"][1]["takes"][0] = { "name" => "units" }.merge(more.transform_keys(&:to_s)) } }
@@ -1561,7 +1362,7 @@ class ContractTest < Minitest::Test
   # The versions of the json gem differ in what they pass over, and an app has its own. The first three hide a part of the
   # file, and the last comes from another layout.
   def test_a_text_that_pinky_does_not_write_is_an_error_whatever_json_passes_over
-    text = contract(Shop).to_s
+    text = contract_with_saved_levels(Shop).to_s
     rule = text.lines.find { |line| line.include?('"level": "proved"') }.chomp
     { "a second list of rules" => text.sub(/\n\}\n\z/, ",\n  \"rules\": []\n}\n"), "a second list of calls" => text.sub(/\n\}\n\z/, ",\n  \"calls\": []\n}\n"),
       "a second level" => text.sub('"level": "proved"', '"level": "runtime", "level": "proved"'), "a rule in a comment" => text.sub(rule, "/*#{rule}*/"),
@@ -1570,11 +1371,11 @@ class ContractTest < Minitest::Test
       assert_raises(Contract::Unreadable, what) { Contract.read(bytes, Shop.name) }
     end
     # Git on Windows may write the lines so.
-    assert_equal contract(Shop), Contract.read(text.gsub("\n", "\r\n"), Shop.name)
+    assert_equal contract_with_saved_levels(Shop), Contract.read(text.gsub("\n", "\r\n"), Shop.name)
   end
 
   # Else a check would forget what the file remembers.
   def test_a_file_from_before_that_cannot_be_read_stops_the_writing
-    assert_raises(Contract::Unreadable) { contract(Shop, before: { Shop.name => "{}" }) }
+    assert_raises(Contract::Unreadable) { contract_with_saved_levels(Shop, before: { Shop.name => "{}" }) }
   end
 end

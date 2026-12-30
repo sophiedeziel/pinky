@@ -1,0 +1,327 @@
+{
+  "source": "b947dea711782b74eedba8bc2bebe1032f58cb5b3f12309e66b4f10f288bf2b4",
+  "levels": {
+    "ContractTest::Shop": [
+      [
+        "ContractTest::Shop::Order",
+        "an order has units",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShopThatAnswersTheRate": [
+      [
+        "ContractTest::ShopThatAnswersTheRate::Order",
+        "an order has units",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShopOfTwo": [
+      [
+        "ContractTest::ShopOfTwo::Order",
+        "an order has units",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShopOfTwenty": [
+      [
+        "ContractTest::ShopOfTwenty::Order",
+        "an order has units",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShopThatSettles": [
+      [
+        "ContractTest::ShopThatSettles::Order",
+        "an order has units",
+        "searched",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShipBill": [
+      [
+        "ContractTest::ShipBill::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::ShipBill::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::BillShip": [
+      [
+        "ContractTest::BillShip::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::BillShip::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::PaintClean": [
+      [
+        "ContractTest::PaintClean::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::PaintClean::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::CleanPaint": [
+      [
+        "ContractTest::CleanPaint::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::CleanPaint::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShutLock": [
+      [
+        "ContractTest::ShutLock::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::ShutLock::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::LockShut": [
+      [
+        "ContractTest::LockShut::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::LockShut::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::BillPackTax": [
+      [
+        "ContractTest::BillPackTax::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::BillPackTax::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::PackBillTax": [
+      [
+        "ContractTest::PackBillTax::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::PackBillTax::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::BillShipLooser": [
+      [
+        "ContractTest::BillShipLooser::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::BillShipLooser::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::BillShipTighter": [
+      [
+        "ContractTest::BillShipTighter::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::BillShipTighter::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShipBillLooser": [
+      [
+        "ContractTest::ShipBillLooser::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::ShipBillLooser::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShipBillFive": [
+      [
+        "ContractTest::ShipBillFive::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::ShipBillFive::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::BillShipFive": [
+      [
+        "ContractTest::BillShipFive::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::BillShipFive::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::LeastPack": [
+      [
+        "ContractTest::LeastPack::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::LeastPack::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::PackLeast": [
+      [
+        "ContractTest::PackLeast::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::PackLeast::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::WholePack": [
+      [
+        "ContractTest::WholePack::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::WholePack::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::PackWhole": [
+      [
+        "ContractTest::PackWhole::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::PackWhole::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::OtherRate": [
+      [
+        "ContractTest::OtherRate::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::OtherRate::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::ShipAlone": [
+      [
+        "ContractTest::ShipAlone::Car",
+        "the machine status",
+        "proved",
+        "proved"
+      ],
+      [
+        "ContractTest::ShipAlone::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::Doors": [
+      [
+        "ContractTest::Doors::Door",
+        "the machine status",
+        "proved",
+        "proved"
+      ]
+    ],
+    "ContractTest::Paints": [
+      [
+        "ContractTest::Paints::Door",
+        "a door has at most three coats",
+        "proved",
+        "proved"
+      ]
+    ]
+  }
+}
