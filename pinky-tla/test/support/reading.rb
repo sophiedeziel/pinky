@@ -34,7 +34,7 @@ module Reading
 
   def definition(spec, name) = spec.root.definitions.find { |one| one.name == name }
 
-  # Reads a spec with this body, through a real SANY.
+  # Reads a spec with this body, from what a real SANY answered (RecordedJava).
   def read(java, body, start: "EXTENDS Integers, Sequences, FiniteSets, TLC\nVARIABLES x, y")
     write("Ferry.tla", "---- MODULE Ferry ----\n#{start}\n#{body}\n====\n")
     TLA::Reader.new(java).read(path("Ferry.tla"))
