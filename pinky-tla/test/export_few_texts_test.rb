@@ -11,7 +11,7 @@ class ExportFewTextsTest < Minitest::Test
   # Mall::Leave uses a ride and ends a visit, so Desk has half of it. Passes issues passes by itself, each with a holder and a salt.
   ISSUED = {
     "    part Passes::CheckPass\n    part Desk::CheckTill\n" => "    part Passes::UseRide\n",
-    "exposes :top_up\n" => "exposes :issue_pass\n  def self.right?(input) = [input.salt].max_by(&:hash) != input.holder\n  def self.fine?(holder) = [holder].max_by(&:hash) == holder\n",
+    "exposes :top_up\n" => "exposes :issue_pass\n  def self.right?(input) = [input.salt].max_by(&:hash) != input.holder\n  def self.fine?(holder) = [holder].max_by(&:hash) == holder\n  def self.kept = (@kept ||= [])\n  def self.known?(holder) = [holder].max_by(&:hash) != kept.last\n",
     "class PassSold < Pinky::Event; end" => "class PassSold < Pinky::Event; field :holder, String; field :salt, String; end",
     "    field :rides, Integer\n    invariant" => "    field :rides, Integer\n    field :holder, String\n    field :salt, String\n    invariant",
     "{ |_event| new(rides: 1) }" => "{ |event| new(rides: 1, holder: event.holder, salt: event.salt) }",
@@ -81,8 +81,12 @@ class ExportFewTextsTest < Minitest::Test
     alone = desk(guard("Passes.fine?(input.holder)"))
 
     assert_equal [%w[a b], %w[a]], [values(alone, HOLDER), values(alone, SALT)]
-    # What a helper reads from elsewhere isn't seen. The .cfg names the text, so a person can give it more.
-    assert_match(/^\\\*   #{SALT}: only "a"$/, alone.cfg)
+    # This helper compares the holder with a salt that the app kept somewhere else. That isn't seen, so the salt has one text here, and
+    # the .cfg names it, so that a person can give it more.
+    elsewhere = desk(guard("Passes.known?(input.holder)"))
+
+    assert_equal [%w[a b], %w[a]], [values(elsewhere, HOLDER), values(elsewhere, SALT)]
+    assert_match(/^\\\*   #{SALT}: only "a"$/, elsewhere.cfg)
     # A block that nobody can tell it of leaves two for every text.
     unsure = desk(guard("Passes.fine?(input.holder) && [1].all? { |one, two = 1| two }"))
 
