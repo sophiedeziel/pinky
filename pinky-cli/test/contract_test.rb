@@ -410,6 +410,14 @@ class ContractTest < Minitest::Test
     assert_match(/:blessed, a level this version of Pinky doesn't know.*\nNext: /, assert_raises(Contract::NotPassed) { Contract.write([unknown]) }.message)
   end
 
+  # The tests that take saved levels rest on it too: a module that gets a rule can't pass for one without.
+  def test_a_rule_that_the_check_has_no_level_for_is_refused
+    known = check_with_saved_levels(Shop)
+    none = known.with(proof: known.proof.with(levels: known.proof.levels.with(rules: [])))
+
+    assert_match(/\Athe check has no level for a rule of ContractTest::Shop::Order\.\nNext: /, assert_raises(ArgumentError) { Contract.write([none]) }.message)
+  end
+
   def test_levels_that_rest_on_another_search_are_refused
     wider = Internal::Search.run(Shop, bounds: BOUNDS.with(steps: 3))
 
@@ -905,6 +913,8 @@ class ContractTest < Minitest::Test
   def test_guards_of_two_codes_that_change_places_break
     eleven = ->(mod) { mod.make(n: 11) }
     three = ->(mod) { mod.make(n: 3) }
+    # The contract has them in the order they are judged.
+    assert_equal %w[small tiny not_three], call(declared(OverUnitsOver), "make").guards.map(&:sentence)
     # In the second row the list of codes stays the same.
     [[OverUnitsOver, UnitsOverOver], [OverUnitsOver, OverUnitsOverTurned]].each do |before, after|
       assert_equal %i[over units], codes(before, after, &eleven)
