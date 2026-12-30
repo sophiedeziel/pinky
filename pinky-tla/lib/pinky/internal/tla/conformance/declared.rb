@@ -275,6 +275,7 @@ module Pinky
 
             # The parts that the new value of a variable rests on, through the names of its LETs. One whose records are only read for what
             # another part is given isn't stored, so of a part only the records that it starts from are followed.
+            # It finds a part that the new value doesn't use at all, and not one whose effect is undone after it.
             def stored(action)
               nodes = @text.nodes(action)
               named = nodes.flat_map(&:definitions).to_h { |one| [one.name, one.body] }
