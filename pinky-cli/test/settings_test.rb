@@ -314,7 +314,7 @@ class SettingsTest < Minitest::Test
   def test_psych_is_loaded_only_for_a_file_with_something_in_it
     Dir.mktmpdir do |folder|
       Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
-      script = 'require "pinky-cli"; at_exit { puts "psych: #{$LOADED_FEATURES.grep(/psych/).any?}, #{defined?(Date)}" }; exit Pinky::Internal::CLI.run(ARGV)'
+      script = 'require "pinky-cli"; at_exit { puts "psych: #{$LOADED_FEATURES.any? { |file| File.basename(file) == "psych.rb" }}, #{defined?(Date)}" }; exit Pinky::Internal::CLI.run(ARGV)'
       [[nil, false, "check"], ["", false, "check"], ["search:\n  steps: 3\n", true, "check"], ["search:\n  steps: 3\n", true, "explain"]].each do |text, loaded, command|
         File.write(File.join(folder, "ferry/pinky.yml"), text) if text
         out, err, status = Open3.capture3(*RUBY, "-e", script, command, chdir: File.join(folder, "ferry"))
