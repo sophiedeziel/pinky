@@ -108,7 +108,7 @@ module Pinky
         end
         # A compiled extension is read without being compiled here.
         read.merge($LOADED_FEATURES - loaded)
-        [result, read.first, changed]
+        [result, read.first&.then { |file| Layout.utf8(file) }, changed]
       end
 
       # Why there is no answer after `file` was read, or with nil after Integer or String changed.

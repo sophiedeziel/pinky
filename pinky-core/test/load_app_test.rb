@@ -757,4 +757,18 @@ class LoadAppTest < Minitest::Test
     open_module "app/limits/events.rb", "Limits", ""
     assert_refused(/no module can be called Limits/, "move the file")
   end
+
+  # Ruby then gives the names in a folder in another encoding than the folder's path (#306).
+  def test_a_file_with_an_accent_loads_and_is_named_under_the_locale_c
+    @folder = File.join(@folder, "caf\u00e9").tap { |inside| Dir.mkdir(inside) }
+    ferry
+    env = { "LC_ALL" => "C" }
+    open_module "app/passes/operations/r\u00e9gler.rb", "Passes", "class R\u00e9gler < Pinky::Operation\n  reads Pass\n  answers :rides_left\nend\n"
+    write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
+    out, status = Open3.capture2e(env, RbConfig.ruby, "-I#{LIB}", "-e", "require './app'", chdir: @folder)
+    assert_predicate status, :success?, out
+
+    write "app/passes/operations/\u00e9t\u00e9.rb", ""
+    assert_refused(%r{\Aapp/passes/operations/\u00e9t\u00e9\.rb doesn't define }, /or remove the file/, env:)
+  end
 end

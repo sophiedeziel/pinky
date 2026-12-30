@@ -35,7 +35,14 @@ module Pinky
       end
 
       def initialize(folder)
-        @folder = File.expand_path(folder)
+        @folder = Layout.utf8(File.expand_path(folder))
+      end
+
+      # A path in UTF-8. Ruby gives some paths in the encoding of the locale, and it can't join or compare two paths that have
+      # an accent and different encodings (#306). A path that isn't UTF-8 stays as it is.
+      def self.utf8(path)
+        utf8 = path.dup.force_encoding(Encoding::UTF_8)
+        utf8.valid_encoding? ? utf8 : path
       end
 
       # The modules of the apps loaded so far, each one with its file under app/, in the order they were loaded. pnk reads
@@ -44,6 +51,7 @@ module Pinky
 
       # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
       def self.made(mod, file)
+        file = utf8(file)
         folder = loaded
         folder ? check_module(mod, [file], folder) : (unchecked[mod] ||= []) << file
       end
@@ -84,7 +92,8 @@ module Pinky
         name = found.name
         return unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
 
-        Object.const_source_location(name)&.first
+        file = Object.const_source_location(name)&.first
+        utf8(file) if file
       end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
@@ -101,10 +110,10 @@ module Pinky
 
         # Another name for a class of the app adds nothing.
         own = found.to_s
-        return if own != "#{mod}::#{constant}" && Object.const_source_location(own)&.first.to_s.start_with?("#{folder}/app/")
+        return if own != "#{mod}::#{constant}" && utf8(Object.const_source_location(own)&.first.to_s).start_with?("#{folder}/app/")
 
         file, = mod.const_source_location(constant, false)
-        Internal.misdeclared "#{file.to_s.delete_prefix("#{folder}/")} adds #{mod}::#{constant}, #{kind.one}, " \
+        Internal.misdeclared "#{utf8(file.to_s).delete_prefix("#{folder}/")} adds #{mod}::#{constant}, #{kind.one}, " \
                              "after the app was loaded, so nothing checks its place",
                              "move it to #{place(kind, mod.to_s, constant.name)}."
       end
@@ -138,7 +147,7 @@ module Pinky
 
       # Every file under `inside`, but for hidden ones.
       def files(inside)
-        Dir.children("#{@folder}/#{inside}").sort.flat_map do |name|
+        Dir.children("#{@folder}/#{inside}").map { |name| Layout.utf8(name) }.sort.flat_map do |name|
           next [] if name.start_with?(".")
 
           path = "#{inside}/#{name}"
@@ -191,7 +200,7 @@ module Pinky
 
       # The file that Ruby's line is in, which is another one when `source` required it.
       def failed_in(source, error)
-        file = error.backtrace&.first.to_s[/\A(.+?):\d+/, 1]
+        file = Layout.utf8(error.backtrace&.first.to_s)[/\A(.+?):\d+/, 1]
         root = "#{File.realpath(@folder)}/"
         file&.start_with?(root) ? file.delete_prefix(root) : source.path
       end

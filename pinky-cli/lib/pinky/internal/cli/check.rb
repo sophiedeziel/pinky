@@ -92,7 +92,7 @@ module Pinky
         end
 
         # The app's own files by their paths from its folder, as when it doesn't load.
-        def self.short(text) = text.gsub("#{App.folder}/", "")
+        def self.short(text) = App.text(text).gsub("#{App.folder}/", "")
 
         # Loads the app, and what only the commands that check it need, before they listen for files.
         def self.load_app

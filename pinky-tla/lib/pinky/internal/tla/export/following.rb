@@ -176,7 +176,7 @@ module Pinky
           end
 
           # A place in the app's code, from its folder.
-          def written(place) = place.to_s.delete_prefix("#{@folder}/")
+          def written(place) = Layout.utf8(place.to_s).delete_prefix("#{@folder}/")
 
           private
 
@@ -261,7 +261,7 @@ module Pinky
             case outcome
             when Prover::Returned then OUTSIDE.equal?(outcome.value) ? IMPOSSIBLE : result.call(outcome.value)
             when Prover::Raised
-              line = outcome.error.backtrace.to_a.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
+              line = outcome.error.backtrace.to_a.map { |frame| Layout.utf8(frame) }.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
               said = outcome.error.message.lines.first.to_s.strip
               Unfollowed.new(where: written(line || place), reason: "it fails there, with #{outcome.error.class}: #{said}")
             else unfollowed(outcome, place)
@@ -269,7 +269,7 @@ module Pinky
           end
 
           def unfollowed(gap, place)
-            Unfollowed.new(where: written(gap.location.start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)
+            Unfollowed.new(where: written(Layout.utf8(gap.location).start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)
           end
 
           # The tree without the answers that no value gives.
