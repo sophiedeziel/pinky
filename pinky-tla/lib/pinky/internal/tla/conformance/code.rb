@@ -24,6 +24,14 @@ module Pinky
           # The names of every flow of the app, as the spec would write them.
           def flows = @flows ||= @modules.flat_map { |mod| Connection.classes(mod) }.select { |one| one < Pinky::Flow }.map { |one| called(one) }
 
+          # The operations of the app that change a record of this aggregate, and the flows that do so in two parts or more, as the spec would write them.
+          def changing(kind) = operations.values.select { |one| one.verb == :changes && one.aggregate == kind }
+
+          def twice(kind)
+            all = @modules.flat_map { |mod| Connection.classes(mod) }.select { |one| one < Pinky::Flow }
+            all.select { |flow| flow.parts.count { |part| part.operation.verb == :changes && part.operation.aggregate == kind } > 1 }.map { |flow| called(flow) }
+          end
+
           # The aggregates of the code that the spec has the records of, each with its variable.
           def kinds
             @kinds ||= begin

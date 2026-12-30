@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "pinky/internal/tla/conformance/ensures"
+require "pinky/internal/tla/conformance/promises"
 require_relative "support/exported"
 
 # Postconditions in support/specs/ensures against the app below. The spec is its own export, and then each case under the name that it takes
@@ -97,8 +97,8 @@ class EnsuresTest < Minitest::Test
 
   def compare(*cases, changes: {})
     modules = app(APP, changes)
-    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Ensures.of(spec(*cases), modules, folder: SPECS, solver:) }
-    rows.to_h { |row| [row.name, row] }
+    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:) }
+    rows.select { |row| row.name.end_with?("_ensures") || row.name == "Step" }.to_h { |row| [row.name, row] }
   end
 
   def board(name, **) = compare("Board_ensures__#{name}", **).fetch("Board_ensures")
@@ -119,7 +119,7 @@ class EnsuresTest < Minitest::Test
   def test_a_mistake_at_ten_that_no_tried_value_shows
     row = board("right", changes: { "[Boarded.new(passengers: input.passengers)]" => "[Boarded.new(passengers: input.passengers == 10 ? 0 : input.passengers)]" })
     assert_equal :open, row.status
-    assert_match(/\Aan accepted call breaks it, .*input passengers 10.*in the status boarding\. No run is known to reach it\z/, row.reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*input passengers 10.*in the status boarding\. No run is known to reach it\z/, row.reasons.first)
     assert_equal :untold, row.checks_nothing
   end
 
@@ -129,14 +129,14 @@ class EnsuresTest < Minitest::Test
     rows = compare("Schedule_ensures__wrong", "Depart_ensures__wrong")
     assert_equal %i[open open], rows.values.map(&:status)
     # From nothing, so the values are a run.
-    assert_match(/\Aan accepted call breaks it, .*input capacity 10[^.]*\z/, rows.fetch("Schedule_ensures").reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*input capacity 10[^.]*\z/, rows.fetch("Schedule_ensures").reasons.first)
   end
 
   # Boarding is right from the first status, and only from the second one does a call break it.
   def test_every_status_that_a_call_can_start_from_is_tried
     row = board("no_premise_state", changes: { "on Boarded, from: :boarding" => "on Boarded, from: :boarding\n      on Boarded, from: :departed" })
     assert_equal :open, row.status
-    assert_match(/\Aan accepted call breaks it, .*in the status departed/, row.reasons.first)
+    assert_match(/\Aan accepted call of Crossings::\w+ breaks it, .*in the status departed/, row.reasons.first)
   end
 
   # Such a row never reads "proved" (#172), and #183 reads the field.
@@ -189,20 +189,117 @@ class EnsuresTest < Minitest::Test
     assert_match(/Pinky can't follow it: Ruby raises a TypeError.*crossings\.rb:/, row.reasons.join)
   end
 
-  # One walk serves several checks, and each says what it finds by itself.
-  def test_one_walk_answers_each_check
-    operation = app(APP).last.const_get(:Board)
-    aboard = ->(state, step) { state.at(step.id).at("aboard") }
-    checks = [
-      ->(step) { aboard.call(step.after, step) > aboard.call(step.before, step) },
-      ->(step) { step.values.fetch(:passengers) < 20 },
-      ->(step) { step.values.fetch(:passengers) != 3 || raise(TLA::Evaluator::Unevaluated.new("nothing", unit: "Crossings", line: 7)) }
-    ].map { |holds| TLA::Conformance::Steps::Check.new(premises: [], holds: ->(_, step) { holds.call(step) }) }
-    found = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Steps.new(EnsuresTest.recorded, solver).follow(operation, checks) }
+  UNREADABLE = {
+    "number" => /the spec has no value there: .*where TLA\+ needs TRUE or FALSE/, "text" => /the spec has no value there: .*where TLA\+ needs TRUE or FALSE/,
+    "inside" => /the spec has no value there: .*where TLA\+ needs TRUE or FALSE/, "mixed" => /the spec has no value there/, "divides" => /the spec has no value there: \\div/,
+    "no_arm" => /a CASE of which no arm holds/, "sets" => /Pinky can't follow it/
+  }.freeze
 
-    assert_equal [[], nil], [found[0].reasons, found[0].checks_nothing]
-    assert_match(/an accepted call breaks it, .*input passengers 20/, found[1].reasons.first)
-    assert_equal ["the spec has no value there: nothing, at Crossings.tla:7"], found[2].reasons
-    assert_equal 1, found.map(&:paths).uniq.size
+  # A row without what the walk cost, which is shared. Each comparison loads the app again, so its rules are told by their sentences.
+  def whole(row) = row.with(paths: 0, rests_on: row.rests_on.map(&:sentence))
+  def alone(name) = whole(compare(name).fetch(name[/\A.+(?=__)/]))
+
+  # Nothing goes wrong here, so what the shared walk finds is what counts. One check can split a path of the other, which then has more
+  # examples of the same break.
+  def test_a_postcondition_and_a_rule_about_a_step_say_together_what_they_say_alone
+    %w[right off_by_one].product(%w[right broken]).each do |post, step|
+      names = ["Board_ensures__#{post}", "Step__#{step}"]
+      rows = compare(*names)
+      together = [whole(rows.fetch("Board_ensures")), whole(rows.fetch("Step"))]
+      kinds = ->(row) { row.with(reasons: row.reasons.map { |one| one.sub(/for example with .*?(?=, in the status)/, "") }.uniq) }
+      assert_equal names.map { |name| kinds.call(alone(name)) }, together.map(&kinds), names.join(" and ")
+    end
+  end
+
+  # chirp's, on #391: all that is asked of an operation shares a walk, and what can't be read says nothing of the rest.
+  def test_a_rule_about_a_step_that_can_not_be_read_leaves_only_its_own_row_open
+    right = alone("Board_ensures__right")
+    wrong = alone("Board_ensures__off_by_one")
+    assert_equal %i[done open], [right.status, wrong.status]
+    UNREADABLE.each do |name, reason|
+      rows = compare("Board_ensures__right", "Step__#{name}")
+      assert_equal right, whole(rows.fetch("Board_ensures")), name
+      assert_equal [:open, :untold], rows.fetch("Step").then { |row| [row.status, row.checks_nothing] }, name
+      assert_match(reason, rows.fetch("Step").reasons.join("; "), name)
+      assert_equal wrong, whole(compare("Board_ensures__off_by_one", "Step__#{name}").fetch("Board_ensures")), name
+    end
+  end
+
+  def test_a_postcondition_that_can_not_be_read_leaves_only_its_own_row_open
+    right = alone("Step__right")
+    broken = alone("Step__broken")
+    assert_equal [:done, nil, :open], [right.status, right.checks_nothing, broken.status]
+    %w[number inside mixed divides sets].each do |name|
+      rows = compare("Step__right", "Board_ensures__bad_#{name}")
+      assert_equal right, whole(rows.fetch("Step")), name
+      assert_equal [:open, :untold], rows.fetch("Board_ensures").then { |row| [row.status, row.checks_nothing] }, name
+      assert_match(UNREADABLE.fetch(name), rows.fetch("Board_ensures").reasons.join("; "), name)
+      assert_equal broken, whole(compare("Step__broken", "Board_ensures__bad_#{name}").fetch("Step")), name
+    end
+  end
+
+  # One walk serves everything that is asked of an operation, and each check says what it finds by itself.
+  def test_one_walk_answers_each_check
+    aboard = ->(state, step) { state.at(step.id).at("aboard") }
+    grows = ->(step) { aboard.call(step.after, step) > aboard.call(step.before, step) }
+    few = ->(step) { step.values.fetch(:passengers) < 20 }
+    no_value = ->(step) { step.values.fetch(:passengers) != 3 || raise(TLA::Evaluator::Unevaluated.new("nothing", unit: "Crossings", line: 7)) }
+    all, paths = follow(grows, few, no_value)
+    assert_equal [], all[0].reasons
+    assert_match(/an accepted call of Crossings::Board breaks it, .*input passengers 20/, all[1].reasons.first)
+    assert_equal ["the spec has no value there: nothing, at Crossings.tla:7"], all[2].reasons
+    assert_equal follow(grows).last, follow(grows, grows).last
+    assert_operator paths, :>, 0
+
+    # What Pinky can't follow in one of them says nothing of the others.
+    all, = follow(grows, ->(step) { step.values.fetch(:passengers).to_s.length > 5 })
+    assert_equal [], all[0].reasons
+    assert_match(/Pinky can't follow it/, all[1].reasons.first)
+  end
+
+  # Whatever a check raises, and whatever Z3 leaves open because of it, the others say what they do alone.
+  def test_what_goes_wrong_in_one_check_says_nothing_of_the_others
+    aboard = ->(state, step) { state.at(step.id).at("aboard") }
+    grows = ->(step) { aboard.call(step.after, step) > aboard.call(step.before, step) }
+    few = ->(step) { step.values.fetch(:passengers) < 20 }
+    alone = [grows, few].map { |one| follow(one).first.fetch(0).reasons }
+    asks = ->(step) { step.values.fetch(:passengers) }
+    { "an error of its own" => ->(step) { asks.call(step) == 7 ? raise(IOError, "closed") : true }, "no error that Ruby rescues by itself" => ->(step) { asks.call(step) == 7 ? raise(NotImplementedError, "later") : true },
+      "a number" => asks, "nothing" => ->(_) {}, "what Z3 leaves open" => ->(step) { asks.call(step) * 3 != 1_234_577 } }.each do |name, bad|
+      all, = follow(grows, bad, few, unsettled: "1234577")
+      assert_equal alone, [all[0].reasons, all[2].reasons], name
+      assert all[0].seen?, name
+      refute_empty all[1].reasons, name
+    end
+  end
+
+  def test_a_text_that_can_not_exist_is_trouble_and_a_copy_starts_without_it
+    path = Pinky::Internal::Prover::Path.new(unknowns: [], conditions: [], outcome: nil)
+    unmade = Object.new.tap { |one| one.define_singleton_method(:unmade?) { |*| true } }
+    Pinky::Internal::Prover::Solver.open do |solver|
+      tally = TLA::Conformance::Tally.new(solver, [])
+      tally.add(path, [unmade], true, [], [])
+      assert_equal [true, false], [tally.trouble?, tally.seen?]
+      refute tally.dup.trouble?
+    end
+  end
+
+  # With `unsettled`, Z3 has no answer to a question that has this in it.
+  def follow(*checks, unsettled: nil)
+    operation = app(APP).last.const_get(:Board)
+    Pinky::Internal::Prover::Solver.open do |solver|
+      if unsettled
+        ask = solver.method(:ask)
+        solver.define_singleton_method(:ask) { |conditions, *rest| conditions.any? { |one| one.to_smt.include?(unsettled) } ? Pinky::Internal::Prover::Unsettled.new(reason: "too hard") : ask.call(conditions, *rest) }
+      end
+      steps = TLA::Conformance::Steps.new(EnsuresTest.recorded, solver)
+      tallies = checks.map do |holds|
+        tally = TLA::Conformance::Tally.new(solver, [])
+        steps.ask(operation, TLA::Conformance::Steps::Check.new(tally:, holds: ->(_, step) { holds.call(step) }))
+        tally
+      end
+      steps.follow
+      [tallies, steps.paths(operation)]
+    end
   end
 end

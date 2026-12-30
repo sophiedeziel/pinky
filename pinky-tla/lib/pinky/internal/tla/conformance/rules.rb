@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "code"
-require_relative "tally"
-require_relative "watching"
+require_relative "steps"
 require_relative "rule_form"
 
 module Pinky
@@ -10,9 +9,8 @@ module Pinky
     module TLA
       module Conformance
         # Each rule of a spec and of its requirements about a state, held against every record that the module's own rules allow (RFC 0016,
-        # "Conformance"). RuleForm says which forms are compared. Every other one has a row that says why it isn't.
-        #
-        #   Prover::Solver.open { |solver| TLA::Conformance::Rules.of(spec, modules, folder: "spec", solver:) } # a Row for each
+        # "Conformance"). And each rule about a step, held against every accepted call that changes a record, and against the records that a step
+        # leaves as they are. RuleForm says which forms are compared. Every other one has a row that says why it isn't. Promises has the rows.
         class Rules
           # `status` is :done, for every record; :open; :not_built, for what the code doesn't have; or :design_only, for what only TLC checks.
           #
@@ -27,26 +25,26 @@ module Pinky
             premise_never_true: "what it says before a => is never true of a record that the module's rules allow, so it checks nothing there",
             untold: "Pinky can't tell whether it checks anything"
           }.freeze
-          private_constant :NOTES
+          STEP_NOTES = {
+            never_false: "no two records at all break it, so it checks nothing",
+            premise_never_true: "what it says before a => is never true of a step, so it checks nothing there",
+            untold: NOTES.fetch(:untold)
+          }.freeze
+          private_constant :NOTES, :STEP_NOTES
 
-          # Raises NoAnswer for a spec that connects in another way than Pinky works out.
-          def self.of(spec, modules, folder:, solver:)
-            Connection.new(spec, modules).asked(folder)
-            new(spec, modules, solver).rows
-          end
-
-          def initialize(spec, modules, solver)
+          def initialize(spec, modules, solver, steps)
             @spec = spec
             @root = spec.root
             @contents = Contents.of(spec)
             @text = Contents::Text.new(spec)
             @code = Code.new(spec, modules)
             @solver = solver
-            @assumed = {}
+            @steps = steps
             @form = RuleForm.new(@text, @code.kinds.transform_values { |kind| kind && [*kind.fields.map(&:name), *kind.machine&.name].map(&:to_s) })
           end
 
-          def rows
+          # A Row for each, or what gives it once the operations have been followed.
+          def asked
             @contents.items.filter_map do |item|
               next unless item.uses.intersect?(%i[rule step_rule run_rule])
 
@@ -66,12 +64,11 @@ module Pinky
             return row(item, :open, left.map { |mark| "a person still has to write #{mark}" }) if left.any?
             return row(item, :design_only, item.marks.map(&:to_s)) if item.marks.any?
             return row(item, :design_only, ["only TLC checks it, since it is about a whole run"]) if item.uses.include?(:run_rule)
-            return row(item, :open, ["Pinky can't compare a rule about a step with the code yet"]) if item.uses.include?(:step_rule)
 
             given = other_requirements unless @text.own?(@text.unit(definition), except: requirements)
             return row(item, :open, [given]) if given
 
-            compare(item, @form.read(definition))
+            item.uses.include?(:step_rule) ? ask(item, @form.read_steps(definition)) : compare(item, @form.read(definition))
           rescue RuleForm::Unlisted => e
             row(item, e.status, ["#{e.message} (#{e.unit}.tla:#{e.line})"])
           end
@@ -114,6 +111,42 @@ module Pinky
             row(item, :done, [], notes: nothing ? [NOTES.fetch(nothing)] : [], checks_nothing: nothing, rests_on: @rests_on.uniq, paths: @paths)
           end
 
+          # A record is changed by one operation at a time, except in a flow that changes it in two parts. A creation has nothing to keep: its record
+          # isn't in DOMAIN before.
+          def ask(item, rules)
+            # escape: Steep reads a pair as a list.
+            checks = [] #: Array[[kind, Steps::Check]]
+            rules.each do |one|
+              holds = lambda do |evaluator, step|
+                evaluator.evaluate(one.body, unit: one.unit.name, before: { one.variable => step.before }, after: { one.variable => step.after }, given: { one.id => step.id })
+              end
+              kind = @code.kinds[one.variable] || raise(ArgumentError, "no aggregate for #{one.variable}")
+              check = Steps::Check.new(tally: Tally.new(@solver, Tally.premises(@text, one.body, one.unit)), holds:)
+              @code.changing(kind).each { |operation| @steps.ask(operation, check) }
+              checks << [kind, check]
+            end
+            -> { found(item, checks) }
+          end
+
+          def found(item, checks)
+            paths = 0
+            reasons = checks.flat_map do |kind, check|
+              name = Export::Names.short(kind)
+              operations = @code.changing(kind)
+              # Before the records that are left alone, which would hide it.
+              idle = "no accepted call changes a #{name}, so nothing was compared" unless check.tally.seen? || check.tally.reasons.any?
+              paths += operations.sum { |one| @steps.paths(one) } + @steps.leave(kind, check)
+              together = @code.twice(kind).map { |flow| "#{flow} changes a #{name} in two parts, and two right steps can break it together. Pinky can't compare that yet (#182)" }
+              [idle, *check.tally.reasons, *together].compact
+            end.uniq
+            rests_on = checks.flat_map { |kind, _| @steps.rests_on(kind) }.uniq
+            return row(item, :open, reasons, rests_on:, paths:) if reasons.any?
+
+            empty = checks.map { |kind, check| @steps.checks_nothing(kind, check) }
+            nothing = STEP_NOTES.keys.find { |why| empty.include?(why) }
+            row(item, :done, [], notes: nothing ? [STEP_NOTES.fetch(nothing)] : [], checks_nothing: nothing, rests_on:, paths:)
+          end
+
           # Why one \A of a rule checks nothing, or nil. What breaks it goes to the reasons.
           def each(one)
             kind = @code.kinds[one.variable] || raise(ArgumentError, "no aggregate for #{one.variable}")
@@ -121,7 +154,7 @@ module Pinky
             tally = Tally.new(@solver, Tally.premises(@text, one.body, one.unit))
             statuses = kind.machine&.statuses || [nil]
             statuses.each do |status|
-              assumed = assumed(kind, status)
+              assumed = @steps.assumed(kind, status)
               @rests_on.concat(assumed.rules)
               state = Proof::Unknowns.new("state", kind.fields)
               follow(evaluator, one, kind, status, state, assumed).each do |path|
@@ -142,9 +175,6 @@ module Pinky
             free = Proof::Limited.new("state", kind.fields)
             tally.checks_nothing(statuses.lazy.map { |status| [follow(evaluator, one, kind, status, free, Proof::Assumed::NOTHING), free.limits(declared: false), [free]] })
           end
-
-          # What the module's rules say of a record, worked out once for all the rules of the spec.
-          def assumed(kind, status) = @assumed[[kind, status]] ||= Proof::Assumed.of(kind, status, @solver)
 
           def follow(evaluator, one, kind, status, state, assumed)
             paths = evaluator.paths(*state.names) do |*integers|

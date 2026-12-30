@@ -17,6 +17,8 @@ module Pinky
             error = outcome.error if outcome.is_a?(Prover::Raised)
             return "the spec has no value there: #{error.message}, at #{error.unit}.tla:#{error.line}" if error.is_a?(Evaluator::Unevaluated)
 
+            return "the spec has no value there: #{error.message}" if error.is_a?(Evaluator::Values::Unclear)
+
             "the code raises #{error.class}: #{error&.message.to_s.lines.first.to_s.strip}"
           end
 

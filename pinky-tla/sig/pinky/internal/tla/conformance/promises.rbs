@@ -1,0 +1,11 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        module Promises
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Rules::Row]
+        end
+      end
+    end
+  end
+end
