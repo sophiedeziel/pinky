@@ -6,6 +6,7 @@ module Pinky
           OPPOSITE: Hash[String, String]
 
           @whole: Expansion
+          @listed: Array[String]?
           @id: Integer
           @record: Integer
           @changes: bool
@@ -13,7 +14,7 @@ module Pinky
           @open: Array[Integer]
           @rules: Array[Integer]
 
-          def initialize: (Expansion whole) -> void
+          def initialize: (Expansion whole, Array[String]? listed) -> void
           def problem: (String part, Spec::Expression variable, Expansion::Place place) -> [Integer, String]?
 
           private

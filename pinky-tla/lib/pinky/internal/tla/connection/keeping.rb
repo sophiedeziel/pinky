@@ -12,8 +12,10 @@ module Pinky
           OPPOSITE = { "<=" => ">", ">" => "<=", "<" => ">=", ">=" => "<", "=" => "#", "#" => "=", "/=" => "=", "\\in" => "\\notin", "\\notin" => "\\in" }.freeze
           private_constant :OPPOSITE
 
-          def initialize(whole)
+          # `listed` are the rules that its .cfg lists, or nil when that isn't known. Nobody checks any other.
+          def initialize(whole, listed)
             @whole = whole
+            @listed = listed
           end
 
           # What is wrong with the _keeps of a part, as [line, problem], or nil. `place` is its module, and `variable` what it is about there.
@@ -51,7 +53,7 @@ module Pinky
               sure, *rest = @whole.node(asked).parts
               rule = rest.size == 1 ? rest.fetch(0) : @whole.number(:operator, "\\/", rest)
             end
-            return "asks for something that isn't a rule of its module" unless @rules.include?(rule)
+            return "asks for something that isn't a rule of its module#{" in the .cfg" if @listed}" unless @rules.include?(rule)
 
             reads = read(rule) or return "asks for more than the fields of the record"
             closed = reads.reject { |field| open?(field, sure) || (@changes && !@fields.key?(field)) }
@@ -106,7 +108,7 @@ module Pinky
 
           # What each rule of the module says of one record, such as Pass_1 == \A pass_id \in DOMAIN pass : …
           def rules(variable, place)
-            place.unit.definitions.map(&:body).select { |body| body.form == :all && about?(body.parts.fetch(0), variable) }
+            place.unit.definitions.select { |one| @listed&.include?(one.name) != false }.map(&:body).select { |body| body.form == :all && about?(body.parts.fetch(0), variable) }
                  .flat_map { |body| conditions(@whole.of(body.parts.fetch(1), place.with(names: { body.value.to_s => @id }))).then { |all| all | [one_of(all)] } }
           end
 

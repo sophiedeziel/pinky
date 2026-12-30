@@ -23,11 +23,11 @@ module Pinky
         private_constant :MOST
 
         # `modules` are those of the app's code: any of them may have a call that changes the records of the spec. It says nothing of
-        # a module that isn't built yet and has no spec.
-        def initialize(spec, modules)
+        # a module that isn't built yet and has no spec. `listed` are the rules that the .cfg of a spec lists, by its name, where that is known.
+        def initialize(spec, modules, listed = {})
           homes = modules.map { |mod| Connection.written(mod) }
           @links = Links.new(spec, homes, Connection.kinds(modules))
-          @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules))
+          @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules), listed)
         end
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.

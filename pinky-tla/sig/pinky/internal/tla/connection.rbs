@@ -21,7 +21,7 @@ module Pinky
         def self.calls: (Array[::Module & Pinky::Module] modules) { (Array[singleton(Pinky::Operation)] operations) -> Array[singleton(Pinky::Operation)] } -> Hash[Calls::Named, Array[Links::Owned]]
         def self.operations: (untyped call) -> Array[singleton(Pinky::Operation)] # escape: an operation, a flow or a listing, which share no type.
 
-        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
+        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, ?Hash[String, Array[String]] listed) -> void
         def check: (String folder) -> void
         def problems: (String folder) -> Array[problem]
         def unchecked: () -> Array[String]

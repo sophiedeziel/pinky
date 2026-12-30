@@ -30,13 +30,16 @@ module Pinky
           end
 
           # The flows of this module that touch nothing of its own. No spec has one whole.
-          def nowhere = @flows.select { |flow| Others.home(flow) == @home && Others.touched(flow).none? { |kind| Others.home(kind) == @home } }
+          def nowhere = @flows.select { |flow| Others.home(flow) == @home && Others.away?(flow) }
 
           # A module's name as a spec writes it.
           def self.written(name) = name.gsub("::", "_")
 
           def self.home(named) = named.name.to_s.rpartition("::").first
           def self.touched(flow) = flow.parts.map { |part| part.operation.aggregate }.uniq
+
+          # Whether a flow touches nothing of its own module.
+          def self.away?(flow) = touched(flow).none? { |kind| home(kind) == home(flow) }
 
           private
 
@@ -58,7 +61,10 @@ module Pinky
             end
 
             far = changing.find { |flow| ![home, *specs].include?(Others.home(flow)) }
-            "#{far} changes records that #{spec} has, and #{Others.home(far)} has no spec that it uses" if far
+            return "#{far} changes records that #{spec} has, and #{Others.home(far)} has no spec that it uses" if far
+
+            away = changing.find { |flow| Others.away?(flow) }
+            "#{away} changes records that #{spec} has, and touches nothing of its own module, so no spec has it whole" if away
           end
 
           # Whether the spec of a module has these records: its own, and those that its own flows touch.

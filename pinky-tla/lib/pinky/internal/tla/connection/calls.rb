@@ -30,8 +30,9 @@ module Pinky
           private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
           # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned, `touched` also those that it reads, and `statuses` the name and
-          # the values of each one's status.
-          def initialize(spec, links, homes, changed, touched, statuses)
+          # the values of each one's status. `listed` are the rules in the .cfg of each spec.
+          def initialize(spec, links, homes, changed, touched, statuses, listed)
+            @listed = listed
             @touched = touched
             @statuses = statuses
             @spec = spec
@@ -492,7 +493,7 @@ module Pinky
             variable = Spec::Expression.new(form: :variable, value: id.delete_suffix("_id"), parts: [], definitions: [], line: 0)
             return @problems << [unit.name, 1, "Pinky can't tell what #{node.name} is about"] unless unit.variables.key?(variable.value.to_s)
 
-            line, problem = Keeping.new(@whole).problem(part, variable, place)
+            line, problem = Keeping.new(@whole, @listed[unit.name]).problem(part, variable, place)
             @problems << [unit.name, line, problem] if line && problem
           end
 

@@ -9,6 +9,7 @@ module Pinky
 
           def self.written: (String name) -> String
           def self.home: (::Module named) -> String
+          def self.away?: (singleton(Pinky::Flow) flow) -> bool
           def self.touched: (flow flow) -> Array[kind]
 
           def initialize: (Slice slice, Array[::Module & Pinky::Module] modules) -> void

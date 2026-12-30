@@ -24,6 +24,8 @@ module Pinky
             check_names
             variables = @scope.kinds.values.map(&:variable)
             @notes += @scope.used.each_value.flat_map { |used| used.unchecked(variables) }
+            elsewhere = @scope.used.each_value.flat_map(&:environment)
+            @notes += ["What other modules do is here from the code, or from their own specs. What these lines say of it isn't used or checked here:", *elsewhere] if elsewhere.any?
             @records.write_sets
             write_operations
             own = branches(@slice.flows.select(&:own), @slice.operations)
@@ -34,7 +36,7 @@ module Pinky
             write_next(own, others, outside.any?)
             invariants = @records.write_invariants + rules_of_others
             @scope.plain! if borrowed.any? { |one| one.type == "AnyId" }
-            config = Config.new(@scope, own + others, any, @bounds)
+            config = Config.new(@scope, @records, own + others, any, @bounds)
             tried = config.definitions
             cfg = config.text(invariants)
             Export.new(name: @name, tla: text(tried), cfg:, gaps: @scope.gaps, remarks: @scope.remarks, untried: config.left_out, notes: @notes, uses: @scope.used.each_value.map(&:file))

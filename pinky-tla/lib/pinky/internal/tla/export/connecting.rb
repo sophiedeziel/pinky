@@ -20,10 +20,20 @@ module Pinky
             reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::ONLY_TO_READ)))
             homes = @modules.map { |mod| Connection.written(mod) }
             units = Hash.new # A spec is read with those that it uses, so one that came with another isn't read again.
-            @there.each { |name| units.merge!(@beside.read([name]) { |path| reader.read(path).modules }.fetch(name)) unless units.key?(name) }
-            used = units.slice(*@there).map { |name, unit| Used.new(@beside.file(name).to_s, unit, @beside.values(name), home: @name, homes:) }
+            # escape: Steep has to be told what an empty list is for.
+            unused = [] #: Array[String]
+            @there.each do |name|
+              next if units.key?(name)
+
+              spec = @beside.read([name]) { |path| reader.read(path) }.fetch(name)
+              units.merge!(spec.modules)
+              unused |= spec.left_out
+            end
+            files = units.keys.to_h { |name| [name, @beside.file(name).to_s] }
+            settings = @there.to_h { |name| [name, @beside.values(name)] }
+            used = settings.map { |name, one| Used.new(name, files, units, one, home: @name, homes:, unused:) }
             yield(used).tap do |export|
-              problems = problems(export.tla, reader)
+              problems = problems(export.tla, reader, settings.transform_values { |one| one.rules.keys })
               refuse(problems) if problems.any?
             end
           end
@@ -31,8 +41,8 @@ module Pinky
           private
 
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
-          def problems(text, reader)
-            @beside.read([@name], { @name => text }) { |path| Connection.new(reader.read(path), @modules).problems(File.dirname(path)) }.fetch(@name)
+          def problems(text, reader, listed)
+            @beside.read([@name], { @name => text }) { |path| Connection.new(reader.read(path), @modules, listed).problems(File.dirname(path)) }.fetch(@name)
           rescue NoAnswer => e
             said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
@@ -47,11 +57,11 @@ module Pinky
             lines = (theirs.any? ? theirs : problems).map { |unit, line, problem| "  #{"#{@beside.file(unit)}:#{line}: " unless unit == @name}#{problem}." }.uniq.first(5).join("\n")
             if theirs.any?
               raise NoAnswer.new("#{@name} can't be connected, since something in the specs that it uses is wrong or in a form that Pinky doesn't know:\n#{lines}",
-                                 "correct that there, then run this again.")
+                                 "correct that there, then run this again. If nobody changed those files, tell Pinky's maintainers.")
             end
 
             raise NoAnswer.new("#{@name} can't be connected to #{files}. What it takes from there is in a form that Pinky doesn't know:\n#{lines}",
-                               "write those the way that pnk export tla does, then run this again.")
+                               "write those the way that pnk export tla does, then run this again. If nobody changed those files, tell Pinky's maintainers.")
           end
         end
       end

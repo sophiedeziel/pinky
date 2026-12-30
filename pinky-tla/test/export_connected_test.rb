@@ -12,7 +12,9 @@ class ExportConnectedTest < Minitest::Test
     export = exports("Passes::Pass", "Desk::Till", "Mall::Visit")
 
     assert_equal %w[spec/Desk.tla spec/Passes.tla], export.uses
-    assert_empty export.notes
+    # What each of them says of the others is here from the code, or from the spec that has it.
+    assert_equal %w[Desk_Ride Desk_Sell Passes_TopUp], export.notes.drop(1).map { |line| line[/\A  spec\/\w+\.tla:\d+: (\w+)\z/, 1].to_s }.sort
+    assert_match(/isn't used or checked here:\z/, export.notes.first)
     assert_match(/^Desk_Sell\(till_id, pass_id\) == Desk!Sell\(till_id, pass_id\) \/\\ UNCHANGED <<visit>>$/, export.tla)
     assert_match(/^Passes_TopUp\(pass_id, rides\) == Passes!TopUp\(pass_id, rides\) \/\\ UNCHANGED <<visit, desk_till>>$/, export.tla)
     # Fields is about every record of this spec already.
@@ -65,15 +67,16 @@ class ExportConnectedTest < Minitest::Test
     theirs = File.read(path("spec/Passes.cfg"))[/^  Pass_about_id = \{(.*)\}/, 1].split(", ")
 
     assert_includes theirs, "holder_id_1"
-    # Their names here, without those of the holders, which this spec has none of.
+    # Their names here, without those of the holders, which this spec has none of, and the one of a till, which Desk's own flow could give it.
     tried = desk.cfg[/^  Passes_Pass_about_id = \{(.*)\}/, 1].split(", ")
 
-    assert_equal (theirs - theirs.grep(/^holder_/)).map { |id| id.sub(/^pass_/, "passes_pass_") }.sort, tried.sort
+    assert_equal (theirs - theirs.grep(/^holder_/)).map { |id| id.sub(/^pass_/, "passes_pass_") }.push("till_id_1").sort, tried.sort
     assert_match(/^ASSUME Passes_Pass_about_id \\subseteq AnyId$/, desk.tla)
     assert_nil check(desk, steps: 2)
 
-    # With none left, one of another kind.
-    only = exports("Passes::Holder", "Desk::Till", changes:, edits: { "Passes.cfg" => { /^  Pass_about_id = .*/ => "  Pass_about_id = {holder_id_1}" } })
+    # Only a call of Passes itself leaves it open. With none left, one of another kind.
+    theirs = { **RICH, "[ToppedUp.new(rides: input.rides)]" => "[ToppedUp.new(rides: input.rides, #{LOST})]" }
+    only = exports("Passes::Holder", "Desk::Till", changes: theirs, edits: { "Passes.cfg" => { /^  Pass_about_id = .*/ => "  Pass_about_id = {holder_id_1}" } })
 
     assert_match(/^  Passes_Pass_about_id = \{id_of_another_kind\}$/, only.cfg)
   end

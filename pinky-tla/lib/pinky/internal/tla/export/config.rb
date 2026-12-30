@@ -17,16 +17,17 @@ module Pinky
 
           # `branches` are what can be called, and `any` how many values each field has of the records that
           # the environment makes, by their kind.
-          def initialize(scope, branches, any, bounds)
+          def initialize(scope, records, branches, any, bounds)
             @scope = scope
+            @records = records
             @branches = branches
             @any = any
             @bounds = bounds
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
             borrowed = scope.used.each_value.flat_map(&:borrowed)
-            borrowed.each { |one| @values[one.name] = declared(one.values) }
-            @elsewhere = borrowed.to_h { |one| [one.name, one.missed + (one.values - @values.fetch(one.name)).flat_map(&:missed)] }
+            borrowed.each { |one| @values[one.name] = declared((one.values + own(one, chooser)).uniq(&:value)) }
+            @elsewhere = borrowed.to_h { |one| [one.name, one.left(@values.fetch(one.name)) + (one.values - @values.fetch(one.name)).select { |value| one.type == "AnyId" && value }.flat_map(&:missed)] }
             @chooser = chooser
             @left_out = []
             @fewer = []
@@ -73,8 +74,8 @@ module Pinky
             many.unshift("Too many to try from one state, even so. Take out what isn't needed:") if many.any?
             large = @elsewhere.select { |_, missed| missed.any? }.map { |name, missed| "  #{name}: #{missed.join(", ")}" }
             if large.any?
-              large.unshift("Of what other modules do by themselves, not every value is tried. Their own .cfg also has:")
-              large << "A call of theirs that needs one of these never runs here, so TLC says nothing about it, also when it finds no error."
+              large.unshift("Of the values in the .cfg of other modules, not every one is tried here. Left out are:")
+              large << "A call that needs one of these never runs here, so TLC says nothing about it, also when it finds no error."
             end
             few + never + large + many
           end
@@ -86,6 +87,11 @@ module Pinky
           def changes = @any.map { |kind, records| (records_of(records) + 1)**per_kind(kind) }.reduce(1, :*)
 
           private
+
+          # What this spec would try by itself for what its own flows leave open: only one of them may ask for a value.
+          def own(borrowed, chooser)
+            borrowed.fields.flat_map { |aggregate, field| chooser.of(Scope::Constant.new(name: borrowed.name, field:, hints: @records.hints(aggregate, field), within: true)) }
+          end
 
           # The guards about one input that no value in the .cfg puts to the test. One that is dead looks the same.
           def never_refuse

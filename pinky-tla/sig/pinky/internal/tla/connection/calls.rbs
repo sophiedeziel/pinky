@@ -43,9 +43,10 @@ module Pinky
           @shapes: Shapes
           @remarks: Array[String]
           @problems: Array[problem]
+          @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
 
-          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed, Hash[Named, Array[Links::Owned]] touched, Hash[Links::Owned, [String, Array[String]]] statuses) -> void
+          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed, Hash[Named, Array[Links::Owned]] touched, Hash[Links::Owned, [String, Array[String]]] statuses, Hash[String, Array[String]] listed) -> void
           def problems: () -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]

@@ -13,7 +13,7 @@ module Pinky
 
           private
 
-          def problems: (String text, Reader reader) -> Array[Connection::problem]
+          def problems: (String text, Reader reader, Hash[String, Array[String]] listed) -> Array[Connection::problem]
           def files: () -> String
           def refuse: (Array[Connection::problem] problems) -> bot
         end
