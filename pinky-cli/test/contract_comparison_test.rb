@@ -315,10 +315,10 @@ class ContractComparisonTest < Minitest::Test
     said = ->(before, after) { between(before, after).find { |change| change.message.include?("takes rate from") }.next_step }
 
     assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in the flow: part Quotes::Lookup, rate: :another_name. " \
-                 "If the two are always equal, say so in the pull request.", said[caller, moved]
+                 "Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request.", said[caller, moved]
     taking = moved.with(parts: [moved.parts[0].with(takes: [Contract::Taken.new(name: "rate", from: "caller", input: "rate")]), moved.parts[1]])
     assert_equal "to keep the caller's rate, rename rate of Quotes::Lookup in its answers. One that emits has it from its event, " \
-                 "and one that reads from its aggregate, where a method can give it another name. If the two are always equal, say so in the pull request.", said[caller, taking]
+                 "and one that reads from its aggregate, where a method can give it another name. Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request.", said[caller, taking]
     # No new answer moved it: from a part to the caller, or from one input to another.
     other = checkout(%w[quote_id rate], [], { **CALLER, input: "quote_id" })
     # Nor when the flow used that answer already, or no longer has the part that the value came from.
@@ -343,7 +343,7 @@ class ContractComparisonTest < Minitest::Test
     said = ->(before, after) { between(rated(*before), rated(*after)).find { |change| change.message.include?("takes rate from") }.next_step }
     general = /\Amake sure that every caller still means the same/
 
-    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\. If not, answer it there again first\. If the two/, said[[lookup], [lookup, tax]])
+    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\. If not, answer it there again first\. Then run pnk check and pnk diff again\. If the two/, said[[lookup], [lookup, tax]])
     # Another part of the same operation: which line it is.
     assert_match(/rename rate of Quotes::Lookup in the flow, at its part 2: part Quotes::Lookup, rate: :another_name\./, said[[lookup], [lookup, lookup]])
     # The old answer has another name now, comes after the new one, or is gone with its part.

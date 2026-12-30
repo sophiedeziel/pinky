@@ -99,11 +99,11 @@ module Pinky
           end
 
           def resolve
-            refuse_range if @base.sub(/@?\{.*?\}/, "").split(":", 2).first.to_s.include?("..")
+            refuse_range if @base.gsub(/@?\{.*?\}/, "").split(":", 2).first.to_s.include?("..")
 
             # Git picks one of two things with the same name, and only warns. Asked for here, since a setting can turn that off.
             found, fine, said = git("-c", "core.warnAmbiguousRefs=true", "rev-parse", "--verify", "#{@base}^{commit}")
-            refuse_two if said.match?(/^warning: refname .* is ambiguous/m) && !@base.match?(/\A\h{40,}\z/)
+            refuse_two(said) if said.match?(/^warning: refname .* is ambiguous/m) && !@base.match?(/\A\h{40,}\z/)
             # ^main and the like name what to leave out, and no commit.
             return found.strip if fine && found.strip.match?(/\A\h{40,}\z/)
 
@@ -118,9 +118,14 @@ module Pinky
             raise Failure.new("Git knows no commit #{@base} here.", "give a commit, a branch or a tag that git log shows. For a branch that only the remote has, write origin/ before its name.")
           end
 
-          def refuse_two
+          def refuse_two(said)
             name, rest = @base.split(/(?=[~^:]|@\{)/, 2)
             full = full_names(name.to_s)
+            # What else has the name isn't always in a place that has it written so: on macOS, a branch called head is HEAD too.
+            if full.size == 1
+              raise Failure.new("#{name} may name more than one thing in this repository. Git says: #{said[/^warning: (refname .* is ambiguous)/, 1]}.",
+                                "write the one you mean in full, such as pnk diff #{full.first}#{rest}, which is the one that Git takes.")
+            end
             raise Failure.new("#{name} names more than one thing in this repository: #{full.join(", ")}.", "write the one you mean in full, such as pnk diff #{full.first}#{rest}.")
           end
 

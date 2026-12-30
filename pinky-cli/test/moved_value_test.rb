@@ -75,7 +75,7 @@ class MovedValueTest < Minitest::Test
     operation("tax", "#{PRICE}, taxed: Integer")
     flow("Lookup", "Tax", "Place")
     assert_equal ["if Shop::Lookup still answers price, to keep what Shop::Lookup answers as price, rename price of Shop::Tax in the flow: part Tax, price: :another_name. " \
-                  "If not, answer it there again first. If the two are always equal, say so in the pull request.", 1], moved
+                  "If not, answer it there again first. Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request.", 1], moved
 
     flow("Lookup", "Tax, price: :another_name", "Place")
     assert_equal [nil, 0], moved
@@ -127,6 +127,34 @@ class MovedValueTest < Minitest::Test
 
     flow("Lookup", AGAIN, "Place")
     assert_equal [nil, 0], moved
+  end
+
+  # chirp, on #322: Place takes the new answer by its own name, so another name for it wouldn't bring the caller's back.
+  def test_a_value_of_the_caller_that_no_answer_of_its_name_hides
+    commit("Tax", "Place")
+    operation("tax", "#{PRICE}, taxed: Integer")
+    flow("Tax, price: :tax_price", "Place, price: :tax_price")
+    assert_equal [GENERAL, 1], moved
+
+    # The control: hidden by an answer of the same name.
+    flow("Tax", "Place")
+    assert_match(/\Ato keep the caller's price, rename price of Shop::Tax in the flow: /, moved.first)
+    flow("Tax, price: :another_name", "Place")
+    assert_equal [nil, 0], moved
+  end
+
+  # chirp, on #322: one rename shows the next part that hides it.
+  def test_of_three_parts_it_says_to_look_again
+    commit("Lookup", "Place")
+    third = "Lookup, quote_id: :third_id"
+    flow("Lookup", AGAIN, third, "Place")
+    assert_match(/, at its part 3: .* Then run pnk check and pnk diff again\./, moved.first)
+
+    flow("Lookup", AGAIN, "#{third}, price: :third_price", "Place")
+    assert_match(/, at its part 2: /, moved.first)
+
+    flow("Lookup", "#{AGAIN}, price: :second_price", "#{third}, price: :third_price", "Place")
+    assert_nil moved.first
   end
 
   def test_of_two_parts_of_one_operation_it_says_which

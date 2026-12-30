@@ -574,7 +574,8 @@ module Pinky
           # No contract says that an operation stopped answering what its flow doesn't use.
           still = "if #{before.from} still answers #{before.answer}, " if before.part
           kept = "#{still}to keep #{sourced(before, was.parts)}, rename #{after.answer} of #{after.from}"
-          equal = "#{"If not, answer it there again first. " if before.part}If the two are always equal, say so in the pull request."
+          # Another part may hide the value too, and no contract has an answer that is hidden and that nothing uses.
+          equal = "#{"If not, answer it there again first. " if before.part}Then run pnk check and pnk diff again. If the two are always equal, say so in the pull request."
           # Its part line would rename what it takes too, and ask callers for a new input.
           if part.takes.any? { |taken| taken.name == after.answer }
             return "#{kept} in its answers. One that emits has it from its event, and one that reads from its aggregate, where a method can give it another name. #{equal}"
@@ -592,9 +593,13 @@ module Pinky
         end
 
         # Whether the new answer hides the one that the value came from. That one is in an earlier part then, and the flow
-        # doesn't answer it: under another name, it would. What the caller gives, it can give again.
+        # doesn't answer it: under another name, it would. What the caller gives is hidden by an answer of the same name only (chirp,
+        # on #322).
         def hidden?(was, now, before, after)
-          return true unless before.part
+          unless before.part
+            place = source(after, now.parts || [])
+            return (now.answered || []).none? { |taken| taken.name != before.input && source(taken, now.parts || []) == place }
+          end
 
           operation, _, nth = source(before, was.parts || [])
           place = numbered(now.parts || []).index { |part, at| part.operation == operation && at == nth }

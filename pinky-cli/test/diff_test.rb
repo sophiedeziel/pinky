@@ -196,11 +196,11 @@ class DiffTest < Minitest::Test
     says(2, /\AHEAD:apps is a tree in this repository, and no commit\.$/, "HEAD:apps")
     says(2, /\AHEAD:apps\/ferry\/app\.rb is a blob /, "HEAD:apps/ferry/app.rb")
     ["nope", "^main", "main\nx", "main~9"].each { |base| says(2, /\AGit knows no commit /, base) }
-    ["main..HEAD", "main...HEAD", "main..", "..main", "main@{0}..HEAD"].each { |base| says(2, /\A#{Regexp.escape(base)} is a range, and no commit\.\nNext: give one commit/, base) }
+    ["main..HEAD", "main...HEAD", "main..", "..main", "main@{0}..HEAD", "main@{0}...HEAD@{0}"].each { |base| says(2, /\A#{Regexp.escape(base)} is a range, and no commit\.\nNext: give one commit/, base) }
     # Two dots in a text to look for.
     write("note", "a")
     commit("one..two")
-    says(0, /^No contract differs/, "HEAD^{/one..two}")
+    ["HEAD^{/one..two}", "main@{0}^{/one..two}"].each { |base| says(0, /^No contract differs/, base) }
     ["--output=#{@app}/written", "-h", "--all", "", "--"].each { |base| says(2, /\Apnk diff takes one commit to compare with\.$/, base) }
     [[], %w[main main]].each { |arguments| says(2, /\Apnk diff takes one commit/, *arguments) }
     %w[--json --ratchet].each { |later| says(2, /\Apnk diff #{later} isn't built yet\.$/, "main", later) }
@@ -339,6 +339,11 @@ class DiffTest < Minitest::Test
     git("config", "core.warnAmbiguousRefs", "false")
     says(2, /\Asame names more than one thing/, "same")
     says(2, /\Asame\.\.HEAD is a range, and no commit\.$/, "same..HEAD")
+    # A tag called HEAD, as on macOS a branch called head: @ has no name to list beside it (chirp).
+    git("update-ref", "refs/tags/HEAD", sha)
+    said = says(2, /\A@ may name more than one thing in this repository\. Git says: refname '.*' is ambiguous\.$/, "@")
+    git("update-ref", "-d", "refs/tags/HEAD")
+    says(0, /^No contract differs|^Nothing is breaking/, said[/such as pnk diff (\h+), which/, 1])
     # What it says to write.
     ["refs/heads/same", "refs/remotes/origin/main", sha].each { |base| says(1, /^breaking/, base) }
     says(0, /^No contract differs/, "refs/tags/same")
