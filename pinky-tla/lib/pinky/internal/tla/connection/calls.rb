@@ -24,6 +24,8 @@ module Pinky
           # What a run starts from, which isn't a rule. pnk spec compares Spec with its one form.
           STARTS = %w[Init Spec].freeze
           TYPES = %w[Int STRING].freeze
+          # What to write for an ASSUME that says anything else.
+          ASSUMES = "write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition"
           CALLS = [*LISTS, "Next"].freeze
           private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
@@ -196,8 +198,7 @@ module Pinky
                 about = said.select { |one| @whole.reached(one).include?(set) }
                 next if about.any? && about.all? { |one| types.any? { |type| one == @whole.number(:operator, "\\subseteq", [set, type]) } }
 
-                @problems << [place.unit.name, branch.line, "#{shown(branch.named)} takes #{name} from a constant #{about.empty? ? "without an ASSUME" : "whose ASSUME is narrower than its type"}: " \
-                                                            "write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition"]
+                @problems << [place.unit.name, branch.line, "#{shown(branch.named)} takes #{name} from a constant #{about.empty? ? "without an ASSUME" : "whose ASSUME is narrower than its type"}: #{ASSUMES}"]
               end
             end
           end

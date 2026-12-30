@@ -28,6 +28,7 @@ module Pinky
           STARTS: Array[String]
           CALLS: Array[String]
           TYPES: Array[String]
+          ASSUMES: String
           OWN_WORDS: Array[String]
 
           @spec: Spec

@@ -23,12 +23,23 @@ module Pinky
             @there.each { |name| units.merge!(@beside.read([name]) { |path| reader.read(path).modules }.fetch(name)) unless units.key?(name) }
             used = units.slice(*@there).map { |name, unit| Used.new(@beside.file(name).to_s, unit, @beside.values(name), home: @name, homes:) }
             yield(used).tap do |export|
-              problems = @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules).problems(File.dirname(path)) }
-              refuse(problems.fetch(@name)) if problems.fetch(@name).any?
+              problems = problems(export.tla, reader)
+              refuse(problems) if problems.any?
             end
           end
 
           private
+
+          # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
+          def problems(text, reader)
+            @beside.read([@name], { @name => text }) { |path| Connection.new(reader.read(path), @modules).problems(File.dirname(path)) }.fetch(@name)
+          rescue NoAnswer => e
+            said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
+            raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
+                               "run this again. If it happens again, take back what was changed by hand in #{files}, or tell Pinky's maintainers if nothing was.")
+          end
+
+          def files = @there.map { |name| @beside.file(name) }.join(", ")
 
           # A person may have changed the other specs since they were exported, and the export only repeats what they say.
           def refuse(problems)
@@ -39,7 +50,7 @@ module Pinky
                                  "correct that there, then run this again.")
             end
 
-            raise NoAnswer.new("#{@name} can't be connected to #{@there.map { |name| @beside.file(name) }.join(", ")}. What it takes from there is in a form that Pinky doesn't know:\n#{lines}",
+            raise NoAnswer.new("#{@name} can't be connected to #{files}. What it takes from there is in a form that Pinky doesn't know:\n#{lines}",
                                "write those the way that pnk export tla does, then run this again.")
           end
         end

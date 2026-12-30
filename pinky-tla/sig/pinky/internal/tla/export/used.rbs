@@ -14,6 +14,7 @@ module Pinky
 
           SMALL: Integer
           ENVIRONMENT: Array[String]
+          TYPES: Array[String]
 
           @unit: Spec::Unit
           @values: Array[String]
@@ -51,6 +52,7 @@ module Pinky
           def reached: (Array[String] names) -> Hash[Symbol, Array[String]]
           def each_part: (Spec::Expression expression) { (Spec::Expression part) -> void } -> void
           def type: (String name) -> String
+          def conditions: (Spec::Expression body) -> Array[Spec::Expression]
           def tried: (String name) -> [Array[Values::Value], Array[Integer]]
           def ids_in: (String line) -> Array[Values::Value]
           def listed: (String line) -> Array[Integer | String]

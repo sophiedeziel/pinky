@@ -298,11 +298,41 @@ class ExportConnectedTest < Minitest::Test
     assert_nil check(mall, steps: 3)
   end
 
+  # Desk.tla isn't there yet, so none of these may name it as the file to correct.
+  def test_an_assume_of_the_other_spec_that_says_more_than_a_type
+    real_java
+    right = "ASSUME TopUp_rides \\subseteq Int"
+    {
+      "ASSUME TopUp_rides \\subseteq 1..5" => "narrower", "ASSUME TopUp_rides \\subseteq Nat" => "narrower", "ASSUME TopUp_rides = {1}" => "narrower", "ASSUME TopUp_rides # Int" => "narrower",
+      "#{right}\nASSUME TopUp_rides \\subseteq 1..5" => "narrower", "#{right} /\\ 1 \\in TopUp_rides" => "narrower", "" => "missing"
+    }.each do |wrong, why|
+      said = assert_no_answer(%r{\Aspec/Passes\.tla#{":\\d+" if why == "narrower"}: the ASSUME of TopUp_rides is #{why}}) { exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => { right => wrong } }) }
+
+      assert_match(/^Next: write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition\.$/, said)
+      refute_match(/Desk\.tla/, said)
+    end
+    # Beside another condition, a type is still one.
+    joined = exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => { right => "#{right} /\\ PassIds # {}" } })
+
+    assert_equal ["spec/Passes.tla"], joined.uses
+    assert_match(/^ASSUME Passes_TopUp_rides \\subseteq Int$/, joined.tla)
+  end
+
+  # A person called a pass by a name that is a variable of Desk.
+  def test_a_text_that_can_not_be_read
+    real_java
+    said = assert_no_answer(%r{\ADesk can't be connected to spec/Passes\.tla\. Pinky made a text for it that it can't read back, and wrote no file:}) do
+      exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => { "\\E pass_id \\in PassIds_given, rides \\in TopUp_rides : TopUp(pass_id, rides)" => "\\E till \\in PassIds_given, rides \\in TopUp_rides : TopUp(till, rides)" } })
+    end
+
+    assert_match(%r{^Next: run this again\. If it happens again, take back what was changed by hand in spec/Passes\.tla}, said)
+    refute_match(/correct the spec/, said)
+  end
+
   def test_what_the_other_spec_lacks_is_named_there
     real_java
     {
       { "Passes.tla" => { "UseRide_after" => "TakeRide_after" } } => %r{spec/Passes\.tla has no UseRide_after},
-      { "Passes.tla" => { "ASSUME TopUp_rides \\subseteq Int" => "" } } => %r{spec/Passes\.tla has no ASSUME for TopUp_rides},
       { "Passes.cfg" => { /^  TopUp_rides.*\n/ => "" } } => %r{spec/Passes\.tla has no values for TopUp_rides in its \.cfg},
       { "Passes.cfg" => { /^  TopUp_rides = .*/ => "  TopUp_rides = {one}" } } => %r{can't read the values for TopUp_rides in the \.cfg of spec/Passes\.tla},
       { "Passes.tla" => { "Next == Operations \\/ Environment" => "Next == Operations" } } => %r{spec/Passes\.tla:\d+: Next has to be}

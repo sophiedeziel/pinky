@@ -14,7 +14,9 @@ module Pinky
           SMALL = 2
           # Where a spec says what other modules do.
           ENVIRONMENT = %w[Environment Next].freeze
-          private_constant :SMALL, :ENVIRONMENT
+          # What an ASSUME may say of a value: its type, and nothing narrower.
+          TYPES = %w[Int STRING AnyId].freeze
+          private_constant :SMALL, :ENVIRONMENT, :TYPES
 
           attr_reader :name, :file
 
@@ -189,10 +191,17 @@ module Pinky
             expression.definitions.each { |one| each_part(one.body, &) }
           end
 
+          # The type that every ASSUME about a constant says. One that says more would hide what a call does with the rest.
           def type(name)
-            found = @unit.assumptions.map(&:body).find { |body| body.value == "\\subseteq" && body.parts.fetch(0).value == name }
-            found ? found.parts.fetch(1).value.to_s : lacks("ASSUME for #{name}")
+            about = @unit.assumptions.flat_map { |one| conditions(one.body) }.select { |body| to_enum(:each_part, body).any? { |part| part.form == :constant && part.value == name } }
+            wrong = about.find { |body| body.value != "\\subseteq" || body.parts.fetch(0).value != name || !TYPES.include?(body.parts.fetch(1).value) }
+            return about.fetch(0).parts.fetch(1).value.to_s if about.any? && !wrong
+
+            where, why = wrong ? ["#{@file}:#{wrong.line}", "is narrower than its type"] : [@file, "is missing"]
+            raise NoAnswer.new("#{where}: the ASSUME of #{name} #{why}.", "#{Connection::Calls::ASSUMES}.")
           end
+
+          def conditions(body) = body.form == :operator && body.value == "/\\" ? body.parts.flat_map { |part| conditions(part) } : [body]
 
           # Its own values to try, the small ones first, and those that are left out.
           def tried(name)
