@@ -69,10 +69,7 @@ module Pinky
             unknowns = [before, Proof::Limited.new("after", kind.fields), Proof::Limited.new("input", inputs)]
             limits = unknowns.flat_map { |one| one.limits(declared: false) }
             check.tally.checks_nothing((created ? [nil] : all(kind)).product(all(kind)).lazy.map do |from, to|
-              paths = walk(unknowns) do |was, now, asked|
-                found = said(check, step(kind, created ? nil : Proof.state(kind, was, from), Proof.state(kind, now, to), asked))
-                found.is_a?(Evaluator::Unevaluated) ? raise(found) : found
-              end
+              paths = walk(unknowns) { |was, now, asked| said(check, step(kind, created ? nil : Proof.state(kind, was, from), Proof.state(kind, now, to), asked)) }
               [paths, limits, unknowns]
             end)
           end
@@ -83,7 +80,9 @@ module Pinky
           def all(kind) = kind.machine&.statuses || [nil]
           def statuses(operation) = creates?(operation) ? [nil] : all(operation.aggregate)
 
-          # One check that Pinky can't follow would stop the others on that path, so each is then asked by itself.
+          # On one path, the checks share its conditions and how it ends. So what is found together counts only when nothing went wrong for any of
+          # them: no error, nothing that Pinky can't follow, and no question that Z3 leaves open. Otherwise each is asked by itself, and says
+          # what it would without the others.
           def follow_from(operation, checks, status)
             kind = operation.aggregate
             assumed = creates?(operation) ? Proof::Assumed::NOTHING : assumed(kind, status)
@@ -91,10 +90,13 @@ module Pinky
             input = Proof::Limited.new("input", operation.input.fields)
             limits = input.limits
             paths = walk([state, input]) { |known, values| call(operation, checks, status, assumed, known, values) }
-            return paths.size + checks.sum { |one| follow_from(operation, [one], status) } if checks.size > 1 && paths.any? { |path| path.outcome.is_a?(Prover::NoTranslation) }
-
             what = "an accepted call of #{operation} breaks it"
-            paths.each { |path| settle(path.with(conditions: limits + path.conditions), checks, [state, input], what, status, assumed) }
+            tried = checks.size > 1 ? checks.map { |check| check.with(tally: check.tally.dup) } : checks
+            paths.each { |path| settle(path.with(conditions: limits + path.conditions), tried, [state, input], what, status, assumed) }
+            return paths.size if checks.size == 1
+            return paths.size + checks.sum { |one| follow_from(operation, [one], status) } if tried.any? { |check| check.tally.trouble? }
+
+            checks.zip(tried) { |check, one| check.tally.take(one.tally) if one }
             paths.size
           end
 
@@ -129,13 +131,11 @@ module Pinky
             Step.new(before: was, after: Evaluator::Store.new({ id => Said.record(after) }), id:, values:)
           end
 
-          # Whether it holds, and the premises on the way. Or the error of a check that has no value there, which says nothing of the others.
+          # Whether it holds, and the premises on the way.
           def said(check, step)
             @evaluator.watch do
               holds = Evaluator::Values.truth(check.holds.call(@evaluator, step))
               [holds, @evaluator.asked.uniq, @evaluator.met.uniq]
-            rescue Evaluator::Unevaluated => e
-              e
             end
           end
 
@@ -146,7 +146,6 @@ module Pinky
 
             checks.zip(Tally.held(outcome).to_a).each do |check, said|
               next unless said
-              next check.tally.stop(path, Prover::Raised.new(said, nil)) if said.is_a?(Evaluator::Unevaluated)
 
               check.tally.add(path, unknowns, said.fetch(0), said.fetch(1), said.fetch(2)) do |model|
                 shown = ["#{what}, #{Said.values(model)}", *("in the status #{status}" if status)].join(", ")

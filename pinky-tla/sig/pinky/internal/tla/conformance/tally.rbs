@@ -12,6 +12,7 @@ module Pinky
           @doubt: bool
           @asked: Array[place]
           @met: Array[place]
+          @trouble: bool
 
           attr_reader reasons: Array[String]
 
@@ -20,10 +21,15 @@ module Pinky
           # escape: a path can end with any value, and these end with what the block of the walk gives.
           def self.held: (Prover::Returned outcome) -> untyped
           def initialize: (Prover::Solver solver, Array[Spec::Expression] premises) -> void
+          def initialize_copy: (self from) -> void
+          def take: (Tally copy) -> void
           def seen?: () -> bool
+          def trouble?: () -> bool
           def add: (Prover::Path path, Array[Proof::Unknowns] unknowns, bool holds, Array[place] asked, Array[place] met) { (Hash[Symbol, Integer] model) -> Array[String] } -> void
           def stop: (Prover::Path path, Prover::outcome outcome) -> void
           def checks_nothing: (Enumerator::Lazy[free, top] walks) -> Symbol?
+
+          def found_so_far: () -> [bool, bool, Array[place], Array[place]]
 
           private
 

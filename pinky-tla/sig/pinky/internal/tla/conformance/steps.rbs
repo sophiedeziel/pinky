@@ -5,7 +5,7 @@ module Pinky
         class Steps
           # escape: what stands for a value answers as the value does, which Steep doesn't know.
           type inputs = Hash[Symbol, untyped]
-          type said = [bool, Array[place], Array[place]] | Evaluator::Unevaluated
+          type said = [bool, Array[place], Array[place]]
 
           class Step < Data
             attr_reader before: Evaluator::Store
