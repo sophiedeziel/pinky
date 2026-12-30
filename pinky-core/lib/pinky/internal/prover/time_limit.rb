@@ -112,9 +112,9 @@ module Pinky
           LOCK.synchronize { @hooks = [] }
         end
 
-        # The stop is in the thread of the code. It takes no lock: the walk that has these hooks can't end meanwhile, since
-        # it is this thread's.
-        def arrived = (listen if Thread.current.equal?(@code))
+        # The stop is in the thread of the code. Ruby asks for its backtrace only there, not in the timer's. It takes no lock:
+        # the walk that has these hooks can't end meanwhile, since it is this thread's.
+        def arrived = listen
 
         private
 

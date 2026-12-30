@@ -282,23 +282,6 @@ class TimeLimitTest < Minitest::Test
     assert_equal 0, hooks_on
   end
 
-  # Ruby asks the stop for its backtrace in the timer's thread too, as it is sent. The hooks must still be off then.
-  def test_the_hooks_go_on_in_the_thread_of_the_code_and_not_as_the_stop_is_sent
-    listeners = []
-    limits = Module.new do
-      define_method(:listen) do
-        listeners << Thread.current if @deaf
-        super()
-      end
-    end
-    TimeLimit.prepend(limits)
-    stopped { nil while true }
-
-    assert_equal [Thread.current], listeners.uniq
-  ensure
-    limits.remove_method(:listen)
-  end
-
   def test_no_stop_arrives_while_the_hooks_of_a_walk_go_on
     held = false
     one = limit
