@@ -13,7 +13,8 @@
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
-  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186)
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
+  corrected when an export needs Java (issue #186)
 
 ## Summary
 
