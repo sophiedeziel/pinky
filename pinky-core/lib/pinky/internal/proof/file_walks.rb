@@ -12,6 +12,10 @@ module Pinky
       #
       # It runs the app's code, so it is called inside Ending.refused, as the proof is.
       class FileWalks
+        # What stands for "it didn't exist" among the statuses: no machine's status is a text.
+        ABSENT = "absent"
+        private_constant :ABSENT
+
         # What an aggregate of a flow looks like before or after it, made when a rule first asks for it, for FlowRun::Seen.
         class Side
           def initialize(names, &make)
@@ -96,6 +100,7 @@ module Pinky
             [Limited.new("before_#{name}", created.include?(name) ? [] : fields), Limited.new("after_#{name}", fields)]
           end
           chosen = names.flat_map { |name| [:"status_before_#{name}", :"status_after_#{name}"] }
+          made = flow.parts.filter_map { |part| part.operation.aggregate if part.operation.verb == :creates }
           walk(flow.to_s, [*states, Limited.new("input", plan.input.fields)], chosen) do |values, choices|
             given = input_of(plan, values.fetch(states.size))
             sides = [0, 1].map do |side|
@@ -104,7 +109,10 @@ module Pinky
 
                 at = names.index(name).to_i * 2 + side
                 kind = kinds.fetch(name)
-                sight_of(plan, kind, name, values.fetch(at), one_of(statuses(kind), choices.fetch(at)))
+                # One that a part creates may be read under another name too, and didn't exist before under that one either.
+                may_be_new = side == 0 && made.include?(kind)
+                status = one_of(may_be_new ? [*statuses(kind), ABSENT] : statuses(kind), choices.fetch(at))
+                sight_of(plan, kind, name, values.fetch(at), status) unless status.is_a?(String)
               end
             end
             rule.holds?(Seen.new(sides.fetch(0), hidden, []), Seen.new(sides.fetch(1), hidden, []), given)

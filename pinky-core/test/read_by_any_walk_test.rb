@@ -315,6 +315,72 @@ class ReadByAnyWalkTest < Minitest::Test
     [read, listing].each { |one| assert_no_answer(check(door + one)) }
   end
 
+  # A flow that creates an aggregate under one name and reads it under another: before the flow it didn't exist under
+  # either.
+  TWO_NAMES = <<~RUBY
+    class Put < Pinky::Event
+      field :n, Integer
+    end
+
+    class Shelf < Pinky::Aggregate
+      field :n, Integer
+      %<machine>s
+      evolve { creates(Put) { |event| new(n: event.n) } }
+    end
+
+    class Fill < Pinky::Operation
+      creates Shelf
+      emits Put
+      input { field :n, Integer }
+      def decide(input) = [Put.new(n: input.n)]
+    end
+
+    class Noted < Pinky::Event
+      field :noted_id, Pinky::Id
+    end
+
+    class Note < Pinky::Aggregate
+      field :noted_id, Pinky::Id
+      evolve { creates(Noted) { |event| new(noted_id: event.noted_id) } }
+    end
+
+    class AddNote < Pinky::Operation
+      creates Note
+      emits Noted
+      input { field :shelf_id, Pinky::Id }
+      answers :noted_id
+      def decide(input) = [Noted.new(noted_id: input.shelf_id)]
+    end
+
+    class See < Pinky::Operation
+      reads Shelf
+      answers :n
+    end
+
+    class Both < Pinky::Flow
+      part Fill
+      part AddNote
+      part See, shelf_id: :noted_id, n: :seen
+      ensures("fine") do |before, after, _input|
+        %<ensures>s
+      end
+    end
+  RUBY
+
+  def test_an_aggregate_that_a_flow_creates_didnt_exist_before_under_its_other_name
+    ["", "machine(:status, refusal: :no) { on Put, to: :kept }"].each do |machine|
+      assert_no_answer(check(format(TWO_NAMES, machine:, ensures: "require LATE if before.noted.nil? && after.noted.n == 77\ntrue")))
+    end
+    assert_equal ["proved", ""], check(format(TWO_NAMES, machine: "", ensures: "before.noted.nil? && after.noted.n == 77\ntrue"))
+  end
+
+  # No part creates a Door or a Gate, so both existed before: nothing is walked for one that didn't.
+  def test_an_aggregate_that_no_part_creates_existed_before
+    ensures = "require LATE if before.door.nil? || before.gate.nil?\ntrue"
+
+    assert_equal ["proved", ""], check(format(FLOW_OF_TWO, ensures:))
+  end
+
   # Which status an aggregate has is asked when the rule first reads it. Only one of the sixteen ways two aggregates can
   # be, before and after, reaches the file here.
   def test_one_combination_of_two_aggregates_statuses

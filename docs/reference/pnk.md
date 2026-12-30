@@ -271,6 +271,10 @@ following the code, in code that no rule is about: the guards of a read or a lis
 operation on an aggregate with no rules ([#272](https://github.com/sophiedeziel/pinky/issues/272)). One walk of such
 code follows 40,000 paths at most: past them, no rule of the check reads proved, and the reason names what has more.
 
+**Not walked there,** so a file that only this loads isn't seen: a method of a module's own, which isn't a call of
+Pinky's; an `ensures` past the point where it rescues the `Pinky::Violation` for a name that stood for two aggregates;
+and an input class's own `self.judge`.
+
 **Code there that never ends,** such as `loop {}` in a listing's `where`, never ends the check either, and nothing says
 where it is ([#251](https://github.com/sophiedeziel/pinky/issues/251)).
 

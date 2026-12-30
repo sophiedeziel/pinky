@@ -75,6 +75,8 @@ module Pinky
       #   listing, a flow's `ensures`, an operation on an aggregate with no rules. A stop there, such as at a call that
       #   starts a thread, takes nothing away (#272). Only a walk that is left at its limit of paths does: no rule reads
       #   proved then, as after a stop in a rule's walk;
+      # - such a file that only a module's own method loads, or an input class's own `self.judge`, or an `ensures` after it
+      #   rescues the Violation for a name that stood for two aggregates (#272);
       # - a file read after a search given in `levels` was made;
       # - a method or a table changed with no file read, unless it is what Integer or String stand on;
       # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement

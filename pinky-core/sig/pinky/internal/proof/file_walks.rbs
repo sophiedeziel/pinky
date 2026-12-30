@@ -2,6 +2,8 @@ module Pinky
   module Internal
     class Proof
       class FileWalks
+        ABSENT: String
+
         class Side
           @names: Array[Symbol]
           @make: ^(Symbol) -> Object?
@@ -27,7 +29,7 @@ module Pinky
         def sight: (singleton(Flow) flow, FlowDeclaration::Plan plan, kind kind, Symbol name) -> void
         def ensures: (singleton(Flow) flow, Rule rule, Hash[Symbol, kind] kinds, Array[Symbol] names, Array[Symbol] hidden, Array[Symbol] created) -> void
         # escape: what stands for a number of the walk.
-        def one_of: (Array[Symbol?] statuses, untyped choice) -> Symbol?
+        def one_of: [S] (Array[S] statuses, untyped choice) -> S
         # escape: the fields are what stands for each value.
         def sight_of: (FlowDeclaration::Plan plan, kind kind, Symbol name, Hash[Symbol, untyped] fields, Symbol? status) -> Object?
         # escape: an input of a flow's own class, made without its checks, with what stands for each value.
