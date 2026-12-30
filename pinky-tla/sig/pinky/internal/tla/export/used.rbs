@@ -38,6 +38,7 @@ module Pinky
           @units: Hash[String, Spec::Unit]
           @unused: bool
           @own: Array[Spec::Unit]
+          @postconditions: Array[String]
           @reads: Hash[[String, String], Array[[Symbol, String]]]
           @limits: Array[Limit]
           @numbers: Hash[Array[String], [Array[Integer], Array[Integer]]]
@@ -79,6 +80,8 @@ module Pinky
           def own: () -> Array[Spec::Unit]
           def seen: (Spec::Unit unit) -> Array[Spec::Unit]
           def idle: () -> Array[String]
+          def placed: (Spec::Unit unit, Spec::Definition definition) -> String
+          def postconditions: () -> Array[String]
           def part?: (Spec::Definition definition, String called) -> bool
           def reads: (Spec::Unit unit, String name) -> Array[[Symbol, String]]
           def given: (Spec::Instance instance, String name) -> Array[[Symbol, String]]

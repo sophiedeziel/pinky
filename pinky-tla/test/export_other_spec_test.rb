@@ -38,7 +38,17 @@ class ExportOtherSpecTest < Minitest::Test
     "an ASSUME" => Row.new(tla: { DECLARED => "ASSUME 1 = 2\n#{DECLARED}" }, says: %r{\Aspec/Passes\.tla:\d+ has an ASSUME of its own, which isn't checked here\.\z}),
     "a rule that a .cfg lists" => Row.new(tla: { RULED => "\nR == #{ANY} < 9\n#{RULED}" }, more: "INVARIANT R\n", says: :used, rule: "Passes_R"),
     "a rule that no .cfg lists" => Row.new(tla: { RULED => "\nR == #{ANY} = 0\n#{RULED}" }, says: /#{format(UNLISTED.source, 'R \(spec\/Passes\.tla:\d+\)')}/),
-    "a postcondition of its own" => Row.new(tla: { RULED => "\nTopUp_ensures(before, after, pass_id, rides) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, 'TopUp_ensures \(spec\/Passes\.tla:\d+\)')}/),
+    "a postcondition" => Row.new(tla: { RULED => "\nTopUp_ensures(before, after, pass_id, rides) == FALSE\n#{RULED}" }, says: %r{\APostconditions that aren't checked here, and that pnk spec will check \(#180\): TopUp_ensures \(spec/Passes\.tla:\d+\)\.\z}),
+    # UseRide has a UseRide_allowed too, and what a flow may take from it isn't named.
+    "a postcondition of a flow's part" => Row.new(tla: { RULED => "\nUseRide_ensures(before, after, pass_id) == FALSE\n#{RULED}" }, says: %r{\APostconditions that aren't checked here, and that pnk spec will check \(#180\): UseRide_ensures \(spec/Passes\.tla:\d+\)\.\z}),
+    "a postcondition of no call" => Row.new(tla: { RULED => "\nGhost_ensures(before, after) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, 'Ghost_ensures \(spec\/Passes\.tla:\d+\)')}/),
+    # Each of these names is that of a definition, and of no call (tickoff, on #379).
+    **%w[Fields Init Money].to_h do |name|
+      ["a rule called #{name}_ensures", Row.new(tla: { RULED => "\nMoney == #{ANY} < 9\n\n#{name}_ensures(before, after) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, "Money \\(\\S+\\), #{name}_ensures \\(spec\\/Passes\\.tla:\\d+\\)")}/)]
+    end,
+    "a rule about a state, called as a postcondition" => Row.new(tla: { RULED => "\nTopUp_ensures == #{ANY} = 0\n#{RULED}" }, says: /#{format(UNLISTED.source, 'TopUp_ensures \(spec\/Passes\.tla:\d+\)')}/),
+    "a postcondition of a name that is only _allowed" => Row.new(tla: { RULED => "\nMoney_allowed(before) == TRUE\n\nMoney_ensures(before, after) == FALSE\n#{RULED}" }, says: /#{format(UNLISTED.source, 'Money_ensures \(spec\/Passes\.tla:\d+\)')}/),
+    "a requirement called as a postcondition" => Row.new(tla: { DECLARED => "#{DECLARED}#{USED}" }, files: requirements("TopUp_ensures(before, after) == FALSE"), says: /#{format(UNLISTED.source, 'TopUp_ensures \(spec\/PassesRequirements\.tla:\d+\)')}/),
     "a constant that nothing uses" => Row.new(tla: { "  TopUp_rides\n" => "  TopUp_rides,\n  Most\n" }, more: "CONSTANT Most = 1\n", says: %r{\Aspec/Passes\.tla:\d+ has a constant Most that nothing uses\.\z}),
     "a constant that a rule uses" => Row.new(tla: { "  TopUp_rides\n" => "  TopUp_rides,\n  Most\n", RULED => "\nR == #{ANY} < Most\n#{RULED}" }, more: "INVARIANT R\nCONSTANT Most = 1\n", says: [%r{spec/Passes\.cfg:\d+: .*no value for Most}]),
     "a variable that a call changes" => Row.new(tla: { DECLARED => "VARIABLES pass, clock\n", "  /\\ pass = <<>>" => "  /\\ pass = <<>>\n  /\\ clock = 0", "rides + rides]" => "rides + rides]\n  /\\ clock' = 1" }, says: [/TopUp needs Passes!clock/]),
@@ -81,6 +91,7 @@ class ExportOtherSpecTest < Minitest::Test
       assert_equal ["spec/Passes.tla"], export.uses, name
       row.says == :used ? assert_empty(notes, name) : assert(notes.any? { |note| row.says === note }, "#{name}: #{notes}")
       refute_match(/Nothing uses these/, notes.join, name) unless row.says.is_a?(Regexp) && row.says.source.include?("Nothing uses these")
+      refute_match(/Postconditions/, notes.join, name) unless row.says.is_a?(Regexp) && row.says.source.include?("Postconditions")
       notes.each { |note| assert_includes export.tla.gsub(/\n\\\*\s*/, " "), note.split.first(6).join(" "), name }
       assert_match(/^  #{row.rule}$/, export.cfg, name) if row.rule
     end
