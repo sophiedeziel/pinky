@@ -42,6 +42,7 @@ module Pinky
 
           private
 
+          def own_names: () -> void
           def judged: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]
           def condition: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]
           def called: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]

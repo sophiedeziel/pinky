@@ -74,7 +74,8 @@ module Pinky
             def taken: (Slice::Flow found) -> [Array[Field], Array[String]]
             def names: (Connection::Calls::Asked asked, Spec::Definition action, Array[Field] fields, Array[String] new_ids) -> void
             def type: (Connection::Calls::Asked asked, Spec::Definition action, Field field) -> void
-            def asks: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
+            def asks: (Spec::Expression body, ?deep: bool, ?lets: Array[Spec::Definition]) -> Array[Spec::Expression]
+            def inside: (Spec::Expression expression, Array[Spec::Definition] lets) -> Spec::Expression
             def with: (Spec::Expression expression, Hash[String, Spec::Expression] given) -> Spec::Expression
             def conditions: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
             def invalid?: (Spec::Expression expression) -> bool

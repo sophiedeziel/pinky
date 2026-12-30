@@ -241,6 +241,11 @@ Rename_to_blank(a, name) ==
   /\ UNCHANGED pass
 
 \* What the form of an action says, for ActionTest.
+Most_people == 100
+Board_other(a, n) == Other!Fits(n) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_other_few(a, n) == Other!Fits_few(n) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_other_value(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n + Other!Few_people] /\ UNCHANGED pass
+Board_two_calls(a, n) == Board(a, 1) \/ Board(a, 2)
 Board_twice(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n + 1] /\ UNCHANGED pass
 Board_twice_the_same(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = n + @] /\ UNCHANGED pass
 Board_label_after(a, n) == (full:: sailing'[a].aboard <= 5) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass

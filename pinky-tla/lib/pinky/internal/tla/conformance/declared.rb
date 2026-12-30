@@ -72,7 +72,14 @@ module Pinky
             def leave(name, reason, line) = @uncompared << Left.new(name:, reason:, line:)
             def short(named) = Export::Names.short(named)
             def plain(name) = name.sub(/__\d+\z/, "")
-            def find(name) = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
+
+            # Everything that is compared is read with the spec's own names.
+            def find(name)
+              found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
+              other = @text.foreign([found]) or return found
+              raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there.",
+                                 "write what it says in #{@root.name}.tla.")
+            end
 
             # Each call of Operations has its operation or its flow, which anyone may call, and each of those that writes has its branch.
             def calls
@@ -138,20 +145,31 @@ module Pinky
             end
 
             # What has to hold for a whole call, each on its own. With `deep`, also what the definitions that it calls ask, in the
-            # names of this one.
-            def asks(body, deep: false)
+            # names of this one. `lets` are the definitions of the LETs around it, which come before those of the spec.
+            def asks(body, deep: false, lets: [])
               case body.form
-              when :let then asks(body.parts.fetch(0), deep:)
-              when :exists then asks(body.parts.fetch(1), deep:)
-              when :operator then body.value == "/\\" ? body.parts.flat_map { |part| asks(part, deep:) } : [body]
+              when :let then asks(body.parts.fetch(0), deep:, lets: lets + body.definitions)
+              when :exists then asks(body.parts.fetch(1), deep:, lets:)
+              when :operator then body.value == "/\\" ? body.parts.flat_map { |part| asks(part, deep:, lets:) } : [body]
+              when :label then [body.with(parts: body.parts.map { |part| inside(part, lets) })]
               when :call
-                called = @text.find(@root, body.value.to_s) if deep
-                called ? asks(with(called.body, called.parameters.zip(body.parts).to_h), deep:) : [body]
+                called = @text.find(@root, body.value.to_s) if deep && lets.none? { |one| one.name == body.value }
+                return [body] unless called && @text.own?(@text.unit(called))
+
+                asks(with(called.body, called.parameters.zip(body.parts.map { |part| inside(part, lets) }).to_h), deep:)
               else [body]
               end
             end
 
-            # An expression with what is given for each parameter in its place. TLA+ lets no name inside it be one of them.
+            # An expression with the LETs around it, when it uses one of their names.
+            def inside(expression, lets)
+              return expression if every(expression).none? { |one| one.form == :call && lets.any? { |let| let.name == one.value } }
+
+              Spec::Expression.new(form: :let, value: nil, parts: [expression], definitions: lets, line: expression.line)
+            end
+
+            # An expression with what is given for each parameter in its place. A name that it binds itself can be one of the caller's, and
+            # Limits reads no such expression.
             def with(expression, given)
               return given.fetch(expression.value.to_s, expression) if expression.form == :parameter
 
@@ -172,7 +190,7 @@ module Pinky
               end
             end
 
-            def about?(expression, name) = (expression.form == :parameter && expression.value == name) || expression.parts.any? { |part| about?(part, name) }
+            def about?(expression, name) = every(expression).any? { |one| one.form == :parameter && one.value == name }
 
             # The limits that a definition puts on these fields, for every number. They come before anything else, so they are all of them.
             def limits(name, definition, conditions, fields)
@@ -308,7 +326,7 @@ module Pinky
               @code.kinds.each do |variable, kind|
                 next row(:record, variable, :not_built, "no aggregate for #{variable} in #{@root.name}", @root.variables.fetch(variable)) unless kind
 
-                item = sets.find { |one| plain(one.name) == @code.called(kind) }
+                item = sets.find { |one| plain(one.name) == @code.called(kind) && @text.modules.any? { |unit| unit.name == one.unit && @text.own?(unit) } }
                 next row(:record, @code.called(kind), :open, "the spec has no set of its records: write #{@code.called(kind)} == [field: values, …]", @root.variables.fetch(variable)) unless item
 
                 fields(kind, find(item.name))
@@ -383,7 +401,7 @@ module Pinky
             end
 
             def all_of(body) = body.form == :operator && body.value == "/\\" ? body.parts.flat_map { |part| all_of(part) } : [body]
-            def every(expression) = [expression, *expression.parts.flat_map { |part| every(part) }]
+            def every(expression) = [expression, *[*expression.parts, *expression.definitions.map(&:body)].flat_map { |part| every(part) }]
           end
         end
       end

@@ -62,6 +62,18 @@ class ActionTest < Minitest::Test
     assert_refused(/it doesn't give a variable one value/, "Board_in_a_set", "Board_and_no_word_of_the_others")
   end
 
+  # printfarm's, on #380: Most_people is 5 in FormsPasses and 100 in Values, and Few_people is only in FormsPasses.
+  def test_what_another_module_says_with_its_own_names_is_no_answer
+    assert_refused(/it uses Fits of FormsPasses, whose names can mean something else there/, "Board_other")
+    assert_refused(/it uses Fits_few of FormsPasses/, "Board_other_few")
+    assert_refused(/it uses Few_people of FormsPasses/, "Board_other_value")
+  end
+
+  # printfarm's, on #380: it named another cause.
+  def test_two_calls_as_two_ways_are_no_answer
+    assert_refused(/what the variables become is in another definition/, "Board_two_calls")
+  end
+
   def test_a_condition_that_says_no_refusal_is_no_answer
     assert_refused(/a condition without a label/, "Board_without_a_label")
     assert_refused(/full reads the state after the call/, "Board_label_after")

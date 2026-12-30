@@ -29,11 +29,18 @@ module Pinky
             @root = root
             @definition = definition
             @conditions = []
+            own_names
             @ways = judged(definition.body, [], nil)
             @ways.each { |way| whole(way) }
           end
 
           private
+
+          # What is read here is read with the names of the spec and of what it EXTENDS, which share theirs.
+          def own_names
+            other = @text.foreign(@text.called(@definition.body, @root)) or return
+            refuse(@definition, "it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there", "write what it says in #{@root.name}.tla")
+          end
 
           # What always has to hold: conditions with a label, and what the variables become.
           def judged(expression, lets, names)
@@ -82,6 +89,7 @@ module Pinky
             return [given(expression, lets)] if operator?(expression, "=") && parts.fetch(0).form == :primed
 
             body = inside(expression, lets)
+            refuse(expression, "what the variables become is in another definition", "write it in #{@definition.name} itself") if expression.form == :call && after?(body)
             refuse(expression, "there is a label on one way only", "write each condition with a label before what the variables become") if labels?(body)
             refuse(expression, "it doesn't give a variable one value", "write variable' = …, with the value that the code stores") if after?(body)
             [Way.new(conditions: [body], values: {})]

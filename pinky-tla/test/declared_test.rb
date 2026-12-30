@@ -306,6 +306,32 @@ class DeclaredTest < Minitest::Test
     assert_no_answer(/Crossings\.tla:\d+: Pinky can't tell which call this branch of Operations is/) { calls.call(specs.fetch("one id")) }
   end
 
+  # A name means what it does where it is written. Each of these agreed with the code, or named something that isn't so.
+  def test_a_limit_is_read_with_the_names_of_its_own_place
+    extended = lambda do |most|
+      write("Shared.tla", "---- MODULE Shared ----\nEXTENDS Integers\nFew(n) == LET Most == #{most} IN invalid_input:: n \\in 1..Most\n====\n")
+      changed("EXTENDS Integers, Sequences, TLC, Pinky\n", "EXTENDS Integers, Sequences, TLC, Pinky, Shared\n") { |text| text.sub("invalid_input:: capacity \\in 1..500", "Few(capacity)").sub("\nInit ==", "\nMost == 500\nInit ==") }
+    end
+    [5, 500].each do |most|
+      found = compare(extended.call(most))
+      refute_includes named(found, :limits), "Schedule.capacity", most
+      assert found.rows.any? { |row| row.name == "Schedule" && row.reason.start_with?("the limits of capacity aren't compared") }, most
+    end
+  end
+
+  def test_what_only_the_requirements_say_is_not_read_as_the_specs_own
+    required = lambda do |text, from, to|
+      write("CrossingsRequirements.tla", "---- MODULE CrossingsRequirements ----\nEXTENDS Integers\nVARIABLE sailing\n#{text}\n====\n")
+      changed("\nInit ==", "\nINSTANCE CrossingsRequirements\nInit ==") { |spec| spec.sub(from) { to } }
+    end
+    limit = required.call("Few_allowed(before, id, n) == invalid_input:: n \\in 1..500", "invalid_input:: capacity \\in 1..500", "Few_allowed(sailing, sailing_id, capacity)")
+    assert_no_answer(/Pinky can't compare Schedule with the code: it uses Few_allowed of CrossingsRequirements/) { compare(limit) }
+
+    records = File.read(SPEC)[/^Sailing == .*$/]
+    found = compare(required.call(records, /^Fields == .*\n/, "").then { |spec| spec.with(modules: spec.modules.merge("Crossings" => spec.root.with(definitions: spec.root.definitions.reject { |one| one.name == "Sailing" }))) })
+    assert found.rows.any? { |row| row.name == "Sailing" && row.reason.start_with?("the spec has no set of its records") }
+  end
+
   def test_a_field_that_is_not_compared_is_named_with_its_reason
     found = compare(variants("marked" => [["aboard: Nat", "aboard: NotCompared(\"counted elsewhere\", Nat)"]]).fetch("marked"))
 
@@ -317,7 +343,10 @@ class DeclaredTest < Minitest::Test
   private
 
   def right = @right ||= read(SPEC)
-  def changed(from, to) = read(write("Crossings.tla", File.read(SPEC).sub(from) { to }.tap { |text| refute_equal File.read(SPEC), text }))
+  def changed(from, to)
+    text = File.read(SPEC).sub(from) { to }.tap { |changed| refute_equal File.read(SPEC), changed }
+    read(write("Crossings.tla", block_given? ? yield(text) : text))
+  end
   def asked_of(form, from) = TLA::Connection.new(changed(from, form), app(APP)).asked(@folder)
   def declared = compare(right)
   def compare(spec, modules = app(APP)) = TLA::Conformance::Declared.of(spec, modules, folder: @folder)
