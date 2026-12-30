@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "digest"
-require "zlib"
 require "pinky/internal/tla/conformance/promises"
 require_relative "support/exported"
 
@@ -85,28 +83,7 @@ class RulesTest < Minitest::Test
   RUBY
 
   def self.recorded
-    @recorded ||= begin
-      files = ["#{SPECS}/Crossings.tla", "#{SPECS}/CrossingsRequirements.tla", "#{LIBRARY}/Pinky.tla"]
-      fingerprint = Digest::SHA256.hexdigest(files.map { |file| File.read(file) }.join)
-      record(fingerprint) if ENV["RECORD"]
-      comment, xml = Zlib::GzipReader.open(RECORDED) { |file| [file.comment, file.read] }
-      raise "A spec in #{SPECS} changed since it was recorded.\nNext: run this file once with RECORD=1 and a Java." if comment != fingerprint
-
-      sany = Object.new
-      sany.define_singleton_method(:xml) { |*, **| xml }
-      sany.define_singleton_method(:library) { LIBRARY }
-      TLA::Reader.new(nil, sany:).read(files.first)
-    end
-  end
-
-  def self.record(fingerprint)
-    java = TLA::Java.find
-    xml = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: LIBRARY)).xml("#{SPECS}/Crossings.tla")
-    Zlib::GzipWriter.open(RECORDED) do |file|
-      file.comment = fingerprint
-      file.mtime = 1
-      file.write(xml)
-    end
+    @recorded ||= RecordedJava.spec("#{SPECS}/Crossings.tla", RECORDED, ["#{SPECS}/Crossings.tla", "#{SPECS}/CrossingsRequirements.tla", "#{LIBRARY}/Pinky.tla"], library: LIBRARY)
   end
 
   # The cases whose names start so, with the rules of the export and of the requirements.

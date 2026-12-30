@@ -30,6 +30,13 @@ end
 desc "Run the tests of every library"
 task(test: :alone) { Tests.new(*libraries).run }
 
+desc "Ask the real Java and the real prover again for what the tests have recorded, and compare. It needs a Java, 11 or later"
+task :recorded do
+  ENV["RECORDED"] = "compare"
+  ENV["TEST"] ||= "pinky-tla/test/**/*_test.rb,pinky-cli/test/contract_test.rb"
+  Tests.new(*libraries).run
+end
+
 desc "Check the types of every library (RFC 0010)"
 task :types do
   sh "bundle", "exec", "steep", "check", "--no-daemon", "--log-level=fatal"

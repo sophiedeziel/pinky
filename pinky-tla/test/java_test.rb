@@ -14,6 +14,14 @@ class JavaTest < Minitest::Test
     exit 1
   SH
 
+  # Only `rake recorded` has a real one.
+  def test_the_java_of_this_machine_is_found
+    java = TLA::Java.find(env: ENV)
+
+    assert_operator java.version, :>=, TLA::Java::OLDEST
+    assert File.executable?(java.program), java.program
+  end if RecordedJava::MODE == :compare
+
   def find(*folders, home: "", fetched: []) = TLA::Java.find(env: { "PATH" => folders.map { |f| path(f) }.join(":"), "JAVA_HOME" => home }, fetched:)
 
   def test_without_any_java_it_says_how_to_get_one

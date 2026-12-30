@@ -3,7 +3,7 @@
 require "fileutils"
 require "tmpdir"
 require "pinky-tla"
-require_relative "quick_java"
+require_relative "recorded_java"
 
 # A folder of its own for each test, whose name has a space and an accent, and programs that take the place of Java.
 module Programs
@@ -29,13 +29,9 @@ module Programs
   # A Java that runs `script`, whatever it is asked.
   def pretend(script) = TLA::Java.new(program: program("pretend", script), version: 21)
 
-  # The Java of this machine. Set JAVA_HOME to run these tests with one that isn't on the PATH. `as_it_is` starts it as Pinky
-  # does, and otherwise it starts faster (QuickJava).
-  def real_java(as_it_is: false)
-    as_it_is ? TLA::Java.find : QuickJava.find
-  rescue TLA::NoAnswer
-    skip "it needs a real Java, #{TLA::Java::OLDEST} or later: set JAVA_HOME to one"
-  end
+  # What a real Java answered, recorded (RecordedJava). `rake recorded` and RECORD=1 ask the Java of this machine: `as_it_is`
+  # starts it as Pinky does, and otherwise it starts faster (QuickJava).
+  def real_java(as_it_is: false) = RecordedJava.java(as_it_is:)
 
   # There is no answer, which says `words` and ends with one line on what to do next.
   def assert_no_answer(words, &)
