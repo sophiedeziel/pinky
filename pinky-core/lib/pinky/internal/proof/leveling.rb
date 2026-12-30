@@ -113,9 +113,9 @@ module Pinky
                   else :runtime
                   end
           expected = pinkys ? :searched : :proved
-          reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level) }]
+          reasons = [*empty.map(&:message), *wrong, *findings.select { |found| found.kind == :unconfirmed }.map(&:message), *gaps.map { |gap| told(gap, level, rule.accept) }]
           reasons << untold_reason(claim, untold, level) if untold
-          reasons << told(elsewhere, level) if elsewhere
+          reasons << told(elsewhere, level, rule.accept) if elsewhere
           reasons << unseen if unseen && level != :proved
           reasons << FLOW_VACUITY if claim.on < Flow && level == :searched
           accept = rule.accept
@@ -158,10 +158,14 @@ module Pinky
             "Next: #{follows}, or keep it with accept: #{level.inspect} and a because:."
         end
 
+        ACCEPT_IT = /, or #{Regexp.escape(Prover::ACCEPT)}(?:, until it is translated)?/
+        private_constant :ACCEPT_IT
+
         # What a gap says at this level. A rule that is only checked at runtime fails, so the app has something to do, even
-        # where the gap is Pinky's.
-        def told(gap, level)
+        # where the gap is Pinky's. An app that accepts :searched or less isn't told to do so (#284).
+        def told(gap, level, accept)
           message = gap.message.to_s
+          message = message.sub(ACCEPT_IT, "") if accept && Levels.at_least?(:searched, accept)
           level == :runtime ? message.sub(/, so (the app has nothing to change|the rule still passes)[^\n]*\z/, ".") : message
         end
 
@@ -369,7 +373,7 @@ module Pinky
 
         def never_accepted
           @exposed.reject { |called| @coverage.accepted.include?(called) }.map do |called|
-            seen(:never_accepted, called, nil, "no run had #{called} accepted, so what it ensures wasn't searched",
+            seen(:never_accepted, called, nil, "no run had #{called} accepted#{", so what it ensures wasn't searched" if called.postconditions.any?}",
                  stopped_text([called]) || with_values("check its guards and its input's limits, or #{further([called])}.", [called]), cause([called]))
           end
         end
