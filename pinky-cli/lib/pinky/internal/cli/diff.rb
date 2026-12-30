@@ -55,8 +55,8 @@ module Pinky
             raise Failure.new("There is no contract in contracts/ in this folder, so there is nothing to compare.", "run pnk check, which writes them when it passes.")
           end
 
-          was = contracts("contracts/ in #{revision}", revision.links(Contract::Files::FOLDER), "compare with another commit. To compare with this one, check it out on a branch of its own, remove contracts/ there, run pnk check " \
-                                                        "with this version of Pinky, commit contracts/, and give pnk diff that branch.", always: true) { files.read(revision.texts(Contract::Files::FOLDER)) }
+          was = contracts("contracts/ in #{revision}", revision.links(Contract::Files::FOLDER), "compare with another commit. To compare with this one, check it out on a branch of its own. There, run git rm -r contracts, then pnk check " \
+                                                        "with this version of Pinky, then git add contracts and git commit. Give pnk diff that branch.", always: true) { files.read(revision.texts(Contract::Files::FOLDER)) }
           if was.empty?
             raise Failure.new("There is no contract in #{revision}, so there is nothing to compare with.",
                               "if this app has just started with contracts, commit contracts/. The comparison works from that commit on. Else give a commit that has them.")

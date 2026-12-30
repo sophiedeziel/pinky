@@ -44,6 +44,7 @@ class MovedValueTest < Minitest::Test
     out, status = Open3.capture2e({ "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL }, "git", "-C", @app, "-c", "user.name=t", "-c", "user.email=t@example.com",
                                   "-c", "maintenance.auto=false", "-c", "gc.auto=0", *arguments)
     assert status.success?, out
+    out
   end
 
   # The flow with these parts, checked.
@@ -70,25 +71,35 @@ class MovedValueTest < Minitest::Test
     [said, status.exitstatus]
   end
 
-  # Not of a moved value: what to do about a contract of BASE that this version can't read. With the file still there, the
-  # check stopped at it too.
-  def test_a_base_with_a_contract_that_cannot_be_read_can_be_checked_again
+  # Not of a moved value: what to do about contracts of BASE that can't be read. With the file still there, the check stopped at
+  # it too. And with a submodule in the place of the folder, removing the folder alone left nothing to commit (#378).
+  def test_a_base_with_contracts_that_cannot_be_read_can_be_checked_again
     commit("Lookup", "Place")
     file = "#{@app}/contracts/shop.json"
     whole = File.read(file)
-    File.write(file, whole.sub(/"format": \d+/, '"format": 99'))
-    git("commit", "-q", "-a", "-m", "another format")
-    File.write(file, whole)
-    out, status = Open3.capture2e(*PNK, "diff", "main", chdir: @app)
-    assert_equal 2, status.exitstatus, out
-    assert_match(/check it out on a branch of its own, remove contracts\/ there, run pnk check with this version of Pinky, commit contracts\/, and give pnk diff that branch\.$/, out)
+    good = git("rev-parse", "HEAD").strip
+    submodule = -> { git("rm", "-r", "-q", "--cached", "contracts") && git("update-index", "--add", "--cacheinfo", "160000,#{good},contracts") }
+    format = -> { File.write(file, whole.sub(/"format": \d+/, '"format": 99')) && git("add", "contracts") }
+    { "submodule" => submodule, "format" => format }.each do |name, breaks|
+      git("checkout", "-q", "-f", "-b", name, good)
+      breaks.call
+      git("commit", "-q", "-m", name)
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, whole)
+      out, status = Open3.capture2e(*PNK, "diff", name, chdir: @app)
+      assert_equal 2, status.exitstatus, out
+      remove, add, save = out.match(/There, run git (rm .*?), then pnk check with this version of Pinky, then git (add .*?) and git (commit)\. Give pnk diff that branch\.$/)&.captures
+      refute_nil save, out
 
-    git("checkout", "-q", "-f", "-b", "checked", "main")
-    FileUtils.rm_rf("#{@app}/contracts")
-    flow("Lookup", "Place")
-    git("commit", "-q", "-a", "-m", "checked")
-    out, status = Open3.capture2e(*PNK, "diff", "checked", chdir: @app)
-    assert_equal 0, status.exitstatus, out
+      FileUtils.rm_rf("#{@app}/contracts")
+      git("checkout", "-q", "-f", "-b", "#{name}-checked", name)
+      git(*remove.split)
+      flow("Lookup", "Place")
+      git(*add.split)
+      git(save, "-q", "-m", "checked")
+      out, status = Open3.capture2e(*PNK, "diff", "#{name}-checked", chdir: @app)
+      assert_equal 0, status.exitstatus, out
+    end
   end
 
   def test_an_answer_that_hides_another_gets_another_name
