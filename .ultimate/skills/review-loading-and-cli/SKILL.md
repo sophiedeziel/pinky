@@ -54,6 +54,13 @@ well as the status. [RFC 0011](../../../rfc/0011-how-pnk-finds-an-app.md) distin
 that prevents loading from a forgotten file in a manually loaded app. Test only commands present on
 the reviewed revision; see [pnk_test.rb](../../../pinky-cli/test/pnk_test.rb).
 
+## Follow every `Next:` to the end
+
+On a copy, do exactly what each new `Next:` says, rerun the command, then the original call. Repeat in the
+opposite situation (the file exists, the folder is taken, a person saved meanwhile). It blocks when the rerun
+refuses again or loses a person's file (#247, #322). For a value the advice reads,
+try `self::X`, a method's name, an accented constant and `""`: a crash where `main` printed the line blocks (#286).
+
 ## Can the reader follow the advice?
 
 - Cross each event with the statuses it cannot start from. Check the refusal **code, message and `Next:`**

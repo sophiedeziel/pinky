@@ -20,6 +20,16 @@ The old example must still expose the loss. A library change can't edit its exis
 ([#36](https://github.com/sophiedeziel/pinky/pull/36#issuecomment-8046051029)). Use client reports to find
 cases, not client repositories as a [condition of Pinky's build](../../../rfc/0009-no-cross-app-gate.md).
 
+## Make one real call on both sides
+
+A comparison verdict is right only if a real call agrees with it. For each verdict the PR adds, make the edit,
+call the flow before and after, and compare the code it refuses with. Try two parts swapped, **both** limits
+changed in the same edit, a code that appears twice, and a part that isn't exposed. A call that answers
+differently under `compatible` or `shown` blocks (#217, #260, #320). Under `not judged`, it blocks only where an RFC
+says breaking: some changes are left to a person on purpose. For a rule in an RFC,
+grep it for "never", "no", "every" and build one case against each (#266), and find the other RFC line that
+decides the same case: two answers block (#197).
+
 ## Compare by meaning
 
 | Surface | Try this |

@@ -10,6 +10,20 @@ An invariant needs a proof for every writer, not just the changed one. Follow th
 Ruby through search, proof, replay and the reported level. Start with [RFC 0007](../../../rfc/0007-verification.md)
 and [proof_test.rb](../../../pinky-core/test/proof_test.rb).
 
+## First: an app that is hostile to the prover
+
+Each of these gave a false `proved` or lost a break in a PR. Run each on base and head, with plain Ruby beside it (a
+process that never loads the prover). Code written to fool Pinky blocks only when the base got the case right:
+otherwise it is a named limit (Sophie's stopping rule).
+
+1. **A core method the changed code calls, redefined by the app** (`Hash#key?`, `Array#select`, `include?`,
+   `ancestors`, `public_send`), once before Pinky loads and once after (#176).
+2. **App code that runs during Pinky's own step:** a `method_added` or `prepended` hook, an `autoload` inside a
+   Pinky module, a wrapped `attr_reader` or `machine` (#234, #249).
+3. **A late file for one input,** once breaking the rule and once **repairing** it (#234).
+4. **`rescue Pinky::Violation => e`** in `evolve`, then branch on `e.class` or `e.message`, and re-raise (#225).
+5. **A break that only a flow, a linked module or the last search step reaches** (#225, #232, #289).
+
 ## Compare the proof with Ruby, even when there's no counterexample
 
 Enumerate a small set of concrete inputs independently. Compare the verdict, events, state after copying

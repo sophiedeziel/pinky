@@ -45,6 +45,19 @@ by later parts, and what must stay unchanged. For each call, compare these oblig
 Give a cross-module flow one owner and reuse the other module's definitions. Change an imported action
 or the configuration without editing the caller: a cached result for the caller must not survive that change.
 
+## Plant a spec that checks less
+
+Each of these was accepted once and should have been refused. Run each beside a right twin, through the code that has
+to refuse it:
+
+- **The run, `TLC#check`:** an `Init` that no state satisfies, a `PROPERTY` about a state, `SYMMETRY` with an
+  "eventually" rule, a `.class` file beside the spec, a `config:` name that TLC completes with `.cfg` (#209).
+  `pass? = true` blocks.
+- **The reader:** an `AXIOM` in place of `ASSUME`, or one name defined through two `INSTANCE`s (#213). Reading it
+  without a word blocks.
+- **The connection:** a flow that leaves out a module which the other spec says it changes (#297). TLC finds nothing
+  there, so `Connection#check` has to refuse it.
+
 ## Make a clean run meaningful
 
 - Estimate the number of input combinations. Record actual values, depth, state limits and action counts.
