@@ -1,0 +1,36 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Tally
+          # The paths over free values, the limits of these, and the unknowns.
+          type free = [Array[Prover::Path], Array[Prover::term], Array[Proof::Unknowns]]
+
+          @solver: Prover::Solver
+          @premises: Array[Spec::Expression]
+          @seen: bool
+          @doubt: bool
+          @asked: Array[place]
+          @met: Array[place]
+
+          attr_reader reasons: Array[String]
+
+          def self.premises: (Contents::Text text, Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Expression]
+          private def self.nodes: (Spec::Expression expression) -> Array[Spec::Expression]
+          # escape: a path can end with any value, and these end with what the block of the walk gives.
+          def self.held: (Prover::Returned outcome) -> untyped
+          def initialize: (Prover::Solver solver, Array[Spec::Expression] premises) -> void
+          def seen?: () -> bool
+          def add: (Prover::Path path, Array[Proof::Unknowns] unknowns, bool holds, Array[place] asked, Array[place] met) { (Hash[Symbol, Integer] model) -> Array[String] } -> void
+          def stop: (Prover::Path path, Prover::outcome outcome) -> void
+          def checks_nothing: (Enumerator::Lazy[free, top] walks) -> Symbol?
+
+          private
+
+          def unmet: () -> Symbol?
+          def found: (Prover::Path path) -> Hash[Symbol, Integer]?
+        end
+      end
+    end
+  end
+end

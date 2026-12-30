@@ -20,6 +20,14 @@ module Pinky
             def self.new: (variable: String, id: String, body: Spec::Expression, unit: Spec::Unit) -> instance
           end
 
+          class Reads < Data
+            attr_reader what: String
+            attr_reader variable: String?
+            attr_reader fields: Array[String]
+
+            def self.new: (what: String, variable: String?, fields: Array[String]) -> instance
+          end
+
           type names = Hash[String, Symbol]
 
           FORMS: Array[Symbol]
@@ -30,14 +38,15 @@ module Pinky
 
           def initialize: (Contents::Text text, Hash[String, Array[String]?] fields) -> void
           def read: (Spec::Definition definition) -> Array[Each]
+          def check_postcondition: (Spec::Definition definition, String id, Array[String] fields) -> void
 
           private
 
           def outer: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[Each]
-          def inner: (Spec::Expression expression, Spec::Unit unit, Each each, names names, Array[String] lets, Array[Spec::Definition] from) -> void
-          def record: (Spec::Expression expression, Spec::Unit unit, Each each, names names) -> void
-          def local: (Spec::Expression expression, Spec::Unit unit, Each each, names names, Array[String] lets, Array[Spec::Definition] from) -> void
-          def called: (Spec::Expression expression, Spec::Unit unit, Each each, names names, Array[String] lets, Array[Spec::Definition] from) -> void
+          def inner: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names, Array[String] lets, Array[Spec::Definition] from) -> void
+          def record: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names) -> void
+          def local: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names, Array[String] lets, Array[Spec::Definition] from) -> void
+          def called: (Spec::Expression expression, Spec::Unit unit, Reads reads, names names, Array[String] lets, Array[Spec::Definition] from) -> void
           def own: (Spec::Expression expression, Spec::Unit unit) -> Spec::Definition
           def operator?: (Spec::Expression expression, String name) -> bool
           def form: (Spec::Expression expression) -> String

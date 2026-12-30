@@ -4,7 +4,8 @@ module Pinky
   module Internal
     module TLA
       module Conformance
-        # The rules about a state that Pinky compares: \A id \in DOMAIN x : P, or several of them joined by /\, or named by another definition.
+        # The rules about a state that Pinky compares: \A id \in DOMAIN x : P, or several of them joined by /\, or named by another definition. And
+        # the postcondition of an operation, Board_ensures(before, after, id, …) == P.
         #
         # P is read against a closed list. Every node of it is looked at, also in a LET and in what it calls, before anything runs, and
         # whatever isn't on the list is Unlisted. A name means what it does in the module where it is written.
@@ -21,6 +22,10 @@ module Pinky
             end
           end
 
+          # What may be read at `id`: a variable, or before and after, whose names stand for :state then. `what` says it, and `fields` are the aggregate's.
+          Reads = Data.define(:what, :variable, :fields)
+          private_constant :Reads
+
           # One \A: the variable, the name that it binds, P, and the module where it is written.
           Each = Data.define(:variable, :id, :body, :unit)
 
@@ -36,6 +41,12 @@ module Pinky
 
           # Every \A of a rule. Raises Unlisted.
           def read(definition) = outer(definition.body, @text.unit(definition), [definition])
+
+          # Raises Unlisted for a postcondition that isn't on the list. `id` is the parameter that has the id, and the first two have the states.
+          def check_postcondition(definition, id, fields)
+            names = definition.parameters.each_with_index.to_h { |name, at| [name, at < 2 ? :state : :value] }.merge(id => :id)
+            inner(definition.body, @text.unit(definition), Reads.new(what: "before[#{id}] or after[#{id}]", variable: nil, fields:), names, [], [definition])
+          end
 
           private
 
@@ -55,63 +66,64 @@ module Pinky
 
             variable = set.parts.fetch(0).value.to_s
             each = Each.new(variable:, id: expression.value.to_s, body: expression.parts.fetch(1), unit:)
-            refuse("the code has no aggregate for #{variable}", set, unit, status: :not_built) unless @fields[variable]
-            inner(each.body, unit, each, { each.id => :id }, [], from)
+            fields = @fields[variable] || refuse("the code has no aggregate for #{variable}", set, unit, status: :not_built)
+            inner(each.body, unit, Reads.new(what: "#{variable}[#{each.id}]", variable:, fields:), { each.id => :id }, [], from)
             [each]
           end
 
-          # `names` has what each name stands for: :id, or :value for one that was looked at where it was given. `lets` are the names of the
+          # `names` has what each name stands for: :id, :state, or :value for one that was looked at where it was given. `lets` are the names of the
           # LETs around it.
-          def inner(expression, unit, each, names, lets, from)
-            go = ->(one) { inner(one, unit, each, names, lets, from) }
+          def inner(expression, unit, reads, names, lets, from)
+            go = ->(one) { inner(one, unit, reads, names, lets, from) }
             case expression.form
             when :parameter
-              return if names[expression.value.to_s] == :value
+              known = names[expression.value.to_s]
+              return if known == :value
 
-              refuse("it uses the id by itself, and not to read the record", expression, unit)
-            when :apply then return record(expression, unit, each, names)
+              refuse(known == :state ? "it uses #{expression.value} as a whole" : "it uses the id by itself, and not to read the record", expression, unit)
+            when :apply then return record(expression, unit, reads, names)
             when :field
               of = expression.parts.fetch(0)
               go.call(of)
-              known = @fields.fetch(each.variable).to_a
-              refuse("the code has no field #{expression.value} in #{each.variable}", expression, unit, status: :not_built) if of.form == :apply && !known.include?(expression.value)
+              refuse("the code has no field #{expression.value} in #{reads.what}", expression, unit, status: :not_built) if of.form == :apply && !reads.fields.include?(expression.value)
               return
-            when :let then return local(expression, unit, each, names, lets, from)
-            when :call then return called(expression, unit, each, names, lets, from)
+            when :let then return local(expression, unit, reads, names, lets, from)
+            when :call then return called(expression, unit, reads, names, lets, from)
             when :operator then refuse("#{expression.value} isn't one of the forms that Pinky compares in a rule", expression, unit) unless OPERATORS.include?(expression.value)
             else refuse("#{form(expression)} isn't one of the forms that Pinky compares in a rule", expression, unit) unless FORMS.include?(expression.form)
             end
             expression.parts.each(&go)
           end
 
-          def record(expression, unit, each, names)
+          def record(expression, unit, reads, names)
             of = expression.parts.fetch(0)
             at = expression.parts.fetch(1)
-            mine = of.form == :variable && of.value == each.variable && at.form == :parameter && names[at.value.to_s] == :id
-            refuse("it reads something else than #{each.variable}[#{each.id}]", expression, unit) unless mine
+            mine = of.form == :variable ? of.value == reads.variable : of.form == :parameter && names[of.value.to_s] == :state
+            refuse("it reads something else than #{reads.what}", expression, unit) unless mine && at.form == :parameter && names[at.value.to_s] == :id
           end
 
-          def local(expression, unit, each, names, lets, from)
+          def local(expression, unit, reads, names, lets, from)
             inside = expression.definitions.reduce(lets) do |seen, one|
-              inner(one.body, unit, each, names.merge(one.parameters.to_h { |name| [name, :value] }), seen, from)
+              inner(one.body, unit, reads, names.merge(one.parameters.to_h { |name| [name, :value] }), seen, from)
               [*seen, one.name]
             end
-            expression.parts.each { |part| inner(part, unit, each, names, inside, from) }
+            expression.parts.each { |part| inner(part, unit, reads, names, inside, from) }
           end
 
-          # A definition sees only what it is given. The id can be given as it is, and anything else is looked at here.
-          def called(expression, unit, each, names, lets, from)
-            return expression.parts.each { |part| inner(part, unit, each, names, lets, from) } if lets.include?(expression.value)
+          # A definition sees only what it is given. The id and a state can be given as they are, and anything else is looked at here.
+          def called(expression, unit, reads, names, lets, from)
+            return expression.parts.each { |part| inner(part, unit, reads, names, lets, from) } if lets.include?(expression.value)
 
             found = own(expression, unit)
             refuse("#{found.name} calls itself", expression, unit) if from.any? { |one| one.equal?(found) }
             given = found.parameters.zip(expression.parts).to_h do |name, part|
-              next [name, :id] if part && part.form == :parameter && names[part.value.to_s] == :id
+              known = names[part.value.to_s] if part && part.form == :parameter
+              next [name, known] if known && known != :value
 
-              inner(part, unit, each, names, lets, from) if part
+              inner(part, unit, reads, names, lets, from) if part
               [name, :value]
             end
-            inner(found.body, @text.unit(found), each, given, [], [*from, found])
+            inner(found.body, @text.unit(found), reads, given, [], [*from, found])
           end
 
           # What a name of this module means: its own definition, or one of a module that it EXTENDS.

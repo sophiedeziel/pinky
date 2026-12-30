@@ -1,0 +1,24 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        # The expressions on the way to a premise, and the premise, by object_id.
+        type place = Array[Integer]
+
+        class Watching < Evaluator::Followed
+          @from: Array[Spec::Expression]
+
+          attr_reader asked: Array[place]
+          attr_reader met: Array[place]
+
+          def watch: [T] () { () -> T } -> T
+
+          private
+
+          def call: (Spec::Expression expression, Evaluator::Scope scope) -> Evaluator::Values::value
+          def operator: (String name, Array[Spec::Expression] parts, Evaluator::Scope scope) -> Evaluator::Values::value
+        end
+      end
+    end
+  end
+end
