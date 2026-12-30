@@ -498,6 +498,60 @@ class ExportValuesTest < Minitest::Test
   end
 
   # `Fields` is the spec's own, and `sailing` its variable, which no parameter may be called.
+  # A letter is never for the one who wrote it.
+  LETTERS = <<~'RUBY'
+    module Letters
+      extend Pinky::Module
+      class Sent < Pinky::Event
+        field :from, String
+        field :to, String
+      end
+      class Forwarded < Pinky::Event
+        field :to, String
+      end
+      class Letter < Pinky::Aggregate
+        field :from, String
+        field :to, String
+        invariant("nobody writes to themselves", refusal: :same) { |letter| letter.from != letter.to }
+        evolve do
+          creates(Sent) { |event| new(from: event.from, to: event.to) }
+          on(Forwarded) { |letter, event| letter.with(to: event.to) }
+        end
+      end
+      class SendLetter < Pinky::Operation
+        creates Letter
+        emits Sent
+        input do
+          field :from, String
+          field :to, String
+        end
+        requires("it is for someone else", refusal: :same) { |input| input.from != input.to }
+        def decide(input) = [Sent.new(from: input.from, to: input.to)]
+      end
+      class Forward < Pinky::Operation
+        changes Letter
+        emits Forwarded
+        input { field :to, String }
+        requires("it is for someone else", refusal: :same) { |letter, input| input.to != letter.from }
+        ensures("it is for the one who was named") { |_, after, input| after.to == input.to }
+        def decide(_letter, input) = [Forwarded.new(to: input.to)]
+      end
+      exposes :send_letter, :forward
+    end
+  RUBY
+
+  def test_two_texts_that_are_compared_are_compared_in_the_spec
+    java = real_java
+    right = export("Letters::Letter", LETTERS)
+    wrong = export("Letters::Letter", LETTERS, { "input.to != letter.from" => "input.to != letter.to" })
+
+    assert_empty right.gaps + wrong.gaps
+    assert_match(/same:: to # letter\[letter_id\]\.from$/, definition(right, "Forward"))
+    assert_match(/after\[letter_id\]\.to = to$/, definition(right, "Forward_ensures"))
+    assert_nil broken(java, right, steps: 3)
+    assert_equal :invariant, broken(java, wrong, steps: 3)
+  end
+
   def test_a_name_that_is_taken_gets_another_one_and_says_so
     found = ferry({ "class Depart <" => "class Fields <", "exposes :schedule, :depart" => "exposes :schedule, :fields", "field :capacity, Integer, min: 1, max: 500 }" => "field :sailing, Integer, min: 1, max: 500 }",
                     "[Scheduled.new(capacity: input.capacity)]" => "[Scheduled.new(capacity: input.sailing)]" })

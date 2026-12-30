@@ -115,10 +115,10 @@ search and the proof, and fails when it finds a bug.
 The proof covers the rules of an aggregate, and an `ensures` on an operation. It can't prove an `ensures` on a flow, which
 runs several operations as one, yet. The search tries those.
 
-The proof follows a text compared with a known one, as in `kind == "ferry"`, its length, and whether it is blank. It
-can't follow anything else about a text yet, such as `start_with?`. A rule written that way isn't proved, and Pinky says
-why. It is still checked at runtime. It can also
-[cost other rules their proof](how-strongly-a-rule-holds.md#code-that-the-proof-cant-follow).
+The proof follows a text compared with a known one, as in `kind == "ferry"`, or with another one, its length, and
+whether it is blank. It can't follow anything else about a text yet, such as `start_with?`. A rule written that way
+isn't proved, and Pinky says why. It is still checked at runtime. It can also [cost other rules their
+proof](how-strongly-a-rule-holds.md#code-that-the-proof-cant-follow).
 
 To say that a text has something in it, write `!name.strip.match?(/\A[[:space:]]*\z/)`, with the pattern written exactly
 so. It counts every Unicode space, such as the no-break space that a paste from a document can carry, and `strip` also
