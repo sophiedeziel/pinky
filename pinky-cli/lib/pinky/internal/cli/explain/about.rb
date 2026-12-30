@@ -193,7 +193,7 @@ module Pinky
 
           def strength(rule)
             case rule.level
-            when :proved then "Proved: no call can break these, whatever the state and the input."
+            when :proved then "Proved: no call can break these, whatever the state and the input. This trusts that the app's code reads nothing from outside, such as the clock."
             when :searched then "#{rule.words[0].to_s.upcase}#{rule.words[1..]}. No run broke these. A longer run, or another value, still might."
             when :runtime then "Checked at runtime only: a call that would break one of these raises an error, and stores nothing."
             else "#{rule.words}."
