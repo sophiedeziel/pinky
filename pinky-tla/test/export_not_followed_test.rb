@@ -106,6 +106,21 @@ class ExportNotFollowedTest < Minitest::Test
     assert_checked wrong
   end
 
+  # Each status of each state is followed apart, and a box has three: two of them, before and after, have 81 combinations, and
+  # four have 6561 (#253).
+  def test_a_rule_about_too_many_statuses_says_how_many_are_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
+    followed, too_many = [%w[a b], %w[a b c d]].map do |names|
+      parts = names.map { |name| "part Weigh, box_id: :#{name}_id" }.join("; ")
+      flow = "class WeighAll < Pinky::Flow; #{parts}; ensures('the first is light') { |_, after, _| after.a.weight <= 40 }; end\n    exposes :pack, :weigh, :weigh_all"
+      boxes({ "    evolve do" => "#{machine}    evolve do", "exposes :pack, :weigh" => flow })
+    end
+
+    assert_empty followed.gaps
+    assert_match(/box_after\[a_id\]\.weight <= 40/, followed.tla)
+    assert_gap(/it is about states that can be in 6561 combinations of statuses, and at most 1000 are followed\z/, too_many)
+  end
+
   # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   def test_an_effect_is_any_value_that_keeps_the_rules
     wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })

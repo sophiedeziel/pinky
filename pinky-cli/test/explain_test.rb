@@ -48,7 +48,7 @@ class ExplainTest < Minitest::Test
           :not_enough_rides unless the pass has enough rides
             Next: Buy more rides.
     TEXT
-    assert_match(/^  Proved: no call can break these.*\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
+    assert_match(/^  Proved: no call can break these, .*\. This trusts that .* reads nothing from outside, such as the clock\.\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
     refute_match(/pnk check/, out)
   end
 
