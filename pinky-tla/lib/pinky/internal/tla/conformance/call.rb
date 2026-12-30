@@ -119,15 +119,17 @@ module Pinky
           def only(&) = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }, &)
 
           def follow(id, status)
-            state = Proof::Unknowns.new("state", id == @own && !creates? ? @operation.aggregate.fields : [])
+            # Z3 is given the limits of the state. Asked by the code, each would be a path of its own.
+            state = Proof::Limited.new("state", id == @own && !creates? ? @operation.aggregate.fields : [])
             # Any value that can be asked, also one that is refused.
-            input = Proof::Unknowns.new("input", @operation.input.fields.map { |field| field.with(min: nil, max: nil) })
+            input = Proof::Limited.new("input", @operation.input.fields)
+            limits = state.limits + input.limits(declared: false)
             assumed = id == @own && !creates? ? Proof::Assumed.of(@operation.aggregate, status, @solver) : Proof::Assumed::NOTHING
             paths = @evaluator.paths(*state.names, *input.names) do |*integers|
               Proof::Ending.watched { Current.judging { compare(id, status, state, input, assumed, integers) } }
             end
             @paths += paths.size
-            paths.each { |path| settle(path) }
+            paths.each { |path| settle(path.with(conditions: limits + path.conditions)) }
           end
 
           def compare(id, status, state, input, assumed, integers)
@@ -185,7 +187,7 @@ module Pinky
 
           # What the spec says of the same call.
           def against(id, before, values, code, done)
-            was = @kinds.keys.to_h { |name| [name, Evaluator::Store.new({})] }
+            was = @text.modules.flat_map { |unit| unit.variables.keys }.to_h { |name| [name, Evaluator::Store.new({})] }
             was[@variable] = before ? Evaluator::Store.new({ id => record(before) }) : Evaluator::Store.new({}, missing: [id])
             given = @definition.parameters.to_h { |name| [name, asked(name, id, values)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
