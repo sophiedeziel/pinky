@@ -87,6 +87,7 @@ module Pinky
         def numbered: (Array[Part] parts) -> Array[[Part, Integer]]
         def source: (Taken taken, Array[Part] parts) -> Array[String | Integer | nil]
         def sourced: (Taken taken, Array[Part]? parts) -> String
+        def gone_parts: (Call now, Array[[Part, Integer]] parts) -> void
         def compare_source: (Call was, Call now, String what, Taken before, Taken after) -> void
         def names_in_order?: (Array[Part] before, Array[Part] after) -> bool
         def identity: (Rule rule) -> Array[String]

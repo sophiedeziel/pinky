@@ -1064,6 +1064,53 @@ class ContractTest < Minitest::Test
     assert_empty breaking(Cents, Stamped)
   end
 
+  # A call that both holds and takes, then one that only holds. Both act on one item, so no input and no answer tells them apart.
+  def self.reserving(kind)
+    Module.new do
+      added = const_set(:Added, Class.new(Pinky::Event))
+      held, taken = %i[HeldUp TakenOut].map { |name| const_set(name, Class.new(Pinky::Event) { field :count, Integer }) }
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :held, Integer
+        field :taken, Integer
+        evolve do
+          creates(added) { |_| new(held: 0, taken: 0) }
+          on(held) { |state, event| state.with(held: state.held + event.count) }
+          on(taken) { |state, event| state.with(taken: state.taken + event.count) }
+        end
+      })
+      acting = ->(event) {
+        Class.new(Pinky::Operation) {
+          changes item
+          emits event
+          input { field :count, Integer }
+          define_method(:decide) { |_item, input| [event.new(count: input.count)] }
+        }
+      }
+      const_set(:Add, Class.new(Pinky::Operation) { creates item; emits added; define_method(:decide) { |_input| [added.new] } })
+      const_set(:Show, Class.new(Pinky::Operation) { reads item; answers :held, :taken })
+      hold, take = const_set(:Hold, acting[held]), const_set(:Take, acting[taken])
+      const_set(:Reserve, kind == :flow ? Class.new(Pinky::Flow) { part hold; part take } : acting[held])
+      extend Pinky::Module
+      exposes :add, :reserve, :show
+    end
+  end
+
+  ReserveFlow, ReserveOperation = reserving(:flow), reserving(:operation)
+
+  # Found by storefront (#323): the same call no longer takes.
+  def test_a_flow_that_becomes_an_operation_breaks_and_the_other_way_is_not_judged
+    left = [ReserveFlow, ReserveOperation].map do |mod|
+      id = mod.add.value[:item_id]
+      mod.reserve(item_id: id, count: 3)
+      mod.show(item_id: id).value
+    end
+    assert_equal [{ held: 3, taken: 3 }, { held: 3, taken: 0 }], left
+
+    assert_equal %w[Hold Take], breaking(ReserveFlow, ReserveOperation).filter_map { |message| message[/\Aits part .+::(\w+) is gone\z/, 1] }
+    assert_empty breaking(ReserveOperation, ReserveFlow)
+    assert_equal %i[not_judged], compared(ReserveOperation, ReserveFlow).map(&:kind) - %i[shown compatible]
+  end
+
   # The part is the same, and another of its answers is used.
   def test_a_value_that_comes_from_another_answer_of_the_same_part_breaks
     assert_equal [nil, :invalid_input], [ShipAlone, OtherRate].map { |mod| run_code(mod, rate: 7, other: 2) }

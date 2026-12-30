@@ -368,6 +368,8 @@ module Pinky
         # input that a part no longer takes, are breaking, whatever is new beside them: a new name can hide a value that moved
         # (RFC 0025). The parts are matched by their operation, in order.
         def compare_sources(was, now)
+          # A flow that is now an operation has none of its parts, whatever the operation does in their place.
+          gone_parts(now, numbered(was.parts || [])) if now.kind == "operation"
           return if was.parts.nil? || now.parts.nil?
 
           before = was.parts.map(&:operation)
@@ -380,7 +382,7 @@ module Pinky
             add(:breaking, now.name, "two of its parts that refuse with different codes changed places, so a call that both refuse gets another code")
           end
           gone, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
-          gone.each { |part, nth| add(:breaking, now.name, "its part #{part.operation}#{" (#{nth})" if nth > 1} is gone") }
+          gone_parts(now, gone)
           both.each do |(before, _), (after, _)|
             # When the flow's list changed, its own line says so.
             if was.refusals == now.refusals && before.refusals != after.refusals
@@ -405,6 +407,11 @@ module Pinky
           end
           _, _, answers = match(was.answered || [], now.answered || []) { |one| one.name }
           answers.each { |one, other| compare_source(was, now, "it answers #{other.name}", one, other) }
+        end
+
+        # Each with its place among those of one operation.
+        def gone_parts(now, parts)
+          parts.each { |part, nth| add(:breaking, now.name, "its part #{part.operation}#{" (#{nth})" if nth > 1} is gone") }
         end
 
         def compare_source(was, now, what, before, after)
