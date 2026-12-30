@@ -95,6 +95,30 @@ class CallTest < Minitest::Test
     assert_match(/\AValues\.tla:\d+: Board_twice can't be taken for some values, and no condition with a label says how they are refused\./, error.message)
   end
 
+  # Board's action compared with this operation. The block gives what takes the place of its condition :full, or nil.
+  def compare_board(operation)
+    operation = Boats.const_get(operation)
+    board = action("Board", operation)
+    parts = board.body.parts.flat_map { |part| part.value == "full" ? [yield(part)].compact : [part] }
+    Pinky::Internal::Prover::Solver.open { |z3| Conformance::Call.new(Evaluating.spec, KINDS, operation, board.with(body: board.body.with(parts:)), z3).result }
+  end
+
+  # Both refuse every call, with the same code: nothing shows what an accepted one does.
+  def test_a_call_that_never_gets_through_is_open
+    found = compare_board(:Shut) { |full| full.with(value: "shut", parts: [full.with(form: :operator, value: "FALSE", parts: [])]) }
+
+    assert_equal [:open, ["no call got through, so nothing was compared"], []], [found.status, found.reasons, found.notes]
+  end
+
+  # Production raises for a call that breaks a rule, so it isn't what a spec that accepts it says, nor one that refuses it.
+  def test_a_call_that_production_raises_for_is_never_the_same
+    [->(_) {}, ->(full) { full }].each do |condition|
+      found = compare_board(:Overfill, &condition)
+      assert_equal :open, found.status
+      assert found.reasons.any? { |reason| reason.start_with?("the code raises Pinky::Violation: ") }, found.reasons.inspect
+    end
+  end
+
   def test_what_nobody_can_follow_is_open
     assert_open(/\APinky can't follow it: it asks for every id of a store, at Values\.tla:\d+\z/, "Board_every")
     assert_open(/\Athe spec has no value there: a store that has nothing for an id, at Values\.tla:\d+\z/, "Board_never_missing")

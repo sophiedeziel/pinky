@@ -76,5 +76,22 @@ module Boats
     def decide(_boat, _input) = [Left.new]
   end
 
+  # Nobody gets through.
+  class Shut < Pinky::Operation
+    changes Boat
+    emits Boarded
+    input { field :people, Integer, min: 1, max: 20 }
+    requires("it is open", refusal: :shut) { |_boat, _input| false }
+    def decide(_boat, input) = [Boarded.new(people: input.people)]
+  end
+
+  # Board without its guard, so some calls break the rule of Boat, and production raises.
+  class Overfill < Pinky::Operation
+    changes Boat
+    emits Boarded
+    input { field :people, Integer, min: 1, max: 20 }
+    def decide(_boat, input) = [Boarded.new(people: input.people)]
+  end
+
   exposes :board, :rename, :sail, :leave
 end
