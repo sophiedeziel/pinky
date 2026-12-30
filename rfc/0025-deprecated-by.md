@@ -143,14 +143,15 @@ sequenceDiagram
   the refusals only know `price`: "price must be at least 1, got 0".
 - **It is one required input.** Giving neither is refused: "price is missing". So neither name has to be made
   optional.
-- **Both lines have the same type and limits.** Otherwise the app doesn't load, and `Next:` says to give both the
-  same. To change a limit, change both lines. A tighter one is breaking, as today.
+- **Every line of one input has the same type and limits.** Otherwise the app doesn't load, and `Next:` says to give
+  them the same. To change a limit, change every line. A tighter one is breaking, as today.
 - **Giving two of its names is refused with `:invalid_input`,** even with equal values: "cents and price are one
   input, and only one of its names can be given". `Next:` names the one to give.
 - **A second rename only marks one more line.** When `price` becomes `amount`, `price` says `deprecated_by: :amount`,
   and the line of `cents` stays as it is. A call that gives any one of the three works, and the warning names
-  `amount`. Any two of them together are refused, `cents` and `price` too. Each name replaces one other, and the
-  oldest goes first: deleting `price` while `cents` still names it is refused.
+  `amount`. Any two of them together are refused, `cents` and `price` too. Each name replaces one other, so deleting
+  `price` while `cents` still names it is refused. Either delete `cents` first, or point it at `amount`. The `Next:`
+  says to name an input that is still there.
 
 ### An operation, a flow or a listing
 
@@ -189,15 +190,25 @@ end
 If the flow also answers with that name, as with an id that it renames, the answer is renamed at once, and that is
 breaking.
 
+**It can have to wait for its part's rename.** `WriteReply` takes `post_id` and `parent_id`, and answers both. A flow
+that gives them one value can't rename its own `post_id`: the line `post_id: :thread_id, parent_id: :thread_id` would
+give two answers one name, which is refused. Once `WriteReply`'s input is called `root_id`, the line is `root_id:
+:thread_id, parent_id: :thread_id`, and it loads.
+
 ### The `part` line
 
 - **While the old name is there, a line that hasn't changed means what it meant.** `part Sell, cents: :fare` gives the
   fare. A bare `part Sell` still asks for `cents`, also when an earlier part answers `price`. Both warn, with the
   whole line to write. When two old names are left, a bare line still asks for the oldest.
+- **Change each line that warns before you delete the oldest name.** A bare line then means the next name of the
+  chain, and Pinky can't know what it meant when it was written. The warning goes on, with a line that keeps the wrong
+  value. After that, follow `pnk diff`, which calls it breaking and names both sources.
 - **Undoing a rename changes a line that is still bare.** `cents` became `price`, and now `price` says `deprecated_by:
   :cents`. A bare `part Sell` then asks for `price`, and takes it from an earlier part that answers it: it can sell
   for 9 where it sold for 3. `pnk diff` calls that breaking, and the line that the warning gives, `cents: :price`,
-  keeps the 9. So before the mark turns, write `part Sell, cents: :cents`. It keeps 3 at each step.
+  keeps the 9. So before the mark turns, write `part Sell, cents: :cents`. It keeps 3 at each step. A new flow with a
+  bare line asks for `cents` too, so it needs a line of its own as well: `cents: :cents`, or `price: :price` to take
+  `price`.
 - **Both names on one line** raise `ArgumentError`, unless the old name is also an answer (below).
 - **After the old name is gone,** a line that still says `cents:` is refused when the flow is first used, unless
   `cents` is also an answer. A bare line loads. The flow then takes `price` from an earlier part that answers it, or
@@ -206,6 +217,7 @@ breaking.
 | A bare `part Sell`, and a call that gives `cents: 7` | While `cents` is there | After it is gone |
 |---|---|---|
 | an earlier part answers `price`, 99, and another part takes `cents` too | 7 | **99**, without a word |
+| the same, and `price` is itself deprecated by `amount` | 7 | **99**, and the warning gives `amount: :price`, which keeps it |
 | an earlier part answers `price`, and nothing else takes `cents` | 7 | refused: `cents` is not known |
 | no earlier part answers `price` | 7 | refused: `price` is missing |
 
@@ -249,13 +261,14 @@ stores 2, and `pnk diff` calls it breaking.
 | When | What |
 |---|---|
 | the app loads | an input that is replaced by one that isn't there |
-| | two inputs that are replaced by the same one, or by each other |
-| | an input whose type or limits differ from those of its new name |
-| | an old class that names a class that isn't there or is of another kind, or two that name each other |
+| | two inputs that are replaced by the same one, or a chain that comes back to itself |
+| | an input whose type or limits differ from those of the other names in its chain |
+| | an old class that names a class that isn't there or is of another kind, or a chain of them that comes back to itself |
 | | an old class with lines of its own |
 | | an old class that is exposed to everyone or to flows, while the new one isn't exposed there too |
 | the operation or the flow is first used | a new name that the operation answers already: one name on a `part` line would then rename both, and no line could keep what the old one meant |
-| | a flow's old input that its parts still ask for, or whose new name they don't |
+| | a flow's old input that its parts still ask for, or whose last name they don't |
+| | a `part` line that names what its part neither takes nor answers, as today |
 
 ### In `pnk diff`
 
@@ -316,10 +329,11 @@ guards, postconditions, levels and place of a renamed operation, are compared wi
   second form of a call whose input has two names. Without them, Steep reports each caller that hasn't changed. With
   them, it still reports a call that gives both.
 - **`inputs`** (RFC 0020) gives the new name, also for the old call, with one more key: `price: {type: Integer, min:
-  1, deprecated: [:cents]}`. So a form that is built from it moves by itself, and a test that compares its names fails
-  at step 1. Code that keeps only what a call takes, from what a client sent, has to keep the names in `deprecated`
-  too. With the keys alone, `cents` is dropped, and the call is refused: "price is missing". For a flow with a bare
-  `part Sell`, `inputs` gives `cents`, since that is what the flow asks for.
+  1, deprecated: [:cents]}`. It lists every older name of a chain: `amount` has `deprecated: [:price, :cents]`. So a
+  form that is built from it moves by itself, and a test that compares its names fails at step 1. Code that keeps only
+  what a call takes, from what a client sent, has to keep the names in `deprecated` too. With the keys alone, `cents`
+  is dropped, and the call is refused: "price is missing". For a flow with a bare `part Sell`, `inputs` gives `cents`,
+  since that is what the flow asks for.
 
 ### What it costs
 
@@ -471,3 +485,6 @@ question.
 - **The print farm's lead** ran the rules on its own app, and asked for changes. Taken: undoing a rename changes a
   line that is still bare, old classes chain too, an old and a new class are exposed alike, and what `inputs` gives
   for a flow with a bare line.
+- **The social network's lead** renamed inputs, operations and a listing in its own app, with its tests, and approves.
+  Taken: change each line that warns before the oldest name goes, a flow's input that has to wait for its part's, the
+  way to delete a middle name first, the line for a new flow, and refusals that follow the chain.
