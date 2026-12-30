@@ -1,0 +1,10 @@
+---- MODULE CrossingsRequirements ----
+\* What the business needs of the sailings of RulesTest. Spare is something else in Crossings.
+EXTENDS Integers
+CONSTANT Schedule_capacity
+VARIABLES sailing, passes_pass
+Spare(record) == record.capacity - 9
+Needed_room == \A id \in DOMAIN sailing : Spare(sailing[id]) > 0
+Needed_more == \A id \in DOMAIN sailing : Spare(sailing[id]) > 1
+Needed_run == <>(sailing /= <<>>)
+====
