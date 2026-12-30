@@ -6,6 +6,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require_relative "../../pinky-core/test/support/plain_ruby"
+require_relative "../../pinky-tla/test/support/recorded_java"
 
 # `pnk export tla`, run as a person does in a copy of the ferry company's app (RFC 0016, "Exporting a slice", #178). What the
 # files say is tested in pinky-tla.
@@ -24,26 +25,26 @@ class PnkExportTest < Minitest::Test
   def path(file) = File.join(@folder, file)
   def files = Dir.glob("**/*.{tla,cfg}", base: @folder).sort
 
-  def pnk(*arguments, libraries: LIBRARIES, env: {})
+  # `java` says that pnk asks a Java to connect specs: it then gets the recorded answers (RecordedJava).
+  def pnk(*arguments, libraries: LIBRARIES, env: {}, java: false)
+    return RecordedJava.across { |option, more| pnk(*arguments, libraries: [*libraries, option], env: { **env, **more }) } if java
+
     out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, **env }, RbConfig.ruby, *libraries, PNK, *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
-  # Pinky reads every spec in the folder back, and TLC finds no broken rule in it. The same text is checked once.
+  # Pinky reads every spec in the folder back, and TLC finds no broken rule in it. The same text, beside the
+  # same specs, is checked once.
   def assert_checked
-    require_relative "../../pinky-tla/test/support/quick_java"
     tla = Pinky::Internal::TLA
-    java = begin
-      QuickJava.find
-    rescue tla::NoAnswer
-      skip "it needs a real Java, #{tla::Java::OLDEST} or later: set JAVA_HOME to one"
-    end
+    java = RecordedJava.java
     tools = tla::Tools.new(java, library: "#{ROOT}/pinky-tla/test/support/specs/pinky")
     specs = files.grep(/\.tla\z/).map { |file| path(file) }
     refute_empty specs
     specs.each do |spec|
       values = spec.sub(/tla\z/, "cfg")
-      CHECKED[[File.read(spec), File.read(values)]] ||= begin
+      beside = Dir.glob("*.tla", base: File.dirname(spec)).sort.map { |file| [file, File.read(File.join(File.dirname(spec), file))] }
+      CHECKED[[File.basename(spec), beside, File.read(values)]] ||= begin
         tla::Reader.new(java, sany: tla::SANY.new(java, tools:)).read(spec)
         assert_nil tla::TLC.new(java, tools:).check(spec, config: values, timeout: 300).broken, spec
         true
@@ -117,7 +118,7 @@ class PnkExportTest < Minitest::Test
   # Crossings has a flow that uses a pass, so its spec uses the one of Passes when that is there.
   def test_it_connects_to_the_spec_that_is_there
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
-    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+    out, err, code = pnk("export", "tla", "Crossings::Sailing", java: true)
 
     assert_equal [0, ""], [code, err]
     assert_match(%r{^It uses what spec/Passes\.tla says now\.$}, out)
@@ -128,7 +129,7 @@ class PnkExportTest < Minitest::Test
   # The next step of a spec that exists is to write one elsewhere, where no other spec is.
   def test_it_connects_to_the_specs_of_the_app_from_another_folder
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
-    out, err, code = pnk("export", "tla", "Crossings::Sailing", "--to", "tmp/spec")
+    out, err, code = pnk("export", "tla", "Crossings::Sailing", "--to", "tmp/spec", java: true)
 
     assert_equal [0, ""], [code, err]
     assert_match(%r{^It uses what spec/Passes\.tla}, out)
@@ -154,7 +155,7 @@ class PnkExportTest < Minitest::Test
       changed = text.sub(right) { wrong }
       refute_equal text, changed
       File.write(spec, changed)
-      assert_no_answer(words, "export", "tla", "Crossings::Sailing")
+      assert_no_answer(words, "export", "tla", "Crossings::Sailing", java: true)
     end
   end
 
