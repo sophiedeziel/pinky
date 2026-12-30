@@ -15,8 +15,10 @@ class DiffTest < Minitest::Test
   PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk"].freeze
   Contract = Pinky::Internal::Contract
   PASSES = "contracts/passes.json"
-  # Nothing of the person's own settings.
-  GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL, "GIT_AUTHOR_NAME" => "t", "GIT_AUTHOR_EMAIL" => "t@example.com",
+  # Nothing of the person's own settings, and no maintenance: Git leaves it running after a commit or a fetch, and it removed
+  # its lock while teardown removed the folder.
+  GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL,
+          "GIT_CONFIG_COUNT" => "2", "GIT_CONFIG_KEY_0" => "maintenance.auto", "GIT_CONFIG_VALUE_0" => "false", "GIT_CONFIG_KEY_1" => "gc.auto", "GIT_CONFIG_VALUE_1" => "0", "GIT_AUTHOR_NAME" => "t", "GIT_AUTHOR_EMAIL" => "t@example.com",
           "GIT_COMMITTER_NAME" => "t", "GIT_COMMITTER_EMAIL" => "t@example.com" }.freeze
   WRITTEN = "This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again."
 
