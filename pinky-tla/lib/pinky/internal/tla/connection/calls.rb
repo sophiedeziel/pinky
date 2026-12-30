@@ -33,6 +33,7 @@ module Pinky
           # the values of each one's status.
           def initialize(spec, links, homes, changed, touched, statuses)
             @touched = touched
+            @statuses = statuses
             @spec = spec
             @links = links
             @changed = changed
@@ -439,7 +440,7 @@ module Pinky
             calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
             keeps, calls = calls.partition { |node| node.name.end_with?("_keeps") }
             keeps.each do |node|
-              next if keeps?(node) && asked_for(branch.kept).include?(node)
+              next compare_kept(node) if keeps?(node) && asked_for(branch.kept).include?(node)
 
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than a state and what #{node.name.delete_suffix("keeps")}after makes of it, given the same")
             end
@@ -463,10 +464,36 @@ module Pinky
           end
 
           # UseRide_keeps(before, after, pass_id): what stands for something that couldn't be followed keeps the rules about it.
+          # That is open only when it comes from the set that the part has for it.
           def keeps?(node)
             before, after, *given = node.parts
             made = @kept.node(after) if after
+            open = made ? made.parts.drop(given.size + 1).map { |one| @kept.node(one) } : Array.new
+            return false unless open.all? { |one| one.form == :bound && from_part?(@kept.node(one.parts.fetch(0)), node) }
+
             made && made.home == node.home && made.name == "#{node.name.delete_suffix("keeps")}after" && made.parts.first(given.size + 1) == [before, *given]
+          end
+
+          def from_part?(set, node)
+            set.form == :call && set.home == node.home && set.name.start_with?("#{node.name.delete_suffix("keeps")}any_") && every?(written_out(set), node)
+          end
+
+          # Every status, or something from the values to try. What the limits of a field are, only the code knows.
+          def every?(number, node)
+            texts = @kept.all(number).select { |one| one.form == :text }.map { |one| one.value.to_s }
+            @kept.all(number).any? { |one| one.form == :constant } || (@statuses[@links.owner(@root, part_of(node).to_s)]&.fetch(1) || []).then { |all| all.any? && (Array(all) - texts).empty? }
+          end
+
+          # What a _keeps says is compared where it is written, in the other spec.
+          def compare_kept(node)
+            unit, place = used.find { |one, _| one.name == node.home } || raise(ArgumentError, "no spec #{node.home}")
+            part = node.name.delete_suffix("_keeps")
+            id = unit.definitions.find { |one| one.name == node.name }&.parameters&.at(2).to_s
+            variable = Spec::Expression.new(form: :variable, value: id.delete_suffix("_id"), parts: [], definitions: [], line: 0)
+            return @problems << [unit.name, 1, "Pinky can't tell what #{node.name} is about"] unless unit.variables.key?(variable.value.to_s)
+
+            line, problem = Keeping.new(@whole).problem(part, variable, place)
+            @problems << [unit.name, line, problem] if line && problem
           end
 
           # Whether this is one id that the branch takes, that it was answered, or that is left open.

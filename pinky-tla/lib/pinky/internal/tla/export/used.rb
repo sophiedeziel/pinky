@@ -48,13 +48,13 @@ module Pinky
             given = [operation.id_name.name, *operation.input.fields.map { |field| field.name.name }]
             allowed = word(part("#{called}_allowed", given).name)
             found = answers.to_h { |answer| ["#{called}_#{answer}", answer] }.to_h do |name, answer|
-              [answer, Operations::Answer.new(definition: word(name), open: opens(part(name, given), called, given).first)]
+              [answer, Operations::Answer.new(definition: word(name), open: opens(part(name, given), called, given) { |set| set.form == :constant }.first)]
             end
             return Operations::Parts.new(operation:, allowed:, after: nil, opens: [], keeps: nil, answers: found) if operation.verb == :reads
 
             after = part("#{called}_after", given)
             keeps = word(part("#{called}_keeps", ["after", *given]).name) if @definitions.key?("#{called}_keeps")
-            Operations::Parts.new(operation:, allowed:, after: word(after.name), opens: opens(after, called, given), keeps:, answers: found)
+            Operations::Parts.new(operation:, allowed:, after: word(after.name), opens: opens(after, called, given) { |set, name| whole?(set, name, operation.aggregate) }, keeps:, answers: found)
           end
 
           # Each call of that module's own that changes one of these variables: the name of its action there, and the set of each value that
@@ -173,8 +173,40 @@ module Pinky
           end
 
           # What a definition takes last, for what the prover couldn't follow: each from the set of its name.
+          # The block says whether such a set has every value that it may: a narrower one would hide what the part can do.
           def opens(definition, called, given)
-            definition.parameters.drop(given.size + 1).map { |parameter| Operations::Open.new(parameter:, set: word("#{called}_#{parameter}")) }
+            definition.parameters.drop(given.size + 1).map do |parameter|
+              set = word("#{called}_#{parameter}")
+              body = @definitions.fetch("#{called}_#{parameter}").body
+              unknown(body, "#{called}_#{parameter} isn't NotFollowed with every value that it may be") unless body.value == "NotFollowed" && yield(body.parts.fetch(1), parameter.delete_prefix("any_"))
+
+              Operations::Open.new(parameter:, set:)
+            end
+          end
+
+          # Whether a set has every value of this field: the constant for it, within the field's limits, or each status.
+          def whole?(set, name, aggregate)
+            field = aggregate.fields.find { |one| one.name.name == name }
+            return set.form == :set && set.parts.map(&:value).sort == aggregate.machine&.statuses.to_a.map(&:to_s).sort unless field
+            return true if set.form == :constant
+            return false unless set.value == "\\cap" && set.parts.fetch(0).form == :constant
+
+            # Such a set changes only beside a number that is written in it.
+            limits = set.parts.fetch(1)
+            ends = [0, field.min, field.max, *to_enum(:each_part, limits).filter_map { |part| count(part) }].compact
+            ends.flat_map { |one| [one - 1, one, one + 1] }.all? { |one| within?(limits, one) == ((field.min || one)..(field.max || one)).cover?(one) }
+          end
+
+          def within?(set, number)
+            sides = set.parts
+            case set.value
+            when "Int" then true
+            when "Nat" then number >= 0
+            when ".." then number.between?(count(sides.fetch(0)) || unknown(set, "such a limit"), count(sides.fetch(1)) || unknown(set, "such a limit"))
+            when "\\" then within?(sides.fetch(0), number) && !within?(sides.fetch(1), number)
+            when "\\cup" then sides.any? { |side| within?(side, number) }
+            else set.form == :set ? sides.any? { |side| count(side) == number } : unknown(set, "such a limit")
+            end
           end
 
           def branches(body)

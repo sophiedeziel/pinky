@@ -54,7 +54,9 @@ module Pinky
           def about?: (String rule, Array[String] variables) -> bool
           def written_in: (String name) -> Integer
           def count: (Spec::Expression body) -> Integer?
-          def opens: (Spec::Definition definition, String called, Array[String] given) -> Array[Operations::Open]
+          def opens: (Spec::Definition definition, String called, Array[String] given) { (Spec::Expression set, String name) -> bool } -> Array[Operations::Open]
+          def whole?: (Spec::Expression set, String name, kind aggregate) -> bool
+          def within?: (Spec::Expression set, Integer number) -> bool
           def branches: (Spec::Expression body) -> Array[Spec::Expression]
           def written: (Spec::Expression set) -> String
           def needed: () -> Array[String]

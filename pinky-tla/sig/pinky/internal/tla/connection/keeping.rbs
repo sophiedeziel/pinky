@@ -1,0 +1,35 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        class Keeping
+          OPPOSITE: Hash[String, String]
+
+          @whole: Expansion
+          @id: Integer
+          @record: Integer
+          @changes: bool
+          @fields: Hash[String, Integer]
+          @open: Array[Integer]
+          @rules: Array[Integer]
+
+          def initialize: (Expansion whole) -> void
+          def problem: (String part, Spec::Expression variable, Expansion::Place place) -> [Integer, String]?
+
+          private
+
+          def why: (Integer asked) -> String?
+          def open?: (String field, Integer? sure) -> bool
+          def opposite: (Integer number) -> Integer
+          def unwritten?: (Integer number) -> bool
+          def read: (Integer rule) -> Array[String]?
+          def fields: (Integer made) -> Hash[String, Integer]?
+          def rules: (Spec::Expression variable, Expansion::Place place) -> Array[Integer]
+          def about?: (Spec::Expression set, Spec::Expression variable) -> bool
+          def one_of: (Array[Integer] all) -> Integer
+          def conditions: (Integer number) -> Array[Integer]
+        end
+      end
+    end
+  end
+end

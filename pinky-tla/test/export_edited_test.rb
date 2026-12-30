@@ -10,6 +10,13 @@ class ExportEditedTest < Minitest::Test
 
   RULES = "INVARIANTS\n  Fields\n  Pass_1\n"
   TRIED = /^  TopUp_rides = .*$/
+  # Nobody can follow how many rides are left, nor what is left to pay.
+  OPEN = {
+    "field :rides, Integer\n    invariant" => "field :rides, Integer\n    field :left, Integer\n    invariant(\"nothing is owed back\", refusal: :owed, next: \"Pay it.\") { |pass| pass.left >= 0 }\n    invariant",
+    "new(rides: 1)" => "new(rides: 1, left: 0)",
+    "pass.with(rides: pass.rides - 1)" => "pass.with(rides: [pass.rides - 1].max_by(&:hash), left: [pass.left].max_by(&:hash))"
+  }.freeze
+
   def desk(tla: {}, cfg: {}, changes: {}) = exports("Passes::Pass", "Desk::Till", changes:, edits: { "Passes.tla" => tla, "Passes.cfg" => cfg })
 
   def test_every_form_of_a_rule_in_the_cfg_is_read
@@ -95,5 +102,28 @@ class ExportEditedTest < Minitest::Test
     assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_keeps takes before, after, pass_id, fee, used}) do
       desk(changes:, tla: { "UseRide_keeps(before, after, pass_id, used, fee)" => "UseRide_keeps(before, after, pass_id, fee, used)" })
     end
+  end
+
+  def test_what_a_part_leaves_open_is_limited_only_by_its_own_rules
+    real_java
+    open = "[before EXCEPT ![pass_id].rides = any_rides, ![pass_id].left = any_left]"
+
+    assert_match(/Passes!UseRide_keeps/, desk(changes: OPEN).tla)
+    by_hand = "[before EXCEPT ![pass_id].rides = before[pass_id].rides - 2, ![pass_id].left = any_left]"
+    ride = { "UseRide_after(before, pass_id, any_rides, any_left)" => "UseRide_after(before, pass_id, any_left)", open => by_hand, /any_rides \\in UseRide_any_rides,\s+/ => "", "pass_id, any_rides, any_left)" => "pass_id, any_left)" }
+    assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_keeps limits rides, which its part doesn't leave open.*delete it}) { desk(changes: OPEN, tla: ride) }
+    # All of the part is written by hand.
+    whole = { "UseRide_after(before, pass_id, any_rides, any_left)" => "UseRide_after(before, pass_id)", open => by_hand.sub("any_left", "before[pass_id].left"), /\\E any_rides \\in UseRide_any_rides,\s+any_left \\in UseRide_any_left :\s+/ => "", "pass_id, any_rides, any_left)" => "pass_id)" }
+    assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_keeps is there, and UseRide_after leaves nothing open any more\..*delete it}) { desk(changes: OPEN, tla: whole) }
+    # With what it says of rides taken out, it limits only what is open.
+    assert_match(/Passes!UseRide_keeps/, desk(changes: OPEN, tla: { **ride, %r{\n  \\\* a pass never has fewer than zero rides\n  /\\ after\[pass_id\]\.rides >= 0} => "" }).tla)
+    { "after[pass_id].rides >= 0" => "after[pass_id].rides >= 1", "after[pass_id].left >= 0" => "before[pass_id].left > 1" }.each do |right, wrong|
+      assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_keeps asks for something that isn't a rule of its module}) { desk(changes: OPEN, tla: { right => wrong }) }
+    end
+    ["{1}", "{}", "Pass_rides \\cap 0..1"].each do |narrow|
+      assert_no_answer(%r{spec/Passes\.tla:\d+: .*UseRide_any_rides isn't NotFollowed with every value}) { desk(changes: OPEN, tla: { /(UseRide_any_rides == NotFollowed\("[^"]+", ).*\)$/ => "UseRide_any_rides == NotFollowed(\"x\", #{narrow})" }) }
+    end
+    # Every value, but nothing says any more that it is open.
+    assert_no_answer(%r{spec/Passes\.tla:\d+: .*UseRide_any_rides isn't NotFollowed with every value}) { desk(changes: OPEN, tla: { /^UseRide_any_rides == .*$/ => "UseRide_any_rides == Pass_rides" }) }
   end
 end

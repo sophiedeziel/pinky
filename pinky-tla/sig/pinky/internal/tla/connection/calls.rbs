@@ -35,6 +35,7 @@ module Pinky
           @links: Links
           @changed: Hash[Named, Array[Links::Owned]]
           @touched: Hash[Named, Array[Links::Owned]]
+          @statuses: Hash[Links::Owned, [String, Array[String]]]
           @homes: Array[String]
           @whole: Expansion
           @kept: Expansion
@@ -97,6 +98,9 @@ module Pinky
           def used_by: (Spec::Unit unit, Array[Spec::Definition] definitions) -> Array[String]
           def calls_in: (Spec::Expression? expression) -> Array[String]
           def keeps?: (Expansion::Node node) -> boolish
+          def every?: (Integer number, Expansion::Node node) -> bool
+          def from_part?: (Expansion::Node set, Expansion::Node node) -> bool
+          def compare_kept: (Expansion::Node node) -> void
           def one_id?: (Integer number) -> bool
           def named_by?: (Expansion::Node record, Expansion::Node::value field) -> bool
           def open?: (Integer number) -> bool
