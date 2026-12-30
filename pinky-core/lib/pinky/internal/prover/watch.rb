@@ -22,7 +22,8 @@ module Pinky
       #   nothing. The prover replaces them where Integer and String have them. An alias or a copy of one, on a subclass or on
       #   one object, gets past that, so calling it stops the walk (#337).
       # - What changes Integer, String or an id while the code runs can be undone, or dropped, before anything looks for it. So
-      #   the change itself stops the walk.
+      #   the change itself stops the walk. Not seen: a change that is undone in the same call, when the code calls
+      #   `prepend_features` itself, when a refinement has a `method_added` of its own, or when the call replaces Module's.
       # - Ruby shows nothing of what a hook does (TracePoint, set_trace_func), so there is no proof while the app has one on.
       class Watch
         # Pinky's own hooks, to tell them from the app's. A OneMethod is on for one method, and the others for every call.
@@ -62,6 +63,9 @@ module Pinky
         # Ruby calls the first six once a method was added, removed or undefined, in whatever way.
         ADDED = %i[method_added method_removed method_undefined
                    singleton_method_added singleton_method_removed singleton_method_undefined].freeze
+        # Ruby has one C function for all six. RubysOwn::IDENTITY says why a hash tells it.
+        ADDED_HASH = BasicObject.instance_method(:singleton_method_added).hash
+        REFINE_HASH = ::Module.instance_method(:refine).hash
         CHANGES = [*ADDED, :include, :prepend, :extend, :public, :private, :protected].freeze
         PATIENCE = 1_000
         LONGEST_WAIT = 5
@@ -77,7 +81,7 @@ module Pinky
         OFF = "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler"
         PURE = "take it out: decide, evolve, guards and rules are pure"
         LOAD_IT = "make that change where the app loads its code"
-        private_constant :SILENT_IN, :ADDED, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :SILENT_IN, :ADDED, :ADDED_HASH, :REFINE_HASH, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -108,9 +112,24 @@ module Pinky
         end
 
         # The app's own methods that Ruby calls after a change, when they are written in Ruby: it doesn't show those as calls to C.
-        def self.own_hooks
-          [Integer, String, Id].product(ADDED).map { |type, name| type.singleton_class.instance_method(name) }
-                               .uniq { |method| [method.owner, method.name] }.select { |method| RubyVM::InstructionSequence.of(method) }
+        def self.own_hooks = after_a_change.compact.select { |method| RubyVM::InstructionSequence.of(method) }
+
+        # What Ruby calls after a change to anything that a value has its methods from, or to a refinement of it, with nil for
+        # one that the app took out.
+        def self.after_a_change
+          places = [Integer, String, Id].flat_map { |type| type.ancestors + type.singleton_class.ancestors }.uniq.reject(&:singleton_class?)
+          [*places.map(&:singleton_class), Refinement].product(ADDED).map do |place, name|
+            place.instance_method(name) if place.method_defined?(name) || place.private_method_defined?(name)
+          end.uniq { |method| method && [method.owner, method.name] }
+        end
+
+        # A NoTranslation when the app replaced one of those by something that is neither Ruby's own nor written in Ruby, such as
+        # `&:itself`, or nil. Ruby calls that without saying that it does so for a change.
+        def self.hidden_change
+          return if after_a_change.all? { |method| method && (method.hash == ADDED_HASH || RubyVM::InstructionSequence.of(method)) }
+
+          NoTranslation.new(reason: "Integer, String or an id has a method_added, or one like it, that hides a change to its methods",
+                            next_step: "write that method with def", location: "an unknown place")
         end
 
         # A value that something may stand for.
@@ -209,16 +228,16 @@ module Pinky
           method, *others = methods
           return yield unless method
 
-          OneMethod.new(:call) { |event| called(event) }.enable(target: method) { in_ruby(others, &walks) }
+          # A hook that is an alias of another method says its own name only as the one it was called by.
+          OneMethod.new(:call) { |event| called(event, ADDED.include?(event.callee_id) ? event.callee_id : event.method_id) }.enable(target: method) { in_ruby(others, &walks) }
         end
 
-        def called(event)
-          walk = @walk or return (@hooked ||= hook?(event.method_id, event.defined_class, event.self))
+        def called(event, name = event.method_id)
+          walk = @walk or return (@hooked ||= hook?(name, event.defined_class, event.self))
 
-          name = event.method_id
           owner = event.defined_class
           return unless matters?(walk, name, owner, event.self, event.callee_id)
-          return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
+          return called_elsewhere(walk, event, name) unless Thread.current.equal?(@thread)
 
           too_long(walk) if WAITS.include?(name)
           tell(walk, name) if walk.ended_elsewhere? && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
@@ -288,16 +307,16 @@ module Pinky
         # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
         # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
         # for it. A thread that starts another one is no matter, since every thread is watched.
-        def called_elsewhere(walk, event)
+        def called_elsewhere(walk, event, name)
           owner = event.defined_class
-          reason, next_step = answers_without_asking(event.method_id, owner, event.self, event.callee_id)
+          reason, next_step = answers_without_asking(name, owner, event.self, event.callee_id)
           return if reason.nil? || next_step.nil?
 
           @hooked = true if reason == HOOKED # It stays on for the walks after this one.
-          return if STARTS[event.method_id]&.include?(owner) && owner == Thread.singleton_class
+          return if STARTS[name]&.include?(owner) && owner == Thread.singleton_class
           # Another proof, which looks in its own thread for methods that the app changed (RubysOwn), and for objects that the
           # app kept. Nothing else of Pinky's is let through: its `dig` makes lookups for the app.
-          return if %i[super_method each_object].include?(event.method_id) && event.path.start_with?(PINKY)
+          return if %i[super_method each_object].include?(name) && event.path.start_with?(PINKY)
 
           walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
                     next_step: "don't run that thread during the check, or #{next_step}")
@@ -325,7 +344,7 @@ module Pinky
             ["it asks for the encoding of a text", "compare the encodings outside the rules"]
           elsif name == :size && unsized?(object)
             ["it asks for the size of a range of unknown values, or of an enumerator", "compute it from the first and the last value"]
-          elsif changes?(name, object)
+          elsif changes?(name, owner, object, called)
             ["it changes what Integer, String or an id does while it runs (#{name})", LOAD_IT]
           elsif silent?(name, owner, object, called)
             ["it calls Ruby's own #{name} #{called == name ? "through a copy" : "under another name, #{called}"}, which answers \"no\" for an unknown value",
@@ -338,9 +357,13 @@ module Pinky
         end
 
         # Whether this changes the methods of what a value may be. A refinement says nothing of what it refines when it is made.
-        def changes?(name, object)
-          return true if name == :refine
-          return false unless CHANGES.include?(name) && ::Module === object
+        def changes?(name, owner, object, called)
+          return false unless ::Module === object
+          return RubysOwn.copy?(owner, called, REFINE_HASH) if name == :refine
+          return false unless CHANGES.include?(name)
+
+          object = object.target if ::Refinement === object
+          return false unless object # What it refined is gone.
 
           [Integer, String, Id].any? { |type| type <= object || type.singleton_class <= object }
         end
@@ -354,7 +377,7 @@ module Pinky
           when :eql?, :equal? then (called != name || !SILENT_IN.include?(owner)) && Watch.value?(object)
           when :=== then called != name && ::Module === object && RubysOwn.mistakes?(object)
           # RubysOwn has asked about the ones that Integer and String have under its own name.
-          when :== then (called != name || ![Integer, String].include?(owner)) && Watch.value?(object) && RubysOwn.identity?(owner, called)
+          when :== then (called != name || ![Integer, String].include?(owner)) && Watch.value?(object) && RubysOwn.copy?(owner, called, RubysOwn::IDENTITY)
           else false
           end
         end

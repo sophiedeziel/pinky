@@ -19,7 +19,7 @@ module Pinky
 
         def self.changed: () -> NoTranslation?
         def self.mistakes?: (::Module mod) -> bool
-        def self.identity?: (::Module? owner, Symbol? name) -> bool
+        def self.copy?: (::Module? owner, Symbol? name, Integer hash) -> bool
         private def self.recognise: (symbolic symbolic, ::Class `type`) -> void
         private def self.answering: (symbolic symbolic) -> Array[Symbol]
         private def self.redefined: (symbolic symbolic, ::Class `type`) -> Symbol?

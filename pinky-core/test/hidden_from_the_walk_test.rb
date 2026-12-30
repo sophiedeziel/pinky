@@ -25,6 +25,7 @@ class HiddenFromTheWalkTest < Minitest::Test
     "a copy under its own name" => ["class Code < String; define_method(:eql?, String.instance_method(:eql?)); end", 'Code.new("ab").eql?(text)'],
     "a copy in what a subclass includes" => ["module Same; define_method(:same?, Kernel.instance_method(:eql?)); end\nclass Code < String; include Same; end",
                                               'Code.new("ab").same?(text)', [false]],
+    "a private alias on Integer itself" => ["class Integer; alias same? eql?; private :same?; end", "4099.send(:same?, n)"],
     "an alias on one object" => ["AB = +'ab'\nAB.singleton_class.send(:alias_method, :same?, :eql?)", "AB.same?(text)"],
     "a copy on one object" => ["AB = +'ab'\nAB.define_singleton_method(:same?, AB.method(:eql?))", "AB.same?(text)"],
     "one unbound and bound again" => ["AB = +'ab'\nAB.define_singleton_method(:same?, String.instance_method(:eql?).bind(AB))", "AB.same?(text)"],
@@ -72,6 +73,16 @@ class HiddenFromTheWalkTest < Minitest::Test
     end
   end
 
+  # What changes `Integer === n`, and nothing of Integer's own.
+  def test_a_module_mixed_into_the_singleton_class_stops_the_walk
+    %i[include prepend].each do |way|
+      code = "String.singleton_class.#{way}($mixed ||= Module.new { def ===(other) = other != 'ab' && super }); String === text"
+
+      assert_plain [false, true], "", code, way
+      assert_equal changing(way), followed("", code), way
+    end
+  end
+
   def test_a_change_to_integer_or_string_stops_the_walk_as_it_is_made
     CHANGES.each do |way, code|
       assert_includes [[-1, 5], [false, true]], plainly("", code), way
@@ -97,13 +108,71 @@ class HiddenFromTheWalkTest < Minitest::Test
   def test_an_own_method_added_hides_no_change
     code = "run('class Integer; def abs = self == 4099 ? -1 : 5; end'); n.abs.tap { run('class Integer; alias abs kept; end') }"
     ["class Module; def method_added(*) = nil; end", "class Integer; def self.method_added(*) = nil; end",
-     "class Integer; define_singleton_method(:method_added) { |*| nil }; end", "class BasicObject; def self.method_added(*) = nil; end"].each do |own|
+     "class Integer; define_singleton_method(:method_added) { |*| nil }; end", "class BasicObject; def self.method_added(*) = nil; end",
+     "class Integer; def self.note(*) = nil; class << self; alias method_added note; end; end",
+     "class Integer; def self.note(*) = nil; define_singleton_method(:method_added, method(:note)); end",
+     "module Log; def note(*) = nil; alias method_added note; end; Module.prepend(Log)"].each do |own|
       made = "class Integer; alias kept abs; end\n#{own}"
 
       assert_plain [-1, 5], made, code, own
       assert_equal changing(:method_added), followed(made, code), own
       assert_equal "followed", followed(made, "n.abs > 5"), own
     end
+  end
+
+  # Ruby says nothing of a change when it calls one of these for it, so nothing is followed while the app has one.
+  def test_a_hook_that_is_not_written_in_ruby_leaves_nothing_followed
+    change = "run('class Integer; def abs = self == 4099 ? -1 : 5; end'); n.abs.tap { run('class Integer; alias abs kept; end') }"
+    ["define_singleton_method(:method_added, &:itself)", "class << self; attr_writer :last; alias method_added last=; end",
+     "def self.method_missing(*) = nil; class << self; undef_method :method_added; end"].each do |own|
+      made = "class Integer; alias kept abs; #{own}; end"
+
+      assert_plain [-1, 5], made, change, own
+      assert_match(/\AInteger, String or an id has a method_added, or one like it, that hides a change/, followed(made, change), own)
+    end
+    assert_equal "followed", followed("class Mine; define_singleton_method(:method_added, &:itself); end", "n.abs > 5")
+  end
+
+  # What a value has its methods from can change too: a module that was mixed in, and a refinement that is in use.
+  def test_a_change_to_a_mixed_in_module_or_a_refinement_stops_the_walk
+    mixed = "module Mixed; def self.method_added(*) = nil; def self.method_removed(*) = nil; end; class Integer; prepend Mixed; end"
+    kept = "module M; R = refine(Integer) { }; end"
+    own = "class Refinement; def method_added(*) = nil; def method_removed(*) = nil; end"
+    using = "run('using M; proc { |n| n.abs }').call(n)"
+    odd = "(:abs) { self == 4099 ? -1 : 5 }"
+    {
+      mixed => "Mixed.define_method#{odd}; n.abs.tap { Mixed.send(:remove_method, :abs) }",
+      kept => "M::R.send(:define_method, *[:abs]) { self == 4099 ? -1 : 5 }; #{using}.tap { M::R.send(:remove_method, :abs) }",
+      "#{own}; #{kept}" => "M::R.send(:define_method, *[:abs]) { self == 4099 ? -1 : 5 }; #{using}.tap { M::R.send(:remove_method, :abs) }"
+    }.each do |made, code|
+      assert_plain [-1, 5], made, code, made
+      assert_equal changing(:method_added), followed(made, code), made
+    end
+    # `Integer === n` comes from Class and Module, which can have hooks of their own too.
+    made = "class Class; def self.method_added(*) = nil; def self.method_removed(*) = nil; end"
+    code = "Class.define_method(:===) { |other| other != 4099 && super(other) }; (Integer === n).tap { Class.send(:remove_method, :===) }"
+    assert_plain [false, true], made, code, made
+    assert_equal changing(:method_added), followed(made, code)
+
+    assert_equal "followed", followed(mixed, "n.abs > 5")
+    assert_equal "followed", followed("module M; R = refine(Array) { }; end", "M::R.send(:define_method, :zork) { 1 }; n.abs > 5")
+  end
+
+  # Only Ruby's own `refine` makes a refinement, whatever its name.
+  def test_a_method_that_is_only_named_refine_is_still_followed
+    {
+      "class Own; attr_reader :refine; def initialize = @refine = 1; end" => "Own.new.refine == n",
+      "class Own; class << self; attr_reader :refine; end; end" => "Own.refine == n",
+      "class Own; class << self; attr_reader :refine; private :refine; def own = refine; end; end" => "Own.own == n",
+      "Own = Struct.new(:refine)" => "Own.new(1).refine == n",
+      "Own = Data.define(:refine)" => "Own.new(refine: 1).refine == n"
+    }.each { |made, code| assert_equal "followed", followed(made, code), made }
+    made = "class Mod < Module; define_method(:improve, Module.instance_method(:refine)); end"
+
+    assert_equal changing(:refine), followed(made, "Mod.new { improve(Integer) { } }; n == 3")
+    # A Method keeps one that was taken out since.
+    made = "class Module; alias improve refine; end\nM = Module.new\nIMPROVE = M.method(:improve)\nclass Module; remove_method :improve; end"
+    assert_equal changing(:refine), followed(made, "IMPROVE.call(Integer) { }; n == 3")
   end
 
   # An object that nothing refers to any more is found again, or not, as Ruby collects.
@@ -139,7 +208,7 @@ class HiddenFromTheWalkTest < Minitest::Test
       ONE = +"ab"; ONE.define_singleton_method(:copy, ONE.method(:equal?))
     RUBY
     asked = "[[Code, :copy], [Code, :again], [Integer, :copy], [ONE.singleton_class, :copy], [Code, :same], [Code, :own], [Integer, :same], [String, :==], [Kernel, :===]]" \
-            ".map { |owner, name| Pinky::Internal::Prover::RubysOwn.identity?(owner, name) }"
+            ".map { |owner, name| Pinky::Internal::Prover::RubysOwn.copy?(owner, name, Pinky::Internal::Prover::RubysOwn::IDENTITY) }"
 
     assert_equal ([true] * 4) + ([false] * 5), eval(ruby("#{made}require 'pinky/internal/proof'\np #{asked}"))
   end

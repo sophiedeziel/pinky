@@ -18,6 +18,8 @@ module Pinky
         WAITS: Array[Symbol]
         SILENT_IN: Array[::Module]
         ADDED: Array[Symbol]
+        ADDED_HASH: Integer
+        REFINE_HASH: Integer
         CHANGES: Array[Symbol]
         LOAD_IT: String
         PATIENCE: Integer
@@ -42,6 +44,8 @@ module Pinky
         def self.hidden_lookup: () -> NoTranslation?
         private def self.kept_comparison: () -> NoTranslation?
         def self.own_hooks: () -> Array[UnboundMethod]
+        def self.after_a_change: () -> Array[UnboundMethod?]
+        def self.hidden_change: () -> NoTranslation?
         def self.value?: (top object) -> bool
         private def self.lookup_as_proc?: () -> bool
         private def self.kept_by: (Proc code) -> Array[top]
@@ -58,16 +62,16 @@ module Pinky
         private
 
         def hook?: (Symbol? name, ::Module? owner, top object) -> bool
-        def called: (TracePoint event) -> void
+        def called: (TracePoint event, ?Symbol? name) -> void
         def in_ruby: [T] (Array[UnboundMethod] methods) { () -> T } -> T
         def too_long: (Walk walk) -> void
         def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void
         def matters?: (Walk walk, Symbol? name, ::Module? owner, top object, ?Symbol? called) -> bool
-        def called_elsewhere: (Walk walk, TracePoint event) -> void
+        def called_elsewhere: (Walk walk, TracePoint event, Symbol? name) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool
         def answers_without_asking: (Symbol? name, ::Module? owner, top object, Symbol? called) -> [String, String]?
-        def changes?: (Symbol? name, top object) -> bool
+        def changes?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
         def silent?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
         def weak?: (Symbol? name, ::Module? owner, top object) -> bool
         def unsized?: (top object) -> bool

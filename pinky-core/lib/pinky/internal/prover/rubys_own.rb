@@ -27,7 +27,7 @@ module Pinky
         end
         # What a stand-in has beside the methods of its type.
         PINKYS = %i[pinky_walk pinky_characters].freeze
-        private_constant :PINKYS, :IDENTITY, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
+        private_constant :PINKYS, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
@@ -52,14 +52,16 @@ module Pinky
         # calls that method under another name, where MixedIn and the prover's own `===` aren't found.
         def self.mistakes?(mod) = STANDS_FOR.any? { |symbolic, type| type <= mod && !(symbolic <= mod) }
 
-        # Whether the method that `owner` itself has under this name is a copy of BasicObject's `==`.
-        def self.identity?(owner, name)
+        # Whether the method that `owner` itself has under this name is a method of C, or a copy of it, told by its hash. One that
+        # was taken out since, and that a Method keeps, can't be told, and may be.
+        def self.copy?(owner, name, hash)
           return false unless owner && name
+          return true unless owner.method_defined?(name) || owner.private_method_defined?(name)
 
           method = owner.instance_method(name)
           # Past what is prepended to it.
           method = method.super_method || (return false) while method.owner != owner
-          method.hash == IDENTITY
+          method.hash == hash
         end
 
         def self.not_rubys(method, location)
