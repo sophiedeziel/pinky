@@ -69,8 +69,14 @@ module Pinky
       # - a table filled from a data file, such as JSON or YAML, which is read without being compiled;
       # - a text that is read and given to `eval`, and an instruction sequence that the app compiles itself;
       # - a file that a thread began to `load` before the check, and a file read by a thread that isn't done when it ends;
-      # - a file that the code would require after the point where the prover stops following it: it is never read, so no
-      #   rule of that check reads proved. They read searched at most (#236);
+      # - a file that the code would require after the point where the prover stops following it, in a rule's walk: it is
+      #   never read, so no rule of that check reads proved. They read searched at most (#236);
+      # - such a file in code that no rule walks, which is walked only to hear it (FileWalks): the guards of a read or a
+      #   listing, a flow's `ensures`, an operation on an aggregate with no rules. A stop there, such as at a call that
+      #   starts a thread, takes nothing away (#272). Only a walk that is left at its limit of paths does: no rule reads
+      #   proved then, as after a stop in a rule's walk;
+      # - such a file that only a module's own method loads, or an input class's own `self.judge`, or an `ensures` after it
+      #   rescues the Violation for a name that stood for two aggregates (#272);
       # - a file read after a search given in `levels` was made;
       # - a method or a table changed with no file read, unless it is what Integer or String stand on;
       # - code aimed at Pinky: a method that lies to the prover, such as a Symbol#=== that changes its answer, a refinement
@@ -187,6 +193,7 @@ module Pinky
         @operations = all.select { |operation| @aggregates.include?(operation.aggregate) }
         @operations.each { |operation| Declaration.check(operation) }
         @flows = under(inside, Flow).each(&:plan)
+        @listings = under(inside, Listing).select(&:aggregate)
         # escape: a module says what a name stands for in a private method, as its calls do.
         @exposed = modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
         @exposed_flows = under(@exposed, Flow)
@@ -236,7 +243,42 @@ module Pinky
         end
         leveling = Leveling.new(claims:, search: @judged, seeds: @search, aggregates: @aggregates, operations:, flows:, writing: @operations,
                                 vacuity:, vacuous:, solver: @solver)
-        [leveling.levels, leveling.elsewhere]
+        made = leveling.levels
+        # Last, so that nothing which these walks leave behind in the app's objects reaches a level.
+        past = walk_for_files
+        # A walk that was left at its limit takes proved away, as a stop in a rule's walk does.
+        made = leveling.levels(past_limit(past)).with(unsteady: made.unsteady) if past
+        [made, leveling.elsewhere]
+      end
+
+      def past_limit(subject)
+        PinkyGap.new("Not proved: #{subject} has more than the #{Prover::Exploration::MAX_PATHS} paths that one walk " \
+                     "follows. A file that the code would load on the paths left was never read, and could change what " \
+                     "this rule rests on. This is a gap in Pinky, so the rule still passes: asking fewer questions of " \
+                     "values there brings proved back.")
+      end
+
+      # A file that the app's code reads in a walk that no rule makes leaves no answer too (FileWalks). What has more
+      # paths than one walk follows, or nil.
+      def walk_for_files
+        # No walk can be made: each rule's own walks have said why.
+        return if Prover::Exploration.refusal
+
+        walks = FileWalks.new(@solver)
+        @solver.unnoted do
+          @operations.select { |operation| unwalked?(operation) }.each { |operation| walks.operation(operation) }
+          @listings.each { |listing| walks.listing(listing) }
+          @flows.each { |flow| walks.flow(flow) }
+        end
+        walks.past
+      end
+
+      # Whether no rule's walk runs the operation: a read, one on an aggregate with no rules that has no postcondition, or
+      # one whose states aren't known.
+      def unwalked?(operation)
+        return true if operation.verb == :reads || (about(operation.aggregate).empty? && operation.postconditions.empty?)
+
+        operation.verb != :creates && !Proof.own_making(operation.aggregate).nil?
       end
 
       # An operation that no code has named yet, and that Ruby would load later, can break a rule too.
@@ -367,5 +409,6 @@ require_relative "proof/reached"
 require_relative "proof/induction"
 require_relative "proof/samples"
 require_relative "proof/vacuity"
+require_relative "proof/file_walks"
 require_relative "proof/tried_texts"
 require_relative "proof/leveling"

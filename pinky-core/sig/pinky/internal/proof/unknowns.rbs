@@ -39,6 +39,14 @@ module Pinky
         def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
         def id: (Integer integer, Array[Id] ids) -> Id
       end
+
+      class Limited < Unknowns
+        def limits: (?declared: bool) -> Array[Prover::term]
+
+        private
+
+        def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
+      end
     end
   end
 end

@@ -3,6 +3,7 @@ module Pinky
     class Proof
       class Leveling
         @claims: Array[Claim]
+        @looked: Hash[Integer, Vacuity::answer]
         @solver: Prover::Solver
       @elsewhere: PinkyGap?
         @search: Search::Result
@@ -22,7 +23,7 @@ module Pinky
 
         def initialize: (claims: Array[Claim], search: Search::Result, seeds: Search::Result, aggregates: Array[kind], operations: Array[singleton(Operation)],
                          flows: Array[singleton(Flow)], writing: Array[singleton(Operation)], vacuity: Vacuity, vacuous: Array[Vacuous], solver: Prover::Solver) -> void
-        def levels: () -> Levels
+        def levels: (?PinkyGap? past) -> Levels
         attr_reader elsewhere: PinkyGap?
 
         private
