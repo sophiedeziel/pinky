@@ -163,6 +163,13 @@ class PartsTest < Minitest::Test
     assert_open("Passes_SeePass", /\Athe state after isn't the spec's /, "Passes_SeePass_after__read")
   end
 
+  # The export writes TRUE for a part without a condition. It refuses nothing, and it isn't a condition that lacks its label.
+  def test_a_part_that_refuses_nothing_is_compared
+    found = assert_open("Board", /\Athe code refuses with :full, and the spec allows it, /, "Board_allowed__nothing")
+
+    assert found.fetch("Board").reasons.any? { |reason| reason.start_with?("the code refuses with :invalid_input, and the spec allows it") }
+  end
+
   # An earlier part answers the passengers of Fill, so Board is asked for any number. The caller's are judged by the flow.
   def test_what_an_earlier_part_answers_can_be_any_value
     assert_open("Board", /\Athe code refuses with :invalid_input, and the spec allows it, .*input passengers 21\z/, "Board_allowed__limit")

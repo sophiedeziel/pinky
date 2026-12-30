@@ -49,6 +49,8 @@ module Pinky
             when :label then return condition(expression, lets, names)
             end
             return joined(expression.parts.map { |part| judged(part, lets, names) }) if operator?(expression, "/\\")
+            # It refuses nothing. The export writes it for a part that has no condition.
+            return [Way.new(conditions: [], values: {})] if operator?(expression, "TRUE")
             return called(expression, lets, names) if expression.form == :call && !after?(inside(expression, lets))
 
             refuse(expression, "a condition without a label doesn't say how the call is refused", "give it the label of the refusal, as in full:: …") unless after?(inside(expression, lets))

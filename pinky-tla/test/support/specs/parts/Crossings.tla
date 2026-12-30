@@ -119,6 +119,7 @@ Board_allowed__unwritten(before, sailing_id, passengers) ==
   /\ invalid_input:: passengers \in 1..20
   /\ not_found:: sailing_id \in DOMAIN before
   /\ full:: NotFollowed("app/crossings.rb:12", TRUE)
+Board_allowed__nothing(before, sailing_id, passengers) == TRUE
 Board_after__effect(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = @ + passengers + 1]
 Board_after__any(before, sailing_id, passengers, any_aboard) == [before EXCEPT ![sailing_id].aboard = any_aboard]
 Passes_UseRides_allowed__copy(before, pass_id, rides) ==
