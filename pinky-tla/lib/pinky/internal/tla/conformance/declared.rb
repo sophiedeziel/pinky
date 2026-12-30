@@ -279,6 +279,7 @@ module Pinky
             def stored(action)
               nodes = @text.nodes(action)
               named = nodes.flat_map(&:definitions).to_h { |one| [one.name, one.body] }
+              unread = named.dup # Each is read once, however often it is named.
               left = nodes.select { |node| node.form == :operator && node.value == "=" && node.parts.fetch(0).form == :primed }.map { |node| node.parts.fetch(1) }
               # escape: an empty list doesn't say what it will hold.
               found = [] #: Array[String]
@@ -287,8 +288,7 @@ module Pinky
                 part = name.end_with?("_after") && !named.key?(name)
                 found << name.delete_suffix("_after") if part
                 left.concat(part ? one.parts.first(1) : one.parts)
-                left.concat([named[name]].compact)
-                named[name] = nil if named.key?(name) # Once, however often it is named.
+                left.concat([unread.delete(name)].compact)
               end
               found
             end

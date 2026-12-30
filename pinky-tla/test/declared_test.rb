@@ -168,6 +168,7 @@ class DeclaredTest < Minitest::Test
     "a field's limits from a number" => [["aboard: Nat", "aboard: (Int \\ (-3..-1)) \\cap Nat"]],
     "every id written out" => [["ferry_id: AnyId, status", "ferry_id: OtherKinds \\cup SailingIds_elsewhere \\cup SailingIds, status"]],
     "a part that is stored without a name" => [["sailing' = sailing_2\n\nMoveOver", "sailing' = Board_after(sailing_1, sailing_id, second)\n\nMoveOver"]],
+    "a part that is stored whichever way it goes" => [["sailing' = sailing_2\n\nMoveOver", "sailing' = (IF first = second THEN sailing_2 ELSE sailing_2)\n\nMoveOver"]],
     "a part that is stored through another name" => [["sailing' = sailing_2\n\nMoveOver", "sailing' = (LET stored == sailing_2 IN stored)\n\nMoveOver"]],
     "a start that a function says" => [["  /\\ sailing = <<>>", "  /\\ DOMAIN sailing = {}"]],
     "statuses in another order" => [["{\"boarding\", \"departed\"}]", "{\"departed\", \"boarding\"}]"]]
@@ -212,7 +213,7 @@ class DeclaredTest < Minitest::Test
   end
 
   def test_the_same_said_in_another_way_has_no_row
-    variants(TWINS).each { |name, spec| assert_equal FLOWS, rows(compare(spec)).map { |row| row[1] }.sort, [name, rows(compare(spec))].inspect }
+    variants(TWINS).each { |name, spec| assert_equal FLOWS.map { |flow| [:action, flow, :open, SAME] }.sort, rows(compare(spec)).sort, name }
   end
 
   def test_each_difference_in_the_app_has_its_row
