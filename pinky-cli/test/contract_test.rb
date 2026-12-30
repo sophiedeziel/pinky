@@ -1079,10 +1079,13 @@ class ContractTest < Minitest::Test
   # The kinds of change from one module's contract to another's, as if it were the same module at a later time. A finding
   # stops neither: these modules are only about what a call is refused with.
   def compared(before, after)
-    was, now = [before, after].map { |mod| Contract::Declared.new(mod, check(mod), nil).contract }
+    was, now = [before, after].map { |mod| declared(mod) }
     text = now.to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
     Contract::Comparison.new(was, Contract.read(text, before.name)).changes
   end
+
+  # Each module is checked once in a test, which compares it in both directions. Never kept for another test.
+  def declared(mod) = (@declared ||= {})[mod] ||= Contract::Declared.new(mod, check(mod), nil).contract
 
   def codes(*modules, &call) = modules.map { |mod| Pinky.from_empty { call.call(mod).refusal&.code } }
   def breaking?(changes) = changes.any? { |change| change.kind == :breaking }
