@@ -116,7 +116,7 @@ class TimeLimitTest < Minitest::Test
         private
 
         def stop = (@waits = 0) && super
-        def wait = (@waits += 1) == 2 ? super { |pause| yield(pause) && $tried } : super
+        def wait = (@waits += 1) == 2 ? super { yield && $tried } : super
       end)
       made_before = nil
       asked = Queue.new
@@ -302,15 +302,38 @@ class TimeLimitTest < Minitest::Test
     slow.remove_method(:with)
   end
 
-  # A lower bound, so a busy machine changes nothing: code may use handle_interrupt for something else than the stop.
-  def test_the_hooks_stay_off_for_a_while_before_the_code_is_taken_to_hold_the_stop_back
-    asked = nil
-    one = limit
-    one.define_singleton_method(:held_back?) { (asked ||= Process.clock_gettime(Process::CLOCK_MONOTONIC)) && super() }
-    from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    one.run { Thread.handle_interrupt(Interrupt => :never) { sleep 0.001 until asked } }
+  # The timer sleeps once, until the time is out, and not again before it turns the hooks on.
+  def test_the_hooks_go_on_at_once_when_the_code_holds_the_stop_back
+    holds = false
+    slept = []
+    until holds
+      slept.clear
+      one = limit
+      one.define_singleton_method(:sleep) { |seconds| (slept << seconds) && super(seconds) }
+      one.run do
+        Thread.handle_interrupt(Interrupt => :never) do
+          holds = true
+          Kernel.sleep 0.001 until one.instance_variable_get(:@late) && !one.instance_variable_get(:@deaf)
+        end
+      end
+    end
 
-    assert_operator asked - from, :>=, 1
+    assert_equal 1, slept.size
+  end
+
+  # A timer that is still at work could stop what comes after, or turn hooks on there.
+  def test_the_timer_has_ended_when_the_limit_has
+    ended = false
+    one = limit
+    one.define_singleton_method(:stop) do
+      super()
+    ensure
+      sleep 0.3
+      ended = true
+    end
+    one.run { sleep }
+
+    assert ended
   end
 
   def test_a_limit_inside_another_leaves_the_outer_one_known

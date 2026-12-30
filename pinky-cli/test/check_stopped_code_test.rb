@@ -13,14 +13,19 @@ class CheckStoppedCodeTest < Minitest::Test
   PNK = [RbConfig.ruby, "-W0", "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
   # In seconds. Only a check that hangs comes near it.
   LONGEST = 180
-  THEN = {
+  STOPPED = {
     "nothing" => "nil",
     "a pop" => "Queue.new.pop",
     "a sleep" => "sleep",
     "a join on a thread from before" => "WORKER.join",
     "a join on a new thread" => "Thread.new { sleep }.join",
     "a new thread that sleeps" => "Thread.new { sleep }"
-  }.freeze
+  }.transform_values { |code| "begin; nil while true; ensure; #{code}; end" }.freeze
+  # The code holds the stop back itself, and goes on once the stop is there and Pinky's hooks are on as before.
+  HELD_BACK = { "a pop" => "Queue.new.pop", "a new thread that sleeps" => "Thread.new { sleep }" }.to_h do |kind, code|
+    ["#{kind}, with the stop held back",
+     "Thread.handle_interrupt(Interrupt => :never) { on = hooks; nil until Thread.pending_interrupt?; nil until hooks == on; #{code} }"]
+  end.freeze
   APP = <<~'RUBY'
     require "pinky"
     WORKER = Thread.new { sleep }
@@ -56,9 +61,9 @@ class CheckStoppedCodeTest < Minitest::Test
 
         private
 
+        def hooks = ObjectSpace.each_object(TracePoint).count(&:enabled?)
+
         def endless
-          nil while true
-        ensure
           %s
         end
       end
@@ -67,7 +72,7 @@ class CheckStoppedCodeTest < Minitest::Test
 
   # All at once, since they mostly wait.
   def test_the_check_ends_whatever_the_code_does_after_it_was_stopped
-    ended = THEN.to_h { |kind, code| [kind, Thread.new { check(code) }] }.transform_values(&:value)
+    ended = STOPPED.merge(HELD_BACK).to_h { |kind, code| [kind, Thread.new { check(code) }] }.transform_values(&:value)
 
     ended.each do |kind, (out, status)|
       refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"

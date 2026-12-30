@@ -89,7 +89,7 @@ module Pinky
             begin
               Fiber[:pinky_time_limit] = self
               value = Thread.handle_interrupt(OutOfTime => :immediate) { yield }
-              value if !@late && now < @deadline
+              value if now < @deadline
             ensure
               timer.kill.join
               Fiber[:pinky_time_limit] = outer
@@ -128,7 +128,7 @@ module Pinky
             @code.raise(OutOfTime.new(self))
           end
           # The walk may end meanwhile: then `run` ends this thread.
-          wait { |pause| !@deaf || (pause == LONGEST_PAUSE && held_back?) }
+          wait { !@deaf || held_back? }
           LOCK.synchronize { listen }
         end
 
@@ -143,14 +143,15 @@ module Pinky
 
         def wait
           pause = FIRST_PAUSE
-          until yield pause
+          until yield
             sleep pause
             pause = [pause * 2, LONGEST_PAUSE].min
           end
         end
 
-        # Whether the code itself holds the stop back. It then arrives as Ruby leaves that handle_interrupt, which is outside
-        # any hook, so they can go on before.
+        # Whether the code may hold the stop back itself, with a handle_interrupt of its own. The hooks then go on before the
+        # stop arrives: with them off, a wait or a new thread in there would keep the check from ever ending. It is a choice
+        # and no proof: the stop could still land in a hook (#220), but only in such code.
         def held_back?
           frames = @code.backtrace_locations.to_a
           # Only what `run` runs: who calls it may use handle_interrupt too, as `pnk check` does.

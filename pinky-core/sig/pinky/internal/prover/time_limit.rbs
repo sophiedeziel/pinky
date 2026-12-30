@@ -36,7 +36,7 @@ module Pinky
 
         def stop: () -> void
         def listen: () -> void
-        def wait: () { (Float pause) -> boolish } -> void
+        def wait: () { () -> boolish } -> void
         def held_back?: () -> bool
         def now: () -> Float
       end
