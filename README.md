@@ -18,15 +18,15 @@ It can do that because of how the code is structured. You write an app with a **
 each keyword tells Pinky what a piece of code is for:
 
 - **A rule** is a business rule, such as an `invariant` about stored data. You write it once. The app validates it on every
-  call, and the search and the proof check the code against that same line.
+  call that changes data, and the search and the proof check the code against that same line.
 - **An operation** is the only way to change that data. Its **guards**, written with `requires`, say when a call may go ahead.
 - **`decide`** says what a call does, as a list of events. **`evolve`** says how each event changes the data.
 
-These pieces have no side effects, so Pinky can run the same code in three ways:
+You write these pieces without side effects, so Pinky can run the same code in three ways:
 
 | Check | How it works | What it tells you |
 |---|---|---|
-| **Runtime** | Every call checks every rule before anything is stored. | A call that breaks a rule is never stored. |
+| **Runtime** | Every call that changes data checks its rules before anything is stored. | A call that breaks a rule is never stored. |
 | **Search** (bounded model checking) | Plays sequences of calls from an empty system, up to a set length, with a few values for each input. | The exact calls that lead to a bug. It also finds a guard that refuses for no reason. |
 | **Proof** (symbolic execution and an SMT solver, Z3) | Runs the code with unknown values, and asks Z3 whether any of them can break a rule. | No single call can break the rule, whatever the values. By induction, neither can any number of calls. |
 
@@ -55,7 +55,8 @@ Crossings: 1 rule, 1 proved
 ```
 
 **Each rule gets a level:** proved, searched within stated bounds, or checked at runtime only. Pinky expects an invariant to
-be proved. To accept less, you say so beside the rule, with the reason.
+be proved. To accept less, you say so beside the rule, with the reason. One exception: when the proof stops in code that has
+nothing to do with the rule, the rule passes as searched, and the report says why.
 
 **"Proved" has limits.** Pinky can't know about a rule that nobody wrote. It trusts that your code has no side effects, and it
 trusts Z3 and its own translation of Ruby. The proof can't follow all Ruby, nor prove a postcondition of a flow yet.
@@ -64,8 +65,8 @@ trusts Z3 and its own translation of Ruby. The proof can't follow all Ruby, nor 
 further: people write what the business needs in a spec, in TLA+, before the code exists. Agents then write the code, and
 Pinky checks that it does only what the spec allows.
 
-Today, `pnk export tla` writes a first spec from existing code. Checking a spec, and comparing the code with it, are being
-built. See [RFC 0016](rfc/0016-plan-with-the-spec.md).
+Today, `pnk export tla` writes a first spec from existing code, for an app that keeps its files under `app/`. Checking a
+spec, and comparing the code with it, are being built. See [RFC 0016](rfc/0016-plan-with-the-spec.md).
 
 Read more: [Every operation is a contract](docs/explanation/every-operation-is-a-contract.md), [Why Pinky declares with a
 DSL](docs/explanation/why-a-dsl.md), [How strongly a rule holds](docs/explanation/how-strongly-a-rule-holds.md), and
