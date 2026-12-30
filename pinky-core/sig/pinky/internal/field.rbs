@@ -16,9 +16,12 @@ module Pinky
       def to_caller: () -> Pinky::Module::input
 
       # escape: the value is judged against a type that is only known when the app has loaded.
+      def wrong: (untyped value) -> (:type | :encoding | :kind | :min | :max)?
+
+      # escape: as for wrong.
       def problem: (untyped value) -> String?
 
-      # escape: as for problem.
+      # escape: as for wrong.
       def next_step: (untyped value) -> String?
 
       private

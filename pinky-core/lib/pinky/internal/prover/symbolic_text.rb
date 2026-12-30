@@ -8,14 +8,14 @@ module Pinky
     module Prover
       # Stands for a String nobody knows yet, one that a field can hold (Value.utf8?). Two unknown integers are followed:
       # its length, which is never negative, and the number of its characters (SymbolicText.number). They answer whether it
-      # is equal to a known text, and whether it is blank: to `strip`, to Spaces::ONLY, or to both, one after the other. Whatever
+      # is equal to a known text or to another unknown one, and whether it is blank: to `strip`, to Spaces::ONLY, or to both, one after the other. Whatever
       # else depends on the characters stops the walk.
       class SymbolicText
         include Comparable
         include StandIn
         include Untranslated.methods_of(String)
 
-        CANNOT = "compare the text with a known one, or use only its length, size, empty?, strip.empty? or match?(/\\A[[:space:]]*\\z/)"
+        CANNOT = "compare the text with another one, or use only its length, size, empty?, strip.empty? or match?(/\\A[[:space:]]*\\z/)"
         private_constant :CANNOT
 
         # A number for the characters of a real text, one that a field can hold or that is all ASCII. Two such texts have the
@@ -50,6 +50,13 @@ module Pinky
 
         # Whether `strip` leaves nothing of the text that has this number.
         def self.stripped_away(characters) = Term.apply(:<, characters, Term::Constant.new(0))
+
+        # Whether two texts are equal, by their lengths and the numbers of their characters. The number of an empty text says
+        # nothing, so two empty ones are equal whatever theirs are.
+        def self.same(length, characters, other_length, other_characters)
+          empty = Term.apply(:"=", length, Term::Constant.new(0))
+          Term.apply(:and, Term.apply(:"=", length, other_length), Term.apply(:or, empty, Term.apply(:"=", characters, other_characters)))
+        end
 
         # The text that has this number, or nil when none has.
         def self.numbered(number)
@@ -91,7 +98,8 @@ module Pinky
         # String too, whatever its own == says.
         def ==(other)
           return true if itself?(other)
-          return same_as?(String.new(other)) if String === other && !(SymbolicText === other)
+          return same_text?(other) if SymbolicText === other
+          return same_as?(String.new(other)) if String === other
 
           other.respond_to?(:to_str) ? no_translation(:==) : false
         end
@@ -123,7 +131,18 @@ module Pinky
 
         def no_translation(name) = StandIn.stop(@walk, "String", name, {}, CANNOT)
 
+        # Pinky's own name, as no String has it.
+        def pinky_characters = @characters
+
         private
+
+        # What `strip` leaves of the other one isn't known, and it says so itself.
+        def same_text?(other)
+          @walk.kept unless @walk.equal?(other.pinky_walk)
+          return other == self if StrippedText === other
+
+          @walk.yes?(SymbolicText.same(term(@length), term(@characters), term(other.length), term(other.pinky_characters)))
+        end
 
         def same_as?(known)
           return empty? if known.empty?
@@ -178,6 +197,7 @@ module Pinky
         private
 
         def same_as?(known) = known.empty? ? empty? : no_translation(:==)
+        def same_text?(_other) = no_translation(:==)
       end
 
       # String's own methods that answer "no" for what stands for a text, without asking it. See IntegerMeetsSymbolic.
