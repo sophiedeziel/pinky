@@ -1,0 +1,43 @@
+module Pinky
+  module Internal
+    class Proof
+      class FileWalks
+        ABSENT: String
+
+        class Side
+          @names: Array[Symbol]
+          @make: ^(Symbol) -> Object?
+          @made: Hash[Symbol, Object?]
+
+          def initialize: (Array[Symbol] names) { (Symbol name) -> Object? } -> void
+          def key?: (Symbol name) -> bool
+          def keys: () -> Array[Symbol]
+          def fetch: (Symbol name) -> Object?
+        end
+
+        @solver: Prover::Solver
+
+        attr_reader past: String?
+
+        def initialize: (Prover::Solver solver) -> void
+        def operation: (singleton(Operation) operation) -> void
+        def listing: (singleton(Listing) listing) -> void
+        def flow: (singleton(Flow) flow) -> void
+
+        private
+
+        def sight: (singleton(Flow) flow, FlowDeclaration::Plan plan, kind kind, Symbol name) -> void
+        def ensures: (singleton(Flow) flow, Rule rule, Hash[Symbol, kind] kinds, Array[Symbol] names, Array[Symbol] hidden, Array[Symbol] created) -> void
+        # escape: what stands for a number of the walk.
+        def one_of: [S] (Array[S] statuses, untyped choice) -> S
+        # escape: the fields are what stands for each value.
+        def sight_of: (FlowDeclaration::Plan plan, kind kind, Symbol name, Hash[Symbol, untyped] fields, Symbol? status) -> Object?
+        # escape: an input of a flow's own class, made without its checks, with what stands for each value.
+        def input_of: (FlowDeclaration::Plan plan, Hash[Symbol, untyped] values) -> untyped
+        def statuses: (kind kind) -> Array[Symbol?]
+        # escape: the block is given what stands for the values of each list of unknowns, and for each chosen number.
+        def walk: (String subject, Array[Unknowns] unknowns, ?Array[Symbol] chosen) { (Array[untyped], Array[untyped]) -> top } -> void
+      end
+    end
+  end
+end
