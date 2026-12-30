@@ -142,6 +142,25 @@ class ExportValuesTest < Minitest::Test
     assert_equal :property, TLA::TLC.new(java, tools: tools(java)).check(spec, config:, timeout: 120).broken
   end
 
+  # Not only new ones. A flow of this module changes a pass too, and a sailing with it (#316).
+  def test_the_operations_of_another_module_change_a_record_that_exists
+    java = real_java
+    found = ferry
+    small = { "Schedule_capacity" => "{1}", "BoardTwice_first" => "{1}", "BoardTwice_second" => "{1}", "BoardWithPass_passengers" => "{1}" }
+    kept = "Kept == [][sailing' # sailing \\/ \\A id \\in DOMAIN passes_pass : passes_pass'[id] = passes_pass[id]]_<<sailing, passes_pass>>"
+    check = lambda do |tla|
+      spec = write("spec/Crossings.tla", tla.sub(/^====\n\z/) { "#{kept}\n====\n" }.sub(/(?<="level"\) <= )\d/, "2"))
+      cfg = small.reduce(found.cfg) { |all, (name, value)| all.sub(/^  #{name} (?:=|<-) .*$/, "  #{name} = #{value}") }
+      TLA::TLC.new(java, tools: tools(java)).check(spec, config: write("spec/Crossings.cfg", "#{cfg}PROPERTY Kept\n"), timeout: 120).broken
+    end
+    assert_equal :property, check.call(found.tla)
+
+    # `@@` keeps its left side, so with the sides swapped no pass that exists would change.
+    swapped = found.tla.sub("passes_pass' = new_passes_pass @@ passes_pass", "passes_pass' = passes_pass @@ new_passes_pass")
+    refute_equal found.tla, swapped
+    assert_nil check.call(swapped)
+  end
+
   def test_a_rule_of_another_module_that_is_not_proved_says_so
     loose = ferry({ "input.rides <= pass.rides" => "input.rides <= pass.rides + 1" })
 

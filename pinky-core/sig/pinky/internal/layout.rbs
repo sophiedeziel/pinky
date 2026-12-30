@@ -58,13 +58,7 @@ module Pinky
       def method_for: (String name, ::Module? mod) -> String
       def written_in?: (String constant, String path) -> bool
       def share: (String name, String what, String home, Array[String] classes) -> String
-      def assigned: (String path, String name) -> Array[Prism::Node]
-      def shared?: (String name, Prism::Node value) -> bool
-      def shared_in: (String path) -> Array[Prism::Node]
-      def runs_later?: (Prism::CallNode call) -> bool
-      def classes_named: (Prism::Node node, String home) -> Array[String]
       def class_of?: (::Module? mod, String name, String folder) -> bool
-      def shared_nodes: (Prism::Node? statements, Integer depth) -> Array[Prism::Node]
       def module_of: (String home) -> (::Module & Pinky::Module)?
       def check: (Array[Source] sources, String folder) -> Array[::Module & Pinky::Module]
       def check_autoloads: (::Module & Pinky::Module mod) -> void

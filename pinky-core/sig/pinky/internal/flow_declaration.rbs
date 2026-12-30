@@ -29,8 +29,11 @@ module Pinky
       def check_part: (Part part) -> void
       def check_renames: (Part part) -> void
       def check_rule: (Rule rule, Plan plan) -> void
-      def called_in: (Proc block) -> Array[Symbol]
-      def calls_in: (Array[Object] code, Array[Integer] receivers) -> Array[Symbol]
+      def called_in: (Proc block) -> Array[[Symbol, bool]]
+      def calls_in: (Array[Object] code, Array[Integer] receivers) -> Array[[Symbol, bool]]
+      def calls_elsewhere: (Array[Object] code) -> Array[Object]
+      # escape: what an instruction holds has no type of its own.
+      def given_to: (Hash[Symbol, untyped] send) -> Integer
       def input_fields: () -> Array[Field]
       def check_new_id: (Part part, Array[Symbol] answered, Hash[Symbol, Field] fields) -> void
       def take: (Hash[Symbol, Field] fields, Field field, Part part) -> void

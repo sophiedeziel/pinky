@@ -173,6 +173,15 @@ class TextTranslationTest < Minitest::Test
     end
   end
 
+  # No field holds one, so no app gets here (#123).
+  def test_a_text_that_no_field_holds_has_no_number
+    ["\xff", "a\xff", "ab".dup.force_encoding("UTF-16"), "ab".dup.force_encoding("UTF-7"), "a".encode("UTF-16LE"), "\u00e9".encode("ISO-8859-1")].each do |text|
+      error = assert_raises(ArgumentError) { SymbolicText.number(text) }
+      assert_match(/\Athe prover has no number for .*, in #{text.encoding}\.\nNext: give it a text in UTF-8\.\z/, error.message)
+    end
+    ["a".b, "a".encode("ISO-8859-1"), ""].each { |text| assert_equal SymbolicText.number(text.encode("UTF-8")), SymbolicText.number(text) }
+  end
+
   def test_two_texts_have_one_number_exactly_when_ruby_says_that_they_are_equal
     HELD.product(HELD) { |a, b| assert_equal a == b, SymbolicText.number(a) == SymbolicText.number(b), [a, a.encoding, b, b.encoding].inspect }
     HELD.each { |text| assert_equal text, SymbolicText.numbered(SymbolicText.number(text)) }

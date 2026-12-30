@@ -5,5 +5,4 @@ dependencies:
   - name: json
   - name: open3
   - name: psych
-  - name: prism
   - name: shellwords
