@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "open3"
+require "psych"
 require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
@@ -305,6 +306,22 @@ class SettingsTest < Minitest::Test
       assert_equal ["", 2], [out, code]
       assert_equal "pinky.yml, line 3: the app has no module Pases. Did you mean Passes?\n" \
                    "Next: write a module's full Ruby name: the app has Passes.\n", err
+    end
+  end
+
+  # Psych is slow to load. With settings it is loaded before the check listens for files, or it would count as the app's (#243).
+  # Date is there either way (#363).
+  def test_psych_is_loaded_only_for_a_file_with_something_in_it
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      script = 'require "pinky-cli"; at_exit { puts "psych: #{$LOADED_FEATURES.grep(/psych/).any?}, #{defined?(Date)}" }; exit Pinky::Internal::CLI.run(ARGV)'
+      [[nil, false, "check"], ["", false, "check"], ["search:\n  steps: 3\n", true, "check"], ["search:\n  steps: 3\n", true, "explain"]].each do |text, loaded, command|
+        File.write(File.join(folder, "ferry/pinky.yml"), text) if text
+        out, err, status = Open3.capture3(*RUBY, "-e", script, command, chdir: File.join(folder, "ferry"))
+
+        assert_equal [0, "psych: #{loaded}, constant"], [status.exitstatus, out.lines.last.chomp], [text, command, err].inspect
+        refute_match(/it read/, out + err)
+      end
     end
   end
 
