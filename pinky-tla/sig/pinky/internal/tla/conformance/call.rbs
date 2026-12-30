@@ -94,8 +94,6 @@ module Pinky
           def follow: (Id id, Symbol? status) -> void
           def compare: (Id id, Symbol? status, Proof::Unknowns state, Proof::Unknowns input, Proof::Assumed assumed, Array[Prover::SymbolicInteger] integers) -> found
           def settle: (Prover::Path path) -> void
-          def shown: (Hash[Symbol, Integer] model) -> String
-          def said: (Prover::outcome outcome) -> String
           def judge: (Id id, Aggregate? before, inputs values) -> found
           def against: (Id id, Aggregate? before, inputs values, Symbol? code, Attempt::Done? done) -> found
           def said_as: (Attempt::Done done, Symbol name) -> Evaluator::Values::value
@@ -103,7 +101,6 @@ module Pinky
           def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
           def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state
           def asked: (String name, Id id, inputs values) -> Evaluator::Values::value
-          def record: (Aggregate state) -> Evaluator::Values::Function
           def notes: () -> Array[String]
           def no_answer: () -> bot
         end

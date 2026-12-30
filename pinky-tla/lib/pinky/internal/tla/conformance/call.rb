@@ -3,6 +3,7 @@
 require "pinky/internal/proof"
 require_relative "../evaluator/followed"
 require_relative "action"
+require_relative "said"
 
 module Pinky
   module Internal
@@ -158,27 +159,13 @@ module Pinky
             answer = @solver.ask(path.conditions, path.unknowns)
             return if answer.is_a?(Prover::Unsatisfiable)
             return @open << answer.message if answer.is_a?(Prover::Unsettled)
-            return @open << said(outcome) unless outcome.is_a?(Prover::Returned)
+            return @open << Said.outcome(outcome) unless outcome.is_a?(Prover::Returned)
 
             case found = outcome.value
             when Agrees then @agrees << found
-            when Differs then @different << "#{found.what}, #{shown(answer.model)}"
+            when Differs then @different << "#{found.what}, #{Said.values(answer.model)}"
             else no_answer
             end
-          end
-
-          def shown(model)
-            known = model.reject { |name, _| name.end_with?(", its characters") }
-            known.empty? ? "for any call" : "for example with #{known.map { |name, value| "#{name} #{value}" }.join(", ")}"
-          end
-
-          def said(outcome)
-            return "Pinky can't follow it: #{outcome.reason}, at #{outcome.location}" if outcome.is_a?(Prover::NoTranslation)
-
-            error = outcome.error if outcome.is_a?(Prover::Raised)
-            return "the spec has no value there: #{error.message}, at #{error.unit}.tla:#{error.line}" if error.is_a?(Evaluator::Unevaluated)
-
-            "the code raises #{error.class}: #{error&.message.to_s.lines.first.to_s.strip}"
           end
 
           def judge(id, before, values)
@@ -198,7 +185,7 @@ module Pinky
           # What the spec says of the same call.
           def against(id, before, values, code, done)
             was = @text.modules.flat_map { |unit| unit.variables.keys }.to_h { |name| [name, Evaluator::Store.new({})] }
-            was[@variable] = before ? Evaluator::Store.new({ id => record(before) }) : Evaluator::Store.new({}, missing: [id])
+            was[@variable] = before ? Evaluator::Store.new({ id => Said.record(before) }) : Evaluator::Store.new({}, missing: [id])
             given = @definition.parameters.to_h { |name| [name, asked(name, id, values)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused
@@ -208,7 +195,7 @@ module Pinky
             return Unsaid.new if ways.empty?
             return Differs.new("the code #{word(code)}, and the spec allows it") unless done
 
-            record = record(done.after)
+            record = Said.record(done.after)
             after = was.merge(@variable => before ? was.fetch(@variable).put(id, record) : was.fetch(@variable).over(Evaluator::Values::Function.new({ id => record })))
             same, others = ways.partition { |way| way.values.map { |name, value| Evaluator::Values.same?(@evaluator.evaluate(value, before: was, given:), after.fetch(name)) }.all? }
             return Differs.new("the state after isn't the spec's (line #{@definition.line})") if same.empty?
@@ -235,16 +222,6 @@ module Pinky
 
           # The id, or the input of this name.
           def asked(name, id, values) = plain(name) == @operation.id_name ? id : values.fetch(plain(name))
-
-          # A state as the spec writes it.
-          def record(state)
-            kind = @operation.aggregate
-            # escape: what a field holds, whatever the app's own reader says.
-            fields = kind.fields.to_h { |field| [field.name.name, state.instance_variable_get(:"@#{field.name}")] }
-            machine = kind.machine
-            fields[machine.name.name] = state.instance_variable_get(:"@#{machine.name}").name if machine
-            Evaluator::Values::Function.new(fields)
-          end
 
           def notes
             said = @action.conditions.map(&:label)

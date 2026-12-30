@@ -72,8 +72,10 @@ module Pinky
             when :apply then return record(expression, unit, each, names)
             when :field
               of = expression.parts.fetch(0)
+              go.call(of)
               known = @fields.fetch(each.variable).to_a
               refuse("the code has no field #{expression.value} in #{each.variable}", expression, unit, status: :not_built) if of.form == :apply && !known.include?(expression.value)
+              return
             when :let then return local(expression, unit, each, names, lets, from)
             when :call then return called(expression, unit, each, names, lets, from)
             when :operator then refuse("#{expression.value} isn't one of the forms that Pinky compares in a rule", expression, unit) unless OPERATORS.include?(expression.value)
