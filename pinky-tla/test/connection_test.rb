@@ -182,6 +182,7 @@ class ConnectionTest < Minitest::Test
     "a part that is given an id of an empty list" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{}")}"]], ONE_ID],
     "a part that is given an id of two fixed lists" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "({7} \\\\cup {8})")}"]], ONE_ID],
     "a part that is given a fixed id beside every other" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "(Passes!PassIds_given \\\\cup {7})")}"]], ONE_ID],
+    "a part that is given an id of a fixed list that the other spec names" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Passes!Lucky")}"]], ONE_ID, [["\nRenew(", "Lucky == {7}\n\nRenew("]]],
     "a part that is given an id of a fixed table" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "DOMAIN [n \\\\in {7} |-> 1]")}"]], ONE_ID],
     "a part that is given a number to try" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Load_cars")}"]], ONE_ID],
     "a part that is given the fixed field of a record" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> 7, other |-> pass_id].item")}"]], ONE_ID],
