@@ -845,6 +845,26 @@ class ContractTest < Minitest::Test
       assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(broken, Depot.name) }.message)
     end
     [depot, street].each { |contract| assert_equal contract, Contract.read(contract.to_s, contract.module) }
+
+    # storefront (#320): hand edits that can't be true, on the module's own call and on a linked one.
+    { { "given" => 11 } => /was given more values than its limits allow/, { "tried" => [] } => /was given values, and none was tried/,
+      { "tried" => [99] } => /has a tried value that its limits don't allow/ }.each do |edit, words|
+      { depot => ->(held) { held["search"]["linked_in_part"] }, street => ->(held) { held["calls"] } }.each do |contract, calls|
+        broken = edited(contract.to_s) { |held| calls.(held)[0]["inputs"][0].merge!(edit) }
+        assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(broken, contract.module) }.message)
+      end
+    end
+  end
+
+  # A search that stops inside a call has noted what it leaves out of it, and nothing that it tried. So Pinky writes this,
+  # and it is no hand edit.
+  def test_a_call_that_the_search_stopped_in_is_read_with_nothing_tried
+    bounds = BOUNDS.with(inputs: 10, states: 2)
+    search = Internal::Search.run(Depot, Street, bounds:)
+    street = Contract.write([Contract::Check.new(modules: [Street], search:, proof: Internal::Proof.run(Depot, Street, bounds:, levels: search))]).values.first
+
+    assert_equal [[[], 5], [[], 5]], street.calls.first.inputs.map { |input| [input.tried, input.given] }
+    assert_equal street, Contract.read(street.to_s, Street.name)
   end
 
   # The same two modules, where the call takes a plain id, so that it has more inputs once more exists.
@@ -1079,10 +1099,13 @@ class ContractTest < Minitest::Test
   # The kinds of change from one module's contract to another's, as if it were the same module at a later time. A finding
   # stops neither: these modules are only about what a call is refused with.
   def compared(before, after)
-    was, now = [before, after].map { |mod| Contract::Declared.new(mod, check(mod), nil).contract }
+    was, now = [before, after].map { |mod| declared(mod) }
     text = now.to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
     Contract::Comparison.new(was, Contract.read(text, before.name)).changes
   end
+
+  # Each module is checked once in a test, which compares it in both directions. Never kept for another test.
+  def declared(mod) = (@declared ||= {})[mod] ||= Contract::Declared.new(mod, check(mod), nil).contract
 
   def codes(*modules, &call) = modules.map { |mod| Pinky.from_empty { call.call(mod).refusal&.code } }
   def breaking?(changes) = changes.any? { |change| change.kind == :breaking }
@@ -1504,7 +1527,7 @@ class ContractTest < Minitest::Test
       units.() { |input| input["min"] = "1" } => /min isn't a whole number/, units.() { |input| input["min"] = nil } => /min isn't a whole number/,
       units.() { |input| input["min"] = 11 } => /min: above its max:/, units.() { |input| input.delete("tried") } => /doesn't say what was tried/,
       units.() { |input| input["tried"] = [1, "a"] } => /isn't Integer/, units.() { |input| input["not_allowed"] = ["a"] } => /isn't Integer/,
-      units.() { |input| input["not_allowed"] = [3] } => /its limits allow/,
+      units.() { |input| input["not_allowed"] = [3] } => /its limits allow/, units.() { |input| input["tried"] = [99] } => /a tried value that its limits don't allow/,
       checkout.() { |call| call["inputs"][0]["tried"] = [1] } => /has tried/,
       edited(text) { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] } => /has tried/,
       edited(text) { |held| held["rules"][0]["level"] = "runtime" } => /doesn't say that the app accepts it/,

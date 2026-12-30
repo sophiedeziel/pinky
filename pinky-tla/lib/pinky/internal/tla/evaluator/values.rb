@@ -94,7 +94,10 @@ module Pinky
             def put(key, value) = Function.new(pairs.to_h { |one, old| [one, Values.same?(one, key) ? value : old] })
 
             # f @@ g: this one, and `other` where this one has nothing.
-            def over(other) = Function.new(pairs.merge(other.pairs.reject { |key, _| has?(key) }))
+            def over(other) = other.under(self)
+
+            # The same, asked of the one on the right.
+            def under(other) = Function.new(other.pairs.merge(pairs.reject { |key, _| other.has?(key) }))
 
             def same?(other)
               pairs.size == other.pairs.size && pairs.keys.all? { |key| other.has?(key) } && pairs.map { |key, value| Values.same?(value, other.at(key)) }.all?

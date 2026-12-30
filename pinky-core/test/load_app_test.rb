@@ -6,6 +6,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky"
 require_relative "support/misdeclared"
+require_relative "support/plain_ruby"
 
 # The layout of RFC 0013. Constants stay once they are defined, so each app loads in a Ruby of its own.
 class LoadAppTest < Minitest::Test
@@ -72,10 +73,14 @@ class LoadAppTest < Minitest::Test
     RUBY
   end
 
-  # Runs `code` after app.rb in a new Ruby, and returns what it printed. `before` runs before load_app.
-  def run_app(code = "", before: "")
+  # Runs `code` after app.rb in a new Ruby, and returns what it printed. `before` runs before load_app. `bundler` starts it
+  # through Bundler, which has to find the library by its gemspec.
+  def run_app(code = "", before: "", bundler: false)
     write "app.rb", "require \"pinky\"\n#{before}\nPinky.load_app(__dir__)\n"
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", "require './app'\n#{code}", chdir: @folder)
+    code = "require './app'\n#{code}"
+    out, err, status = if bundler then PlainRuby.through_bundler("ruby", "-e", code, chdir: @folder)
+                       else Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "-e", code, chdir: @folder)
+                       end
     assert_predicate status, :success?, err
     out
   end
@@ -84,7 +89,7 @@ class LoadAppTest < Minitest::Test
   def assert_refused(problem, next_step, flags: [], env: {})
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     code = "begin; require './app'; rescue ArgumentError => e; puts e.message; exit 3; end"
-    out, err, status = Open3.capture3(env, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, **env }, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
 
     assert_equal 3, status.exitstatus, out + err
     assert_match(problem, out)
@@ -101,7 +106,7 @@ class LoadAppTest < Minitest::Test
     write "test/elsewhere.rb", "module Elsewhere\n  extend Pinky::Module\nend\n"
     before = "require_relative \"test/elsewhere\"\np Pinky::Internal::Layout.modules"
 
-    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:)
+    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:, bundler: true)
   end
 
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
@@ -324,9 +329,26 @@ class LoadAppTest < Minitest::Test
 
   def test_a_module_s_file_that_names_a_kind
     ferry
-    module_file "Passes", "  KINDS = [Pass]\n"
+    module_file "Passes", "  puts Pass\n"
     out = assert_refused(%r{app/passes\.rb names Passes::Pass, which isn't loaded yet\.}, "take what needs it out of app/passes.rb")
     assert_includes out, "Loaded before it: nothing."
+  end
+
+  # The advice is followed, and the app then loads (tickoff, #291).
+  def test_a_constant_of_the_module_s_file_that_names_a_class_becomes_a_method
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    { "[Pass]" => "Pass", "[\n    PassIssued\n  ].freeze" => "PassIssued" }.each do |value, name|
+      module_file "Passes", "#{exposes}  KINDS = #{value}\n"
+      assert_refused(%r{app/passes\.rb names Passes::#{name}, which isn't loaded yet\.},
+                     "Next: write KINDS as a method there: def self.kinds. A constant there can't name #{name}, which loads later. " \
+                     "Every class of the module then calls Passes.kinds.\n", **SHIPPED_PRISM)
+      module_file "Passes", "#{exposes}  def self.kinds = #{value}\n"
+      assert_equal "1\n", run_app("p Passes.kinds.size")
+    end
+    # Nothing under app/ defines it, so a method wouldn't find it either.
+    module_file "Passes", "#{exposes}  KINDS = [Nope]\n"
+    assert_refused(/names Passes::Nope/, "take what needs it out of app/passes.rb", **SHIPPED_PRISM)
   end
 
   # Each `Next:` is followed, and the app then loads (#106).
@@ -356,7 +378,7 @@ class LoadAppTest < Minitest::Test
     exposes = "  exposes :issue, :show_pass\n"
     void = "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
     zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
-    { "[Pass].freeze" => "Pass, which loads", "{ PassIssued => Pass }" => "PassIssued and Pass, which load" }.each do |value, names|
+    { "[Pass].freeze" => "Pass, which loads", "[1].map { Pass }" => "Pass, which loads", "{ PassIssued => Pass }" => "PassIssued and Pass, which load" }.each do |value, names|
       module_file "Passes", exposes
       open_module "app/passes/operations/void.rb", "Passes", void
       open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\n#{zone}"
@@ -386,11 +408,13 @@ class LoadAppTest < Minitest::Test
     assert_equal "1\n", run_app("p Passes.show_pass(pass_id: Passes.issue(rides: 5).value[:pass_id]).value[:rides_left]")
   end
 
-  # A lambda looks Pass up when it is called, and neither Integer nor a text is a class of the module.
+  # A block that is kept looks Pass up when it is called (storefront, #291), ::Pass is outside the module, and neither Integer nor a text is a class of the module.
   def test_a_shared_constant_that_names_no_class_while_loading_still_moves
     ferry
+    write "lib/pass.rb", "class Pass\nend\n"
+    write "app/limits.rb", "require_relative \"../lib/pass\"\nmodule Limits\nend\n"
     open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
-    ["-> { Pass }", "[Integer, \"Pass\"]"].each do |value|
+    ["-> { Pass }", "[Integer, \"Pass\"]", "[::Pass]", "lambda { Pass }", "proc { Pass }", "Proc.new { Pass }", "Hash.new { |h, k| h[k] = Pass }"].each do |value|
       module_file "Passes", "  exposes :issue, :show_pass\n"
       open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
       assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb to the module's file")
@@ -547,7 +571,7 @@ class LoadAppTest < Minitest::Test
     ferry
     open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Aggregate\n  field :id, Nope\nend\n"
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
 
     refute_predicate status, :success?
     assert_match(/^Next: move the class in app\/passes\/aggregates\/void\.rb/, err)
@@ -582,7 +606,7 @@ class LoadAppTest < Minitest::Test
   def run_after(code)
     write "lib/more.rb", code
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\nrequire_relative \"lib/more\"\n"
-    Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
   end
 
   def test_a_class_added_after_load_app_is_refused
@@ -664,7 +688,7 @@ class LoadAppTest < Minitest::Test
     assert_match(message, err)
 
     write "app.rb", "require \"pinky\"\nrequire_relative \"lib/more\"\nPinky.load_app(__dir__)\n"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
     refute_predicate status, :success?
     assert_match(message, err)
   end
@@ -703,7 +727,7 @@ class LoadAppTest < Minitest::Test
     ferry
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     write "test/late.rb", "require_relative \"../app\"\n#{SHIPPING}"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "test/late.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "test/late.rb", chdir: @folder)
 
     assert_predicate status, :success?, err
   end
@@ -741,7 +765,7 @@ class LoadAppTest < Minitest::Test
     names = %w[ABTest AB_Test AbTest Ab_Test]
     found = names.permutation.first(12).map do |order|
       write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::Module\nend\n" }.join)
-      out, = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
+      out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
       out
     end
 
@@ -756,5 +780,43 @@ class LoadAppTest < Minitest::Test
     write "app/limits.rb", "module Limits\nend\n"
     open_module "app/limits/events.rb", "Limits", ""
     assert_refused(/no module can be called Limits/, "move the file")
+  end
+
+  # events.rb reads it, so the event isn't loaded yet and only its text says that it is one (storefront, #291).
+  def test_a_shared_constant_that_names_an_event_not_loaded_yet_becomes_a_method
+    ferry
+    events = File.read(File.join(@folder, "app/passes/events.rb"))
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    write "app/passes/events.rb", events.sub("module Passes\n", "module Passes\n  MINE = MOST\n")
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = [PassIssued]\n#{zone}"
+    assert_refused(/names Passes::MOST/, "def self.most. A constant there can't name PassIssued, which loads later. Every class of the module then calls Passes.most, " \
+                                         "but only in code that a call runs, such as decide, since PassIssued isn't loaded yet here either.\n", **SHIPPED_PRISM)
+
+    write "app/passes/events.rb", events
+    module_file "Passes", "  exposes :issue, :show_pass\n  def self.most = [PassIssued]\n"
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    assert_equal "1\n", run_app("p Passes.most.size")
+  end
+
+  def test_of_several_values_only_the_one_that_names_a_class_becomes_a_method
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    void = "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/yard.rb", "Passes", "class Yard < Pinky::Operation\n  MOST = [Pass]\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = 9\n#{zone}"
+    open_module "app/passes/operations/void.rb", "Passes", void
+    shared = "ove one to the module's file, app/passes.rb. Every class of the module then finds it as MOST. " \
+             "If that one names Pass, write it as a method there instead, def self.most, and call Passes.most.\n"
+    assert_refused(/names Passes::Void::MOST/, "above the line that reads it. To share one, m#{shared}", **SHIPPED_PRISM)
+
+    # Read by the module's own file, where a value of its own is the shared one.
+    open_module "app/passes/operations/void.rb", "Passes", void.sub("  MINE = MOST\n", "")
+    module_file "Passes", "#{exposes}  LEAST = MOST\n"
+    assert_refused(/app\/passes\.rb names Passes::MOST/, "each assign one. Then m#{shared}", **SHIPPED_PRISM)
+
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    module_file "Passes", "#{exposes}  MOST = 9\n  LEAST = MOST\n"
+    run_app
   end
 end

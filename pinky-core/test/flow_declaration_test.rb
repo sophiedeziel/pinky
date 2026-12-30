@@ -384,6 +384,26 @@ class FlowDeclarationTest < Minitest::Test
     self.class.send(:remove_const, :Help)
   end
 
+  # A call on after that is given something is seen only when before or after is read last, right before it. Any other one
+  # is accepted when declared, as after.voucher(1) is, and raises when the flow runs (storefront, on #372).
+  def test_a_hidden_aggregate_asked_for_with_the_answer_of_a_helper_raises_when_the_flow_runs
+    self.class.const_set(:Help, Module.new { def self.voucher(*) = 7 })
+    [proc { |_before, after, _input| after.voucher(1) }, proc { |_before, after, _input| after.voucher(Help.voucher(after)) },
+     proc { |_before, after, _input| after.voucher(Help.voucher(after), Help) }].each_with_index do |rule, at|
+      made = flow(Gifts) do
+        part Gifts::Wrap
+        part Vouchers::Redeem
+        ensures("it says so", &rule)
+      end
+      made.plan
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      error = assert_raises(Pinky::Violation, "rule #{at}") { Pinky::Internal.run_flow(made, { value: 5, voucher_id: voucher }) }
+      assert_match(/asked for voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message, at)
+    end
+  ensure
+    self.class.send(:remove_const, :Help)
+  end
+
   def test_a_hidden_aggregate_read_through_another_value_raises_when_the_rule_asks_for_it
     made = flow do
       part Vouchers::Redeem

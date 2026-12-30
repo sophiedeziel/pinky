@@ -6,7 +6,9 @@ module Pinky
       private
 
       def assigned: (String path, String name) -> Array[Prism::Node]
-      def data?: (Prism::Node value) -> bool
+      def shared?: (String name, Prism::Node value) -> bool
+      def shared_in: (String path) -> Array[Prism::Node]
+      def runs_later?: (Prism::CallNode call) -> bool
       def classes_named: (Prism::Node node, String home) -> Array[String]
       def shared_nodes: (Prism::Node? statements, Integer depth) -> Array[Prism::Node]
     end

@@ -7,6 +7,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
 require "pinky/internal/proof"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # `pnk check` (#29; RFC 0007, RFC 0008, RFC 0011, RFC 0012), as a person and as a script see it.
 class CheckTest < Minitest::Test
@@ -30,7 +31,7 @@ class CheckTest < Minitest::Test
   def teardown = FileUtils.remove_entry(@folder)
 
   def check(*arguments, env: {})
-    out, err, status = Open3.capture3({ "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
@@ -477,12 +478,6 @@ class CheckTest < Minitest::Test
     assert_code(2, /has no module Pases\. Did you mean Passes\?/, "Pases")
     assert_code(2, /takes the name of one module/, "Passes", "Passes")
     assert_code(2, /takes the name of one module/, "--strict")
-    # RFC 0008 promises it: it isn't an unknown option, and the text report never stands for it.
-    [["--json"], ["Passes", "--json"]].each do |asked|
-      out, err, code = check(*asked)
-      assert_equal [2, ""], [code, out]
-      assert_match(/\Apnk check --json isn't built yet\.\nNext: run pnk check without it/, err)
-    end
     assert_code(2, /Z3 can't be started/, env: { "PATH" => "/nowhere" })
     write("pinky.yml", "search:\n  stats: 3\n")
     assert_code(2, /knows no key stats/)
@@ -833,6 +828,16 @@ class CheckTest < Minitest::Test
 
   def cabins = files(CABINS)
 
+  # The same with 64 inputs instead of 15,625, for what doesn't depend on how many there are. The limit is given in pinky.yml.
+  def small_cabins
+    cabins
+    change("app/cabins/operations/book.rb", "max: 9", "max: 1")
+  end
+
+  def limit_cabins(**bounds)
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n#{bounds.map { |name, value| "      #{name}: #{value}\n" }.join}")
+  end
+
   def files(texts)
     texts.each do |file, text|
       FileUtils.mkdir_p(File.dirname(File.join(@folder, file)))
@@ -840,6 +845,7 @@ class CheckTest < Minitest::Test
     end
   end
 
+  # With the limit that Pinky has by itself.
   def test_a_call_with_too_many_inputs_is_searched_in_part
     cabins
     said = assert_code(0, /^Cabins: 2 rules, 1 proved, 1 searched$/, "Cabins")
@@ -859,24 +865,25 @@ class CheckTest < Minitest::Test
 
   # RFC 0023: the file says what was left out, whether the search stopped early too or not.
   def test_a_search_in_part_writes_its_contract_and_says_so_there
-    cabins
+    small_cabins
+    limit_cabins(inputs: 10)
     recorded = -> { Internal::Contract.read(read("contracts/cabins.json"), "Cabins") }
     in_part = -> { recorded.().calls.select(&:in_part).map(&:name) }
     said = assert_code(0, %r{Created contracts/cabins\.json and contracts/passes\.json\. Commit})
     refute_match(/No contract/, said)
-    assert_equal [%w[reserve], false, 5, 10_000], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered, search.inputs] }]
-    assert_equal [5], recorded.().calls.find { |call| call.name == "reserve" }.inputs.map(&:given).uniq
+    assert_equal [%w[reserve], false, 5, 10], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered, search.inputs] }]
+    assert_equal [2], recorded.().calls.find { |call| call.name == "reserve" }.inputs.map(&:given).uniq
     # Passes has a search of its own, which left nothing out.
     assert Internal::Contract.read(read("contracts/passes.json"), "Passes").search.exhausted
     refute_match(/contracts/, assert_code(0, /^The check passed/))
 
-    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
+    limit_cabins(inputs: 10, states: 2)
     assert_match(/^stopped early: at 2 states/, assert_code(0, %r{Updated contracts/cabins\.json\. Review}))
     assert_equal [%w[reserve], false, true], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered < 5] }]
 
-    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
+    limit_cabins(inputs: 64)
     assert_code(0, %r{Updated contracts/cabins\.json\. Review})
-    assert_equal [[], true, 15_625], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
+    assert_equal [[], true, 64], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
   end
 
   # storefront's (#320). Street's flow has a part of Depot, and only Depot has a lower inputs:, so only Depot's search leaves

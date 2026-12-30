@@ -21,6 +21,14 @@ module Pinky
             def with: (line: Integer) -> Branch
           end
 
+          class Asked < Data
+            attr_reader name: String
+            attr_reader line: Integer
+            attr_reader types: Hash[String, Array[[String, Integer]]]
+
+            def self.new: (name: String, line: Integer, types: Hash[String, Array[[String, Integer]]]) -> instance
+          end
+
           NEIGHBOURS: String
           LISTS: Array[String]
           LATER: String
@@ -46,6 +54,7 @@ module Pinky
           def problems: () -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
+          def asked: () -> Array[Asked]
 
           private
 

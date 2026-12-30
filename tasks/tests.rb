@@ -17,8 +17,8 @@ class Tests
   FAILED = /^ +\d+\) (?:Failure|Error):\n(\S+#\S+?)(?: \[|:$)/
   # The files that take longest, first. A name that is missing or out of date only costs time.
   SLOWEST = %w[
-    export_values export_tried export export_not_followed check levels_in_time explain contract_unsteady reader levels proof tlc
-    load_app pnk loaded_during_check unknown_argument contract unknown_argument_in_a_collection text_translation
+    check contract export_values export_tried export export_not_followed levels_in_time explain contract_unsteady reader levels proof tlc
+    load_app pnk loaded_during_check unknown_argument unknown_argument_in_a_collection text_translation
     proof_of_texts signatures reader_names exploration translation_with_a_known_value translation
   ].freeze
   SKIPPED = /^ +\d+\) Skipped:\n\S+#\S+ \[.*\]:\n(.*)/
