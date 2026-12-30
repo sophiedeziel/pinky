@@ -164,6 +164,13 @@ class ReaderTest < Minitest::Test
     write("FerryRequirements.tla", "---- MODULE FerryRequirements ----\nVARIABLE sailing\nEmpty == sailing = <<>>\n====\n")
     assert_equal ["Ferry"], left_out.call("")
     ["INSTANCE FerryRequirements", "Needs == INSTANCE FerryRequirements"].each { |line| assert_empty left_out.call(line) }
+    write("Ferry.tla", "---- MODULE Ferry ----\nEXTENDS FerryRequirements\n====\n")
+    assert_empty reader.read(path("Ferry.tla")).left_out, "EXTENDS reads it too"
+
+    # Those of a spec that it uses are left out just the same.
+    write("Crew.tla", "---- MODULE Crew ----\nVARIABLE sailing\nReady == sailing = 1\n====\n")
+    write("CrewRequirements.tla", "---- MODULE CrewRequirements ----\nVARIABLE sailing\n====\n")
+    assert_equal ["Crew"], left_out.call("INSTANCE FerryRequirements\nCrew == INSTANCE Crew")
   end
 
   # SANY's part is the recorded one, which has the two assumptions of Forms.tla. Its file here has them, and then a third.

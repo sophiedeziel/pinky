@@ -37,21 +37,23 @@ module Pinky
               uses << :of_assumption if assumed.key?(one)
               uses << :value if uses.empty? && one.parameters.empty? && @text.truth?(one) == false
               item(one, uses)
-            end + marked_assumptions
+            end + marked_apart
           end
 
           private
 
-          # No definition has what is written in an ASSUME itself.
-          def marked_assumptions
+          # No definition has what is written in an ASSUME itself, or after WITH.
+          def marked_apart
             @text.modules.flat_map do |unit|
-              unit.assumptions.filter_map do |one|
-                marks = @text.marks_in(one.body, unit)
-                next if marks.empty?
-
-                Item.new(unit: unit.name, name: one.name || "ASSUME", line: one.line, meaning: "", uses: [:assumption].freeze, marks: marks.freeze, reason: unwritten(marks))
-              end
+              assumed = unit.assumptions.map { |one| marked(unit, one.name || "ASSUME", one.line, :assumption, [one.body]) }
+              given = unit.instances.map { |one| marked(unit, one.name || one.of, one.line, :given, one.with.values) }
+              [*assumed, *given].compact
             end
+          end
+
+          def marked(unit, name, line, use, expressions)
+            marks = expressions.flat_map { |one| @text.marks_in(one, unit) }.uniq
+            Item.new(unit: unit.name, name:, line:, meaning: "", uses: [use].freeze, marks: marks.freeze, reason: unwritten(marks)) if marks.any?
           end
 
           def set(definitions)
@@ -102,40 +104,45 @@ module Pinky
           # Any other Spec hides mistakes: Pinky compares Next, and TLC would play something else (RFC 0016, "Checking a spec").
           def check_spec
             found = @text.find(@spec.root, "Spec") or return
+            unit = @text.unit(found)
             start, steps, *fair = conditions(found.body)
-            right = start && steps && found.parameters.empty? && calls?(start, "Init") && steps.form == :always && calls?(steps.parts.fetch(0), "Next") &&
-                    listed(steps.parts.fetch(1)) == @text.modules.flat_map { |unit| unit.variables.keys }.uniq.sort && fair.all? { |one| fairness?(one) }
+            right = start && steps && found.parameters.empty? && calls?(start, unit, "Init") && steps.form == :always && calls?(steps.parts.fetch(0), unit, "Next") &&
+                    listed(steps.parts.fetch(1), unit) == @text.modules.flat_map { |one| one.variables.keys }.uniq.sort && fair.all? { |one| fairness?(one, unit) }
             return if right
 
-            refuse(@text.unit(found), found.line, "Spec isn't Init /\\ [][Next]_vars, with all the variables in vars, and then only fairness", "write it so.")
+            refuse(unit, found.line, "Spec isn't Init /\\ [][Next]_vars, with all the variables in vars, and then only fairness", "write it so.")
           end
 
           def conditions(body) = and?(body) ? body.parts.flat_map { |part| conditions(part) } : [body]
           def and?(body) = body.form == :operator && body.value == "/\\"
-          def calls?(expression, name) = expression.form == :call && @text.find(@spec.root, expression.value.to_s).equal?(@text.find(@spec.root, name))
+          def calls?(expression, unit, name) = called_by(expression, unit).then { |one| one ? one.equal?(@text.find(@spec.root, name)) : false }
 
-          # The names of the variables in <<x, y>>, in x, or in a definition of either.
-          def listed(expression)
+          # The definition that an expression of this module calls, or nil. Another module can have one of that name too.
+          def called_by(expression, unit) = (@text.find(unit, expression.value.to_s) if expression.form == :call)
+
+          # The names of the variables in <<x, y>>, in x, or in a definition of either. The requirements can be given other variables under these
+          # names, so a list from there is none.
+          def listed(expression, unit)
             return [expression.value.to_s] if expression.form == :variable
             return expression.parts.map { |one| one.value.to_s }.sort if expression.form == :tuple
 
-            called = @text.find(@spec.root, expression.value.to_s) if expression.form == :call
-            called ? listed(called.body) : []
+            called = called_by(expression, unit)
+            called && @text.own?(@text.unit(called)) ? listed(called.body, @text.unit(called)) : []
           end
 
-          def fairness?(expression)
+          def fairness?(expression, unit)
             return true if FAIRNESS.include?(expression.form)
-            return fairness?(expression.parts.fetch(1)) if expression.form == :all
-            return expression.parts.all? { |one| fairness?(one) } if and?(expression)
+            return fairness?(expression.parts.fetch(1), unit) if expression.form == :all
+            return expression.parts.all? { |one| fairness?(one, unit) } if and?(expression)
 
-            called = @text.find(@spec.root, expression.value.to_s) if expression.form == :call
-            called ? fairness?(called.body) : false
+            called = called_by(expression, unit)
+            called ? fairness?(called.body, @text.unit(called)) : false
           end
 
           # What it is for by itself and as what a branch calls. A rule stays one when a guard asks it too.
           def own_uses(definition)
             fixed = @fixed[definition] and return [fixed]
-            return [:spec] if of_spec?(definition)
+            return @text.own?(@text.unit(definition)) ? [:spec] : %i[spec run_rule] if of_spec?(definition)
 
             effect = @text.effect?(definition)
             uses = [*((effect ? :action : :part) if called.key?(definition)), *shape(definition)]
@@ -144,17 +151,17 @@ module Pinky
             uses
           end
 
-          # Spec, and what it says of fairness, which TLC takes for granted.
+          # Spec, and what it says of fairness, which TLC takes for granted. A requirement in it stays a rule about a run, which nobody checks.
           def of_spec?(definition)
             spec = @text.find(@spec.root, "Spec") or return false
-            definition.equal?(spec) || (@text.reach([spec]).any? { |one| one.equal?(definition) } && fairness?(definition.body))
+            definition.equal?(spec) || (@text.reach([spec]).any? { |one| one.equal?(definition) } && fairness?(definition.body, @text.unit(definition)))
           end
 
           def shape(definition)
-            body = definition.body
+            # Wherever the set is: in a LET, in an IF, in a NotCompared, or for a parameter.
+            return [:records] if @text.truth?(definition) != true && @text.nodes(definition).any? { |node| node.form == :record_set }
             return [] if definition.parameters.any?
-            return [:records] if body.form == :record_set
-            return [:bound] if bound?(body)
+            return [:bound] if bound?(definition.body)
             return [] unless list?(definition)
 
             [definition.equal?(@text.find(@spec.root, "Outside")) ? :outside : :variables]
@@ -165,7 +172,7 @@ module Pinky
             return definition.body.parts.any? if definition.body.form == :tuple
             return false unless definition.body.form == :variable
 
-            definition.name == "Outside" || @text.definitions.any? do |one|
+            definition.equal?(@text.find(@spec.root, "Outside")) || @text.definitions.any? do |one|
               places = @text.nodes(one).filter_map do |node|
                 next node.parts.fetch(1) if node.form == :always
 
@@ -194,7 +201,7 @@ module Pinky
           end
 
           def reason(definition, uses, marks)
-            said = [(unknown(definition) if uses.empty? || unclear?(definition, uses)), unwritten(marks)].compact.join("; ")
+            said = [(unknown(definition) if uses.empty? || unclear?(definition, uses) || stray?(definition, uses)), unwritten(marks)].compact.join("; ")
             said = kept_open(uses) if said.empty?
             uses.intersect?(RULES) && uses.include?(:part) ? "#{said}. An action uses it too" : said
           end
@@ -206,6 +213,7 @@ module Pinky
 
           # Why it is open although Pinky can tell what it is for, and all of it is written.
           def kept_open(uses)
+            return "Spec takes it for granted, so nothing checks it: write what Spec assumes in #{@spec.name}.tla, and what has to be true here" if uses.include?(:spec) && uses.include?(:run_rule)
             return "only TLC checks it, since it is about a whole run" if uses.include?(:run_rule)
             return "Pinky can't compare what is outside the app" if uses.include?(:outside)
 
@@ -217,9 +225,13 @@ module Pinky
             definition.parameters.empty? && !uses.intersect?(%i[action variables outside]) && @text.truth?(definition).nil?
           end
 
+          # It says what happens to a variable, as an action does, and only a rule names it. What a rule says of each step can compare the
+          # two states, as in pass' <= pass, and is looked at with the rule.
+          def stray?(definition, uses) = !uses.intersect?(%i[action spec]) && !@fixed.key?(definition) && @text.changes?(definition)
+
           def unknown(definition)
             why = if @text.effect?(definition) then "it says what happens to a variable, and no branch of Operations or Environment calls it"
-                  elsif definition.parameters.any? then "it takes #{definition.parameters.join(", ")}, and no action and no rule uses it"
+                  elsif definition.parameters.any? then "it takes #{definition.parameters.join(", ")}, and no action and no rule uses it. A flow that this spec doesn't have may use it"
                   else "it may be true or false, and nothing in it says which"
                   end
             "Pinky can't tell what it is for: #{why}"

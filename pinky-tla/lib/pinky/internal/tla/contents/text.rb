@@ -37,6 +37,9 @@ module Pinky
           def definitions = @units.keys
           def unit(definition) = @units.fetch(definition)
 
+          # Whether this module is the spec's own or one that it EXTENDS, and not the requirements or what only they use.
+          def own?(unit) = shared(@spec.root).any? { |one| one.equal?(unit) }
+
           # The definition that `name` means in a module, or nil. A module doesn't see those of one that extends it.
           def find(unit, name)
             first, rest = name.split("!", 2)
@@ -75,6 +78,13 @@ module Pinky
           # Whether it says what happens to a variable, as an action does.
           def effect?(definition)
             reach([definition], direct: true).any? { |one| read(one).direct_nodes.any? { |node| EFFECTS.include?(node.form) } }
+          end
+
+          # Whether it gives a variable its next value, as in x' = …, x' \in … or UNCHANGED x, and doesn't only compare the two states.
+          def changes?(definition)
+            reach([definition], direct: true).any? do |one|
+              read(one).direct_nodes.any? { |node| node.form == :unchanged || (node.form == :operator && ["=", "\\in"].include?(node.value) && node.parts.any? { |part| part.form == :primed }) }
+            end
           end
 
           # Whether what it says is true or false: true, false for any other value, or nil when Pinky can't tell.

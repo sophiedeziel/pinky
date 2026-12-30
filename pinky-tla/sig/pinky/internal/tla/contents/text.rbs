@@ -28,6 +28,7 @@ module Pinky
           def initialize: (Spec spec) -> void
           def definitions: () -> Array[Spec::Definition]
           def unit: (Spec::Definition definition) -> Spec::Unit
+          def own?: (Spec::Unit unit) -> bool
           def find: (Spec::Unit unit, String name) -> Spec::Definition?
           def reach: (Array[Spec::Definition] from, ?direct: bool) -> Array[Spec::Definition]
           def nodes: (Spec::Definition definition) -> Array[Spec::Expression]
@@ -35,6 +36,7 @@ module Pinky
           def called_in_steps: (Spec::Definition definition) -> Array[Spec::Definition]
           def called: (Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Definition]
           def effect?: (Spec::Definition definition) -> bool
+          def changes?: (Spec::Definition definition) -> bool
           def truth?: (Spec::Definition definition) -> bool?
           def marks: (Spec::Definition definition) -> Array[Mark]
           def marks_in: (Spec::Expression expression, Spec::Unit unit) -> Array[Mark]

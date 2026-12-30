@@ -58,8 +58,8 @@ module Catalogue
   end
 
   # The right spec with this case as its Spec.
-  def with_spec(name, *)
-    contents(name, *) { |spec| change(spec) { |one| one.name == name ? one.with(name: "Spec") : one } }
+  def with_spec(name, *, required: [])
+    contents(name, *, required:) { |spec| change(spec) { |one| one.name == name ? one.with(name: "Spec") : one } }
   end
 
   # The spec with what the block makes of each definition of its own module.
