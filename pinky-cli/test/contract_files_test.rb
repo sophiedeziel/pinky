@@ -244,6 +244,56 @@ class ContractFilesTest < Minitest::Test
     refute_path_exists path(FILE)
   end
 
+  # A file of a module that is gone stayed there, and the check passed (#351). root can read every folder, so it finds both files.
+  def test_a_folder_that_cannot_be_read_is_no_answer
+    check(0)
+    write("contracts/gone/old.json", read(FILE).sub('"module": "Passes"', '"module": "Gone::Old"'))
+    write("sig/pinky/gone/old.rbs", read("sig/pinky/passes.rbs"))
+    files = -> { Dir.glob("{contracts,sig}/**/*", base: @folder).sort }
+    before = files.call
+    unless Process.uid.zero?
+      inside = %w[contracts/gone contracts sig/pinky/gone sig/pinky].product([0o000, 0o444, 0o111])
+      # sig/ only has to be opened, since nothing in it is listed (chirp, on #377).
+      [*inside, ["sig", 0o000], ["sig", 0o666]].each do |folder, mode|
+        File.chmod(mode, path(folder))
+        assert_match(/\AThe folder #{folder} can't be read, so what is in it can't be compared\.\nNext: give yourself the right to read it and to open it, for example with chmod u\+rx, then run this again\.\n\z/, check(2))
+      ensure
+        File.chmod(0o755, path(folder))
+      end
+      assert_equal before, files.call
+    end
+    # What it says to do: then the check finds the old signature. It does with a sig/ that can't be listed too, and then passes.
+    [0o111, 0o333].each do |mode|
+      write("sig/pinky/gone/old.rbs", read("sig/pinky/passes.rbs"))
+      File.chmod(mode, path("sig"))
+      assert_match(%r{sig/pinky/gone/old\.rbs}, check(1))
+      check(0)
+    ensure
+      File.chmod(0o755, path("sig"))
+    end
+  end
+
+  # As when the folder turns read-only once the texts are beside their places (#336). The first error stays the main one.
+  def test_a_text_that_stays_beside_its_place_is_named
+    { "contracts" => ["contract files", FILE], "sig/pinky" => ["signatures", "sig/pinky/passes.rbs"] }.each do |folder, (what, file)|
+      # Not by the folder's rights, which don't stop root.
+      naming = "File.singleton_class.prepend(Module.new do\n" \
+               "  def rename(from, to) = to.end_with?(#{file.dump}) ? raise(Errno::EACCES, 'the first error') : super\n" \
+               "  def delete(*files) = files.any? { |one| one.include?(#{"#{file}.".dump}) } ? raise(Errno::EACCES, 'the second') : super\n" \
+               "end)\n"
+      out, status = Open3.capture2e({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, "-e", "#{naming}ARGV.replace(['check'])\nload #{"#{ROOT}/pinky-cli/exe/pnk".dump}", chdir: @folder)
+      stayed = Dir.children(path(folder)).grep(/\.new\z/).map { |name| "#{folder}/#{name}" }
+
+      assert_equal [2, 1], [status.exitstatus, stayed.size], out
+      assert_includes out, "Every rule passes, but the #{what} in #{folder}/ can't be written: Permission denied - the first error. This run couldn't remove #{stayed.first}: remove it by hand.\nNext: correct that, then run pnk check again."
+      # What it says to do.
+      File.delete(path(stayed.first))
+      check(0)
+      assert_empty Dir.glob("{contracts,sig}/**/*.new", base: @folder)
+      FileUtils.rm_r([path("contracts"), path("sig")])
+    end
+  end
+
   # The signatures were written before that, and the report still says so.
   def test_a_contract_that_cannot_be_written_gives_no_answer
     write("contracts", "a file, where the folder goes")

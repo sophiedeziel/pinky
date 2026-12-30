@@ -18,10 +18,14 @@ module Pinky
         def stale? = updated.any? || removed.any?
       end
 
-      # What stopped a run that had changed some files already, which it names: the next run finds nothing wrong with those.
+      # What stopped a run that had changed some files already, which it names: the next run finds nothing wrong with those. It
+      # also names the texts beside their places that it couldn't remove (`left`), since no later run does.
       class Unfinished < StandardError
-        def initialize(error, done)
-          super("#{error.message.delete_suffix(".")}. Before that, this run changed #{done.join(", ")}")
+        def initialize(error, done, left)
+          said = [error.message.delete_suffix(".")]
+          said << "Before that, this run changed #{done.join(", ")}" if done.any?
+          said << "This run couldn't remove #{left.join(" and ")}: remove #{left.one? ? "it" : "them"} by hand" if left.any?
+          super(said.join(". "))
         end
       end
 
@@ -42,8 +46,12 @@ module Pinky
       # What is a link in the folder, or the folder itself: `all` doesn't look behind one.
       def links = [@inside, *Dir.glob("#{@inside}/**/*", File::FNM_DOTMATCH, base: @app)].select { |path| File.symlink?(full(path)) }.sort
 
-      # The folders whose files can't be listed or read, this one included: `all` passes over them without a word.
-      def closed = [@inside, *Dir.glob("#{@inside}/**/*/", base: @app)].map { |path| path.delete_suffix("/") }.uniq.select { |path| closed?(full(path)) }
+      # The folders whose files can't be listed or read, this one included: `all` passes over them without a word. One that this
+      # one is in only has to be opened, since nothing in it is listed (chirp, on #377).
+      def closed
+        outside = above(@inside)[0...-1].to_a.select { |path| File.directory?(full(path)) && !File.executable?(full(path)) }
+        outside + [@inside, *Dir.glob("#{@inside}/**/*/", base: @app)].map { |path| path.delete_suffix("/") }.uniq.select { |path| closed?(full(path)) }
+      end
 
       def full(path) = "#{@app}/#{path}"
       def read(path) = File.binread(full(path))
@@ -60,9 +68,15 @@ module Pinky
         Internal.misdeclared "#{same.map(&:name).join(" and ")} would have the same file, #{path}", "rename one of them." if same
       end
 
-      # Raises if a folder on the way to one of these files is a link. It leads to files that may be another app's, so nothing
-      # is written or removed through one.
+      # Raises if a folder can't be read, since a file of a module that is gone could stay in it (#351). Also if one on the way to
+      # one of these files is a link. It leads to files that may be another app's, so nothing is written or removed through one.
       def check_folders(paths)
+        shut = closed.first
+        if shut
+          Internal.misdeclared "The folder #{shut} can't be read, so what is in it can't be compared",
+                               "give yourself the right to read it and to open it, for example with chmod u+rx, then run this again."
+        end
+
         link = [@inside, *paths.map { |path| File.dirname(path) }].flat_map { |folder| above(folder) }.find { |folder| File.symlink?(full(folder)) }
         return unless link
 
@@ -89,19 +103,35 @@ module Pinky
       def replace(texts, removed)
         # escape: an empty list doesn't say what it will hold.
         done = [] #: Array[String]
+        # escape: the same.
+        made = [] #: Array[String]
         beside = texts.to_h { |path, _| [path, "#{full(path)}.#{SecureRandom.hex(8)}.new"] }
         begin
           texts.each do |path, text|
             FileUtils.mkdir_p(File.dirname(full(path)))
+            # Before it is written: half a text has to be removed too.
+            made << beside.fetch(path)
             File.binwrite(beside.fetch(path), text)
           end
           beside.each { |path, file| File.rename(file, full(path)) and done << path }
           removed.each { |path| File.delete(full(path)) and done << "#{path} (removed)" }
         rescue SystemCallError => e
-          raise done.empty? ? e : Unfinished.new(e, done)
+          left = made.reject { |file| remove(file) }.map { |file| file.delete_prefix("#{@app}/") }
+          raise done.empty? && left.empty? ? e : Unfinished.new(e, done, left)
         ensure
-          beside.each_value { |file| FileUtils.rm_f(file) }
+          # Also when the program is stopped.
+          made.each { |file| remove(file) }
         end
+      end
+
+      # Whether the file is gone.
+      def remove(file)
+        File.delete(file)
+        true
+      rescue Errno::ENOENT
+        true
+      rescue SystemCallError
+        false
       end
     end
   end
