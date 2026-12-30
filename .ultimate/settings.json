@@ -8,7 +8,7 @@
     }
   },
   "capacity": {
-    "maxBranches": 12
+    "maxBranches": 6
   },
   "lander": {
     "checks": [
