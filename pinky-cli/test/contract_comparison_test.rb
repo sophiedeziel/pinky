@@ -240,12 +240,28 @@ class ContractComparisonTest < Minitest::Test
     assert_equal %i[breaking], kinds(between(asking[of: "Orders::Order"], asking[of: "Orders::Item"]))
   end
 
-  def test_a_part_that_starts_or_stops_taking_a_value_is_not_judged
+  # RFC 0025: what is gone is breaking, whatever is new beside it.
+  def test_a_part_that_stops_taking_a_value_breaks_and_one_that_starts_is_not_judged
     takes = checkout(%w[rate], [], CALLER)
     ignores = takes.with(parts: [takes.parts.first, takes.parts.last.with(takes: [])])
 
-    assert_equal %i[not_judged], kinds(between(takes, ignores))
+    renamed = takes.with(parts: [takes.parts.first, takes.parts.last.with(takes: [takes.parts.last.takes.first.with(name: "price")])])
+
+    assert_equal %i[breaking], kinds(between(takes, ignores))
+    assert_equal %i[breaking not_judged], kinds(between(takes, renamed))
     assert_equal %i[not_judged], kinds(between(ignores, takes))
+  end
+
+  def test_a_part_that_is_gone_breaks_and_a_new_one_is_not_judged
+    two = checkout(%w[rate], [], CALLER)
+    one = two.with(parts: [two.parts.last])
+    twice = two.with(parts: [two.parts.first, two.parts.first, two.parts.last])
+
+    assert_equal %i[breaking not_judged], kinds(between(two, one))
+    assert_equal %i[not_judged], kinds(between(one, two))
+    assert_includes between(two, one).map(&:message), "its part Quotes::Lookup is gone"
+    assert_includes between(twice, two).map(&:message), "its part Quotes::Lookup (2) is gone"
+    assert_equal %i[breaking not_judged], kinds(between(two, two.with(parts: [two.parts.first.with(operation: "Quotes::Find"), two.parts.last])))
   end
 
   # The sources of a flow's values have nothing to be compared with.
@@ -253,8 +269,20 @@ class ContractComparisonTest < Minitest::Test
     flow = place(kind: "flow", parts: [])
 
     assert_equal %i[not_judged], kinds(between(place, flow))
-    assert_equal %i[not_judged], kinds(between(flow, place))
     assert_equal %i[breaking], kinds(between(place(kind: "listing"), flow))
+  end
+
+  # RFC 0025: every part is gone, whatever the operation does in their place.
+  def test_a_flow_that_becomes_an_operation_loses_every_part
+    flow = place(kind: "flow", parts: %w[Stock::Hold Stock::Take Stock::Hold].map { |name| Contract::Part.new(operation: name, takes: [], refusals: []) })
+    changes = between(flow, place)
+
+    assert_equal ["its part Stock::Hold is gone", "its part Stock::Take is gone", "its part Stock::Hold (2) is gone"],
+                 changes.select { |change| change.kind == :breaking }.map(&:message)
+    assert_equal ["it was a flow, and is now an operation: the same call may now mean something else"], changes.reject { |change| change.kind == :breaking }.map(&:message)
+    # With no part in the file, it still says that the call changed.
+    assert_equal %i[not_judged], kinds(between(flow.with(parts: []), place))
+    assert_empty between(place, place)
   end
 
   # The flow's own list is the same.

@@ -108,6 +108,7 @@ module Pinky
         def numbered: (Array[Part] parts) -> Array[[Part, Integer]]
         def source: (Taken taken, Array[Part] parts) -> Array[String | Integer | nil]
         def sourced: (Taken taken, Array[Part]? parts) -> String
+        def gone_parts: (Call now, Array[[Part, Integer]] parts) -> void
         def compare_source: (Call was, Call now, String what, Taken before, Taken after) -> void
         def moved: (Call was, Call now, Taken before, Taken after) -> String
         def known_source?: (Call flow, Taken after, Call now) -> bool

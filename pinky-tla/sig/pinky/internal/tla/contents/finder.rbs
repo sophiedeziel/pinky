@@ -1,0 +1,57 @@
+module Pinky
+  module Internal
+    module TLA
+      class Contents < Data
+        class Finder
+          FIXED: Hash[String, purpose]
+          FAIRNESS: Array[Symbol]
+          RULES: Array[purpose]
+          COMPARED: Array[purpose]
+          NOT_YET: String
+
+          @spec: Spec
+          @text: Text
+          @fixed: Hash[Spec::Definition, purpose]
+          @called: Hash[Spec::Definition, bool]?
+
+          def initialize: (Spec spec) -> void
+          def items: () -> Array[Item]
+
+          private
+
+          def set: (Array[Spec::Definition] definitions) -> Hash[Spec::Definition, bool]
+          def called: () -> Hash[Spec::Definition, bool]
+          def reached: (Array[Spec::Definition] definitions) -> Hash[Spec::Definition, bool]
+          def fixed: (String name) -> Spec::Definition
+          def refuse: (Spec::Unit unit, Integer line, String problem, String next_step) -> bot
+          def requirements: () -> String
+          def refuse_other_specs: () -> void
+          def refuse_actions_in_requirements: () -> void
+          def check_spec: () -> void
+          def conditions: (Spec::Expression body) -> Array[Spec::Expression]
+          def and?: (Spec::Expression body) -> bool
+          def calls?: (Spec::Expression expression, Spec::Unit unit, String name) -> bool
+          def called_by: (Spec::Expression expression, Spec::Unit unit) -> Spec::Definition?
+          def listed: (Spec::Expression expression, Spec::Unit unit) -> Array[String]
+          def fairness?: (Spec::Expression expression, Spec::Unit unit) -> bool
+          def own_uses: (Spec::Definition definition) -> Array[purpose]
+          def of_spec?: (Spec::Definition definition) -> bool
+          def shape: (Spec::Definition definition) -> Array[purpose]
+          def list?: (Spec::Definition definition) -> bool
+          def bound?: (Spec::Expression body) -> bool
+          def rule: (Spec::Definition definition) -> purpose
+          def item: (Spec::Definition definition, Array[purpose] uses) -> Item
+          def reason: (Spec::Definition definition, Array[purpose] uses, Array[Mark] marks) -> String?
+          def refuse_requirements_left_out: () -> void
+          def marked_apart: () -> Array[Item]
+          def marked: (Spec::Unit unit, String name, Integer line, purpose use, Array[Spec::Expression] expressions) -> Item?
+          def unwritten: (Array[Mark] marks) -> String?
+          def kept_open: (Array[purpose] uses) -> String?
+          def unclear?: (Spec::Definition definition, Array[purpose] uses) -> bool
+          def stray?: (Spec::Definition definition, Array[purpose] uses) -> bool
+          def unknown: (Spec::Definition definition) -> String
+        end
+      end
+    end
+  end
+end

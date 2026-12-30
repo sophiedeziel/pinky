@@ -39,7 +39,7 @@ module Pinky
             words = assumptions.fetch(name) { raise XML::Unexpected, "no file for the module #{name}" }
             raise XML::Unexpected, "other assumptions than in #{name}.tla" if unit.assumptions.map(&:line) != words.map(&:first)
           end
-          Spec.new(name: xml.child("RootModule").text, modules: units)
+          Spec.new(name: xml.child("RootModule").text, modules: units, left_out: left_out(units, File.dirname(spec)))
         rescue XML::Unexpected => e
           raise NoAnswer.new("SANY's XML for #{spec} isn't what Pinky expects: #{e.message}.", XML::AGAIN)
         end
@@ -66,6 +66,15 @@ module Pinky
           more = "\n  and #{lines.size - MOST} more" if lines.size > MOST
           raise NoAnswer.new("Pinky doesn't read this part of TLA+:\n#{lines.first(MOST).join("\n")}#{more}",
                              "write it with the forms that Pinky reads, listed in RFC 0016, \"The part of TLA+ that Pinky reads\".")
+        end
+
+        # A module's requirements are in a file of their own (RFC 0016, "Where the spec lives"), and SANY doesn't open one that the
+        # module doesn't name. A person writes them before the spec is there, so that is for whoever compares the spec to refuse.
+        def left_out(units, folder)
+          units.each_value.filter_map do |unit|
+            name = "#{unit.name}Requirements"
+            unit.name if File.file?(File.join(folder, "#{name}.tla")) && ![*unit.extends, *unit.instances.map(&:of)].include?(name)
+          end
         end
 
         # Java reads each byte that isn't UTF-8 as the same character, so two different texts could look the same.

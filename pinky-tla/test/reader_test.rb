@@ -154,6 +154,25 @@ class ReaderTest < Minitest::Test
     assert_no_answer(/no file for the module Forms(Passes|Requirements)/) { TLA::Reader.new(pretend("gunzip -c #{RECORDED.inspect}")).read(path("Forms.tla")) }
   end
 
+  # A person writes the requirements first, so a spec without the line is read, and says so.
+  def test_a_requirements_file_that_the_spec_does_not_use_is_noted
+    reader = TLA::Reader.new(real_java)
+    spec = ->(line) { write("Ferry.tla", "---- MODULE Ferry ----\nVARIABLE sailing\n#{line}\n====\n") }
+    left_out = ->(line) { reader.read(spec.call(line)).left_out }
+    assert_empty left_out.call("")
+
+    write("FerryRequirements.tla", "---- MODULE FerryRequirements ----\nVARIABLE sailing\nEmpty == sailing = <<>>\n====\n")
+    assert_equal ["Ferry"], left_out.call("")
+    ["INSTANCE FerryRequirements", "Needs == INSTANCE FerryRequirements"].each { |line| assert_empty left_out.call(line) }
+    write("Ferry.tla", "---- MODULE Ferry ----\nEXTENDS FerryRequirements\n====\n")
+    assert_empty reader.read(path("Ferry.tla")).left_out, "EXTENDS reads it too"
+
+    # Those of a spec that it uses are left out just the same.
+    write("Crew.tla", "---- MODULE Crew ----\nVARIABLE sailing\nReady == sailing = 1\n====\n")
+    write("CrewRequirements.tla", "---- MODULE CrewRequirements ----\nVARIABLE sailing\n====\n")
+    assert_equal ["Crew"], left_out.call("INSTANCE FerryRequirements\nCrew == INSTANCE Crew")
+  end
+
   # SANY's part is the recorded one, which has the two assumptions of Forms.tla. Its file here has them, and then a third.
   def test_an_assumption_that_is_in_the_file_and_not_in_what_sany_gave_is_no_answer
     FileUtils.cp(Dir["#{SPECS}/Forms*.tla"], @folder)

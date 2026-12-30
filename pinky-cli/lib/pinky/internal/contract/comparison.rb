@@ -506,9 +506,12 @@ module Pinky
 
         # What its parts are, and where each value comes from: one that a part takes, or that the flow answers. A value that
         # comes from somewhere else can make the same call mean something else, whichever way it moved, so it is breaking.
-        # Parts in another order may do so too, and often don't, so that isn't judged (RFC 0019). The parts are matched by
-        # their operation, in order.
+        # Parts in another order may do so too, and often don't, so that isn't judged (RFC 0019). A part that is gone, and an
+        # input that a part no longer takes, are breaking, whatever is new beside them: a new name can hide a value that moved
+        # (RFC 0025). The parts are matched by their operation, in order.
         def compare_sources(was, now)
+          # A flow that is now an operation has none of its parts, whatever the operation does in their place.
+          gone_parts(now, numbered(was.parts || [])) if now.kind == "operation"
           return if was.parts.nil? || now.parts.nil?
 
           before = was.parts.map(&:operation)
@@ -520,7 +523,8 @@ module Pinky
           if parts_turned?(was.parts, now.parts)
             add(:breaking, now.name, "two of its parts that refuse with different codes changed places, so a call that both refuse gets another code")
           end
-          _, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
+          gone, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
+          gone_parts(now, gone)
           both.each do |(before, _), (after, _)|
             # When the flow's list changed, its own line says so.
             if was.refusals == now.refusals && before.refusals != after.refusals
@@ -529,9 +533,9 @@ module Pinky
               add(names_in_order?(was.parts, now.parts) ? :breaking : :not_judged, now.name,
                   "#{after.operation} refused with #{coded(before.refusals)}, #{after.refusals.empty? ? "which another part of the flow does now" : "and now with #{coded(after.refusals)}"}")
             end
-            gone, added, inputs = match(before.takes, after.takes) { |one| one.name }
-            gone.each do |one|
-              add(:not_judged, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one, was.parts)}: the same call may now mean something else")
+            untaken, added, inputs = match(before.takes, after.takes) { |one| one.name }
+            untaken.each do |one|
+              add(:breaking, now.name, "#{after.operation} no longer takes #{one.name}, which came from #{sourced(one, was.parts)}: the same call may now mean something else")
             end
             added.each do |one|
               add(:not_judged, now.name, "#{after.operation} now takes #{one.name}, from #{sourced(one, now.parts)}: the same call may now mean something else")
@@ -545,6 +549,11 @@ module Pinky
           end
           _, _, answers = match(was.answered || [], now.answered || []) { |one| one.name }
           answers.each { |one, other| compare_source(was, now, "it answers #{other.name}", one, other) }
+        end
+
+        # Each with its place among those of one operation.
+        def gone_parts(now, parts)
+          parts.each { |part, nth| add(:breaking, now.name, "its part #{part.operation}#{" (#{nth})" if nth > 1} is gone") }
         end
 
         def compare_source(was, now, what, before, after)
