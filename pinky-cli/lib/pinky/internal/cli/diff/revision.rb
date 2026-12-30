@@ -27,11 +27,11 @@ module Pinky
           def to_s = Diff.named(@base, @commit)
 
           # The texts of the .json files in this folder of the app, by their paths from the app. Nil for what is no file, such
-          # as a link, also one in place of the folder.
+          # as a link. One in place of the folder is listed by the folder's own path.
           def texts(inside)
             listed = ask("ls-tree", "-r", "-z", @commit, "--", inside).split("\0").map { |line| line.split(/[ \t]/, 4) }
             listed.select { |_, _, _, path| path == inside || path.to_s.end_with?(".json") }
-                  .to_h { |mode, _, object, path| [path.to_s, (ask("cat-file", "blob", object.to_s) if FILES.include?(mode) && path != inside)] }
+                  .to_h { |mode, _, object, path| [path.to_s, (ask("cat-file", "blob", object.to_s) if FILES.include?(mode))] }
           end
 
           # The last commit that this one and the current one have in common, or nil when this one is it: then nothing here is

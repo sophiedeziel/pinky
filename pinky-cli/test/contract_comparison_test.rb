@@ -293,7 +293,10 @@ class ContractComparisonTest < Minitest::Test
                  "If the two are always equal, say so in the pull request.", said[caller, taking]
     # No new answer moved it: from a part to the caller, or from one input to another.
     other = checkout(%w[quote_id rate], [], { **CALLER, input: "quote_id" })
-    [[moved, caller], [caller, other]].each { |before, after| assert_match(/\Amake sure that every caller still means the same/, said[before, after]) }
+    # Nor when the flow used that answer already, or no longer has the part that the value came from.
+    used = ->(rate) { checkout(%w[quote_id rate], [], rate).then { |flow| flow.with(answers: [field("rate")], answered: [Contract::Taken.new(name: "rate", **ANSWERED)]) } }
+    from = ->(operation) { moved.with(parts: [moved.parts[0].with(operation:), moved.parts[1].with(takes: [moved.parts[1].takes[0].with(from: operation)])]) }
+    [[moved, caller], [caller, other], [used[CALLER], used[ANSWERED]], [from["Quotes::Old"], from["Quotes::New"]]].each { |before, after| assert_match(/\Amake sure that every caller still means the same/, said[before, after]) }
   end
 
   # RFC 0022, "What this costs".

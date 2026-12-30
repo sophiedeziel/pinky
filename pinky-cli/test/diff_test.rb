@@ -67,8 +67,8 @@ class DiffTest < Minitest::Test
   def rule(sentence, level: "proved") = Contract::Rule.new(on: "Pass", kind: "invariant", sentence:, level:, refusal: nil, accept: nil, because: nil)
 
   # As a check writes it: a value that a raised limit no longer allows is remembered.
-  def contract(name: "Passes", min: 1, constants: {}, rules: [rule("a")], tried: [min, min + 1])
-    call = Contract::Call.new(name: "use_rides", kind: "operation", to: "everyone", inputs: [field("rides", min:, tried:, not_allowed: ([*1...min] if min > 1))], answers: [], guards: [],
+  def contract(name: "Passes", inputs: %w[rides], min: 1, constants: {}, rules: [rule("a")], tried: [min, min + 1])
+    call = Contract::Call.new(name: "use_rides", kind: "operation", to: "everyone", inputs: inputs.map { |input| field(input, min:, tried:, not_allowed: ([*1...min] if min > 1)) }, answers: [], guards: [],
                               refusals: ["invalid_input"], parts: nil, answered: nil)
     search = Contract::Search.new(steps: 5, per_kind: 2, states: 200_000, values: "field_limits_and_samples", exhausted: true, steps_covered: 5)
     Contract.new(format: 1, module: name, calls: [call], rules:, search:, constants: constants.map { |known, value| Contract::Constant.new(name: known, value:) },
@@ -124,8 +124,12 @@ class DiffTest < Minitest::Test
     said = says(1, /^weakening  Passes: use_rides: the search no longer tries 2 for the input rides, which its limits allow$/, "main")
     assert_includes said, "\n  This may leave 6 rules weaker: \"a\" of Passes::Pass, \"b\" of Passes::Pass, \"c\" of Passes::Pass and 3 more.\n"
 
-    save(contract(rules:, tried: [1]))
-    said = says(1, /^  This may leave 6 rules weaker/, "main")
+    # Two changes with the same rules.
+    both = { rules:, inputs: %w[rides bikes] }
+    save(contract(**both))
+    commit("two inputs")
+    save(contract(**both, tried: [1]))
+    said = says(1, /^weakening  .* rides, .*\nweakening  .* bikes, .*\n  These 2 changes may leave 6 rules weaker: /, "main")
     assert_equal 1, said.scan("weaker: ").size
   end
 
@@ -220,7 +224,13 @@ class DiffTest < Minitest::Test
     commit("a linked folder")
     FileUtils.rm("#{@app}/contracts")
     save(contract)
-    says(2, /in main/, "main")
+    says(2, /\Acontracts isn't a contract that Pinky wrote.*in main/, "main")
+
+    # Another repository in the place of a file, whose text isn't in this one.
+    git("rm", "-q", "-r", "--cached", "contracts")
+    git("update-index", "--add", "--cacheinfo", "160000,#{git("rev-parse", "HEAD").strip},apps/ferry/#{PASSES}")
+    git("commit", "-q", "-m", "a submodule")
+    says(2, /isn't a contract that Pinky wrote.*in main/, "main")
   end
 
   def test_it_needs_an_app_a_repository_and_git
