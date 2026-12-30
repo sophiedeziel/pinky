@@ -52,6 +52,11 @@ if [ -z "$quick" ] && [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
   PINKY_CHECK_LOCKED=1 exec lockf -k "$lock" "$self" "$@"
 fi
 unset GH_TOKEN PINKY_CHECK_LOCKED
+# Ruby's own folder first, not asdf's shims: something on this machine rebuilds them now and then, and while `bundle` is
+# missing there, macOS's Ruby 2.6 takes its place.
+ruby="$HOME/.asdf/installs/ruby/3.4.4/bin"
+[ -x "$ruby/bundle" ] || { done=1; fail "no Ruby 3.4.4 with bundle in $ruby"; }
+export PATH="$ruby:$PATH"
 secrets="(deny file-read* (subpath \"$HOME/.ultimate/bots\") (subpath \"$HOME/.ssh\") (subpath \"$HOME/.config/gh\") (literal \"$HOME/.local/share/gem/credentials\") (subpath \"$HOME/.gem\"))"
 # A Gemfile is Ruby, so installing runs the PR's code: keep the keys out of reach, allow the network for gems.
 sandbox-exec -p "(version 1)(allow default)$secrets" bundle install --quiet || { done=1; fail "bundle install failed"; }
