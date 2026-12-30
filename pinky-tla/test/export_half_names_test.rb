@@ -107,6 +107,17 @@ class ExportHalfNamesTest < Minitest::Test
     refused(text, "visit_id \\in OtherKinds", "visit_id \\in TillIds_given", /Mall!Leave says something else here than the code/)
   end
 
+  # The half names the set of what MarkTill stores, and only that set names the limit.
+  def test_what_only_a_name_in_the_half_names
+    real_java
+    text = desk(OPEN.transform_values { |one| one.sub("    field :code, Integer, min: 0, max: 2\n    invariant", "    field :code, Integer, min: 0, max: 3_000_000_000\n    invariant") }).tla
+
+    assert_match(/^MarkTill_any_code == NotFollowed\(.*0\.\.Limit_3000000000\)$/, text)
+    refute_match(/Limit_/, text[/^Mall_Leave\(.*?(?=\n\n)/m])
+    assert_nil compare_text(text)
+    refused(text, LIMIT, "Limit_3000000000 == 1", /Mall!Leave has Limit_3000000000, which says something else/)
+  end
+
   # A .cfg says how much is tried. With another definition in the place of one that the half names, it would say what is allowed.
   def test_what_the_cfg_may_replace
     real_java

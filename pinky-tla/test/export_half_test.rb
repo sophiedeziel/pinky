@@ -102,6 +102,7 @@ class ExportHalfTest < Minitest::Test
     {
       "another set" => { branch => branch.sub("TillIds_given", "(TillIds_given \\ {})") }, "a condition in Environment" => { branch => branch.sub(": Mall", ": code <= 1 /\\ Mall") },
       "a guard that is always true" => { "/\\ MarkTill_allowed(till, till_id, code)" => "/\\ (MarkTill_allowed(till, till_id, code) \\/ TRUE)" },
+      "a condition at the end" => { "     /\\ UNCHANGED passes_pass" => "     /\\ UNCHANGED passes_pass\n     /\\ code <= 1" },
       "a limit" => { "invalid_input:: code \\in 0..2" => "invalid_input:: code \\in 0..1" }, "another label" => { "invalid_input:: code" => "wrong:: code" },
       "a name in the LET" => { "LET till_1 ==" => "LET marked ==", "till' = till_1" => "till' = marked" }
     }.each { |what, changes| assert_raises(TLA::NoAnswer, what) { compare(export, changes) } }
