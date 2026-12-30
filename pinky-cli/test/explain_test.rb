@@ -274,6 +274,21 @@ class ExplainTest < Minitest::Test
     assert_match(/^  Proved: /, out)
   end
 
+  # What the module exposes is looked up before any proof starts (#243).
+  def test_a_file_read_to_find_what_a_module_exposes_leaves_no_level_to_say
+    app("template")
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    FileUtils.mv(File.join(@folder, "app/passes/operations/use_rides.rb"), File.join(@folder, "lib/use_rides.rb"))
+    change("app/passes.rb", "  extend Pinky::Module\n", "  extend Pinky::Module\n  autoload :UseRides, File.expand_path(\"../lib/use_rides.rb\", __dir__)\n")
+    files = %w[passes passes/events passes/aggregates/pass] + Dir.glob("passes/operations/*.rb", base: File.join(@folder, "app"))
+    write("app.rb", ["require \"pinky\"", *files.map { |file| "require_relative \"app/#{file}\"" }].join("\n"))
+    out, err, code = explain
+
+    assert_equal 2, code, out + err
+    refute_match(/Proved/, out)
+    assert_match(%r{it read lib/use_rides\.rb while it ran}, err)
+  end
+
   # What a clock changed can't be made to happen on purpose here, so the solver says that it did.
   def test_levels_that_may_be_others_on_another_run_are_no_answer
     app("template")
