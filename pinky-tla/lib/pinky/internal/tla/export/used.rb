@@ -10,6 +10,8 @@ module Pinky
           # A constant of that spec whose values this one has to give: its name here, the set of its type, the values to try, and those of
           # that spec's own .cfg that are left out.
           Borrowed = Data.define(:name, :type, :values, :missed)
+          # A number that stands under a name of its own there, and the small one that its .cfg puts in its place, if any.
+          Limit = Data.define(:value, :name, :small)
           # The numbers to try for what the other module does by itself. Large ones multiply past what TLC can hold.
           SMALL = 2
           # Where a spec says what other modules do.
@@ -101,8 +103,16 @@ module Pinky
             (rules + @settings.others).map { |one| "#{@settings.file} has #{one}, which isn't checked here." }
           end
 
-          # The numbers that its .cfg puts a small one in the place of.
-          def limits = @settings.given.values.select { |one| !one.of && one.name.match?(LIMIT) }.map { |one| [written_in(one.name), one.name] }
+          def limits
+            @limits ||= begin
+              found = @definitions.keys.grep(LIMIT).map { |name| Limit.new(value: limit(name), name:, small: small(@settings.given[name])) }
+              found.each { |one| one.small&.then { |small| refuse_small(one.name, small) unless in_order?(one.value, small, found) } }
+            end
+          end
+
+          # The numbers that it compares and counts with as they are, and those of them that it compares the length of a text with.
+          def plain = numbers.first
+          def lengths = numbers.last
 
           # The variables that it says nothing of.
           def silent(variables) = variables - @unit.variables.keys.map { |name| here(name) }
@@ -161,6 +171,12 @@ module Pinky
 
           def written_in(name) = name[LIMIT, 2].to_i * (name[LIMIT, 1] ? -1 : 1)
 
+          # What a Limit_… stands for. Its name says so too, and this spec takes it by its name.
+          def limit(name)
+            body = @definitions.fetch(name).body
+            written_in(name).tap { |value| unknown(body, "a #{name} that isn't #{value}") unless count(body) == value }
+          end
+
           def count(body)
             value = body.value
             return value if body.form == :number && value.is_a?(Integer)
@@ -170,6 +186,37 @@ module Pinky
             return if body.form != :operator || !%w[+ - *].include?(body.value) || parts.size < body.parts.size
 
             parts.size == 1 ? -parts.fetch(0) : parts.reduce(body.value.to_s.to_sym)
+          end
+
+          # The number that the .cfg puts in the place of a limit.
+          def small(given)
+            return unless given
+
+            value = given.arrow ? defined(given).then { |one| count(one.body) } : given.value
+            value.is_a?(Integer) ? value : unread(given, "a value for #{given.name} that isn't a number")
+          end
+
+          # Whether a small number is on the same side of every other number there as the real one.
+          def in_order?(value, small, all)
+            length = value.abs <= Numbers::MOST
+            others = (length ? lengths : plain).map { |one| [one, one] } + all.filter_map { |one| one.small&.then { |its| [one.value, its] if (one.value.abs <= Numbers::MOST) == length } }
+            others.all? { |other, its| (value <=> other) == (small <=> its) }
+          end
+
+          def refuse_small(name, small)
+            given = @settings.given.fetch(name)
+            raise NoAnswer.new("#{@settings.file}:#{given.line}: #{small} stands for #{name}, and it isn't on the same side of the other numbers in #{@file} as #{written_in(name)}.",
+                               "give each limit there a small number that keeps their order.")
+          end
+
+          def numbers
+            @numbers ||= begin
+              tried = @settings.given.values.filter_map { |one| one.value.to_s if one.arrow }
+              parts = @definitions.values.reject { |one| one.name.match?(LIMIT) || tried.include?(one.name) }.flat_map { |one| to_enum(:each_part, one.body).to_a }
+              all = parts.filter_map { |part| count(part) if part.form == :number || (part.value == "-" && part.parts.size == 1 && part.parts.fetch(0).form == :number) }
+              lengths = parts.select { |part| part.form == :operator && part.parts.any? { |one| one.value == "Len" } }.flat_map(&:parts).filter_map { |one| count(one) if one.form == :number }
+              [all.uniq, lengths.uniq]
+            end
           end
 
           # What a definition takes last, for what the prover couldn't follow: each from the set of its name.

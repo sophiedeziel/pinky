@@ -51,7 +51,7 @@ module Pinky
             lines += @values.map { |name, values| values.all? { |one| plain?(one.value) } ? "  #{name} = {#{written(values)}}" : "  #{name} <- #{tried(name)}" }
             replaced = @scope.numbers.replaced.map { |name, number| number.negative? ? "  #{name} <- #{tried(name)}" : "  #{name} = #{number}" }
             small = @scope.numbers.replaced.to_h
-            replaced += @scope.used.each_value.flat_map { |used| used.limits.map { |_, name| "  #{name} =[#{used.name}] #{small.fetch(name)}" } }
+            replaced += @scope.used.each_value.flat_map { |used| used.limits.map { |one| small.fetch(one.name).then { |number| number.negative? ? "  #{one.name} <-[#{used.name}] #{tried(one.name)}" : "  #{one.name} =[#{used.name}] #{number}" } } }
             lines += ["\\* Small numbers in the place of real ones.", *replaced] if replaced.any?
             "#{lines.join("\n")}\n"
           end

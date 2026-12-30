@@ -43,7 +43,7 @@ module Pinky
             @kinds = (slice.aggregates + outside).to_h { |aggregate| [aggregate, kind(aggregate)] }
             @kinds = @kinds.transform_values { |kind| kind.with(id: names.inside.take(kind.id)) }
             @kinds = @kinds.to_h { |aggregate, kind| [aggregate, used_for(aggregate)&.kind(kind, Names.short(aggregate)) || kind] }
-            @used.each { |name, one| names.take(name) && one.limits.each { |number, _| numbers.write(number, lengths: number.abs <= Numbers::MOST) } }
+            @used.each { |name, one| names.take(name) && numbers.beside(one.plain, one.lengths, one.limits) }
           end
 
           # The aggregates of other modules that the spec has the records of.
