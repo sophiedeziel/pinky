@@ -19,18 +19,14 @@ module Pinky
             raise Failure.new(Check.short(problem), next_step)
           end
 
-          # Tells the verdict what was written, or why it couldn't be. A contract can't say yet that a search left inputs out
-          # (RFC 0023, #233), so the modules of such a search get none, and a file they have stays as it is.
+          # Tells the verdict what was written, or why it couldn't be.
           def update(verdict)
             return unless verdict.code == DONE
 
             check_unedited
-            # The search that the levels rest on: a call that only the proof made in part counts too.
-            in_part, whole = verdict.checks.partition { |check| check.levels.search.left_out.any? }
-            left = in_part.flat_map(&:modules)
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
-            checks = whole.map { |check| Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof) }
-            verdict.recorded(@files.update(checks, @modules, whole: @whole), left:, kept: @files.of(left))
+            checks = verdict.checks.map { |check| Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof) }
+            verdict.recorded(@files.update(checks, @modules, whole: @whole))
           rescue Violation, StandardError, ScriptError, SystemStackError => e
             problem, next_step = Check.told(e, "correct that, then run pnk check again.")
             verdict.not_written("Every rule passes, but the contract files in #{Contract::Files::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")

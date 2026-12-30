@@ -64,16 +64,18 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   - whether the leads' needs are met.
 
   When something slips, you notice it, say so in #6 with the reason, and fix the plan. Don't wait to be told.
-- **You alone merge code PRs** into sophiedeziel/pinky, after the reviews that matter. Sophie merges only RFC PRs.
-  Leads review; they never merge.
+- **You alone merge code PRs** into sophiedeziel/pinky, after one lead's review (Sophie, 2026-12-29).
+  Sophie merges only RFC PRs. Leads review; they never merge.
 - **For now, message the leads directly** (`project:storefront`, `project:chirp`, `project:tickoff`,
   `project:printfarm`) as soon as an RFC is ready for their comments or a revision needs their eyes. Sophie allowed
   this on 2026-12-24 to iterate fast until Pinky has a solid base. She will say when it stops. Keep each message
   short, with the PR link and what you need. GitHub stays where the discussion happens.
-- **Call every review round by message too** (Sophie, 2026-12-29): "ready for round N on #X, at <sha>", to each lead you
-  call, beside the PR comment. The leads look at GitHub by themselves only once an hour.
-- **Sophie's only gate is merging RFC PRs.** Her other direction reaches you as messages from veritas-shop-sample's
-  @ultimate. Turn it into your plan, and report the results in your own conversation.
+- **Call every review round by message too** (Sophie, 2026-12-29): "ready for round N on #X, at <sha>", to the lead you
+  call, beside the PR comment. **The leads no longer watch GitHub** (Sophie, 2026-12-29: "let's remove the wake"): a call,
+  a question or an answer that exists only on GitHub reaches nobody.
+- **Sophie's only gate is merging RFC PRs.** She gives her other direction in your own conversation and on GitHub: the
+  veritas-shop-sample project is dropped (Sophie, 2026-12-29: "I'll manage Pinky via Pinky"). The leads send you their
+  decisions for her, and their lines for the shared skills in `~/.ultimate/skills`, which you maintain.
 
 ## Where Pinky comes from
 

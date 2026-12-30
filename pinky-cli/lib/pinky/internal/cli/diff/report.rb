@@ -51,7 +51,7 @@ module Pinky
           def lines(changes)
             changes.chunk_while { |one, other| one.related == other.related && one.next_step == other.next_step }.flat_map do |same|
               change = same.fetch(0)
-              said = same.map { |one| "#{one.kind.name.tr("_", " ")}  #{one.where}: #{one.message}" }
+              said = same.map { |one| "#{one.kind.name.tr("_", " ")}  #{one.where}: #{one.message.gsub("\n", "\n  ")}" }
               said << rules(change.related, same.size) if change.related.any?
               said << "  Next: #{change.next_step}" if change.next_step
               said

@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require "digest"
 require "fileutils"
+require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -126,6 +127,25 @@ class DiffTest < Minitest::Test
     parts = [*operations.map { |name| ["Shop::#{name}", []] }, ["Shop::Place", taken]].map { |operation, takes| Contract::Part.new(operation:, takes:, refusals: []) }
     call = Contract::Call.new(name: "checkout", kind: "flow", to: "everyone", inputs: [], answers: [], guards: [], refusals: ["invalid_input"], parts:, answered: [])
     contract(name: "Shop", rules: []).with(calls: [call])
+  end
+
+  # RFC 0023. The commit has a file of format 1, which says nothing of inputs that were left out.
+  def test_a_call_that_is_tried_in_part_against_a_file_of_format_1_and_then_of_format_2
+    assert_equal 1, JSON.parse(File.read("#{@app}/#{PASSES}"))["format"]
+    save(in_part([1, 2, 3]))
+    said = says(1, /^Found 1 weakening, listed first\./, "main")
+    assert_match(/^weakening  Passes: use_rides: none of its inputs was left out, and now some are: rides was given 2 values, and is now given 3\.\n(  This may .*\n)?  Next: ask for less in this call, or raise inputs: in pinky\.yml\.$/, said)
+
+    commit("in part")
+    save(in_part([1, 2, 3, 4]))
+    said = says(0, /^Nothing is breaking or weaker/, "main")
+    assert_match(/^shown  Passes: use_rides: it is tried in part, .*\.\n  The inputs tried before .*\n  Next: if a search found a run/, said)
+  end
+
+  def in_part(tried)
+    whole = contract(tried:)
+    call = whole.calls[0]
+    whole.with(format: 2, calls: [call.with(in_part: true, inputs: call.inputs.map { |input| input.with(given: tried.size) })], search: whole.search.with(inputs: 1, exhausted: false))
   end
 
   # The example of RFC 0022.

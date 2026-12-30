@@ -18,20 +18,35 @@ module Pinky
     class Contract
       # The format of the file, raised when anything in its text changes, the layout too: a file is read only when it is to
       # the byte what this version writes. It is provisional (RFC 0008), and `pnk diff` reads every one used
-      # since the previous minor release (RFC 0009). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
-      FORMAT = 1
+      # since the previous minor release (RFC 0009), and those that a command on `main` wrote (RFC 0022). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
+      #
+      # Format 1 has no `inputs`, `in_part`, `given`, `kinds` or `linked_in_part` (RFC 0023). No contract in it is of a search that left inputs
+      # out, so it says that every call was tried whole.
+      FORMAT = 2
+      READ = [1, FORMAT].freeze
 
       # Something the module exposes, `to` "everyone" or "flows". `kind` is "operation", "flow" or "listing". `refusals`
       # are the codes in the order a call is judged, Pinky's own included. `parts` is nil but for a flow, and so is
-      # `answered`: where each of its answers comes from, in the order of `answers` (RFC 0019).
-      Call = Data.define(:name, :kind, :to, :inputs, :answers, :guards, :refusals, :parts, :answered)
+      # `answered`: where each of its answers comes from, in the order of `answers` (RFC 0019). `in_part` is true when it was
+      # tried with only some of its inputs, by the search or by the proof's own plays, and else nil (RFC 0023).
+      Call = Data.define(:name, :kind, :to, :in_part, :inputs, :answers, :guards, :refusals, :parts, :answered) do
+        # @implements Call
+
+        def initialize(name:, kind:, to:, inputs:, answers:, guards:, refusals:, parts:, answered:, in_part: nil) = super
+      end
 
       # An input, a value that is answered, or a field that is kept. `of` is the aggregate that an id names, when only one
       # will do. `tried` are the values the search gave an input, and `not_allowed` those that it gave it once and that
       # its limits no longer allow. Both are nil where the search gives no value of its own: for an id, for a listing, and
-      # for an operation that only flows use, which is given what its flow is.
-      Field = Data.define(:name, :type, :of, :min, :max, :tried, :not_allowed) do
+      # for an operation that only flows use, which is given what its flow is. `kinds` are the aggregates that a plain id was
+      # given ids of, in the search's order, where the search made the call. `given` is how many values a field had, in a call
+      # that was tried in part: some of them may be in no input that was chosen (RFC 0023).
+      Field = Data.define(:name, :type, :of, :kinds, :min, :max, :tried, :not_allowed, :given) do
         # @implements Field
+
+        def initialize(name:, type:, of:, min:, max:, tried:, not_allowed:, kinds: nil, given: nil) = super
+
+        def plain_id? = type == "Pinky::Id" && of.nil?
 
         # Whether the limits allow a value that was tried. Only whole numbers have limits.
         def allows?(value)
@@ -70,8 +85,21 @@ module Pinky
       # version doesn't know. `accept` and `because` are the app's own line.
       Rule = Data.define(:on, :kind, :sentence, :level, :refusal, :accept, :because)
 
-      # The bounds the module was searched with, which values, and how far the search got (RFC 0012, RFC 0017).
-      Search = Data.define(:steps, :per_kind, :states, :values, :exhausted, :steps_covered)
+      # The bounds the module was searched with, which values, and how far the search got (RFC 0012, RFC 0017, RFC 0023). It is
+      # exhausted when it neither stopped early nor left inputs out. `linked_in_part` are the calls that it left some out of
+      # and that another module has, which flows link to this one, or nil for none: that module may have a search of its own,
+      # with other bounds, so its file doesn't say it.
+      Search = Data.define(:steps, :per_kind, :states, :inputs, :values, :exhausted, :steps_covered, :linked_in_part) do
+        # @implements Search
+
+        def initialize(steps:, per_kind:, states:, values:, exhausted:, steps_covered:, inputs: nil, linked_in_part: nil) = super
+
+        # One search is made for all the linked modules that have the same bounds (RFC 0012).
+        def bounds = [steps, per_kind, states, inputs, values]
+      end
+
+      # A call of another module that was tried in part, with what this module's search gave it.
+      Linked = Data.define(:module, :name, :inputs)
 
       # A constant's value is written as text, since it is only shown, and only when the code writes it out (RFC 0022).
       Constant = Data.define(:name, :value)

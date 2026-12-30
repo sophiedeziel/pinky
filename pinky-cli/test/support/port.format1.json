@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "module": "Port",
+  "calls": [
+    {
+      "name": "build",
+      "kind": "operation",
+      "to": "everyone",
+      "inputs": [
+        {"name": "seats", "type": "Integer", "min": 1, "max": 9, "tried": [1, 2, 8, 9]}
+      ],
+      "answers": [
+        {"name": "boat_id", "type": "Pinky::Id", "of": "Port::Boat"}
+      ],
+      "guards": [],
+      "refusals": ["invalid_input"]
+    },
+    {
+      "name": "hire",
+      "kind": "operation",
+      "to": "everyone",
+      "inputs": [
+        {"name": "for_what", "type": "Pinky::Id"},
+        {"name": "hours", "type": "Integer", "min": 1, "max": 9, "tried": [1, 2, 8, 9]}
+      ],
+      "answers": [
+        {"name": "crew_id", "type": "Pinky::Id", "of": "Port::Crew"}
+      ],
+      "guards": [],
+      "refusals": ["invalid_input"]
+    }
+  ],
+  "rules": [
+    {"on": "Boat", "kind": "invariant", "sentence": "a boat has a seat", "level": "proved", "refusal": "no_seat"}
+  ],
+  "search": {"steps": 5, "per_kind": 2, "states": 200000, "values": "field_limits_and_samples", "exhausted": true, "steps_covered": 5},
+  "constants": [],
+  "aggregates": [
+    {
+      "name": "Boat",
+      "fields": [
+        {"name": "seats", "type": "Integer"}
+      ]
+    },
+    {"name": "Crew", "fields": []}
+  ],
+  "events": [
+    {
+      "name": "Built",
+      "fields": [
+        {"name": "seats", "type": "Integer"}
+      ]
+    },
+    {"name": "Hired", "fields": []}
+  ]
+}
