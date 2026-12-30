@@ -44,6 +44,7 @@ module Pinky
           @form: RuleForm
           @reasons: Array[String]
           @paths: Integer
+          @assumed: Hash[[kind, Symbol?], Proof::Assumed]
           @rests_on: Array[Rule]
 
           def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Row]
@@ -59,6 +60,7 @@ module Pinky
           def records?: (Spec::Definition definition) -> bool
           def compare: (Contents::Item item, Array[RuleForm::Each] rules) -> Row
           def each: (RuleForm::Each one) -> Symbol?
+          def assumed: (kind kind, Symbol? status) -> Proof::Assumed
           def breakable: (Watching evaluator, RuleForm::Each one, kind kind) -> Symbol
           def unasked?: (RuleForm::Each one, Array[place] asked) -> bool
           def premises: (Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Expression]

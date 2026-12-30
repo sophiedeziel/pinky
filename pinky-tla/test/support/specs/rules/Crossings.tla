@@ -164,6 +164,9 @@ Over(record, most) == record.capacity < most => record.aboard > 400
 Empty_called == \A id \in DOMAIN sailing : Over(sailing[id], 5)
 Empty_unasked == \A id \in DOMAIN sailing : sailing[id].aboard <= sailing[id].capacity \/ (sailing[id].crew = 1 => sailing[id].crew = 2)
 
+Within(record, most) == record.capacity < most => record.capacity <= 500
+Empty_twice == \A id \in DOMAIN sailing : Within(sailing[id], 5) /\ Within(sailing[id], 600)
+
 \* None of these is on the list.
 Off_exists == ~\E id \in DOMAIN sailing : sailing[id].aboard > sailing[id].capacity
 Off_two == \A id \in DOMAIN sailing : \A other \in DOMAIN sailing : sailing[id].capacity >= sailing[other].aboard

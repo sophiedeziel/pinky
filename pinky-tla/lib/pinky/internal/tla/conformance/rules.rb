@@ -76,6 +76,7 @@ module Pinky
             @text = Contents::Text.new(spec)
             @code = Code.new(spec, modules)
             @solver = solver
+            @assumed = {}
             @form = RuleForm.new(@text, @code.kinds.transform_values { |kind| kind && [*kind.fields.map(&:name), *kind.machine&.name].map(&:to_s) })
           end
 
@@ -158,7 +159,7 @@ module Pinky
             # escape: the same.
             met = [] #: Array[place]
             (kind.machine&.statuses || [nil]).each do |status|
-              assumed = Proof::Assumed.of(kind, status, @solver)
+              assumed = assumed(kind, status)
               @rests_on.concat(assumed.rules)
               state = Proof::Unknowns.new("state", kind.fields)
               walk(evaluator, one, kind, status, state, assumed) do |path, holds, here, true_here|
@@ -185,6 +186,9 @@ module Pinky
 
             (doubt ? :untold : :premise_never_true) if (asked - met).any? || unasked?(one, asked)
           end
+
+          # What the module's rules say of a record, worked out once for all the rules of the spec.
+          def assumed(kind, status) = @assumed[[kind, status]] ||= Proof::Assumed.of(kind, status, @solver)
 
           # Whether some record breaks it when neither the module's rules nor its limits are asked: then the rule checks something.
           def breakable(evaluator, one, kind)

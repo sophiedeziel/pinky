@@ -150,7 +150,7 @@ class RulesTest < Minitest::Test
   def test_a_rule_that_checks_nothing_says_so
     rows = compare("Empty_").select { |name, _| name.start_with?("Empty_") }
     assert_equal({ "Empty_always" => :never_false, "Empty_status" => :never_false, "Empty_premise" => :premise_never_true, "Empty_second" => :premise_never_true,
-                   "Empty_called" => :premise_never_true, "Empty_unasked" => :premise_never_true }, rows.transform_values(&:checks_nothing))
+                   "Empty_called" => :premise_never_true, "Empty_unasked" => :premise_never_true, "Empty_twice" => :premise_never_true }, rows.transform_values(&:checks_nothing))
     rows.each_value { |row| assert_equal [:done, 1], [row.status, row.notes.size], row.name }
   end
 
