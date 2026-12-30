@@ -128,7 +128,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     assert_operator followed.values.sum, :>, 900
     # Neither with real values nor here: a state, a whole run, or another spec's. The actions come below.
     left = Evaluating.spec.root.definitions.reject { |one| followed.key?(one.name) || stopped.key?(one.name) || one.name.match?(/\A(?:Board|Rename|Sail)/) }.map(&:name)
-    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown Name_after listed named given op KeptByLet KeptByLetAlone KeptByName], left
+    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown Name_after quiet listed named given op KeptByLet KeptByLetAlone KeptByName], left
   end
 
   def line(name) = Evaluating.spec.root.definitions.find { |one| one.name == name }.body.line
@@ -203,7 +203,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
 
   # One field of a boat that the spec knows (storefront's, on #327).
   def test_a_field_that_is_left_free_is_found
-    { "Board_any_name_by_another_name" => "its].name", "Sail_any_captain" => "its].captain", "Sail_any_status" => "its].status", "Board_at_least" => "its].aboard", "Board_any_capacity_beside" => "another].capacity" }.each do |name, field|
+    { "Board_any_name_by_a_let" => "its].name", "Sail_any_captain" => "its].captain", "Sail_any_status" => "its].status", "Sail_at_least" => "its].aboard", "Sail_at_most" => "its].aboard", "Board_any_capacity_beside" => "another].capacity", "Board_any_captain_beside" => "another].captain" }.each do |name, field|
       assert_includes compare(operation(name[/\A[A-Z][a-z]+/]), action(name)).different.map(&:first), "the spec leaves sailing[#{field} free", name
     end
     # What the form of the action gives one value isn't asked again, and the result says which variables these are.
@@ -212,6 +212,17 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     assert_equal %w[pass sailing], compare(operation("Board"), action("Board")).fixed
     # RFC 0016 asks that the state after is one that the spec allows, and this one allows it.
     assert_predicate compare(operation("Sail"), action("Sail_or_one_more")), :proved?
+  end
+
+  # tickoff's, on #327: the helper took a name of FormsPasses, which Values doesn't see, for the one of Values.
+  def test_a_name_means_what_it_does_in_its_own_module
+    assert_different "the spec leaves pass free", "Board_quiet"
+    # The same with a name that Values does see, and with those of a parameter and a LET of another module.
+    %w[Board_quiet_there Board_rises_there].each do |name|
+      assert_predicate compare(operation("Board"), action(name)).tap { |found| assert_equal %w[pass sailing], found.fixed, name }, :proved?, name
+    end
+    # These read the state after, so another name is tried for the boat: the test above does it for the first.
+    assert_equal [%w[sailing], %w[pass], %w[pass]], %w[Board_quiet Board_any_name_by_a_let Board_any_name_by_a_parameter].map { |name| fixed(action(name).body) }
   end
 
   # tickoff's, on #327: the boat on the left of @@ comes first.

@@ -77,12 +77,14 @@ module Comparing
     found
   end
 
-  # An expression and all that it reads, also through the definitions that it calls.
-  def inside(expression, seen = [])
-    called = Evaluating.spec.modules.values.flat_map(&:definitions).select { |one| expression.form == :call && one.name == expression.value && !seen.include?(one.name) }
-    inner = expression.parts + expression.definitions.map(&:body) + called.map(&:body)
-    [expression, *inner.flat_map { |one| inside(one, seen + called.map(&:name)) }]
+  # An expression of Values.tla and all that it reads, also through the definitions that it calls. Each module has its own names, so
+  # the library looks them up: Values.tla doesn't see those of FormsPasses.
+  def inside(expression)
+    text = TLA::Contents::Text.new(Evaluating.spec)
+    [*nested(expression), *text.reach(text.called(expression, Evaluating.spec.root)).flat_map { |one| text.nodes(one) }]
   end
+
+  def nested(expression) = [expression, *[*expression.parts, *expression.definitions.map(&:body)].flat_map { |one| nested(one) }]
 
   # The variables of UNCHANGED, and of x' = e where e doesn't read the state after, when the action always asks it. Only one value of x can
   # be right then, and the comparison of the state after has found it.
@@ -174,6 +176,7 @@ module Comparing
   # This variable with one other value in it, for each field of each record that is known: what is free, and the variable. When the action
   # holds for one of them too, it says nothing of that field. A value that is near could be another one that the spec allows, as in
   # aboard + n \/ aboard + n + 1, so these are far away. What stops when it is asked is open.
+  # One field changes at a time, so two fields that are free only together, as in x' - y' = x - y, aren't found.
   def others(name, store)
     store.__send__(:records).flat_map do |id, record|
       record.pairs.flat_map do |field, value|

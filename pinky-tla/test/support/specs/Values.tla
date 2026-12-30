@@ -199,8 +199,27 @@ Sail_any_status(a, capacity, name, captain) ==
   /\ blank:: ~Blank(name)
   /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> sailing'[a].status])
   /\ UNCHANGED pass
+Sail_at_least(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> sailing'[a].aboard, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ sailing'[a].aboard >= 0
+  /\ UNCHANGED pass
+Sail_at_most(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> sailing'[a].aboard, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ sailing'[a].aboard <= 0
+  /\ UNCHANGED pass
+Board_any_captain_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].captain = IF a = Two THEN @ ELSE sailing'[Two].captain] /\ UNCHANGED pass
 Board_any_capacity_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].capacity = sailing'[Two].capacity] /\ UNCHANGED pass
-Board_at_least(a, n) == sailing' = [sailing EXCEPT ![a].aboard = sailing'[a].aboard] /\ sailing'[a].aboard >= sailing[a].aboard + n /\ UNCHANGED pass
+\* Another module has each of these names too, for something else.
+quiet == <<>>
+Board_quiet(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED quiet
+Board_quiet_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED shared_pass
+Board_rises_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = SharedRise(@, n)] /\ UNCHANGED pass
+Board_any_name_by_a_let(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = SharedNameAfter(a)] /\ UNCHANGED pass
+Board_any_name_by_a_parameter(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = SharedGiven(sailing'[a].name)] /\ UNCHANGED pass
 \* The code never does the second one. RFC 0016 asks only that the state after is one that the spec allows.
 Sail_or_one_more(a, capacity, name, captain) ==
   /\ invalid_input:: capacity \in 1..500
