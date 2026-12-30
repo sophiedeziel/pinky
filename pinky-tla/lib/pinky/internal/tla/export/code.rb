@@ -215,6 +215,7 @@ module Pinky
           #
           # A limit: a loop that such an `ensure` keeps going, and that only ends once it has the state, never ends here, as in
           # `while n < 1; begin; n += 1 if after.one; ensure; next; end; end`. Any stop of the prover inside such a loop does the same.
+          # With every state there from the start, as before #253, that rule was written.
           def hold_flow_rule(plan, rule, shown, hidden, split, states, input)
             sides = %i[before after].map do |side|
               Proof::FileWalks::Side.new(shown.keys) do |name|
