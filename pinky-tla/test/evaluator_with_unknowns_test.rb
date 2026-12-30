@@ -128,7 +128,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     assert_operator followed.values.sum, :>, 900
     # Neither with real values nor here: a state, a whole run, or another spec's. The actions come below.
     left = Evaluating.spec.root.definitions.reject { |one| followed.key?(one.name) || stopped.key?(one.name) || one.name.match?(/\A(?:Board|Rename|Sail)/) }.map(&:name)
-    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown Name_after quiet listed named given op KeptByLet KeptByLetAlone KeptByName], left
+    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown Name_after quiet Asked listed named given op KeptByLet KeptByLetAlone KeptByName], left
   end
 
   def line(name) = Evaluating.spec.root.definitions.find { |one| one.name == name }.body.line

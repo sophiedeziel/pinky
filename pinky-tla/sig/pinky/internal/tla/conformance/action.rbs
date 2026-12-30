@@ -1,0 +1,66 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Action
+          class Condition < Data
+            attr_reader label: String
+            attr_reader body: Spec::Expression
+            attr_reader names: Hash[String, Spec::Expression]?
+            attr_reader outer: Names?
+
+            def self.new: (label: String, body: Spec::Expression, names: Hash[String, Spec::Expression]?, outer: Names?) -> instance
+          end
+
+          class Way < Data
+            attr_reader conditions: Array[Spec::Expression]
+            attr_reader values: Hash[String, Spec::Expression]
+
+            def self.new: (conditions: Array[Spec::Expression], values: Hash[String, Spec::Expression]) -> instance
+            def with: (?conditions: Array[Spec::Expression], ?values: Hash[String, Spec::Expression]) -> instance
+          end
+
+          class Names < Data
+            attr_reader given: Hash[String, Spec::Expression]
+            attr_reader outer: Names?
+
+            def self.new: (given: Hash[String, Spec::Expression], outer: Names?) -> instance
+          end
+
+          type lets = Array[Array[Spec::Definition]]
+
+          AFTER: Array[Symbol]
+
+          @text: Contents::Text
+          @root: Spec::Unit
+
+          attr_reader definition: Spec::Definition
+          attr_reader conditions: Array[Condition]
+          attr_reader ways: Array[Way]
+
+          def initialize: (Contents::Text text, Spec::Unit root, Spec::Definition definition) -> void
+
+          private
+
+          def judged: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]
+          def condition: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]
+          def called: (Spec::Expression expression, lets lets, Names? names) -> Array[Way]
+          def steps: (Spec::Expression expression, lets lets) -> Array[Way]
+          def given: (Spec::Expression expression, lets lets) -> Way
+          def joined: (Array[Array[Way]] parts) -> Array[Way]
+          def whole: (Way way) -> void
+          def listed: (Spec::Expression expression, lets lets) -> Array[Spec::Expression]
+          def inside: (Spec::Expression expression, lets lets) -> Spec::Expression
+          def denied: (Spec::Expression expression) -> Spec::Expression
+          def made: (Symbol form, String value, Array[Spec::Expression] parts, Integer line) -> Spec::Expression
+          def operator?: (Spec::Expression expression, String name) -> bool
+          def after?: (Spec::Expression expression) -> bool
+          def labels?: (Spec::Expression expression) -> bool
+          def all: (Spec::Expression expression) -> Array[Spec::Expression]
+          def nested: (Spec::Expression expression) -> Array[Spec::Expression]
+          def refuse: (Spec::Expression | Spec::Definition at, String problem, String next_step) -> bot
+        end
+      end
+    end
+  end
+end

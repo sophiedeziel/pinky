@@ -240,6 +240,23 @@ Rename_to_blank(a, name) ==
   /\ sailing' = [sailing EXCEPT ![a].name = name]
   /\ UNCHANGED pass
 
+\* What the form of an action says, for ActionTest.
+Board_twice(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n + 1] /\ UNCHANGED pass
+Board_twice_the_same(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = n + @] /\ UNCHANGED pass
+Board_label_after(a, n) == (full:: sailing'[a].aboard <= 5) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_if_one_way(a, n) == (IF n = 1 THEN sailing' = [sailing EXCEPT ![a].aboard = @ + n] ELSE TRUE) /\ UNCHANGED pass
+Board_or_one_way(a, n) == (sailing' = [sailing EXCEPT ![a].aboard = @ + n] \/ n = 1) /\ UNCHANGED pass
+Board_if(a, n) == (IF n = 1 THEN sailing' = [sailing EXCEPT ![a].aboard = @ + 1] ELSE sailing' = [sailing EXCEPT ![a].aboard = @ + n]) /\ UNCHANGED pass
+Board_ways(a, n) == ((n = 1 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + 1]) \/ (n /= 1 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n])) /\ UNCHANGED pass
+Board_ways_crossed(a, n) == ((n = 1 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + 2]) \/ (n = 2 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + 1]) \/ (n > 2 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n])) /\ UNCHANGED pass
+Board_without_a_label(a, n) == n /= 7 /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_label_on_one_way(a, n) == (((small:: n = 1) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + 1]) \/ sailing' = [sailing EXCEPT ![a].aboard = @ + n]) /\ UNCHANGED pass
+Board_in_a_set(a, n) == sailing' \in {[sailing EXCEPT ![a].aboard = @ + n]} /\ UNCHANGED pass
+Board_pair(a, n) == sailing' = [sailing EXCEPT ![a].aboard = sailing'[a].aboard, ![a].capacity = sailing'[a].capacity] /\ sailing'[a].aboard - sailing'[a].capacity = sailing[a].aboard + n - sailing[a].capacity /\ UNCHANGED pass
+Board_in_a_let(a, n) == LET more == n + 0 IN sailing' = [sailing EXCEPT ![a].aboard = @ + more] /\ UNCHANGED <<pass>>
+Asked(boats, id) == (not_found:: id \in DOMAIN boats) /\ (not_boarding:: boats[id].status = "boarding")
+Board_asked(a, n) == Asked(sailing, a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+
 \* Names that ValuesShared uses too, for a LET or a parameter of its own.
 listed == <<pass>>
 named == 50
