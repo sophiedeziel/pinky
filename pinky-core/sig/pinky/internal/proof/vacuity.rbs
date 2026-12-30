@@ -2,14 +2,6 @@ module Pinky
   module Internal
     class Proof
       class Vacuity
-        class Limited < Unknowns
-          def limits: (?declared: bool) -> Array[Prover::term]
-
-          private
-
-          def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
-        end
-
         # What stands for one field.
         type unknown = Prover::SymbolicInteger | Prover::SymbolicText | Prover::SymbolicId
 

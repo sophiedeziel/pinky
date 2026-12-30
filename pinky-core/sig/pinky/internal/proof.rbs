@@ -69,13 +69,14 @@ module Pinky
       @aggregates: Array[kind]
       @operations: Array[singleton(Operation)]
       @flows: Array[singleton(Flow)]
+      @listings: Array[singleton(Listing)]
       @exposed: Array[singleton(Operation) | singleton(Flow) | singleton(Listing)]
       @exposed_flows: Array[singleton(Flow)]
       @assumed: Hash[[kind, Symbol?], Assumed]
 
       def self.run: (*(::Module & Pinky::Module) modules, ?bounds: Search::Bounds, ?levels: Search::Bounds | Search::Result, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }, ?watch: _Watch) -> Result
       private def self.none_read: () -> Set[String]
-      private def self.unanswered: (Result result, String? file) -> Result
+      def self.unanswered: (Result result, String? file) -> Result
       private def self.attempt: (Array[::Module & Pinky::Module] modules, Search::Bounds bounds, Search::Bounds | Search::Result levels, Prover::Solver z3, _Watch watch) -> Result
       private def self.stood_on: () -> Array[top]
       def self.noting_changes: [T] () { () -> T } -> [T, String?, bool]
@@ -98,6 +99,9 @@ module Pinky
       def of_flow: (singleton(Flow) flow, Rule rule) -> Claim
       def broken_flow: (singleton(Flow) flow, Rule rule) -> Array[Finding]
       def unproved: (gap gap) -> Step
+      def past_limit: (String subject) -> PinkyGap
+      def walk_for_files: () -> String?
+      def unwalked?: (singleton(Operation) operation) -> bool
       def writing: (kind aggregate) -> Array[singleton(Operation)]
       def about: (kind aggregate) -> Array[rule]
       def step: (singleton(Operation) operation, rule rule) -> Step

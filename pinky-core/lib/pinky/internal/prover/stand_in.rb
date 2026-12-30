@@ -5,7 +5,7 @@ module Pinky
     module Prover
       # What stands for a value: a SymbolicInteger, SymbolicText or SymbolicId. An app can give every object a method of any
       # name, and it must never be found in place of what stops the walk. So a stand-in calls these on the module, and has
-      # one method beside those of its own class.
+      # one method beside those of its own class, and SymbolicText a second one.
       module StandIn
         # `instead` says what to write in place of the methods that could be translated, and aren't yet.
         def self.stop(walk, type, name, instead, otherwise)

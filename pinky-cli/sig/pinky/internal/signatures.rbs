@@ -4,30 +4,12 @@ module Pinky
       FOLDER: String
       MARK: String
 
-      class Written < Data
-        attr_reader created: Array[String]
-        attr_reader updated: Array[String]
-        attr_reader removed: Array[String]
-
-        def self.new: (created: Array[String], updated: Array[String], removed: Array[String]) -> instance
-        def changed?: () -> bool
-        def stale?: () -> bool
-      end
-
-      class Unfinished < StandardError
-        def initialize: (Exception error, Array[String] done) -> void
-      end
-
-      def self.write: (String folder) -> Written
-      def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> Written
-      def self.check_names: (Array[Pinky::Module] modules) -> void
+      def self.write: (String folder) -> ModuleFiles::Written
+      def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> ModuleFiles::Written
       def self.check: (String folder, Array[Pinky::Module] modules) -> void
       def self.gone: (String folder, Array[Pinky::Module] modules) -> Array[String]
-      private def self.path: (Pinky::Module mod) -> String
-      private def self.there?: (String file) -> bool
-      private def self.ours?: (String file) -> bool
-      private def self.above: (String inside) -> Array[String]
-      private def self.replace: (String folder, Hash[String, String] texts, Array[String] removed) -> void
+      def self.files: (String folder) -> ModuleFiles
+      private def self.ours?: (ModuleFiles files, String path) -> bool
     end
   end
 end

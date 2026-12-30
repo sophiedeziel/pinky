@@ -44,6 +44,12 @@ module Exported
     text.gsub(/^\s*\\\*.*\n/, "")
   end
 
+  # The values that TLC tries of one input or field.
+  def tried(export, name)
+    line = export.cfg[/^  #{name} = \{(.*)\}$/, 1] || export.tla[/^#{name}_tried == \{(.*)\}$/, 1] or flunk "no values for #{name}:\n#{export.cfg}"
+    line.split(", ").map { |value| Integer(value, exception: false) || value }
+  end
+
   def tools(java) = TLA::Tools.new(java, library: LIBRARY)
 
   # Pinky reads each of these back, and TLC has an answer about it, whether a rule is broken or not. For a test that looks at

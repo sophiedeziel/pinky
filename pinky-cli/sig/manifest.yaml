@@ -4,3 +4,4 @@ dependencies:
   - name: fileutils
   - name: json
   - name: psych
+  - name: prism

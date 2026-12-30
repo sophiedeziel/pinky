@@ -26,7 +26,8 @@ module Pinky
           UNSTRIPPED = "it asks for spaces without strip, which isn't what Blank means: a NUL is taken by strip. " \
                        "Ask text.strip.match?(/\\A[[:space:]]*\\z/)"
           UNWRITTEN = "it compares a text with one that TLA+ can't write, or that TLC and Ruby count in two ways"
-          private_constant :ATOM, :ARITHMETIC, :COMPARISON, :JUNCTION, :OPEN, :WIDTH, :SIGNS, :OPPOSITE, :STRIPPED, :UNSTRIPPED, :UNWRITTEN
+          CHARACTERS = ", its characters"
+          private_constant :CHARACTERS, :ATOM, :ARITHMETIC, :COMPARISON, :JUNCTION, :OPEN, :WIDTH, :SIGNS, :OPPOSITE, :STRIPPED, :UNSTRIPPED, :UNWRITTEN
 
           # What the prover asks of a text's length and its characters, for each way to ask whether it is blank. It is taken
           # from the prover itself, so that no second description of it can be wrong.
@@ -49,6 +50,19 @@ module Pinky
           end
 
           def self.blank?(term) = asked(term) == :blank
+
+          # The prover's names for the characters of the two texts that this compares, or nil.
+          def self.compared(term)
+            one, other = names = unknowns(term).select { |name| name.end_with?(CHARACTERS) }.uniq
+            return unless one && other && names.size == 2
+
+            length, characters, other_length, other_characters = [one, other].flat_map do |name|
+              [name.name.delete_suffix(CHARACTERS).to_sym, name].map { |unknown| Prover::Term::Unknown.new(unknown) }
+            end
+            return unless length && characters && other_length && other_characters
+
+            names if term == Prover::SymbolicText.same(length, characters, other_length, other_characters)
+          end
 
           # The question with the names that `questions` has.
           def self.plain(term, characters)
@@ -223,6 +237,9 @@ module Pinky
             return status(asked, holds) if asked.is_a?(InStatus)
             return Written.new(text: "#{@statuses.fetch(asked.other)} #{holds ? "=" : "#"} #{@statuses.fetch(asked.owner)}", level: COMPARISON) if asked.is_a?(SameStatus)
 
+            texts = Formula.compared(asked)
+            return Written.new(text: texts.map { |name| @texts.fetch(name) }.join(holds ? " = " : " # "), level: COMPARISON) if texts
+
             text = about_text(asked)
             return text_condition(text, asked, holds) if text
 
@@ -254,7 +271,8 @@ module Pinky
           def unsayable(asked)
             return unless asked.is_a?(Prover::Term::Application)
 
-            return unless about_text(asked)
+            return if Formula.compared(asked) || !about_text(asked)
+
             question = Formula.asked(asked)
             return question if question.is_a?(String)
             return if question

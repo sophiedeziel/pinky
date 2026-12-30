@@ -17,12 +17,13 @@ module Pinky
         SPACE, WIDE_SPACE = [" ", "\u00A0", *Spaces::ALL].uniq.partition { |space| space.strip.empty? }.map(&:freeze)
         NUL = "\0"
         LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
-        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS
+        CHARACTERS = ", its characters"
+        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS, :CHARACTERS
 
         def initialize(owner, fields)
           @fields = fields
           @named = fields.to_h { |field| [:"#{owner} #{field.name}", field] }
-          @characters = fields.select { |field| field.type == String }.to_h { |field| [field, :"#{owner} #{field.name}, its characters"] }
+          @characters = fields.select { |field| field.type == String }.to_h { |field| [field, :"#{owner} #{field.name}#{CHARACTERS}"] }
         end
 
         def names = @named.keys + @characters.values
@@ -96,21 +97,60 @@ module Pinky
           known.merge(characters)
         end
 
-        # The text of this length whose characters have the number of the model. When no text has both, any other one of this
-        # length will do that answers the same to all that the code asked about the characters. Or nil.
+        # The text for this field, or nil when none can be made. The texts that the code compared with each other are made
+        # together, whichever of them is asked for, since what is made for one may be what the solver gave another. They can be
+        # of the state and of the input.
         def text(field, model, conditions)
-          name = @named.key(field)
-          length = model.fetch(name)
+          characters = @characters.fetch(field)
+          length = model.fetch(length_of(characters))
           return "" if length.zero?
 
-          characters = @characters.fetch(field)
-          number = model.fetch(characters)
-          exact = Prover::SymbolicText.numbered(number)
-          return exact if exact && exact.length == length
+          # Those with the number of a real text come first: they are made as they are, and the others then differ from them.
+          together = compared(characters, length, model, conditions).group_by { |name| model.fetch(name) }
+          real, others = together.partition { |number, _| exact(number, length) }
+          [*real, *others].each do |number, names|
+            text = exact(number, length) || other_text(number, length, names, model, conditions) or return
+            return text if names.include?(characters)
 
-          asked = conditions.select { |condition| about?(condition, characters) }
+            model = model.merge(names.to_h { |name| [name, Prover::SymbolicText.number(text)] })
+          end
+          nil
+        end
+
+        # The names of the texts of this length that the code compared with this one, itself among them, directly or through
+        # others, in the order of the model. Texts of two lengths are never equal, whatever they are made of.
+        def compared(characters, length, model, conditions)
+          found = [characters]
+          found.each do |name|
+            beside = conditions.select { |condition| about?(condition, name) }.flat_map { |condition| texts_in(condition) }.uniq - found
+            found.concat(beside.select { |one| model.fetch(length_of(one)) == length })
+          end
+          model.keys & found
+        end
+
+        def length_of(characters) = characters.name.delete_suffix(CHARACTERS).to_sym
+
+        # The names of the characters of each text in a condition.
+        def texts_in(term)
+          case term
+          when Prover::Term::Unknown then term.name.end_with?(CHARACTERS) ? [term.name] : []
+          when Prover::Term::Application then term.arguments.flat_map { |argument| texts_in(argument) }
+          else []
+          end
+        end
+
+        # The text that has both this number and this length, or nil.
+        def exact(number, length)
+          text = Prover::SymbolicText.numbered(number)
+          text if text && text.length == length
+        end
+
+        # When no text has both, any other one of this length will do that answers the same to all that the code asked about
+        # the characters. Or nil. `names` are the texts that it stands for.
+        def other_text(number, length, names, model, conditions)
+          asked = conditions.select { |condition| names.any? { |name| about?(condition, name) } }
           fits = lambda do |text|
-            values = model.merge(characters => Prover::SymbolicText.number(text))
+            values = model.merge(names.to_h { |name| [name, Prover::SymbolicText.number(text)] })
             asked.all? { |condition| value(condition, values) }
           end
           # Texts of one kind differ only in which known ones they are, and each question rules out one at most. So one more of
@@ -170,6 +210,28 @@ module Pinky
         end
 
         def id(integer, ids) = integer.between?(1, ids.size) ? ids.fetch(integer - 1) : Internal.id(Aggregate, "no. #{integer}")
+      end
+
+      # The same unknowns, with the fields' limits given to the solver rather than asked by the code. Asked by the code,
+      # each limit is a path of its own, and a large aggregate has a hundred of them in each of its explorations.
+      class Limited < Unknowns
+        # Without the declared ones, only what every value has is left: a text's length is never negative.
+        def limits(declared: true)
+          @named.flat_map do |name, field|
+            unknown = Prover::Term::Unknown.new(name)
+            min = if field.type == String then 0
+                  elsif declared then field.min
+                  end
+            max = field.max if declared
+            low = Prover::Term.apply(:<=, Prover::Term::Constant.new(min), unknown) if min
+            high = Prover::Term.apply(:<=, unknown, Prover::Term::Constant.new(max)) if max
+            [low, high].compact
+          end
+        end
+
+        private
+
+        def allowed?(_field, _integer) = true
       end
     end
   end

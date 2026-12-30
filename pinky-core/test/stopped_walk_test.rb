@@ -157,8 +157,8 @@ class StoppedWalkTest < Minitest::Test
     assert_equal %i[proved proved], levels(mod).values.map(&:level)
   end
 
-  # The same look stops on a postcondition that the induction follows: it compares two texts that have nothing to do with
-  # each other, which only that look gives it.
+  # The same look stops on a postcondition that the induction follows: it asks eql? of two texts that have nothing
+  # to do with each other, which only that look gives it.
   def test_a_look_for_what_checks_nothing_that_stops_on_a_followed_operation_takes_nothing
     mod = app do
       named = const_set(:Named, Class.new(Pinky::Event) { field :name, String })
@@ -169,7 +169,7 @@ class StoppedWalkTest < Minitest::Test
       add.creates tag
       add.emits named
       add.input { field :name, String }
-      add.ensures("the tag has the name given") { |after, input| after.name == input.name }
+      add.ensures("the tag has the name given") { |after, input| after.name.eql?(input.name) }
       add.define_method(:decide) { |input| [named.new(name: input.name)] }
     end
 

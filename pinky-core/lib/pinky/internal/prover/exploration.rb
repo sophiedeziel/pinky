@@ -25,22 +25,23 @@ module Pinky
         # them, since a walk can load a file (#198).
         def self.refusal = RubysOwn.changed || Watch.hidden_lookup
 
-        def self.paths(*unknowns, max_paths: MAX_PATHS, max_questions: MAX_QUESTIONS, &code)
-          new(unknowns, code, max_paths:, max_questions:).paths
+        def self.paths(*unknowns, max_paths: MAX_PATHS, max_questions: MAX_QUESTIONS, looked: false, &code)
+          new(unknowns, code, max_paths:, max_questions:, looked:).paths
         end
 
-        def initialize(unknowns, code, max_paths:, max_questions:)
+        def initialize(unknowns, code, max_paths:, max_questions:, looked: false)
           raise ArgumentError, "Two unknowns have the same name: #{unknowns.inspect}" if unknowns.uniq != unknowns
 
           @unknowns = unknowns
           @code = code
           @max_paths = max_paths
           @max_questions = max_questions
+          @looked = looked
           @watch = Watch.new
         end
 
         def paths
-          refused = Exploration.refusal
+          refused = Exploration.refusal unless @looked
           return [path([], refused)] if refused
 
           @watch.open { follow_all }

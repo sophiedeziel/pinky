@@ -16,7 +16,7 @@ module Pinky
       attr_reader events: Array[Event]
 
       def self.new: (format: Integer, module: String, calls: Array[Call], rules: Array[Rule], search: Search, constants: Array[Constant], aggregates: Array[Aggregate], events: Array[Event]) -> instance
-      def self.write: (Array[Check] checks, ?before: Hash[String, String]) -> Hash[String, Contract]
+      def self.write: (Array[Check] checks, ?before: Hash[String, String], ?folder: String) -> Hash[String, Contract]
       def self.read: (String text, String name) -> Contract
       def self.in?: (::Module declared, Pinky::Module mod) -> bool
       def to_s: () -> String
