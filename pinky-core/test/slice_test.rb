@@ -459,7 +459,7 @@ class SliceTest < Minitest::Test
       end
       script = "ARGV.each { |file| require file }\n" \
                "modules = ObjectSpace.each_object(Module).grep(Pinky::Module)\n" \
-               "modules.each { |mod| mod.send(:inside).map { |name| mod.const_get(name) }.select { |kind| kind < Pinky::Aggregate }.sort_by(&:name)" \
+               "modules.each { |mod| mod.send(:_inside).map { |name| mod.const_get(name) }.select { |kind| kind < Pinky::Aggregate }.sort_by(&:name)" \
                ".each { |kind| puts Pinky::Internal::Slice.of(kind, modules).inspect } if mod == Crossings }"
       out, status = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-rpinky", "-rpinky/internal/slice",
                                     "-e", script, *order.map { |file| "#{folder}/#{file}.rb" })

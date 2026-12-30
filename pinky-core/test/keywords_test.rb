@@ -68,6 +68,18 @@ class KeywordsTest < Minitest::Test
     assert_match(/the input of TypoInput has no keyword feild, at app\.rb:2\. Did you mean field\?/, error.message)
   end
 
+  def test_a_line_of_a_machine_or_an_evolve
+    { "machine(:status, refusal: :no) { onn Object }" => ["the machine status", "onn", "on"], "evolve { create(Object) { } }" => ["the evolve of TypoLine", "create", "creates"],
+      "evolve { onn Object }" => ["the evolve of TypoLine", "onn", "on"] }.each do |line, (place, typo, meant)|
+      error = assert_raises(ArgumentError) { declare("class TypoLine < Pinky::Aggregate\n\n  #{line}\nend\n") }
+      assert_match(/\A#{place} has no keyword #{typo}, at app\.rb:3\. Did you mean #{meant}\?\nNext: write #{meant}\.\z/, error.message)
+      assert error.backtrace.first.start_with?("app.rb:3:"), error.backtrace.first
+      Object.send(:remove_const, :TypoLine)
+    end
+    assert_raises(NoMethodError) { declare("class FarLine < Pinky::Aggregate\n  machine(:status, refusal: :no) { transition Object }\nend\n") }
+    declare("class RightLine < Pinky::Aggregate\n  class Made < Pinky::Event; end\n  machine(:status, refusal: :no) { on Made, to: :open }\n  evolve { creates(Made) { new } }\nend\n")
+  end
+
   def test_a_name_close_to_no_keyword_stays_ruby_s_error
     error = assert_raises(NoMethodError) { declare("class Validating < Pinky::Operation\n  validates :rides\nend\n") }
     assert_match(/\Aundefined method .validates. for class Validating\z/, error.message)

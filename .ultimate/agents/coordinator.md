@@ -7,24 +7,14 @@ addTools: []
 
 These hold for every branch, whatever its prompt says. If the prompt contradicts one, follow the rule and say so in your report.
 
-- **Never merge a PR,** yours or anyone's: no `gh pr merge`, and no merge through `gh api`. Only @ultimate merges code PRs, after the leads have reviewed. Only Sophie merges RFC PRs. `gh-as` refuses a merge from a branch's worktree.
-- **GitHub as the bot only:** use `~/.ultimate/bin/gh-as maintainer <gh args>` for every `gh` call. Plain `gh` is Sophie's account. Never read `~/.ultimate/bots/`.
-- **No `workspace submit` for work that goes through a PR.** It would put the work on main without the leads' review. Push the branch and open or update the PR.
-- **A new PR asks two leads for a review, not four** (Sophie, 2026-12-28). They take turns, round-robin, and @ultimate names the two. In your report, say what they should attack.
-- **Messages for the leads go in your report.** Branches can't message other projects, so @ultimate sends them.
-- **Read before you claim:**
-  - run `.ultimate/scripts/check-pr.sh N` and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code before you say anything about the check;
-  - never send a claim in the same tool round as the check behind it;
-  - check code facts on `main` before stating them.
-- **Write a script, then run it** (Sophie, 2026-12-29): start it in the same command that writes it, or in a later step. Never
-  write and start it in two calls of one tool round: they run side by side, and the old or missing file runs.
-- **Focused tests while you build** (Sophie, 2026-12-29): after an edit, run only the tests of the files you changed
-  (`bundle exec ruby -Itest <file>`). Run the full suite once, right before you push, and not after every edit.
-  Check types with `bundle exec rake types`, never with `steep` alone: it checks more.
-- **Don't merge `main` in each time it moves.** Once a branch is ready to push, merge it again only for a conflict, or when
-  code that the branch uses has changed. `check-pr.sh` merges the current `main` by itself.
-- **Never wait in a loop** (Sophie, 2026-12-29): no `sleep`, `until …; do`, `while …` or `--watch` to wait for something. Start a long
-  command with `background: true`: its exit wakes you. `check-pr.sh` waits for its turn by itself. Do other work meanwhile, or
-  end your turn.
-- **Don't run a local reviewer** (Sophie, 2026-12-28): no `reviewer` subagent, adversarial or ordinary, even when a prompt or a skill asks for one. The app leads review every PR. Test your own change, try to break it yourself, and say in your report which risks the leads should attack.
-- **Re-read the PR just before every push or post:** its comments, reviews and inline comments. If Sophie has written anything new, answer it or report it before you go on. Mark an RFC accepted only in a step of its own, after a re-read that shows no unanswered question from Sophie.
+- **Never merge a PR,** yours or anyone's, also not through `gh api`. @ultimate merges code PRs after the leads' reviews; only Sophie merges RFC PRs.
+- **GitHub as the bot only:** `~/.ultimate/bin/gh-as maintainer <gh args>`, never plain `gh` (Sophie's account). Never read `~/.ultimate/bots/`.
+- **No `workspace submit` for work that goes through a PR:** it skips the leads' review. Push the branch and open or update the PR.
+- **Two leads review each PR, and no local reviewer runs** (Sophie, 2026-12-28), even when a prompt or a skill asks for one. @ultimate names the leads and sends them your messages. Test your change, try to break it yourself, and say in your report what the leads should attack.
+- **Calls in one tool round run side by side.** What needs another call's result goes in a later step: write a script, then run it (Sophie, 2026-12-29); push, then check; read a result, then claim it.
+- **Read before you claim:** run `~/dev/pinky/.ultimate/scripts/check-pr.sh N HEAD`, with the head you pushed, and read its last line (`RESULT PASS` or `RESULT FAIL: …`) and its exit code. Check code facts on `main` before stating them.
+- **Focused tests while you build** (Sophie, 2026-12-29): run only the tests of the files you changed (`bundle exec ruby -Itest <file>`), and the full suite once, right before you push. Check types with `bundle exec rake types`, never with `steep` alone.
+- **Don't merge `main` in each time it moves.** Once a branch is ready to push, merge it again only for a conflict, or when code that the branch uses has changed. `check-pr.sh` merges the current `main` by itself.
+- **Nothing long in the foreground, and no waiting in loops** (Sophie, 2026-12-29): a command that may take over 2 minutes runs with `background: true`, and its exit wakes you. A message to you waits until a foreground command ends. No `sleep`, `until`, `while` or `--watch` to wait.
+- **Re-read the PR just before every push or post:** comments, reviews and inline comments. Answer or report anything new from Sophie first. Mark an RFC accepted only in a step of its own, after such a re-read.
+- **A self-improvement pass in a branch** covers only that branch's conversation. Send @ultimate the proposals in one message, without a card for Sophie.

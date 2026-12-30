@@ -109,13 +109,16 @@ trust that your code really has no side effects, and the proof trusts Z3 and Pin
 
 ## What works today
 
-Every rule is checked at runtime. The search and the proof exist inside Pinky, but no command runs them yet. That is the
-job of `pnk check`, which is coming ([#29](https://github.com/sophiedeziel/pinky/issues/29)). The first proofs cover
-single operations. Proving an `ensures` on a flow, which runs several operations as one, comes later.
+All three do. Every rule is checked at runtime, on every call. [`pnk check`](../reference/pnk.md#pnk-check-module) runs the
+search and the proof, and fails when it finds a bug.
+
+The proof covers the rules of an aggregate, and an `ensures` on an operation. It can't prove an `ensures` on a flow, which
+runs several operations as one, yet. The search tries those.
 
 The proof follows a text compared with a known one, as in `kind == "ferry"`, its length, and whether it is blank. It
 can't follow anything else about a text yet, such as `start_with?`. A rule written that way isn't proved, and Pinky says
-why. It is still checked at runtime.
+why. It is still checked at runtime. It can also
+[cost other rules their proof](how-strongly-a-rule-holds.md#code-that-the-proof-cant-follow).
 
 To say that a text has something in it, write `!name.strip.match?(/\A[[:space:]]*\z/)`, with the pattern written exactly
 so. It counts every Unicode space, such as the no-break space that a paste from a document can carry, and `strip` also
@@ -123,6 +126,8 @@ takes the NUL, which isn't a space. `!name.strip.empty?` is followed too, but a 
 
 ## Read more
 
+- [How strongly a rule holds](how-strongly-a-rule-holds.md): what "proved" and "searched" tell you, and what lowers a level
+- [The keywords of an app](../reference/keywords.md): each one's arguments, and what it refuses
 - [RFC 0004](../../rfc/0004-domain-model.md): aggregates, operations, guards and rules
 - [RFC 0007](../../rfc/0007-verification.md): the search and the proof
 - [RFC 0008](../../rfc/0008-public-surface.md): the keywords, and what an app may rely on

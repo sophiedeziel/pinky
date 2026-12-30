@@ -97,17 +97,16 @@ Each declaration makes a check possible, and a plain method would hide what that
   operation needs them.
 - **At the first use** of an operation or a flow: the other declarations that agree, and what a flow's rule may see.
 - **On every call:** the rules, the status and the input.
-- **Before any user calls:** the search and the proof. They exist inside Pinky, and so do the signatures, but no command
-  runs them yet. That is the job of `pnk check`, which is coming
-  ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+- **Before any user calls:** the search and the proof, when you run [`pnk check`](../reference/pnk.md#pnk-check-module). It
+  writes the contracts and the signatures too.
 
 [Every operation is a contract](every-operation-is-a-contract.md) says what each one can and can't find.
 
 ## Written once, read by everything
 
 **Each line is written once, and every part of Pinky reads the same one:** the runtime, the search and the proof.
-Later, `pnk check` will also use these lines to write each module's **contract file**, a record of what the module
-promises, so that you can compare two versions of it ([#27](https://github.com/sophiedeziel/pinky/issues/27)).
+`pnk check` also uses these lines to write each module's **contract file**, a record of what the module promises. You
+commit it, so a changed promise shows in a review ([what it holds](../reference/pnk.md#the-contracts-it-writes)).
 
 There were two other ways to get that information:
 
@@ -176,8 +175,7 @@ expose a read only for that rule. [#83](https://github.com/sophiedeziel/pinky/is
 
 **Editors and type checkers can't see what a keyword creates.** No line of your app defines the method `input.rides`:
 `field` does, when the app loads. So a type checker can't tell you that you wrote `input.rids`. Pinky's answer is to
-write the type signatures itself, from the same declarations. The code for that exists, but no command runs it yet:
-`pnk check` will.
+write the type signatures itself, from the same declarations: a `pnk check` that passes puts them in `sig/pinky/`.
 
 ## When to write plain Ruby
 
@@ -194,6 +192,7 @@ Pinky doesn't know that it is a rule, so nothing checks it.
 
 ## Read more
 
+- [The keywords of an app](../reference/keywords.md): each one's arguments, and what it refuses
 - [RFC 0004](../../rfc/0004-domain-model.md): what each concept means, and why a tool has to be able to follow it
 - [RFC 0007](../../rfc/0007-verification.md): the search and the proof, over the code that runs
 - [RFC 0008](../../rfc/0008-public-surface.md): every keyword, and why each word was chosen

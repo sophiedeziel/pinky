@@ -6,6 +6,10 @@ module Pinky
       module Check
         # What a check prints. What has to be corrected comes last, with the verdict, where a terminal leaves the reader.
         class Report
+          # Someone who runs a type checker next may read an old file (storefront, on #275).
+          NOT_COMPARED = "The signatures weren't compared with the code, since only a check that passes does that."
+          private_constant :NOT_COMPARED
+
           def initialize(verdict)
             @verdict = verdict
           end
@@ -15,7 +19,7 @@ module Pinky
           private
 
           def about(check)
-            [summary(check), check.search.stopped_early, cost(check), *notes(check), *nothing(check), *never_seen(check), *not_proved(check), *unconfirmed(check)].compact
+            [summary(check), check.search.in_part, check.search.stopped_early, cost(check), *notes(check), *nothing(check), *never_seen(check), *not_proved(check), *unconfirmed(check)].compact
           end
 
           def summary(check)
@@ -107,23 +111,65 @@ module Pinky
           def verdict
             found = @verdict.problems
             unsure = @verdict.no_answer
+            if @verdict.signatures&.stale?
+              return "The check failed: 1 problem, listed above. Every rule passes#{to_look_at}.\nNext: review the change in Problem 1, then run pnk check again."
+            end
             if found.any?
               after = " What was never seen may come from the same mistake, so look at it after." if @verdict.never_seen.any?
-              return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}",
+              return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}#{some_in_part}", NOT_COMPARED,
                       "Next: correct Problem 1, then run pnk check again.#{after}"].join("\n")
             end
-            return "The check has no answer." if unsure
+            # When every rule passes and a file can't be written, they were compared.
+            return ["The check has no answer.#{created}", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
 
-            "The check passed#{to_look_at}. No contract file is written: this version of pnk doesn't write them yet."
+            "The check passed#{to_look_at}.#{created}#{recorded}#{not_recorded}#{one_module}"
+          end
+
+          # A missing file fails nothing, since it hid nothing (RFC 0010).
+          def created
+            files = @verdict.signatures&.created.to_a
+            " Created #{list(files)}, for type checkers and editors. Commit #{Signatures::FOLDER}/ with your code." if files.any?
+          end
+
+          # What a reviewer has to look at. Nothing is said when no contract changed.
+          def recorded
+            files = @verdict.contracts
+            return unless files&.changed?
+
+            did = [*("created #{list(files.created)}" if files.created.any?), *("updated #{list(files.updated)}" if files.updated.any?),
+                   *("removed #{list(files.removed)}, since #{files.removed.size == 1 ? "its module is" : "their modules are"} gone" if files.removed.any?)]
+            " #{sentence(did.join("; "))}. #{files.stale? ? "Review what changed there, and commit" : "Commit"} #{Contract::Files::FOLDER}/ with your code."
+          end
+
+          # Until the file has a place for what a search left out (RFC 0023, #233).
+          def not_recorded
+            left = @verdict.left.to_a
+            return if left.empty?
+
+            kept = @verdict.kept.to_a
+            old = " #{list(kept)} #{kept.size == 1 ? "is" : "are"} from before, and #{kept.size == 1 ? "wasn't" : "weren't"} compared or updated." if kept.any?
+            " No contract is written for #{list(left.map(&:name))}: a call was searched in part, and a contract can't record that yet.#{old}"
+          end
+
+          # With MODULE, the files of the others may be out of date (storefront, #290).
+          def one_module
+            others = App.modules - @verdict.checks.flat_map(&:modules)
+            " The contract and the signatures of #{list(others.map(&:name))} weren't compared with the code: pnk check without a name does that." if others.any?
           end
 
           # A reader mustn't take "passed" for "everything was tried".
           def to_look_at
             never = @verdict.never_seen.size
             cases = @verdict.unconfirmed.size
-            said = [*("#{Levels.counted(never, "thing")} that no run reached" if never.positive?), *(Levels.counted(cases, "unconfirmed case") if cases.positive?)]
-            ", with #{said.join(" and ")}, listed above" if said.any?
+            said = [*("#{Levels.counted(never, "thing")} that no run reached" if never.positive?), *(Levels.counted(cases, "unconfirmed case") if cases.positive?),
+                    *("#{Levels.counted(in_part, "call")} searched in part" if in_part.positive?)]
+            ", with #{list(said)}, listed above" if said.any?
           end
+
+          # The same of a check that fails: with its problems corrected, inputs would still be left out (RFC 0023).
+          def some_in_part = (" #{Levels.counted(in_part, "call")} #{in_part == 1 ? "was" : "were"} searched in part, listed above too." if in_part.positive?)
+
+          def in_part = @verdict.in_part.size
 
           # Which modules hold the others back.
           def elsewhere(found)

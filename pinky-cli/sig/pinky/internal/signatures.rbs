@@ -4,19 +4,12 @@ module Pinky
       FOLDER: String
       MARK: String
 
-      class Written < Data
-        attr_reader created: Array[String]
-        attr_reader updated: Array[String]
-        attr_reader removed: Array[String]
-
-        def self.new: (created: Array[String], updated: Array[String], removed: Array[String]) -> instance
-        def changed?: () -> bool
-        def stale?: () -> bool
-      end
-
-      def self.write: (String folder) -> Written
-      private def self.ours?: (String text) -> bool
-      private def self.check_ours: (String path, String? text) -> void
+      def self.write: (String folder) -> ModuleFiles::Written
+      def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> ModuleFiles::Written
+      def self.check: (String folder, Array[Pinky::Module] modules) -> void
+      def self.gone: (String folder, Array[Pinky::Module] modules) -> Array[String]
+      def self.files: (String folder) -> ModuleFiles
+      private def self.ours?: (ModuleFiles files, String path) -> bool
     end
   end
 end
