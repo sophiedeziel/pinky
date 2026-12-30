@@ -6,6 +6,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky"
 require_relative "support/misdeclared"
+require_relative "support/plain_ruby"
 
 # The layout of RFC 0013. Constants stay once they are defined, so each app loads in a Ruby of its own.
 class LoadAppTest < Minitest::Test
@@ -72,10 +73,14 @@ class LoadAppTest < Minitest::Test
     RUBY
   end
 
-  # Runs `code` after app.rb in a new Ruby, and returns what it printed. `before` runs before load_app.
-  def run_app(code = "", before: "")
+  # Runs `code` after app.rb in a new Ruby, and returns what it printed. `before` runs before load_app. `bundler` starts it
+  # through Bundler, which has to find the library by its gemspec.
+  def run_app(code = "", before: "", bundler: false)
     write "app.rb", "require \"pinky\"\n#{before}\nPinky.load_app(__dir__)\n"
-    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", "require './app'\n#{code}", chdir: @folder)
+    code = "require './app'\n#{code}"
+    out, err, status = if bundler then PlainRuby.through_bundler("ruby", "-e", code, chdir: @folder)
+                       else Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "-e", code, chdir: @folder)
+                       end
     assert_predicate status, :success?, err
     out
   end
@@ -84,7 +89,7 @@ class LoadAppTest < Minitest::Test
   def assert_refused(problem, next_step, flags: [], env: {})
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     code = "begin; require './app'; rescue ArgumentError => e; puts e.message; exit 3; end"
-    out, err, status = Open3.capture3(env, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, **env }, RbConfig.ruby, *flags, "-I#{LIB}", "-e", code, chdir: @folder)
 
     assert_equal 3, status.exitstatus, out + err
     assert_match(problem, out)
@@ -101,7 +106,7 @@ class LoadAppTest < Minitest::Test
     write "test/elsewhere.rb", "module Elsewhere\n  extend Pinky::Module\nend\n"
     before = "require_relative \"test/elsewhere\"\np Pinky::Internal::Layout.modules"
 
-    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:)
+    assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:, bundler: true)
   end
 
   def test_a_flow_runs_across_modules_and_two_modules_use_each_other
@@ -547,7 +552,7 @@ class LoadAppTest < Minitest::Test
     ferry
     open_module "app/passes/aggregates/void.rb", "Passes", "class Void < Pinky::Aggregate\n  field :id, Nope\nend\n"
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
 
     refute_predicate status, :success?
     assert_match(/^Next: move the class in app\/passes\/aggregates\/void\.rb/, err)
@@ -582,7 +587,7 @@ class LoadAppTest < Minitest::Test
   def run_after(code)
     write "lib/more.rb", code
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\nrequire_relative \"lib/more\"\n"
-    Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
   end
 
   def test_a_class_added_after_load_app_is_refused
@@ -664,7 +669,7 @@ class LoadAppTest < Minitest::Test
     assert_match(message, err)
 
     write "app.rb", "require \"pinky\"\nrequire_relative \"lib/more\"\nPinky.load_app(__dir__)\n"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "app.rb", chdir: @folder)
     refute_predicate status, :success?
     assert_match(message, err)
   end
@@ -703,7 +708,7 @@ class LoadAppTest < Minitest::Test
     ferry
     write "app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n"
     write "test/late.rb", "require_relative \"../app\"\n#{SHIPPING}"
-    _, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "test/late.rb", chdir: @folder)
+    _, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I#{LIB}", "test/late.rb", chdir: @folder)
 
     assert_predicate status, :success?, err
   end
@@ -741,7 +746,7 @@ class LoadAppTest < Minitest::Test
     names = %w[ABTest AB_Test AbTest Ab_Test]
     found = names.permutation.first(12).map do |order|
       write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::Module\nend\n" }.join)
-      out, = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
+      out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
       out
     end
 

@@ -7,6 +7,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
 require "pinky/internal/proof"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # `pnk check` (#29; RFC 0007, RFC 0008, RFC 0011, RFC 0012), as a person and as a script see it.
 class CheckTest < Minitest::Test
@@ -30,7 +31,7 @@ class CheckTest < Minitest::Test
   def teardown = FileUtils.remove_entry(@folder)
 
   def check(*arguments, env: {})
-    out, err, status = Open3.capture3({ "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
