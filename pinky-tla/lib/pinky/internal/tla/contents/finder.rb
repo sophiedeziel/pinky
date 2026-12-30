@@ -129,7 +129,7 @@ module Pinky
             return expression.parts.map { |one| one.value.to_s }.sort if expression.form == :tuple
 
             called = called_by(expression, unit)
-            called && @text.own?(@text.unit(called)) ? listed(called.body, @text.unit(called)) : []
+            called && @text.shares?(unit, expression.value.to_s) && @text.own?(@text.unit(called)) ? listed(called.body, @text.unit(called)) : []
           end
 
           def fairness?(expression, unit)

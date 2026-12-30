@@ -38,8 +38,8 @@ module Pinky
 
           # What is read here is read with the names of the spec and of what it EXTENDS, which share theirs.
           def own_names
-            other = @text.foreign(@text.called(@definition.body, @root)) or return
-            refuse(@definition, "it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there", "write what it says in #{@root.name}.tla")
+            other = @text.foreign(@definition.body, @root) or return
+            refuse(@definition, "it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there", "write what it says in #{@root.name}.tla")
           end
 
           # What always has to hold: conditions with a label, and what the variables become.

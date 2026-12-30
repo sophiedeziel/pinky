@@ -15,8 +15,9 @@ module Pinky
             attr_reader calls: Array[Spec::Definition]
             attr_reader direct_nodes: Array[Spec::Expression]
             attr_reader direct_calls: Array[Spec::Definition]
+            attr_reader foreign: Array[Spec::Definition]
 
-            def self.new: (nodes: Array[Spec::Expression], calls: Array[Spec::Definition], direct_nodes: Array[Spec::Expression], direct_calls: Array[Spec::Definition]) -> instance
+            def self.new: (nodes: Array[Spec::Expression], calls: Array[Spec::Definition], direct_nodes: Array[Spec::Expression], direct_calls: Array[Spec::Definition], foreign: Array[Spec::Definition]) -> instance
           end
 
           @spec: Spec
@@ -29,7 +30,8 @@ module Pinky
           def definitions: () -> Array[Spec::Definition]
           def unit: (Spec::Definition definition) -> Spec::Unit
           def own?: (Spec::Unit unit, ?except: String?) -> bool
-          def foreign: (Array[Spec::Definition] definitions) -> Spec::Definition?
+          def foreign: (Spec::Expression expression, Spec::Unit unit) -> Spec::Definition?
+          def shares?: (Spec::Unit unit, String name) -> bool
           def find: (Spec::Unit unit, String name) -> Spec::Definition?
           def reach: (Array[Spec::Definition] from, ?direct: bool) -> Array[Spec::Definition]
           def nodes: (Spec::Definition definition) -> Array[Spec::Expression]

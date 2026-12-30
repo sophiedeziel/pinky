@@ -64,9 +64,16 @@ class ActionTest < Minitest::Test
 
   # printfarm's, on #380: Most_people is 5 in FormsPasses and 100 in Values, and Few_people is only in FormsPasses.
   def test_what_another_module_says_with_its_own_names_is_no_answer
-    assert_refused(/it uses Fits of FormsPasses, whose names can mean something else there/, "Board_other")
+    assert_refused(/it uses Fits of FormsPasses through INSTANCE, and names can mean something else there/, "Board_other")
     assert_refused(/it uses Fits_few of FormsPasses/, "Board_other_few")
     assert_refused(/it uses Few_people of FormsPasses/, "Board_other_value")
+  end
+
+  # printfarm's second one, on #380: Values EXTENDS ValuesShared, and uses it through INSTANCE too, with other boats. The name decides.
+  def test_an_instance_of_an_extended_module_is_no_answer
+    assert_equal [[0, ALL]], ways("Board_afloat")
+    assert_refused(/it uses Afloat of ValuesShared through INSTANCE/, "Board_moved", "Board_moved_through", "Board_moved_there")
+    assert_refused(/it uses Weight of ValuesShared through INSTANCE/, "Board_moved_value", "Board_moved_let", "Board_moved_given")
   end
 
   # printfarm's, on #380: it named another cause.

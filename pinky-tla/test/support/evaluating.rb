@@ -16,7 +16,7 @@ module Evaluating
   Values = Evaluator::Values
 
   # Values.tla and the modules that it uses.
-  FILES = %w[Values ValuesShared ValuesDeepest FormsPasses].freeze
+  FILES = %w[Values ValuesShared ValuesDeepest ValuesBetween FormsPasses].freeze
 
   # What was recorded is of these files.
   def self.fingerprint = Digest::SHA256.hexdigest([*FILES, "pinky/Pinky"].map { |name| File.read("#{SPECS}/#{name}.tla") }.join)
