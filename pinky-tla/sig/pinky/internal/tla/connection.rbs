@@ -13,14 +13,21 @@ module Pinky
         def self.written: (::Module & Pinky::Module mod) -> String
         def self.owned: (singleton(Pinky::Aggregate) kind) -> Links::Owned
         def self.kinds: (Array[::Module & Pinky::Module] modules) -> Array[Links::Owned]
+        def self.aggregates: (Array[::Module & Pinky::Module] modules) -> Array[singleton(Pinky::Aggregate)]
+        def self.statuses: (Array[::Module & Pinky::Module] modules) -> Hash[Links::Owned, [String, Array[String]]]
+        def self.classes: (::Module & Pinky::Module mod) -> Array[untyped] # escape: an aggregate, an operation, a flow or anything else.
         def self.changed: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
 
-        def self.changes: (untyped call) -> Array[Links::Owned] # escape: an operation, a flow or a listing, which share no type.
+        def self.touched: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
+        def self.calls: (Array[::Module & Pinky::Module] modules) { (Array[singleton(Pinky::Operation)] operations) -> Array[singleton(Pinky::Operation)] } -> Hash[Calls::Named, Array[Links::Owned]]
+        def self.operations: (untyped call) -> Array[singleton(Pinky::Operation)] # escape: an operation, a flow or a listing, which share no type.
 
-        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
+        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, ?Hash[String, Array[String]] listed) -> void
         def check: (String folder) -> void
+        def problems: (String folder) -> Array[problem]
         def unchecked: () -> Array[String]
         def remarks: () -> Array[String]
+        def asked: (String folder) -> Array[Calls::Asked]
 
         private
 

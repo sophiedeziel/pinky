@@ -17,6 +17,9 @@ module Pinky
 
         # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed. #180 writes it.
         PINKYS = "Pinky"
+        # A folder with a module of that name that only has the names, for a spec that is read and not checked. TLC stops at each one.
+        # Whoever reads gives it to Tools: it is nobody's default. #180 takes it out.
+        ONLY_TO_READ = File.expand_path("../../../../libexec/only_to_read", __dir__.to_s)
 
         # TLC's own Java classes, beside those of the modules above. A module with such a name would get their definitions.
         CLASSES = %w[AnySet BuiltInModuleHelper Strings TLCBuiltInOverrides TLCEval TLCGetSet TransitiveClosure].freeze

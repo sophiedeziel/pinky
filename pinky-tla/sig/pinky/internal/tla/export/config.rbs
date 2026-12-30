@@ -11,6 +11,7 @@ module Pinky
           PLAIN: Regexp
 
           @scope: Scope
+          @records: Records
           @chooser: Values
           @branches: Array[Actions::Branch]
           @any: Hash[Scope::Kind, Array[size]]
@@ -18,11 +19,12 @@ module Pinky
           @values: Hash[String, Array[Values::Value]]
           @left_out: Array[[String, Values::Value?]]
           @fewer: Array[Scope::Kind]
+          @elsewhere: Hash[String, Array[String]]
           @tried: Hash[String, String]
 
           def self.id: (Scope::Kind kind, Integer number) -> String
 
-          def initialize: (Scope scope, Array[Actions::Branch] branches, Hash[Scope::Kind, Array[size]] any, Search::Bounds bounds) -> void
+          def initialize: (Scope scope, Records records, Array[Actions::Branch] branches, Hash[Scope::Kind, Array[size]] any, Search::Bounds bounds) -> void
           def definitions: () -> Array[String]
           def text: (Array[String] invariants) -> String
           def left_out: () -> Array[String]
@@ -31,9 +33,11 @@ module Pinky
 
           private
 
+          def own: (Used::Borrowed borrowed, Values chooser) -> Array[Values::Value]
           def never_refuse: () -> Array[String]
           def per_kind: (Scope::Kind kind) -> Integer
           def at_once: (Scope::Kind kind) -> Integer
+          def declared: (Array[Values::Value] values) -> Array[Values::Value]
           def tried: (String name) -> String
           def plain?: (Values::value value) -> bool
           def written: (Array[Values::Value] values) -> String

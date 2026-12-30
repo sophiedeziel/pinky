@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      # What each definition of a spec is for, as plain data: an action, a rule, a part of one, and so on. A comparison with the
+      # code starts from it (RFC 0016, "Conformance"), so that nothing in the spec is left out in silence.
+      #
+      #   contents = TLA::Contents.of(TLA::Reader.new(java).read("spec/Crossings.tla"))
+      #   contents.items # every definition of the spec, of what it EXTENDS and of its requirements file, and each ASSUME or INSTANCE with a mark
+      #   contents.open  # those that nothing compares with the code yet, or whose use Pinky can't tell, each with the reason
+      #
+      # A use comes from what a definition says and from what calls it. Its name counts only where RFC 0016 gives the name: Init,
+      # Next, Operations, Environment, Spec, Outside and …_ensures.
+      #
+      # Two limits. It doesn't check what the fairness in Spec is about: on a step that Next doesn't have, it can make a false "eventually"
+      # hold. And a variable that is true or false, under a name that is also used as a list of variables, isn't open.
+      #
+      # It reads the spec alone, and not the code. It says nothing of the variables, what the ASSUMEs say and the sets that a branch takes
+      # its values from: what is wrong there is no answer, and never an open item (#186).
+      Contents = Data.define(:items) do
+        # @implements Contents
+
+        # Raises NoAnswer for a spec that uses another module's (#186) or leaves out its requirements file, and for what RFC 0016 refuses in a definition.
+        def self.of(spec) = new(items: Contents::Finder.new(spec).items)
+
+        def open = items.select(&:reason)
+      end
+
+      class Contents
+        # A definition, in the module `unit`, with its line and the comment above it. `uses` are all that it is for:
+        #
+        #   :start, :next, :operations, :environment, :spec, :outside  the definitions that have these names in RFC 0016
+        #   :action, :part             what a branch calls, directly or not: it says what happens to a variable, or it doesn't
+        #   :rule, :step_rule          true or false of each state; of each step, with [][…]_v
+        #   :run_rule                  about a whole run, such as <>: only TLC checks it. With :spec, a requirement that Spec takes for granted.
+        #   :postcondition             …_ensures, with parameters
+        #   :of_rule, :of_assumption   what a rule, a postcondition or Init uses; what an ASSUME uses
+        #   :records, :variables       a set of records, also inside a LET, an IF or a NotCompared; a list of variables
+        #   :bound                     TLCGet("level") <= N
+        #   :assumption                an ASSUME that has a NotFollowed or a NotCompared. Its name is ASSUME when it has none.
+        #   :given                     an INSTANCE with a NotFollowed or a NotCompared after WITH. Its name is the module's when it has none.
+        #   :value                     any other value without parameters. It is neither true nor false, so it can't be a rule.
+        #
+        # With none of them, Pinky can't tell what it is for. `marks` are the NotFollowed and NotCompared in it and in all that it
+        # uses, also where no evaluation gets to them. `reason` says why the item is open, or is nil.
+        Item = Data.define(:unit, :name, :line, :meaning, :uses, :marks, :reason)
+
+        # `word` is NotFollowed or NotCompared, and `said` the text that it is given: a place in the code, or a reason.
+        Mark = Data.define(:word, :said, :unit, :line) do
+          # @implements Mark
+
+          def to_s = "#{word}#{": #{said}" if said} (#{unit}.tla:#{line})"
+        end
+      end
+    end
+  end
+end
+
+require_relative "contents/text"
+require_relative "contents/finder"

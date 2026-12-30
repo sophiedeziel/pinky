@@ -9,7 +9,6 @@ module Pinky
         NOT: Object
 
         @inside: String
-        @parsed: Hash[String, Array[Prism::ConstantWriteNode]]
         @values: Hash[::Module, Hash[Symbol, said]]
 
         def initialize: (String folder) -> void
@@ -19,14 +18,6 @@ module Pinky
 
         def nothing_known: () -> Hash[Symbol, said]
         def worked_out: (::Module home, Symbol name) -> said
-        def assigned: (::Module home, Symbol name) -> Prism::ConstantWriteNode?
-        def lines: (String file) -> Array[Prism::ConstantWriteNode]
-        def bodies: (Prism::Node? statements) -> Array[Prism::Node]
-        def read: (Prism::Node node, ::Module home) -> said
-        def joined: (Array[Prism::Node] parts) -> said
-        def alone: (Prism::Node? body, ::Module home) -> said
-        def all: (Array[Prism::Node] nodes, ::Module home) -> said
-        def call: (Prism::CallNode node, ::Module home) -> said
         def place: (String path, ::Module home) -> [::Module, Symbol]?
         def seen_from: (::Module home) -> Array[::Module]
         def owner: (Array[::Module] modules, Symbol name) -> [::Module, Symbol]?

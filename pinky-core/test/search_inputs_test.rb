@@ -448,6 +448,54 @@ class SearchInputsTest < Minitest::Test
     assert_nil part.raise_inputs([Desk::OpenBox])
   end
 
+  # A plain id gets one value for each kind of the whole search. The proof's plays once gave it only the kinds of the flows'
+  # own parts: 4 inputs of Leave there, and 8 in the search. Guide fails for a size that the search doesn't try, so the
+  # proof plays Leave.
+  module Tours
+    class Guided < Pinky::Event; end
+    class Moored < Pinky::Event; end
+
+    class Tour < Pinky::Aggregate
+      field :size, Integer
+      invariant("a tour has one guide", accept: :searched, because: "a trial") { |tour| tour.size == 1 }
+      evolve { creates(Guided) { |_| new(size: 1) } }
+    end
+
+    class Boat < Pinky::Aggregate
+      evolve { creates(Moored) { |_| new } }
+    end
+
+    class Moor < Pinky::Operation
+      creates Boat
+      emits Moored
+      def decide(_input) = [Moored.new]
+    end
+
+    class Guide < Pinky::Operation
+      creates Tour
+      emits Guided
+      input do
+        field :about, Pinky::Id
+        field :size, Integer
+      end
+      def decide(input) = input.size == 7 ? raise("no seven") : [Guided.new]
+    end
+
+    class Leave < Pinky::Flow
+      part Guide
+    end
+
+    extend Pinky::Module
+    exposes :moor, :leave
+    exposes :guide, to: :flows
+  end
+
+  def test_the_proof_s_plays_give_a_plain_id_every_kind_of_the_search
+    result = Pinky::Internal::Proof.run(Tours, bounds: BOUNDS.with(steps: 1, inputs: 1))
+
+    assert_equal [{ Tours::Leave => 8 }] * 2, [result.search.coverage.left_out, result.search.plays]
+  end
+
   # The levels can rest on a search that was already run, or on one with a limit of its own.
   def test_the_plays_count_on_whichever_search_the_levels_rest_on
     given = desk(100, levels: search(Desk, steps: 2, inputs: 100))

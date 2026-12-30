@@ -8,6 +8,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
 require "pinky/internal/proof"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # `pnk explain` (#29; RFC 0008, "The command line").
 class ExplainTest < Minitest::Test
@@ -26,8 +27,8 @@ class ExplainTest < Minitest::Test
     write(file, read(file).sub(from) { to })
   end
 
-  def explain(*arguments)
-    out, err, status = Open3.capture3({ "HOME" => @folder }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "explain", *arguments, chdir: @folder)
+  def explain(*arguments, flags: [])
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, *flags, "#{ROOT}/pinky-cli/exe/pnk", "explain", *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
@@ -47,7 +48,7 @@ class ExplainTest < Minitest::Test
           :not_enough_rides unless the pass has enough rides
             Next: Buy more rides.
     TEXT
-    assert_match(/^  Proved: no call can break these.*\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
+    assert_match(/^  Proved: no call can break these, .*\. This trusts that .* reads nothing from outside, such as the clock\.\n    a pass never has fewer than zero rides left \(Pass\)$/, out)
     refute_match(/pnk check/, out)
   end
 
@@ -83,7 +84,7 @@ class ExplainTest < Minitest::Test
       end
     RUBY
     change("app/passes.rb", "exposes :issue", "exposes :compare, :issue")
-    given, = Open3.capture2(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+    given, = Open3.capture2(PlainRuby::ENVIRONMENT, *RUBY, "-e", <<~'RUBY', chdir: @folder)
       require "./app.rb"
       one, other = [5, 9].map { |rides| Passes.issue(rides:).value[:pass_id] }
       answer = Passes.compare(pass_id: one, rides: 1, other_id: other).value
@@ -126,7 +127,7 @@ class ExplainTest < Minitest::Test
   def test_what_invalid_input_means_is_said_once_and_is_true
     app("test/support/ferry")
     out, = explain("Crossings")
-    given, = Open3.capture2(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+    given, = Open3.capture2(PlainRuby::ENVIRONMENT, *RUBY, "-e", <<~'RUBY', chdir: @folder)
       require "./app.rb"
       good = { name: "Dawn", capacity: 2 }
       [{ name: "Dawn" }, { **good, more: 1 }, { **good, capacity: "2" }, { **good, capacity: 0 }, { **good, name: "\xFF" }, good].each do |input|
@@ -145,7 +146,7 @@ class ExplainTest < Minitest::Test
 
     [[], ["Crossings"]].each do |asked|
       command = ["pnk check", *asked].join(" ")
-      checked, = Open3.capture2(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *asked, chdir: @folder)
+      checked, = Open3.capture2(PlainRuby::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *asked, chdir: @folder)
       count = checked[/^The check failed: (\d+ problems?)/, 1]
 
       assert_equal "2 problems", count
@@ -186,7 +187,7 @@ class ExplainTest < Minitest::Test
     # The guard has no next step of its own, and takes the rule's.
     change("app/passes/operations/use_rides.rb", ', next: "Buy more rides."', "")
     change("app/passes/aggregates/pass.rb", "refusal: :not_enough_rides", 'refusal: :not_enough_rides, next: "Top the pass up."')
-    given, = Open3.capture2(*RUBY, "-e", 'require "./app.rb"; r = Passes.use_rides(pass_id: Passes.issue(rides: 1).value[:pass_id], rides: 9).refusal; print r.code, "|", r.next', chdir: @folder)
+    given, = Open3.capture2(PlainRuby::ENVIRONMENT, *RUBY, "-e", 'require "./app.rb"; r = Passes.use_rides(pass_id: Passes.issue(rides: 1).value[:pass_id], rides: 9).refusal; print r.code, "|", r.next', chdir: @folder)
 
     assert_equal "not_enough_rides|Top the pass up.", given
     assert_includes explain.first, ":not_enough_rides unless the pass has enough rides\n        Next: Top the pass up."
@@ -242,8 +243,7 @@ class ExplainTest < Minitest::Test
 
   def test_there_is_no_answer
     app("template")
-    [[["Pases"], /has no module Pases\. Did you mean Passes\?\nNext: write one of Passes, or pnk explain for all of them\./], [%w[Passes Passes], /takes the name of one module/],
-     [["--json"], /\Apnk explain --json isn't built yet\./]].each do |asked, words|
+    [[["Pases"], /has no module Pases\. Did you mean Passes\?\nNext: write one of Passes, or pnk explain for all of them\./], [%w[Passes Passes], /takes the name of one module/]].each do |asked, words|
       out, err, code = explain(*asked)
 
       assert_equal [2, ""], [code, out]
@@ -303,5 +303,16 @@ class ExplainTest < Minitest::Test
     assert_equal 2, code
     assert_match(/^Passes\.use_rides|Passes\.use_rides/, out)
     assert_match(/No level in this report can be trusted: Z3 took more than 120 seconds\.\nNext: run the check again\./, err)
+  end
+
+  # A mark takes its place, and what the output does have stays (#321).
+  def test_a_character_that_the_output_lacks_does_not_stop_it
+    app("template")
+    change("app/passes/aggregates/pass.rb", "a pass never has", "a pass \u65e5 \u00e9 never has")
+    out, err, code = explain(flags: ["-E", "ISO-8859-1:UTF-8"])
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out.dup.force_encoding("ISO-8859-1").encode("UTF-8"), "a pass ? \u00e9 never has"
+    assert_includes explain.first, "a pass \u65e5 \u00e9 never has"
   end
 end

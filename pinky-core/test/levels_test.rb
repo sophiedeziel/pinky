@@ -87,6 +87,27 @@ class LevelsTest < Minitest::Test
     refute rule.pass?
   end
 
+  # What is left to do is the next step of the call that no run accepted (#284).
+  def test_an_app_that_accepts_a_lower_level_is_not_told_to
+    advice = "or accept the lower level beside the rule"
+    accepted = %i[searched runtime].product([proc { true }, proc { |a, i| i.amount <= a.balance }]).map do |accept, guard|
+      level(bank(rule: UNFOLLOWED, guard:, accept: { accept:, because: "a reason" }))
+    end
+    accepted.each { |rule| refute_includes [rule.reason, *rule.problems].join, advice }
+    assert_match(/\nNext: \S.*[^,]\.$/, accepted.first.reason)
+
+    [{}, { accept: :proved, because: "a reason" }].each { |accept| assert_includes level(bank(rule: UNFOLLOWED, accept:)).problems.join, advice }
+  end
+
+  def test_a_call_never_accepted_is_said_to_ensure_something_only_when_it_does
+    said = ->(mod) { levels(mod).vacuous.find { |found| found.what == :never_accepted }.problem }
+    assert_match(/\Ano run had \S+Withdraw accepted\z/, said.call(bank(guard: proc { false })))
+
+    mod = bank(guard: proc { false })
+    mod.const_get(:Withdraw).ensures("the balance goes down") { |before, after, _i| after.balance < before.balance }
+    assert_match(/Withdraw accepted, so what it ensures wasn't searched\z/, said.call(mod))
+  end
+
   # RFC 0008, "A gap in Pinky is not the app's choice".
   def test_a_flows_postcondition_is_searched_as_pinkys_gap_and_needs_no_accept
     rule = level(PAIRS, "the box is empty")

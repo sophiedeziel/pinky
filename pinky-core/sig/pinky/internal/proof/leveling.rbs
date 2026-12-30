@@ -35,7 +35,8 @@ module Pinky
         def raise_inputs: (Array[singleton(Operation) | singleton(Flow)] calls) -> String?
         def unsteady: () -> Levels::Unsteady?
         def guarantee: (Claim claim) -> Levels::Guarantee
-        def told: (gap gap, Symbol level) -> String
+        ACCEPT_IT: Regexp
+        def told: (gap gap, Symbol level, Symbol? accept) -> String
         def unaccepted: (singleton(Flow) flow) -> String
         def undecided: (Vacuous found) -> Vacuous
         def unshown: (Claim claim) -> Vacuity::answer?

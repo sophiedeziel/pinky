@@ -1,0 +1,56 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Settings
+          class Given < Data
+            attr_reader name: String
+            attr_reader arrow: bool
+            attr_reader of: String?
+            # escape: a value of a .cfg is a number, a text, a name, or a set, which can hold sets.
+            attr_reader value: untyped
+            attr_reader line: Integer
+
+            # escape: the same.
+            def self.new: (name: String, arrow: bool, of: String?, value: untyped, line: Integer) -> instance
+          end
+
+          RULES: Array[String]
+          CONSTANTS: Array[String]
+          OTHERS: Array[String]
+          ITS_OWN: Array[String]
+          SINGLE: Array[String]
+          WORD: Regexp
+          SPACE: Regexp
+          LINE: Regexp
+
+          @file: String
+          @tokens: Array[[String, Integer]]
+          @line: Integer
+
+          attr_reader file: String
+          attr_reader rules: Hash[String, Integer]
+          attr_reader others: Array[String]
+          attr_reader given: Hash[String, Given]
+
+          def initialize: (String file, String text) -> void
+
+          private
+
+          def read: () -> void
+          def rule: () -> void
+          def names: (?Integer? most) -> Array[String]
+          def name?: () -> bool
+          def assign: () -> void
+          # escape: the same.
+          def value: () -> untyped
+          # escape: the same.
+          def set: () -> Array[untyped]
+          def tokens: (String text) -> Array[[String, Integer]]
+          def comment: (StringScanner scanner) -> void
+          def unread: (String? what) -> bot
+        end
+      end
+    end
+  end
+end

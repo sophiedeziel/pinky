@@ -10,18 +10,20 @@ module Pinky
 
         @text: String
         @name: String
+        @format: Integer
 
         def initialize: (String text, String name) -> void
         def contract: () -> Contract
 
         private
 
+        def since_2: (*String keys) -> Array[String]
         def as_written: (Contract contract, String text) -> Contract
         def read: (held top) -> Contract
         def check_answers: (Array[Call] calls, String name) -> void
         def call: (held held) -> Call
-        def fields: (held held, String name, ?searched: bool) -> Array[Field]
-        def field: (held held, bool searched) -> Field
+        def fields: (held held, String name, ?searched: bool, ?in_part: bool) -> Array[Field]
+        def field: (held held, bool searched, bool in_part) -> Field
         def guard: (held held) -> Guard
         def parts: (held held, Array[Field] inputs) -> Array[Part]
         def answered: (held held, Array[Field] answers, Array[Field] inputs, Array[Part] parts) -> Array[Taken]
@@ -29,7 +31,12 @@ module Pinky
         def part: (held held) -> Part
         def taken: (held held, ?asks: bool) -> Taken
         def rule: (held held) -> Rule
-        def search: (held held) -> Search
+        def search: (held held, Array[Call] calls) -> Search
+        def linked: (held held) -> Array[Linked]
+        def check_limit: (Array[Call] calls, Array[Linked]? linked, Integer limit) -> void
+        def check_tried: (Array[Call] calls, Array[Linked]? linked) -> void
+        def product: (Array[Integer] counts) -> Integer
+        def bound: (held held, String name) -> Integer
         def constant: (held held) -> Constant
         def aggregate: (held held) -> Aggregate
         def machine: (held held) -> Machine

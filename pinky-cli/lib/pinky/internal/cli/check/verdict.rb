@@ -11,8 +11,13 @@ module Pinky
         # answer, whether it passes or not, and gives exit code 2 when there is no problem beside it.
         class Verdict
           # Something to correct. `where` are the names of the modules it is in, `about` its first line, `run` the calls that
-          # lead to it, or nil, and `message` what goes wrong, which ends with a next step.
-          Problem = Data.define(:where, :about, :run, :message)
+          # lead to it, or nil, and `message` what goes wrong, which ends with a next step. `kind` is that of a finding, or
+          # :below_level, :not_loaded or :signatures, and `rules` are those that it is about.
+          Problem = Data.define(:kind, :where, :about, :run, :message, :rules) do
+            # @implements Problem
+
+            def initialize(kind:, where:, about:, run:, message:, rules: []) = super
+          end
 
           KINDS = {
             violation: "A rule breaks", error: "The code fails", unjustified_refusal: "A guard refuses for no rule",
@@ -33,12 +38,9 @@ module Pinky
           # What the check wrote in contracts/, or nil when it didn't pass.
           attr_reader :contracts
 
-          # The modules that got no contract, since a call was searched in part, and the files that they have from before.
-          attr_reader :left, :kept
-
           def initialize(checks, unloaded)
             @checks = checks
-            @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
+            @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq { |problem| [problem.about, problem.message] }
           end
 
           # A file that was out of date fails a check that passes otherwise (RFC 0010).
@@ -47,11 +49,7 @@ module Pinky
             @problems += [outdated(signatures)] if signatures.stale?
           end
 
-          def recorded(contracts, left:, kept:)
-            @contracts = contracts
-            @left = left
-            @kept = kept
-          end
+          def recorded(contracts) = @contracts = contracts
           def not_written(reason) = @unwritten = reason
 
           def code
@@ -125,7 +123,7 @@ module Pinky
           def outdated(signatures)
             files = [*signatures.updated.map { |path| "#{path}: written again from the code" }, *signatures.created.map { |path| "#{path}: new" },
                      *signatures.removed.map { |path| "#{path}: removed, since its module is gone" }]
-            Problem.new(where: [], about: "The signatures didn't match the app's code, so this check brought them up to date:\n#{files.join("\n")}", run: nil,
+            Problem.new(kind: :signatures, where: [], about: "The signatures didn't match the app's code, so this check brought them up to date:\n#{files.join("\n")}", run: nil,
                         message: "Next: review it, for example with git diff #{Signatures::FOLDER}, then run pnk check again.#{unseen(signatures.created)}")
           end
 
@@ -137,7 +135,7 @@ module Pinky
           end
 
           def forgotten(path)
-            Problem.new(where: [], about: "#{path} wasn't required, so what is in it may not have been checked", run: nil,
+            Problem.new(kind: :not_loaded, where: [], about: "#{path} wasn't required, so what is in it may not have been checked", run: nil,
                         message: "Next: require the file from app.rb, or remove it.")
           end
 
@@ -148,9 +146,11 @@ module Pinky
               last = finding.run.steps.last&.operation
               rule = finding.rule
               about = rule ? "#{KINDS.fetch(finding.kind)}: #{named(rule)} (#{finding.by})" : "#{KINDS.fetch(finding.kind)}: #{last}"
-              Problem.new(where: [home(finding.by || last)], about:, run: finding.run, message: ending(finding.message))
+              Problem.new(kind: finding.kind, where: [home(finding.by || last)], about:, run: finding.run, message: ending(finding.message), rules: declared(check, rule))
             end
           end
+
+          def declared(check, rule) = check.levels.rules.select { |one| one.rule.equal?(rule) }
 
           def named(rule) = rule.is_a?(Machine) ? "the machine #{rule.name}" : rule.sentence
 
@@ -159,14 +159,14 @@ module Pinky
           def runs
             searched = @checks.flat_map { |check| found(check) }.uniq { |problem| [problem.about, problem.message] }
             said = searched.map(&:message)
-            proved = @checks.flat_map { |check| check.proof.claims.flat_map { |claim| wrong(claim) } }
+            proved = @checks.flat_map { |check| check.proof.claims.flat_map { |claim| wrong(check, claim) } }
             searched + proved.reject { |problem| said.include?(problem.message) }.uniq { |problem| [problem.about, problem.message] }
           end
 
-          def wrong(claim)
+          def wrong(check, claim)
             claim.steps.flat_map { |step| confirmed(step) }.map do |finding|
-              Problem.new(where: [home(claim.on)], about: "#{KINDS.fetch(finding.kind)}: #{named(claim.rule)} (#{claim.on})", run: finding.run,
-                          message: ending(finding.message))
+              Problem.new(kind: finding.kind, where: [home(claim.on)], about: "#{KINDS.fetch(finding.kind)}: #{named(claim.rule)} (#{claim.on})", run: finding.run,
+                          message: ending(finding.message), rules: declared(check, claim.rule))
             end
           end
 
@@ -182,7 +182,7 @@ module Pinky
           def level(rules, message)
             names = rules.map { |rule| "#{rule.sentence} (#{rule.on})" }
             about = names.size == 1 ? "A rule doesn't reach its level: #{names.first}" : "#{names.size} rules don't reach their level:\n#{names.join("\n")}"
-            Problem.new(where: rules.map { |rule| home(rule.on) }.uniq, about:, run: nil, message:)
+            Problem.new(kind: :below_level, where: rules.map { |rule| home(rule.on) }.uniq, about:, run: nil, message:, rules:)
           end
 
           # Of a module that is only linked, no level is judged: it may have other bounds. But an accept: without its reason is

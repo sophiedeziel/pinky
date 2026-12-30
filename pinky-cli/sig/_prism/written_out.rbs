@@ -1,0 +1,22 @@
+# What names a type of Prism. An app's type checker doesn't load a folder of a gem that starts with _, and rbs collection
+# can't find Prism's signatures unless the app has the gem itself (#288).
+module Pinky
+  module Internal
+    class Contract
+      class WrittenOut
+        @parsed: Hash[String, Array[Prism::ConstantWriteNode]]
+
+        private
+
+        def assigned: (::Module home, Symbol name) -> Prism::ConstantWriteNode?
+        def lines: (String file) -> Array[Prism::ConstantWriteNode]
+        def bodies: (Prism::Node? statements) -> Array[Prism::Node]
+        def read: (Prism::Node node, ::Module home) -> said
+        def joined: (Array[Prism::Node] parts) -> said
+        def alone: (Prism::Node? body, ::Module home) -> said
+        def all: (Array[Prism::Node] nodes, ::Module home) -> said
+        def call: (Prism::CallNode node, ::Module home) -> said
+      end
+    end
+  end
+end

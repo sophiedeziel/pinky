@@ -27,10 +27,13 @@ module Pinky
         # It goes through the objects that Ruby holds, and one that nothing refers to any more does no harm: a Method, a
         # refinement or a proc that the app is done with. Ruby takes it away at a time of its own, and the level would change
         # with that (#223). So what is found counts only when it is still there once Ruby has collected. A method that the app
-        # redefined is there for good, so it is the answer at once.
+        # redefined, or a `method_added` that hides a change, is there for good, so it is the answer at once.
         def self.refusal
           changed = RubysOwn.changed
           return changed if changed && changed.location != RubysOwn::REFINEMENT
+
+          hidden = Watch.hidden_change
+          return hidden if hidden
           return unless changed || Watch.hidden_lookup
 
           GC.start

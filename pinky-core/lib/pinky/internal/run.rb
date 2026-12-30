@@ -43,7 +43,8 @@ module Pinky
 
       # Plays the run again as plain Ruby, through the calls an app makes, on an empty store (Pinky.from_empty), and gives
       # the outcome of each step. A run with a step of a kind this version doesn't know isn't played, since skipping it
-      # would play another run. The block, if any, is given what a step raised.
+      # would play another run. The block, if any, is given what a step raised, and what of a flow was running then
+      # (FlowRun#playing), or nil for an operation.
       def replay(&raised)
         steps = known.steps
         made = Hash.new
@@ -57,26 +58,30 @@ module Pinky
       # made, whatever the flow answers under that name (#164).
       def play(step, made, &raised)
         values = step.values.transform_values { |value| made.fetch(value, value) }
-        answer, created = call(step.operation, values)
+        called = step.operation
+        flow = FlowCall.new(called, Current.store) if called < Flow
+        answer, created = flow ? call_flow(flow, values) : call(called, values)
         created.each { |id| made[Run.made(id.kind, made.size + 1)] = id }
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
-        raised&.call(e)
+        raised&.call(e, flow&.playing)
         Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
       rescue Failure => e
-        raised&.call(e)
+        raised&.call(e, flow&.playing)
         Run.error(e)
       end
 
-      # Calls an operation or a flow, as an app does through its module, and gives its answer with the ids of the
-      # aggregates it created, in order.
+      # Calls a flow, as an app does through its module, and gives its answer with the ids of the aggregates it created, in
+      # order.
+      def call_flow(flow, values)
+        created = none_created
+        answer = flow.run(values) { |ids| created = ids }
+        # A store that ran the call again may have refused it in the end, after a run that created something.
+        [answer, answer.ok? ? created : none_created]
+      end
+
+      # The same for an operation.
       def call(called, values)
-        if called < Flow
-          created = none_created
-          answer = Internal.run_flow(called, values) { |ids| created = ids }
-          # A store that ran the call again may have refused it in the end, after a run that created something.
-          return [answer, answer.ok? ? created : none_created]
-        end
         raise ArgumentError, "#{called} is neither an operation nor a flow" unless called < Operation
 
         answer = Internal.call(called, values)

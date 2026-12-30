@@ -1,0 +1,28 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Facts
+          @verdict: Verdict
+
+          def self.search: (Checked check) -> Document::document
+          def self.rule: (Checked check, Levels::Guarantee rule, bool passes) -> Document::document
+          private def self.kind: (Levels::Guarantee rule) -> Symbol
+
+          def initialize: (Verdict verdict) -> void
+          def to_h: () -> Document::document
+
+          private
+
+          def problem: (Verdict::Problem problem) -> Document::document
+          def named: (Levels::Guarantee rule) -> Document::document
+          def search: (Checked check) -> Document::document
+          def vacuous: (Vacuous found) -> Document::document
+          def seconds: () -> Array[Document::document]
+          def files: () -> Document::document
+          def written: (ModuleFiles::Written? files) -> Document::document?
+        end
+      end
+    end
+  end
+end

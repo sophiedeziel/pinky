@@ -5,6 +5,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "pinky"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # Runs pnk as a person does, in a folder of its own.
 class PnkTest < Minitest::Test
@@ -14,9 +15,9 @@ class PnkTest < Minitest::Test
   def setup = @folder = Dir.mktmpdir("pnk")
   def teardown = FileUtils.remove_entry(@folder)
 
-  def pnk(*arguments, inside: ".", typed: "")
+  def pnk(*arguments, inside: ".", typed: "", env: {})
     # HOME, so that the settings of whoever runs the tests don't reach irb.
-    Open3.capture3({ "HOME" => @folder }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
+    Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
          .then { |out, err, status| [out, err, status.exitstatus] }
   end
 
@@ -34,12 +35,13 @@ class PnkTest < Minitest::Test
     err
   end
 
+  # Through Bundler: the gemspec has to give pnk, and what it needs.
   def test_a_new_app_passes_its_tests
-    out, err, code = pnk("new", "ferry")
-    assert_equal [0, ""], [code, err]
+    out, err, status = PlainRuby.through_bundler("pnk", "new", "ferry", chdir: @folder)
+    assert_equal [0, ""], [status.exitstatus, err]
     assert_match(/Created ferry.*^Next: cd ferry/m, out)
 
-    out, _, status = Open3.capture3(*RUBY, "test/passes_test.rb", chdir: File.join(@folder, "ferry"))
+    out, _, status = PlainRuby.through_bundler("ruby", "test/passes_test.rb", chdir: File.join(@folder, "ferry"))
     assert_predicate status, :success?, out
     assert_match(/2 runs, 4 assertions, 0 failures, 0 errors/, out)
   end
@@ -150,7 +152,7 @@ class PnkTest < Minitest::Test
   def test_a_thread_of_the_app_can_not_decide_the_exit_code
     ["exit 0", "exit 1", "abort"].each do |ending|
       write("app.rb", "Thread.new { sleep 0.3; #{ending} }")
-      _, err, status = Open3.capture3({ "HOME" => @folder }, *RUBY, "-e", <<~'RUBY', "#{ROOT}/pinky-cli/exe/pnk", chdir: @folder)
+      _, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, "-e", <<~'RUBY', "#{ROOT}/pinky-cli/exe/pnk", chdir: @folder)
         require "pinky-cli"
         # Stands for a command that takes longer than the thread, such as a check.
         Pinky::Internal::CLI::Console.define_singleton_method(:run) { |_| Pinky::Internal::CLI::App.load; sleep 5 }
@@ -174,7 +176,7 @@ class PnkTest < Minitest::Test
     Dir.mkdir(File.join(@folder, "app"))
     write("app.rb", "require 'pinky'\nrequire_relative 'app/passes'")
     write("app/passes.rb", "class Pass < Pinky::Aggregate\n  field :rides, Float\nend")
-    _, err, status = Open3.capture3({ "GEM_PATH" => gems }, RbConfig.ruby, "-I#{gems}/pinky-core/lib", "-I#{gems}/pinky-cli/lib",
+    _, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "GEM_PATH" => gems }, RbConfig.ruby, "-I#{gems}/pinky-core/lib", "-I#{gems}/pinky-cli/lib",
                                     "#{gems}/pinky-cli/exe/pnk", "console", chdir: @folder)
 
     assert_equal 2, status.exitstatus
@@ -236,6 +238,7 @@ class PnkTest < Minitest::Test
         pnk new NAME              Create an app with one small module.
         pnk check [MODULE]        Search and prove the app's rules, and say what was found.
         pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+        pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
         pnk console               Open a Ruby prompt with the app loaded, on an empty store.
         pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
         pnk help                  List the commands. Also -h and --help.
@@ -246,5 +249,21 @@ class PnkTest < Minitest::Test
   def test_a_command_that_does_not_exist
     assert_no_answer(/pnk needs a command. It has:\n.*pnk new NAME/)
     assert_no_answer(/pnk has no command chekc/, "chekc")
+  end
+
+  # There, Ruby gives the folder's path in another encoding than the paths of the files it loads (#306).
+  def test_a_folder_with_an_accent_is_read_under_the_locale_c
+    env = { "LC_ALL" => "C" }
+    Dir.mkdir(File.join(@folder, "caf\u00e9"))
+    pnk("new", "ferry", inside: "caf\u00e9")
+    inside = "caf\u00e9/ferry"
+    %w[check explain].each do |command|
+      out, err, code = pnk(command, inside:, env:)
+      assert_equal [0, ""], [code, err], command + out
+    end
+
+    # The app's own error, by its place in the app.
+    write("#{inside}/app.rb", "#{read("#{inside}/app.rb")}File.read(\"\#{Dir.pwd}/none.yml\")\n")
+    assert_no_answer(/\AThe app doesn't load: No such file .* none\.yml \(Errno::ENOENT, at app\.rb:\d+\)$/, "check", inside:, env:)
   end
 end

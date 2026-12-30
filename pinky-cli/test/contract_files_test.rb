@@ -6,6 +6,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # The files that `pnk check` writes in contracts/ (#29; RFC 0008, RFC 0022).
 class ContractFilesTest < Minitest::Test
@@ -25,7 +26,7 @@ class ContractFilesTest < Minitest::Test
   def teardown = FileUtils.remove_entry(@folder)
 
   def check(expected, *arguments, env: {})
-    out, status = Open3.capture2e({ "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
+    out, status = Open3.capture2e({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
     assert_equal expected, status.exitstatus, out
     out
   end
@@ -122,7 +123,7 @@ class ContractFilesTest < Minitest::Test
     check(0)
     contract = read(FILE)
     { "contracts/notes.json" => "{}", "contracts/deep/other.json" => "[1]\n", FILE => "not JSON",
-      "contracts/gone.json" => contract.sub('"module": "Passes"', '"module": "Gone"').sub('"format": 1', '"format": 99'),
+      "contracts/gone.json" => contract.sub('"module": "Passes"', '"module": "Gone"').sub('"format": 2', '"format": 99'),
       "contracts/copy.json" => contract }.each do |file, text|
       write(file, text)
       said = check(2)
@@ -204,14 +205,14 @@ class ContractFilesTest < Minitest::Test
   # and covered every step is such a one, until the file has a place for what was left out (RFC 0023, #233).
   def test_a_contract_that_could_not_be_read_back_is_not_written
     write("contracts/keep.txt", "")
-    out, status = Open3.capture2e(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+    out, status = Open3.capture2e(PlainRuby::ENVIRONMENT, *RUBY, "-e", <<~'RUBY', chdir: @folder)
       require "pinky-cli"
       require "pinky/internal/proof"
       require "./app.rb"
       internal = Pinky::Internal
       proof = internal::Proof.run(Passes, bounds: internal::Search::BOUNDS.with(steps: 2))
-      levels = proof.levels.with(search: proof.levels.search.with(exhausted: false))
-      check = internal::Contract::Check.new(modules: [Passes], search: proof.search.with(exhausted: false), proof: proof.with(levels:))
+      levels = proof.levels.with(search: proof.levels.search.with(covered: 1))
+      check = internal::Contract::Check.new(modules: [Passes], search: proof.search.with(steps_covered: 1), proof: proof.with(levels:))
       begin
         internal::Contract::Files.new(Dir.pwd).update([check], [Passes], whole: true)
       rescue ArgumentError => e

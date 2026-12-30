@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
-require "psych"
+# Not used here. psych loads these, and psych is now loaded only for an app with settings. Without them, a check of an app that
+# uses Date and never requires it, or that names one of these encodings, would pass or fail by whether the app has a pinky.yml
+# (#363). Ruby reads a file of its own for each encoding, the first time that it is looked up.
+require "date"
+Encoding.find("UTF-16LE")
+Encoding.find("UTF-16BE")
 
 module Pinky
   module Internal
@@ -34,16 +39,30 @@ module Pinky
         # Has Ruby load what it needs to read this YAML: files of its own, for encodings, and which ones depends on the
         # machine's language. A check does this before it listens for files, so that they aren't taken for the app's (#243).
         def self.warm_up(folder)
-          Psych.parse_stream(text(folder))
-        rescue Psych::SyntaxError
+          text = text(folder)
+          parsed(text) unless text.empty?
+        rescue Failure
           nil # `read` says what is wrong.
         end
 
+        # In UTF-8 whatever the locale, so that every machine reads the same file (#321).
         def self.text(folder)
           file = File.join(folder, FILE)
-          File.file?(file) ? File.read(file) : ""
+          File.file?(file) ? File.binread(file).force_encoding(Encoding::UTF_8) : ""
         end
         private_class_method :text
+
+        # The YAML documents in `text`. Psych is loaded here, since it is slow to load and an app without settings doesn't
+        # need it.
+        def self.parsed(text)
+          require "psych"
+          begin
+            Psych.parse_stream(text, filename: FILE).children
+          rescue Psych::SyntaxError => e
+            raise Failure.new("#{FILE} can't be read as YAML: #{e.problem} #{e.context}, at line #{e.line}.".squeeze(" "),
+                              "correct that line, then run this again.")
+          end
+        end
 
         def initialize(text, modules)
           @modules = modules
@@ -69,15 +88,14 @@ module Pinky
 
         def no_bounds = {}
 
-        # The file's one document, or nil for a file with nothing but comments.
+        # The file's one document, or nil for no file and for one with nothing but comments.
         def parse(text)
-          documents = Psych.parse_stream(text, filename: FILE).children
+          return if text.empty?
+
+          documents = Settings.parsed(text)
           wrong nil, "it holds #{documents.size} documents", "keep one, and remove the lines of ---." if documents.size > 1
 
           documents.first&.children&.first
-        rescue Psych::SyntaxError => e
-          raise Failure.new("#{FILE} can't be read as YAML: #{e.problem} #{e.context}, at line #{e.line}.".squeeze(" "),
-                            "correct that line, then run this again.")
         end
 
         def read_top(document)

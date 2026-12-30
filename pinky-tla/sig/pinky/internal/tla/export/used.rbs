@@ -1,0 +1,118 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Used
+          class Borrowed < Data
+            attr_reader name: String
+            attr_reader type: String
+            attr_reader values: Array[Values::Value]
+            attr_reader ranges: Array[Range[Integer]]
+            attr_reader fields: Array[[kind, Field]]
+
+            def self.new: (name: String, type: String, values: Array[Values::Value], ranges: Array[Range[Integer]], fields: Array[[kind, Field]]) -> instance
+            def left: (Array[Values::Value] values) -> Array[String]
+          end
+
+          class Limit < Data
+            attr_reader value: Integer
+            attr_reader name: String
+            attr_reader small: Integer?
+
+            def self.new: (value: Integer, name: String, small: Integer?) -> instance
+          end
+
+          SMALL: Integer
+          LONGEST: Integer
+          ENVIRONMENT: Array[String]
+          TYPES: Array[String]
+          ASKED: Array[Symbol]
+          WRITTEN: Array[String]
+
+          @unit: Spec::Unit
+          LIMIT: Regexp
+
+          @settings: Settings
+          @opened: Hash[String, [kind, Field]?]
+          @files: Hash[String, String]
+          @units: Hash[String, Spec::Unit]
+          @unused: bool
+          @own: Array[Spec::Unit]
+          @reads: Hash[[String, String], Array[[Symbol, String]]]
+          @limits: Array[Limit]
+          @numbers: Hash[Array[String], [Array[Integer], Array[Integer]]]
+          @home: String
+          @homes: Array[String]
+          @definitions: Hash[String, Spec::Definition]
+          @borrowed: Array[Borrowed]
+          @needed: Array[String]
+
+          attr_reader name: String
+          attr_reader file: String
+
+          def initialize: (String name, Hash[String, String] files, Hash[String, Spec::Unit] units, Settings settings, home: String, homes: Array[String], ?unused: Array[String]) -> void
+          def kind: (Scope::Kind kind, String short) -> Scope::Kind
+          def parts: (operation operation, String called, Array[Symbol] answers) -> Operations::Parts
+          def calls: (Array[String] variables) -> Array[[String, Array[[String, String]]]]
+          def borrowed: () -> Array[Borrowed]
+          def instance: (Array[String] variables, Array[String] sets) -> String
+          def rules: (Array[String] variables) -> Array[String]
+          def unchecked: (Array[String] variables) -> Array[String]
+          def environment: () -> Array[String]
+          def limits: () -> Array[Limit]
+          def handed_on: () -> Array[Limit]
+          def plain: () -> Array[Integer]
+          def lengths: () -> Array[Integer]
+          def silent: (Array[String] variables) -> Array[String]
+          def word: (String name) -> String
+          def here: (String name) -> String
+
+          private
+
+          def ids?: (String name) -> bool
+          def lacks: (String what) -> bot
+          def unknown: (Spec::Expression expression, String what) -> bot
+          def undefined: (String | Values::Named name, Integer line, String correct) -> bot
+          def defined: (Settings::Given given) -> Spec::Definition
+          def unread: (Settings::Given given, String what) -> bot
+          def part: (String name, Array[String] given) -> Spec::Definition
+          def own: () -> Array[Spec::Unit]
+          def seen: (Spec::Unit unit) -> Array[Spec::Unit]
+          def idle: () -> Array[String]
+          def part?: (Spec::Definition definition, String called) -> bool
+          def reads: (Spec::Unit unit, String name) -> Array[[Symbol, String]]
+          def given: (Spec::Instance instance, String name) -> Array[[Symbol, String]]
+          def named: (Array[Spec::Expression] parts, ?primed: bool) -> Array[[Symbol, String]]
+          def replaced: (String name) -> Settings::Given?
+          def asked: () -> Array[String]
+          def typed?: (Spec::Expression condition) -> bool
+          def steps?: (Spec::Expression body) -> bool
+          def exported?: (Spec::Expression body) -> bool
+          def about?: (String rule, Array[String] variables) -> bool
+          def written_in: (String name) -> Integer
+          def limit: (String name) -> Integer
+          def count: (Spec::Expression body) -> Integer?
+          def small: (Settings::Given? given) -> Integer?
+          def in_order?: (Integer value, Integer small, Array[Limit] all) -> bool
+          def refuse_small: (String name, Integer small) -> bot
+          def numbers: (Array[Spec::Unit] units) -> [Array[Integer], Array[Integer]]
+          def opens: (Spec::Definition definition, String called, Array[String] given, kind? aggregate) { (Spec::Expression set, String name) -> bool } -> Array[Operations::Open]
+          def whole?: (Spec::Expression set, String name, kind aggregate) -> bool
+          def within?: (Spec::Expression set, Integer number) -> bool
+          def branches: (Spec::Expression body) -> Array[Spec::Expression]
+          def written: (Spec::Expression set) -> String
+          def needed: () -> Array[String]
+          def reached: (Array[String] names) -> Hash[Symbol, Array[String]]
+          def each_part: (Spec::Expression expression) { (Spec::Expression part) -> void } -> void
+          def type: (String name) -> String
+          def conditions: (Spec::Expression body) -> Array[Spec::Expression]
+          def tried: (String name, every: bool) -> [Array[Values::Value], Array[Range[Integer]]]
+          # escape: what a set of a .cfg holds.
+          def ids: (String name, Settings::Given given, Array[untyped] all) -> Array[Values::Value]
+          def listed: (Spec::Expression set) -> Array[Integer | String | Range[Integer]]
+          def literal: (Spec::Expression part) -> (Integer | String)
+        end
+      end
+    end
+  end
+end

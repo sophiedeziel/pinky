@@ -23,6 +23,8 @@ module Pinky
         COUNTS = 2199
         FINISHED = 2186
         FALSE_ASSUME = 2104
+        # What an Assert says. TLC doesn't call it an error, and the error around it has no text.
+        ASSERTED = 2132
         # The warnings that take nothing from an answer. With any other one, TLC may have checked less than it was asked, so
         # there is none.
         HARMLESS = [
@@ -36,7 +38,7 @@ module Pinky
         # Its counts, when no state is left to look at: how many it found.
         COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
-        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
+        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
@@ -85,7 +87,7 @@ module Pinky
         def warned?(messages) = warnings(messages).any? || sany_warned?(messages)
 
         def reason(messages, err)
-          said = (messages.errors + warnings(messages)).map(&:text)
+          said = (messages.with(ASSERTED) + messages.errors + warnings(messages)).map(&:text).reject(&:empty?)
           sany = SANY.messages(messages.others.join("\n")) if sany_warned?(messages)
           return [*said.first(3).map { |text| text.gsub(/^/, "  ") }, *sany].join("\n") if (said.any? || sany) && !unread?(messages)
           return "  It found no state, so it checked nothing." if nothing_found?(messages)

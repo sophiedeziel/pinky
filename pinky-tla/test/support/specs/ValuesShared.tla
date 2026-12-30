@@ -9,5 +9,9 @@ LetOp(n) == LET op(q) == q + n IN op(1)
 SharedKeptByLet == LET listed == <<sailing>> IN UNCHANGED listed
 SharedKeptByLetAlone == LET alone == <<sailing>> IN UNCHANGED alone
 shared_vars == <<sailing>>
+shared_pass == <<pass>>
+SharedRise(listed, n) == LET named == listed + n IN named
+SharedNameAfter(a) == LET named == sailing'[a].name IN named
+SharedGiven(given) == given
 shared_alias == shared_vars
 ====

@@ -16,6 +16,9 @@ module Pinky
           end
           # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action.
           Branch = Data.define(:named, :line, :takes, :body, :kept)
+          # A call of Operations. `types` has, for each value that it takes from a constant, what the ASSUMEs say of that one, each with
+          # its line: "Int" or "STRING". Any other value is an id.
+          Asked = Data.define(:name, :line, :types)
           NEIGHBOURS = "Neighbours_change"
           OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
@@ -24,11 +27,17 @@ module Pinky
           # What a run starts from, which isn't a rule. pnk spec compares Spec with its one form.
           STARTS = %w[Init Spec].freeze
           TYPES = %w[Int STRING].freeze
+          # What to write for an ASSUME that says anything else.
+          ASSUMES = "write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition"
           CALLS = [*LISTS, "Next"].freeze
           private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
-          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
-          def initialize(spec, links, homes, changed)
+          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned, `touched` also those that it reads, and `statuses` the name and
+          # the values of each one's status. `listed` are the rules in the .cfg of each spec.
+          def initialize(spec, links, homes, changed, touched, statuses, listed)
+            @listed = listed
+            @touched = touched
+            @statuses = statuses
             @spec = spec
             @links = links
             @changed = changed
@@ -36,7 +45,7 @@ module Pinky
             @whole = Expansion.new(spec)
             @kept = Expansion.new(spec, whole: false)
             @root = spec.root
-            @shapes = Shapes.new(@whole, links, @root)
+            @shapes = Shapes.new(@whole, links, @root, statuses)
           end
 
           def problems
@@ -61,6 +70,7 @@ module Pinky
             compare_neighbours(neighbours)
             compare_with_code(all)
             name_absent_flows(read, theirs)
+            name_absent_records(all)
             compare_rules
             compare_starts
             @problems.uniq
@@ -75,6 +85,26 @@ module Pinky
           def remarks
             problems
             @remarks.uniq
+          end
+
+          # For a spec without problems.
+          def asked
+            said = @root.assumptions.flat_map do |one|
+              number = @whole.of(one.body, @whole.root)
+              # escape: Steep takes a pair for an Array of either.
+              (@whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]).map { |part| [part, one.line] } #: Array[[Integer, Integer]]
+            end
+            lists(@whole.root).fetch("Operations").map do |branch|
+              constants = branch.takes.select { |_, set| @whole.node(set).form == :constant }
+              types = constants.transform_values do |set|
+                TYPES.flat_map do |type|
+                  wanted = @whole.number(:operator, "\\subseteq", [set, @whole.number(:operator, type)])
+                  # escape: Steep takes a pair for an Array of either.
+                  said.filter_map { |number, line| [type, line] if number == wanted } #: Array[[String, Integer]]
+                end
+              end
+              Asked.new(name: branch.named.name, line: branch.line, types:)
+            end
           end
 
           private
@@ -94,6 +124,18 @@ module Pinky
               has = lists.values.flatten.map(&:named)
               absent = @changed.select { |named, owned| named.home == home && !has.include?(named) && owned.none? { |one| one.home == home } }
               @remarks.concat(absent.map { |named, _| "#{named} is in the code and not in #{home}.tla, which is the one that can have it whole" })
+            end
+          end
+
+          # A flow of this module that is here without what its code looks up elsewhere: the spec says something of its own in that place.
+          def name_absent_records(here)
+            here.each do |branch|
+              next if branch.named.home != @root.name
+
+              absent = @touched.fetch(branch.named, []).reject { |one| @root.variables.key?(@links.called(@root, one)) }
+              next if absent.empty?
+
+              @remarks << "#{branch.named.name} uses #{absent.map { |one| "#{one.home}'s #{one.name}" }.join(" and ")} in the code, and this spec has no such records"
             end
           end
 
@@ -181,8 +223,7 @@ module Pinky
                 about = said.select { |one| @whole.reached(one).include?(set) }
                 next if about.any? && about.all? { |one| types.any? { |type| one == @whole.number(:operator, "\\subseteq", [set, type]) } }
 
-                @problems << [place.unit.name, branch.line, "#{shown(branch.named)} takes #{name} from a constant #{about.empty? ? "without an ASSUME" : "whose ASSUME is narrower than its type"}: " \
-                                                            "write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition"]
+                @problems << [place.unit.name, branch.line, "#{shown(branch.named)} takes #{name} from a constant #{about.empty? ? "without an ASSUME" : "whose ASSUME is narrower than its type"}: #{ASSUMES}"]
               end
             end
           end
@@ -421,6 +462,12 @@ module Pinky
               wrong(branch, "#{shown(branch.named)} changes #{variable} in a way of its own: use the parts that #{home} has for it, such as #{home}!…_after")
             end
             calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
+            keeps, calls = calls.partition { |node| node.name.end_with?("_keeps") }
+            keeps.each do |node|
+              next compare_kept(node) if keeps?(node) && asked_for(branch.kept).include?(node)
+
+              wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than a state and what #{node.name.delete_suffix("keeps")}after makes of it, given the same")
+            end
             calls.each do |node|
               variable = part_of(node)
               wrong(branch, "#{shown(branch.named)} gives #{node.home}!#{node.name} something else than one id that it takes or was answered") if node.parts.size > 1 && !one_id?(node.parts.fetch(1))
@@ -438,6 +485,39 @@ module Pinky
               asked = allowed.any? { |one| one.home == node.home && node.name.start_with?(one.name.delete_suffix("allowed")) && node.parts.first(one.parts.size) == one.parts }
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} without its _allowed, given the same") unless asked
             end
+          end
+
+          # UseRide_keeps(before, after, pass_id): what stands for something that couldn't be followed keeps the rules about it.
+          # That is open only when it comes from the set that the part has for it.
+          def keeps?(node)
+            before, after, *given = node.parts
+            made = @kept.node(after) if after
+            open = made ? made.parts.drop(given.size + 1).map { |one| @kept.node(one) } : Array.new
+            return false unless open.all? { |one| one.form == :bound && from_part?(@kept.node(one.parts.fetch(0)), node) }
+
+            made && made.home == node.home && made.name == "#{node.name.delete_suffix("keeps")}after" && made.parts.first(given.size + 1) == [before, *given]
+          end
+
+          def from_part?(set, node)
+            set.form == :call && set.home == node.home && set.name.start_with?("#{node.name.delete_suffix("keeps")}any_") && every?(written_out(set), node)
+          end
+
+          # Every status, or something from the values to try. What the limits of a field are, only the code knows.
+          def every?(number, node)
+            texts = @kept.all(number).select { |one| one.form == :text }.map { |one| one.value.to_s }
+            @kept.all(number).any? { |one| one.form == :constant } || (@statuses[@links.owner(@root, part_of(node).to_s)]&.fetch(1) || []).then { |all| all.any? && (Array(all) - texts).empty? }
+          end
+
+          # What a _keeps says is compared where it is written, in the other spec.
+          def compare_kept(node)
+            unit, place = used.find { |one, _| one.name == node.home } || raise(ArgumentError, "no spec #{node.home}")
+            part = node.name.delete_suffix("_keeps")
+            id = unit.definitions.find { |one| one.name == node.name }&.parameters&.at(2).to_s
+            variable = Spec::Expression.new(form: :variable, value: id.delete_suffix("_id"), parts: [], definitions: [], line: 0)
+            return @problems << [unit.name, 1, "Pinky can't tell what #{node.name} is about"] unless unit.variables.key?(variable.value.to_s)
+
+            line, problem = Keeping.new(@whole, @listed[unit.name]).problem(part, variable, place)
+            @problems << [unit.name, line, problem] if line && problem
           end
 
           # Whether this is one id that the branch takes, that it was answered, or that is left open.

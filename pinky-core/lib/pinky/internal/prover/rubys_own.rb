@@ -16,6 +16,11 @@ module Pinky
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
 
+        # The `==` of BasicObject, which is its `equal?` too. A copy of a method of C has the same hash, whatever its name and its
+        # owner: CRuby 3.3, 3.4 and 4.0 make it from the C function and nothing else. Another method could have it by chance,
+        # which would only stop a walk.
+        IDENTITY = BasicObject.instance_method(:==).hash
+
         # Added to a module that Integer or String includes.
         module MixedIn
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
@@ -45,6 +50,22 @@ module Pinky
           nil
         end
 
+        # Whether Ruby's own `===` of this module says "no" for what stands for one of its values. Watch asks it when the code
+        # calls that method under another name, where MixedIn and the prover's own `===` aren't found.
+        def self.mistakes?(mod) = STANDS_FOR.any? { |symbolic, type| type <= mod && !(symbolic <= mod) }
+
+        # Whether the method that `owner` itself has under this name is a method of C, or a copy of it, told by its hash. One that
+        # was taken out since, and that a Method keeps, can't be told, and may be.
+        def self.copy?(owner, name, hash)
+          return false unless owner && name
+          return true unless owner.method_defined?(name) || owner.private_method_defined?(name)
+
+          method = owner.instance_method(name)
+          # Past what is prepended to it.
+          method = method.super_method || (return false) while method.owner != owner
+          method.hash == hash
+        end
+
         def self.not_rubys(method, location)
           NoTranslation.new(reason: "#{method} isn't Ruby's own here, and the prover translates Ruby's own",
                             next_step: "take the app's own #{method} out, or give it another name", location:)
@@ -71,7 +92,7 @@ module Pinky
             next true unless type.public_method_defined?(name) # The app took it out.
 
             method = own(type, name)
-            !rubys?(method) || ![name, ALIASES[name]].include?(method.original_name)
+            !rubys?(method) || (name == :== && method.hash == IDENTITY) || ![name, ALIASES[name]].include?(method.original_name)
           end
         end
 

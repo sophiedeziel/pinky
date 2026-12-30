@@ -33,16 +33,20 @@ module Pinky
 
           top = object(JSON.parse(text, object_class: Keys, allow_duplicate_key: false), "the file")
           format = top["format"]
-          unless format.eql?(FORMAT)
-            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{FORMAT}.",
+          unless format.is_a?(Integer) && READ.include?(format)
+            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{READ.join(" and ")}.",
                                  "use a version of Pinky that reads it, or move one minor release at a time.")
           end
+          @format = format
           as_written(read(top), text)
         rescue JSON::ParserError => e
           wrong e.message.lines.first.to_s.chomp
         end
 
         private
+
+        # Keys that format 1 doesn't have (RFC 0023).
+        def since_2(*keys) = @format == 1 ? [] : keys
 
         # Git may have changed the line ends.
         def as_written(contract, text)
@@ -61,9 +65,9 @@ module Pinky
 
           calls = once(list(top, "calls") { |held| call(held) }, "calls") { |held| held.name }
           check_answers(calls, name)
-          Contract.new(format: FORMAT, module: name, calls:,
+          Contract.new(format: @format, module: name, calls:,
                        rules: once(list(top, "rules") { |held| rule(held) }, "rules") { |rule| [rule.on, rule.kind, rule.sentence] },
-                       search: search(object(top["search"], "search")),
+                       search: search(object(top["search"], "search"), calls),
                        constants: once(list(top, "constants") { |held| constant(held) }, "constants") { |held| held.name },
                        aggregates: once(list(top, "aggregates") { |held| aggregate(held) }, "aggregates") { |held| held.name },
                        events: once(list(top, "events") { |held| event(held) }, "events") { |held| held.name })
@@ -71,34 +75,46 @@ module Pinky
 
         def call(held)
           kind = one_of(held, "kind", %w[operation flow listing])
-          only(held, "a call", %w[name kind to inputs answers guards refusals] + (kind == "flow" ? %w[parts answered] : []))
+          only(held, "a call", %w[name kind to inputs answers guards refusals] + since_2("in_part") + (kind == "flow" ? %w[parts answered] : []))
           written_before(text(held, "name")) if kind == "flow" && !held.key?("answered")
           to = one_of(held, "to", %w[everyone flows])
-          inputs = fields(held, "inputs", searched: kind != "listing" && to == "everyone")
+          searched = kind != "listing" && to == "everyone"
+          in_part = held["in_part"]
+          wrong "in_part isn't true, or is on a call that the search doesn't make" unless !held.key?("in_part") || (in_part == true && searched)
+          inputs = fields(held, "inputs", searched:, in_part: in_part == true)
           parts = parts(held, inputs) if kind == "flow"
           refusals = texts(held, "refusals")
           wrong "the refusals of a flow aren't those of its parts" if parts && refusals != ["invalid_input", *parts.flat_map(&:refusals)]
 
+          wrong "#{held["name"]} says that it was tried in part, and has no input" if in_part && inputs.empty?
           answers = fields(held, "answers")
           answered = answered(held, answers, inputs, parts) if parts
-          Call.new(name: text(held, "name"), kind:, to:, inputs:, answers:, guards: list(held, "guards") { |guard| guard(guard) },
+          Call.new(name: text(held, "name"), kind:, to:, in_part: (true if in_part), inputs:, answers:, guards: list(held, "guards") { |guard| guard(guard) },
                    refusals:, parts:, answered:)
         end
 
-        # `searched` says that they are the inputs of a call that the search makes.
-        def fields(held, name, searched: false) = once(list(held, name) { |field| field(field, searched) }, name) { |held| held.name }
+        # `searched` says that they are the inputs of a call that the search makes, and `in_part` that it left some out.
+        def fields(held, name, searched: false, in_part: false) = once(list(held, name) { |field| field(field, searched, in_part) }, name) { |held| held.name }
 
         # The search gives every input of a call it makes a value, but for an id, and says which.
-        def field(held, searched)
+        def field(held, searched, in_part)
           tried = searched && held["type"] != "Pinky::Id"
-          only(held, "a field", %w[name type of min max] + (tried ? %w[tried not_allowed] : []))
+          plain = searched && !tried && !held.key?("of")
+          only(held, "a field", %w[name type of min max] + (tried ? %w[tried not_allowed] : []) + (plain ? since_2("kinds") : []) + (tried && in_part ? ["given"] : []))
           wrong "the input #{held["name"]} doesn't say what was tried" if tried && !held.key?("tried")
+          wrong "the input #{held["name"]} doesn't say which kinds it was given" if plain && @format > 1 && !held.key?("kinds")
+          wrong "the input #{held["name"]} doesn't say how many values it was given" if tried && in_part && !held.key?("given")
 
           field = Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
-                    tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"))
+                    tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"),
+                    kinds: (once(texts(held, "kinds"), "kinds") { |kind| kind } if held.key?("kinds")), given: number?(held, "given"))
+          wrong "the input #{field.name} was given no value" if field.given && field.given.to_i < 1
+          wrong "the input #{field.name} was given fewer values than were tried" if field.given && field.given.to_i < field.tried.to_a.size
           wrong "#{field.name} has a min: above its max:" if field.min && field.max && field.min.to_i > field.max.to_i
           type = field.type == "Integer" ? Integer : String
           wrong "the input #{field.name} has a tried value that isn't #{field.type}" unless [*field.tried, *field.not_allowed].all?(type)
+          wrong "the input #{field.name} has a tried value that its limits don't allow" unless field.tried.to_a.all? { |value| field.allows?(value) }
+          wrong "the input #{field.name} was given more values than its limits allow" if field.given && field.min && field.max && field.given.to_i > field.max.to_i - field.min.to_i + 1
           wrong "the input #{field.name} has a value under not_allowed that its limits allow" if field.not_allowed&.any? { |value| field.allows?(value) }
 
           field
@@ -179,18 +195,69 @@ module Pinky
                    level: text(held, "level"), refusal: text?(held, "refusal"), accept: text?(held, "accept"), because: text?(held, "because"))
         end
 
-        def search(held)
-          only(held, "search", %w[steps per_kind states values exhausted steps_covered])
+        def search(held, calls)
+          only(held, "search", %w[steps per_kind states values exhausted steps_covered] + since_2("inputs", "linked_in_part"))
           exhausted = held["exhausted"]
           wrong "exhausted isn't true or false" unless exhausted == true || exhausted == false
 
-          steps = number(held, "steps")
+          steps = bound(held, "steps")
           covered = number(held, "steps_covered")
+          wrong "steps_covered is below 0" if covered.negative?
           wrong "the search covers #{covered} steps of #{steps}" if covered > steps
-          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps
+          linked = linked(held) if held.key?("linked_in_part")
+          in_part = calls.any?(&:in_part) || !linked.nil?
+          # One that covered every step may have left inputs out, and then it names the call (RFC 0023).
+          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps && !in_part
+          wrong "the search says that it left no input out, and a call was tried in part" if exhausted && in_part
 
-          Search.new(steps:, per_kind: number(held, "per_kind"), states: number(held, "states"),
-                     values: text(held, "values"), exhausted:, steps_covered: covered)
+          inputs = bound(held, "inputs") if @format > 1
+          check_limit(calls, linked, inputs) if inputs
+          check_tried(calls, linked) if covered == steps
+          Search.new(steps:, per_kind: bound(held, "per_kind"), states: bound(held, "states"),
+                     inputs:, values: text(held, "values"), exhausted:, steps_covered: covered, linked_in_part: linked)
+        end
+
+        def linked(held)
+          linked = list(held, "linked_in_part") do |call|
+            only(call, "a linked call", %w[module name inputs])
+            Linked.new(module: text(call, "module"), name: text(call, "name"), inputs: fields(call, "inputs", searched: true, in_part: true))
+          end
+          wrong "linked_in_part has no call" if linked.empty?
+          wrong "linked_in_part has a call of this module" if linked.any? { |call| call.module == @name }
+          wrong "linked_in_part has a call with no input" if linked.any? { |call| call.inputs.empty? }
+          once(linked, "linked_in_part") { |call| [call.module, call.name] }
+        end
+
+        # A call is in part when it had more inputs than the limit, and only then. How many ids there were isn't in the file,
+        # but a plain id had one for each kind at least.
+        def check_limit(calls, linked, limit)
+          whole, in_part = calls.partition { |call| call.in_part.nil? }
+          over = whole.find { |call| product(call.inputs.map { |input| input.kinds&.size || input.tried&.size || 1 }) > limit }
+          wrong "#{over.name} had more inputs than inputs: allows, and doesn't say that it was tried in part" if over
+
+          given = in_part.to_h { |call| [call.name, call.inputs] }.merge(linked.to_a.to_h { |call| ["#{call.module}.#{call.name}", call.inputs] })
+          given.each do |name, inputs|
+            next if inputs.any? { |input| input.type == "Pinky::Id" }
+
+            wrong "#{name} says that it was tried in part, and had no more inputs than inputs: allows" if product(inputs.map { |input| input.given.to_i }) <= limit
+          end
+        end
+
+        # A search that covered every step made each call in part, so each of its fields has a value that was tried. One that
+        # stopped early may have stopped inside the call, or before it when only the proof made it: then nothing is under `tried`.
+        def check_tried(calls, linked)
+          [*calls.select(&:in_part), *linked.to_a].each do |call|
+            field = call.inputs.find { |input| input.given && input.tried.to_a.empty? }
+            wrong "the input #{field.name} of #{call.name} was given values, and none was tried" if field
+          end
+        end
+
+        def product(counts) = counts.reduce(1) { |all, count| all * count }
+
+        # The settings file takes nothing below 1 either.
+        def bound(held, name)
+          value = number(held, name)
+          value < 1 ? wrong("#{name} is below 1") : value
         end
 
         def constant(held)

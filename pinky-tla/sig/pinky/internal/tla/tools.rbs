@@ -6,6 +6,7 @@ module Pinky
         SHA256: String
         STANDARD: Array[String]
         PINKYS: String
+        ONLY_TO_READ: String
         CLASSES: Array[String]
         UTF8: Array[String]
 
