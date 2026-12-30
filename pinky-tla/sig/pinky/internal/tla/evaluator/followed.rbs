@@ -1,0 +1,21 @@
+module Pinky
+  module Internal
+    module TLA
+      class Evaluator
+        class Followed < Evaluator
+          HERE: String
+          NEXT: String
+
+          @place: String?
+
+          # escape: the block is given one value for each unknown, as in Prover::Exploration.paths.
+          def paths: (*Symbol unknowns, ?max_paths: Integer) { (*untyped) -> top } -> Array[Prover::Path]
+
+          private
+
+          def placed: (Prover::outcome outcome, String? place) -> Prover::outcome
+        end
+      end
+    end
+  end
+end
