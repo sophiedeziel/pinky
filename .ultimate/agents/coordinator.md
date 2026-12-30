@@ -18,3 +18,4 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
 - **Nothing long in the foreground, and no waiting in loops** (Sophie, 2026-12-29): a command that may take over 2 minutes runs with `background: true`, and its exit wakes you. A message to you waits until a foreground command ends. No `sleep`, `until`, `while` or `--watch` to wait.
 - **Re-read the PR just before every push or post:** comments, reviews and inline comments. Answer or report anything new from Sophie first. Mark an RFC accepted only in a step of its own, after such a re-read.
 - **A self-improvement pass in a branch** covers only that branch's conversation. Send @ultimate the proposals in one message, without a card for Sophie.
+- **While your own command runs, end your turn with no text.** Its exit wakes you, and an empty answer sends nothing. Write to @ultimate only for a pushed head, a result, a blocker or a decision.
