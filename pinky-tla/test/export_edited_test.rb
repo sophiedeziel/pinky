@@ -104,6 +104,29 @@ class ExportEditedTest < Minitest::Test
     end
   end
 
+  def test_what_can_not_be_read_or_found_is_named
+    real_java
+    desk
+    modules = @apps.map { |name| Object.const_get(name) }
+    export = -> { TLA::Export.of(Desk.const_get(:Till), modules, folder: @folder, specs: ["spec"]) }
+    { "tla" => "Passes.tla", "cfg" => "Passes.cfg" }.each_value do |file|
+      text = File.read(path("spec/#{file}"))
+      File.delete(path("spec/#{file}"))
+      File.symlink("nowhere", path("spec/#{file}"))
+      assert_no_answer(/spec\/#{file}/) { export.call }
+      File.delete(path("spec/#{file}"))
+      File.binwrite(path("spec/#{file}"), "\xFF#{text}")
+      assert_no_answer(/\Aspec\/#{file} isn't text in UTF-8/) { export.call }
+      File.write(path("spec/#{file}"), text)
+      File.chmod(0, path("spec/#{file}"))
+      assert_no_answer(/\APinky can't read spec\/#{file}: Permission denied/) { export.call } unless Process.uid.zero?
+      File.chmod(0o644, path("spec/#{file}"))
+    end
+    File.rename(path("spec/Passes.tla"), path("spec/passes.tla"))
+
+    assert_equal ["spec/passes.tla isn't used: the spec of Passes has to be called Passes.tla, in that case."], export.call.notes
+  end
+
   def test_what_a_part_leaves_open_is_limited_only_by_its_own_rules
     real_java
     open = "[before EXCEPT ![pass_id].rides = any_rides, ![pass_id].left = any_left]"

@@ -56,6 +56,10 @@ module Pinky
         def self.notes(others, there, obstacle, beside)
           files = there.map { |name| beside.file(Export::Others.written(name)) }
           notes = others.nowhere.map { |flow| "#{flow} touches nothing of its own module, so no spec has it whole, and its own rules are checked in none." }
+          notes += others.names.filter_map do |name|
+            file = beside.misnamed(Export::Others.written(name)) unless there.include?(name)
+            "#{file} isn't used: the spec of #{name} has to be called #{Export::Others.written(name)}.tla, in that case." if file
+          end
           return notes unless obstacle
 
           ["NOT CONNECTED to #{files.join(", ")}: #{obstacle}. Pinky can't work that out yet (#186), and refuses the",

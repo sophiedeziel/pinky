@@ -51,10 +51,10 @@ module Pinky
             changing = @flows.select do |flow|
               flow.parts.map(&:operation).any? { |one| one.verb != :reads && holds?(home, one.aggregate) && [home, *specs].include?(Others.home(one.aggregate)) }
             end
-            half = changing.find { |flow| !Others.touched(flow).all? { |kind| holds?(home, kind) } }
+            half, *more = changing.reject { |flow| Others.touched(flow).all? { |kind| holds?(home, kind) } }
             if half
               absent = Others.touched(half).reject { |kind| holds?(home, kind) }
-              return "#{half} changes records that #{spec} has, and also uses #{absent.join(" and ")}, which it doesn't have"
+              return "#{half} changes records that #{spec} has, and also uses #{absent.join(" and ")}, which it doesn't have#{". So do #{more.join(", ")}, each with records of its own" if more.any?}"
             end
 
             far = changing.find { |flow| ![home, *specs].include?(Others.home(flow)) }

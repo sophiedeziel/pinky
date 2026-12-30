@@ -83,6 +83,12 @@ class ExportBesideTest < Minitest::Test
     assert_nil half.obstacle([]), "with no spec there, there is nothing to connect to"
   end
 
+  def test_every_flow_that_is_only_half_there_is_named
+    shop = SHOP.sub("exposes :gift", "exposes :gift, :give").sub(/^end$/) { "  class Give < Pinky::Flow\n    part MakeReceipt\n    part Passes::SellPass\n  end\nend" }
+
+    assert_equal "Shop::Gift changes records that this spec has, and also uses Shop::Receipt, which it doesn't have. So do Shop::Give, each with records of its own", others(APP + shop, "Desk::Till").obstacle(["Passes"])
+  end
+
   # Kiosk sells passes and has nothing else. Desk has all of its flow, and no spec to compare it with.
   def test_a_flow_of_a_module_that_the_spec_does_not_use
     kiosk = "module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"

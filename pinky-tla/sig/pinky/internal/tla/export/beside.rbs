@@ -11,7 +11,11 @@ module Pinky
           def values: (String name) -> Settings
           def read: [T] (Array[String] names, ?Hash[String, String] more) { (String path) -> T } -> Hash[String, T]
 
+          def misnamed: (String name) -> String?
+
           private
+
+          def text: (String file) -> String
 
           def theirs: (String text, String all) -> String
         end
