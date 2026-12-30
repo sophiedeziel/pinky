@@ -8,6 +8,8 @@ module Pinky
           @counts: Hash[String, Integer]
 
           def self.of: (Run run) -> Array[String]
+          def self.data: (Run run) -> Document::document
+          def calls: () -> Array[Document::document]
           def initialize: (Run run) -> void
           def lines: () -> Array[String]
 

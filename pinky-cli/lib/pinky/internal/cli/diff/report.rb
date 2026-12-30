@@ -6,7 +6,7 @@ module Pinky
   module Internal
     module CLI
       module Diff
-        # What `pnk diff` prints: what breaks a caller or claims less comes first, whichever module it is in, and the verdict
+        # What `pnk diff` prints, or its data for --json: what breaks a caller or claims less comes first, whichever module it is in, and the verdict
         # last, where a terminal leaves the reader.
         class Report
           # How many rules a change names before it counts the rest.
@@ -21,7 +21,24 @@ module Pinky
 
           def to_s = [heading, *moved_on, *sections, Contract::Comparison::GAP, verdict].join("\n\n")
 
+          # For --json. The changes are in the order of the report, and each has all its rules and its own next step.
+          def to_h
+            {
+              exit_code: @compared.code, error: nil, next: Document.told(verdict)[:next],
+              base: @compared.base, commit: @compared.commit, moved_on: moved_on&.then { |said| { shared: @compared.shared || nil, **Document.told(said) } },
+              changes: sorted.flatten.map { |change| change(change) }, not_shown: Contract::Comparison::GAP, compares: WRITTEN
+            }
+          end
+
           private
+
+          def change(change)
+            {
+              kind: change.kind, module: change.module, where: change.where, message: change.message,
+              related: change.related.map { |one| { module: one.module, on: "#{one.module}::#{one.rule.on}", kind: one.rule.kind, sentence: one.rule.sentence } },
+              next: change.next_step
+            }
+          end
 
           def heading = "Compared contracts/ with #{base}."
 
@@ -42,10 +59,8 @@ module Pinky
           end
 
           # The other changes are read module by module.
-          def sections
-            [@compared.of(:breaking), @compared.of(:weakening), @compared.of(:not_judged), *@compared.of(:shown, :compatible).group_by(&:module).values]
-              .reject(&:empty?).map { |changes| lines(changes).join("\n") }
-          end
+          def sorted = [@compared.of(:breaking), @compared.of(:weakening), @compared.of(:not_judged), *@compared.of(:shown, :compatible).group_by(&:module).values]
+          def sections = sorted.reject(&:empty?).map { |changes| lines(changes).join("\n") }
 
           # What several changes in a row have in common is said once, after the last of them.
           def lines(changes)

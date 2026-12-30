@@ -1,0 +1,23 @@
+module Pinky
+  module Internal
+    module CLI
+      module Document
+        # escape: a document holds texts, numbers, lists and other documents, at any depth.
+        type document = Hash[Symbol, untyped]
+        type told = { message: String?, next: String? }
+
+        FORMAT: Integer
+        OPTION: String
+
+        def self.asked: (Array[String] arguments) -> Array[String]?
+        def self.print: (String command) { () -> document } -> Integer
+        def self.told: (String? text) -> told
+        private def self.apart: () { (IO out) -> Integer } -> Integer
+        private def self.answer: (String command) { () -> document } -> document
+        private def self.failed: (String command, String text) -> document
+        # escape: the same.
+        private def self.plain: (untyped value) -> untyped
+      end
+    end
+  end
+end

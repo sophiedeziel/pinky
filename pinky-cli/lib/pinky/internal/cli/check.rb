@@ -55,10 +55,17 @@ module Pinky
 
         # Returns the exit code.
         def self.run(arguments)
-          if arguments.include?("--json")
-            raise Failure.new("pnk check --json isn't built yet.", "run pnk check without it, and read the report or the exit code.")
-          end
+          asked = Document.asked(arguments)
+          return Document.print("check") { Facts.new(judge(asked)).to_h } if asked
 
+          verdict = judge(arguments)
+          puts short(Report.new(verdict).to_s)
+          warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
+          verdict.code
+        end
+
+        # Checks the app, and writes what a check that passes writes.
+        def self.judge(arguments)
           name, *rest = arguments
           if rest.any? || name&.start_with?("-")
             raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
@@ -86,10 +93,9 @@ module Pinky
           verdict = Verdict.new(checks, unloaded)
           signatures&.update(verdict)
           contracts&.update(verdict)
-          puts short(Report.new(verdict).to_s)
-          warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
-          verdict.code
+          verdict
         end
+        private_class_method :judge
 
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = text.gsub("#{App.folder}/", "")
@@ -184,5 +190,6 @@ require_relative "check/progress"
 require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
+require_relative "check/facts"
 require_relative "check/signature_files"
 require_relative "check/contract_files"

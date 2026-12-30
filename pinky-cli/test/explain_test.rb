@@ -243,8 +243,7 @@ class ExplainTest < Minitest::Test
 
   def test_there_is_no_answer
     app("template")
-    [[["Pases"], /has no module Pases\. Did you mean Passes\?\nNext: write one of Passes, or pnk explain for all of them\./], [%w[Passes Passes], /takes the name of one module/],
-     [["--json"], /\Apnk explain --json isn't built yet\./]].each do |asked, words|
+    [[["Pases"], /has no module Pases\. Did you mean Passes\?\nNext: write one of Passes, or pnk explain for all of them\./], [%w[Passes Passes], /takes the name of one module/]].each do |asked, words|
       out, err, code = explain(*asked)
 
       assert_equal [2, ""], [code, out]

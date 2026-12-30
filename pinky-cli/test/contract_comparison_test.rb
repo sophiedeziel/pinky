@@ -260,7 +260,11 @@ class ContractComparisonTest < Minitest::Test
     assert_equal %i[breaking not_judged], kinds(between(two, one))
     assert_equal %i[not_judged], kinds(between(one, two))
     assert_includes between(two, one).map(&:message), "its part Quotes::Lookup is gone"
-    assert_includes between(twice, two).map(&:message), "its part Quotes::Lookup (2) is gone"
+    # No file tells which of the two it is.
+    assert_includes between(twice, two).map(&:message), "one of its 2 parts Quotes::Lookup is gone"
+    thrice = two.with(parts: [two.parts.first, *twice.parts])
+    assert_includes between(thrice, two).map(&:message), "2 of its 3 parts Quotes::Lookup are gone"
+    assert_includes between(twice, one).map(&:message), "its 2 parts Quotes::Lookup are gone"
     assert_equal %i[breaking not_judged], kinds(between(two, two.with(parts: [two.parts.first.with(operation: "Quotes::Find"), two.parts.last])))
   end
 
@@ -277,7 +281,7 @@ class ContractComparisonTest < Minitest::Test
     flow = place(kind: "flow", parts: %w[Stock::Hold Stock::Take Stock::Hold].map { |name| Contract::Part.new(operation: name, takes: [], refusals: []) })
     changes = between(flow, place)
 
-    assert_equal ["its part Stock::Hold is gone", "its part Stock::Take is gone", "its part Stock::Hold (2) is gone"],
+    assert_equal ["its 2 parts Stock::Hold are gone", "its part Stock::Take is gone"],
                  changes.select { |change| change.kind == :breaking }.map(&:message)
     assert_equal ["it was a flow, and is now an operation: the same call may now mean something else"], changes.reject { |change| change.kind == :breaking }.map(&:message)
     # With no part in the file, it still says that the call changed.

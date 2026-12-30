@@ -9,6 +9,9 @@ module Pinky
         class Calls
           def self.of(run) = new(run).lines
 
+          # The same calls as data, beside those lines.
+          def self.data(run) = { text: of(run), calls: new(run).calls }
+
           def initialize(run)
             @run = run
             @names = {}
@@ -23,6 +26,16 @@ module Pinky
               # The last call is the one that goes wrong, so it creates nothing.
               made = created(called) if at < @run.steps.size - 1
               "#{at + 1}. #{home}.#{Names.snake(own)}(#{given})#{" # creates #{made.join(" and ")}" if made&.any?}#{missing(step)}"
+            end
+          end
+
+          # An id is what an earlier call created, by the name that it has here.
+          def calls
+            @run.steps.each_with_index.map do |step, at|
+              called = step.operation
+              home, _, own = called.name.to_s.rpartition("::")
+              input = step.values.transform_values { |value| value.is_a?(Id) ? { id: written(value) } : value }
+              { call: "#{home}.#{Names.snake(own)}", input:, creates: at < @run.steps.size - 1 ? created(called) : [] }
             end
           end
 
