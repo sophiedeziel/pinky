@@ -366,6 +366,21 @@ class ContentsTest < Minitest::Test
     assert_match(/\ASpec takes it for granted, so nothing checks it/, there.reason)
     ours = extended.call("RidesRequirements", false).items.find { |one| one.unit == "Rides" && one.name == "Calm" }
     assert_equal [[:spec], nil], [ours.uses, ours.reason]
+
+    # RidesShared, which Rides extends, can bring them in, and what it says itself is the spec's own.
+    shared = lambda do |spec, extends: [], definitions: []|
+      file = spec.modules["RidesShared"]
+      spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances: []), "RidesShared" => file.with(extends: file.extends + extends, definitions: file.definitions + definitions)))
+    end
+    found = contents("Assumes_its_own", "Calm", required: %w[Few Steady]) do |spec|
+      shared.call(from_requirements(as_spec(spec, "Assumes_its_own"), "Steady", "Calm", instances: []), extends: ["RidesRequirements"])
+    end
+    assert_equal ["RidesRequirements", %i[spec run_rule]], item(found, "Calm").then { |one| [one.unit, one.uses] }
+    found = contents("Assumes_its_own", "Calm") do |spec|
+      calm = Catalogue.spec.modules["RidesRequirements"].definitions.find { |one| one.name == "Steady" }.with(name: "Calm")
+      shared.call(change(as_spec(spec, "Assumes_its_own")) { |one| one unless one.name == "Calm" }, definitions: [calm])
+    end
+    assert_equal ["RidesShared", [:spec], nil], item(found, "Calm").then { |one| [one.unit, one.uses, one.reason] }
   end
 
   # Only the Outside of Rides says what is outside the app.
