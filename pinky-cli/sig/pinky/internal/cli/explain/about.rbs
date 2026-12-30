@@ -5,12 +5,14 @@ module Pinky
         class About
           type called = singleton(Operation) | singleton(Flow) | singleton(Listing)
 
-          class Told < Data
+          class Refusal < Data
             attr_reader code: Symbol
-            attr_reader condition: String
+            attr_reader conditions: Array[String]
             attr_reader next: String?
+            attr_reader missing: String?
 
-            def self.new: (code: Symbol, condition: String, next: String?) -> instance
+            def self.new: (code: Symbol, ?conditions: Array[String], ?next: String?, ?missing: String?) -> instance
+            def initialize: (code: Symbol, ?conditions: Array[String], ?next: String?, ?missing: String?) -> void
           end
 
           TYPES: Hash[String, String]
@@ -21,6 +23,8 @@ module Pinky
           @contract: Contract
 
           def initialize: (Pinky::Module mod, Check::Checked check) -> void
+          def to_s: () -> String
+          def to_h: () -> Document::document
 
           private
 
@@ -30,6 +34,11 @@ module Pinky
           def levels: () -> String
           def own_rules: () -> Array[Levels::Guarantee]
           def calls: (String to) -> Array[String]
+          def called: (Contract::Call call) -> called
+          def described: (Contract::Call call) -> Document::document
+          def part: (Contract::Part recorded, singleton(Operation) operation) -> Document::document
+          def from: (Contract::Taken? taken) -> Document::document?
+          def machines: () -> Array[Document::document]
           def call: (Contract::Call call) -> String
           def does: (called called) -> String
           def typed: (Contract::Field field) -> String
@@ -37,8 +46,10 @@ module Pinky
           def sources: (Contract::Call call, singleton(Flow) flow) -> Hash[String, String]
           def parts: (Contract::Call call, called called) -> Array[String]
           def refusals: (Contract::Call call, called called) -> Array[String]
-          def refused: (singleton(Operation) operation, Array[String] own) -> Array[String]
-          def status_guard: (singleton(Operation) operation) -> Array[Told]
+          def all_refusals: (Contract::Call call, called called) -> Array[[Integer?, Refusal]]
+          def refused: (Refusal refusal) -> String
+          def of_operation: (singleton(Operation) operation, Array[String] own) -> Array[Refusal]
+          def status_guard: (singleton(Operation) operation) -> Array[Refusal]
           def advice: (String? text) -> String
           def statuses: () -> Array[String]
           def rules: () -> Array[String]

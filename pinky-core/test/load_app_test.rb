@@ -329,9 +329,26 @@ class LoadAppTest < Minitest::Test
 
   def test_a_module_s_file_that_names_a_kind
     ferry
-    module_file "Passes", "  KINDS = [Pass]\n"
+    module_file "Passes", "  puts Pass\n"
     out = assert_refused(%r{app/passes\.rb names Passes::Pass, which isn't loaded yet\.}, "take what needs it out of app/passes.rb")
     assert_includes out, "Loaded before it: nothing."
+  end
+
+  # The advice is followed, and the app then loads (tickoff, #291).
+  def test_a_constant_of_the_module_s_file_that_names_a_class_becomes_a_method
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    { "[Pass]" => "Pass", "[\n    PassIssued\n  ].freeze" => "PassIssued" }.each do |value, name|
+      module_file "Passes", "#{exposes}  KINDS = #{value}\n"
+      assert_refused(%r{app/passes\.rb names Passes::#{name}, which isn't loaded yet\.},
+                     "Next: write KINDS as a method there: def self.kinds. A constant there can't name #{name}, which loads later. " \
+                     "Every class of the module then calls Passes.kinds.\n", **SHIPPED_PRISM)
+      module_file "Passes", "#{exposes}  def self.kinds = #{value}\n"
+      assert_equal "1\n", run_app("p Passes.kinds.size")
+    end
+    # Nothing under app/ defines it, so a method wouldn't find it either.
+    module_file "Passes", "#{exposes}  KINDS = [Nope]\n"
+    assert_refused(/names Passes::Nope/, "take what needs it out of app/passes.rb", **SHIPPED_PRISM)
   end
 
   # Each `Next:` is followed, and the app then loads (#106).
@@ -361,7 +378,7 @@ class LoadAppTest < Minitest::Test
     exposes = "  exposes :issue, :show_pass\n"
     void = "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
     zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
-    { "[Pass].freeze" => "Pass, which loads", "{ PassIssued => Pass }" => "PassIssued and Pass, which load" }.each do |value, names|
+    { "[Pass].freeze" => "Pass, which loads", "[1].map { Pass }" => "Pass, which loads", "{ PassIssued => Pass }" => "PassIssued and Pass, which load" }.each do |value, names|
       module_file "Passes", exposes
       open_module "app/passes/operations/void.rb", "Passes", void
       open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\n#{zone}"
@@ -391,11 +408,13 @@ class LoadAppTest < Minitest::Test
     assert_equal "1\n", run_app("p Passes.show_pass(pass_id: Passes.issue(rides: 5).value[:pass_id]).value[:rides_left]")
   end
 
-  # A lambda looks Pass up when it is called, and neither Integer nor a text is a class of the module.
+  # A block that is kept looks Pass up when it is called (storefront, #291), ::Pass is outside the module, and neither Integer nor a text is a class of the module.
   def test_a_shared_constant_that_names_no_class_while_loading_still_moves
     ferry
+    write "lib/pass.rb", "class Pass\nend\n"
+    write "app/limits.rb", "require_relative \"../lib/pass\"\nmodule Limits\nend\n"
     open_module "app/passes/operations/void.rb", "Passes", "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
-    ["-> { Pass }", "[Integer, \"Pass\"]"].each do |value|
+    ["-> { Pass }", "[Integer, \"Pass\"]", "[::Pass]", "lambda { Pass }", "proc { Pass }", "Proc.new { Pass }", "Hash.new { |h, k| h[k] = Pass }"].each do |value|
       module_file "Passes", "  exposes :issue, :show_pass\n"
       open_module "app/passes/operations/zone.rb", "Passes", "MOST = #{value}\nclass Zone < Pinky::Operation\n  reads Pass\nend\n"
       assert_refused(/names Passes::Void::MOST/, "Next: move MOST from app/passes/operations/zone.rb to the module's file")
@@ -775,5 +794,43 @@ class LoadAppTest < Minitest::Test
 
     write "app/passes/operations/\u00e9t\u00e9.rb", ""
     assert_refused(%r{\Aapp/passes/operations/\u00e9t\u00e9\.rb doesn't define }, /or remove the file/, env:)
+  end
+
+  # events.rb reads it, so the event isn't loaded yet and only its text says that it is one (storefront, #291).
+  def test_a_shared_constant_that_names_an_event_not_loaded_yet_becomes_a_method
+    ferry
+    events = File.read(File.join(@folder, "app/passes/events.rb"))
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    write "app/passes/events.rb", events.sub("module Passes\n", "module Passes\n  MINE = MOST\n")
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = [PassIssued]\n#{zone}"
+    assert_refused(/names Passes::MOST/, "def self.most. A constant there can't name PassIssued, which loads later. Every class of the module then calls Passes.most, " \
+                                         "but only in code that a call runs, such as decide, since PassIssued isn't loaded yet here either.\n", **SHIPPED_PRISM)
+
+    write "app/passes/events.rb", events
+    module_file "Passes", "  exposes :issue, :show_pass\n  def self.most = [PassIssued]\n"
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    assert_equal "1\n", run_app("p Passes.most.size")
+  end
+
+  def test_of_several_values_only_the_one_that_names_a_class_becomes_a_method
+    ferry
+    exposes = "  exposes :issue, :show_pass\n"
+    zone = "class Zone < Pinky::Operation\n  reads Pass\nend\n"
+    void = "class Void < Pinky::Operation\n  MINE = MOST\n  reads Pass\nend\n"
+    open_module "app/passes/operations/yard.rb", "Passes", "class Yard < Pinky::Operation\n  MOST = [Pass]\n  reads Pass\nend\n"
+    open_module "app/passes/operations/zone.rb", "Passes", "MOST = 9\n#{zone}"
+    open_module "app/passes/operations/void.rb", "Passes", void
+    shared = "ove one to the module's file, app/passes.rb. Every class of the module then finds it as MOST. " \
+             "If that one names Pass, write it as a method there instead, def self.most, and call Passes.most.\n"
+    assert_refused(/names Passes::Void::MOST/, "above the line that reads it. To share one, m#{shared}", **SHIPPED_PRISM)
+
+    # Read by the module's own file, where a value of its own is the shared one.
+    open_module "app/passes/operations/void.rb", "Passes", void.sub("  MINE = MOST\n", "")
+    module_file "Passes", "#{exposes}  LEAST = MOST\n"
+    assert_refused(/app\/passes\.rb names Passes::MOST/, "each assign one. Then m#{shared}", **SHIPPED_PRISM)
+
+    open_module "app/passes/operations/zone.rb", "Passes", zone
+    module_file "Passes", "#{exposes}  MOST = 9\n  LEAST = MOST\n"
+    run_app
   end
 end

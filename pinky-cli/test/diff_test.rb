@@ -129,6 +129,95 @@ class DiffTest < Minitest::Test
     contract(name: "Shop", rules: []).with(calls: [call])
   end
 
+  # What --json prints: one document, all of standard output, with the exit code in it.
+  def document(expected, *arguments, **)
+    out, err, code = pnk_diff(*arguments, **)
+    assert_equal expected, code, out + err
+    assert_equal 1, out.lines.size, out
+    refute_match(/Next: /, out)
+    assert_empty err unless expected == 2
+    found = JSON.parse(out)
+    assert_equal [1, "diff", code], found.values_at("format", "command", "exit_code")
+    [found, err]
+  end
+
+  # RFC 0008, "The command line". The report names three rules, and a program gets all of them.
+  def test_a_document_has_each_change_with_all_its_rules_and_its_next_step
+    base = git("rev-parse", "HEAD").strip
+    [%w[main --json], %w[--json main]].each do |arguments|
+      found, = document(0, *arguments)
+      assert_equal ["main", base, nil, nil, nil, []], found.values_at("base", "commit", "error", "next", "moved_on", "changes")
+      assert_equal [Contract::Comparison::GAP, WRITTEN], found.values_at("not_shown", "compares")
+    end
+
+    guard = Contract::Guard.new(operation: "Passes::UseRides", sentence: "enough", refusal: "not_enough", statuses: nil)
+    rules = %w[a b c d].map { |sentence| rule(sentence).with(refusal: "not_enough") }
+    guarded = contract(rules:).then { |one| one.with(calls: [one.calls[0].with(guards: [guard], refusals: %w[invalid_input not_enough])]) }
+    save(guarded)
+    commit("a guard")
+    save(contract(rules:, constants: { "MOST" => "9" }, min: 2))
+    found, = document(1, "main", "--json")
+    kinds = found["changes"].map { |change| change["kind"] }
+    assert_equal kinds.sort_by { |kind| %w[breaking weakening not_judged shown compatible].index(kind) }, kinds
+    assert_includes kinds, "breaking"
+    assert_equal "make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.", found["next"].sub(" and that each weakening is meant", "")
+    gone = found["changes"].find { |change| change["related"].any? }
+    assert_equal(%w[a b c d].map { |sentence| { "module" => "Passes", "on" => "Passes::Pass", "kind" => "invariant", "sentence" => sentence } }, gone["related"])
+    assert_equal ["Passes", "Passes: use_rides"], found["changes"].find { |change| change["message"].include?("had min: 1") }.values_at("module", "where")
+  end
+
+  # The order of the report: what breaks comes first, also when a module before it has only something to show.
+  def test_a_document_has_what_breaks_first_whichever_module_it_is_in
+    save(contract(name: "Aboard"))
+    commit("two modules")
+    save(contract(name: "Aboard", constants: { "MOST" => "9" }))
+    save(contract(min: 2))
+    found, = document(1, "main", "--json")
+
+    assert_equal [%w[breaking Passes], %w[shown Aboard]], found["changes"].map { |change| change.values_at("kind", "module") }.first(2)
+  end
+
+  def test_a_document_has_the_next_step_of_a_change_and_no_document_has_it_in_its_message
+    save(flow(%w[Look Tax], price: 1, rate: 2))
+    commit("a source")
+    save(flow(%w[Look Tax New], price: 3, rate: 1))
+    found, = document(1, "main", "--json")
+    price, rate = %w[price rate].map { |name| found["changes"].find { |change| change["message"].include?("takes #{name} ") } }
+
+    assert_match(/\Aif Shop::Look still answers price, .*:another_name\./, price["next"])
+    assert_match(/\Amake sure that every caller still means/, rate["next"])
+    assert_nil found["changes"].find { |change| change["kind"] == "not_judged" }["next"]
+  end
+
+  def test_a_document_says_when_the_base_moved_on
+    shared = git("rev-parse", "HEAD").strip
+    git("checkout", "-q", "-b", "mine")
+    git("checkout", "-q", "main")
+    git("commit", "-q", "--allow-empty", "-m", "more")
+    git("checkout", "-q", "mine")
+    moved = document(0, "main", "--json").first["moved_on"]
+    assert_equal shared, moved["shared"]
+    assert_match(/\Amain has commits that the current one doesn't have\./, moved["message"])
+    assert_match(/run bundle exec pnk diff \$\(git merge-base main HEAD\)\z/, moved["next"])
+
+    git("checkout", "-q", "--orphan", "alone")
+    git("commit", "-q", "-m", "alone")
+    moved = document(0, "main", "--json").first["moved_on"]
+    assert_nil moved["shared"]
+    assert_match(/have no commit in common/, moved["message"])
+  end
+
+  # The words are on standard error too, as without --json.
+  def test_no_answer_is_a_document_too
+    [[%w[--json], "pnk diff takes one commit to compare with."], [%w[main --json --json], "pnk diff takes one commit to compare with."],
+     [%w[nope --json], "Git knows no commit nope here."], [%w[main --ratchet --json], "pnk diff --ratchet isn't built yet."]].each do |arguments, words|
+      found, err = document(2, *arguments)
+      assert_equal words, found["error"]
+      refute_nil found["next"]
+      assert_equal "#{words}\nNext: #{found["next"]}\n", err
+    end
+  end
+
   # RFC 0023. The commit has a file of format 1, which says nothing of inputs that were left out.
   def test_a_call_that_is_tried_in_part_against_a_file_of_format_1_and_then_of_format_2
     assert_equal 1, JSON.parse(File.read("#{@app}/#{PASSES}"))["format"]
@@ -203,7 +292,7 @@ class DiffTest < Minitest::Test
     ["HEAD^{/one..two}", "main@{0}^{/one..two}"].each { |base| says(0, /^No contract differs/, base) }
     ["--output=#{@app}/written", "-h", "--all", "", "--"].each { |base| says(2, /\Apnk diff takes one commit to compare with\.$/, base) }
     [[], %w[main main]].each { |arguments| says(2, /\Apnk diff takes one commit/, *arguments) }
-    %w[--json --ratchet].each { |later| says(2, /\Apnk diff #{later} isn't built yet\.$/, "main", later) }
+    says(2, /\Apnk diff --ratchet isn't built yet\.$/, "main", "--ratchet")
     refute_path_exists "#{@app}/written"
   end
 

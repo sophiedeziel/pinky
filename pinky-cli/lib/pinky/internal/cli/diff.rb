@@ -22,6 +22,9 @@ module Pinky
 
         # Returns the exit code.
         def self.run(arguments)
+          asked = Document.asked(arguments)
+          return Document.print("diff") { Report.new(compare(read(asked))).to_h } if asked
+
           compared = compare(read(arguments))
           puts Report.new(compared).to_s
           compared.code
@@ -32,8 +35,7 @@ module Pinky
 
         # The commit to compare with. One that starts with - would be an option to Git.
         def self.read(arguments)
-          later = arguments.find { |argument| %w[--json --ratchet].include?(argument) }
-          raise Failure.new("pnk diff #{later} isn't built yet.", "run pnk diff without it, and read the report or the exit code.") if later
+          raise Failure.new("pnk diff --ratchet isn't built yet.", "run pnk diff without it, and read the report or the exit code.") if arguments.include?("--ratchet")
 
           base, *more = arguments
           raise Failure.new("pnk diff takes one commit to compare with.", USAGE) if base.nil? || more.any? || base.empty? || base.start_with?("-")

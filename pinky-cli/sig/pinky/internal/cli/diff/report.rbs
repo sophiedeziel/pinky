@@ -10,12 +10,15 @@ module Pinky
 
           def initialize: (Compared compared) -> void
           def to_s: () -> String
+          def to_h: () -> Document::document
 
           private
 
+          def change: (Contract::Comparison::Change change) -> Document::document
           def heading: () -> String
           def base: () -> String
           def moved_on: () -> String?
+          def sorted: () -> Array[Array[Contract::Comparison::Change]]
           def sections: () -> Array[String]
           def lines: (Array[Contract::Comparison::Change] changes) -> Array[String]
           def rules: (Array[Contract::Comparison::Related] related, Integer changes) -> String

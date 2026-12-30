@@ -1,0 +1,40 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Limits
+          class Unread < StandardError
+            attr_reader line: Integer
+
+            def initialize: (String what, Integer line) -> void
+          end
+
+          # A number, and whether the code allows it.
+          type difference = [Integer, bool]
+
+          COMPARES: Array[String]
+
+          @evaluator: Evaluator
+          @text: Contents::Text
+          @root: Spec::Unit
+
+          def initialize: (Evaluator evaluator, Contents::Text text, Spec::Unit root) -> void
+          def of_set: (Spec::Expression set, Field field) -> difference?
+          def of_conditions: (Array[Spec::Expression] conditions, String name, Field field) -> difference?
+          def members: (Spec::Expression set) -> Array[Evaluator::Values::value]
+          def group: (Spec::Expression expression) -> Evaluator::Values::Group
+          def truth: (Spec::Expression expression, ?before: Evaluator::state, ?given: Evaluator::state) -> bool
+
+          private
+
+          def value: (Spec::Expression expression, ?before: Evaluator::state, ?given: Evaluator::state) -> Evaluator::Values::value
+          def differ: (Field field, Array[Integer] edges) { (Integer) -> bool } -> difference?
+          def edges: (Spec::Expression expression, String? name) -> Array[Integer]
+          def about?: (Spec::Expression expression, String? name) -> bool
+          def named_set?: (Spec::Expression expression) -> bool
+          def called: (Spec::Expression expression) -> Spec::Expression
+        end
+      end
+    end
+  end
+end

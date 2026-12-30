@@ -262,6 +262,66 @@ class PnkExportTest < Minitest::Test
 
     assert_equal ["", 0], [err, code]
     assert_match(/\ACreated /, out)
+    refute_includes out, "couldn't remove"
+  end
+
+  # Runs an export in which `code` runs right after the file of this type got its name.
+  def once_made(type, code)
+    meanwhile("File.singleton_class.prepend(Module.new { def link(from, to) = super.tap { (#{code}) if to.end_with?('.#{type}') } })", "export", "tla", "Passes::Pass")
+  end
+
+  # "Created" is only said of files that are there (found by chirp on #339).
+  def test_a_spec_that_is_removed_while_the_export_runs_is_not_called_created
+    both = "spec/Passes.tla and spec/Passes.cfg"
+    { ["cfg", "FileUtils.rm_rf('spec')"] => both, ["cfg", "File.rename('spec', 'moved')"] => both, ["cfg", "File.unlink(to)"] => "spec/Passes.cfg",
+      ["tla", "FileUtils.rm_rf('spec')"] => "", ["cfg", "FileUtils.rm_rf('spec'); File.write('spec', 'mine')"] => both }.each do |(type, code), gone|
+      out, err, status = once_made(type, code)
+
+      assert_equal ["", 2], [out, status], code
+      assert_match(/\AThe spec can't be written: No such file or directory.*#{Regexp.escape(gone)}\./, err)
+      refute_includes err, "couldn't remove"
+      # What this run left there is named, and only that.
+      assert_equal files.include?("spec/Passes.tla"), err.include?("This run made spec/Passes.tla, and left it there.")
+      assert_equal files.include?("spec/Passes.tla"), err.include?("write both files elsewhere")
+      assert_equal 1, err.scan("Next: ").size
+    ensure
+      %w[spec moved].each { |one| FileUtils.rm_rf(path(one)) }
+    end
+  end
+
+  # Files in a folder that turned unreadable are still there (found by tickoff on #364).
+  def test_a_spec_in_a_folder_that_is_locked_while_the_export_runs_is_not_called_gone
+    skip "root can look in every folder" if Process.uid.zero?
+    out, err, code = once_made("cfg", "File.chmod(0o600, 'spec')")
+    File.chmod(0o755, path("spec"))
+
+    assert_equal ["", 0], [err, code]
+    assert_match(/\ACreated spec\/Passes\.tla and spec\/Passes\.cfg\./, out)
+    assert_equal ["spec/Passes.cfg", "spec/Passes.tla"], files
+
+    # What this run left there is named, also when nobody can look at it.
+    FileUtils.rm_r(path("spec"))
+    _, err, code = once_made("tla", "File.chmod(0o600, 'spec')")
+    File.chmod(0o755, path("spec"))
+    assert_equal [2, ["spec/Passes.tla"]], [code, files]
+    assert_match(/\AThe spec can't be written: Permission denied .*This run made spec\/Passes\.tla, and left it there\./, err)
+  end
+
+  # Whether a spec is there isn't known then, so it isn't said.
+  def test_a_folder_that_was_locked_before_the_export_says_so
+    skip "root can look in every folder" if Process.uid.zero?
+    Dir.mkdir(path("spec"))
+    [false, true].each do |there|
+      File.write(path("spec/Passes.tla"), "mine") if there
+      File.chmod(0o600, path("spec"))
+      out, err, code = pnk("export", "tla", "Passes::Pass")
+
+      assert_equal ["", 2], [out, code]
+      assert_match(/\AThe spec can't be written: Permission denied .*\nNext: correct that, and try again\.\n\z/, err)
+    ensure
+      File.chmod(0o755, path("spec"))
+    end
+    assert_equal [["spec/Passes.tla"], "mine"], [files, File.read(path("spec/Passes.tla"))]
   end
 
   # A run that was killed leaves its text, and no later run may be refused for it: each has a name of its own (#273).

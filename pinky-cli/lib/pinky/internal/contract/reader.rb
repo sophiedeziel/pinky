@@ -113,6 +113,8 @@ module Pinky
           wrong "#{field.name} has a min: above its max:" if field.min && field.max && field.min.to_i > field.max.to_i
           type = field.type == "Integer" ? Integer : String
           wrong "the input #{field.name} has a tried value that isn't #{field.type}" unless [*field.tried, *field.not_allowed].all?(type)
+          wrong "the input #{field.name} has a tried value that its limits don't allow" unless field.tried.to_a.all? { |value| field.allows?(value) }
+          wrong "the input #{field.name} was given more values than its limits allow" if field.given && field.min && field.max && field.given.to_i > field.max.to_i - field.min.to_i + 1
           wrong "the input #{field.name} has a value under not_allowed that its limits allow" if field.not_allowed&.any? { |value| field.allows?(value) }
 
           field
@@ -210,6 +212,7 @@ module Pinky
 
           inputs = bound(held, "inputs") if @format > 1
           check_limit(calls, linked, inputs) if inputs
+          check_tried(calls, linked) if covered == steps
           Search.new(steps:, per_kind: bound(held, "per_kind"), states: bound(held, "states"),
                      inputs:, values: text(held, "values"), exhausted:, steps_covered: covered, linked_in_part: linked)
         end
@@ -237,6 +240,15 @@ module Pinky
             next if inputs.any? { |input| input.type == "Pinky::Id" }
 
             wrong "#{name} says that it was tried in part, and had no more inputs than inputs: allows" if product(inputs.map { |input| input.given.to_i }) <= limit
+          end
+        end
+
+        # A search that covered every step made each call in part, so each of its fields has a value that was tried. One that
+        # stopped early may have stopped inside the call, or before it when only the proof made it: then nothing is under `tried`.
+        def check_tried(calls, linked)
+          [*calls.select(&:in_part), *linked.to_a].each do |call|
+            field = call.inputs.find { |input| input.given && input.tried.to_a.empty? }
+            wrong "the input #{field.name} of #{call.name} was given values, and none was tried" if field
           end
         end
 
