@@ -28,49 +28,40 @@ module Pinky
             @doubt = false
             @asked = []
             @met = []
-            @trouble = false
-          end
-
-          # A copy starts with what was found so far, and without the trouble.
-          def initialize_copy(from)
-            super
-            @reasons = @reasons.dup
-            @trouble = false
-          end
-
-          # Takes what a copy has found since.
-          def take(copy)
-            @reasons = copy.reasons
-            @seen, @doubt, @asked, @met = copy.found_so_far
+            @breaks = 0
           end
 
           # Whether some values got to it.
           def seen? = @seen
 
-          # Whether a path ended in anything but an answer that Z3 confirms. Its cause can be what else was asked on that path.
-          def trouble? = @trouble
+          # How many paths broke it.
+          attr_reader :breaks
+
+          # Whether a path on which it holds would say anything new.
+          def news?(asked, met) = !@seen || (asked - @asked).any? || (met - @met).any?
 
           # One path on which it `holds` or doesn't, with the premises that were asked and true there. The block says what breaks it, for the values
           # that take this path.
           def add(path, unknowns, holds, asked, met)
-            return if holds && @seen && (asked - @asked).empty? && (met - @met).empty?
+            return if holds && !news?(asked, met)
 
             model = found(path) or return
             # No real text is like that, so it shows nothing.
-            return @doubt = @trouble = true if holds && unknowns.any? { |one| one.unmade?(model, path.conditions) }
+            return @doubt = true if holds && unknowns.any? { |one| one.unmade?(model, path.conditions) }
 
             @seen = true
             @asked |= asked
             @met |= met
-            @reasons.concat(yield(model)) unless holds
+            return if holds
+
+            @breaks += 1
+            @reasons.concat(yield(model))
           end
 
           # One path that ended without an answer.
           def stop(path, outcome)
-            return unless found(path)
-
-            @trouble = true
-            @reasons << Said.outcome(outcome)
+            said = Said.outcome(outcome)
+            @reasons << said if !@reasons.include?(said) && found(path)
           end
 
           # Why it checks nothing, or nil when something shows that it does. Each of `walks` has the paths over free values, the limits of these and
@@ -96,10 +87,6 @@ module Pinky
           # What the block of a walk gives.
           def self.held(outcome) = outcome.value
 
-          protected
-
-          def found_so_far = [@seen, @doubt, @asked, @met]
-
           private
 
           # A premise that was never true, or that nothing got to.
@@ -113,7 +100,6 @@ module Pinky
             return if answer.is_a?(Prover::Unsatisfiable)
             return answer.model if answer.is_a?(Prover::Satisfiable)
 
-            @trouble = true
             @reasons << answer.message
             nil
           end

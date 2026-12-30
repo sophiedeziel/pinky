@@ -238,6 +238,16 @@ class EnsuresTest < Minitest::Test
     end
   end
 
+  # The operation is followed once, and what it leaves is made again for each check. What can't be made again leaves the row open.
+  def test_what_an_operation_stores_in_a_way_that_can_not_be_made_again_is_open
+    stores = ->(value) { { "aboard: sailing.aboard + event.passengers" => "aboard: #{value}" } }
+    row = board("premise", changes: stores.call("(sailing.aboard + 600) / event.passengers"))
+    assert_equal [:open, :untold], [row.status, row.checks_nothing]
+    assert_match(/Pinky can't follow it: it stores a number computed with div, in a way that Pinky can't work out again, at Crossings::Board/, row.reasons.join)
+    # Its twin divides by a number that the code knows.
+    assert_equal [:done, []], board("never_false", changes: stores.call("(sailing.aboard + event.passengers) / 3")).then { |one| [one.status, one.reasons] }
+  end
+
   # One walk serves everything that is asked of an operation, and each check says what it finds by itself.
   def test_one_walk_answers_each_check
     aboard = ->(state, step) { state.at(step.id).at("aboard") }
@@ -273,20 +283,51 @@ class EnsuresTest < Minitest::Test
     end
   end
 
-  def test_a_text_that_can_not_exist_is_trouble_and_a_copy_starts_without_it
-    path = Pinky::Internal::Prover::Path.new(unknowns: [], conditions: [], outcome: nil)
-    unmade = Object.new.tap { |one| one.define_singleton_method(:unmade?) { |*| true } }
-    Pinky::Internal::Prover::Solver.open do |solver|
-      tally = TLA::Conformance::Tally.new(solver, [])
-      tally.add(path, [unmade], true, [], [])
-      assert_equal [true, false], [tally.trouble?, tally.seen?]
-      refute tally.dup.trouble?
-    end
+  BOARDED = "[Boarded.new(passengers: input.passengers)]"
+  # Two paths that leave the same state: the first is the one where this holds.
+  def self.split(condition) = { BOARDED => "#{condition} ? #{BOARDED} : #{BOARDED}" }
+  SPLIT = split("input.passengers > 10").freeze
+
+  def passengers(step) = step.values.fetch(:passengers)
+
+  # What the operation leaves is asked about once, and still on every path that leaves it.
+  def test_each_path_that_leaves_the_same_state_counts
+    all, = follow(->(step) { passengers(step) > 5 }, changes: SPLIT)
+    assert_match(/breaks it, .*input passengers [1-5],/, all[0].reasons.fetch(0))
+    # A premise that only the second path meets.
+    assert_equal [:done, nil], board("premise", changes: EnsuresTest.split("input.passengers < 3")).then { |row| [row.status, row.checks_nothing] }
+  end
+
+  def test_one_example_for_each_status_and_all_that_goes_wrong
+    both = SPLIT.merge("on Boarded, from: :boarding" => "on Boarded, from: :boarding\n      on Boarded, from: :departed")
+    assert_equal 1, follow(->(step) { passengers(step) > 20 }, changes: SPLIT).first.fetch(0).reasons.size
+
+    # The first path breaks it, and on the second one it has no value.
+    all, = follow(->(step) { passengers(step) == 3 ? raise(TLA::Evaluator::Unevaluated.new("nothing", unit: "Crossings", line: 7)) : passengers(step) != 12 }, changes: SPLIT)
+    assert_match(/breaks it, .*input passengers 12/, all[0].reasons.join)
+    assert_includes all[0].reasons, "the spec has no value there: nothing, at Crossings.tla:7"
+
+    # A break in one status says nothing of another one.
+    all, = follow(->(step) { passengers(step) != (step.before.at(step.id).at("status") == "boarding" ? 12 : 3) }, changes: both)
+    assert_match(/input passengers 12, in the status boarding/, all[0].reasons.join)
+    assert_match(/input passengers 3, in the status departed/, all[0].reasons.join)
+  end
+
+  # Z3 is first asked about all the ways to break it at once. No answer to that doesn't rule them out.
+  def test_what_z3_leaves_open_about_all_the_ways_at_once_is_asked_of_each
+    all, = follow(->(step) { passengers(step) != 4 && passengers(step) * 3 != 1_234_577 }, unsettled: "1234577")
+    assert_match(/The solver can't settle the question/, all[0].reasons.join)
+    assert_match(/breaks it, .*input passengers 4/, all[0].reasons.join)
+  end
+
+  def test_every_check_hears_what_stops_the_operation
+    all, = follow(->(_) { true }, ->(_) { true }, changes: { "aboard: sailing.aboard + event.passengers" => "aboard: (sailing.aboard + 600) / event.passengers" })
+    all.each { |tally| assert_match(/it stores a number computed with div/, tally.reasons.join) }
   end
 
   # With `unsettled`, Z3 has no answer to a question that has this in it.
-  def follow(*checks, unsettled: nil)
-    operation = app(APP).last.const_get(:Board)
+  def follow(*checks, unsettled: nil, changes: {})
+    operation = app(APP, changes).last.const_get(:Board)
     Pinky::Internal::Prover::Solver.open do |solver|
       if unsettled
         ask = solver.method(:ask)

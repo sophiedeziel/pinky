@@ -1,0 +1,41 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Stored < Data
+          class Unkept < StandardError
+          end
+
+          # The unknown integers of a walk, by name.
+          type known = Hash[Symbol, Prover::SymbolicInteger]
+          # escape: its form, and then what that form needs: a term, two others, or the value itself.
+          type kept = Array[untyped]
+
+          READ: UnboundMethod
+          CLASS: UnboundMethod
+
+          attr_reader kind: kind
+          attr_reader fields: Hash[Symbol, kept]
+          attr_reader status: Symbol?
+
+          def self.new: (kind: kind, fields: Hash[Symbol, kept], status: Symbol?) -> instance
+          def self.of: (Aggregate state, known known) -> Stored
+          # escape: anything can be stored, and anything can be in it.
+          private def self.read: (untyped value, Symbol name) -> untyped
+          # escape: the same.
+          private def self.keep: (untyped value, Prover::Walk? walk) -> kept
+          private def self.check: (Prover::term term) -> bool
+
+          def again: (known known) -> Aggregate
+
+          private
+
+          # escape: what stands for a value answers as the value does.
+          def value: (kept kept, known known) -> untyped
+          # escape: the same.
+          def compute: (Prover::term term, known known) -> untyped
+        end
+      end
+    end
+  end
+end
