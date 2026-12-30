@@ -17,7 +17,8 @@ code does something else. **Pinky verifies the Ruby that runs in production.**
 It can do that because of how the code is structured. You write an app with a **DSL**, a small set of keywords in Ruby, and
 each keyword tells Pinky what a piece of code is for:
 
-- **A rule** says what must stay true. An `invariant`, for example, is a rule about stored data.
+- **A rule** is a business rule, such as an `invariant` about stored data. You write it once. The app validates it on every
+  call, and the search and the proof check the code against that same line.
 - **An operation** is the only way to change that data. Its **guards**, written with `requires`, say when a call may go ahead.
 - **`decide`** says what a call does, as a list of events. **`evolve`** says how each event changes the data.
 
