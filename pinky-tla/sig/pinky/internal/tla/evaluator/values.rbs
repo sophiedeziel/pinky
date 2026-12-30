@@ -56,7 +56,9 @@ module Pinky
             def self.distinct: (Array[value] values) -> Array[value]
             def self.endless: (String name) { (value) -> bool } -> Group
 
-            def initialize: (^() -> Array[value] list) { (value) -> bool } -> void
+            attr_reader known: Array[value]?
+
+            def initialize: (^() -> Array[value] list, ?Array[value]? known) { (value) -> bool } -> void
             def has?: (value value) -> bool
             def list: () -> Array[value]
             def union: (Group other) -> Group

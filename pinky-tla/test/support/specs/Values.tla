@@ -45,6 +45,15 @@ InNat(a) == a \in Nat
 InText(a) == a \in STRING
 FromTwo(a) == a \in Nat \ (0..1)
 Members(a, b) == {a, b, a}
+UnionWithin(s, t) == {} \subseteq (s \cup t)
+UnionInSubsets(s, t) == {} \in SUBSET (s \cup t)
+UnionInFunctions(s, t) == <<>> \in [{} -> s \cup t]
+UnionBoth(s, t) == {} \cap (s \cup t) = {}
+UnionWithout(s, t) == {} \ (s \cup t) = {}
+UnionMember(s, t) == (s \cup t) \in {}
+UnionField(s, t) == [a |-> 1] \in [b: s \cup t]
+UnionEndless(t) == {} \subseteq (Nat \cup t)
+UnionOfRange(a, b, t) == {} \subseteq ((a..b) \cup t)
 Every(s, a) == \A x \in s : x > a
 Some(s, a) == \E x \in s : x > a
 EachTrue(s) == \A x \in s : x
@@ -66,6 +75,11 @@ AllFunctions == [{1, 2} -> {3, 4}]
 AllRecords == [a: {1, 2}, b: {"x"}]
 Boards(f, a) == [f EXCEPT ![a].aboard = @ + 1, ![a].capacity = 9]
 Twice(f, a) == [f EXCEPT ![a] = @ + 1, ![a] = @ * 5]
+NestedAt(f, a) == [f EXCEPT ![a] = [@ EXCEPT !.aboard = @ + 1]]
+AtInLet(f, a) == [f EXCEPT ![a] = LET more == @ + 1 IN more * @]
+AtInQuantifier(f, a) == [f EXCEPT ![a] = IF \E x \in {1, 2} : x = @ THEN 7 ELSE 8]
+AtInFunction(f, a) == [f EXCEPT ![a] = [x \in {1} |-> @ + x][1]]
+AtInPath(f, g, a) == [f EXCEPT ![a] = [g EXCEPT ![@] = 9][@]]
 Fields(r, a) == [r EXCEPT !.aboard = a]
 Misspelled(r, a) == [r EXCEPT !.abord = a]
 Length(a) == Len(a)
@@ -97,6 +111,7 @@ Strong == SF_vars(Kept)
 Theirs == Other!UseRides_after(pass, 1, 1)
 UsesUnknown == Unknown
 Deep(a) == SharedMistake(a)
+FromTwoLevels(a) == Deepest(a) + 1
 
 \* Names that ValuesShared uses too, for a LET or a parameter of its own.
 listed == <<pass>>

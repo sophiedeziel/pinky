@@ -1,5 +1,5 @@
 ---- MODULE ValuesShared ----
-EXTENDS Integers
+EXTENDS Integers, ValuesDeepest
 VARIABLES sailing, pass
 Shared(a) == a + 100
 SharedMistake(a) == Shared(a) \div 0

@@ -11,6 +11,9 @@ class EvaluatorAgainstTLCTest < Minitest::Test
   NUMBERS = [-7, -1, 0, 1, 2, 5].freeze
   LARGEST = 2**31 - 1
 
+  # A set made of two others, where no member of it is asked for.
+  UNIONS = %w[UnionWithin UnionInSubsets UnionInFunctions UnionBoth UnionWithout UnionMember UnionField].freeze
+
   def calls
     pairs = NUMBERS.product(NUMBERS)
     truths = [true, false]
@@ -20,7 +23,7 @@ class EvaluatorAgainstTLCTest < Minitest::Test
     [
       *%w[Plus Minus Times Less More AtMost AtLeast Same Differs Case].product(pairs).map(&:flatten),
       *%w[Div Mod Guarded Skipped Unasked UnaskedToo].product(NUMBERS.product([1, 2, 3, 5])).map(&:flatten), *[0, -2].product(%w[Guarded Skipped Unasked]).map { |b, name| [name, 5, b] },
-      *%w[Taken Negative Let Nested InInt InNat FromTwo].product(NUMBERS), ["NoOther", 1], ["NoOther", 2],
+      *%w[Taken FromTwoLevels Negative Let Nested InInt InNat FromTwo].product(NUMBERS), ["NoOther", 1], ["NoOther", 2],
       *%w[And Or Implies Same Differs].product(truths.product(truths)).map(&:flatten), ["Not", true], ["Not", false],
       ["And", false, 1], ["Or", true, 1], ["Implies", false, 1], *truths.map { |one| ["If", one, 1, "a"] },
       *["", "a", "é b"].product(["", "a"]).map { |one, other| ["Same", one, other] }, ["Length", ""], ["Length", "é b"], ["InText", "a"],
@@ -31,7 +34,9 @@ class EvaluatorAgainstTLCTest < Minitest::Test
       *[record(capacity: 3, aboard: 0), record(capacity: 4, aboard: 0), record(capacity: 3, aboard: -1), record(capacity: 3), record(capacity: 3, aboard: 1, more: 1)].map { |one| ["Records", one] },
       *[map(1 => 0, 2 => 9), map(1 => 0), map(1 => 0, 2 => -1), map(1 => 0, 2 => 1, 3 => 1)].map { |one| ["Functions", one] },
       *[[0, 0], [0, 1], [0, 2], [1, 2], [2, 1], [3, 4], [4, 3], [0, 4]].flat_map { |a, b| [["Over", maps[a], maps[b]], ["Same", maps[a], maps[b]]] },
-      *maps.map { |one| ["Domain", one] }, ["Apply", maps[4], TWO], ["Apply", record(a: 1), "a"], ["Boards", map(ONE => boats[0], TWO => boats[1]), TWO], ["Twice", maps[2], 2], ["Fields", boats[0], 7]
+      *maps.map { |one| ["Domain", one] }, ["Apply", maps[4], TWO], ["Apply", record(a: 1), "a"], ["Boards", map(ONE => boats[0], TWO => boats[1]), TWO], ["Twice", maps[2], 2], ["Fields", boats[0], 7],
+      ["NestedAt", map(ONE => boats[0], TWO => boats[1]), TWO], *%w[AtInLet AtInQuantifier AtInFunction].product([map(1 => 1), map(1 => 3, 2 => 4)], [1]), ["AtInPath", map(1 => 2), map(1 => 5, 2 => 6), 1],
+      *UNIONS.product([set, set(1)], [set, set(1), set(2)]), ["UnionEndless", set("a")], ["UnionEndless", set(1)], ["UnionOfRange", 5, 2, set("a")], ["UnionOfRange", 1, 2, set(9)], ["InRange", "a", 5, 2]
     ]
   end
 
@@ -46,7 +51,9 @@ class EvaluatorAgainstTLCTest < Minitest::Test
     ["InInt", "a"] => [2158, "Attempted to check if the value:\n\"a\"\nis an element of Int."],
     ["InText", 1] => [2158, "Attempted to check if the value:\n1\nis an element of STRING."],
     ["Same", 1, "a"] => [nil, "Attempted to check equality of integer 1 with non-integer:\n\"a\""],
-    ["In", "a", [1]] => [nil, "Attempted to check equality of integer 1 with non-integer:\n\"a\""]
+    ["In", "a", [1]] => [nil, "Attempted to check equality of integer 1 with non-integer:\n\"a\""],
+    **UNIONS.to_h { |name| [[name, [1], ["a"]], [nil, "Attempted to check equality of integer 1 with non-integer:\n\"a\""]] },
+    ["UnionOfRange", 1, 2, ["a"]] => [nil, "Attempted to check if the value:\n\"a\"\nis in the integer interval 1..2"]
   }.freeze
 
   # Whether TLC refuses this for that reason. It is FALSE when TLC gives it a value, or another reason.
@@ -67,7 +74,7 @@ class EvaluatorAgainstTLCTest < Minitest::Test
       Moves == #{states.join("\n  \\/ ")}
       ====
     TLA
-    FileUtils.cp(%w[Values ValuesShared FormsPasses].map { |name| "#{SPECS}/#{name}.tla" }, @folder)
+    FileUtils.cp(FILES.map { |name| "#{SPECS}/#{name}.tla" }, @folder)
     config = write("Asked.cfg", "INIT Start\nNEXT Moves\nCHECK_DEADLOCK FALSE\nCONSTANTS\n  One = one\n  Two = two\n  Unknown = 0\n")
     result = TLA::TLC.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky")).check(path("Asked.tla"), config:, timeout: 120)
     result.messages.others.filter_map { |line| line.match(/\A<<(\d+|"step"|"kept"), (TRUE|FALSE)>>\z/)&.captures }

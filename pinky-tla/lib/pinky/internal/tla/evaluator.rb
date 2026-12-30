@@ -23,12 +23,17 @@ module Pinky
       #   a mistake in another one then shows only when that one comes first.
       # - The members of a set are of one kind, and so are two values that are compared. To TLC, an id is just unequal to 1.
       # - A set that is gone over has few members (Values::Group::MOST).
-      # - The empty set is within every set, also one made of two kinds, such as {1} \cup {"a"}. TLC lists that one first, and
-      #   stops.
+      # - Two kinds in one set show when the set is made only where both are known by then (Values::Group#known). Otherwise
+      #   nothing shows until a member is asked for, as in {} \subseteq ({1} \cap {"a"}), where TLC stops.
       # - An EXCEPT changes something that is there. TLC only warns, and leaves the value as it was.
       #
       # As in TLC, what isn't needed isn't evaluated: the other side of an IF, what comes after a false condition of /\, and
       # a definition or an argument that nothing asks for. So a division counts only where evaluation gets to it.
+      #
+      # A set that `evaluate` returns isn't gone over yet. Whoever compares it, or asks for its members, can get a Values::Unclear,
+      # which has no line, and has to rescue it as well as Unevaluated.
+      #
+      # A text that isn't valid UTF-8 is none of these values, since no field holds one: Blank raises an ArgumentError for it.
       class Evaluator
         # What isn't evaluated, the module and the line where it is, and the value that it is about, if any.
         class Unevaluated < StandardError

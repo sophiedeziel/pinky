@@ -106,11 +106,16 @@ module Pinky
             # The most members that are gone over one by one.
             MOST = 1_000
 
-            # `list` gives the members, and the block says whether the set has a value.
-            def initialize(list, &has)
+            # `list` gives the members, and the block says whether the set has a value. `known` are the
+            # members that show its kind before it is gone over: all that a spec writes out, or the first of a range. It is nil
+            # for any other set, such as Nat or what \cap leaves, and for what is joined with one.
+            def initialize(list, known = nil, &has)
               @list = list
+              @known = known
               @has = has
             end
+
+            attr_reader :known
 
             def has?(value) = @has.call(value)
             # Its members, each of them once.
@@ -119,12 +124,13 @@ module Pinky
             # The set of these values.
             def self.of(values)
               Values.alike(values)
-              new(-> { distinct(values) }) { |value| values.map { |one| Values.same?(one, value) }.any? }
+              new(-> { distinct(values) }, values) { |value| values.map { |one| Values.same?(one, value) }.any? }
             end
 
             def self.range(first, last)
-              count = last - first + 1
-              new(-> { few(count) || (first..last).to_a }) { |value| Values.number(value).then { |number| number >= first && number <= last } }
+              return of([]) if last < first
+
+              new(-> { few(last - first + 1) || (first..last).to_a }, [first]) { |value| Values.number(value).then { |number| number >= first && number <= last } }
             end
 
             # Every set made of members of `group`.
@@ -178,8 +184,14 @@ module Pinky
             NATURALS = endless("Nat") { |value| Values.number(value) >= 0 }
             TEXTS = endless("STRING") { |value| Values.text(value) && true }
 
-            # Both sides are asked each time, so that a value of another kind shows whatever the order.
-            def union(other) = Group.new(-> { Group.distinct(Values.alike(list + other.list)) }) { |value| [has?(value), other.has?(value)].any? }
+            # Both sides are asked each time, so that a value of another kind shows whatever the order. Two kinds that are known
+            # show as soon as the set is made, as in TLC: also when nobody asks for a member, as in {} \subseteq ({1} \cup {"a"}).
+            def union(other)
+              ours = known
+              theirs = other.known
+              Group.new(-> { Group.distinct(Values.alike(list + other.list)) }, (Values.alike(ours + theirs) if ours && theirs)) { |value| [has?(value), other.has?(value)].any? }
+            end
+
             def intersection(other) = Group.new(-> { list.select { |one| other.has?(one) } }) { |value| [has?(value), other.has?(value)].all? }
             def difference(other) = Group.new(-> { list.reject { |one| other.has?(one) } }) { |value| [has?(value), !other.has?(value)].all? }
             def within?(other) = list.map { |one| other.has?(one) }.all?

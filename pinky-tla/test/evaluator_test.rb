@@ -125,11 +125,35 @@ class EvaluatorTest < Minitest::Test
     assert_unevaluated(/\Aan EXCEPT for something that isn't there: "abord"\z/, "Misspelled", record(aboard: 1), 2)
   end
 
-  # Nothing is in the empty set, so no member asks. TLC lists the other set first, and stops at its two kinds.
-  def test_the_empty_set_is_within_a_set_that_would_have_two_kinds
-    %w[Union Both Without].each { |name| assert evaluate("Within", set, evaluate(name, set(1), set("a"))), name }
-    assert_unevaluated(/compared with/, "Within", set(1), evaluate("Union", set(1), set("a")))
-    assert_unevaluated(/compared with/, "Same", set, evaluate("Union", set(1), set("a")))
+  # The other ways to have such a set are in EvaluatorAgainstTLCTest.
+  def test_a_set_of_two_kinds_is_unevaluated_as_soon_as_it_is_made
+    assert_unevaluated(/compared with/, "Union", set(1), set("a"))
+    assert_unevaluated(/compared with/, "Union", evaluate("Range", 1, 10**12), set("a"))
+    assert_unevaluated(/compared with/, "Union", evaluate("Union", set(1), set(2)), set("a"))
+    # What is left is of one kind, or nothing.
+    assert_equal ["a"], evaluate("Union", evaluate("Without", set(1), set(1)), set("a")).list
+    assert_empty evaluate("Both", set, set("a")).list
+  end
+
+  # Nothing is known of what these hold, and they aren't gone over to find out.
+  def test_a_set_without_an_end_or_too_large_is_joined_without_going_over_it
+    assert evaluate("UnionEndless", set("a"))
+    assert evaluate("Within", set, evaluate("Union", set("a"), evaluate("Union", Values::Group::NATURALS, set(1))))
+    large = evaluate("Union", evaluate("Range", 1, 10**12), set(-5))
+
+    assert_equal [true, true, false], [-5, 10**12, 0].map { |number| evaluate("In", number, large) }
+    [evaluate("Both", set(1), set("a")), evaluate("Without", set(1), set("a")), evaluate("Union", evaluate("Without", set(1, 2), set(2)), set("a"))].each do |made|
+      assert evaluate("Within", set, made), "TLC stops here"
+      assert_unevaluated(/compared with/, "Counted", made)
+    end
+    assert evaluate("Within", set, evaluate("Union", set(set(1)), set(set("a")))), "TLC stops here"
+  end
+
+  # The part that compares a returned set has to expect it.
+  def test_a_returned_set_can_fail_later_without_a_line
+    large = evaluate("Range", 1, 2_000)
+
+    assert_raises(Values::Unclear) { Values.same?(large, large) }
   end
 
   def test_two_sets_without_an_end_are_not_compared
@@ -166,11 +190,10 @@ class EvaluatorTest < Minitest::Test
 
   # Whichever side has the value, the other one is asked too.
   def test_a_set_made_of_two_kinds_is_unevaluated
-    both = evaluate("Union", set(1), set("a"))
+    both = evaluate("Union", Values::Group::NATURALS, set("a"))
 
-    assert_unevaluated(/compared with/, "In", 1, both)
-    assert_unevaluated(/compared with/, "Counted", both)
-    assert_unevaluated(/compared with/, "In", 2, evaluate("Both", set(1), set("a")))
+    assert_unevaluated(/a number where TLA|a text where TLA|compared with/, "In", 1, both)
+    assert_unevaluated(/a number where TLA|a text where TLA|compared with/, "In", "a", both)
     assert_raises(Values::Unclear) { map(1 => 1, "a" => 1) }
   end
 
