@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
+require "rbconfig"
 require "pinky"
 
 class IdTest < Minitest::Test
@@ -20,6 +22,17 @@ class IdTest < Minitest::Test
 
     refute_equal pass, sailing
     assert_equal 2, { pass => 1, sailing => 2 }.size
+    # Or a search that keeps its calls by their ids gets several times slower.
+    refute_equal pass.hash, sailing.hash
+  end
+
+  # Ruby's hashes differ from one process to the next, so an id must not bring its own along.
+  def test_an_id_from_another_process_is_found_in_a_hash
+    lib = File.expand_path("../lib", __dir__)
+    dumped, status = Open3.capture2(RbConfig.ruby, "-I#{lib}", "-e", 'require "pinky"; $stdout.binmode.write(Marshal.dump(Pinky::Internal.id(:pass, "p1")))', binmode: true)
+
+    assert_predicate status, :success?
+    assert_equal 1, { Pinky::Internal.id(:pass, "p1") => 1 }[Marshal.load(dumped)]
   end
 
   def test_an_id_is_immutable

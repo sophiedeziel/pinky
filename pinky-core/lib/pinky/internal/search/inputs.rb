@@ -28,7 +28,7 @@ module Pinky
         def each
           return to_enum(:each) { size } unless block_given?
 
-          @ids.each { |id| inputs { |input| yield({ **id, **input }) } }
+          @ids.each { |id| inputs { |input| yield(id.empty? ? input : { **id, **input }) } }
         end
 
         # How many calls are made.
@@ -74,8 +74,17 @@ module Pinky
           names = @given.keys
           return places.each { |place| yield at(place) } if left_out?
 
-          # With a block, Ruby makes one combination at a time.
-          [nil].product(*@given.values) { |_, *values| yield names.zip(values).to_h }
+          first, *others = @given.values
+          return yield({}) unless first
+
+          # With a block, Ruby makes one combination at a time. This runs for every call of a search, so it makes one hash and
+          # no list of pairs.
+          first.product(*others) do |values|
+            # escape: an empty hash doesn't say what it will hold.
+            input = {} #: Hash[Symbol, field_value]
+            names.each_with_index { |name, at| input[name] = values.fetch(at) }
+            yield input
+          end
         end
 
         def places = @chosen[@count] ||= Inputs.places(@count, @limit)

@@ -41,6 +41,18 @@ class SearchInputsTest < Minitest::Test
   Cabins = cabins
   Unguarded = cabins(guard: false)
 
+  def test_every_input_is_made_in_order_and_each_is_a_hash_of_its_own
+    list = ->(given, ids) { Inputs.new(given, ids:, limit: 100, chosen: {}).to_a }
+
+    assert_equal [{ a: 1, b: 3 }, { a: 1, b: 4 }, { a: 2, b: 3 }, { a: 2, b: 4 }], list.({ a: [1, 2], b: [3, 4] }, [{}])
+    assert_equal [{ id: 7, a: 1 }, { id: 8, a: 1 }], list.({ a: [1] }, [{ id: 7 }, { id: 8 }])
+    assert_equal [{}], list.({}, [{}])
+    assert_equal [{ id: 7 }], list.({}, [{ id: 7 }])
+    assert_empty list.({ a: [1], b: [] }, [{}])
+    assert_empty list.({ a: [1] }, [])
+    assert_equal 2, list.({ a: [1, 2] }, [{}]).map(&:object_id).uniq.size
+  end
+
   # Ferries with a machine. `Rate` has 25 inputs on each ferry, and `Pair` two ids: of each ferry, and of one that
   # doesn't exist.
   module Fleet
