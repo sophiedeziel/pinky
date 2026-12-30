@@ -72,8 +72,9 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   short, with the PR link and what you need. GitHub stays where the discussion happens.
 - **Call every review round by message too** (Sophie, 2026-12-29): "ready for round N on #X, at <sha>", to each lead you
   call, beside the PR comment. The leads look at GitHub by themselves only once an hour.
-- **Sophie's only gate is merging RFC PRs.** Her other direction reaches you as messages from veritas-shop-sample's
-  @ultimate. Turn it into your plan, and report the results in your own conversation.
+- **Sophie's only gate is merging RFC PRs.** She gives her other direction in your own conversation and on GitHub: the
+  veritas-shop-sample project is dropped (Sophie, 2026-12-29: "I'll manage Pinky via Pinky"). The leads send you their
+  decisions for her, and their lines for the shared skills in `~/.ultimate/skills`, which you maintain.
 
 ## Where Pinky comes from
 
