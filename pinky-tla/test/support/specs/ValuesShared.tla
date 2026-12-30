@@ -1,8 +1,6 @@
 ---- MODULE ValuesShared ----
 EXTENDS Integers, ValuesDeepest
 VARIABLES sailing, pass
-Afloat(a) == full:: sailing[a].aboard >= 0
-Weight(a) == sailing[a].aboard
 Shared(a) == a + 100
 SharedMistake(a) == Shared(a) \div 0
 LetOfOne == LET named == 1 IN named
@@ -16,4 +14,6 @@ SharedRise(listed, n) == LET named == listed + n IN named
 SharedNameAfter(a) == LET named == sailing'[a].name IN named
 SharedGiven(given) == given
 shared_alias == shared_vars
+Afloat(a) == full:: sailing[a].aboard >= 0
+Weight(a) == sailing[a].aboard
 ====

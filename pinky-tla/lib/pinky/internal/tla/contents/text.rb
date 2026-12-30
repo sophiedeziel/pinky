@@ -131,9 +131,10 @@ module Pinky
             locals += expression.definitions.map(&:name)
             inside = [*expression.parts, *expression.definitions.map(&:body)].map { |part| look(part, unit, locals) }
             own = own_call(expression, unit, locals)
+            foreign = own.reject { shares?(unit, expression.value.to_s) }
             Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: [*own, *inside.flat_map(&:calls)],
                      direct_nodes: [expression, *inside.flat_map(&:direct_nodes)], direct_calls: [*own, *inside.flat_map(&:direct_calls)],
-                     foreign: [*(own unless shares?(unit, expression.value.to_s)), *inside.flat_map(&:foreign)])
+                     foreign: foreign + inside.flat_map(&:foreign))
           end
 
           def of_steps(expression, unit, locals)
