@@ -75,7 +75,7 @@ class MovedValueTest < Minitest::Test
     operation("tax", "#{PRICE}, taxed: Integer")
     flow("Lookup", "Tax", "Place")
     assert_equal ["if Shop::Lookup still answers price, to keep what Shop::Lookup answers as price, rename price of Shop::Tax in the flow: part Tax, price: :another_name. " \
-                  "If the two are always equal, say so in the pull request.", 1], moved
+                  "If not, answer it there again first. If the two are always equal, say so in the pull request.", 1], moved
 
     flow("Lookup", "Tax, price: :another_name", "Place")
     assert_equal [nil, 0], moved
@@ -88,7 +88,24 @@ class MovedValueTest < Minitest::Test
     operation("lookup", TAXED)
     flow("Lookup", "Tax", "Place")
 
-    assert_match(/\Aif Shop::Lookup still answers price, /, moved.first)
+    assert_match(/\Aif Shop::Lookup still answers price, .* If not, answer it there again first\./, moved.first)
+
+    operation("lookup", PRICE)
+    flow("Lookup", "Tax, price: :another_name", "Place")
+    assert_equal [nil, 0], moved
+  end
+
+  # The one that was there is the second now, so another name for the second would take the price from the new one.
+  def test_a_part_that_is_added_before_another_of_its_operation_names_no_line
+    commit("Lookup", "Place")
+    flow(AGAIN, "Lookup", "Place")
+    assert_equal [GENERAL, 1], moved
+
+    # Nor do two that change places.
+    commit("Lookup", AGAIN, "Tax", "Place")
+    operation("tax", "#{PRICE}, taxed: Integer")
+    flow(AGAIN, "Lookup", "Tax", "Place")
+    assert_equal [GENERAL, 1], moved
   end
 
   def test_an_answer_that_got_another_name_is_not_hidden

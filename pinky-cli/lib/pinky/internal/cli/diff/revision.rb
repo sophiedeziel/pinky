@@ -93,7 +93,14 @@ module Pinky
                               "Or run this in another checkout.")
           end
 
+          # No name of a branch or a tag has two dots. A path or a text to look for, after a colon or in braces, may.
+          def refuse_range
+            raise Failure.new("#{@base} is a range, and no commit.", "give one commit, a branch or a tag, such as pnk diff main. It is compared with the contracts in this folder.")
+          end
+
           def resolve
+            refuse_range if @base.sub(/@?\{.*?\}/, "").split(":", 2).first.to_s.include?("..")
+
             # Git picks one of two things with the same name, and only warns. Asked for here, since a setting can turn that off.
             found, fine, said = git("-c", "core.warnAmbiguousRefs=true", "rev-parse", "--verify", "#{@base}^{commit}")
             refuse_two if said.match?(/^warning: refname .* is ambiguous/m) && !@base.match?(/\A\h{40,}\z/)

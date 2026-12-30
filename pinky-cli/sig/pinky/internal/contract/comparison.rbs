@@ -94,6 +94,7 @@ module Pinky
         def moved: (Call was, Call now, Taken before, Taken after) -> String
         def known_source?: (Call flow, Taken after, Call now) -> bool
         def hidden?: (Call was, Call now, Taken before, Taken after) -> bool
+        def same_part?: (Call was, Call now, Integer old, Integer place) -> bool
         def known_answer?: (Call flow, Taken before, Call was) -> bool
         def names_in_order?: (Array[Part] before, Array[Part] after) -> bool
         def identity: (Rule rule) -> Array[String]

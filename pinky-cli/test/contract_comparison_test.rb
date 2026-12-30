@@ -33,7 +33,7 @@ class ContractComparisonTest < Minitest::Test
 
     assert_empty changes(same, same)
     # The words that tell a reader what no contract shows.
-    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out", "a method of the app computes"].each { |gap| assert_includes Comparison::GAP, gap }
+    ["guard made stricter", "rule loosened", "where in a listing", "message", "next step", "constant that isn't written out", "a method of the app computes", "what an operation does with its inputs", "which events it emits"].each { |gap| assert_includes Comparison::GAP, gap }
   end
 
   def test_a_call_that_is_gone_or_renamed_breaks_and_a_new_one_does_not
@@ -315,7 +315,7 @@ class ContractComparisonTest < Minitest::Test
     said = ->(before, after) { between(rated(*before), rated(*after)).find { |change| change.message.include?("takes rate from") }.next_step }
     general = /\Amake sure that every caller still means the same/
 
-    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\./, said[[lookup], [lookup, tax]])
+    assert_match(/\Aif Quotes::Lookup still answers rate, to keep what Quotes::Lookup answers as rate, rename rate of Quotes::Tax in the flow: part Quotes::Tax, rate: :another_name\. If not, answer it there again first\. If the two/, said[[lookup], [lookup, tax]])
     # Another part of the same operation: which line it is.
     assert_match(/rename rate of Quotes::Lookup in the flow, at its part 2: part Quotes::Lookup, rate: :another_name\./, said[[lookup], [lookup, lookup]])
     # The old answer has another name now, comes after the new one, or is gone with its part.

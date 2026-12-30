@@ -42,6 +42,9 @@ module Pinky
       # What is a link in the folder, or the folder itself: `all` doesn't look behind one.
       def links = [@inside, *Dir.glob("#{@inside}/**/*", File::FNM_DOTMATCH, base: @app)].select { |path| File.symlink?(full(path)) }.sort
 
+      # The folders whose files can't be listed or read, this one included: `all` passes over them without a word.
+      def closed = [@inside, *Dir.glob("#{@inside}/**/*/", base: @app)].map { |path| path.delete_suffix("/") }.uniq.select { |path| closed?(full(path)) }
+
       def full(path) = "#{@app}/#{path}"
       def read(path) = File.binread(full(path))
 
@@ -75,6 +78,8 @@ module Pinky
       end
 
       private
+
+      def closed?(folder) = File.directory?(folder) && !(File.readable?(folder) && File.executable?(folder))
 
       # `sig`, then `sig/pinky`, and so on.
       def above(folder) = folder.split("/").then { |parts| parts.each_index.map { |last| parts.take(last + 1).join("/") } }

@@ -23,6 +23,7 @@ module Pinky
       def path: (String name) -> String
       def all: () -> Array[String]
       def links: () -> Array[String]
+      def closed: () -> Array[String]
       def full: (String path) -> String
       def read: (String path) -> String
       def there?: (String path) -> bool
@@ -33,6 +34,7 @@ module Pinky
 
       private
 
+      def closed?: (String folder) -> bool
       def above: (String folder) -> Array[String]
       def replace: (Hash[String, String] texts, Array[String] removed) -> void
     end

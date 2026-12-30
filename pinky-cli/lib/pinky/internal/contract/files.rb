@@ -26,6 +26,7 @@ module Pinky
         def read(texts) = texts.to_h { |path, text| known(path, text) }
 
         def links = @files.links
+        def closed = @files.closed
 
         # The files that these modules have already.
         def of(modules) = modules.map { |mod| @files.path(mod.name.to_s) }.select { |path| @files.there?(path) }

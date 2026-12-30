@@ -46,6 +46,7 @@ module Pinky
           App.entry
           files = Contract::Files.new(App.folder)
           revision = Revision.new(App.folder, base)
+          refuse_closed(files.closed)
           refuse_left_out(revision.left_out(Contract::Files::FOLDER))
           now = contracts(HERE, files.links, "put the files there in place of the link, then run this again.") { files.check([]) }
           if now.empty?
@@ -62,6 +63,14 @@ module Pinky
           Compared.new(base:, commit: revision.commit, shared: revision.shared, changes: Contract::Comparison.of_app(was, now))
         end
         private_class_method :compare
+
+        # What is in such a folder would read as gone, or not at all (printfarm, on #322).
+        def self.refuse_closed(folders)
+          return if folders.empty?
+
+          raise Failure.new("The folder #{folders.first} can't be read, so what is in it can't be compared.", "give yourself the right to read it and to open it, for example with chmod u+rx, then run this again.")
+        end
+        private_class_method :refuse_closed
 
         # A contract that isn't on disk would read as gone.
         def self.refuse_left_out(paths)

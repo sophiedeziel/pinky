@@ -26,6 +26,7 @@ module Pinky
           def listed: (String inside) -> Array[[String, String, String]]
           def check_repository: () -> void
           def check_folder: () -> void
+          def refuse_range: () -> bot
           def refuse_two: () -> bot
           def full_names: (String name) -> Array[String]
           def resolve: () -> String

@@ -30,8 +30,8 @@ module Pinky
 
         # What no contract shows, to say wherever a comparison is printed (RFC 0008, "A gap to name"; RFC 0016, "What
         # conformance can't see").
-        GAP = "Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in " \
-              "a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them."
+        GAP = "Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does " \
+              "with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them."
 
         # RFC 0022, "What this costs".
         NOT_WRITTEN = "nothing, unless its value should be written out. It may come from outside the code, so the contract doesn't have it."
@@ -427,7 +427,7 @@ module Pinky
           # No contract says that an operation stopped answering what its flow doesn't use.
           still = "if #{before.from} still answers #{before.answer}, " if before.part
           kept = "#{still}to keep #{sourced(before, was.parts)}, rename #{after.answer} of #{after.from}"
-          equal = "If the two are always equal, say so in the pull request."
+          equal = "#{"If not, answer it there again first. " if before.part}If the two are always equal, say so in the pull request."
           # Its part line would rename what it takes too, and ask callers for a new input.
           if part.takes.any? { |taken| taken.name == after.answer }
             return "#{kept} in its answers. One that emits has it from its event, and one that reads from its aggregate, where a method can give it another name. #{equal}"
@@ -451,7 +451,18 @@ module Pinky
 
           operation, _, nth = source(before, was.parts || [])
           place = numbered(now.parts || []).index { |part, at| part.operation == operation && at == nth }
-          !place.nil? && place + 1 < after.part.to_i && !known_answer?(now, before, was)
+          !place.nil? && place + 1 < after.part.to_i && !known_answer?(now, before, was) && same_part?(was, now, before.part.to_i - 1, place)
+        end
+
+        # Whether the part at `place` is the one that was at `old`. Several parts of one operation are only known by their order,
+        # and one that is added before another takes its place (chirp, on #322). Then it is the same only when what it takes
+        # comes from where it did.
+        def same_part?(was, now, old, place)
+          before, after = was.parts || [], now.parts || []
+          one, other = before.fetch(old), after.fetch(place)
+          return true if [before, after].all? { |parts| parts.one? { |part| part.operation == one.operation } }
+
+          one.takes.map { |taken| [taken.name, source(taken, before)] } == other.takes.map { |taken| [taken.name, source(taken, after)] }
         end
 
         def known_answer?(flow, before, was)

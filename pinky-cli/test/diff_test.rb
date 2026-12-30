@@ -175,7 +175,12 @@ class DiffTest < Minitest::Test
   def test_what_names_no_commit
     says(2, /\AHEAD:apps is a tree in this repository, and no commit\.$/, "HEAD:apps")
     says(2, /\AHEAD:apps\/ferry\/app\.rb is a blob /, "HEAD:apps/ferry/app.rb")
-    ["nope", "^main", "main..main", "main\nx", "main~9"].each { |base| says(2, /\AGit knows no commit /, base) }
+    ["nope", "^main", "main\nx", "main~9"].each { |base| says(2, /\AGit knows no commit /, base) }
+    ["main..HEAD", "main...HEAD", "main..", "..main", "main@{0}..HEAD"].each { |base| says(2, /\A#{Regexp.escape(base)} is a range, and no commit\.\nNext: give one commit/, base) }
+    # Two dots in a text to look for.
+    write("note", "a")
+    commit("one..two")
+    says(0, /^No contract differs/, "HEAD^{/one..two}")
     ["--output=#{@app}/written", "-h", "--all", "", "--"].each { |base| says(2, /\Apnk diff takes one commit to compare with\.$/, base) }
     [[], %w[main main]].each { |arguments| says(2, /\Apnk diff takes one commit/, *arguments) }
     %w[--json --ratchet].each { |later| says(2, /\Apnk diff #{later} isn't built yet\.$/, "main", later) }
@@ -275,6 +280,28 @@ class DiffTest < Minitest::Test
     says(1, /^breaking  Harbour::Passes: use_rides: the input rides had min: 1/, "main~1")
   end
 
+  # printfarm, on #322: the module in it read as gone, or wasn't mentioned. root can read every folder, so for root the two are
+  # compared.
+  def test_a_folder_that_cannot_be_read_is_no_answer
+    write("contracts/harbour/passes.json", contract(name: "Harbour::Passes").to_s)
+    closed("contracts/harbour", 0o000, 0o444, 0o111) # A module that is new here.
+    commit("nested")
+    closed("contracts/harbour", 0o000, 0o444, 0o111)
+    closed("contracts", 0o000, 0o444, 0o111)
+    says(0, /^No contract differs/, "main")
+  end
+
+  def closed(folder, *modes)
+    modes.each do |mode|
+      File.chmod(mode, "#{@app}/#{folder}")
+      next says(0, /^compatible  Harbour|^No contract differs/, "main") if Process.uid.zero?
+
+      says(2, /\AThe folder #{folder} can't be read, so what is in it can't be compared\.\nNext: give yourself the right/, "main")
+    ensure
+      File.chmod(0o755, "#{@app}/#{folder}")
+    end
+  end
+
   # printfarm, on #322: Git picks one, and only warns.
   def test_a_name_of_two_things_is_no_answer
     save(contract(min: 2))
@@ -291,6 +318,7 @@ class DiffTest < Minitest::Test
     says(2, %r{\A#{sha[0, 7]} names more than one thing in this repository: refs/heads/#{sha[0, 7]}, #{sha}\.$}, sha[0, 7])
     git("config", "core.warnAmbiguousRefs", "false")
     says(2, /\Asame names more than one thing/, "same")
+    says(2, /\Asame\.\.HEAD is a range, and no commit\.$/, "same..HEAD")
     # What it says to write.
     ["refs/heads/same", "refs/remotes/origin/main", sha].each { |base| says(1, /^breaking/, base) }
     says(0, /^No contract differs/, "refs/tags/same")

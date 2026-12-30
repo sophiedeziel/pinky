@@ -357,7 +357,7 @@ breaking  Passes: use_rides: the input rides had min: 1, and now has min: 2
 
 compatible  Passes: use_rides: the search now tries 3 for the input rides
 
-Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
+Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
 
 Found 1 breaking change, listed first. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
 Next: make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.
@@ -380,6 +380,7 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 **What it refuses,** each with exit code 2:
 
 - a `BASE` that isn't a commit here. A clone in CI often has only the last commit: fetch the others first;
+- a range such as `main..HEAD`: `BASE` is one commit, and it is compared with the folder;
 - a `BASE` that names two things, such as a branch and a tag. The message gives their full names, such as
   `refs/heads/v1`;
 - a folder that isn't in a Git repository, or a machine without Git. `GIT_DIR` isn't used: the repository is the one around
@@ -387,6 +388,7 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 - no contracts in one of the two. An app that has just started with contracts can be compared from the commit that has them
   on;
 - a contract that this version of Pinky can't read, on either side. The message names the side;
+- a folder in `contracts/` that can't be read;
 - a link in `contracts/`, on either side, or a contract that a sparse checkout leaves out;
 - a repository whose `core.bare` or `core.worktree` says that the app's folder isn't where it is.
 
