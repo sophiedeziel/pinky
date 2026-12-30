@@ -145,6 +145,8 @@ module Pinky
           def settle(path)
             outcome = path.outcome
             return if outcome.is_a?(Prover::Returned) && nil.equal?(outcome.value)
+            # Where both do the same, no value can show a difference. Z3 only says once that some call gets there.
+            return if outcome.is_a?(Prover::Returned) && @agrees.any? { |one| one == outcome.value }
 
             answer = @solver.ask(path.conditions, path.unknowns)
             return if answer.is_a?(Prover::Unsatisfiable)
