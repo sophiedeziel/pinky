@@ -70,6 +70,27 @@ class MovedValueTest < Minitest::Test
     [said, status.exitstatus]
   end
 
+  # Not of a moved value: what to do about a contract of BASE that this version can't read. With the file still there, the
+  # check stopped at it too.
+  def test_a_base_with_a_contract_that_cannot_be_read_can_be_checked_again
+    commit("Lookup", "Place")
+    file = "#{@app}/contracts/shop.json"
+    whole = File.read(file)
+    File.write(file, whole.sub(/"format": \d+/, '"format": 99'))
+    git("commit", "-q", "-a", "-m", "another format")
+    File.write(file, whole)
+    out, status = Open3.capture2e(*PNK, "diff", "main", chdir: @app)
+    assert_equal 2, status.exitstatus, out
+    assert_match(/check it out on a branch of its own, remove contracts\/ there, run pnk check with this version of Pinky, commit contracts\/, and give pnk diff that branch\.$/, out)
+
+    git("checkout", "-q", "-f", "-b", "checked", "main")
+    FileUtils.rm_rf("#{@app}/contracts")
+    flow("Lookup", "Place")
+    git("commit", "-q", "-a", "-m", "checked")
+    out, status = Open3.capture2e(*PNK, "diff", "checked", chdir: @app)
+    assert_equal 0, status.exitstatus, out
+  end
+
   def test_an_answer_that_hides_another_gets_another_name
     commit("Lookup", "Tax", "Place")
     operation("tax", "#{PRICE}, taxed: Integer")

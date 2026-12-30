@@ -334,6 +334,16 @@ class LoadAppTest < Minitest::Test
     assert_includes out, "Loaded before it: nothing."
   end
 
+  # app.rb gives its own folder already, as every app does, so that alone was no help.
+  def test_a_folder_without_app_says_to_create_it
+    ferry
+    FileUtils.mv("#{@folder}/app", "#{@folder}/elsewhere")
+    assert_refused(/has no app\/ folder\./, "Next: create app/ there, with a module in it, or give Pinky.load_app the folder that has it.")
+
+    FileUtils.mv("#{@folder}/elsewhere", "#{@folder}/app")
+    run_app
+  end
+
   # The advice is followed, and the app then loads (tickoff, #291).
   def test_a_constant_of_the_module_s_file_that_names_a_class_becomes_a_method
     ferry

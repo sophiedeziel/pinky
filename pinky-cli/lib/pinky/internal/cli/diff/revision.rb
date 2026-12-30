@@ -146,7 +146,7 @@ module Pinky
             answer, found, said = git(*arguments)
             return answer if found
 
-            raise Failure.new("Git can't read #{self}: #{first(said)}", "make sure that this clone has the whole of that commit, then run this again.")
+            raise Failure.new("Git can't read #{self}: #{first(said)}", "fetch what this clone doesn't have of it, for example with git fetch --refetch --no-filter, then run this again.")
           end
 
           def git(*arguments)
