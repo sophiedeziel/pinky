@@ -155,9 +155,16 @@ class EnsuresTest < Minitest::Test
     assert_match(/\Aan accepted call breaks it, .*input capacity 10[^.]*\z/, rows.fetch("Schedule_ensures").reasons.first)
   end
 
+  # Boarding is right from the first status, and only from the second one does a call break it.
+  def test_every_status_that_a_call_can_start_from_is_tried
+    row = board("no_premise_state", changes: { "on Boarded, from: :boarding" => "on Boarded, from: :boarding\n      on Boarded, from: :departed" })
+    assert_equal :open, row.status
+    assert_match(/\Aan accepted call breaks it, .*in the status departed/, row.reasons.first)
+  end
+
   # Such a row never reads "proved" (#172), and #183 reads the field.
   def test_a_postcondition_that_checks_nothing_says_so
-    { "never_false" => :never_false, "no_premise" => :premise_never_true, "no_premise_state" => :premise_never_true, "untold" => :untold }.each do |name, nothing|
+    { "never_false" => :never_false, "no_premise" => :premise_never_true, "no_premise_state" => :premise_never_true, "unasked" => :premise_never_true, "untold" => :untold }.each do |name, nothing|
       row = board(name)
       assert_equal [:done, nothing, 1], [row.status, row.checks_nothing, row.notes.size], name
     end
@@ -165,7 +172,7 @@ class EnsuresTest < Minitest::Test
 
   OPEN = {
     "whole" => /it uses (after|before) as a whole/, "variable" => /something else than before\[sailing_id\] or after\[sailing_id\]/, "variable_let" => /sailing as a whole isn't/,
-    "primed" => /something else than before/, "value" => /it is a value, and neither true nor false/, "id" => /it uses the id by itself/, "at_input" => /something else than before/, "all" => /\\A inside a rule isn't/, "constant" => /the constant BoardWithPass_passengers/,
+    "primed" => /something else than before/, "value" => /it is a value, and neither true nor false/, "id" => /it uses the id by itself/, "at_input" => /something else than before/, "input_at" => /something else than before/, "all" => /\\A inside a rule isn't/, "constant" => /the constant BoardWithPass_passengers/,
     "called_wrong" => /something else than before/, "divides" => /no value there: \\div by a number that isn't above 0/, "unwritten" => %r{still has to write NotFollowed: app/crossings\.rb:1},
     "other_way" => /it takes after, before first/, "other_names" => /it takes was, now first/, "other_input" => /the spec takes sailing_id, people, and the code takes sailing_id, passengers/,
     "fewer" => /the spec takes sailing_id, and the code takes/

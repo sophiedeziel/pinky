@@ -157,6 +157,8 @@ Board_ensures__no_premise(before, after, sailing_id, passengers) ==
   passengers > 20 => after[sailing_id].aboard = 0
 Board_ensures__no_premise_state(before, after, sailing_id, passengers) ==
   before[sailing_id].status = "departed" => after[sailing_id].aboard = 0
+Board_ensures__unasked(before, after, sailing_id, passengers) ==
+  after[sailing_id].aboard >= 0 \/ (passengers = 1 => passengers = 2)
 Board_ensures__untold(before, after, sailing_id, passengers) ==
   100 \div before[sailing_id].capacity >= 0
 
@@ -175,6 +177,8 @@ Board_ensures__id(before, after, sailing_id, passengers) ==
   sailing_id \in SailingIds
 Board_ensures__at_input(before, after, sailing_id, passengers) ==
   after[passengers].aboard >= 0
+Board_ensures__input_at(before, after, sailing_id, passengers) ==
+  passengers[sailing_id].aboard >= 0
 Board_ensures__all(before, after, sailing_id, passengers) ==
   \A one \in DOMAIN after : after[one].aboard >= 0
 Board_ensures__constant(before, after, sailing_id, passengers) ==
