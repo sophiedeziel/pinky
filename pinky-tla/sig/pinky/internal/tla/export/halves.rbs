@@ -1,0 +1,68 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Halves
+          NAME: String
+
+          class There < Scope
+            @root: Spec::Unit
+
+            def initialize: (Slice slice, Code code, Array[Used] used, Spec::Unit root) -> void
+            def text_of: (String name) -> String
+          end
+
+          class Values < Records
+          end
+
+          class Parts < Operations
+            @written: Hash[String, Spec::Definition]
+
+            @judged: Array[String]
+
+            attr_reader judged: Array[String]
+
+            def initialize: (Scope scope, Records records, Hash[String, Spec::Definition] written) -> void
+
+            private
+
+            def part: (String name, Array[String] given) -> Spec::Definition
+            def opens: (operation operation, Spec::Definition definition, Array[String] given) -> Array[Operations::Open]
+          end
+
+          @spec: Spec
+          @root: Spec::Unit
+          @modules: Array[::Module & Pinky::Module]
+          @reader: Reader
+          @folder: String
+          @scope: There
+          @defined: Hash[String, Spec::Definition]
+          @named: Hash[String, Spec::Definition]
+          @operations: Parts
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Reader reader, String folder) -> void
+          def problems: (Array[Connection::Calls::Branch] branches) -> Hash[Connection::Calls::Named, [Integer, String]]
+
+          private
+
+          def tell: [T] (Hash[Connection::Calls::Named, [Integer, String]] wrong, Array[Connection::Calls::Branch] branches) { () -> T } -> T?
+          def replaced: () -> String?
+          def beside: () -> Beside
+          def compare: (Connection::Calls::Branch branch, [String, String] said, Hash[String, Spec::Definition] read) -> [Integer, String]?
+          def named: (Spec::Definition here, Spec::Expression branch) -> [Integer, String]?
+          def other_said: (Spec::Definition here, Spec::Definition wanted) -> Integer?
+          def seen: (Spec::Unit unit) -> Array[Spec::Unit]
+          def plain: (String name) -> String
+          def text: (Connection::Calls::Named named) -> [String, String]
+          def scope: () -> There
+          def operations: () -> Parts
+          def homes: () -> Array[String]
+          def links: () -> Connection::Links
+          def used: () -> Array[Used]
+          def read: (Array[[String, String]] texts) -> Hash[String, Spec::Definition]
+          def other: (Spec::Expression here, Spec::Expression wanted, Hash[untyped, untyped] names) -> Integer? # escape: the value of an expression is of any type.
+        end
+      end
+    end
+  end
+end

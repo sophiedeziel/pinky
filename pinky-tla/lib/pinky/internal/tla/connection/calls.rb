@@ -14,10 +14,9 @@ module Pinky
 
             def to_s = "#{home}!#{name}"
           end
-          # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action.
-          Branch = Data.define(:named, :line, :takes, :body, :kept)
-          # A part of a call in the code: the aggregate that it is about, its name, and whether it only reads.
-          Part = Data.define(:owned, :name, :reads)
+          # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action. `written`
+          # is what the file has there.
+          Branch = Data.define(:named, :line, :takes, :body, :kept, :written)
           # A call of Operations. `types` has, for each value that it takes from a constant, what the ASSUMEs say of that one, each with
           # its line: "Int" or "STRING". Any other value is an id.
           Asked = Data.define(:name, :line, :types)
@@ -34,16 +33,15 @@ module Pinky
           CALLS = [*LISTS, "Next"].freeze
           private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
-          # `parts` has the Parts of each call of the app's code, and `statuses` the name and
+          # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned, `touched` also those that it reads, and `statuses` the name and
           # the values of each one's status. `listed` are the rules in the .cfg of each spec.
-          def initialize(spec, links, homes, parts, statuses, listed)
+          def initialize(spec, links, homes, changed, touched, statuses, listed)
             @listed = listed
-            @parts = parts
-            @touched = parts.transform_values { |all| all.map(&:owned).uniq }
+            @touched = touched
             @statuses = statuses
             @spec = spec
             @links = links
-            @changed = parts.transform_values { |all| all.reject(&:reads).map(&:owned).uniq }.reject { |_, owned| owned.empty? }
+            @changed = changed
             @homes = (homes | spec.modules.keys).sort_by { |home| [-home.size, home] }
             @whole = Expansion.new(spec)
             @kept = Expansion.new(spec, whole: false)
@@ -51,7 +49,8 @@ module Pinky
             @shapes = Shapes.new(@whole, links, @root, statuses)
           end
 
-          def problems
+          # `halves` compares the calls that this spec writes from their parts, or is nil when nothing can.
+          def problems(halves = nil)
             @problems = []
             @remarks = []
             refuse_own_words
@@ -65,7 +64,10 @@ module Pinky
             all.group_by(&:named).each { |named, same| wrong(same.fetch(1), "#{shown(named)} is there #{same.size} times, and once is enough") if same.size > 1 }
             all = all.uniq(&:named)
             compare_lists(read)
-            all.each { |branch| look(branch) }
+            written = all.select { |branch| branch.named.home != @root.name && by_parts?(branch.named) }
+            wrong_halves = halves && written.any? ? halves.problems(written) : written.to_h { |one| [one.named, [one.line, "has nothing to compare it with here. #{LATER}"]] }
+            wrong_halves.each { |named, (line, problem)| wrong(line, "#{shown(named)} #{problem}") }
+            all.each { |branch| look(branch) unless wrong_halves.key?(branch.named) }
             neighbours.each { |branch| can_run?(branch) && whole_effect(branch) }
             compare_assumptions(@whole.root, read)
             used.each { |unit, place| compare_assumptions(place, theirs.fetch(unit.name)) }
@@ -220,7 +222,9 @@ module Pinky
             types = TYPES.map { |type| @whole.number(:operator, type) } + (any && home ? [@whole.of(any.body, home)] : [])
             said = @whole.all_of(place.unit.assumptions.map { |one| @whole.of(one.body, place) }).then { |all| @whole.operator?(all, "/\\") ? @whole.node(all).parts : [all] }
             lists.values.flatten.each do |branch|
-              branch.takes.each do |name, set|
+              # What a missing part of a half answers is asked with every value too.
+              open = place.unit == @root && branch.named.home != @root.name ? open_sets(branch).flat_map { |set| @whole.reached(set).map { |one| ["a value", one] } } : Array.new
+              [*branch.takes, *open].each do |name, set|
                 next if @whole.node(set).form != :constant || @whole.node(set).value.to_s.match?(Links::IDS) || @whole.node(set).value == Links::OTHERS
 
                 about = said.select { |one| @whole.reached(one).include?(set) }
@@ -311,6 +315,7 @@ module Pinky
           def call?(body) = body.form == :exists ? call?(body.parts.fetch(1)) : body.form == :call
 
           def branch(body, place, list)
+            whole = body
             line = body.line
             # escape: Steep has to be told what an empty list is for.
             binds = [] #: Array[[String, Spec::Expression]]
@@ -332,7 +337,7 @@ module Pinky
             return (@problems << [place.unit.name, line, "#{inner.value} #{strange}. #{FORM}"]) && nil if strange
 
             _, kept = written(@kept, binds, names, inner, place)
-            Branch.new(named: named(place.unit, inner.value.to_s), line:, takes:, body:, kept:)
+            Branch.new(named: named(place.unit, inner.value.to_s), line:, takes:, body:, kept:, written: whole)
           end
 
           # The set of each value that a branch takes, and its action. `names` has the action's own name for each.
@@ -359,14 +364,18 @@ module Pinky
             can_run?(branch) or return
 
             branch.takes.each { |name, set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes #{name} from #{problem}") } }
-            opened = @whole.all(branch.body).select { |node| node.form == :exists }.map { |node| node.parts.fetch(0) }
-            opened.each { |set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes a value from #{problem}") } }
+            open_sets(branch).each { |set| ids(set).each { |problem| wrong(branch, "#{shown(branch.named)} takes a value from #{problem}") } }
+            half = by_parts?(branch.named)
+            compare_own_keeps(branch) if half
+            narrow = open_sets(branch).find { |set| !@shapes.open?(set) } if half
+            wrong(branch, "#{shown(branch.named)} takes what a missing part answers from fewer ids than a caller can give: write DOMAIN and …_elsewhere in its …Ids_given") if narrow
             whole_effect(branch)
-            return if branch.named.home != @root.name && !by_parts?(branch.named)
+            return if branch.named.home != @root.name && !half
 
-            compare_parts(branch) if branch.named.home != @root.name
             by_its_parts(branch)
             branch.takes.each do |name, set|
+              next if half && @shapes.open?(set) # Halves has compared it with the one that the export writes.
+
               problem = @shapes.take(name, branch) if ids(set).empty?
               wrong(branch, "#{shown(branch.named)} takes #{name} #{problem}") if problem
             end
@@ -375,56 +384,15 @@ module Pinky
           # Whether this spec has to write a call of another module itself, from its parts: no spec that it uses has the call, or that one has it
           # with records that aren't here. The parts about those are left out (RFC 0016, "Flows").
           def by_parts?(named)
-            return false if named.home == @root.name || !@parts.key?(named)
+            return false if named.home == @root.name || !@touched.key?(named)
 
             used.keys.none? { |unit| unit.name == named.home } || @touched.fetch(named).any? { |one| !here?(one) }
           end
 
+          # The sets that an action takes a value from by itself.
+          def open_sets(branch) = @whole.all(branch.body).select { |node| node.form == :exists }.map { |node| node.parts.fetch(0) }
+
           def here?(owned) = @root.variables.key?(@links.called(@root, owned))
-
-          # Half of a flow has each part of the code that is about records of this spec, as often as there, and no other. What the parts that
-          # aren't here would answer can be anything, or the half would hide what the flow can do.
-          def compare_parts(branch)
-            called = @root.definitions.find { |one| one.name == "#{branch.named.home}_#{branch.named.name}" }&.then { |one| names_in(one.body) } || []
-            {
-              "_allowed" => @parts.fetch(branch.named),
-              "_after" => @parts.fetch(branch.named).reject(&:reads)
-            }.each do |suffix, parts|
-              wanted = parts.select { |part| here?(part.owned) }.map { |part| "#{part_name(part)}#{suffix}" }.tally
-              found = called.select { |name| name.end_with?(suffix) }.tally
-              (wanted.keys | found.keys).each do |name|
-                next if wanted.fetch(name, 0) == found.fetch(name, 0)
-
-                wrong(branch, "#{shown(branch.named)} has #{name} #{times(found.fetch(name, 0))}, and the flow in the code has that part #{times(wanted.fetch(name, 0))}")
-              end
-            end
-            @whole.all(branch.body).select { |node| node.form == :exists }.map { |node| node.parts.fetch(0) }.uniq.each do |set|
-              wrong(branch, "#{shown(branch.named)} takes what a part that isn't here answers from fewer values than there can be: write the ids that a caller can give, or a constant with its ASSUME") unless any?(set)
-            end
-          end
-
-          def times(count) = { 0 => "not at all", 1 => "once" }.fetch(count, "#{count} times")
-
-          # How this spec calls a part: by its own name, by the name in the spec that has it, or as a copy when its module has no spec.
-          def part_name(part)
-            return part.name if part.owned.home == @root.name
-
-            "#{part.owned.home}#{used.keys.any? { |unit| unit.name == part.owned.home } ? "!" : "_"}#{part.name}"
-          end
-
-          # The definitions that an expression calls, each as often as it does.
-          def names_in(expression)
-            inner = (expression.parts + expression.definitions.map(&:body)).flat_map { |part| names_in(part) }
-            expression.form == :call ? [expression.value.to_s, *inner] : inner
-          end
-
-          # Whether a set has every value that an answer may have: every id that a caller can give, also with those that the flow has just
-          # made, a constant for a number or a text, or what the spec of a part leaves open.
-          def any?(set)
-            made = @whole.operator?(set, "\\cup") ? @whole.node(set).parts.reject { |part| @whole.node(part).form == :set } : [set]
-            all = @whole.union(made)
-            all == @shapes.any_id || @root.variables.each_key.any? { |variable| @shapes.given(variable) == all } || @shapes.value?(set) || @whole.operator?(set, "NotFollowed")
-          end
 
           # With an empty system or an empty set in it, TLC never runs a call, or lets each one through, and says nothing.
           def can_run?(branch)
@@ -564,6 +532,22 @@ module Pinky
           def every?(number, node)
             texts = @kept.all(number).select { |one| one.form == :text }.map { |one| one.value.to_s }
             @kept.all(number).any? { |one| one.form == :constant } || (@statuses[@links.owner(@root, part_of(node).to_s)]&.fetch(1) || []).then { |all| all.any? && (Array(all) - texts).empty? }
+          end
+
+          # The same for the _keeps that a half has from this spec, of a part of its own or of a copy.
+          def compare_own_keeps(branch)
+            action, = @whole.definition("#{branch.named.home}_#{branch.named.name}", @whole.root)
+            calls_in(action&.body).select { |name| name.end_with?("_keeps") && !name.include?("!") }.each do |name|
+              keeps, place = @whole.definition(name, @whole.root)
+              next unless keeps && place
+
+              owned = Links::Owned.new(home: named(@root, name).home, name: keeps.parameters.at(2).to_s.delete_suffix("_id"))
+              variable = Spec::Expression.new(form: :variable, value: @links.called(@root, owned), parts: [], definitions: [], line: 0)
+              next wrong(branch, "Pinky can't tell what #{name} is about") unless @root.variables.key?(variable.value.to_s)
+
+              line, problem = Keeping.new(@whole, @listed[@root.name]).problem(name.delete_suffix("_keeps"), variable, place)
+              wrong(line, problem) if line && problem
+            end
           end
 
           # What a _keeps says is compared where it is written, in the other spec.

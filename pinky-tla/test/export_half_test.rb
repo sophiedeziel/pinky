@@ -1,30 +1,16 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require_relative "support/connected"
+require_relative "support/half"
 
 # A flow that also changes records which a spec doesn't have is there with the parts that it has the records of, written by that spec
 # itself. What the other parts answer or refuse is left open (RFC 0016, "Flows").
 class ExportHalfTest < Minitest::Test
-  include Connected
+  include Half
 
-  # Leave marks a till with a code, 2 is one that a till may not have, and ending the visit refuses it. Desk has no visits.
-  MARKED = {
-    "class TillClosed < Pinky::Event; end" => "class TillClosed < Pinky::Event; end\n  class TillMarked < Pinky::Event; field :code, Integer; end",
-    "exposes :close_till, :check_till" => "exposes :close_till, :check_till, :mark_till",
-    "  class Till < Pinky::Aggregate\n    evolve do\n      creates(TillOpened) { |_event| new }" =>
-      "  class Till < Pinky::Aggregate\n    field :code, Integer, min: 0, max: 2\n    invariant(\"a till is never spoilt\", refusal: :spoilt, next: \"Stop.\") { |till| till.code <= 1 }\n" \
-      "    evolve do\n      creates(TillOpened) { |_event| new(code: 0) }\n      on(TillMarked) { |till, event| till.with(code: event.code) }",
-    "      on TillClosed, from: :open, to: :closed\n" => "      on TillClosed, from: :open, to: :closed\n      on TillMarked, from: :open, to: :open\n",
-    "  class OpenTill < Pinky::Operation" =>
-      "  class MarkTill < Pinky::Operation\n    changes Till\n    emits TillMarked\n    input { field :code, Integer, min: 0, max: 2 }\n    def decide(_till, input) = [TillMarked.new(code: input.code)]\n  end\n  class OpenTill < Pinky::Operation",
-    "    emits Left\n" => "    emits Left\n    input { field :code, Integer, min: 0, max: 2 }\n    requires(\"the code is known\", refusal: :unknown, next: \"Ask.\") { |input| input.code <= 1 }\n",
-    "    part Passes::CheckPass\n    part Desk::CheckTill\n" => "    part Desk::MarkTill\n"
-  }.freeze
   # Leave uses a ride and nothing of Desk, so Desk reaches it only through Passes.
   THROUGH_PASSES = { "    part Passes::CheckPass\n    part Desk::CheckTill\n" => "    part Passes::UseRide\n" }.freeze
 
-  def desk(changes, edits = {}) = exports("Passes::Pass", "Desk::Till", changes:, edits:)
   def mall(changes) = exports("Passes::Pass", "Desk::Till", "Mall::Visit", changes:)
 
   def test_a_rule_that_looks_broken_in_half_of_a_flow
@@ -68,7 +54,7 @@ class ExportHalfTest < Minitest::Test
     assert_match(/\\E code \\in Mall_Leave_code :/, export.tla)
     assert_match(/^  (?:Mall_Leave_code <- Mall_Leave_code_tried|Mall_Leave_code = \{0, 1, 2\})$/, export.cfg)
     assert_equal :invariant, check(export, steps: 3)
-    assert_no_answer(/Mall!Leave takes what a part that isn't here answers from fewer values than there can be/) { compare(export, { "\\E code \\in Mall_Leave_code :" => "\\E code \\in {0} :" }) }
+    assert_no_answer(/Mall!Leave says something else here than the code/) { compare(export, { "\\E code \\in Mall_Leave_code :" => "\\E code \\in {0} :" }) }
     assert_nil check(desk({ **answered, "till.code <= 1 }" => "till.code <= 2 }" }), steps: 3)
   end
 
@@ -81,17 +67,43 @@ class ExportHalfTest < Minitest::Test
     assert_nil checked.call({ "Within_steps ==" => "Within_steps  ==" })
     {
       { /\n  \\\/ [^\n]*Mall_Leave\(code, till_id\)/ => "" } => /no branch for Mall!Leave, which changes till in the code: write its parts/,
-      { "MarkTill_after(till, till_id, code)" => "CloseTill_after(till, till_id)", "/\\ MarkTill_allowed(till, till_id, code)" => "/\\ CloseTill_allowed(till, till_id)" } => /Mall!Leave has MarkTill_allowed not at all, and the flow in the code has that part once/,
-      { "     /\\ MarkTill_allowed(till, till_id, code)\n" => "     /\\ MarkTill_allowed(till, till_id, code)\n     /\\ MarkTill_allowed(till_1, till_id, code)\n" } => /Mall!Leave has MarkTill_allowed 2 times, and the flow in the code has that part once/
+      { "MarkTill_after(till, till_id, code)" => "CloseTill_after(till, till_id)", "/\\ MarkTill_allowed(till, till_id, code)" => "/\\ CloseTill_allowed(till, till_id)" } => /Mall!Leave says something else here than the code/,
+      { "     /\\ MarkTill_allowed(till, till_id, code)\n" => "     /\\ MarkTill_allowed(till, till_id, code)\n     /\\ MarkTill_allowed(till_1, till_id, code)\n" } => /Mall!Leave says something else here than the code/
     }.each { |changes, words| assert_no_answer(words) { checked.call(changes) } }
   end
 
-  private
+  # storefront's two edits: each hides that Leave breaks a rule once nothing refuses the code 2. Desk is alone in the second round, so
+  # its half is a copy of a flow whose module has no spec.
+  def test_a_half_that_says_more_or_less_than_the_code
+    real_java
+    broken = { **MARKED, "input.code <= 1 }" => "input.code <= 2 }" }
+    asked = "/\\ MarkTill_allowed(till, till_id, code)"
+    [desk(broken), exports("Desk::Till", changes: broken)].each do |export|
+      assert_nil compare(export, {})
+      assert_equal :invariant, check(export, steps: 3)
+      more = { asked => "#{asked}\n     /\\ code <= 1" }
+      zero = { "MarkTill_after(till, till_id, code)\n" => "MarkTill_after(till, till_id, 0)\n", asked => "/\\ MarkTill_allowed(till, till_id, 0)" }
+      [more, zero].each do |changes|
+        assert_nil check(export.with(tla: edited(export, changes)), steps: 3), "TLC sees nothing wrong"
+        message = assert_no_answer(/Mall!Leave says something else here than the code/) { compare(export, changes) }
+        assert_includes message, "The export writes Mall_Leave(code, till_id) == LET till_1 == MarkTill_after(till, till_id, code) IN"
+      end
+    end
+  end
 
-  # Compares Desk.tla with the code, after these changes by hand.
-  def compare(export, changes)
-    text = changes.reduce(export.tla) { |all, (right, wrong)| all.sub(right) { wrong }.tap { |changed| refute_equal all, changed, right.to_s } }
-    read = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(write("spec/Desk.tla", text))
-    TLA::Connection.new(read, @apps.map { |name| Object.const_get(name) }).check("spec")
+  # Comments, layout and the names after \E are a person's own. Everything else is compared, also what is right in another way.
+  def test_what_may_differ_in_a_half
+    real_java
+    export = desk(MARKED)
+    branch = "\\E code \\in Mall_Leave_code, till_id \\in TillIds_given : Mall_Leave(code, till_id)"
+
+    assert_nil compare(export, { branch => "\\E number \\in Mall_Leave_code :\n       \\E one \\in TillIds_given : \\* Ours.\n         Mall_Leave(number, one)" })
+    assert_nil compare(export, { "     /\\ MarkTill_allowed(till, till_id, code)\n" => "     \\* A till that is open.\n     /\\   MarkTill_allowed(till,\n          till_id, code)\n" })
+    {
+      "another set" => { branch => branch.sub("TillIds_given", "(TillIds_given \\ {})") }, "a condition in Environment" => { branch => branch.sub(": Mall", ": code <= 1 /\\ Mall") },
+      "a guard that is always true" => { "/\\ MarkTill_allowed(till, till_id, code)" => "/\\ (MarkTill_allowed(till, till_id, code) \\/ TRUE)" },
+      "a limit" => { "invalid_input:: code \\in 0..2" => "invalid_input:: code \\in 0..1" }, "another label" => { "invalid_input:: code" => "wrong:: code" },
+      "a name in the LET" => { "LET till_1 ==" => "LET marked ==", "till' = till_1" => "till' = marked" }
+    }.each { |what, changes| assert_raises(TLA::NoAnswer, what) { compare(export, changes) } }
   end
 end

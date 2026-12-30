@@ -20,6 +20,7 @@ module Pinky
           private
 
           def why: (Integer asked) -> String?
+          def settled?: (Integer rule) -> bool
           def open?: (String field, Integer? sure) -> bool
           def opposite: (Integer number) -> Integer
           def unwritten?: (Integer number) -> bool

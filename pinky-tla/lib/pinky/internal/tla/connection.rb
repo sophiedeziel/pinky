@@ -23,10 +23,14 @@ module Pinky
 
         # `modules` are those of the app's code: any of them may have a call that changes the records of the spec. It says nothing of
         # a module that isn't built yet and has no spec. `listed` are the rules that the .cfg of a spec lists, by its name, where that is known.
-        def initialize(spec, modules, listed = {})
+        # `reader` is the Reader that read the spec. Without one, a call that the spec writes from its parts is refused.
+        def initialize(spec, modules, listed = {}, reader: nil)
+          @spec = spec
+          @modules = modules
+          @reader = reader
           homes = modules.map { |mod| Connection.written(mod) }
           @links = Links.new(spec, homes, Connection.kinds(modules))
-          @calls = Calls.new(spec, @links, homes, Connection.parts(modules), Connection.statuses(modules), listed)
+          @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules), listed)
         end
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.
@@ -42,7 +46,10 @@ module Pinky
         # What is wrong, each with its module and its line.
         def problems(folder)
           problems = @links.problems + @links.unused(folder)
-          problems.empty? ? @calls.problems : problems # The calls are read through the links.
+          return problems if problems.any?
+
+          reader = @reader
+          @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder)) # The calls are read through the links.
         end
 
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.
@@ -83,17 +90,22 @@ module Pinky
           mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }.grep(Class)
         end
 
-        # The parts of each call of the code, in their order. An operation that is called alone is its own only part.
-        def self.parts(modules)
+        # What each call of the code changes.
+        def self.changed(modules) = calls(modules) { |operations| operations.reject { |one| one.verb == :reads } }
+
+        # What each call of the code changes or reads.
+        def self.touched(modules) = calls(modules) { |operations| operations }
+
+        # The aggregates of the operations that the block keeps, for each call that has any.
+        def self.calls(modules)
           pairs = modules.flat_map do |mod|
             mod.exposes.map do |name|
               # escape: a module says what a name stands for in a private method, as its calls do.
               call = mod.__send__(:_operation, name)
-              parts = operations(call).map { |one| Calls::Part.new(owned: owned(one.aggregate), name: one.name.to_s.split("::").last.to_s, reads: one.verb == :reads) }
-              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), parts]
+              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), yield(operations(call)).map { |one| owned(one.aggregate) }.uniq]
             end
           end
-          pairs.to_h.reject { |_, parts| parts.empty? }
+          pairs.to_h.reject { |_, owned| owned.empty? }
         end
 
         def self.operations(call)

@@ -56,6 +56,16 @@ module Pinky
             "from a set that Pinky can't work out: an input comes from a constant with its ASSUME, such as #{branch.named.name}_#{name} \\subseteq Int for a number or \\subseteq STRING for a text, and an id of any kind from AnyId_given"
           end
 
+          # Whether a half can take a value from this set: a constant for an input, what nobody could follow, or every id that a caller can
+          # give, also with those that the flow has just made.
+          def open?(set)
+            return true if @whole.operator?(set, OPEN) || value?(set) || @whole.node(set).value == Links::OTHERS
+
+            made = @whole.operator?(set, "\\cup") ? @whole.node(set).parts.reject { |part| @whole.node(part).form == :set } : [set]
+            all = @whole.union(made)
+            all == any_id || @root.variables.each_key.any? { |variable| given(variable) == all }
+          end
+
           # `Neighbours_change`, for these variables: any of their records change at once, or one at a time, each to any record of a set
           # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it. Gives what is wrong, or nil, and
           # what the report has to name although it isn't wrong.
@@ -82,26 +92,6 @@ module Pinky
             [nil, open.map { |part| "keeps a rule that nobody has written yet, at #{@whole.node(@whole.node(part).parts.fetch(0)).value}" } +
                   single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" } +
                   used.flat_map { |_, _, sets| sets }.flat_map { |set| written_out(set, changes) }]
-          end
-
-          # The ids of an aggregate that a caller can give: those that are made, and those of another store. Or nil.
-          def given(variable)
-            name = ids(variable) or return
-            @whole.union([domain(variable), @whole.number(:constant, "#{name}_elsewhere")])
-          end
-
-          # Those of any kind, or nil when this spec has no OtherKinds.
-          def any_id
-            sets = (@root.variables.keys - @links.outside(@root)).filter_map { |variable| given(variable) }
-            @root.constants.key?(Links::OTHERS) ? @whole.union([*sets, @whole.number(:constant, Links::OTHERS)]) : nil
-          end
-
-          # A constant for an input. What its ASSUME says is compared apart, for every spec.
-          def value?(set)
-            node = @whole.node(set)
-            return false if node.form != :constant || node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS
-
-            @root.assumptions.none? { |one| one.body.value == "\\subseteq" && one.body.parts.first&.value == node.value && one.body.parts.last&.value == "AnyId" }
           end
 
           private
@@ -169,6 +159,24 @@ module Pinky
 
           def ids(variable) = @root.constants.keys.find { |name| name.end_with?("Ids") && Links.snake(name.delete_suffix("Ids")) == variable }
           def domain(variable) = @whole.number(:operator, "DOMAIN", [@whole.number(:variable, variable)])
+
+          def given(variable)
+            name = ids(variable) or return
+            @whole.union([domain(variable), @whole.number(:constant, "#{name}_elsewhere")])
+          end
+
+          def any_id
+            sets = (@root.variables.keys - @links.outside(@root)).filter_map { |variable| given(variable) }
+            @root.constants.key?(Links::OTHERS) ? @whole.union([*sets, @whole.number(:constant, Links::OTHERS)]) : nil
+          end
+
+          # A constant for an input. What its ASSUME says is compared apart, for every spec.
+          def value?(set)
+            node = @whole.node(set)
+            return false if node.form != :constant || node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS
+
+            @root.assumptions.none? { |one| one.body.value == "\\subseteq" && one.body.parts.first&.value == node.value && one.body.parts.last&.value == "AnyId" }
+          end
 
           # What a new state is made of: the new records, the ids that they are for, and the sets that both are from. Or nil.
           def change(effect)

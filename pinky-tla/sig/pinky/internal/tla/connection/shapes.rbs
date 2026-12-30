@@ -19,11 +19,8 @@ module Pinky
           def effects: (Integer number) -> String?
           def says?: (Integer number) -> bool
           def take: (String name, Calls::Branch branch) -> String?
+          def open?: (Integer set) -> bool
           def neighbours: (Integer number, Array[String] variables) -> [String?, Array[String]]
-
-          def given: (String variable) -> Integer?
-          def any_id: () -> Integer?
-          def value?: (Integer set) -> bool
 
           private
 
@@ -35,6 +32,9 @@ module Pinky
           def new_id: (String name, Integer set, String variable, Calls::Branch branch) -> String?
           def ids: (String variable) -> String?
           def domain: (String variable) -> Integer
+          def given: (String variable) -> Integer?
+          def any_id: () -> Integer?
+          def value?: (Integer set) -> bool
           def change: (Integer effect) -> change?
           def one_record: (Integer pair, Integer every) -> change?
           def written_out: (Integer set, Hash[String, change?] changes) -> Array[String]

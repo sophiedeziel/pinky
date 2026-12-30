@@ -16,6 +16,8 @@ module Pinky
 
           def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes, ?(^(String text) -> Spec)? read) -> void
           def export: () -> Export
+          def self.given: (Scope scope) -> Array[String]
+          def self.branch: (Actions::Branch branch) -> String
 
           private
 
@@ -28,7 +30,6 @@ module Pinky
           def borrowed: () -> Array[Used::Borrowed]
           def write_next: (Array[Actions::Branch] own, Array[Actions::Branch] others, bool neighbours) -> void
           def any: (Array[String] branches) -> String
-          def branch: (Actions::Branch branch) -> String
           def remark_on_what_isnt_whole: (Array[kind] outside) -> void
           def levels: (Array[kind] kinds) -> Hash[Rule, bool]
           def text: (Array[String] tried) -> String

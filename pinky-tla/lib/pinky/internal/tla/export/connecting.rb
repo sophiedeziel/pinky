@@ -62,7 +62,7 @@ module Pinky
 
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
           def problems(text, reader, listed)
-            @beside.read([@name], { @name => text }) { |path| Connection.new(reader.read(path), @modules, listed).problems(File.dirname(path)) }.fetch(@name)
+            @beside.read([@name], { @name => text }) { |path| Connection.new(reader.read(path), @modules, listed, reader:).problems(File.dirname(path)) }.fetch(@name)
           rescue NoAnswer => e
             said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
