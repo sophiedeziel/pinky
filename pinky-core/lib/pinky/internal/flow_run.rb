@@ -25,8 +25,13 @@ module Pinky
       # One accepted part, and what it answered.
       Step = Data.define(:part, :done)
 
+      # What is running, for who catches an error: the place of a part in the flow, :rules once every part is done, or nil
+      # before the first one (#169).
+      attr_reader :playing
+
       def initialize(flow)
         @flow = flow
+        @playing = nil
         @plan = flow.plan
         # Made with the run, which checks each part's declaration once, however many times the run is played: the search
         # plays one run of a flow from every state (#117).
@@ -52,6 +57,7 @@ module Pinky
 
         values = input.to_h
         steps = @flow.parts.each_with_index.map do |part, at|
+          @playing = at
           given = part.needs.to_h { |field| [field.name, values[part.ours(field.name)]] }
           done = attempt(transaction, @attempts.fetch(at), given, guarded: at != unguarded)
           return Refused.new(part: part.operation, refusal: done, given:, at:) if done.is_a?(Refusal)
@@ -59,6 +65,7 @@ module Pinky
           done.value.each { |theirs, value| values[part.ours(theirs)] = value }
           Step.new(part:, done:)
         end
+        @playing = :rules
         accepted(steps)
       end
 

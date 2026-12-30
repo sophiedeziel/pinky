@@ -12,6 +12,9 @@ module Pinky
         @store = store
       end
 
+      # What was running when the call raised (FlowRun#playing).
+      def playing = @run.playing
+
       # The block, if any, is given the ids of the aggregates that an accepted call created, in the order of the parts, for
       # a replay (#164). A store may run the call again, and the block with it: the last ids are those kept, and only when
       # the answer is ok.

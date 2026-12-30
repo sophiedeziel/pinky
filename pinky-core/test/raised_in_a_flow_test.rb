@@ -1,0 +1,189 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "support/claims"
+
+# A creation that only a flow calls, and an error that it raises for some inputs and that something else in the flow can
+# raise too (#169). The finding says where it was raised, and it is never dropped: the call goes wrong whoever raises.
+class RaisedInAFlowTest < Minitest::Test
+  include Claims
+
+  SEARCH = Pinky::Internal::Search::BOUNDS.with(steps: 2)
+  NEVER = ->(_tier) { false }
+
+  # Go has a part Early, which reads, and a part Make, which creates. `early`, `make` and `rule` say for which tiers each
+  # raises, and `parts` lists the parts. The search doesn't try 19.
+  def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false)
+    mod = Module.new do
+      extend Pinky::Module
+      exposes :open, :go, *(:open_late if late)
+      opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
+      made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |event| new(n: event.n) } } })
+      receipt = const_set(:Receipt, Class.new(Pinky::Aggregate) {
+        field :tier, Integer
+        invariant("a small tier", **accept) { |one| one.tier <= 1000 }
+        evolve { creates(made) { |event| new(tier: event.tier) } }
+      })
+      { Open: 0, OpenLate: 1 }.each do |name, n|
+        const_set(name, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_| [opened.new(n:)] } })
+      end
+      const_set(:Zero, Class.new(Pinky::Operation) { reads account; answers :n })
+      const_set(:Early, Class.new(Pinky::Operation) {
+        reads account
+        answers :n
+        input { field :tier, Integer, min: 0, max: 100 }
+        requires("a known tier", refusal: :unknown) { |one, input| early.call(*[input.tier, one].first(early.arity)) ? raise(ArgumentError, "retired tier") : true }
+      })
+      const_set(:Make, Class.new(Pinky::Operation) {
+        creates receipt
+        emits made
+        input { field :tier, Integer, min: 0, max: 100 }
+        define_method(:decide) { |input| make.call(input.tier) ? raise(ArgumentError, "retired tier") : [made.new(tier: input.tier)] }
+      })
+      home = self
+      const_set(:Go, Class.new(Pinky::Flow) {
+        parts.each_with_index { |name, at| part(home.const_get(name), **renames.fetch(at, {})) }
+        ensures("the tier is known") { |_, _, input| rule.call(input.tier) ? raise(ArgumentError, "retired tier") : true } if rule
+      })
+    end
+    self.class.const_set("Shop#{mod.object_id}", mod)
+  end
+
+  def check(mod, bounds: SEARCH)
+    result = Pinky::Internal::Proof.run(mod, bounds:)
+    level = result.levels.rules.find { |one| one.on == mod.const_get(:Receipt) }
+    [level, findings(result.claims.find { |one| one.on == level.on })]
+  end
+
+  def called(finding) = finding.run.steps.map { |step| step.operation.name.split("::").last }
+
+  # Whether a call of the flow raises in the operation's own decide, in plain Ruby.
+  def own_error?(mod, tier)
+    Pinky.from_empty do
+      mod.go(account_id: mod.open.value[:account_id], tier:)
+      false
+    rescue ArgumentError => e
+      e.backtrace_locations.any? { |line| line.base_label == "decide" }
+    end
+  end
+
+  def assert_raised(where, finding)
+    assert_equal :counterexample, finding.kind
+    assert_match(/\A\S+::Go raised ArgumentError: retired tier\.\nIt was raised #{where}\. \S+::Make raises the same error when it creates with \{tier: 19\}\.\nNext: /, finding.message)
+  end
+
+  def test_an_error_of_the_operation_itself_is_filed_as_its_own
+    level, found = check(shop(make: ->(tier) { tier == 19 }))
+
+    assert_equal [:runtime, [:counterexample], 19], [level.level, found.map(&:kind), found.first.input[:tier]]
+    assert_match(/\A\S+::Make raised ArgumentError: retired tier\.\nNext: /, found.first.message)
+  end
+
+  def test_an_error_of_an_earlier_part_names_that_part
+    mod = shop(early: ->(tier) { tier == 19 }, make: ->(tier) { tier == 19 })
+    level, found = check(mod)
+
+    assert_equal [:runtime, 1], [level.level, found.size]
+    assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, found.first)
+    # The shortest run that shows it, though the looking went on.
+    assert_equal %w[Open Go], called(found.first)
+  end
+
+  # An app may raise Pinky's own error too. Its message is its own, and has no next step here.
+  def test_a_violation_that_an_earlier_part_raises_names_that_part
+    raises = ->(tier) { tier == 19 && raise(Pinky::Violation, "retired tier") }
+    _, found = check(shop(early: raises, make: raises))
+
+    assert_equal [:counterexample], found.map(&:kind)
+    assert_match(/\Aretired tier\nIt was raised in \S+::Early, part 1 of \S+::Go, before \S+::Make ran\. \S+::Make raises the same error [^\n]+\z/, found.first.message)
+  end
+
+  # The issue's own case. If the run were dropped, the rule would pass at the level that the app accepts, and the call
+  # would still fail.
+  def test_an_accepted_level_doesnt_let_an_error_of_an_earlier_part_pass
+    accept = { accept: :searched, because: "enough here" }
+    level, = check(shop(early: ->(tier) { tier == 19 }, make: ->(tier) { tier == 19 }, accept:))
+    twin, = check(shop(accept:))
+
+    assert_equal [:runtime, false], [level.level, level.pass?]
+    assert_equal [:proved, true], [twin.level, twin.pass?]
+  end
+
+  # Z3 picks 19, the one tier at which the earlier part raises first. The operation itself raises at every other.
+  def test_an_earlier_part_that_raises_at_the_input_found_hides_no_error_of_the_operation
+    mod = shop(early: ->(tier) { tier == 19 }, make: ->(tier) { tier >= 19 && tier < 100 })
+    level, found = check(mod)
+    twin, alone = check(shop(make: ->(tier) { tier >= 19 && tier < 100 }))
+
+    assert_equal [false, true], [19, 20].map { |tier| own_error?(mod, tier) }
+    assert_equal [[:runtime, false], [:counterexample]], [[level.level, level.pass?], found.map(&:kind)]
+    assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, found.first)
+    assert_equal [[:runtime, false], [:counterexample]], [[twin.level, twin.pass?], alone.map(&:kind)]
+    assert_match(/::Make raised/, alone.first.message)
+  end
+
+  # Two paths of the operation raise: at 19 the earlier part comes first, and at 40 nothing does.
+  def test_a_run_in_which_the_operation_itself_raises_is_the_one_that_is_shown
+    level, found = check(shop(early: ->(tier) { tier == 19 }, make: ->(tier) { [19, 40].any? { |one| tier == one } }))
+
+    assert_equal [:runtime, 1, 40], [level.level, found.size, found.first.input[:tier]]
+    assert_match(/\A\S+::Make raised/, found.first.message)
+  end
+
+  def test_an_error_of_the_flows_own_rule_blames_no_part
+    parts = { renames: { 1 => { tier: :n } } } # Make is given 0, what Early answers.
+    _, found = check(shop(make: ->(tier) { tier == 19 }, rule: ->(_) { true }, **parts))
+    _, twin = check(shop(make: ->(tier) { tier == 19 }, rule: NEVER, **parts))
+
+    assert_raised(/as \S+::Go checked its own rules, after all its parts ran/, found.first)
+    refute_match(/Early|part \d/, found.first.message)
+    assert_equal [:unconfirmed], twin.map(&:kind)
+  end
+
+  # Early is there twice, and only the second one is given the tier that it raises for.
+  def test_a_part_that_is_used_twice_is_told_by_its_place
+    parts = %i[Early Early Make]
+    raises = ->(tier) { tier == 19 }
+    _, second = check(shop(early: raises, make: raises, parts:, renames: { 0 => { tier: :other, n: :m } }))
+    _, first = check(shop(early: raises, make: raises, parts:, renames: { 1 => { tier: :other, n: :m } }))
+
+    assert_raised(/in \S+::Early, part 2 of \S+::Go, before \S+::Make ran/, second.first)
+    assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, first.first)
+  end
+
+  # Whichever of the two raises, it is the operation that is judged.
+  def test_the_operation_used_twice_raises_as_itself
+    _, found = check(shop(make: ->(tier) { tier == 19 }, parts: %i[Early Make Make], renames: { 1 => { tier: :n, receipt_id: :other_id } }))
+
+    assert_equal [:counterexample], found.map(&:kind)
+    assert_match(/\A\S+::Make raised/, found.first.message)
+  end
+
+  # Zero answers 0, which the operation is given, and the caller's tier goes to the last part.
+  def test_a_part_after_the_operation_is_said_to_come_after_it
+    parts = { parts: %i[Zero Make Early], renames: { 1 => { tier: :n }, 2 => { n: :m } } }
+    _, found = check(shop(early: ->(tier) { tier == 100 }, make: ->(tier) { tier == 19 }, **parts))
+    _, twin = check(shop(make: ->(tier) { tier == 19 }, **parts))
+
+    assert_raised(/in \S+::Early, part 3 of \S+::Go, after \S+::Make ran/, found.first)
+    assert_equal [:unconfirmed], twin.map(&:kind)
+  end
+
+  # Early raises first for an account that Open made, and not for one of OpenLate, so only a run that starts with that one
+  # gets to the operation. The looking goes on for as many runs as the search may explore states: with 3, it ends just before
+  # that run, and the first one is kept.
+  def test_the_limit_on_the_runs_tried_drops_nothing
+    raises = ->(tier) { tier == 19 }
+    mod = shop(early: ->(tier, account) { tier == 19 && account.n == 0 }, make: raises, late: true)
+    few, many = [3, 4].map do |states|
+      level, found = check(mod, bounds: SEARCH.with(states:))
+      assert_equal [:runtime, 1], [level.level, found.size]
+      found.first
+    end
+
+    assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, few)
+    assert_match(/\A\S+::Make raised/, many.message)
+    assert_equal %w[OpenLate Go], called(many)
+  end
+end

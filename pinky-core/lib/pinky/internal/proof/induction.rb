@@ -31,6 +31,7 @@ module Pinky
           @state = Unknowns.new("state", creates? ? [] : operation.aggregate.fields)
           @input = Unknowns.new("input", operation.input.fields)
           @questions = 0
+          @elsewhere = nothing_elsewhere
         end
 
         def judge
@@ -40,7 +41,9 @@ module Pinky
           found = paths.filter_map { |path| conclude(path) }
           findings = found.filter_map { |one| one if one.is_a?(Finding) }
           gaps = found.filter_map { |one| one unless one.is_a?(Finding) }
-          Step.new(operation: @operation, findings: findings.sort_by { |f| f.run ? f.run.size : Float::INFINITY }.uniq(&:kind),
+          # One of each kind: one with a run, that this operation raised itself, comes first, and then the shortest run.
+          findings = findings.sort_by { |f| [f.run ? 0 : 1, @elsewhere.include?(f) ? 1 : 0, f.run&.size.to_i] }.uniq(&:kind)
+          Step.new(operation: @operation, findings:,
                    gaps: gaps.uniq, paths: paths.size, questions: @questions)
         end
 
@@ -132,6 +135,10 @@ module Pinky
         # what Z3 found, and the flow's other inputs are those that the search gives, in each state that it reached, the
         # shortest runs first: an earlier part may need something to exist. No more runs are tried than the search may
         # explore states.
+        #
+        # Another part, or a rule of the flow, may raise the same error in the operation's place (#169). Then a run in which the
+        # operation raises it is looked for further. Without one, the first run stays the finding, since it does go wrong,
+        # and says where.
         def through_a_flow(path)
           return if calling_flows.empty?
 
@@ -139,10 +146,16 @@ module Pinky
           return unless answer.is_a?(Prover::Satisfiable)
 
           found = @input.plain(answer.model, [], path.conditions)
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|
-            finding = play_flow(part, run, found) and return finding
+            finding, elsewhere = play_flow(part, run, found) || next
+            return finding unless elsewhere
+
+            first ||= finding
           end
-          nil
+          @elsewhere << first if first
+          first
         end
 
         # Each run that ends with a flow given what Z3 found, with the part it is for. An id that Z3 found names nothing,
@@ -168,25 +181,54 @@ module Pinky
 
         # A counterexample when the run, played as plain Ruby, goes wrong at its last step in the way judged here: that step
         # breaks this rule first, or fails with the error that this rule's step raises. What Z3 found only chose the run, so
-        # the message is what the replay raised.
+        # the message is what the replay raised. With it, whether something else in the flow raised that error.
         def play_flow(part, run, found)
-          values = run.steps.fetch(-1).values
+          last = run.steps.fetch(-1)
+          values = last.values
           raised = unraised
-          return unless goes_wrong?(run) { |error| raised = error } && raised
+          playing = nothing_playing
+          return unless goes_wrong?(run) { |error, at| raised, playing = error, at } && raised
 
-          message = if raised.is_a?(Transition::BrokenRule)
-                      raised.message if raised.by == @operation && raised.rule.equal?(@rule)
-                    else
-                      # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
-                      input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
-                      expected = Plain.raised(@operation, @rule, input)
-                      Plain.error(@operation, raised) if expected && Plain.same?(expected, raised)
-                    end
-          Finding.new(kind: :counterexample, state: nil, input: values, run:, message:) if message
+          if raised.is_a?(Transition::BrokenRule)
+            message = raised.message if raised.by == @operation && raised.rule.equal?(@rule)
+          else
+            # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
+            input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
+            expected = Plain.raised(@operation, @rule, input)
+            if expected && Plain.same?(expected, raised)
+              # escape: only a flow is played here, and a step may be an operation's too.
+              where = raised_elsewhere(_ = last.operation, playing, input)
+              message = where ? elsewhere_message(raised, last.operation, where) : Plain.error(@operation, raised)
+            end
+          end
+          [Finding.new(kind: :counterexample, state: nil, input: values, run:, message:), !where.nil?] if message
+        end
+
+        # Where in the flow the error was raised, when that isn't in this operation, or nil when it is.
+        def raised_elsewhere(flow, playing, input)
+          where = case playing
+                  when nil then "as #{flow} judged its input, before any part ran"
+                  when :rules then "as #{flow} checked its own rules, after all its parts ran"
+                  else
+                    part = flow.parts.fetch(playing).operation
+                    return if part == @operation
+
+                    ran = flow.parts.take(playing).any? { |one| one.operation == @operation }
+                    "in #{part}, part #{playing + 1} of #{flow}, #{ran ? "after" : "before"} #{@operation} ran"
+                  end
+          "It was raised #{where}. #{@operation} raises the same error when it creates with #{Words.new(nil, input).input}."
+        end
+
+        def elsewhere_message(raised, flow, where)
+          problem, next_step = Plain.error(flow, raised).split("\nNext: ", 2)
+          ["#{problem}\n#{where}", next_step].compact.join("\nNext: ")
         end
 
         # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.
         def unraised = nil
+        # The same for what of a flow was running then, and for the findings that something else in a flow raised.
+        def nothing_playing = nil
+        def nothing_elsewhere = []
 
         # The exposed flows that have the operation as a part.
         def calling_flows = @flows.select { |flow| flow.parts.any? { |part| part.operation == @operation } }
