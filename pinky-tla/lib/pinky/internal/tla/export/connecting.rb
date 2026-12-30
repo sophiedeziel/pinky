@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Export
+        # Writes a spec that uses others, and compares it with what Pinky works out before anyone gets it. This part needs Java.
+        class Connecting
+          # `home` is the module of the spec, and `there` those whose specs it uses. `beside` finds them.
+          def initialize(home, modules, there, beside)
+            @name = Others.written(home)
+            @modules = modules
+            @there = there.map { |name| Others.written(name) }
+            @beside = beside
+          end
+
+          # The export that the block writes with these specs, as Used.
+          def export
+            java = Java.find
+            reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::ONLY_TO_READ)))
+            homes = @modules.map { |mod| Connection.written(mod) }
+            units = Hash.new # A spec is read with those that it uses, so one that came with another isn't read again.
+            @there.each { |name| units.merge!(@beside.read([name]) { |path| reader.read(path).modules }.fetch(name)) unless units.key?(name) }
+            used = units.slice(*@there).map { |name, unit| Used.new(@beside.file(name).to_s, unit, @beside.values(name), home: @name, homes:) }
+            yield(used).tap do |export|
+              problems = @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules).problems(File.dirname(path)) }
+              refuse(problems.fetch(@name)) if problems.fetch(@name).any?
+            end
+          end
+
+          private
+
+          # A person may have changed the other specs since they were exported, and the export only repeats what they say.
+          def refuse(problems)
+            theirs = problems.reject { |unit, *| unit == @name }
+            lines = (theirs.any? ? theirs : problems).map { |unit, line, problem| "  #{"#{@beside.file(unit)}:#{line}: " unless unit == @name}#{problem}." }.uniq.first(5).join("\n")
+            if theirs.any?
+              raise NoAnswer.new("#{@name} can't be connected, since something in the specs that it uses is wrong or in a form that Pinky doesn't know:\n#{lines}",
+                                 "correct that there, then run this again.")
+            end
+
+            raise NoAnswer.new("#{@name} can't be connected to #{@there.map { |name| @beside.file(name) }.join(", ")}. What it takes from there is in a form that Pinky doesn't know:\n#{lines}",
+                               "write those the way that pnk export tla does, then run this again.")
+          end
+        end
+      end
+    end
+  end
+end

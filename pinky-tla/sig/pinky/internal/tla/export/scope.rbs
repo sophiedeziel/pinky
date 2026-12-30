@@ -39,7 +39,7 @@ module Pinky
             attr_reader id: String
 
             def self.new: (aggregate: kind, variable: String, records: String, ids: String, elsewhere: String, given: String, id: String) -> instance
-            def with: (?id: String) -> instance
+            def with: (?id: String, ?records: String, ?given: String) -> instance
           end
 
           # What tells where a part takes a value from: a part of a slice, or one that is made for a single operation.
@@ -60,9 +60,12 @@ module Pinky
           attr_reader kinds: Hash[kind, Kind]
           attr_reader remarks: Array[String]
           attr_reader definitions: Array[String]
+          attr_reader used: Hash[String, Used]
 
-          def initialize: (Slice slice, Code code) -> void
+          def initialize: (Slice slice, Code code, ?Array[Used] used) -> void
           def outside: () -> Array[kind]
+          def neighbours: () -> Array[kind]
+          def used_for: (::Module named) -> Used?
           def called: (::Module named) -> String
           def name_for: (::Module named) -> String
           def origin: (Array[_Taking] parts, Slice::source source) -> (Slice::source | Origin | nil)

@@ -6,11 +6,12 @@ module Pinky
       class Export
         # Puts the parts of a spec together, in the order that TLA+ needs: each name before it is used.
         class Writer
-          def initialize(slice, modules, code, bounds)
+          def initialize(slice, modules, code, bounds, used = [], notes = [])
+            @notes = notes
             @slice = slice
             @modules = modules
             @bounds = bounds
-            @scope = Scope.new(slice, code)
+            @scope = Scope.new(slice, code, used)
             @records = Records.new(@scope)
             @operations = Operations.new(@scope, @records)
             @actions = Actions.new(@scope, @operations)
@@ -24,16 +25,17 @@ module Pinky
             @records.write_sets
             write_operations
             own = branches(@slice.flows.select(&:own), @slice.operations)
-            others = branches(@slice.flows.reject(&:own), [])
-            outside = @scope.outside
+            others = @scope.used.any? ? calls_of_others : branches(@slice.flows.reject(&:own), [])
+            outside = @scope.neighbours
             remark_on_what_isnt_whole(outside)
             any = outside.any? ? @records.write_neighbours(levels(outside)) : Hash.new
             write_next(own, others, outside.any?)
-            invariants = @records.write_invariants
+            invariants = @records.write_invariants + rules_of_others
+            @scope.plain! if borrowed.any? { |one| one.type == "AnyId" }
             config = Config.new(@scope, own + others, any, @bounds)
             tried = config.definitions
             cfg = config.text(invariants)
-            Export.new(name: @name, tla: text(tried), cfg:, gaps: @scope.gaps, remarks: @scope.remarks, untried: config.left_out)
+            Export.new(name: @name, tla: text(tried), cfg:, gaps: @scope.gaps, remarks: @scope.remarks, untried: config.left_out, notes: @notes, uses: @scope.used.each_value.map(&:file))
           end
 
           private
@@ -42,7 +44,7 @@ module Pinky
           def write_operations
             parts = @slice.flows.flat_map { |flow| flow.parts.map(&:operation) }
             used = @slice.operations.map(&:operation) | parts.select { |operation| @slice.holds?(operation.aggregate) }
-            used.each do |operation|
+            used.reject { |operation| @scope.used_for(operation) }.each do |operation|
               @operations.parts(operation) if @operations.apart?(operation)
               @operations.write_ensures(operation)
             end
@@ -54,6 +56,34 @@ module Pinky
             idle = [*flows.reject(&:callable).map(&:flow), *writing.reject { |found| found.callable || @slice.links.key?(found.operation) }.map(&:operation)]
             @scope.remark("Nothing can call #{idle.join(", ")}: not exposed, so not here.") if idle.any?
             writing.select(&:callable).map { |found| @actions.operation(found.operation) } + flows.select(&:callable).map { |found| @actions.flow(found) }
+          end
+
+          # What the modules whose specs this one uses do by themselves, each as its own spec has it.
+          def calls_of_others
+            variables = @scope.kinds.values.map(&:variable)
+            @scope.used.each_value.flat_map do |used|
+              used.calls(variables).map do |action, takes|
+                rest = used.silent(variables)
+                given = takes.map(&:first)
+                name = @scope.define(@scope.names.take("#{used.name}_#{action}"), given, "#{used.word(action)}#{"(#{given.join(", ")})" if given.any?} /\\ UNCHANGED <<#{rest.join(", ")}>>")
+                Actions::Branch.new(action: name, takes: takes.map { |parameter, set| Actions::Take.new(parameter:, set:, size: size(set)) })
+              end
+            end
+          end
+
+          # How many values a set of another spec has: a constant's, or the ids of a kind, or those of any.
+          def size(set)
+            kind = @scope.kinds.values.find { |one| set == one.given || set.start_with?("#{one.ids} \\ ") }
+            return kind.aggregate if kind
+            return set if @scope.used.each_value.any? { |used| used.borrowed.any? { |one| one.name == set } }
+
+            @scope.plain! if set == "AnyId_given"
+            nil
+          end
+
+          def rules_of_others
+            variables = @scope.kinds.values.map(&:variable)
+            @scope.used.each_value.flat_map { |used| used.rules(variables).map { |rule| @scope.define(@scope.names.take("#{used.name}_#{rule}"), [], used.word(rule)) } }
           end
 
           def write_next(own, others, neighbours)
@@ -102,10 +132,11 @@ module Pinky
             variables = ids.map(&:variable)
             [
               "---- MODULE #{@name} ----", *header, "EXTENDS #{uses.join(", ")}",
-              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name)).join(",\n  ")}", *assumptions(sets),
+              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name) + borrowed.map(&:name)).join(",\n  ")}", *assumptions(sets),
               *of_type(String, "STRING"), *of_type(Integer, "Int"),
-              "VARIABLES #{variables.join(", ")}", "",
-              *@scope.numbers.definitions, *tried, *any_id(sets), *ids.map { |kind| "#{kind.given} == DOMAIN #{kind.variable} \\cup #{kind.elsewhere}" },
+              *borrowed.reject { |one| one.type == "AnyId" }.map { |one| "ASSUME #{one.name} \\subseteq #{one.type}" },
+              "VARIABLES #{variables.join(", ")}", "", *@scope.used.each_value.flat_map { |used| [*used.instance(variables, sets).split("\n"), ""] },
+              *@scope.numbers.definitions, *tried, *any_id(sets), *ids.reject { |kind| @scope.used_for(kind.aggregate) }.map { |kind| "#{kind.given} == DOMAIN #{kind.variable} \\cup #{kind.elsewhere}" },
               *("AnyId_given == #{[*ids.map(&:given), "OtherKinds"].join(" \\cup ")}" if @scope.plain?), "",
               "Init ==", *variables.map { |name| "  /\\ #{name} = <<>>" }, "",
               @scope.definitions.join("\n\n"), "===="
@@ -117,6 +148,8 @@ module Pinky
             written = @scope.definitions.map { |text| text.gsub(/^\s*\\\*.*/, "") }.join
             ["Integers", ("Sequences" if written.match?(/\bLen\(/)), "TLC", (Tools::PINKYS if written.match?(/\b(?:Blank|NotFollowed)\(/))].compact
           end
+
+          def borrowed = @scope.used.each_value.flat_map(&:borrowed)
 
           # No two sets share an id.
           def assumptions(sets)
@@ -131,7 +164,7 @@ module Pinky
           def any_id(sets)
             return [] unless @scope.plain?
 
-            ["AnyId == #{sets.join(" \\cup ")}", *of_type(Id, "AnyId")]
+            ["AnyId == #{sets.join(" \\cup ")}", *of_type(Id, "AnyId"), *borrowed.select { |one| one.type == "AnyId" }.map { |one| "ASSUME #{one.name} \\subseteq AnyId" }]
           end
 
           # What can be asked of each constant of this type: every value of it (RFC 0016, "The numbers allowed, compared and tried").
@@ -143,6 +176,7 @@ module Pinky
             gaps = @scope.gaps.map { |gap| "  #{gap}" }
             gaps = ["", "NOT FOLLOWED. Each of these is a NotFollowed below, and allows more than the code does. Write it by hand:", *gaps] if gaps.any?
             remarks = @scope.remarks.any? ? ["", *@scope.remarks] : Array.new
+            remarks = ["", *@notes, *remarks] if @notes.any?
             lines = ["Written by pnk export tla from the code of #{@slice.aggregate}, once. It says what the code does, mistakes",
                      "included, and not what is needed: that goes in #{@name}Requirements.tla. Change this file by hand from here.", *gaps, *remarks]
             lines.flat_map { |line| line.empty? ? ["\\*"] : Formula.comment(line) }

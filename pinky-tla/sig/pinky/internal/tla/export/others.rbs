@@ -1,0 +1,29 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Others
+          @slice: Slice
+          @home: String
+          @flows: Array[flow]
+
+          def self.written: (String name) -> String
+          def self.home: (::Module named) -> String
+          def self.touched: (flow flow) -> Array[kind]
+
+          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules) -> void
+          def names: () -> Array[String]
+          def obstacle: (Array[String] there) -> String?
+          def nowhere: () -> Array[flow]
+
+          private
+
+          def in_the_way: (String home, Array[String] specs) -> String?
+          def holds?: (String home, kind kind) -> bool
+          def used: (String home) -> Array[String]
+          def circle: (String start) -> Array[String]?
+        end
+      end
+    end
+  end
+end

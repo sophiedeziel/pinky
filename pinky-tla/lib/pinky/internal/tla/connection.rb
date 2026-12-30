@@ -31,13 +31,18 @@ module Pinky
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.
         def check(folder)
-          problems = @links.problems + @links.unused(folder)
-          problems = @calls.problems if problems.empty? # They are read through the links.
+          problems = problems(folder)
           return if problems.empty?
 
           lines = problems.first(MOST).map { |unit, line, problem| "  #{File.join(folder, unit)}.tla:#{line}: #{problem}." }
           more = "\n  and #{problems.size - MOST} more" if problems.size > MOST
           raise NoAnswer.new("The specs connect in another way than Pinky works out:\n#{lines.join("\n")}#{more}", next_step(problems))
+        end
+
+        # What is wrong, each with its module and its line.
+        def problems(folder)
+          problems = @links.problems + @links.unused(folder)
+          problems.empty? ? @calls.problems : problems # The calls are read through the links.
         end
 
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.

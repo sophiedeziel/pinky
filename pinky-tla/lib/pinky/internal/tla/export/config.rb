@@ -24,6 +24,7 @@ module Pinky
             @bounds = bounds
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
+            scope.used.each_value { |used| used.borrowed.each { |one| @values[one.name] = declared(one.values) } }
             @chooser = chooser
             @left_out = []
             @fewer = []
@@ -47,6 +48,8 @@ module Pinky
                       "CONSTRAINT Within_steps", "CHECK_DEADLOCK FALSE", "INVARIANTS", *invariants.map { |name| "  #{name}" }, "CONSTANTS", *ids]
             lines += @values.map { |name, values| values.all? { |one| plain?(one.value) } ? "  #{name} = {#{written(values)}}" : "  #{name} <- #{tried(name)}" }
             replaced = @scope.numbers.replaced.map { |name, number| number.negative? ? "  #{name} <- #{tried(name)}" : "  #{name} = #{number}" }
+            small = @scope.numbers.replaced.to_h
+            replaced += @scope.used.each_value.flat_map { |used| used.limits.map { |_, name| "  #{name} =[#{used.name}] #{small.fetch(name)}" } }
             lines += ["\\* Small numbers in the place of real ones.", *replaced] if replaced.any?
             "#{lines.join("\n")}\n"
           end
@@ -54,8 +57,8 @@ module Pinky
           # What isn't tried, since there would be too much, and what is still too much, as lines.
           def left_out
             never = @left_out.group_by(&:first).filter_map do |name, all|
-              constant = @scope.constants.find { |one| one.name == name } || raise(ArgumentError, "no constant #{name}")
-              missed = @chooser.no_other(constant, @values.fetch(name))
+              constant = @scope.constants.find { |one| one.name == name }
+              missed = constant ? @chooser.no_other(constant, @values.fetch(name)) : Array.new
               missed = all.filter_map(&:last).reverse.flat_map(&:missed) if missed.empty?
               "  #{name}: #{missed.join(", ")}" if missed.any?
             end
@@ -66,7 +69,9 @@ module Pinky
             many = calls.select { |_, count| count > MOST }.map { |name, count| "  #{name}: #{Search::Result.grouped(count)} calls" }
             many << "  Neighbours_change: #{Search::Result.grouped(changes)} changes" if changes > MOST_CHANGES
             many.unshift("Too many to try from one state, even so. Take out what isn't needed:") if many.any?
-            few + never + many
+            large = @scope.used.each_value.flat_map(&:borrowed).select { |one| one.missed.any? }.map { |one| "  #{one.name}: #{one.missed.join(", ")}" }
+            large.unshift("Of what other modules do by themselves, only small values are tried. Their own .cfg also has:") if large.any?
+            few + never + large + many
           end
 
           # The calls of each action from one state, by its name.
@@ -98,6 +103,13 @@ module Pinky
                   .map { |part, at| part.takes[part.operation.id_name] || at }.uniq.size
             end
             [most.max.to_i, 1].max.clamp(1, @bounds.per_kind)
+          end
+
+          # Without the ids of what this spec has no records of, or fewer of.
+          def declared(values)
+            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..@bounds.per_kind).map { |number| Config.id(kind, number) }] }]
+            kept = values.reject { |one| one.value.is_a?(Values::Named) && !known.include?(one.value.name) }
+            kept.empty? ? [Values::Value.new(value: Values::Named.new(name: Values::OTHER), rank: 0)] : kept
           end
 
           def tried(name) = @tried[name] ||= @scope.names.take("#{name}_tried")

@@ -25,10 +25,12 @@ module Pinky
           # The field of an aggregate that an answer is read from.
           Origin = Data.define(:aggregate, :field)
 
-          attr_reader :names, :numbers, :constants, :gaps, :slice, :code, :kinds, :remarks, :definitions
+          attr_reader :names, :numbers, :constants, :gaps, :slice, :code, :kinds, :remarks, :definitions, :used
 
-          def initialize(slice, code)
+          # `used` are the specs that this one uses, as Used.
+          def initialize(slice, code, used = [])
             @slice = slice
+            @used = used.to_h { |one| [one.name, one] }
             @code = code
             @home = slice.aggregate.name.to_s.rpartition("::").first
             @names = Names.new
@@ -40,10 +42,18 @@ module Pinky
             @plain = false
             @kinds = (slice.aggregates + outside).to_h { |aggregate| [aggregate, kind(aggregate)] }
             @kinds = @kinds.transform_values { |kind| kind.with(id: names.inside.take(kind.id)) }
+            @kinds = @kinds.to_h { |aggregate, kind| [aggregate, used_for(aggregate)&.kind(kind, Names.short(aggregate)) || kind] }
+            @used.each { |name, one| names.take(name) && one.limits.each { |number, _| numbers.write(number, lengths: number.abs <= Numbers::MOST) } }
           end
 
           # The aggregates of other modules that the spec has the records of.
           def outside = slice.outside.select(&:held).map(&:aggregate)
+
+          # Those of them that no spec which this one uses has.
+          def neighbours = outside.reject { |aggregate| used_for(aggregate) }
+
+          # The spec that has this aggregate, operation or flow, when this one uses it.
+          def used_for(named) = @used[named.name.to_s.rpartition("::").first.gsub("::", "_")]
 
           # A class's name in the spec. What belongs to another module carries that module's name.
           def called(named)

@@ -19,7 +19,8 @@ class JavaTest < Minitest::Test
   def test_without_any_java_it_says_how_to_get_one
     message = assert_no_answer(/there is none here\.?\n/) { find("empty") }
 
-    assert_includes message, "Next: run pnk spec --fetch-java"
+    # pnk spec --fetch-java is named once there is one (#180).
+    assert_includes message, "Next: install Java 11 or later yourself"
     assert_match(%r{install Java 11 or later yourself, for example from https://adoptium\.net\.\z}, message)
     refute_includes message, "JAVA_HOME"
   end

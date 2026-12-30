@@ -1,0 +1,21 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Beside
+          @files: Hash[String, String]
+          @app: String
+
+          def initialize: (Array[String] folders, app: String) -> void
+          def file: (String name) -> String?
+          def values: (String name) -> Array[String]
+          def read: [T] (Array[String] names, ?Hash[String, String] more) { (String path) -> T } -> Hash[String, T]
+
+          private
+
+          def theirs: (String text, String all) -> String
+        end
+      end
+    end
+  end
+end

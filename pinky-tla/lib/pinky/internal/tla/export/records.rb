@@ -15,6 +15,8 @@ module Pinky
           # `Sailing == [capacity: 1..500, …]`, for each aggregate.
           def write_sets
             @scope.kinds.each_value do |kind|
+              next if @scope.used_for(kind.aggregate)
+
               fields = kind.aggregate.fields.to_h { |field| [field.name, @scope.range(field)] }
               @scope.define(kind.records, [], set(kind.aggregate, fields))
             end
@@ -24,7 +26,7 @@ module Pinky
           def write_invariants
             fields = @scope.kinds.values.map { |kind| "\\A #{kind.id} \\in DOMAIN #{kind.variable} : #{kind.variable}[#{kind.id}] \\in #{kind.records}" }
             [@scope.define("Fields", [], fields.size == 1 ? fields.fetch(0) : Formula.lines("/\\", fields)),
-             *@scope.kinds.values.flat_map { |kind| kind.aggregate.invariants.each_with_index.map { |rule, at| invariant(kind, rule, at) } }]
+             *@scope.kinds.values.reject { |kind| @scope.used_for(kind.aggregate) }.flat_map { |kind| kind.aggregate.invariants.each_with_index.map { |rule, at| invariant(kind, rule, at) } }]
           end
 
           # The values to try for a field of an aggregate, within its limits, as a set.
@@ -70,7 +72,7 @@ module Pinky
           # any record that its rules allow (RFC 0016, "Exporting a slice"). `levels` says whether each rule is proved. It gives
           # how many values each field of such a record has: a number, or a constant's name.
           def write_neighbours(levels)
-            kinds = @scope.outside.map { |aggregate| @scope.kinds.fetch(aggregate) }
+            kinds = @scope.neighbours.map { |aggregate| @scope.kinds.fetch(aggregate) }
             names = @scope.names.inside
             changed = kinds.to_h { |kind| [kind, names.take("#{kind.variable}_ids")] }
             new = kinds.to_h { |kind| [kind, names.take("new_#{kind.variable}")] }

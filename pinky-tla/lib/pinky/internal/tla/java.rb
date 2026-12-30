@@ -19,7 +19,7 @@ module Pinky
           end
           refused.unshift("\n  JAVA_HOME is #{home}, #{unusable(home)}") unless home.empty?
           raise NoAnswer.new("TLC needs Java #{Java::OLDEST} or later, and there is none here#{":" if refused.any?}#{refused.join}",
-                             "run pnk spec --fetch-java, which keeps one in a folder of its own, or #{Java::INSTALL}.")
+                             "#{Java::INSTALL}.") # pnk spec --fetch-java comes with #180.
         end
 
         # The Java at `program`, or why it can't be used.
