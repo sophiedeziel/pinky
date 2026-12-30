@@ -3,7 +3,7 @@
 - **Status:** draft
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#385
 - **Amends:** RFC 0008 (the options of `pnk check`)
 - **History:** draft 2026-12-30 · discussion 2026-12-30
 
