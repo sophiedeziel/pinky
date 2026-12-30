@@ -1060,4 +1060,16 @@ class CheckTest < Minitest::Test
       answers :size
     end
   end
+
+  # The search never calls a listing, so what refuses it is the signatures, which look at every declaration (#280).
+  def test_a_listing_whose_declaration_cannot_work_does_not_pass
+    FileUtils.mkdir_p(File.join(@folder, "app/passes/listings"))
+    listing = "module Passes\n  class PassesLeft < Pinky::Listing\n    reads Pass\n    where { |_pass| raise \"called\" }\n    answers :rides_left\n  end\nend\n"
+    change(MODULE, "exposes :issue", "exposes :passes_left, :issue")
+    write("app/passes/listings/passes_left.rb", listing)
+    assert_code(0, /^The check passed/)
+
+    write("app/passes/listings/passes_left.rb", listing.sub(":rides_left", ":rides_lef"))
+    assert_code(2, /Passes::PassesLeft answers rides_lef, which is not a field of Passes::Pass\.\nNext: did you mean rides_left\?/)
+  end
 end
