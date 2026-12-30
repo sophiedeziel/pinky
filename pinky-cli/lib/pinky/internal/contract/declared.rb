@@ -57,7 +57,7 @@ module Pinky
           needs = Internal.inputs(operation)
           # The search calls it only inside a flow, whose own inputs say what was tried.
           inputs = to == "flows" ? needs.map { |field| field(field) } : inputs(name, operation, needs)
-          Call.new(name:, kind: "operation", to:, inputs:, answers: answers(operation), guards: guards(operation), parts: nil, answered: nil,
+          Call.new(name:, kind: "operation", to:, in_part: (in_part(operation) unless to == "flows"), inputs:, answers: answers(operation), guards: guards(operation), parts: nil, answered: nil,
                    refusals: ["invalid_input", *(operation.verb == :creates ? [] : ["not_found"]), *codes(operation)])
         end
 
@@ -75,7 +75,7 @@ module Pinky
           # Of two parts that answer one name, the later one gives its value.
           answers = flow.parts.flat_map { |part| answers(part.operation).map { |field| field.with(name: part.ours(field.name.to_sym).name) } }
                         .to_h { |field| [field.name, field] }.values
-          Call.new(name:, kind: "flow", to:, inputs: inputs(name, flow, plan.input.fields),
+          Call.new(name:, kind: "flow", to:, in_part: in_part(flow), inputs: inputs(name, flow, plan.input.fields),
                    answers:, guards: flow.parts.flat_map { |part| guards(part.operation) },
                    refusals: ["invalid_input", *parts.flat_map(&:refusals)], parts:,
                    answered: answers.map { |field| source(known.fetch(-1), field.name.to_sym).with(name: field.name) })
@@ -212,18 +212,25 @@ module Pinky
 
         def field(field) = answered(field.name, field.type.to_s).with(of: field.kind&.name, min: field.min, max: field.max)
 
+        # The proof's own plays count too, which only the search that the levels rest on knows of.
+        def in_part(called) = (true if @check.proof.levels.search.left_out.key?(called))
+
+        # The kinds that a plain id was given, or none when the search never made the call.
+        def kinds(called) = @check.search.coverage.tried.key?(called) ? @check.search.coverage.kinds.map(&:to_s) : []
+
         # The inputs with what the search tried for each, and what it remembers: a value that was tried once and that the
         # limits no longer allow stays, so that it is missed if they allow it again (RFC 0016, "The ratchet").
         def inputs(name, called, fields)
           tried = @check.search.coverage.tried[called]
           fields.map do |field|
-            next field(field) if field.type == Id
+            next field(field).with(kinds: (kinds(called) unless field.kind)) if field.type == Id
 
             values = (tried&.fetch(field.name) || []).map { |value| value.is_a?(Integer) ? value : value.to_s }
             known = @remembered.fetch(name, []).find { |input| input.name == field.name.name && input.type == field.type.to_s }
             # Only an Integer field has limits.
             kept = ([*known&.tried, *known&.not_allowed] - values).select { |value| field.problem(value) }
-            field(field).with(tried: values, not_allowed: (kept.grep(Integer).uniq.sort if kept.any?))
+            field(field).with(tried: values, not_allowed: (kept.grep(Integer).uniq.sort if kept.any?),
+                              given: (@check.search.bounds.tries(field).size if in_part(called)))
           end
         end
 
@@ -256,8 +263,21 @@ module Pinky
         def search
           found = @check.search
           bounds = found.bounds
-          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: @check.proof.levels.search.exhausted,
-                     steps_covered: found.steps_covered)
+          Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, inputs: bounds.inputs, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: @check.proof.levels.search.exhausted,
+                     steps_covered: found.steps_covered, linked_in_part:)
+        end
+
+        # The calls that the search left inputs out of, and that aren't this module's.
+        def linked_in_part
+          own = @module.exposes.map { |name| @module.__send__(:_operation, name) }
+          linked = (@check.proof.levels.search.left_out.keys - own).map do |called|
+            home, _, short = called.name.to_s.rpartition("::")
+            # escape: Steep doesn't narrow the union by the comparison.
+            fields = called < Pinky::Flow ? (_ = called).plan.input.fields : Internal.inputs(called)
+            name = Names.snake(short).name
+            Linked.new(module: home, name:, inputs: inputs("#{home}.#{name}", called, fields))
+          end
+          linked.sort_by { |call| [call.module, call.name] } if linked.any?
         end
 
         def aggregate(kind)

@@ -81,9 +81,11 @@ end
 - any other value of `to:`.
 
 **Four names to avoid:** `method_missing`, `const_added`, `method_added` and `singleton_method_added`. Ruby calls
-methods with these names itself, with one Symbol. So a call that is wrongly given one Symbol without a name, such as
-`Passes.method_added(:x)`, isn't refused with `:invalid_input`. The last two then give `nil`, and the first two raise
-Ruby's own error. With its inputs given by name, such a call works.
+methods with these names itself, with one Symbol. So a call that is wrongly given one Symbol without a name isn't
+refused with `:invalid_input`. If `Passes` exposed `:method_added`, `Passes.method_added(:x)` would give `nil`, and so
+would `singleton_method_added`. `method_missing` raises Ruby's `NoMethodError`. `const_added` raises an error, or
+gives the module itself when the Symbol names a constant that the module has, such as a limit. With its inputs given
+by name, such a call works.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0015](../../rfc/0015-use-the-established-names.md)
 

@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "module": "Crossings",
   "calls": [
     {
@@ -184,7 +184,7 @@
     {"on": "Sailing", "kind": "machine", "sentence": "the machine status", "level": "proved", "refusal": "not_boarding"},
     {"on": "Schedule", "kind": "postcondition", "sentence": "a new sailing is empty", "level": "proved"}
   ],
-  "search": {"steps": 3, "per_kind": 2, "states": 200000, "values": "field_limits_and_samples", "exhausted": true, "steps_covered": 3},
+  "search": {"steps": 3, "per_kind": 2, "states": 200000, "inputs": 10000, "values": "field_limits_and_samples", "exhausted": true, "steps_covered": 3},
   "constants": [],
   "aggregates": [
     {
