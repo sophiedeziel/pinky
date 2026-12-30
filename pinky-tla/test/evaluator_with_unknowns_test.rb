@@ -128,7 +128,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     assert_operator followed.values.sum, :>, 900
     # Neither with real values nor here: a state, a whole run, or another spec's. The actions come below.
     left = Evaluating.spec.root.definitions.reject { |one| followed.key?(one.name) || stopped.key?(one.name) || one.name.match?(/\A(?:Board|Rename|Sail)/) }.map(&:name)
-    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown listed named given op KeptByLet KeptByLetAlone KeptByName], left
+    assert_equal %w[Endless Step vars Kept KeptPass Level Always Ends Weak Strong Theirs UsesUnknown Name_after listed named given op KeptByLet KeptByLetAlone KeptByName], left
   end
 
   def line(name) = Evaluating.spec.root.definitions.find { |one| one.name == name }.body.line
@@ -203,11 +203,15 @@ class EvaluatorWithUnknownsTest < Minitest::Test
 
   # One field of a boat that the spec knows (storefront's, on #327).
   def test_a_field_that_is_left_free_is_found
-    { "Board_any_name" => "its].name", "Board_any_captain" => "its].captain", "Board_any_status" => "its].status", "Board_at_least" => "its].aboard", "Board_any_capacity_beside" => "another].capacity" }.each do |name, field|
-      assert_includes compare(operation("Board"), action(name)).different.map(&:first), "the spec leaves sailing[#{field} free", name
+    { "Board_any_name_by_another_name" => "its].name", "Sail_any_captain" => "its].captain", "Sail_any_status" => "its].status", "Board_at_least" => "its].aboard", "Board_any_capacity_beside" => "another].capacity" }.each do |name, field|
+      assert_includes compare(operation(name[/\A[A-Z][a-z]+/]), action(name)).different.map(&:first), "the spec leaves sailing[#{field} free", name
     end
-    # RFC 0016 asks that the state after is one that the spec allows, and these allow it.
-    %w[Board_or_not Board_or_one_more].each { |name| assert_predicate compare(operation("Board"), action(name)), :proved?, name }
+    # What the form of the action gives one value isn't asked again, and the result says which variables these are.
+    { "Board" => %w[pass sailing], "Board_over" => %w[pass sailing], "Board_any_name" => %w[pass], "Board_any_name_by_another_name" => %w[pass], "Sail_or_one_more" => %w[pass],
+      "Board_and_the_pass_or_three" => %w[sailing], "Board_and_no_word_of_the_others" => %w[pass] }.each { |name, fixed| assert_equal fixed, fixed(action(name).body), name }
+    assert_equal %w[pass sailing], compare(operation("Board"), action("Board")).fixed
+    # RFC 0016 asks that the state after is one that the spec allows, and this one allows it.
+    assert_predicate compare(operation("Sail"), action("Sail_or_one_more")), :proved?
   end
 
   # tickoff's, on #327: the boat on the left of @@ comes first.
@@ -241,7 +245,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
   def test_no_path_no_time_and_no_accepted_call_are_no_proof
     assert_open(/\Astopped: it has more than 3 paths, at .+comparing\.rb:\d+\z/, compare(operation("Board"), action("Board"), paths: 3))
     assert_open(/\AThe solver can't settle the question/, compare(operation("Board"), action("Board"), max_work: 1))
-    found = Compared.new(answers: %w[full], conditions: %w[full], different: [], open: [])
+    found = Compared.new(answers: %w[full], conditions: %w[full], different: [], open: [], fixed: [])
 
     refute_predicate found, :proved?
     assert_predicate found.with(answers: [:accepted, "full"]), :proved?

@@ -187,13 +187,26 @@ Sail_wrong_for_two(a, capacity, name, captain) ==
   /\ UNCHANGED pass
 \* These leave one field free.
 Board_any_name(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = sailing'[a].name] /\ UNCHANGED pass
-Board_any_captain(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].captain = sailing'[a].captain] /\ UNCHANGED pass
-Board_any_status(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].status = sailing'[a].status] /\ UNCHANGED pass
+Name_after(a) == sailing'[a].name
+Board_any_name_by_another_name(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = Name_after(a)] /\ UNCHANGED pass
+Sail_any_captain(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> sailing'[a].captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Sail_any_status(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> sailing'[a].status])
+  /\ UNCHANGED pass
 Board_any_capacity_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].capacity = sailing'[Two].capacity] /\ UNCHANGED pass
 Board_at_least(a, n) == sailing' = [sailing EXCEPT ![a].aboard = sailing'[a].aboard] /\ sailing'[a].aboard >= sailing[a].aboard + n /\ UNCHANGED pass
 \* The code never does the second one. RFC 0016 asks only that the state after is one that the spec allows.
-Board_or_one_more(a, n) == (sailing' = [sailing EXCEPT ![a].aboard = @ + n] \/ sailing' = [sailing EXCEPT ![a].aboard = @ + n + 1]) /\ UNCHANGED pass
-Board_or_not(a, n) == (sailing' = [sailing EXCEPT ![a].aboard = @ + n] \/ sailing' = sailing) /\ UNCHANGED pass
+Sail_or_one_more(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ (sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"]) \/ sailing' = sailing @@ (a :> [aboard |-> 1, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"]))
+  /\ UNCHANGED pass
 Board_over(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ sailing /\ UNCHANGED pass
 Board_over_another_too(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ (Two :> [sailing[Two] EXCEPT !.aboard = 0]) @@ sailing /\ UNCHANGED pass
 Board_and_no_word_of_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n]

@@ -28,7 +28,8 @@ module Comparing
   # What a comparison found. `answers` has :accepted, or the condition that refused, for each path that agrees, and :another_kind
   # where the call isn't in the spec. `different` and `open` have a line for each path that some values take. In an open one, the code or
   # the spec has no answer, or nobody could follow it.
-  Compared = Data.define(:answers, :conditions, :different, :open) do
+  # `fixed` has the variables that the action gives one value by its form, so no other value was tried for them.
+  Compared = Data.define(:answers, :conditions, :different, :open, :fixed) do
     # Every path agrees, a call was accepted, and each condition of the action refused one.
     def proved? = different.empty? && open.empty? && ([:accepted, *conditions] - answers).empty?
   end
@@ -65,22 +66,33 @@ module Comparing
   def labels(definition) = definition.body.parts.select { |part| part.form == :label }
 
   def compare(operation, action, paths: Prover::Exploration::MAX_PATHS, **solver)
-    found = Compared.new(answers: [], conditions: labels(action).map(&:value).uniq, different: [], open: [])
+    found = Compared.new(answers: [], conditions: labels(action).map(&:value).uniq, different: [], open: [], fixed: fixed(action.body))
     creates = operation.verb == :creates
     boats = Boat.machine.statuses.product([OURS]) + [[nil, NOWHERE], [nil, ELSEWHERE], [nil, ANOTHER_KIND]]
     Prover::Solver.open(**solver) do |z3|
       (creates ? [[nil, NOWHERE]] : boats).each do |status, id|
-        [{}, *(%w[One Two] & named(action.body)).map { |name| { name => id } }].each { |own| add(z3, operation, action, status, id, { "One" => UNKNOWN, "Two" => BESIDE, **own }, paths, found) }
+        [{}, *(%w[One Two] & inside(action.body).select { |one| one.form == :constant }.map(&:value)).map { |name| { name => id } }].each { |own| add(z3, operation, action, status, id, { "One" => UNKNOWN, "Two" => BESIDE, **own }, paths, found) }
       end
     end
     found
   end
 
-  # The constants that an expression reads, also through the definitions that it calls. It stays the same whatever the others are.
-  def named(expression, seen = [])
+  # An expression and all that it reads, also through the definitions that it calls.
+  def inside(expression, seen = [])
     called = Evaluating.spec.modules.values.flat_map(&:definitions).select { |one| expression.form == :call && one.name == expression.value && !seen.include?(one.name) }
     inner = expression.parts + expression.definitions.map(&:body) + called.map(&:body)
-    [*(expression.value if expression.form == :constant), *inner.flat_map { |one| named(one, seen + called.map(&:name)) }].uniq
+    [expression, *inner.flat_map { |one| inside(one, seen + called.map(&:name)) }]
+  end
+
+  # The variables of UNCHANGED, and of x' = e where e doesn't read the state after, when the action always asks it. Only one value of x can
+  # be right then, and the comparison of the state after has found it.
+  def fixed(expression)
+    parts = expression.parts
+    return parts.flat_map { |one| fixed(one) }.uniq.sort if expression.form == :operator && expression.value == "/\\"
+    return inside(expression).select { |one| one.form == :variable }.map(&:value) if expression.form == :unchanged
+
+    set = expression.form == :operator && expression.value == "=" && parts.first.form == :primed && inside(parts.last).none? { |one| %i[primed unchanged].include?(one.form) }
+    set ? [parts.first.value] : []
   end
 
   def add(solver, operation, action, status, id, constants, paths, found)
@@ -92,7 +104,7 @@ module Comparing
       input = asked.symbolic(integers)
       next if input.nil? || (status && !state) || (state && !Boat.invariants.all? { |rule| rule.holds?(state) })
 
-      judge(spec, operation, action, before(state, id, beside, constants["Two"]), state, id, input, fields: !constants.value?(id))
+      judge(spec, operation, action, before(state, id, beside, constants["Two"]), state, id, input, found.fixed)
     end
     followed.each { |path| settle(solver, path, found) }
   end
@@ -122,7 +134,7 @@ module Comparing
     error.is_a?(Evaluator::Unevaluated) ? "no value: #{error.message}, at #{error.unit}.tla:#{error.line}" : "#{error.class}: #{error.message}"
   end
 
-  def judge(spec, operation, action, before, state, id, input, fields:)
+  def judge(spec, operation, action, before, state, id, input, fixed)
     creates = operation.verb == :creates
     attempt = Internal::Attempt.new(operation)
     kept = Kept.new(state, id != ELSEWHERE)
@@ -143,7 +155,9 @@ module Comparing
     after = before.merge("sailing" => creates ? before["sailing"].over(map(id => boat(done.after))) : before["sailing"].put(id, boat(done.after)))
     return [:different, "the state after isn't the spec's"] unless spec.evaluate(action.body, before:, after:, given:)
 
-    free = after.lazy.flat_map { |name, store| others(name, store, fields:) }.find { |_, other| spec.evaluate(action.body, before:, after: after.merge(other), given:) }
+    # The conditions held, and one that reads the state after has no value: only the rest is asked again.
+    rest = action.body.with(parts: action.body.parts - labels(action))
+    free = after.except(*fixed).lazy.flat_map { |name, store| others(name, store) }.find { |_, other| spec.evaluate(rest, before:, after: after.merge(other), given:) }
     free ? [:different, "the spec leaves #{free.first} free"] : [:agrees, :accepted]
   end
 
@@ -160,10 +174,8 @@ module Comparing
   # This variable with one other value in it, for each field of each record that is known: what is free, and the variable. When the action
   # holds for one of them too, it says nothing of that field. A value that is near could be another one that the spec allows, as in
   # aboard + n \/ aboard + n + 1, so these are far away. What stops when it is asked is open.
-  # With `fields: false`, only a record that the spec can't name is asked about, which is enough for a whole variable.
-  def others(name, store, fields:)
-    records = store.__send__(:records)
-    (fields ? records : records.slice(UNNAMED)).flat_map do |id, record|
+  def others(name, store)
+    store.__send__(:records).flat_map do |id, record|
       record.pairs.flat_map do |field, value|
         free = id == UNNAMED ? name : "#{name}[#{id == BESIDE ? "another" : "its"}].#{field}"
         far(value).map { |other| [free, { name => store.put(id, record.put(field, other)) }] }
