@@ -1401,7 +1401,9 @@ class ContractTest < Minitest::Test
     [seven, eleven].each { |call| assert_equal %i[units units], codes(PartOverUnitsOver, PartUnitsOver, &call) }
     assert_equal %i[compatible], compared(PartOverUnitsOver, PartUnitsOver).map(&:kind).uniq
 
-    assert_empty compared(PartUnitsOverOver, PartUnitsOverOver)
+    # Checked twice here: a second check in one process gives the same contract.
+    again = Contract::Declared.new(PartUnitsOverOver, check(PartUnitsOverOver), nil).contract
+    assert_empty Contract::Comparison.new(declared(PartUnitsOverOver), Contract.read(again.to_s, PartUnitsOverOver.name)).changes
     assert breaking?(compared(PartOverUnitsOver, PartUnitsOverOver))
   end
 

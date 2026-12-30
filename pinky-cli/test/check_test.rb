@@ -904,10 +904,11 @@ class CheckTest < Minitest::Test
 
   def cabins = files(CABINS)
 
-  # The same with 64 inputs instead of 15,625, for what doesn't depend on how many there are. The limit is given in pinky.yml.
+  # The same with 160 inputs instead of 15,625, for what doesn't depend on how many there are. The limit is given in pinky.yml.
+  # The adults keep more numbers than the search tries, so that the two can't be taken for each other.
   def small_cabins
     cabins
-    change("app/cabins/operations/book.rb", "max: 9", "max: 1")
+    change("app/cabins/operations/book.rb", "max: 9", "max: kind == :adults ? 9 : 1")
   end
 
   def limit_cabins(**bounds)
@@ -948,7 +949,7 @@ class CheckTest < Minitest::Test
     said = assert_code(0, %r{Created contracts/cabins\.json and contracts/passes\.json\. Commit})
     refute_match(/No contract/, said)
     assert_equal [%w[reserve], false, 5, 10], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered, search.inputs] }]
-    assert_equal [2], recorded.().calls.find { |call| call.name == "reserve" }.inputs.map(&:given).uniq
+    assert_equal [5, 2], recorded.().calls.find { |call| call.name == "reserve" }.inputs.map(&:given).uniq
     # Passes has a search of its own, which left nothing out.
     assert Internal::Contract.read(read("contracts/passes.json"), "Passes").search.exhausted
     refute_match(/contracts/, assert_code(0, /^The check passed/))
@@ -957,9 +958,9 @@ class CheckTest < Minitest::Test
     assert_match(/^stopped early: at 2 states/, assert_code(0, %r{Updated contracts/cabins\.json\. Review}))
     assert_equal [%w[reserve], false, true], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered < 5] }]
 
-    limit_cabins(inputs: 64)
+    limit_cabins(inputs: 160)
     assert_code(0, %r{Updated contracts/cabins\.json\. Review})
-    assert_equal [[], true, 64], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
+    assert_equal [[], true, 160], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
   end
 
   # storefront's (#320). Street's flow has a part of Depot, and only Depot has a lower inputs:, so only Depot's search leaves
