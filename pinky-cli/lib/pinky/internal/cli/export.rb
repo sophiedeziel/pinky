@@ -25,8 +25,8 @@ module Pinky
           refuse(files, name)
           bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
           export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:) }
-          write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
-          report(files, export)
+          left = write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
+          report(files, export, left)
         end
 
         # The aggregate's name and the folder, in either order.
@@ -128,7 +128,7 @@ module Pinky
         end
 
         # No file under the spec's name is ever deleted or written over: a person may have saved it a moment ago. So a .tla that
-        # was made before the .cfg failed stays.
+        # was made before the .cfg failed stays. Gives the texts beside them that it couldn't remove.
         def self.write(folder, files, name)
           # escape: an empty list doesn't say what it will hold.
           made = [] #: Array[String]
@@ -136,7 +136,7 @@ module Pinky
           left = [] #: Array[String]
           FileUtils.mkdir_p(full(folder))
           files.each { |file, text| create(file, text, made, left) or raise exists(file, name) }
-          puts unremoved(left).strip if left.any?
+          left
         rescue Failure, SystemCallError => e
           problem, next_step = e.message.split("\nNext: ", 2) if e.is_a?(Failure)
           problem = "#{problem || "The spec can't be written: #{e.message}."}#{unremoved(left.to_a)}"
@@ -147,7 +147,7 @@ module Pinky
         end
 
         # What a person has to clear away, since no later run does.
-        def self.unremoved(left) = left.any? ? " This run couldn't remove #{left.join(" and ")}: remove it by hand." : ""
+        def self.unremoved(left) = left.any? ? " This run couldn't remove #{left.join(" and ")}: remove #{left.one? ? "it" : "them"} by hand." : ""
 
         # Makes a new file, or gives false when the name is taken. The name appears with the whole text in it: the text is
         # written beside it, under a name that no one else has, and a link is refused where there is a file already. `left` gets the name of
@@ -187,8 +187,9 @@ module Pinky
                             "write it on another disk, with --to FOLDER, then move both files here.")
         end
 
-        def self.report(files, export)
+        def self.report(files, export, left)
           puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours."
+          puts unremoved(left).strip if left.any?
           puts "In #{files.last}:", *export.untried.map { |line| "  #{line}" } if export.untried.any?
           if export.gaps.any?
             puts "Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }

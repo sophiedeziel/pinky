@@ -239,7 +239,7 @@ class PnkExportTest < Minitest::Test
 
     out, err, code = meanwhile(stays, "export", "tla", "Passes::Pass")
     assert_equal ["", 0], [err, code]
-    assert_match(%r{\AThis run couldn't remove spec/Passes\.tla\.\h+\.new and spec/Passes\.cfg\.\h+\.new: remove it by hand\.\nCreated }, out)
+    assert_match(%r{\ACreated .*\nThis run couldn't remove spec/Passes\.tla\.\h+\.new and spec/Passes\.cfg\.\h+\.new: remove them by hand\.\nNext: }, out)
     assert_checked
   end
 
