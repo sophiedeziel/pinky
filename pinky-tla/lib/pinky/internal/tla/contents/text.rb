@@ -41,6 +41,10 @@ module Pinky
           # EXTENDS can bring in the requirements too: `except` leaves out that module, and what only it brings in.
           def own?(unit, except: nil) = shared(@spec.root, except:).any? { |one| one.equal?(unit) }
 
+          # The first of these definitions, or of those that they call, that isn't the spec's own: a module that is used through INSTANCE has its
+          # own names, and other values for its constants. Or nil.
+          def foreign(definitions) = reach(definitions).find { |one| !own?(unit(one)) }
+
           # The definition that `name` means in a module, or nil. A module doesn't see those of one that extends it.
           def find(unit, name)
             first, rest = name.split("!", 2)

@@ -29,6 +29,7 @@ module Pinky
           def definitions: () -> Array[Spec::Definition]
           def unit: (Spec::Definition definition) -> Spec::Unit
           def own?: (Spec::Unit unit, ?except: String?) -> bool
+          def foreign: (Array[Spec::Definition] definitions) -> Spec::Definition?
           def find: (Spec::Unit unit, String name) -> Spec::Definition?
           def reach: (Array[Spec::Definition] from, ?direct: bool) -> Array[Spec::Definition]
           def nodes: (Spec::Definition definition) -> Array[Spec::Expression]

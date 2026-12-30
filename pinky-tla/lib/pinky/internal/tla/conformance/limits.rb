@@ -83,7 +83,7 @@ module Pinky
             found.is_a?(Integer) ? [found] : raise(Unread.new("Pinky can't compare this for every number", expression.line))
           end
 
-          def about?(expression, name) = (expression.form == :parameter && expression.value == name) || expression.parts.any? { |part| about?(part, name) }
+          def about?(expression, name) = (expression.form == :parameter && expression.value == name) || [*expression.parts, *expression.definitions.map(&:body)].any? { |part| about?(part, name) }
 
           def named_set?(expression) = expression.form == :call && expression.parts.empty? && value(expression).is_a?(Evaluator::Values::Group)
           def called(expression) = (@text.find(@root, expression.value.to_s) || raise(ArgumentError, "no #{expression.value}")).body

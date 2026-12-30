@@ -1,0 +1,26 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Code
+          @root: Spec::Unit
+          @modules: Array[::Module & Pinky::Module]
+          @links: Connection::Links
+          @module: (::Module & Pinky::Module)?
+          @own: Hash[String, untyped] # escape: an operation or a flow, which share no type.
+          @exposed: Array[untyped] # escape: the same, or a listing.
+          @kinds: Hash[String, kind?]
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
+          def own: () -> Hash[String, untyped] # escape: as for @own.
+          def exposed: () -> Array[untyped] # escape: as for @exposed.
+          def kinds: () -> Hash[String, kind?]
+          def held: () -> Array[kind]
+          def outside: () -> Array[String]
+          def called: (Class named) -> String
+          def written: (untyped call) -> Array[kind] # escape: as for @exposed.
+        end
+      end
+    end
+  end
+end

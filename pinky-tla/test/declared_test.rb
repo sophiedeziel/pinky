@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "pinky/internal/tla/conformance/calls"
 require_relative "support/exported"
 
 # What the app below declares, compared with support/specs/declared/Crossings.tla, which says the same. Each case plants one
@@ -285,6 +286,53 @@ class DeclaredTest < Minitest::Test
     assert_no_answer(/Depart takes sailing_id from another set than the ids that a caller can give/) { compare(specs.fetch("narrowed")) }
   end
 
+  # The same app and spec, by what each call does. A flow isn't compared yet.
+  def test_each_operation_that_can_be_called_alone_is_compared
+    specs = variants("another number" => [["LET sailing_1 == Board_after(sailing, sailing_id, passengers)\n  IN /\\ invalid_input:: passengers \\in 1..20\n     /\\ Board_allowed(sailing, sailing_id, passengers)\n     /\\ sailing' = sailing_1",
+                                           "LET sailing_1 == Board_after(sailing, sailing_id, passengers + 1)\n  IN /\\ invalid_input:: passengers \\in 1..20\n     /\\ Board_allowed(sailing, sailing_id, passengers)\n     /\\ sailing' = sailing_1"]],
+                     "one id" => [[TAKES, "Depart(1)"]])
+    calls = lambda do |spec, modules = app(APP)|
+      Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Calls.of(spec, modules, folder: @folder, solver:) }.to_h { |row| [row.name, [row.status, row.reasons]] }
+    end
+
+    assert_equal({ "Board" => [:done, []], "Depart" => [:done, []], "Schedule" => [:done, []] }, calls.call(right))
+    found = calls.call(specs.fetch("another number"))
+    assert_equal %w[Board], found.select { |_, (status, _)| status == :open }.keys
+    assert_match(/\Athe state after isn't the spec's/, found.fetch("Board").last.fetch(0))
+    # An operation that isn't built is no row here, and the others keep theirs.
+    unbuilt = app(APP, [[":depart, ", ""], [/^  class Depart < Pinky::Operation.*?^  end\n/m, ""]])
+    assert_equal %w[Board Schedule], calls.call(right, unbuilt).keys.sort
+    # RFC 0016: Mark(1) alone, where the code takes any id, is no answer.
+    assert_no_answer(/Crossings\.tla:\d+: Pinky can't tell which call this branch of Operations is/) { calls.call(specs.fetch("one id")) }
+  end
+
+  # A name means what it does where it is written. Each of these agreed with the code, or named something that isn't so.
+  def test_a_limit_is_read_with_the_names_of_its_own_place
+    extended = lambda do |most|
+      write("Shared.tla", "---- MODULE Shared ----\nEXTENDS Integers\nFew(n) == LET Most == #{most} IN invalid_input:: n \\in 1..Most\n====\n")
+      changed("EXTENDS Integers, Sequences, TLC, Pinky\n", "EXTENDS Integers, Sequences, TLC, Pinky, Shared\n") { |text| text.sub("invalid_input:: capacity \\in 1..500", "Few(capacity)").sub("\nInit ==", "\nMost == 500\nInit ==") }
+    end
+    [5, 500].each do |most|
+      found = compare(extended.call(most))
+      refute_includes named(found, :limits), "Schedule.capacity", most
+      assert found.rows.any? { |row| row.name == "Schedule" && row.reason.start_with?("the limits of capacity aren't compared") }, most
+    end
+  end
+
+  def test_what_only_the_requirements_say_is_not_read_as_the_specs_own
+    required = lambda do |text, from, to|
+      write("CrossingsRequirements.tla", "---- MODULE CrossingsRequirements ----\nEXTENDS Integers\nVARIABLE sailing\n#{text}\n====\n")
+      changed("\nInit ==", "\nINSTANCE CrossingsRequirements\nInit ==") { |spec| spec.gsub(from) { to } }
+    end
+    limit = required.call("Few_allowed(before, id, n) == invalid_input:: n \\in 1..500", "invalid_input:: capacity \\in 1..500", "Few_allowed(sailing, sailing_id, capacity)")
+    assert_no_answer(/Pinky can't compare Schedule with the code: it uses Few_allowed of CrossingsRequirements/) { compare(limit) }
+
+    # The spec has no set of its records then, whatever the requirements have.
+    records = "Sailing == [capacity: 1..500, aboard: Nat, name: STRING, ferry_id: Nat, status: {\"boarding\", \"departed\"}]"
+    found = compare(required.call(records, /^Sailing == .*\n|^Fields == .*\n/, ""))
+    assert found.rows.any? { |row| row.name == "Sailing" && row.reason.start_with?("the spec has no set of its records") }
+  end
+
   def test_a_field_that_is_not_compared_is_named_with_its_reason
     found = compare(variants("marked" => [["aboard: Nat", "aboard: NotCompared(\"counted elsewhere\", Nat)"]]).fetch("marked"))
 
@@ -296,7 +344,10 @@ class DeclaredTest < Minitest::Test
   private
 
   def right = @right ||= read(SPEC)
-  def changed(from, to) = read(write("Crossings.tla", File.read(SPEC).sub(from) { to }.tap { |text| refute_equal File.read(SPEC), text }))
+  def changed(from, to)
+    text = File.read(SPEC).sub(from) { to }.tap { |changed| refute_equal File.read(SPEC), changed }
+    read(write("Crossings.tla", block_given? ? yield(text) : text))
+  end
   def asked_of(form, from) = TLA::Connection.new(changed(from, form), app(APP)).asked(@folder)
   def declared = compare(right)
   def compare(spec, modules = app(APP)) = TLA::Conformance::Declared.of(spec, modules, folder: @folder)

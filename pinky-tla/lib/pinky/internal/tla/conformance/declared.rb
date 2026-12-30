@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "pinky/internal/slice"
+require_relative "code"
 require_relative "limits"
 
 module Pinky
@@ -49,9 +50,8 @@ module Pinky
               @text = Contents::Text.new(spec)
               @root = spec.root
               @modules = modules
-              @links = Connection::Links.new(spec, modules.map { |mod| Connection.written(mod) }, Connection.kinds(modules))
+              @code = Code.new(spec, modules)
               @limits = Limits.new(Evaluator.new(spec), @text, @root)
-              @module = modules.find { |mod| Connection.written(mod) == spec.name }
               @rows = []
               @compared = []
               @uncompared = []
@@ -72,52 +72,31 @@ module Pinky
             def leave(name, reason, line) = @uncompared << Left.new(name:, reason:, line:)
             def short(named) = Export::Names.short(named)
             def plain(name) = name.sub(/__\d+\z/, "")
-            def find(name) = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
 
-            # The operations and flows of the module, by their names, and those that anyone may call.
-            def own = @own ||= (mod = @module) ? Connection.classes(mod).select { |one| one < Pinky::Operation || one < Pinky::Flow }.to_h { |one| [short(one), one] } : {}
-            # escape: a module says what a name stands for in a private method, as its calls do.
-            def exposed = @exposed ||= (mod = @module) ? mod.exposes.map { |name| mod.__send__(:_operation, name) } : []
-
-            # The aggregates of the code that the spec has the records of, each with its variable.
-            def kinds
-              @kinds ||= begin
-                known = @modules.flat_map { |mod| Connection.classes(mod).select { |one| one < Pinky::Aggregate } }.to_h { |kind| [Connection.owned(kind), kind] }
-                (@root.variables.keys - @links.outside(@root)).to_h { |variable| [variable, known[@links.owner(@root, variable)]] }
-              end
-            end
-
-            def held = kinds.values.compact
-
-            # A class as the spec calls it: what belongs to another module carries that module's name.
-            def called(named)
-              home = named.name.to_s.rpartition("::").first.gsub("::", "_")
-              home == @root.name ? short(named) : "#{home}_#{short(named)}"
+            # Everything that is compared is read with the spec's own names.
+            def find(name)
+              found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
+              other = @text.foreign([found]) or return found
+              raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there.",
+                                 "write what it says in #{@root.name}.tla.")
             end
 
             # Each call of Operations has its operation or its flow, which anyone may call, and each of those that writes has its branch.
             def calls
-              asked = @asked.to_h { |one| [one, own[one.name] || own[plain(one.name)]] }
+              asked = @asked.to_h { |one| [one, @code.own[one.name] || @code.own[plain(one.name)]] }
               asked.each { |one, call| call ? compare(one, call) : row(:action, one.name, :not_built, "no operation or flow #{one.name} in #{@root.name}", one.line) }
-              exposed.reject { |call| asked.value?(call) || (written(call) & held).empty? }.each do |call|
-                row(:outside, short(call), :outside, "anyone can call it, it changes #{(written(call) & held).join(", ")}, and Operations has no branch for it", nil)
+              @code.exposed.reject { |call| asked.value?(call) || (@code.written(call) & @code.held).empty? }.each do |call|
+                row(:outside, short(call), :outside, "anyone can call it, it changes #{(@code.written(call) & @code.held).join(", ")}, and Operations has no branch for it", nil)
               end
-              (exposed.flat_map { |call| written(call) }.uniq - held).each { |kind| leave(kind.to_s, "the spec has no variable for it", nil) }
-            end
-
-            # The aggregates that a call changes.
-            def written(call)
-              return [] if call < Pinky::Listing
-
-              (call < Pinky::Flow ? call.parts.map(&:operation) : [call]).reject { |one| one.verb == :reads }.map(&:aggregate).uniq
+              (@code.exposed.flat_map { |call| @code.written(call) }.uniq - @code.held).each { |kind| leave(kind.to_s, "the spec has no variable for it", nil) }
             end
 
             def compare(asked, call)
               action = find(asked.name)
               found = flow(call) if call < Pinky::Flow
-              return row(:action, asked.name, :open, "it changes nothing that the spec has", asked.line) if (written(call) & held).empty?
+              return row(:action, asked.name, :open, "it changes nothing that the spec has", asked.line) if (@code.written(call) & @code.held).empty?
 
-              if exposed.include?(call) then agrees(:exposed, asked.name, asked.line)
+              if @code.exposed.include?(call) then agrees(:exposed, asked.name, asked.line)
               else row(:action, asked.name, :open, "the spec has a branch for it, and nobody can call it alone: expose it, or take the branch out", asked.line)
               end
               fields, new_ids = found ? taken(found) : inputs(call)
@@ -133,13 +112,13 @@ module Pinky
             # What a call of an operation takes from its caller, and the id that it makes.
             def inputs(operation) = operation.verb == :creates ? [operation.input.fields, [operation.id_name.name]] : [[operation.id_field, *operation.input.fields], []]
 
-            def flow(call) = Slice.of(written(call).fetch(0), @modules).flows.find { |one| one.flow == call } || raise(ArgumentError, "no slice has #{call}")
-            def here(found) = found.parts.select { |part| held.include?(part.operation.aggregate) }
+            def flow(call) = Slice.of(@code.written(call).fetch(0), @modules).flows.find { |one| one.flow == call } || raise(ArgumentError, "no slice has #{call}")
+            def here(found) = found.parts.select { |part| @code.held.include?(part.operation.aggregate) }
 
             # The same for a flow, of what the parts that are here take.
             def taken(found)
               needed = here(found).flat_map { |part| part.takes.values.grep(Slice::Given).map(&:name) }
-              made = found.flow.parts.select { |part| held.include?(part.operation.aggregate) && part.operation.verb == :creates }
+              made = found.flow.parts.select { |part| @code.held.include?(part.operation.aggregate) && part.operation.verb == :creates }
               [found.flow.plan.input.fields.select { |field| needed.include?(field.name) }, made.map { |part| part.id_name.name }]
             end
 
@@ -166,20 +145,31 @@ module Pinky
             end
 
             # What has to hold for a whole call, each on its own. With `deep`, also what the definitions that it calls ask, in the
-            # names of this one.
-            def asks(body, deep: false)
+            # names of this one. `lets` are the definitions of the LETs around it, which come before those of the spec.
+            def asks(body, deep: false, lets: [])
               case body.form
-              when :let then asks(body.parts.fetch(0), deep:)
-              when :exists then asks(body.parts.fetch(1), deep:)
-              when :operator then body.value == "/\\" ? body.parts.flat_map { |part| asks(part, deep:) } : [body]
+              when :let then asks(body.parts.fetch(0), deep:, lets: lets + body.definitions)
+              when :exists then asks(body.parts.fetch(1), deep:, lets:)
+              when :operator then body.value == "/\\" ? body.parts.flat_map { |part| asks(part, deep:, lets:) } : [body]
+              when :label then [body.with(parts: body.parts.map { |part| inside(part, lets) })]
               when :call
-                called = @text.find(@root, body.value.to_s) if deep
-                called ? asks(with(called.body, called.parameters.zip(body.parts).to_h), deep:) : [body]
+                called = @text.find(@root, body.value.to_s) if deep && lets.none? { |one| one.name == body.value }
+                return [body] unless called && @text.own?(@text.unit(called))
+
+                asks(with(called.body, called.parameters.zip(body.parts.map { |part| inside(part, lets) }).to_h), deep:)
               else [body]
               end
             end
 
-            # An expression with what is given for each parameter in its place. TLA+ lets no name inside it be one of them.
+            # An expression with the LETs around it, when it uses one of their names.
+            def inside(expression, lets)
+              return expression if every(expression).none? { |one| one.form == :call && lets.any? { |let| let.name == one.value } }
+
+              Spec::Expression.new(form: :let, value: nil, parts: [expression], definitions: lets, line: expression.line)
+            end
+
+            # An expression with what is given for each parameter in its place. A name that it binds itself can be one of the caller's, and
+            # Limits reads no such expression.
             def with(expression, given)
               return given.fetch(expression.value.to_s, expression) if expression.form == :parameter
 
@@ -200,7 +190,7 @@ module Pinky
               end
             end
 
-            def about?(expression, name) = (expression.form == :parameter && expression.value == name) || expression.parts.any? { |part| about?(part, name) }
+            def about?(expression, name) = every(expression).any? { |one| one.form == :parameter && one.value == name }
 
             # The limits that a definition puts on these fields, for every number. They come before anything else, so they are all of them.
             def limits(name, definition, conditions, fields)
@@ -261,8 +251,8 @@ module Pinky
               asks = asks.map { |one| one.value.to_s.delete_suffix("_allowed") }
               beside = others.find { |one| !invalid?(one) && !effect?(one) && !(one.form == :call && one.value.to_s.end_with?("_keeps")) }
               does = stored(action)
-              changing = ours.reject { |one| one.verb == :reads }.map { |one| called(one) }
-              missing = "the code runs #{listed(ours.map { |one| called(one) })}, and the spec asks #{listed(asks)}" if asks != ours.map { |one| called(one) }
+              changing = ours.reject { |one| one.verb == :reads }.map { |one| @code.called(one) }
+              missing = "the code runs #{listed(ours.map { |one| @code.called(one) })}, and the spec asks #{listed(asks)}" if asks != ours.map { |one| @code.called(one) }
               missing ||= "the code changes records with #{listed(changing)}, and the spec with #{listed(does)}" if does.sort != changing.sort
               missing ||= "it asks something beside its parts, which the code doesn't" if beside
               return row(:action, name, :open, missing, beside&.line || action.line) if missing
@@ -270,7 +260,7 @@ module Pinky
               agrees(:parts, name, action.line)
               here(found).each { |part| answered(part) }
               left = found.parts.map(&:operation) - ours
-              row(:action, name, :open, "its parts are the same, in the same order#{", except #{listed(left.map { |one| called(one) })}, whose records the spec doesn't have" if left.any?}. #{FLOW}", action.line)
+              row(:action, name, :open, "its parts are the same, in the same order#{", except #{listed(left.map { |one| @code.called(one) })}, whose records the spec doesn't have" if left.any?}. #{FLOW}", action.line)
             end
 
             # The parts that the new value of a variable rests on, through the names of its LETs. One whose records are only read for what
@@ -299,7 +289,7 @@ module Pinky
 
             # What an earlier part answered is judged by the part that takes it (RFC 0016, "Flows"), and any limit that a part has of its own.
             def answered(part)
-              name = "#{called(part.operation)}_allowed"
+              name = "#{@code.called(part.operation)}_allowed"
               definition = find(name)
               conditions = conditions(definition.body)
               fields = part.operation.input.fields.reject { |field| field.type == Id }.select do |field|
@@ -317,7 +307,7 @@ module Pinky
               asked = conditions.select { |one| about?(one, id) }
               return if asked.empty? && !part.takes[operation.id_name].is_a?(Slice::Answered)
 
-              ids = "#{called(operation.aggregate)}Ids"
+              ids = "#{@code.called(operation.aggregate)}Ids"
               return agrees(:limits, "#{name}.#{id}", asked.fetch(0).line) if asked.any? && asked.all? { |one| kind_first?(one, operation) }
 
               row(:action, name, :open, "it takes an id that an earlier part answers, which can be of another kind: write invalid_input:: #{id} \\in #{ids} \\cup #{ids}_elsewhere, as its first condition", asked.first&.line || definition.line)
@@ -326,22 +316,22 @@ module Pinky
             # `invalid_input:: sailing_id \in SailingIds \cup SailingIds_elsewhere`, which any id of this kind passes.
             def kind_first?(condition, operation)
               asked = condition.parts.fetch(0)
-              ids = "#{called(operation.aggregate)}Ids"
+              ids = "#{@code.called(operation.aggregate)}Ids"
               asked.value == "\\in" && asked.parts.fetch(0).form == :parameter && plain(asked.parts.fetch(0).value.to_s) == operation.id_name.name && union(asked.parts.fetch(1)).sort == [ids, "#{ids}_elsewhere"]
             end
 
             # The records of each aggregate: its fields, what each can be, and its statuses.
             def records
               sets = @contents.items.select { |item| item.uses.include?(:records) }
-              kinds.each do |variable, kind|
+              @code.kinds.each do |variable, kind|
                 next row(:record, variable, :not_built, "no aggregate for #{variable} in #{@root.name}", @root.variables.fetch(variable)) unless kind
 
-                item = sets.find { |one| plain(one.name) == called(kind) }
-                next row(:record, called(kind), :open, "the spec has no set of its records: write #{called(kind)} == [field: values, …]", @root.variables.fetch(variable)) unless item
+                item = sets.find { |one| plain(one.name) == @code.called(kind) && @text.modules.any? { |unit| unit.name == one.unit && @text.own?(unit) } }
+                next row(:record, @code.called(kind), :open, "the spec has no set of its records: write #{@code.called(kind)} == [field: values, …]", @root.variables.fetch(variable)) unless item
 
                 fields(kind, find(item.name))
               end
-              known = held.map { |kind| called(kind) }
+              known = @code.held.map { |kind| @code.called(kind) }
               sets.reject { |item| known.include?(plain(item.name)) || item.uses != [:records] }.each { |item| row(:record, item.name, :open, "Pinky can't tell which aggregate these are the records of", item.line) }
             end
 
@@ -400,10 +390,10 @@ module Pinky
             # The empty store is a state of Init.
             def start
               init = find("Init")
-              outside = @links.outside(@root)
+              outside = @code.outside
               asked, left = all_of(init.body).partition { |one| (@text.called(one, @root).flat_map { |other| @text.nodes(other) } + every(one)).none? { |node| node.form == :variable && outside.include?(node.value) } }
               left.each { |one| leave("Init", "it is about what is outside the app", one.line) }
-              empty = kinds.keys.to_h { |variable| [variable, Evaluator::Values::Function.new({})] }
+              empty = @code.kinds.keys.to_h { |variable| [variable, Evaluator::Values::Function.new({})] }
               wrong = asked.find { |one| !@limits.truth(one, before: empty) }
               wrong ? row(:start, "Init", :open, "the code starts with no records at all, and Init doesn't", wrong.line) : agrees(:start, "Init", init.line)
             rescue Limits::Unread => e
@@ -411,7 +401,7 @@ module Pinky
             end
 
             def all_of(body) = body.form == :operator && body.value == "/\\" ? body.parts.flat_map { |part| all_of(part) } : [body]
-            def every(expression) = [expression, *expression.parts.flat_map { |part| every(part) }]
+            def every(expression) = [expression, *[*expression.parts, *expression.definitions.map(&:body)].flat_map { |part| every(part) }]
           end
         end
       end
