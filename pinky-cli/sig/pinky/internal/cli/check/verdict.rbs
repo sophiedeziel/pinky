@@ -3,13 +3,18 @@ module Pinky
     module CLI
       module Check
         class Verdict
+          type problem_kind = :violation | :error | :unjustified_refusal | :counterexample | :unconfirmed | :fault | :below_level | :not_loaded | :signatures
+
           class Problem < Data
+            attr_reader kind: problem_kind
             attr_reader where: Array[String]
             attr_reader about: String
             attr_reader run: Run?
             attr_reader message: String
+            attr_reader rules: Array[Levels::Guarantee]
 
-            def self.new: (where: Array[String], about: String, run: Run?, message: String) -> instance
+            def self.new: (kind: problem_kind, where: Array[String], about: String, run: Run?, message: String, ?rules: Array[Levels::Guarantee]) -> instance
+            def initialize: (kind: problem_kind, where: Array[String], about: String, run: Run?, message: String, ?rules: Array[Levels::Guarantee]) -> void
           end
 
           class Unconfirmed < Data
@@ -46,12 +51,13 @@ module Pinky
           def unseen: (Array[String] created) -> String?
           def forgotten: (String path) -> Problem
           def found: (Checked check) -> Array[Problem]
+          def declared: (Checked check, (Rule | Machine)? rule) -> Array[Levels::Guarantee]
           def named: (Rule | Machine rule) -> String
           def below: (Checked check) -> Array[Problem]
           def confirmed?: (Rule | Machine rule, singleton(Operation)? operation) -> bool
           def confirmed: (Proof::Step step) -> Array[Proof::Finding]
           def runs: () -> Array[Problem]
-          def wrong: (Proof::Claim claim) -> Array[Problem]
+          def wrong: (Checked check, Proof::Claim claim) -> Array[Problem]
           def level: (Array[Levels::Guarantee] rules, String message) -> Problem
           def not_judged: (Checked check) -> Array[Levels::Guarantee]
           def linked: (Checked check) -> Array[[String, Array[Levels::Guarantee]]]

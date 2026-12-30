@@ -13,7 +13,7 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
 
-Only `pnk export` takes an option.
+`pnk check`, `pnk explain` and `pnk diff` take [`--json`](#--json), and `pnk export` has an option of its own.
 
 ## `pnk new NAME`
 
@@ -292,7 +292,7 @@ proof there brings proved back.
   called.
 - **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
-**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0010](../../rfc/0010-types.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md),
@@ -335,8 +335,9 @@ count what follows, and say what `:invalid_input` is for.
 | How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
-`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3.
+
+**For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
@@ -394,10 +395,84 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 - a link in `contracts/`, on either side, or a contract that a sparse checkout leaves out;
 - a repository whose `core.bare` or `core.worktree` says that the app's folder isn't where it is.
 
-**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
 [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
+
+## `--json`
+
+`pnk check`, `pnk explain` and `pnk diff` take `--json`, before or after their argument. Each then prints one JSON document
+on one line, and nothing else on standard output. The exit code is the same as without it.
+
+**The document is provisional:** any release may change it. `format` is then a higher number.
+
+**Example:** the change above, from `pnk diff main --json`, on more lines and without its last two texts:
+
+```json
+{
+  "format": 1,
+  "command": "diff",
+  "exit_code": 1,
+  "error": null,
+  "next": "make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.",
+  "base": "main",
+  "commit": "7137cc7126e66c0618959e58c027eefc1c2928ea",
+  "moved_on": null,
+  "changes": [
+    {
+      "kind": "breaking",
+      "module": "Passes",
+      "where": "Passes: use_rides",
+      "message": "the input rides had min: 1, and now has min: 2",
+      "related": [],
+      "next": null
+    },
+    {
+      "kind": "compatible",
+      "module": "Passes",
+      "where": "Passes: use_rides",
+      "message": "the search now tries 3 for the input rides",
+      "related": [],
+      "next": null
+    }
+  ]
+}
+```
+
+**Every document starts with:**
+
+| Field | What it holds |
+|---|---|
+| `format` | The number of this format, now 1 |
+| `command` | `check`, `explain` or `diff` |
+| `exit_code` | The exit code of the command |
+| `error` | Why there is no answer, when `exit_code` is 2. Else `null` |
+| `next` | What to do, or `null`. A next step is always in a field of this name, and never inside another text |
+
+**Then, for each command:**
+
+| Command | Field | What it holds |
+|---|---|---|
+| `check` | `problems` | Each with its kind, modules, title, details, rules, message and next step. `run` has the calls that break something, as text and as data |
+| | `searches` | One for each search: its modules, its bounds, how far it got, its rules with their levels, what checks nothing (`vacuous`), what the prover found and no run confirmed (`unconfirmed`), and how many calls and paths were tried (`work`) |
+| | `this_run` | What may differ between two runs of the same code: the seconds, and the files that this run wrote |
+| `explain` | `problems` | How many problems `pnk check` finds |
+| | `modules` | Each with its calls, its machines, its rules with their levels, and its search. These are facts, without the sentences that a person gets |
+| `diff` | `base`, `commit` | `BASE` as you wrote it, and the full name of its commit |
+| | `moved_on` | `null`, unless `BASE` has commits that yours doesn't have. It then has the last commit that both have (`shared`, or `null` for none), a message and a next step |
+| | `changes` | Each change, in the order of the report. `related` has every rule that it may leave weaker, and not only three |
+| | `not_shown`, `compares` | What a comparison can't see, and what it compares. Show both beside a verdict |
+
+- **`level` is `null` when the check has no answer.** How strongly a rule holds isn't known then, which
+  isn't the same as checked at runtime only.
+- **`exhausted` is `true`** when the search reached every state within its bounds.
+- **A command that can't answer prints a document too,** also for a wrong argument or an app that doesn't load. It then has
+  only the five fields above, unless the check ran and has more to say. The words are on standard error as well.
+- **What the app prints goes to standard error,** also from a process that it starts.
+- **Read the exit code too.** When the app calls `exit!` or `exec`, there may be no document: see [Exit codes](#exit-codes).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0012](../../rfc/0012-search-bounds.md)
 
 ## `pnk console`
 
@@ -493,6 +568,7 @@ Lists the commands on standard output, with exit code 0. It needs no app. `pnk -
 pnk new NAME              Create an app with one small module.
 pnk check [MODULE]        Search and prove the app's rules, and say what was found.
 pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
 pnk console               Open a Ruby prompt with the app loaded, on an empty store.
 pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
 pnk help                  List the commands. Also -h and --help.

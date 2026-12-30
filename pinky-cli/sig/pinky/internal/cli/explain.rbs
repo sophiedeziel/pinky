@@ -3,7 +3,9 @@ module Pinky
     module CLI
       module Explain
         def self.run: (Array[String] arguments) -> Integer
-        private def self.about: (Array[Check::Checked] checks) -> Array[String]
+        private def self.judge: (Array[String] arguments) -> [Array[Check::Checked], Check::Verdict, String?]
+        private def self.facts: (Array[Check::Checked] checks, Check::Verdict verdict, String? name) -> Document::document
+        private def self.about: (Array[Check::Checked] checks) -> Array[About]
         private def self.judged: (Check::Verdict verdict, String? name) -> Array[String]
       end
     end
