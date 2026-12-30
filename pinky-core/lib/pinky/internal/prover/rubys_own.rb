@@ -20,7 +20,9 @@ module Pinky
         module MixedIn
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
         end
-        private_constant :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
+        # What a stand-in has beside the methods of its type.
+        PINKYS = %i[pinky_walk pinky_characters].freeze
+        private_constant :PINKYS, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
@@ -60,7 +62,8 @@ module Pinky
 
         def self.redefined(symbolic, type)
           return :respond_to_missing? unless rubys?(type.instance_method(:respond_to_missing?))
-          return :pinky_walk if type.method_defined?(:pinky_walk) || type.private_method_defined?(:pinky_walk)
+          ours = PINKYS.find { |name| type.method_defined?(name) || type.private_method_defined?(name) }
+          return ours if ours
 
           (answering(symbolic) + ASKED[symbolic].to_a).find do |name|
             next true unless type.public_method_defined?(name) # The app took it out.
