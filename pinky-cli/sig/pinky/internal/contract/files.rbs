@@ -9,12 +9,15 @@ module Pinky
 
         def initialize: (String folder) -> void
         def check: (Array[Pinky::Module] modules) -> Hash[String, String]
+        def read: (Hash[String, String?] texts) -> Hash[String, String]
+        def links: () -> Array[String]
+        def closed: () -> Array[String]
         def update: (Array[Check] checks, Array[Pinky::Module] modules, whole: bool) -> ModuleFiles::Written
 
         private
 
         def readable: (String text, String name) -> String
-        def known: (String path) -> [String, String]
+        def known: (String path, String? text) -> [String, String]
       end
     end
   end

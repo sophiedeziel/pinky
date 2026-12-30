@@ -5,6 +5,7 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # The signatures of an app (RFC 0010). Constants stay once they are defined, so each app loads in a Ruby of its own.
 class SignaturesTest < Minitest::Test
@@ -31,7 +32,7 @@ class SignaturesTest < Minitest::Test
   end
 
   def generate(before = "")
-    Open3.capture3(*RUBY, "-rpinky-cli", "-e", <<~RUBY, @folder)
+    Open3.capture3(PlainRuby::ENVIRONMENT, *RUBY, "-rpinky-cli", "-e", <<~RUBY, @folder)
       #{before}
       written = Pinky::Internal::Signatures.write(ARGV[0])
       print Marshal.dump({ **written.to_h, changed: written.changed?, stale: written.stale? })

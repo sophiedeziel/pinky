@@ -6,6 +6,7 @@ require "timeout"
 require "tmpdir"
 require "pinky/internal/proof"
 require_relative "support/claims"
+require_relative "support/plain_ruby"
 
 # Rules proved by induction over the app's own code, and what happens when they can't be (RFC 0007).
 class ProofTest < Minitest::Test
@@ -652,7 +653,7 @@ class ProofTest < Minitest::Test
       end
       puts Pinky::Internal::Proof.run(Shop).claims.map(&:proved?).inspect
     RUBY
-    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
     assert_equal "[false]\n", out
   end
 
@@ -785,7 +786,7 @@ class ProofTest < Minitest::Test
         require "pinky/internal/proof"
         p Pinky::Internal::Prover::Exploration.paths(:a) { |a| KEPT.call(a) }.map { |path| path.outcome.class }
       RUBY
-      out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+      out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
       assert_equal "[Pinky::Internal::Prover::NoTranslation]\n", out, kept
     end
   end
@@ -799,7 +800,7 @@ class ProofTest < Minitest::Test
       paths = Pinky::Internal::Prover::Exploration.paths(:a) { |a| a.bit_length < 3 rescue false }
       p paths.map { |path| path.outcome.class }
     RUBY
-    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
     assert_equal "[Pinky::Internal::Prover::NoTranslation]\n", out
   end
 
@@ -813,7 +814,7 @@ class ProofTest < Minitest::Test
       p Exploration.paths(:a) { |a| a + 1 > a }.map { |path| path.outcome.class }
       p Exploration.paths(:a) { |a| a.fine? }.map { |path| path.outcome.class }
     RUBY
-    out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+    out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
     assert_equal [%w[Returned Returned], %w[NoTranslation]], out.lines.map { |line| line.scan(/\w+(?=[,\]])/) }
   end
 
@@ -902,7 +903,7 @@ class ProofTest < Minitest::Test
       end
       $stdout.binmode.write(Marshal.dump(results))
     RUBY
-    out, status = Open3.capture2(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", one_by_one,
+    out, status = Open3.capture2(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", one_by_one,
                                  stdin_data: Marshal.dump(codes), binmode: true)
     assert_predicate status, :success?
     Marshal.load(out).tap { |results| assert_equal codes.size, results.size }
@@ -929,7 +930,7 @@ class ProofTest < Minitest::Test
           outcome = Pinky::Internal::Prover::Exploration.paths(:a) { |a| #{call} }.first.outcome
           puts outcome.respond_to?(:reason) ? outcome.reason : "PROVED"
         RUBY
-        out, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
+        out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-e", code)
         lines = out.lines
 
         assert_equal codes.size, lines.size, "#{start.join("; ")}\n#{out}"
@@ -1026,7 +1027,7 @@ class ProofTest < Minitest::Test
   end
 
   def test_the_prover_is_not_loaded_with_pinky
-    out, = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e",
+    out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e",
                            'require "pinky"; p Pinky::Internal.const_defined?(:Proof), Pinky::Internal.const_defined?(:Prover)')
     assert_equal "false\nfalse\n", out
   end

@@ -17,6 +17,7 @@ addTools: []
   4. **Another kind:** a flow becomes an operation, a file becomes a folder.
   5. **The advice:** follow each `Next:` as written, and run again.
 - **"`main` does the same" needs the lead's own case,** run as the lead ran it, several times when memory or time plays a part. If your result differs from the lead's, ask before you post.
+- **A lead's review takes at most 3 minutes, or 10 for the prover or the spec export** (Sophie, 2026-12-30). So the slow work comes before the call: planted faults, other Rubies, app comparisons, costs. The call says the limit, the one or two things to attack first, and the path of a `probe.sh new PR` folder. A review over its limit gets one message: post what you have.
 - **Call the lead as soon as the check passes,** also when its reviewer agent can't run: its own probes don't need it.
 - **A command that may take over 2 minutes runs in the background,** as for the branches: Sophie's words wait until a foreground command ends.
 - **After a restart of Ultimate, check the branches:** a command that the restart stopped wakes nobody, and its branch is silent while it waits.

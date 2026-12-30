@@ -13,6 +13,9 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 
 ## Pages
 
+**Tutorial**
+- [Getting started](tutorials/getting-started.md): start here if Pinky is new to you
+
 **How-to**
 - [Choose the bounds of the search](how-to/choose-the-bounds.md)
 - [Test an app](how-to/test-an-app.md)
@@ -36,8 +39,6 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 
 | Page | Folder | Waits for |
 |---|---|---|
-| Getting started | tutorials | [#31](https://github.com/sophiedeziel/pinky/issues/31) |
 | Writing a spec, and reading what the checks say of it | how-to | [#185](https://github.com/sophiedeziel/pinky/issues/185) |
-| `pnk diff` | reference | [#29](https://github.com/sophiedeziel/pinky/issues/29) |
 
 Pinky's design decisions, with their full reasons, are in the [RFCs](../rfc/README.md).

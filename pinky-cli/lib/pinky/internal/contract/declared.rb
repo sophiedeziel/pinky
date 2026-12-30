@@ -9,11 +9,9 @@ module Pinky
         VALUES = "field_limits_and_samples"
         # The numbers whose text is the same everywhere. A class of the app's own may write anything.
         NUMBERS = %w[Integer Float Rational Complex BigDecimal].freeze
-        # What is recorded for a constant whose value the code doesn't write out. A text has its quotes, so none reads the same.
-        NOT_WRITTEN_OUT = "not written out in the code"
         # A rule as the app wrote it, and what declares it.
         Written = Data.define(:on, :kind, :rule)
-        private_constant :VALUES, :NUMBERS, :NOT_WRITTEN_OUT, :Written
+        private_constant :VALUES, :NUMBERS, :Written
 
         # `before` is the module's contract from the file there is, or nil, and `folder` the app's.
         def initialize(mod, check, before, folder: Dir.pwd)

@@ -71,9 +71,9 @@ suits it. Pinky's part is to keep that work small and clear:
 A new version could break something quieter than a call: a rule that Pinky used to prove for every value might now only
 be checked for some. Your tests would still pass. Pinky counts this as a breaking change, and lists it in the changelog.
 
-You won't have to rely on that list. `pnk diff` will compare what your app's rules were known to guarantee before and
-after the upgrade, and show each one that got weaker. It isn't built yet
-([#29](https://github.com/sophiedeziel/pinky/issues/29)). If you don't like what it shows, stay on your pin.
+You don't have to rely on that list. After the upgrade, run `pnk check`, then
+[`pnk diff`](../reference/pnk.md#pnk-diff-base) with the commit before it. It compares what your app's rules were known to
+guarantee before and after, and shows each one that got weaker. If you don't like what it shows, stay on your pin.
 
 ## Read more
 

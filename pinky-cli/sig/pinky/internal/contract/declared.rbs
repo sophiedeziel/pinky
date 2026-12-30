@@ -14,7 +14,6 @@ module Pinky
 
         VALUES: String
         NUMBERS: Array[String]
-        NOT_WRITTEN_OUT: String
 
         @module: ::Module & Pinky::Module
         @check: Check
