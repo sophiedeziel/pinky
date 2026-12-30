@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
-require "zlib"
 require_relative "programs"
 
 # support/specs/contents/Rides.tla and what it uses, read from what SANY gave for it, so that no test starts Java for each of its
@@ -15,30 +13,7 @@ module Catalogue
   # The first case in Rides.tla. What comes before is a spec that is right.
   FIRST_CASE = "Rule_not_some"
 
-  def self.fingerprint = Digest::SHA256.hexdigest([*Dir["#{FOLDER}/*.tla"].sort, "#{LIBRARY}/Pinky.tla"].map { |file| File.read(file) }.join)
-
-  def self.spec
-    @spec ||= begin
-      record if ENV["RECORD"]
-      comment, xml = Zlib::GzipReader.open(RECORDED) { |file| [file.comment, file.read] }
-      raise "A spec in #{FOLDER} changed since it was recorded.\nNext: run this file once with RECORD=1 and a Java." if comment != fingerprint
-
-      sany = Object.new
-      sany.define_singleton_method(:xml) { |*, **| xml }
-      sany.define_singleton_method(:library) { LIBRARY }
-      TLA::Reader.new(nil, sany:).read("#{FOLDER}/Rides.tla")
-    end
-  end
-
-  def self.record
-    java = TLA::Java.find
-    xml = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: LIBRARY)).xml("#{FOLDER}/Rides.tla")
-    Zlib::GzipWriter.open(RECORDED) do |file|
-      file.comment = fingerprint
-      file.mtime = 1
-      file.write(xml)
-    end
-  end
+  def self.spec = @spec ||= RecordedJava.spec("#{FOLDER}/Rides.tla", RECORDED, [*Dir["#{FOLDER}/*.tla"].sort, "#{LIBRARY}/Pinky.tla"], library: LIBRARY)
 
   # What Contents says of the right spec with these cases. `instead` puts one in the place of a definition of the right spec, under
   # its name, and `required` are those of the requirements file, which is left out without any. The block can change the whole spec.

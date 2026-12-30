@@ -66,7 +66,12 @@ class ReaderTest < Minitest::Test
     java = real_java
     sany = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky"))
     if ENV["RECORD"]
-      File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla")))
+      xml = sany.xml("#{SPECS}/Forms.tla")
+      # With no time in it, so that the same XML makes the same file.
+      Zlib::GzipWriter.open(RECORDED) do |file|
+        file.mtime = 1
+        file.write(xml)
+      end
       Reading.forget
     end
 
