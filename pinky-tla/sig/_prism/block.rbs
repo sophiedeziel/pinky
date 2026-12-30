@@ -1,0 +1,25 @@
+# What names a type of Prism. An app's type checker doesn't load a folder of a gem that starts with _, and rbs collection
+# can't find Prism's signatures unless the app has the gem itself (#288).
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Block
+          KNOWN: Array[singleton(Prism::Node)]
+
+          # escape: a guard's or a rule's block takes what its app declares.
+          def self.blocks: (untyped block) -> Array[Prism::BlockNode | Prism::LambdaNode]
+          def self.plain_names: (Prism::ParametersNode? parameters) -> Array[Symbol]?
+          def self.plain?: (Prism::Node? parameters) -> bool
+
+          def read: (Prism::Node? body) -> Array[Array[Symbol]]?
+
+          private
+
+          def look: (Prism::Node node) -> bool
+          def call: (Prism::CallNode node) -> bool
+        end
+      end
+    end
+  end
+end
