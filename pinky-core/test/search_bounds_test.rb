@@ -348,6 +348,14 @@ class SearchBoundsTest < Minitest::Test
     assert_equal [[Passes, Tours, Crossings], [Depot]], Search.linked([Passes, Depot, Tours, Crossings])
   end
 
+  # Ruby's own flatten would make that call, to look inside the module (#310).
+  def test_a_linked_module_may_expose_a_call_named_to_ary
+    Tours.define_singleton_method(:to_ary) { raise "Pinky called to_ary" }
+    assert_equal [[Passes, Tours, Crossings], [Depot]], Search.linked([Passes, Depot, Tours, Crossings])
+  ensure
+    Tours.singleton_class.remove_method(:to_ary)
+  end
+
   # Depot keeps the id of a pass, and is searched alone.
   def test_an_id_field_alone_is_not_a_link
     assert_equal [[Passes], [Depot]], Search.linked([Passes, Depot])

@@ -186,7 +186,8 @@ module Pinky
             next if joined.size < 2
 
             groups -= joined
-            groups << joined.flatten
+            # Only one level: a module may expose a call named to_ary, which Ruby would call to look inside it (#310).
+            groups << joined.flatten(1)
           end
         end
         groups.map { |group| modules.select { |mod| group.include?(mod) } }.sort_by { |group| modules.index(group.first) || 0 }
