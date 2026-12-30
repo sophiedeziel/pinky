@@ -95,6 +95,7 @@ module Pinky
           def set?: (Integer number) -> bool
           def used_by: (Spec::Unit unit, Array[Spec::Definition] definitions) -> Array[String]
           def calls_in: (Spec::Expression? expression) -> Array[String]
+          def keeps?: (Expansion::Node node) -> boolish
           def one_id?: (Integer number) -> bool
           def named_by?: (Expansion::Node record, Expansion::Node::value field) -> bool
           def open?: (Integer number) -> bool

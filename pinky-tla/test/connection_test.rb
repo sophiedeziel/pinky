@@ -61,6 +61,11 @@ class ConnectionTest < Minitest::Test
   ASKS_AND_USES = "  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n"
   OPENED = "  /\\ \\E one \\in SET : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n"
   ONE_ID = /Hold gives Passes!UseRide_after something else than one id/
+  # Nobody could follow how many rides are left, so they are open, and a rule of Passes holds after it.
+  OPEN_RIDES = "  /\\ Passes!Spend_allowed(passes_pass, pass_id)\n  /\\ \\E left \\in Passes!Spend_any_rides :\n       /\\ passes_pass' = Passes!Spend_after(passes_pass, pass_id, left)\n" \
+               "       /\\ Passes!Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)\n"
+  SPEND = [["\nRenew(", "Spend_any_rides == Renew_rides\nSpend_allowed(before, pass_id) == UseRide_allowed(before, pass_id)\nSpend_after(before, pass_id, left) == [before EXCEPT ![pass_id].rides = left]\n" \
+                          "Spend_keeps(before, after, pass_id) == after[pass_id].rides >= 0\n\nRenew("]].freeze
   # Passes has its half of Board, as an export does.
   THEIR_HALF = [["\nOperations ==", "\nCrossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n  /\\ UNCHANGED holder\n\nOperations =="],
                 ["Environment == FALSE", "Environment == \\E pass_id \\in PassIds_given : Crossings_Board(pass_id)"]].freeze
@@ -73,12 +78,14 @@ class ConnectionTest < Minitest::Test
   HALF_THERE = "a flow that is whole here, and there in part"
 
   # Written in another way, and right.
+  OPEN_PART = "a part that wasn't followed"
   RIGHT = {
     HALF_THERE => [],
     "a part that is given the id that a record of its own names" => [
       ["\nOperations ==", "Hold_named(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n#{ASKS_AND_USES.gsub("pass_id", "sailing[sailing_id].pass_id")}  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
       ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_named(sailing_id)\nEnvironment =="]
     ],
+    OPEN_PART => [[ASKS_AND_USES, OPEN_RIDES]],
     "a part that is given the one id of a list" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{pass_id}")}"]],
     "a part that is given the field of a record that is written out" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> pass_id, other |-> 1].item")}"]],
     "a new record behind a guard" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n", "  /\\ there:: ~(sailing_id \\in DOMAIN sailing)\n  /\\ sailing' = [id \\in DOMAIN sailing \\cup {sailing_id} |-> [aboard |-> 0]]\n"]],
@@ -195,6 +202,17 @@ class ConnectionTest < Minitest::Test
     "a part that is given an id of an empty list" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{}")}"]], ONE_ID],
     "a part that is given an id of two fixed lists" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "({7} \\\\cup {8})")}"]], ONE_ID],
     "a part that is given a fixed id beside every other" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "(Passes!PassIds_given \\\\cup {7})")}"]], ONE_ID],
+    **{
+      "asked of the state before it" => ["Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)", "Spend_keeps(passes_pass, passes_pass, pass_id)"],
+      "asked about something else" => ["left), pass_id)", "left), sailing_id)"],
+      "asked of another state before it" => ["Spend_keeps(passes_pass,", "Spend_keeps(<<>>,"],
+      "asked with a way out" => ["/\\ Passes!Spend_keeps", "/\\ TRUE \\/ Passes!Spend_keeps"],
+      "turned round" => ["/\\ Passes!Spend_keeps", "/\\ ~Passes!Spend_keeps"],
+      "that another part made" => ["Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)", "Spend_keeps(passes_pass, Passes!UseRide_after(passes_pass, pass_id), pass_id)"]
+    }.to_h do |name, (right, wrong)|
+      ["what wasn't followed, #{name}", [[[ASKS_AND_USES, OPEN_RIDES.sub(right) { wrong }]], /Hold uses Passes!Spend_keeps on something else than/, SPEND]]
+    end,
+    "what wasn't followed, asked of a state that it never makes" => [[[ASKS_AND_USES, OPEN_RIDES.sub("Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left)") { "Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, -1)" }]], /Hold uses Passes!Spend_after and keeps nothing of it/, SPEND],
     "a part that is given an id of a fixed list that the other spec names" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Passes!Lucky")}"]], ONE_ID, [["\nRenew(", "Lucky == {7}\n\nRenew("]]],
     "a part that is given an id of a fixed table" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "DOMAIN [n \\\\in {7} |-> 1]")}"]], ONE_ID],
     "a part that is given a number to try" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Load_cars")}"]], ONE_ID],
@@ -258,7 +276,7 @@ class ConnectionTest < Minitest::Test
   }.freeze
 
   def test_the_connection_is_worked_out_and_each_mistake_is_named
-    read = variants(**RIGHT.to_h { |name, mine| [name, [mine, name == HALF_THERE ? THEIR_HALF : []]] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
+    read = variants(**RIGHT.to_h { |name, mine| [name, [mine, { HALF_THERE => THEIR_HALF, OPEN_PART => SPEND }.fetch(name, [])]] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
     modules = app(APP)
     connections = read.transform_values { |spec| TLA::Connection.new(spec, modules) }
     RIGHT.each_key do |name|

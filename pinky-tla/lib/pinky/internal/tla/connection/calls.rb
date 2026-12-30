@@ -436,6 +436,12 @@ module Pinky
               wrong(branch, "#{shown(branch.named)} changes #{variable} in a way of its own: use the parts that #{home} has for it, such as #{home}!…_after")
             end
             calls = @kept.all(branch.kept).select { |node| node.form == :call && !node.home.empty? && node.parts.any? }
+            keeps, calls = calls.partition { |node| node.name.end_with?("_keeps") }
+            keeps.each do |node|
+              next if keeps?(node) && asked_for(branch.kept).include?(node)
+
+              wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} on something else than a state and what #{node.name.delete_suffix("keeps")}after makes of it, given the same")
+            end
             calls.each do |node|
               variable = part_of(node)
               wrong(branch, "#{shown(branch.named)} gives #{node.home}!#{node.name} something else than one id that it takes or was answered") if node.parts.size > 1 && !one_id?(node.parts.fetch(1))
@@ -453,6 +459,13 @@ module Pinky
               asked = allowed.any? { |one| one.home == node.home && node.name.start_with?(one.name.delete_suffix("allowed")) && node.parts.first(one.parts.size) == one.parts }
               wrong(branch, "#{shown(branch.named)} uses #{node.home}!#{node.name} without its _allowed, given the same") unless asked
             end
+          end
+
+          # UseRide_keeps(before, after, pass_id): what stands for something that couldn't be followed keeps the rules about it.
+          def keeps?(node)
+            before, after, *given = node.parts
+            made = @kept.node(after) if after
+            made && made.home == node.home && made.name == "#{node.name.delete_suffix("keeps")}after" && made.parts.first(given.size + 1) == [before, *given]
           end
 
           # Whether this is one id that the branch takes, that it was answered, or that is left open.
