@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# check-pr.sh N [HEAD]: runs Pinky's checks on PR N, merged with the current main, in a throwaway clone.
+# check-pr.sh N [HEAD [DIR]]: runs Pinky's checks on PR N, merged with the current main, in a throwaway clone.
 # With HEAD, the commit you mean to check, it fails at once when the PR is at another one.
+# With DIR too, it takes HEAD from that checkout instead of GitHub, so one run before the push counts after it as well.
+# N is "new" when there is no PR yet.
 # Everything that runs the PR's code is sandboxed: it can't read the bots' keys, SSH keys or the gh config.
 # bundle install may use the network (to fetch gems); the checks have none.
 # A PR that doesn't merge cleanly, or that changes only rfc/ (no test reads it), gets its answer at once, without waiting.
@@ -10,8 +12,10 @@
 set -euo pipefail
 fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
 trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
-n=${1:?usage: check-pr.sh PR_NUMBER [HEAD]}
+n=${1:?usage: check-pr.sh PR_NUMBER [HEAD [DIR]]}
 want=${2:-}
+local_dir=${3:-}
+if [ -n "$local_dir" ]; then local_dir=$(cd "$local_dir" && git rev-parse --show-toplevel); want=$(git -C "$local_dir" rev-parse --verify "$want^{commit}"); set -- "$n" "$want" "$local_dir"; fi
 java="$HOME/.cache/pinky-maintainer/probes/0016/jre/jdk-21.0.13.1+2-jre/Contents/Home"
 if [ -z "${JAVA_HOME:-}" ] && [ -d "$java" ]; then export JAVA_HOME="$java"; fi
 repo=sophiedeziel/pinky
@@ -23,10 +27,11 @@ dir=$(mktemp -d /tmp/pinky-pr-$n.XXXXXX)
 git clone -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "$dir"
 cd "$dir"
 git remote set-url origin "https://github.com/$repo.git"
-git fetch -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "pull/$n/head:pr"
+if [ -n "$local_dir" ]; then git fetch -q "$local_dir" HEAD:pr
+else git fetch -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "pull/$n/head:pr"; fi
 head=$(git rev-parse --short pr); base=$(git rev-parse --short main)
 if [ -n "$want" ] && [ "$(git rev-parse -q --verify "$want^{commit}" || true)" != "$(git rev-parse pr)" ]; then
-  echo "Next: push first, then start this in a later step, with the head you pushed."; done=1; fail "PR #$n is at $head, not at $want"
+  if [ -n "$local_dir" ]; then echo "Next: name the commit that is checked out there."; else echo "Next: push first, then start this in a later step, with the head you pushed."; fi; done=1; fail "${local_dir:-PR #$n} is at $head, not at $want"
 fi
 git -c user.name=check -c user.email=check@localhost merge -q --no-edit pr || { echo "Next: ask the author to merge main into the branch."; done=1; fail "PR #$n ($head) does not merge cleanly into main ($base)"; }
 if [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
@@ -64,7 +69,7 @@ for task in test types; do
     echo "Tests took $took s; the slowest file: ${slowest:-not known}. Load now:$(uptime | sed 's/.*averages*://')"
   fi
 done
-echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network). Logs: $dir/check-*.log"
+echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network${local_dir:+; head taken from $local_dir}). Logs: $dir/check-*.log"
 done=1
 if [ $code -eq 0 ]; then echo "RESULT PASS"; else echo "RESULT FAIL: $summary"; fi
 exit $code

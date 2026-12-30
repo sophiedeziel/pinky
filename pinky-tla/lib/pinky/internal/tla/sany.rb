@@ -17,12 +17,13 @@ module Pinky
         # What XML 1.0 can't hold, as it is or as the \f of a TLA+ text.
         UNHELD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
         TEXT = /"(?:[^"\\]|\\.)*"/
+        MISSING = /Substitution missing for symbol (\w+) declared at .*? of module (\w+)(\s+and instantiated in module \w+)?/
         FORM_FEED = /\A(?:[^\\]|\\[^f])*\\f/
         # The parser by itself. It warns when one name has two definitions, of which SANY takes one by their order. The
         # program that gives the XML has the same warnings, and drops them.
         PARSER = "tla2sany.SANY"
         WARNINGS = /^\*\*\* Warnings: \d.*?(?=^Linting of|\z)/m
-        private_constant :PARSER, :WARNINGS, :PROGRAM, :OPTIONS, :READ, :MISTAKE, :CHARACTER, :NOISE, :UNHELD, :TEXT, :FORM_FEED
+        private_constant :PARSER, :WARNINGS, :PROGRAM, :OPTIONS, :READ, :MISTAKE, :CHARACTER, :NOISE, :UNHELD, :TEXT, :MISSING, :FORM_FEED
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
@@ -37,12 +38,19 @@ module Pinky
           check_names(spec, timeout) if done.status.exitstatus == READ
           case done.status.exitstatus
           when READ then whole(done.out, spec)
-          when MISTAKE then raise NoAnswer.new("SANY can't read #{spec}:\n#{SANY.messages(done.out + done.err)}", "correct the spec, then run this again.")
+          when MISTAKE then raise unconnected(spec, done.out + done.err) || NoAnswer.new("SANY can't read #{spec}:\n#{SANY.messages(done.out + done.err)}", "correct the spec, then run this again.")
           when CHARACTER then raise NoAnswer.new("#{spec} has a character that SANY can't hand over, such as a form feed#{places(spec)}.",
                                                  "take it out of the spec.")
           else raise NoAnswer.new("SANY stopped without an answer about #{spec} (#{done.ending}):\n#{SANY.messages(done.out + done.err)}",
                                   "run this again. If it happens again, tell Pinky's maintainers.")
           end
+        end
+
+        # What a spec calls the name of another one: `pass` of Passes is `passes_pass` in Crossings.
+        def self.given(name, of, root)
+          home = name.match?(/\A[a-z]/) ? Connection::Links.snake(of) : of
+          own = name.match?(/\A[a-z]/) ? Connection::Links.snake(root) : root
+          name.start_with?("#{own}_") ? name.delete_prefix("#{own}_") : "#{home}_#{name}"
         end
 
         # What SANY says of a mistake, with its lines, and without the rest.
@@ -61,6 +69,20 @@ module Pinky
           warned = said.scrub[WARNINGS] or return
           raise NoAnswer.new("One name has two definitions in #{spec}, or in a module that it uses. SANY says:\n#{SANY.messages(warned)}",
                              "give each its own name, or take one out.")
+        end
+
+        # SANY names what an INSTANCE doesn't say, and not what to write.
+        def unconnected(spec, said)
+          missing = said.scrub.scan(MISSING).uniq
+          return if missing.empty?
+
+          root = File.basename(spec, ".tla")
+          lines = missing.group_by { |_, of, _| of }.map do |of, all|
+            given = all.map { |name, _, _| "#{name} <- #{SANY.given(name.to_s, of.to_s, root)}" }
+            "  #{of} == INSTANCE #{of} WITH #{given.join(", ")}"
+          end
+          NoAnswer.new("#{spec} isn't connected to every spec that it uses. An INSTANCE doesn't say what to take for #{missing.map { |name, of, _| "#{name} of #{of}" }.join(", ")}. By the names, that is:\n#{lines.join("\n")}",
+                       "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.")
         end
 
         def whole(xml, spec)
