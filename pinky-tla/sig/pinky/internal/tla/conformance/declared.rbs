@@ -1,0 +1,118 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Declared < Data
+          attr_reader rows: Array[Row]
+          attr_reader compared: Array[Agrees]
+          attr_reader uncompared: Array[Left]
+
+          def self.new: (rows: Array[Row], compared: Array[Agrees], uncompared: Array[Left]) -> instance
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String) -> Declared
+
+          type group = :action | :record | :start | :outside
+          type status = :open | :not_built | :outside
+          type what = :exposed | :inputs | :types | :limits | :codes | :fields | :statuses | :parts | :start
+
+          class Row < Data
+            attr_reader group: group
+            attr_reader name: String
+            attr_reader status: status
+            attr_reader reason: String
+            attr_reader line: Integer?
+
+            def self.new: (group: group, name: String, status: status, reason: String, line: Integer?) -> instance
+          end
+
+          class Agrees < Data
+            attr_reader what: what
+            attr_reader name: String
+            attr_reader line: Integer
+
+            def self.new: (what: what, name: String, line: Integer) -> instance
+          end
+
+          class Left < Data
+            attr_reader name: String
+            attr_reader reason: String
+            attr_reader line: Integer?
+
+            def self.new: (name: String, reason: String, line: Integer?) -> instance
+          end
+
+          class Comparison
+            FLOW: String
+            READ: Array[Symbol]
+
+            @asked: Array[Connection::Calls::Asked]
+            @contents: Contents
+            @text: Contents::Text
+            @root: Spec::Unit
+            @modules: Array[::Module & Pinky::Module]
+            @links: Connection::Links
+            @limits: Limits
+            @module: (::Module & Pinky::Module)?
+            @rows: Array[Row]
+            @compared: Array[Agrees]
+            @uncompared: Array[Left]
+            @own: Hash[String, untyped] # escape: an operation or a flow, which share no type.
+            @exposed: Array[untyped] # escape: the same, or a listing.
+            @kinds: Hash[String, kind?]
+
+            def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, String folder) -> void
+            def declared: () -> Declared
+
+            private
+
+            def row: (group group, String name, status status, String reason, Integer? line) -> void
+            def agrees: (what what, String name, Integer line) -> void
+            def leave: (String name, String reason, Integer? line) -> void
+            def short: (Class named) -> String
+            def plain: (String name) -> String
+            def find: (String name) -> Spec::Definition
+            def own: () -> Hash[String, untyped] # escape: as for @own.
+            def exposed: () -> Array[untyped] # escape: as for @exposed.
+            def kinds: () -> Hash[String, kind?]
+            def held: () -> Array[kind]
+            def called: (Class named) -> String
+            def calls: () -> void
+            def written: (untyped call) -> Array[kind] # escape: as for @exposed.
+            def compare: (Connection::Calls::Asked asked, untyped call) -> void # escape: as for @own.
+            def inputs: (singleton(Pinky::Operation) operation) -> [Array[Field], Array[String]]
+            def flow: (singleton(Pinky::Flow) call) -> Slice::Flow
+            def here: (Slice::Flow found) -> Array[Slice::Part]
+            def taken: (Slice::Flow found) -> [Array[Field], Array[String]]
+            def names: (Connection::Calls::Asked asked, Spec::Definition action, Array[Field] fields, Array[String] new_ids) -> void
+            def type: (Connection::Calls::Asked asked, Spec::Definition action, Field field) -> void
+            def asks: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
+            def with: (Spec::Expression expression, Hash[String, Spec::Expression] given) -> Spec::Expression
+            def conditions: (Spec::Expression body, ?deep: bool) -> Array[Spec::Expression]
+            def invalid?: (Spec::Expression expression) -> bool
+            def strays: (String name, Spec::Definition action, Array[Spec::Expression] conditions, Array[String] ids, singleton(Pinky::Operation)? operation) -> void
+            def about?: (Spec::Expression expression, String name) -> bool
+            def limits: (String name, Spec::Definition definition, Array[Spec::Expression] conditions, Array[Field] fields) -> void
+            def agree: (String called, Integer line, group group, String name, Field field) { () -> Limits::difference? } -> void
+            def codes: (String name, Spec::Definition action, Array[singleton(Pinky::Operation)] operations) -> void
+            def refusals: (singleton(Pinky::Operation) operation) -> Array[String]
+            def status_code: (singleton(Pinky::Operation) operation) -> String?
+            def parts: (String name, Spec::Definition action, Slice::Flow found) -> void
+            def listed: (Array[String] names) -> String
+            def effect?: (Spec::Expression expression) -> bool
+            def own_id: (String name, Spec::Definition definition, Array[Spec::Expression] conditions, Slice::Part part) -> void
+            def answered: (Slice::Part part) -> void
+            def kind_first?: (Spec::Expression condition, singleton(Pinky::Operation) operation) -> bool
+            def records: () -> void
+            def fields: (kind kind, Spec::Definition definition) -> void
+            def values: (String name, Field field, Spec::Expression set) -> void
+            def any_id?: (Spec::Expression set) -> bool
+            def union: (Spec::Expression set) -> Array[String]
+            def statuses: (String name, Machine machine, Spec::Expression? set) -> void
+            def start: () -> void
+            def all_of: (Spec::Expression body) -> Array[Spec::Expression]
+            def every: (Spec::Expression expression) -> Array[Spec::Expression]
+          end
+        end
+      end
+    end
+  end
+end
