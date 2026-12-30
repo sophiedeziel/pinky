@@ -33,7 +33,8 @@ module Pinky
         # The module's classes under `base`, by name, so that the order files were loaded in doesn't matter.
         def kind(base)
           @module.__send__(:_inside).uniq.sort.filter_map do |constant|
-            found = @module.const_get(constant, false)
+            # One that was removed since is no longer in the module (#314).
+            found = @module.const_get(constant, false) if @module.const_defined?(constant, false)
             # Another name for a class adds nothing.
             found if found.is_a?(::Class) && found < base && found.name == "#{@module}::#{constant}"
           end
