@@ -17,7 +17,8 @@ module Pinky
         end
 
         USAGE = "write pnk diff and a commit, such as pnk diff main."
-        private_constant :USAGE
+        HERE = "contracts/ in this folder"
+        private_constant :USAGE, :HERE
 
         # Returns the exit code.
         def self.run(arguments)
@@ -44,14 +45,15 @@ module Pinky
         def self.compare(base)
           App.entry
           files = Contract::Files.new(App.folder)
-          now = contracts("contracts/ in this folder") { files.check([]) }
+          revision = Revision.new(App.folder, base)
+          refuse_left_out(revision.left_out(Contract::Files::FOLDER))
+          now = contracts(HERE, files.links, "put the files there in place of the link, then run this again.") { files.check([]) }
           if now.empty?
             raise Failure.new("There is no contract in contracts/ in this folder, so there is nothing to compare.", "run pnk check, which writes them when it passes.")
           end
 
-          revision = Revision.new(App.folder, base)
-          was = contracts("contracts/ in #{revision}", "compare with another commit. To compare with this one, check it out on a branch of its own, run pnk check there " \
-                                                        "with this version of Pinky, commit contracts/, and give pnk diff that branch.") { files.read(revision.texts(Contract::Files::FOLDER)) }
+          was = contracts("contracts/ in #{revision}", revision.links(Contract::Files::FOLDER), "compare with another commit. To compare with this one, check it out on a branch of its own, run pnk check there " \
+                                                        "with this version of Pinky, commit contracts/, and give pnk diff that branch.", always: true) { files.read(revision.texts(Contract::Files::FOLDER)) }
           if was.empty?
             raise Failure.new("There is no contract in #{revision}, so there is nothing to compare with.",
                               "if this app has just started with contracts, commit contracts/. The comparison works from that commit on. Else give a commit that has them.")
@@ -61,13 +63,27 @@ module Pinky
         end
         private_class_method :compare
 
-        # The contracts of one side, by the name of their module. A file that can't be read is never "no difference".
-        # `next_step` is what to do about one, when what its own message says goes for the files on disk only.
-        def self.contracts(side, next_step = nil)
+        # A contract that isn't on disk would read as gone.
+        def self.refuse_left_out(paths)
+          return if paths.empty?
+
+          raise Failure.new("A sparse checkout leaves #{paths.join(", ")} out of this folder, so what is in it can't be compared.",
+                            "take contracts/ into the checkout, or all of it with git sparse-checkout disable, then run this again.")
+        end
+        private_class_method :refuse_left_out
+
+        # The contracts of one side, by the name of their module. A file that can't be read is never "no difference", and nor
+        # is one behind a link. `next_step` is what to do about a link, and with `always` about any of them: what a message of
+        # the files says goes for those on disk only.
+        def self.contracts(side, links, next_step, always: false)
+          if links.any?
+            raise Failure.new("#{links.first} is a link or another repository, and what is behind it isn't read. That is in #{side}.", next_step)
+          end
+
           yield.to_h { |name, text| [name, Contract.read(text, name)] }
         rescue ArgumentError, Contract::Unreadable, SystemCallError => e
           problem, own = Check.told(e, "correct that, then run this again.")
-          raise Failure.new("#{problem.delete_suffix(".")}. That is in #{side}.", next_step || own)
+          raise Failure.new("#{problem.delete_suffix(".")}. That is in #{side}.", always ? next_step : own)
         end
         private_class_method :contracts
       end

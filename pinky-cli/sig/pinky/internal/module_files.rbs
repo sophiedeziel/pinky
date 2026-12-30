@@ -22,6 +22,7 @@ module Pinky
       def initialize: (String app, String inside, String extension) -> void
       def path: (String name) -> String
       def all: () -> Array[String]
+      def links: () -> Array[String]
       def full: (String path) -> String
       def read: (String path) -> String
       def there?: (String path) -> bool

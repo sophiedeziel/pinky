@@ -215,24 +215,107 @@ class DiffTest < Minitest::Test
   def test_a_link_is_no_contract
     FileUtils.mv("#{@app}/#{PASSES}", "#{@app}/elsewhere.json")
     File.symlink("../elsewhere.json", "#{@app}/#{PASSES}")
-    says(2, /isn't a contract that Pinky wrote.*in this folder\.$/, "main")
+    behind = "contracts/passes\\.json is a link or another repository, and what is behind it isn't read"
+    says(2, /\A#{behind}\. That is in contracts\/ in this folder\.$/, "main")
     commit("a linked file")
     FileUtils.rm("#{@app}/#{PASSES}")
     save(contract)
-    says(2, /isn't a contract that Pinky wrote.*in main/, "main")
+    says(2, /\A#{behind}\. That is in contracts\/ in main/, "main")
 
     FileUtils.mv("#{@app}/contracts", "#{@app}/others")
     File.symlink("others", "#{@app}/contracts")
+    says(2, /\Acontracts is a link or another repository.*in this folder\.$/, "main")
     commit("a linked folder")
     FileUtils.rm("#{@app}/contracts")
     save(contract)
-    says(2, /\Acontracts isn't a contract that Pinky wrote.*in main/, "main")
+    says(2, /\Acontracts is a link or another repository.*in main/, "main")
 
     # Another repository in the place of a file, whose text isn't in this one.
     git("rm", "-q", "-r", "--cached", "contracts")
     git("update-index", "--add", "--cacheinfo", "160000,#{git("rev-parse", "HEAD").strip},apps/ferry/#{PASSES}")
     git("commit", "-q", "-m", "a submodule")
-    says(2, /isn't a contract that Pinky wrote.*in main/, "main")
+    says(2, /\A#{behind}.*in main/, "main")
+  end
+
+  # printfarm, on #322: the module behind it read as new, or as gone.
+  def test_a_linked_folder_inside_contracts_is_no_answer_on_either_side
+    write("contracts/harbour/passes.json", contract(name: "Harbour::Passes").to_s)
+    commit("nested")
+    FileUtils.mv("#{@app}/contracts/harbour", "#{@app}/elsewhere")
+    File.symlink("../elsewhere", "#{@app}/contracts/harbour")
+    says(2, %r{\Acontracts/harbour is a link .* in this folder\.\nNext: put the files there}, "main")
+    commit("linked")
+    File.delete("#{@app}/contracts/harbour")
+    write("contracts/harbour/passes.json", contract(name: "Harbour::Passes", min: 2).to_s)
+    says(2, %r{\Acontracts/harbour is a link .* in main \(\h{7}\)\.\nNext: compare with another commit}, "main")
+    says(1, /^breaking  Harbour::Passes: use_rides: the input rides had min: 1/, "main~1")
+  end
+
+  # printfarm, on #322: Git picks one, and only warns.
+  def test_a_name_of_two_things_is_no_answer
+    save(contract(min: 2))
+    git("branch", "same")
+    commit("breaks")
+    git("tag", "same")
+    sha = git("rev-parse", "HEAD~1").strip
+    git("branch", sha[0, 7])
+    git("update-ref", "refs/remotes/origin/main", sha)
+    git("branch", "origin/main")
+
+    ["same", "same~0"].each { |base| says(2, %r{\Asame names more than one thing in this repository: refs/heads/same, refs/tags/same\.\nNext: write the one you mean in full, such as pnk diff refs/heads/same#{base.delete_prefix("same")}\.$}, base) }
+    says(2, %r{\Aorigin/main names more than one thing in this repository: refs/heads/origin/main, refs/remotes/origin/main\.$}, "origin/main")
+    says(2, %r{\A#{sha[0, 7]} names more than one thing in this repository: refs/heads/#{sha[0, 7]}, #{sha}\.$}, sha[0, 7])
+    git("config", "core.warnAmbiguousRefs", "false")
+    says(2, /\Asame names more than one thing/, "same")
+    # What it says to write.
+    ["refs/heads/same", "refs/remotes/origin/main", sha].each { |base| says(1, /^breaking/, base) }
+    says(0, /^No contract differs/, "refs/tags/same")
+  end
+
+  # printfarm, on #322: Git takes another folder for the top, where another app has its contracts.
+  def test_a_repository_that_is_somewhere_else_by_its_settings_is_no_answer
+    FileUtils.mkdir_p("#{@repository}/contracts")
+    File.write("#{@repository}/#{PASSES}", contract(min: 7).to_s)
+    commit("another app at the top")
+    wrong = /\AGit finds a repository around this folder, but doesn't take the folder for a part of it\.\nNext: look at core\.bare and core\.worktree/
+    git("config", "core.bare", "true")
+    says(2, wrong, "main")
+    git("config", "core.bare", "false")
+    [@app, "#{@repository}/apps", File.dirname(@repository), Dir.tmpdir].each do |top|
+      git("config", "core.worktree", top)
+      says(2, wrong, "main")
+    end
+    git("config", "--unset", "core.worktree")
+    says(0, /^No contract differs/, "main")
+
+    # A worktree of a bare clone, and a submodule, which has core.worktree set, are right.
+    Dir.mktmpdir do |folder|
+      git("clone", "-q", "--bare", @repository, "#{folder}/bare")
+      git("worktree", "add", "-q", "#{folder}/tree", "main", at: "#{folder}/bare")
+      says(0, /^No contract differs/, "main", at: "#{folder}/tree/apps/ferry")
+      git("init", "-q", "#{folder}/outer")
+      git("-c", "protocol.file.allow=always", "submodule", "add", "-q", @repository, "inner", at: "#{folder}/outer")
+      says(0, /^No contract differs/, "main", at: "#{folder}/outer/inner/apps/ferry")
+    end
+  end
+
+  # printfarm, on #322: it read as no longer exposed.
+  def test_a_contract_that_a_sparse_checkout_leaves_out_is_no_answer
+    save(contract(name: "Aboard"))
+    commit("two modules")
+    git("sparse-checkout", "set", "--no-cone", "/*", "!/apps/ferry/contracts/aboard.json", at: @repository)
+    refute_path_exists "#{@app}/contracts/aboard.json"
+    says(2, %r{\AA sparse checkout leaves contracts/aboard\.json out of this folder, .*\nNext: take contracts/ into the checkout}, "main")
+    git("sparse-checkout", "disable", at: @repository)
+    says(0, /^No contract differs/, "main")
+    # What is no contract doesn't matter.
+    write("contracts/README.md", "ours")
+    commit("a note")
+    git("sparse-checkout", "set", "--no-cone", "/*", "!/apps/ferry/contracts/README.md", at: @repository)
+    says(0, /^No contract differs/, "main")
+    # One that a person removed is gone.
+    FileUtils.rm("#{@app}/contracts/aboard.json")
+    says(1, /^breaking  Aboard: use_rides: it is no longer exposed/, "main")
   end
 
   def test_it_needs_an_app_a_repository_and_git

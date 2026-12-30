@@ -364,11 +364,15 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 **What it refuses,** each with exit code 2:
 
 - a `BASE` that isn't a commit here. A clone in CI often has only the last commit: fetch the others first;
+- a `BASE` that names two things, such as a branch and a tag. The message gives their full names, such as
+  `refs/heads/v1`;
 - a folder that isn't in a Git repository, or a machine without Git. `GIT_DIR` isn't used: the repository is the one around
   the app, also when a Git hook runs `pnk diff`;
 - no contracts in one of the two. An app that has just started with contracts can be compared from the commit that has them
   on;
-- a contract that this version of Pinky can't read, on either side. The message names the side.
+- a contract that this version of Pinky can't read, on either side. The message names the side;
+- a link in `contracts/`, on either side, or a contract that a sparse checkout leaves out;
+- a repository whose `core.bare` or `core.worktree` says that the app's folder isn't where it is.
 
 **`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 

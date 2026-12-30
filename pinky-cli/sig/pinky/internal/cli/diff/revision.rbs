@@ -16,12 +16,18 @@ module Pinky
           def initialize: (String folder, String base) -> void
           def to_s: () -> String
           def texts: (String inside) -> Hash[String, String?]
+          def links: (String inside) -> Array[String]
+          def left_out: (String inside) -> Array[String]
           def shared: () -> (String | false | nil)
 
           private
 
           def found_from_the_folder: () -> Hash[String, String?]
+          def listed: (String inside) -> Array[[String, String, String]]
           def check_repository: () -> void
+          def check_folder: () -> void
+          def refuse_two: () -> bot
+          def full_names: (String name) -> Array[String]
           def resolve: () -> String
           def ask: (*String arguments) -> String
           def git: (*String arguments) -> [String, bool, String]

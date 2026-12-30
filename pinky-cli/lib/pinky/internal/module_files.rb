@@ -39,6 +39,9 @@ module Pinky
       # The files there are, with this extension.
       def all = Dir.glob("#{@inside}/**/*#{@extension}", base: @app).sort
 
+      # What is a link in the folder, or the folder itself: `all` doesn't look behind one.
+      def links = [@inside, *Dir.glob("#{@inside}/**/*", File::FNM_DOTMATCH, base: @app)].select { |path| File.symlink?(full(path)) }.sort
+
       def full(path) = "#{@app}/#{path}"
       def read(path) = File.binread(full(path))
 

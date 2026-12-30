@@ -25,6 +25,8 @@ module Pinky
         # The same for the files of another commit: their texts by path, with nil for what is no plain file.
         def read(texts) = texts.to_h { |path, text| known(path, text) }
 
+        def links = @files.links
+
         # The files that these modules have already.
         def of(modules) = modules.map { |mod| @files.path(mod.name.to_s) }.select { |path| @files.there?(path) }
 

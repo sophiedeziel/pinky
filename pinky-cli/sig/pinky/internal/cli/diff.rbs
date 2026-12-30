@@ -3,6 +3,7 @@ module Pinky
     module CLI
       module Diff
         USAGE: String
+        HERE: String
 
         class Compared < Data
           attr_reader base: String
@@ -19,7 +20,8 @@ module Pinky
         def self.named: (String base, String commit) -> String
         private def self.read: (Array[String] arguments) -> String
         private def self.compare: (String base) -> Compared
-        private def self.contracts: (String side, ?String? next_step) { () -> Hash[String, String] } -> Hash[String, Contract]
+        private def self.refuse_left_out: (Array[String] paths) -> void
+        private def self.contracts: (String side, Array[String] links, String next_step, ?always: bool) { () -> Hash[String, String] } -> Hash[String, Contract]
       end
     end
   end
