@@ -136,6 +136,11 @@ Listed_case == \A id \in DOMAIN sailing : CASE sailing[id].status = "boarding" -
 Listed_premise == \A id \in DOMAIN sailing : sailing[id].aboard > 100 => sailing[id].capacity > 100
 Listed_div == \A id \in DOMAIN sailing : 100 \div sailing[id].capacity <= 10
 
+Low(id) == id >= 10
+Listed_given == \A id \in DOMAIN sailing : Low(sailing[id].capacity)
+Listed_arms == \A id \in DOMAIN sailing : CASE sailing[id].status = "boarding" -> sailing[id].capacity >= 10
+                                            [] sailing[id].status = "departed" -> sailing[id].capacity >= 10
+
 \* Each of these is broken by a record that the module's rules allow.
 Broken_over == \A id \in DOMAIN sailing : sailing[id].capacity > sailing[id].aboard
 Broken_crew == \A id \in DOMAIN sailing : sailing[id].crew <= 8
@@ -143,6 +148,11 @@ Broken_status == \A id \in DOMAIN sailing : sailing[id].status = "departed" => s
 Broken_let == \A id \in DOMAIN sailing : LET boat == sailing[id] IN boat.capacity >= 11
 Broken_second == Sailing_1 /\ \A id \in DOMAIN passes_pass : passes_pass[id].rides <= 9
 Broken_text == \A id \in DOMAIN sailing : ~Blank(sailing[id].name)
+
+Broken_given == \A id \in DOMAIN sailing : Low(sailing[id].crew)
+Most(id) == LET most == 499 IN sailing[id].capacity <= most
+Broken_most == \A id \in DOMAIN sailing : LET most == 500 IN sailing[id].capacity <= most /\ Most(id)
+Broken_else == \A id \in DOMAIN sailing : IF sailing[id].status = "boarding" THEN TRUE ELSE sailing[id].crew < 9
 
 \* Nothing can break these, or their premise is never true.
 Empty_always == \A id \in DOMAIN sailing : sailing[id].aboard = sailing[id].aboard
@@ -168,6 +178,14 @@ Off_inside == \A id \in DOMAIN sailing : sailing[id].capacity >= 10 \/ Off_state
 Off_or == Sailing_1 \/ Sailing_2
 Off_field == \A id \in DOMAIN sailing : sailing[id].lifeboats >= 1
 Off_div == \A id \in DOMAIN sailing : 100 \div sailing[id].crew >= 0
+Off_domain == \A id \in DOMAIN passes_pass : sailing[id].capacity >= 10
+Off_domain_called == \A id \in DOMAIN passes_pass : Most(id)
+Off_domain_named == \A id \in SailingIds_given : sailing[id].capacity >= 10
+Off_given == \A id \in DOMAIN sailing : Most(sailing[id].crew)
+Off_joined == Sailing_1 /\ passes_pass = <<>>
+Off_joined_true == Sailing_1 /\ TRUE
+Off_arms == \A id \in DOMAIN sailing : CASE sailing[id].status = "boarding" -> TRUE
+Off_arms_premise == \A id \in DOMAIN sailing : (CASE sailing[id].crew < 9 -> FALSE) => sailing[id].capacity >= 10
 Off_step == [][\A id \in DOMAIN sailing : sailing'[id].capacity = sailing[id].capacity]_sailing
 Off_run == <>(sailing /= <<>>)
 Off_later == \A id \in DOMAIN sailing : NotCompared("the rates", sailing[id].capacity >= 10)

@@ -123,7 +123,7 @@ class RulesTest < Minitest::Test
 
   def test_a_rule_that_every_record_keeps_is_done_and_says_what_it_rests_on
     rows = compare("Listed_").select { |name, _| name.start_with?("Listed_", "Sailing_", "Passes_") }
-    assert_equal 11, rows.size
+    assert_equal 13, rows.size
     rows.each_value { |row| assert_equal [:done, [], [], nil], [row.status, row.reasons, row.notes, row.checks_nothing], row.name }
     assert_equal SAILING, rows.fetch("Listed_called").rests_on.map(&:sentence)
     assert_equal [*SAILING, PASS], rows.fetch("Listed_joined").rests_on.map(&:sentence)
@@ -136,7 +136,7 @@ class RulesTest < Minitest::Test
 
   def test_a_rule_that_an_allowed_record_breaks_is_open_with_that_record
     rows = compare("Broken_").select { |name, _| name.start_with?("Broken_") }
-    assert_equal 6, rows.size
+    assert_equal 9, rows.size
     rows.each_value do |row|
       assert_equal [:open, :untold], [row.status, row.checks_nothing], row.name
       assert_match(/\Athe module's rules allow a \w+ that breaks it, for example with state \w+ \d+.*No run is known to reach it\z/, row.reasons.first, row.name)
@@ -157,7 +157,9 @@ class RulesTest < Minitest::Test
   OFF = {
     "exists" => /it isn't \\A id \\in DOMAIN of one variable/, "two" => /\\A inside a rule isn't one of the forms/, "whole" => /sailing as a whole isn't/,
     "other" => /it reads something else than sailing\[id\]/, "id" => /it uses the id by itself/, "constant" => /the constant Schedule_capacity, whose value is in the \.cfg, isn't/,
-    "state" => /it isn't \\A id/, "set" => /it isn't \\A id/, "let" => /DOMAIN isn't one of the forms/, "inside" => /\\subseteq isn't one of the forms/, "or" => /it isn't \\A id/,
+    "state" => /it isn't \\A id/, "set" => /it isn't \\A id/, "let" => /DOMAIN isn't one of the forms/, "domain" => /something else than passes_pass\[id\]/, "domain_called" => /something else than passes_pass\[id\]/, "domain_named" => /it isn't \\A id/,
+    "given" => /something else than sailing\[id\]/, "joined" => /it isn't \\A id/, "joined_true" => /it isn't \\A id/, "arms" => /a CASE of which no arm holds/,
+    "arms_premise" => /a CASE of which no arm holds/, "inside" => /\\subseteq isn't one of the forms/, "or" => /it isn't \\A id/,
     "div" => /the spec has no value there: \\div by a number that isn't above 0/, "step" => /a rule about a step/, "unwritten" => %r{still has to write NotFollowed: app/crossings\.rb:1}
   }.freeze
 
