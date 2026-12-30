@@ -8,6 +8,7 @@ require "tmpdir"
 require "pinky-cli"
 require "pinky/internal/proof"
 require_relative "../../pinky-core/test/support/plain_ruby"
+require_relative "support/loaded_pnk"
 
 # `pnk check` (#29; RFC 0007, RFC 0008, RFC 0011, RFC 0012), as a person and as a script see it.
 class CheckTest < Minitest::Test
@@ -30,9 +31,46 @@ class CheckTest < Minitest::Test
 
   def teardown = FileUtils.remove_entry(@folder)
 
-  def check(*arguments, env: {})
+  # The tests that start pnk for real, each with what a fork of LoadedPnk may not show.
+  FRESH = {
+    test_nothing_the_app_does_decides_the_exit_code: "threads, at_exit, and how the program ends",
+    test_code_that_ends_the_program_is_a_finding: "how the program ends, and a backtrace",
+    test_a_write_that_fails_changes_nothing_or_names_what_it_changed: "an environment of its own",
+    test_there_is_no_answer_without_something_to_check: "an environment of its own",
+    test_an_app_that_changes_folder_is_checked_all_the_same: "which files are loaded",
+    test_a_file_that_was_not_loaded_fails_the_check: "which files are loaded",
+    test_a_file_read_during_the_check_is_no_answer_and_is_named: "a file read during the check",
+    test_a_problem_beside_a_file_read_during_the_check_is_a_problem: "a file read during the check",
+    test_a_file_read_to_find_what_a_module_exposes_is_no_answer: "a file read during the check",
+    test_a_file_read_for_one_module_leaves_no_answer_for_another_that_no_flow_links_to_it: "a file read during the check",
+    test_a_file_that_pinky_did_not_write_is_refused_before_the_search: "a file that isn't read",
+    test_a_file_that_a_modules_own_name_reads_is_no_answer: "a file read during the check",
+    test_a_broken_rule_is_still_said_beside_such_a_file: "a file read during the check",
+    test_a_harmless_file_is_no_answer_too_until_the_app_requires_it: "a file read during the check, and an environment of its own",
+    test_a_linked_accept_without_its_reason_is_said_beside_a_file_read_during_the_check: "a file read during the check",
+    test_a_file_read_in_one_of_two_checks_never_passes_the_command: "a file read during the check"
+  }.freeze
+
+  def check(*arguments, **)
+    FRESH.key?(name.to_sym) ? fresh(*arguments, **) : forked(*arguments, **)
+  end
+
+  # It takes no environment: only a program of its own reads all of it.
+  def forked(*arguments) = LoadedPnk.run("check", *arguments, folder: @folder, env: { "HOME" => @folder })
+
+  def fresh(*arguments, env: {})
     out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
     [out, err, status.exitstatus]
+  end
+
+  # The exit code, what was printed and the files, without what depends on how busy the machine is: the times, the order of the
+  # costs, which are sorted by them, and how far a long check is.
+  def result(run)
+    out, err, code = run
+    costs, others = out.lines.partition { |line| line.match?(/\A  [A-Z][\w:]* +[\d,]+ calls? .*\d s$/) }
+    files = Dir.glob("**/*", File::FNM_DOTMATCH, base: @folder).select { |file| File.file?(File.join(@folder, file)) }
+    { code:, others:, costs: costs.map { |line| line.gsub(/\d+\.\d s/, "").squeeze(" ") }.sort,
+      err: err.lines.grep_v(/\A(?:Searching|Proving|Looking for checks) /), files: files.sort.to_h { |file| [file, File.binread(File.join(@folder, file))] } }
   end
 
   def write(file, text) = File.write(File.join(@folder, file), text)
@@ -60,6 +98,38 @@ class CheckTest < Minitest::Test
     assert_match(%r{^The check passed\. .* Created contracts/passes\.json\. Commit contracts/ with your code\.$}, said)
     refute_match(/Problem|Next: |never|Searched, and/, said)
     assert_equal %w[Rakefile Steepfile app app.rb contracts sig test], Dir.children(@folder).sort
+  end
+
+  # A check that passes and writes its files, one that finds a problem, and one without an answer, each from the same files.
+  def test_a_fork_of_a_loaded_pnk_gives_what_a_fresh_one_does
+    assert_empty FRESH.keys - self.class.runnable_methods.map(&:to_sym)
+    linked(holds: "card.n >= 1")
+    { 0 => -> {}, 1 => -> { change(USE, GUARD, "#{GUARD} + 1") }, 2 => -> { write("pinky.yml", "search:\n  stepz: 2\n") } }.each do |code, edit|
+      edit.call
+      Dir.mktmpdir do |kept|
+        FileUtils.cp_r("#{@folder}/.", kept)
+        alone = result(fresh)
+        FileUtils.rm_rf(Dir.children(@folder).map { |child| File.join(@folder, child) })
+        FileUtils.cp_r("#{kept}/.", @folder)
+
+        assert_equal code, alone[:code]
+        assert_equal alone, result(forked)
+      end
+    end
+  end
+
+  # The app refuses to load where it has been loaded before.
+  def test_nothing_that_an_app_does_reaches_the_next_run
+    write("app.rb", <<~RUBY)
+      raise "an earlier run is still here" if defined?(LEFT) || $left || ENV.key?("LEFT") || "".respond_to?(:left)
+      LEFT = $left = ENV["LEFT"] = "here"
+      class String; def left = LEFT; end
+      File.write("runs", "one\n", mode: "a")
+      #{read("app.rb")}
+    RUBY
+
+    2.times { assert_equal 0, forked.last }
+    assert_equal "one\none\n", read("runs")
   end
 
   PASSES = "sig/pinky/passes.rbs"
