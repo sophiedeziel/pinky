@@ -16,6 +16,10 @@ module Pinky
         HANDS_OVER: Hash[::Module, Array[Symbol]?]
         IN_RUBY: Array[UnboundMethod]
         WAITS: Array[Symbol]
+        SILENT_IN: Array[::Module]
+        ADDED: Array[Symbol]
+        CHANGES: Array[Symbol]
+        LOAD_IT: String
         PATIENCE: Integer
         LONGEST_WAIT: Integer
         COUNTING: Mutex
@@ -37,6 +41,8 @@ module Pinky
 
         def self.hidden_lookup: () -> NoTranslation?
         private def self.kept_comparison: () -> NoTranslation?
+        def self.own_hooks: () -> Array[UnboundMethod]
+        def self.value?: (top object) -> bool
         private def self.lookup_as_proc?: () -> bool
         private def self.kept_by: (Proc code) -> Array[top]
 
@@ -57,10 +63,13 @@ module Pinky
         def too_long: (Walk walk) -> void
         def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void
-        def matters?: (Walk walk, Symbol? name, ::Module? owner, top object) -> bool
+        def matters?: (Walk walk, Symbol? name, ::Module? owner, top object, ?Symbol? called) -> bool
         def called_elsewhere: (Walk walk, TracePoint event) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool
-        def answers_without_asking: (Symbol? name, ::Module? owner, top object) -> [String, String]?
+        def answers_without_asking: (Symbol? name, ::Module? owner, top object, Symbol? called) -> [String, String]?
+        def changes?: (Symbol? name, top object) -> bool
+        def silent?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
+        def weak?: (Symbol? name, ::Module? owner, top object) -> bool
         def unsized?: (top object) -> bool
         def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void

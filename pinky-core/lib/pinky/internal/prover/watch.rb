@@ -18,6 +18,11 @@ module Pinky
       # - A thread that was already running can be handed a value too, through a Queue or any object that both know. So the
       #   answers above are looked for in every thread. Waiting for another thread stops the walk as well: what it answers
       #   depends on more than the values.
+      # - Ruby's own `eql?`, `equal?` and `===`, and the `==` of any object, answer "no" for what stands for a value, and ask
+      #   nothing. The prover replaces them where Integer and String have them. An alias or a copy of one, on a subclass or on
+      #   one object, gets past that, so calling it stops the walk (#337).
+      # - What changes Integer, String or an id while the code runs can be undone, or dropped, before anything looks for it. So
+      #   the change itself stops the walk.
       # - Ruby shows nothing of what a hook does (TracePoint, set_trace_func), so there is no proof while the app has one on.
       class Watch
         # Pinky's own hooks, to tell them from the app's. A OneMethod is on for one method, and the others for every call.
@@ -52,6 +57,12 @@ module Pinky
           end
         end.freeze
         WAITS = %i[pass sleep].freeze
+        # Where Ruby has `eql?` and `equal?` for Integer, String and Id.
+        SILENT_IN = [String, Integer, Numeric, Kernel, BasicObject].freeze
+        # Ruby calls the first six once a method was added, removed or undefined, in whatever way.
+        ADDED = %i[method_added method_removed method_undefined
+                   singleton_method_added singleton_method_removed singleton_method_undefined].freeze
+        CHANGES = [*ADDED, :include, :prepend, :extend, :public, :private, :protected].freeze
         PATIENCE = 1_000
         LONGEST_WAIT = 5
         COUNTING = Mutex.new
@@ -65,7 +76,8 @@ module Pinky
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         OFF = "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler"
         PURE = "take it out: decide, evolve, guards and rules are pure"
-        private_constant :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        LOAD_IT = "make that change where the app loads its code"
+        private_constant :SILENT_IN, :ADDED, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -86,13 +98,23 @@ module Pinky
           kept = ObjectSpace.each_object(Method).find do |method|
             next if !%i[eql? equal? ===].include?(method.original_name) || method.owner.name.to_s.start_with?("Pinky::")
 
-            [Integer, String, Id].any? { |type| type.equal?(method.receiver) || type === method.receiver }
+            kept = method.receiver
+            value?(kept) || (::Module === kept && RubysOwn.mistakes?(kept))
           end
           return unless kept
 
           NoTranslation.new(reason: "Ruby's own #{kept.name} was kept as a Method, and answers \"no\" for an unknown value",
                             next_step: "call the method by its name", location: "an unknown place")
         end
+
+        # The app's own methods that Ruby calls after a change, when they are written in Ruby: it doesn't show those as calls to C.
+        def self.own_hooks
+          [Integer, String, Id].product(ADDED).map { |type, name| type.singleton_class.instance_method(name) }
+                               .uniq { |method| [method.owner, method.name] }.select { |method| RubyVM::InstructionSequence.of(method) }
+        end
+
+        # A value that something may stand for.
+        def self.value?(object) = Integer === object || String === object || Id === object
 
         def self.lookup_as_proc?
           ObjectSpace.each_object(Proc).any? do |code|
@@ -125,7 +147,7 @@ module Pinky
           # In every thread: the code can hand a value to one that was already running.
           errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
 
-          errors.enable(target_thread: nil) { in_ruby(IN_RUBY) { calls.enable(target_thread: nil, &walks) } }
+          errors.enable(target_thread: nil) { in_ruby(IN_RUBY + Watch.own_hooks) { calls.enable(target_thread: nil, &walks) } }
         end
 
         # A NoTranslation when a hook that isn't Pinky's is on, or nil. Asked while this one watches, so that none can be turned
@@ -195,12 +217,12 @@ module Pinky
 
           name = event.method_id
           owner = event.defined_class
-          return unless matters?(walk, name, owner, event.self)
+          return unless matters?(walk, name, owner, event.self, event.callee_id)
           return called_elsewhere(walk, event) unless Thread.current.equal?(@thread)
 
           too_long(walk) if WAITS.include?(name)
           tell(walk, name) if walk.ended_elsewhere? && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
-          reason, next_step = answers_without_asking(name, owner, event.self)
+          reason, next_step = answers_without_asking(name, owner, event.self, event.callee_id)
           reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
           walk.stop(reason, next_step:) if reason && next_step
 
@@ -220,18 +242,25 @@ module Pinky
         # way. The names are the exception, for speed: Ruby finds a symbol in a `case` without calling anything, unless
         # the app has its own Symbol#===. That one would be asked `name === name` for a name in the list, so when it says no
         # to that, the call is let through.
-        def matters?(walk, name, owner, object)
+        def matters?(walk, name, owner, object, called = name)
           case name
           when :enable, :trace, :set_trace_func, :add_trace_func, # HOOK_NAMES
                :new, :start, :fork, :_fork, # STARTS
                :exit!, :exec, :bind, :bind_call, :super_method, :raise, :fail, :pass, :sleep, # ENDS, BINDS, RAISES, WAITS
-               :throw, :compatible?, :size
+               :throw, :compatible?, :size, :refine, :each_object,
+               :method_added, :method_removed, :method_undefined, # CHANGES
+               :singleton_method_added, :singleton_method_removed, :singleton_method_undefined,
+               :include, :prepend, :extend, :public, :private, :protected
             return true
+          when :eql?, :equal?, :== # silent?
+            return true if Watch.value?(object)
+          when :===
+            return true if called != name
           end
           return true if !(name === name) || HANDS_OVER.key?(owner) || @raising_at || walk.ended_elsewhere?
 
           case object
-          when Hash, Set, ObjectSpace::WeakMap then true
+          when Hash, Set, ObjectSpace::WeakMap, ObjectSpace::WeakKeyMap then true
           else false
           end
         end
@@ -261,14 +290,14 @@ module Pinky
         # for it. A thread that starts another one is no matter, since every thread is watched.
         def called_elsewhere(walk, event)
           owner = event.defined_class
-          reason, next_step = answers_without_asking(event.method_id, owner, event.self)
+          reason, next_step = answers_without_asking(event.method_id, owner, event.self, event.callee_id)
           return if reason.nil? || next_step.nil?
 
           @hooked = true if reason == HOOKED # It stays on for the walks after this one.
           return if STARTS[event.method_id]&.include?(owner) && owner == Thread.singleton_class
-          # Another proof, which looks in its own thread for methods that the app changed (RubysOwn). Nothing else of Pinky's is
-          # let through: its `dig` makes lookups for the app.
-          return if event.method_id == :super_method && event.path.start_with?(PINKY)
+          # Another proof, which looks in its own thread for methods that the app changed (RubysOwn), and for objects that the
+          # app kept. Nothing else of Pinky's is let through: its `dig` makes lookups for the app.
+          return if %i[super_method each_object].include?(event.method_id) && event.path.start_with?(PINKY)
 
           walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
                     next_step: "don't run that thread during the check, or #{next_step}")
@@ -284,7 +313,7 @@ module Pinky
         def hook?(name, owner, object) = HOOK_NAMES.include?(name) && HOOKS[owner]&.include?(name) && !(Hook === object) ? true : false
 
         # Why this call would give an answer that the walk can't trust, and what to do instead, or nil.
-        def answers_without_asking(name, owner, object)
+        def answers_without_asking(name, owner, object, called)
           if hook?(name, owner, object) then [HOOKED, PURE]
           elsif STARTS[name]&.include?(owner) then ["it starts a thread or a process", PURE]
           elsif ENDS.include?(name) && [*KERNEL, Process.singleton_class].include?(owner) then ["it ends the program", PURE]
@@ -296,10 +325,42 @@ module Pinky
             ["it asks for the encoding of a text", "compare the encodings outside the rules"]
           elsif name == :size && unsized?(object)
             ["it asks for the size of a range of unknown values, or of an enumerator", "compute it from the first and the last value"]
+          elsif changes?(name, object)
+            ["it changes what Integer, String or an id does while it runs (#{name})", LOAD_IT]
+          elsif silent?(name, owner, object, called)
+            ["it calls Ruby's own #{name} #{called == name ? "through a copy" : "under another name, #{called}"}, which answers \"no\" for an unknown value",
+             "compare with ==, or with a class before ==="]
+          elsif weak?(name, owner, object)
+            ["it looks for an object that Ruby may have taken away", PURE]
           elsif by_identity?(object)
             ["it looks something up by identity", "use a Hash without compare_by_identity"]
           end
         end
+
+        # Whether this changes the methods of what a value may be. A refinement says nothing of what it refines when it is made.
+        def changes?(name, object)
+          return true if name == :refine
+          return false unless CHANGES.include?(name) && ::Module === object
+
+          [Integer, String, Id].any? { |type| type <= object || type.singleton_class <= object }
+        end
+
+        # Whether this is an alias or a copy of a method that answers "no" for what stands for a value. Ruby doesn't show what
+        # the method is given, so one that only ever sees known values stops the walk too.
+        def silent?(name, owner, object, called)
+          return false if StandIn === object
+
+          case name
+          when :eql?, :equal? then (called != name || !SILENT_IN.include?(owner)) && Watch.value?(object)
+          when :=== then called != name && ::Module === object && RubysOwn.mistakes?(object)
+          # RubysOwn has asked about the ones that Integer and String have under its own name.
+          when :== then (called != name || ![Integer, String].include?(owner)) && Watch.value?(object) && RubysOwn.identity?(owner, called)
+          else false
+          end
+        end
+
+        # What finds an object that nothing refers to any more, until Ruby collects it.
+        def weak?(name, owner, object) = ObjectSpace::WeakKeyMap === object || (name == :each_object && [ObjectSpace, ObjectSpace.singleton_class].include?(owner))
 
         # Ruby answers nil for a range that starts with an unknown value. An enumerator doesn't say what it goes through.
         def unsized?(object)

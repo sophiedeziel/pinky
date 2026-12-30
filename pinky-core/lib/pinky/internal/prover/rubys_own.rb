@@ -16,13 +16,18 @@ module Pinky
         # Ruby's own second names.
         ALIASES = { magnitude: :abs, yield_self: :then }.freeze
 
+        # The `==` of BasicObject, which is its `equal?` too. A copy of a method of C has the same hash, whatever its name and its
+        # owner: CRuby 3.3, 3.4 and 4.0 make it from the C function and nothing else. Another method could have it by chance,
+        # which would only stop a walk.
+        IDENTITY = BasicObject.instance_method(:==).hash
+
         # Added to a module that Integer or String includes.
         module MixedIn
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
         end
         # What a stand-in has beside the methods of its type.
         PINKYS = %i[pinky_walk pinky_characters].freeze
-        private_constant :PINKYS, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
+        private_constant :PINKYS, :IDENTITY, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES
 
         # A NoTranslation for the first method that isn't Ruby's own, or nil.
         def self.changed
@@ -41,6 +46,20 @@ module Pinky
             return not_rubys(changed, "a refinement") if changed
           end
           nil
+        end
+
+        # Whether Ruby's own `===` of this module says "no" for what stands for one of its values. Watch asks it when the code
+        # calls that method under another name, where MixedIn and the prover's own `===` aren't found.
+        def self.mistakes?(mod) = STANDS_FOR.any? { |symbolic, type| type <= mod && !(symbolic <= mod) }
+
+        # Whether the method that `owner` itself has under this name is a copy of BasicObject's `==`.
+        def self.identity?(owner, name)
+          return false unless owner && name
+
+          method = owner.instance_method(name)
+          # Past what is prepended to it.
+          method = method.super_method || (return false) while method.owner != owner
+          method.hash == IDENTITY
         end
 
         def self.not_rubys(method, location)
@@ -69,7 +88,7 @@ module Pinky
             next true unless type.public_method_defined?(name) # The app took it out.
 
             method = own(type, name)
-            !rubys?(method) || ![name, ALIASES[name]].include?(method.original_name)
+            !rubys?(method) || (name == :== && method.hash == IDENTITY) || ![name, ALIASES[name]].include?(method.original_name)
           end
         end
 
