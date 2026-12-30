@@ -154,8 +154,10 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
   [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
   passes and writes the contract.
 - **When a call was [searched in part](#a-call-searched-in-part), its contract says so:** the call has `"in_part": true`, and
-  each of its fields has how many values it was `"given"`. The search has `"exhausted": false`, also in the files of the
-  modules that flows link to it.
+  each of its fields has how many values it was `"given"`. The search has `"exhausted": false`. A module that flows link to
+  that call names it under `"linked_in_part"`, when its own search left inputs of it out.
+- **`"kinds"` lists the aggregates that a plain `Pinky::Id` was given ids of.** It is in the search's order, and not sorted,
+  since that order decides which inputs are tried of a call that has too many.
 - **A file that an earlier Pinky wrote is brought up to date once.** It keeps the values that it remembers.
 - **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
   of a module that is gone.

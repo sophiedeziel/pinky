@@ -20,7 +20,7 @@ module Pinky
       # the byte what this version writes. It is provisional (RFC 0008), and `pnk diff` reads every one used
       # since the previous minor release (RFC 0009), and those that a command on `main` wrote (RFC 0022). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
       #
-      # Format 1 has no `inputs`, `in_part`, `given` or `kinds` (RFC 0023). No contract in it is of a search that left inputs
+      # Format 1 has no `inputs`, `in_part`, `given`, `kinds` or `linked_in_part` (RFC 0023). No contract in it is of a search that left inputs
       # out, so it says that every call was tried whole.
       FORMAT = 2
       READ = [1, FORMAT].freeze
@@ -86,13 +86,20 @@ module Pinky
       Rule = Data.define(:on, :kind, :sentence, :level, :refusal, :accept, :because)
 
       # The bounds the module was searched with, which values, and how far the search got (RFC 0012, RFC 0017, RFC 0023). It is
-      # exhausted when it neither stopped early nor left inputs out. The call that it left some out of may be another
-      # module's, which flows link to this one.
-      Search = Data.define(:steps, :per_kind, :states, :inputs, :values, :exhausted, :steps_covered) do
+      # exhausted when it neither stopped early nor left inputs out. `linked_in_part` are the calls that it left some out of
+      # and that another module has, which flows link to this one, or nil for none: that module may have a search of its own,
+      # with other bounds, so its file doesn't say it.
+      Search = Data.define(:steps, :per_kind, :states, :inputs, :values, :exhausted, :steps_covered, :linked_in_part) do
         # @implements Search
 
-        def initialize(steps:, per_kind:, states:, values:, exhausted:, steps_covered:, inputs: nil) = super
+        def initialize(steps:, per_kind:, states:, values:, exhausted:, steps_covered:, inputs: nil, linked_in_part: nil) = super
+
+        # One search is made for all the linked modules that have the same bounds (RFC 0012).
+        def bounds = [steps, per_kind, states, inputs, values]
       end
+
+      # A call of another module that was tried in part, with what this module's search gave it.
+      Linked = Data.define(:module, :name, :inputs)
 
       # A constant's value is written as text, since it is only shown, and only when the code writes it out (RFC 0022).
       Constant = Data.define(:name, :value)

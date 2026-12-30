@@ -55,6 +55,7 @@ module Pinky
         def rules: () -> Array[Rule]
         def declared: () -> Array[Written]
         def search: () -> Search
+        def linked_in_part: () -> Array[Linked]?
         def aggregate: (kind kind) -> Aggregate
         def machine: (Internal::Machine machine) -> Machine
         def constants: (::Module home, Array[Symbol] names) -> Array[Constant]

@@ -8,6 +8,7 @@ module Pinky
 
         KINDS: Array[Symbol]
         GAP: String
+        NEW_IN_PART: String
 
         class Change < Data
           attr_reader kind: change_kind
@@ -58,11 +59,15 @@ module Pinky
         def compare_limit: (Integer? was, Integer? now, Integer side) { (change_kind) -> void } -> void
         def limited: (Symbol limit, Integer? number) -> String
         def compare_tried: (Call was, Call now, Field before, Field after) -> void
+        def compare_lost: (String name, Field before, Field after) -> Array[tried]
+        def compare_more: (Call was, Call now, Field before, Field after) -> void
         def written: (Array[tried] values) -> String
         def compare_whole: (Call was, Call now) -> void
-        def compare_newly_in_part: (Call was, Call now, Array[String] changed) -> void
+        def compare_newly_in_part: (Call was, Call now, Array[String] changed, ?String note) -> void
         def compare_kinds: (Call was, Call now) -> void
-        def made?: (Call call) -> bool
+        def never_made?: (Call call) -> bool
+        def compare_whole_again: (Call now) -> void
+        def unsaid: (Call was, Call now) -> Array[String]
         def given_changes: (Call was, Call now) -> Array[String]
         def in_another_order?: (Call was, Call now) -> bool
         def field_changes: (Field before, Field after) -> Array[String]
@@ -107,7 +112,14 @@ module Pinky
         def leveled: (String level) -> String
         def accepted: (Rule rule) -> String
         def compare_search: () -> void
-        def finished: (Search search) -> String
+        def ending: (Search search) -> (:finished | :stopped | :in_part)
+        def finished: (Contract contract) -> String
+        def compare_linked: () -> void
+        def linked: (Contract contract) -> Hash[String, Call]
+        def said_there?: (String name) -> bool
+        def gave: (Call call) -> Array[[String, Integer?, Array[String]?]]
+        def compare_newly_linked: (String name, Call now) -> void
+        def given_here: (Call call, Search search, Call now) -> Call
         def compare_limit_of_inputs: (Search was, Search now) -> void
         def compare_bound: (String name, Integer before, Integer after) -> void
         def compare_shown: () -> void

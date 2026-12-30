@@ -32,6 +32,10 @@ module Pinky
         def taken: (held held, ?asks: bool) -> Taken
         def rule: (held held) -> Rule
         def search: (held held, Array[Call] calls) -> Search
+        def linked: (held held) -> Array[Linked]
+        def check_limit: (Array[Call] calls, Array[Linked]? linked, Integer limit) -> void
+        def product: (Array[Integer] counts) -> Integer
+        def bound: (held held, String name) -> Integer
         def constant: (held held) -> Constant
         def aggregate: (held held) -> Aggregate
         def machine: (held held) -> Machine

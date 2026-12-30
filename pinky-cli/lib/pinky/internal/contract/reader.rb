@@ -86,6 +86,7 @@ module Pinky
           refusals = texts(held, "refusals")
           wrong "the refusals of a flow aren't those of its parts" if parts && refusals != ["invalid_input", *parts.flat_map(&:refusals)]
 
+          wrong "#{held["name"]} says that it was tried in part, and has no input" if in_part && inputs.empty?
           answers = fields(held, "answers")
           answered = answered(held, answers, inputs, parts) if parts
           Call.new(name: text(held, "name"), kind:, to:, in_part: (true if in_part), inputs:, answers:, guards: list(held, "guards") { |guard| guard(guard) },
@@ -107,6 +108,7 @@ module Pinky
           field = Field.new(name: text(held, "name"), type: text(held, "type"), of: text?(held, "of"), min: number?(held, "min"), max: number?(held, "max"),
                     tried: values?(held, "tried"), not_allowed: values?(held, "not_allowed"),
                     kinds: (once(texts(held, "kinds"), "kinds") { |kind| kind } if held.key?("kinds")), given: number?(held, "given"))
+          wrong "the input #{field.name} was given no value" if field.given && field.given.to_i < 1
           wrong "the input #{field.name} was given fewer values than were tried" if field.given && field.given.to_i < field.tried.to_a.size
           wrong "#{field.name} has a min: above its max:" if field.min && field.max && field.min.to_i > field.max.to_i
           type = field.type == "Integer" ? Integer : String
@@ -192,19 +194,58 @@ module Pinky
         end
 
         def search(held, calls)
-          only(held, "search", %w[steps per_kind states values exhausted steps_covered] + since_2("inputs"))
+          only(held, "search", %w[steps per_kind states values exhausted steps_covered] + since_2("inputs", "linked_in_part"))
           exhausted = held["exhausted"]
           wrong "exhausted isn't true or false" unless exhausted == true || exhausted == false
 
-          steps = number(held, "steps")
+          steps = bound(held, "steps")
           covered = number(held, "steps_covered")
+          wrong "steps_covered is below 0" if covered.negative?
           wrong "the search covers #{covered} steps of #{steps}" if covered > steps
-          # One that covered every step may have left inputs out, of a call that another module's file has (RFC 0023).
-          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps && @format == 1
-          wrong "the search says that it left no input out, and a call was tried in part" if exhausted && calls.any?(&:in_part)
+          linked = linked(held) if held.key?("linked_in_part")
+          in_part = calls.any?(&:in_part) || !linked.nil?
+          # One that covered every step may have left inputs out, and then it names the call (RFC 0023).
+          wrong "the search says that it finished, or that it stopped early, and its steps say otherwise" if exhausted ? covered < steps : covered == steps && !in_part
+          wrong "the search says that it left no input out, and a call was tried in part" if exhausted && in_part
 
-          Search.new(steps:, per_kind: number(held, "per_kind"), states: number(held, "states"),
-                     inputs: (number(held, "inputs") if @format > 1), values: text(held, "values"), exhausted:, steps_covered: covered)
+          inputs = bound(held, "inputs") if @format > 1
+          check_limit(calls, linked, inputs) if inputs
+          Search.new(steps:, per_kind: bound(held, "per_kind"), states: bound(held, "states"),
+                     inputs:, values: text(held, "values"), exhausted:, steps_covered: covered, linked_in_part: linked)
+        end
+
+        def linked(held)
+          linked = list(held, "linked_in_part") do |call|
+            only(call, "a linked call", %w[module name inputs])
+            Linked.new(module: text(call, "module"), name: text(call, "name"), inputs: fields(call, "inputs", searched: true, in_part: true))
+          end
+          wrong "linked_in_part has no call" if linked.empty?
+          wrong "linked_in_part has a call of this module" if linked.any? { |call| call.module == @name }
+          wrong "linked_in_part has a call with no input" if linked.any? { |call| call.inputs.empty? }
+          once(linked, "linked_in_part") { |call| [call.module, call.name] }
+        end
+
+        # A call is in part when it had more inputs than the limit, and only then. How many ids there were isn't in the file,
+        # but a plain id had one for each kind at least.
+        def check_limit(calls, linked, limit)
+          whole, in_part = calls.partition { |call| call.in_part.nil? }
+          over = whole.find { |call| product(call.inputs.map { |input| input.kinds&.size || input.tried&.size || 1 }) > limit }
+          wrong "#{over.name} had more inputs than inputs: allows, and doesn't say that it was tried in part" if over
+
+          given = in_part.to_h { |call| [call.name, call.inputs] }.merge(linked.to_a.to_h { |call| ["#{call.module}.#{call.name}", call.inputs] })
+          given.each do |name, inputs|
+            next if inputs.any? { |input| input.type == "Pinky::Id" }
+
+            wrong "#{name} says that it was tried in part, and had no more inputs than inputs: allows" if product(inputs.map { |input| input.given.to_i }) <= limit
+          end
+        end
+
+        def product(counts) = counts.reduce(1) { |all, count| all * count }
+
+        # The settings file takes nothing below 1 either.
+        def bound(held, name)
+          value = number(held, name)
+          value < 1 ? wrong("#{name} is below 1") : value
         end
 
         def constant(held)

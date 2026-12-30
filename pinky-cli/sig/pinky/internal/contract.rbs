@@ -36,6 +36,7 @@ module Pinky
 
         def self.new: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?, ?in_part: bool?) -> instance
         def initialize: (name: String, kind: String, to: String, inputs: Array[Field], answers: Array[Field], guards: Array[Guard], refusals: Array[String], parts: Array[Part]?, answered: Array[Taken]?, ?in_part: bool?) -> void
+        def with: (?in_part: bool?, ?inputs: Array[Field]) -> instance
       end
 
       class Field < Data
@@ -112,9 +113,19 @@ module Pinky
         attr_reader exhausted: bool
         attr_reader steps_covered: Integer
         attr_reader inputs: Integer?
+        attr_reader linked_in_part: Array[Linked]?
 
-        def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?) -> instance
-        def initialize: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?) -> void
+        def self.new: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?, ?linked_in_part: Array[Linked]?) -> instance
+        def initialize: (steps: Integer, per_kind: Integer, states: Integer, values: String, exhausted: bool, steps_covered: Integer, ?inputs: Integer?, ?linked_in_part: Array[Linked]?) -> void
+        def bounds: () -> Array[Integer | String | nil]
+      end
+
+      class Linked < Data
+        attr_reader module: String
+        attr_reader name: String
+        attr_reader inputs: Array[Field]
+
+        def self.new: (module: String, name: String, inputs: Array[Field]) -> instance
       end
 
       class Constant < Data

@@ -757,6 +757,51 @@ class CheckTest < Minitest::Test
     assert_equal [[], true, 15_625], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
   end
 
+  # storefront's (#320). Street's flow has a part of Depot, and only Depot has a lower inputs:, so only Depot's search leaves
+  # some out. Its rule then rests on less, and once no line of the comparison was a weakening.
+  LINKED = {
+    "app/depot.rb" => "module Depot\n  extend Pinky::Module\n  exposes :park, to: :flows\nend\n",
+    "app/depot/events.rb" => "module Depot\n  class Parked < Pinky::Event\n    field :row, Integer\n  end\nend\n",
+    "app/depot/aggregates/slot.rb" => <<~RUBY,
+      module Depot
+        class Slot < Pinky::Aggregate
+          field :row, Integer
+          invariant("a row has a number") { |slot| slot.row >= 0 }
+          evolve { creates(Parked) { |event| new(row: event.row) } }
+        end
+      end
+    RUBY
+    "app/depot/operations/park.rb" => <<~RUBY,
+      module Depot
+        class Park < Pinky::Operation
+          creates Slot
+          emits Parked
+          input { %i[row height].each { |name| field name, Integer, min: 0, max: 1 } }
+          def decide(input) = [Parked.new(row: input.row)]
+        end
+      end
+    RUBY
+    "app/street.rb" => "module Street\n  extend Pinky::Module\n  exposes :arrive\nend\n",
+    "app/street/flows/arrive.rb" => "module Street\n  class Arrive < Pinky::Flow\n    part Depot::Park\n  end\nend\n"
+  }.freeze
+
+  def test_a_module_whose_own_search_left_inputs_out_of_a_linked_call_says_so_and_a_loss_there_is_a_weakening
+    files(LINKED)
+    write("pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n  modules:\n    Depot:\n      inputs: 10\n")
+    recorded = -> { %w[Depot Street].to_h { |name| [name, Internal::Contract.read(read("contracts/#{name.downcase}.json"), name)] } }
+    assert_code(0, %r{Created .*contracts/depot\.json})
+    before = recorded.()
+    change("app/depot/operations/park.rb", "max: 1", "max: 9")
+    assert_code(0, %r{Updated contracts/depot\.json and contracts/street\.json})
+    after = recorded.()
+
+    assert_equal [true, true], [after["Street"].search.exhausted, after["Street"].calls.first.in_part.nil?]
+    assert_equal [%w[Street arrive]], after["Depot"].search.linked_in_part.map { |call| [call.module, call.name] }
+    weaker = Internal::Contract::Comparison.of_app(before, after).select { |change| change.kind == :weakening }
+    assert_equal ["Depot: search: Street.arrive"], weaker.map(&:where)
+    assert_match(/row was given 2 values, and is now given 5; height was given 2 values, and is now given 5\. No file says whether .*\.\nNext: /, weaker.first.message)
+  end
+
   PORT = {
     "app/port.rb" => "module Port\n  extend Pinky::Module\n  exposes :build, :hire\nend\n",
     "app/port/events.rb" => "module Port\n  class Built < Pinky::Event\n    field :seats, Integer\n  end\n\n  class Hired < Pinky::Event; end\nend\n",

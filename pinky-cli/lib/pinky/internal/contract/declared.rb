@@ -264,7 +264,20 @@ module Pinky
           found = @check.search
           bounds = found.bounds
           Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: bounds.states, inputs: bounds.inputs, values: (bounds.to_h[:values] || VALUES).to_s, exhausted: @check.proof.levels.search.exhausted,
-                     steps_covered: found.steps_covered)
+                     steps_covered: found.steps_covered, linked_in_part:)
+        end
+
+        # The calls that the search left inputs out of, and that aren't this module's.
+        def linked_in_part
+          own = @module.exposes.map { |name| @module.__send__(:_operation, name) }
+          linked = (@check.proof.levels.search.left_out.keys - own).map do |called|
+            home, _, short = called.name.to_s.rpartition("::")
+            # escape: Steep doesn't narrow the union by the comparison.
+            fields = called < Pinky::Flow ? (_ = called).plan.input.fields : Internal.inputs(called)
+            name = Names.snake(short).name
+            Linked.new(module: home, name:, inputs: inputs("#{home}.#{name}", called, fields))
+          end
+          linked.sort_by { |call| [call.module, call.name] } if linked.any?
         end
 
         def aggregate(kind)

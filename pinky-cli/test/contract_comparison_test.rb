@@ -362,7 +362,7 @@ class ContractComparisonTest < Minitest::Test
       in_part(any, units(given: 2)) => /its fields are in another order/ }.each do |after, words|
       [{}, { steps: 6, steps_covered: 6 }, { inputs: 20_000 }].each do |now|
         weaker = tried(whole, after, now:).find { |change| change.kind == :weakening } || flunk("no weakening: #{words}")
-        assert_match(/\Aevery one of its inputs was tried, and now some are left out: .*#{words}.*\.\nNext: ask for less in this call, or raise inputs: in pinky\.yml\.\z/, weaker.message)
+        assert_match(/\Anone of its inputs was left out, and now some are: .*#{words}.*\.\nNext: ask for less in this call, or raise inputs: in pinky\.yml\.\z/, weaker.message)
       end
     end
   end
@@ -375,7 +375,7 @@ class ContractComparisonTest < Minitest::Test
       refute_includes kinds(found), :weakening
       assert_equal [:shown], kinds(on_the_call(found))
       assert_match(/only the ids that exist there, or inputs:, can have changed that/, only(on_the_call(found)).message)
-      assert_match(/it finished, and now it covered every step, but left inputs out/, found.map(&:message).join("\n"))
+      assert_match(/it finished, and now it covered every step, but left inputs out of place$/, found.map(&:message).join("\n"))
       refute_match(/stopped early/, found.map(&:message).join("\n"))
     end
     # The control: it then covers fewer steps, and that is one.
@@ -416,7 +416,13 @@ class ContractComparisonTest < Minitest::Test
   def test_a_call_in_part_that_is_new_or_made_for_the_first_time_is_no_weakening
     never = whole(units([]), any([]))
 
-    assert_equal %i[shown compatible], kinds(changes(orders(search: SEARCH), orders(calls: [in_part], search: SEARCH.with(exhausted: false))))
+    added = changes(orders(search: SEARCH), orders(calls: [in_part], search: SEARCH.with(exhausted: false)))
+    assert_equal ["it is new, and some of its inputs are left out"], added.select { |change| change.kind == :shown && change.where == "Orders: place" }.map(&:message)
+    assert_equal %i[shown shown compatible], kinds(added)
+    # With a call in part before too, the search's own line says nothing new, and this one still names it.
+    assert_equal %i[shown compatible], kinds(changes(orders(calls: [in_part], search: SEARCH.with(exhausted: false)),
+                                                    orders(calls: [in_part, in_part.with(name: "put")], search: SEARCH.with(exhausted: false))))
+    assert_equal %i[compatible], kinds(changes(orders, orders(calls: [whole])))
     found = tried(never, in_part)
     refute_includes kinds(found), :weakening
     assert_match(/the search makes it for the first time, and tries it in part/, on_the_call(found).map(&:message).join)
@@ -431,12 +437,99 @@ class ContractComparisonTest < Minitest::Test
     assert_equal :shown, kinds.kind
   end
 
-  # The call in part may be another module's: this file has none.
-  def test_a_search_in_part_never_says_that_a_call_of_this_module_was
-    said = only(tried(whole, whole, now: { exhausted: false }))
+  # tickoff (#320): the order of the kinds only decides which inputs are chosen, so it says nothing of a call tried whole.
+  def test_another_order_of_the_kinds_is_shown_only_for_a_call_in_part_before_or_after
+    turned = any(%w[Orders::Item Orders::Order])
+    both = any(%w[Orders::Order Orders::Item])
+
+    assert_empty tried(whole(units, both), whole(units, turned))
+    [[in_part(units(given: 2), both), in_part(units(given: 2), turned)], [in_part(units(given: 2), both), whole(units, turned)]].each do |before, after|
+      assert_match(/about was given the kinds Orders::Order, Orders::Item, and is now given Orders::Item, Orders::Order/, tried(before, after).map(&:message).join)
+    end
+    assert_includes kinds(tried(whole(units, both), in_part(units(given: 2), turned))), :weakening
+  end
+
+  # storefront (#320): a call that only takes ids of a known kind has nothing that says whether it was made.
+  def test_whole_again_is_only_said_of_a_call_that_the_file_shows_was_made
+    id = field("order_id", "Pinky::Id", of: "Orders::Order")
+    said = only(on_the_call(tried(in_part(id), whole(id))))
 
     assert_equal :shown, said.kind
-    assert_match(/of a call, of this module or of one that flows link to it\z/, said.message)
+    assert_match(/none of its inputs is left out now\. The file doesn't say whether the search still makes it/, said.message)
+    assert_match(/the search no longer makes it/, only(on_the_call(tried(in_part, whole(units([]), any([])))).reject { |one| one.message.include?("no longer tries") || one.message.include?("the kinds") }).message)
+  end
+
+  # storefront (#320). A flow of Street has a part of Depot, so they are searched together. When their bounds differ, each has
+  # a search of its own, and only Depot's file can say that Depot's search left inputs of Street's flow out.
+  LINKED = Contract::Linked
+  def park(**more) = place(name: "park", to: "flows", **more)
+  def arrive(*inputs, in_part: nil) = place(name: "arrive", kind: "flow", in_part:, inputs:, parts: [Contract::Part.new(operation: "Depot::Park", takes: [], refusals: [])], answered: [])
+  def row(tried, given: nil, **more) = field("row", min: 0, tried:, given:, **more)
+
+  # Each app: what Depot's search gave the flow when it was in part, the flow in Street's file, and the bounds of each.
+  def app(linked, flow, depot: {}, street: {}, exhausted: linked.nil?)
+    given = linked && [LINKED.new(module: "Street", name: "arrive", inputs: linked)]
+    { "Depot" => orders(name: "Depot", calls: [park], rules: [rule("a row has a number", "searched", on: "Slot")], search: SEARCH.with(inputs: 3, exhausted:, linked_in_part: given, **depot)),
+      "Street" => orders(name: "Street", calls: [flow].compact, search: SEARCH.with(exhausted: !flow&.in_part, **street)) }
+  end
+
+  def on_the_linked(before, after) = Comparison.of_app(before, after).select { |change| change.where == "Depot: search: Street.arrive" }
+
+  def test_a_linked_call_newly_in_part_is_judged_by_what_this_search_gives_it
+    few = arrive(row([0, 1], max: 1))
+    many = arrive(row([0, 1, 2, 8, 9], max: 9))
+    lost = only(on_the_linked(app(nil, few), app([row([0, 1, 9], given: 5, max: 9)], many)))
+
+    assert_equal :weakening, lost.kind
+    assert_match(/\Anone of its inputs was left out, and now some are: row was given 2 values, and is now given 5\. No file says whether this search made the call before, so it counts as one that did\.\nNext: ask for less/, lost.message)
+    assert_equal ["a row has a number"], lost.related.map { |related| related.rule.sentence }
+
+    # Only more steps: the same fields and as many values. No line is a weakening.
+    id = field("slot_id", "Pinky::Id", of: "Depot::Slot")
+    before = app(nil, arrive(id, row([0, 1], max: 1)))
+    after = app([id, row([0, 1], given: 2, max: 1)], arrive(id, row([0, 1], max: 1)), depot: { steps: 6, steps_covered: 6 })
+    assert_equal %i[shown], kinds(on_the_linked(before, after))
+    refute_includes kinds(Comparison.of_app(before, after)), :weakening
+  end
+
+  def test_a_linked_call_that_is_new_or_was_in_part_before
+    part = [row([0, 1, 9], given: 5, max: 9)]
+    many = arrive(row([0, 1, 2, 8, 9], max: 9))
+    assert_equal [[:shown, "it is new, and some of its inputs are left out"]], on_the_linked(app(nil, nil), app(part, many)).map { |one| [one.kind, one.message] }
+
+    assert_empty on_the_linked(app(part, many), app(part, many))
+    wider = on_the_linked(app(part, many), app([row([0, 1, 10], given: 6, max: 10)], many))
+    assert_includes kinds(wider), :weakening # 9 is allowed, and no longer tried
+    assert_match(/its chosen inputs changed: row was given 5 values, and is now given 6/, wider.map(&:message).join)
+    assert_equal [[:shown, "this search left some of its inputs out, and now leaves none out"]], on_the_linked(app(part, many), app(nil, many)).map { |one| [one.kind, one.message] }
+  end
+
+  # One search for both modules: the flow's own line says it.
+  def test_a_loss_that_both_modules_have_is_said_once
+    same = { depot: {}, street: { inputs: 3 } }
+    before = app(nil, arrive(row([0, 1], max: 1)), **same)
+    after = app([row([0, 1, 9], given: 5, max: 9)], arrive(row([0, 1, 9], given: 5, max: 9), in_part: true), **same)
+
+    assert_equal ["Street: arrive"], Comparison.of_app(before, after).select { |change| change.kind == :weakening }.map(&:where)
+  end
+
+  # Street's own search tried other values, so its file doesn't say how many Depot's search gave. Unless nothing that
+  # decides it changed, that is a weakening.
+  def test_the_values_of_another_search_are_not_taken_for_those_of_this_one
+    limits = { street: { values: "field_limits" } }
+    before = app(nil, arrive(row([0, 1], max: 1)), **limits)
+    wider = on_the_linked(before, app([row([0, 1, 9], given: 5, max: 9)], arrive(row([0, 9], max: 9)), **limits))
+    assert_match(/the file before doesn't say how many values row was given/, only(wider).message)
+    assert_equal %i[weakening], kinds(wider)
+
+    more = app([row([0, 1], given: 2, max: 1)], arrive(row([0, 1], max: 1)), depot: { steps: 6, steps_covered: 6 }, **limits)
+    assert_equal %i[shown], kinds(on_the_linked(before, more))
+  end
+
+  def test_a_linked_call_whose_module_has_no_contract_is_a_weakening
+    after = app([row([0, 1, 9], given: 5, max: 9)], nil)["Depot"]
+
+    assert_match(/no contract of Street was given/, changes(app(nil, nil)["Depot"], after).find { |change| change.kind == :weakening }&.message.to_s)
   end
 
   # The file as #298 writes it (format 1), of a search that tried every call whole.
@@ -470,6 +563,10 @@ class ContractComparisonTest < Minitest::Test
     held["calls"].first["inputs"][0] = { "name" => "pass_id", "type" => "Pinky::Id", "kinds" => %w[Crossings::Sailing Passes::Pass] }
     held["calls"].first["inputs"][1]["given"] = 2
     held["search"]["exhausted"] = false
+    held["search"]["linked_in_part"] = [{ "module" => "Passes", "name" => "swap", "inputs" => [
+      { "name" => "rides", "type" => "Integer", "min" => 1, "max" => 9, "tried" => [1, 2, 9], "given" => 4 },
+      { "name" => "about", "type" => "Pinky::Id", "kinds" => %w[Crossings::Sailing Passes::Pass] }
+    ] }]
   end
 
   # Every place in the file: the path to each value, and to each list.
