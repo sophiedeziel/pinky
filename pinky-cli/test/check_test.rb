@@ -139,7 +139,7 @@ class CheckTest < Minitest::Test
     FileUtils.mkdir_p(File.join(@folder, "sig/pinky"))
     old = "# Written by Pinky, long ago\n"
     files = %w[cards gone passes].map { |name| "sig/pinky/#{name}.rbs" }
-    { "open" => [files, nil],
+    { "binwrite" => [files, nil],
       "rename" => [files.drop(1), "sig/pinky/cards.rbs"],
       "delete" => [["sig/pinky/gone.rbs"], "sig/pinky/cards.rbs, sig/pinky/passes.rbs"] }.each do |step, (kept, changed)|
       files.each { |file| write(file, old) }

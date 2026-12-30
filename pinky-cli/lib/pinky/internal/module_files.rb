@@ -106,10 +106,9 @@ module Pinky
         begin
           texts.each do |path, text|
             FileUtils.mkdir_p(File.dirname(full(path)))
-            File.open(beside.fetch(path), File::WRONLY | File::CREAT | File::EXCL | File::BINARY) do |io|
-              made << beside.fetch(path)
-              io.write(text)
-            end
+            # Before it is written: half a text has to be removed too.
+            made << beside.fetch(path)
+            File.binwrite(beside.fetch(path), text)
           end
           beside.each { |path, file| File.rename(file, full(path)) and done << path }
           removed.each { |path| File.delete(full(path)) and done << "#{path} (removed)" }
