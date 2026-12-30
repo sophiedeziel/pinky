@@ -18,6 +18,8 @@ module SavedLevels
   def self.source = Digest::SHA256.hexdigest(File.read(MODULES) + Contracts::BOUNDS.to_h.inspect)
 
   def self.saved
+    raise "no levels are recorded: #{FILE} isn't there.\n#{AGAIN}" unless File.exist?(FILE)
+
     @saved ||= JSON.parse(File.read(FILE)).tap do |held|
       raise "contract_modules.rb or the bounds changed since the levels were recorded.\n#{AGAIN}" unless held["source"] == source
     end.fetch("levels")
