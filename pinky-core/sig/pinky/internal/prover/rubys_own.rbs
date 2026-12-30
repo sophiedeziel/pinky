@@ -11,6 +11,7 @@ module Pinky
         SILENT: Array[Symbol]
         WORDS: Array[Symbol]
         ALIASES: Hash[Symbol, Symbol]
+        REFINEMENT: String
         IDENTITY: Integer
 
         module MixedIn : ::Module

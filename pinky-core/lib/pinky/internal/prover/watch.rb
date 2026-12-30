@@ -25,9 +25,10 @@ module Pinky
       #   the change itself stops the walk. Seen are Ruby's own `refine`, `include`, `prepend`, `extend`, `public`, `private` and
       #   `protected`, and what Ruby calls `method_added` or one like it for: on these types, on what they have methods from, and
       #   on a refinement of those. Code that hides a change on purpose is a limit, since rules and decide are pure (RFC 0007):
-      #   it can put another empty hook of Ruby's, such as `inherited`, in the place of `method_added`, call `prepend_features`
-      #   itself, give one refinement a `method_added` of its own, or replace Module's in the call. Following the first takes the
-      #   `callee_id` of every call to C, which made `Array#first` and `Module#===` 9 to 14% slower.
+      #   it can put another empty hook of Ruby's, such as `inherited`, in the place of `method_added`, or give one
+      #   refinement a `method_added` of its own. Following the first takes the `callee_id` of every call to C, which made
+      #   `Array#first` and `Module#===` 9 to 14% slower. A walk doesn't see code that calls `prepend_features` itself or replaces
+      #   Module's `method_added` either, but that leaves something behind, which the look after the walks finds.
       # - Ruby shows nothing of what a hook does (TracePoint, set_trace_func), so there is no proof while the app has one on.
       class Watch
         # Pinky's own hooks, to tell them from the app's. A OneMethod is on for one method, and the others for every call.
@@ -92,9 +93,6 @@ module Pinky
         def self.hidden_lookup
           kept = kept_comparison
           return kept if kept
-          return unless lookup_as_proc?
-
-          GC.start # One that nothing refers to any more does no harm.
           return unless lookup_as_proc?
 
           NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
