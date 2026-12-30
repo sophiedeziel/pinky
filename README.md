@@ -12,8 +12,16 @@ their own repositories, and either pin a released tag or track `main`.
 ## How Pinky verifies an app
 
 Most formal verification starts with a model of the system, written apart from the code. The model can be right while the
-code does something else. **Pinky verifies the Ruby that runs in production.** Guards, rules, `decide` and `evolve` have no
-side effects, so the same code runs in three ways:
+code does something else. **Pinky verifies the Ruby that runs in production.**
+
+It can do that because of how the code is structured. You write an app with a **DSL**, a small set of keywords in Ruby, and
+each keyword tells Pinky what a piece of code is for:
+
+- **A rule** says what must stay true. An `invariant`, for example, is a rule about stored data.
+- **An operation** is the only way to change that data. Its **guards**, written with `requires`, say when a call may go ahead.
+- **`decide`** says what a call does, as a list of events. **`evolve`** says how each event changes the data.
+
+These pieces have no side effects, so Pinky can run the same code in three ways:
 
 | Check | How it works | What it tells you |
 |---|---|---|
@@ -58,8 +66,9 @@ Pinky checks that it does only what the spec allows.
 Today, `pnk export tla` writes a first spec from existing code. Checking a spec, and comparing the code with it, are being
 built. See [RFC 0016](rfc/0016-plan-with-the-spec.md).
 
-Read more: [Every operation is a contract](docs/explanation/every-operation-is-a-contract.md), [How strongly a rule
-holds](docs/explanation/how-strongly-a-rule-holds.md), and [RFC 0007](rfc/0007-verification.md).
+Read more: [Every operation is a contract](docs/explanation/every-operation-is-a-contract.md), [Why Pinky declares with a
+DSL](docs/explanation/why-a-dsl.md), [How strongly a rule holds](docs/explanation/how-strongly-a-rule-holds.md), and
+[RFC 0007](rfc/0007-verification.md).
 
 ## Documentation
 
