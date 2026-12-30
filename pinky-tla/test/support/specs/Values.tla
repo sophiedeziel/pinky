@@ -162,6 +162,12 @@ Board_one_that_may_be_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ 
 Board_and_a_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ pass' = [pass EXCEPT ![Two].rides = @ - 1]
 Board_without_a_word_on_the_boats(a, n) == UNCHANGED pass
 Board_and_no_word_of_the_others(a, n) == sailing'[a] = [sailing[a] EXCEPT !.aboard = @ + n] /\ sailing'[Two] = sailing[Two] /\ UNCHANGED pass
+Board_and_the_pass_or_three(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ pass[Two].rides = 3)
+Board_and_three_or_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (pass[Two].rides = 3 \/ UNCHANGED pass)
+Board_and_the_pass_if_not_three(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (IF pass[Two].rides = 3 THEN TRUE ELSE UNCHANGED pass)
+Board_and_the_pass_or_one_unknown(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ pass[One].rides = 3)
+Board_and_one_unknown_or_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (pass[One].rides = 3 \/ UNCHANGED pass)
+Board_and_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 Board_and_no_word_of_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n]
 Sail_with_one(a, capacity, name, captain) ==
   /\ invalid_input:: capacity \in 1..500

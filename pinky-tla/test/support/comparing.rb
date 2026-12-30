@@ -9,7 +9,7 @@ require_relative "boats"
 # part 2). The library doesn't do it yet: this shows what its evaluator and its store are good for.
 #
 # Only production's Attempt says what the code does. It is given a real id, which may name a boat of this store, no boat of it, or
-# one of another store. The boat it names is any that the rules allow, with fields that nobody knows, and so are the inputs.
+# one of another store, or one of another kind. The boat it names is any that the rules allow, with fields that nobody knows, and so are the inputs.
 module Comparing
   include Evaluating
 
@@ -20,9 +20,12 @@ module Comparing
   Boat = Boats.const_get(:Boat)
   # Of the boats, the call names OURS, there is BESIDE, there is no NOWHERE, and nothing is known about UNKNOWN.
   OURS, BESIDE, NOWHERE, ELSEWHERE, UNKNOWN = (1..5).map { |key| Internal.id(Boat, key) }
-  PASS = Internal.id(Pinky::Aggregate, 6)
+  # In every store there is a record that no spec can name. It is one of those that nobody knows, and a comparison of two stores sees it.
+  UNNAMED = Internal.id(Pinky::Aggregate, 6)
+  ANOTHER_KIND = Internal.id(Pinky::Aggregate, 7)
 
-  # What a comparison found. `answers` has :accepted, or the condition that refused, for each path that agrees. `different` and `open` have a line for each path that some values take. In an open one, the code or
+  # What a comparison found. `answers` has :accepted, or the condition that refused, for each path that agrees, and :another_kind
+  # where the call isn't in the spec. `different` and `open` have a line for each path that some values take. In an open one, the code or
   # the spec has no answer, or nobody could follow it.
   Compared = Data.define(:answers, :conditions, :different, :open) do
     # Every path agrees, a call was accepted, and each condition of the action refused one.
@@ -63,7 +66,7 @@ module Comparing
   def compare(operation, action, paths: Prover::Exploration::MAX_PATHS, **solver)
     found = Compared.new(answers: [], conditions: labels(action).map(&:value).uniq, different: [], open: [])
     creates = operation.verb == :creates
-    boats = Boat.machine.statuses.product([OURS]) + [[nil, NOWHERE], [nil, ELSEWHERE]]
+    boats = Boat.machine.statuses.product([OURS]) + [[nil, NOWHERE], [nil, ELSEWHERE], [nil, ANOTHER_KIND]]
     Prover::Solver.open(**solver) do |z3|
       (creates ? [[nil, NOWHERE]] : boats).each { |status, id| add(z3, operation, action, status, id, paths, found) }
     end
@@ -115,6 +118,9 @@ module Comparing
     kept = Kept.new(state, id != ELSEWHERE)
     values = creates ? input : { operation.id_name => id, **input }
     done = attempt.fits?(values) ? attempt.run(kept, (id unless creates), operation.input.new(**input)) : Internal::Input.refusal("")
+    # RFC 0016, "The numbers allowed, compared and tried": such a call isn't in the spec, so the spec isn't asked.
+    return done.is_a?(Internal::Refusal) && done.code == :invalid_input && kept.written.empty? ? [:agrees, :another_kind] : [:different, "an id of another kind isn't refused as invalid_input"] if id == ANOTHER_KIND
+
     given = action.parameters.zip([id, *input.values]).to_h
     refused = labels(action).find { |one| !spec.evaluate(one, before:, given:) }&.value
     if done.is_a?(Internal::Refusal)
@@ -133,19 +139,16 @@ module Comparing
 
   # The whole state before, with the boats and the passes that nobody knows.
   def before(state, id, beside)
-    boats = { BESIDE => boat_of(aboard: beside, capacity: 5, name: "b", captain: BESIDE, status: "boarding") }
+    boats = { UNNAMED => record(changed: 0), BESIDE => boat_of(aboard: beside, capacity: 5, name: "b", captain: BESIDE, status: "boarding") }
     boats[id] = boat(state) if state
-    { "sailing" => Store.new(boats, missing: state ? [NOWHERE] : [NOWHERE, ELSEWHERE]), "pass" => Store.new({ BESIDE => record(rides: beside) }) }
+    { "sailing" => Store.new(boats, missing: state ? [NOWHERE] : [NOWHERE, ELSEWHERE]), "pass" => Store.new({ UNNAMED => record(changed: 0), BESIDE => record(rides: beside) }) }
   end
 
   def boat(state) = boat_of(**%i[aboard capacity name captain].to_h { |name| [name, state.instance_variable_get(:"@#{name}")] }, status: state.status.to_s)
   def boat_of(**fields) = record(**fields)
 
-  # Whether the action holds whatever happens to the records of this variable that nobody knows. When it asks for them, it doesn't.
+  # Whether the action also holds when a record of this variable that it can't name has changed. What stops here is open.
   def free?(spec, action, name, before:, after:, given:)
-    others = Store.new(after[name].__send__(:records), missing: [NOWHERE])
-    spec.evaluate(action.body, before:, after: after.merge(name => others), given:)
-  rescue Evaluator::Unfollowed
-    false
+    spec.evaluate(action.body, before:, after: after.merge(name => after[name].put(UNNAMED, record(changed: 1))), given:)
   end
 end

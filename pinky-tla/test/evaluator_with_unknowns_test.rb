@@ -156,7 +156,7 @@ class EvaluatorWithUnknownsTest < Minitest::Test
       found = compare(operation(name), action(name))
 
       assert_empty found.different + found.open, name
-      assert_equal [:accepted, *refused].map(&:to_s).sort, found.answers.map(&:to_s).uniq.sort, name
+      assert_equal [:accepted, *(:another_kind unless name == "Sail"), *refused].map(&:to_s).sort, found.answers.map(&:to_s).uniq.sort, name
       assert_predicate found, :proved?, name
     end
   end
@@ -190,6 +190,18 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     assert_different "the spec leaves pass free", "Board_and_no_word_of_the_pass"
   end
 
+  # Whichever side comes first, the pass is free when it has three rides, and only then.
+  def test_a_variable_that_is_free_for_one_value_is_found_whatever_the_order
+    %w[Board_and_the_pass_or_three Board_and_three_or_the_pass Board_and_the_pass_if_not_three].each do |name|
+      assert_equal [3], assert_different("the spec leaves pass free", name).map { |model| model[:beside] }.uniq, name
+    end
+    assert_predicate compare(operation("Board"), action("Board_and_the_pass")), :proved?
+    # Nobody knows whether it is free when that depends on a record that nobody knows.
+    %w[Board_and_the_pass_or_one_unknown Board_and_one_unknown_or_the_pass].each do |name|
+      assert_open(/\Astopped: it asks for whether a store has a record that nothing is known about, at Values\.tla:#{line(name)}\z/, compare(operation("Board"), action(name)))
+    end
+  end
+
   # Each of them is what only the search can compare.
   def test_what_depends_on_records_that_nobody_knows_stops_with_its_line
     { "Board_every" => "every id of a store", "Board_one_that_may_be_there" => "whether a store has a record that nothing is known about" }.each do |name, what|
@@ -206,6 +218,8 @@ class EvaluatorWithUnknownsTest < Minitest::Test
     refute_predicate found, :proved?
     assert_predicate found.with(answers: [:accepted, "full"]), :proved?
     refute_predicate found.with(answers: [:accepted]), :proved?
+    # It isn't the action's own condition that refuses an id of another kind.
+    refute_predicate found.with(answers: %i[accepted another_kind], conditions: %w[invalid_input]), :proved?
   end
 
   # A set that is returned is asked later, and what goes wrong then has no line.
