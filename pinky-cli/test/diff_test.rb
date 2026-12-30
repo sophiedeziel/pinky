@@ -555,7 +555,10 @@ class DiffTest < Minitest::Test
       app = "#{folder}/clone/apps/ferry"
       FileUtils.mkdir_p(File.dirname(app))
       FileUtils.cp_r(@app, app)
-      says(2, /\AGit can't read main \(\h{7}\): .*\nNext: make sure that this clone has the whole of that commit/, "main", at: app)
+      said = says(2, /\AGit can't read main \(\h{7}\): .*\nNext: fetch what this clone doesn't have of it, for example with git fetch --refetch --no-filter, then/, "main", at: app)
+      # What it says to do.
+      git(*said[/with git (fetch .*?), then/, 1].split, at: app)
+      says(1, /^breaking/, "main", at: app)
     end
   end
 end

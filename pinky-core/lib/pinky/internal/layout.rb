@@ -118,7 +118,7 @@ module Pinky
       # Returns the app's modules, in the order of their files under app/.
       def load
         unless File.directory?("#{@folder}/app")
-          Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
+          Internal.misdeclared "#{@folder} has no app/ folder", "create app/ there, with a module in it, or give Pinky.load_app the folder that has it."
         end
 
         # Until the check at the end, modules are only noted.
