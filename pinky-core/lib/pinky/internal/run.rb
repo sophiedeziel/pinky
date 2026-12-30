@@ -27,7 +27,15 @@ module Pinky
       # What a step came to, for comparing the search with a replay: :accepted, :refused with a code and a message,
       # :violation with the message of a broken rule, or :error with the message of another bug in the app's code: any
       # other Pinky::Violation, or a Failure that it raised.
-      Outcome = Data.define(:verdict, :code, :message)
+      Outcome = Data.define(:verdict, :code, :message) do
+        # @implements Outcome
+
+        # The search and its replay both make one, so both have the same text.
+        def initialize(verdict:, code:, message:)
+          message = Run.text(message) if message
+          super
+        end
+      end
 
       # The id of the aggregate that the run creates `number`th, counting every kind, from 1.
       def self.made(kind, number) = Internal.id(kind, number)
@@ -36,14 +44,25 @@ module Pinky
       def self.missing(kind) = Internal.id(kind, 0)
 
       # What a step came to when the app's code raised `error`, a Failure.
-      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{error.message}")
+      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{text(error.message)}")
+
+      # A message in UTF-8, with a mark in place of what isn't text. The app's code can raise any bytes, in any encoding, and
+      # Ruby raises when such a message is split, or put together with another (#341).
+      def self.text(message)
+        text = message.to_s
+        return text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless [Encoding::UTF_8, Encoding::BINARY, Encoding::US_ASCII].include?(text.encoding)
+
+        text.dup.force_encoding(Encoding::UTF_8).scrub
+      rescue EncodingError # Ruby can't convert from every encoding it knows, such as UTF-7.
+        message.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+      end
 
       # What a finding says to do about an error that the app's code raised.
       CORRECT = "Next: correct the code, or refuse this call with a guard."
 
       # The message of a finding with one more line, before its next step.
       def self.with_line(message, line)
-        problem, next_step = message.split("\nNext: ", 2)
+        problem, next_step = text(message).split("\nNext: ", 2)
         ["#{problem}\n#{line}", next_step].compact.join("\nNext: ")
       end
 

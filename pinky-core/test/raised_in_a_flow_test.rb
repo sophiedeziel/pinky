@@ -14,10 +14,10 @@ class RaisedInAFlowTest < Minitest::Test
 
   # Go has a part Early, which reads, and a part Make, which creates. `early`, `make` and `rule` say for which tiers each
   # raises, and `parts` lists the parts. The search doesn't try 19.
-  def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false)
+  def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false, alone: false)
     mod = Module.new do
       extend Pinky::Module
-      exposes :open, :go, *(:open_late if late)
+      exposes :open, (alone ? :make : :go), *(:open_late if late)
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })
       account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |event| new(n: event.n) } } })
@@ -286,6 +286,56 @@ class RaisedInAFlowTest < Minitest::Test
     mod = shop(early: raises)
 
     assert_equal ["retired tier\nIt was raised in #{mod}::Early, part 1 of #{mod}::Go.\nNext: use another."], searched(mod).map(&:message)
+  end
+
+  # What the app can raise, and what a finding says for it.
+  TEXTS = {
+    "bad tag \xff" => "bad tag \uFFFD", "\u00e9 \xff" => "\u00e9 \uFFFD", "\xff".b => "\uFFFD", "\u00e9".b => "\u00e9", "" => "",
+    "\u00e9".encode("UTF-16LE") => "\u00e9", "\u00e9".encode("ISO-8859-1") => "\u00e9", "odd".dup.force_encoding("UTF-7") => "odd"
+  }.freeze
+
+  # Ruby raises when it splits a message that isn't text, or puts two encodings together. The finding was lost to that (#341).
+  def test_a_message_in_any_bytes_is_still_a_finding
+    TEXTS.each do |bytes, text|
+      { ArgumentError => "ArgumentError: #{text}", Pinky::Violation => text }.each do |error, said|
+        [[1, ->(mod) { searched(mod) }, :error], [19, ->(mod) { check(mod).last }, :counterexample]].each do |at, look, kind|
+          raises = ->(tier) { tier == at && raise(error, bytes.dup) }
+          { { early: raises, make: raises } => "\nIt was raised in ", { make: raises, parts: %i[Make] } => "" }.each do |how, line|
+            mod = shop(**how)
+            found = look.call(mod)
+            what = [bytes, error, kind, how.keys].inspect
+
+            assert_equal [kind], found.map(&:kind), what
+            message = found.first.message
+            assert_equal [Encoding::UTF_8, true], [message.encoding, message.valid_encoding?], what
+            assert_includes message, said, what
+            assert_includes message, line, what
+          end
+        end
+      end
+    end
+  end
+
+  # Whoever adds a line to a message needn't know where it comes from.
+  def test_a_line_is_added_to_a_message_in_any_bytes
+    TEXTS.each do |bytes, text|
+      assert_equal "#{text}\none more", Pinky::Internal::Run.with_line(bytes, "one more"), bytes.inspect
+    end
+    assert_equal "\uFFFD\none more\nNext: do this.", Pinky::Internal::Run.with_line("\xff\nNext: do this.", "one more")
+  end
+
+  # The same for an operation that is called on its own.
+  def test_a_message_in_any_bytes_is_a_finding_of_an_operation_too
+    TEXTS.each do |bytes, text|
+      [ArgumentError, Pinky::Violation].each do |error|
+        [[1, ->(mod) { searched(mod) }, :error], [19, ->(mod) { check(mod).last }, :counterexample]].each do |at, look, kind|
+          found = look.call(shop(make: ->(tier) { tier == at && raise(error, bytes.dup) }, alone: true))
+
+          assert_equal [[kind, "Make"]], found.map { |one| [one.kind, (one.run&.steps&.last&.operation || "::Make").to_s.split("::").last] }, bytes.inspect
+          assert_equal [true, true], [found.first.message.valid_encoding?, found.first.message.include?(text)], bytes.inspect
+        end
+      end
+    end
   end
 
   # Sell adds an item of another module, then makes a receipt. A flow reads each aggregate for its rules, also when it has
