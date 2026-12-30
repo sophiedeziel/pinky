@@ -27,11 +27,12 @@ class ContractTest < Minitest::Test
              BillShipLooser, BillShipTighter, ShipBillLooser, ShipBillFive, BillShipFive, LeastPack, PackLeast, WholePack, PackWhole, OtherRate, ShipAlone, Doors, Paints].freeze
   SavedLevels.record(LEVELED.to_h { |mod| [mod.name, new("record").check(mod)] }) if ENV["RECORD"]
 
-  # One module whose rule is proved, one whose rule is only searched, and one with a machine. The others aren't compared: a
-  # prover that gives one of them another level isn't noticed here, until a command of its own compares them all.
+  # One module whose rule is proved, one whose rule is only searched, and one with a machine. `rake recorded` compares them all: until
+  # it runs, nothing notices a prover that gives one of the others another level.
   def test_the_saved_levels_give_the_contract_that_a_real_proof_gives
     assert_equal LEVELED.map(&:name), SavedLevels.saved.keys
-    [Shop, ShopThatSettles, ShutLock].each { |mod| assert_equal contract(mod), contract_with_saved_levels(mod) }
+    compared = ENV["RECORDED"] == "compare" ? LEVELED : [Shop, ShopThatSettles, ShutLock]
+    compared.each { |mod| assert_equal contract(mod), contract_with_saved_levels(mod) }
   end
 
   def contract_with_saved_levels(mod, before: {}) = Contract.write([check_with_saved_levels(mod)], before:).fetch(mod.name)

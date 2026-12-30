@@ -5,8 +5,8 @@ require "zlib"
 require "pinky/internal/proof"
 require_relative "support/reading"
 
-# Reading a spec into plain data. Where there is no Java, what SANY gave for support/specs/Forms.tla is read from a file,
-# and with one, SANY has to give the same.
+# Reading a spec into plain data. What SANY gave for support/specs/Forms.tla is read from a file, and SANY's answer to
+# test_with_java_sany_gives_what_was_recorded has to be the same: `rake recorded` asks the real one.
 class ReaderTest < Minitest::Test
   include Reading
 
@@ -66,7 +66,12 @@ class ReaderTest < Minitest::Test
     java = real_java
     sany = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky"))
     if ENV["RECORD"]
-      File.binwrite(RECORDED, Zlib.gzip(sany.xml("#{SPECS}/Forms.tla")))
+      xml = sany.xml("#{SPECS}/Forms.tla")
+      # With no time in it, so that the same XML makes the same file.
+      Zlib::GzipWriter.open(RECORDED) do |file|
+        file.mtime = 1
+        file.write(xml)
+      end
       Reading.forget
     end
 

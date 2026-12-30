@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
-require "zlib"
 require_relative "programs"
 
 # support/specs/Values.tla, read from what SANY gave for it, so that no test here starts Java to read it. To record it again,
@@ -18,31 +16,7 @@ module Evaluating
   # Values.tla and the modules that it uses.
   FILES = %w[Values ValuesShared ValuesDeepest ValuesBetween FormsPasses].freeze
 
-  # What was recorded is of these files.
-  def self.fingerprint = Digest::SHA256.hexdigest([*FILES, "pinky/Pinky"].map { |name| File.read("#{SPECS}/#{name}.tla") }.join)
-
-  def self.spec
-    @spec ||= begin
-      java = TLA::Java.find if ENV["RECORD"]
-      record(java) if java
-      stored = Zlib::GzipReader.open(RECORDED) { |file| [file.comment, file.read] }
-      raise "Values.tla changed since it was recorded.\nNext: run this file once with RECORD=1 and a Java." if stored.first != fingerprint
-
-      sany = Object.new
-      sany.define_singleton_method(:xml) { |*, **| stored.last }
-      sany.define_singleton_method(:library) { "#{SPECS}/pinky" }
-      TLA::Reader.new(nil, sany:).read(VALUES)
-    end
-  end
-
-  def self.record(java)
-    xml = TLA::SANY.new(java, tools: TLA::Tools.new(java, library: "#{SPECS}/pinky")).xml(VALUES)
-    Zlib::GzipWriter.open(RECORDED) do |file|
-      file.comment = fingerprint
-      file.mtime = 1
-      file.write(xml)
-    end
-  end
+  def self.spec = @spec ||= RecordedJava.spec(VALUES, RECORDED, [*FILES, "pinky/Pinky"].map { |name| "#{SPECS}/#{name}.tla" }, library: "#{SPECS}/pinky")
 
   ONE = Pinky::Internal.id(Pinky::Aggregate, 1)
   TWO = Pinky::Internal.id(Pinky::Aggregate, 2)
