@@ -16,5 +16,3 @@ at_exit do
   exit(code || Pinky::Internal::CLI::NO_ANSWER)
 end
 code = Pinky::Internal::CLI.run(ARGV)
-# The document is written. This is registered last, so it runs before any at_exit of the app, which may print something.
-at_exit { STDOUT.reopen(STDERR) } if ARGV.include?(Pinky::Internal::CLI::Document::OPTION)

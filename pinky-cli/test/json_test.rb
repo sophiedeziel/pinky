@@ -186,6 +186,10 @@ class JsonTest < Minitest::Test
       document(0, command, "--json")
       said.each { |line| assert_includes @said.lines(chomp: true), line }
     end
+    # Nor does a thread of the app print beside the document once it is written.
+    out, err, = Open3.capture3(*PNK[0, 3], "-e", 'require "pinky-cli"; Pinky::Internal::CLI.run(%w[check --json]); puts "after"; system("echo later")', chdir: @folder)
+    assert_equal 1, out.lines.size, out
+    assert_equal %w[after later], err.lines(chomp: true) & %w[after later]
     # Without --json, it is where it was.
     out, = pnk("check")
     said.each { |line| assert_includes out.lines(chomp: true), line }

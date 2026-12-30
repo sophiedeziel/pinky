@@ -49,7 +49,8 @@ module Pinky
         end
 
         # Runs the block with standard output for the document alone. What the app prints goes to standard error, also from a
-        # process that it starts: so it is the file descriptor that changes, and not only $stdout.
+        # process that it starts: so it is the file descriptor that changes, and not only $stdout. It isn't put back: pnk ends
+        # after this, and until then a thread or an at_exit of the app may still print.
         def self.apart
           STDOUT.flush
           out = STDOUT.dup
@@ -57,8 +58,6 @@ module Pinky
             STDOUT.reopen(STDERR)
             yield out
           ensure
-            STDOUT.flush
-            STDOUT.reopen(out)
             out.close
           end
         end
