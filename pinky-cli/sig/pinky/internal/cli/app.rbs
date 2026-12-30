@@ -6,8 +6,11 @@ module Pinky
 
         def self.load: () -> void
         self.@folder: String?
+        self.@sources: Hash[String, String]?
 
         def self.folder: () -> String
+        def self.edited: () -> Array[String]
+        private def self.sources: () -> Hash[String, String]
         def self.settings: () -> Settings
         def self.modules: () -> Array[Pinky::Module]
         def self.unloaded: () -> Array[String]
