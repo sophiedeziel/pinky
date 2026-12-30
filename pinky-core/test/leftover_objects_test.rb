@@ -14,6 +14,7 @@ class LeftoverObjectsTest < Minitest::Test
   MADE = {
     method: "3.method(:===)",
     refinement: "Module.new { refine(Integer) { def abs = 7 } }",
+    refinement_of_string: "Module.new { refine(String) { def length = 7 } }",
     proc: "{ 3 => 1 }.compare_by_identity.to_proc"
   }.freeze
   APP = <<~RUBY
@@ -89,6 +90,7 @@ class LeftoverObjectsTest < Minitest::Test
   def test_what_the_app_keeps_stops_the_proof
     kept = MADE.transform_values { |made| "KEPT << #{made}" }
     reasons = { method: "1 Ruby's own === was kept as a Method", refinement: "1 Integer#abs isn't Ruby's own here",
+                refinement_of_string: "1 String#length isn't Ruby's own here",
                 proc: "1 a Hash with compare_by_identity was turned into a proc" }
     reasons.each { |what, reason| assert_operator ran(kept[what], LOOK), :start_with?, reason }
     assert_operator ran(kept.values.join("; "), LOOK), :start_with?, "1 "
@@ -100,6 +102,8 @@ class LeftoverObjectsTest < Minitest::Test
   def test_a_method_that_the_app_redefined_is_the_answer_at_once
     { "class Integer; def abs = 7; end" => "0 Integer#abs isn't", "class String; alias long length; def length = long; end" => "0 String#length isn't",
       "class Integer; alias same? eql?; end" => "0 Integer#same? isn't", "class Integer; def self.===(other) = super; end" => "0 Integer.=== isn't",
+      "class Integer; define_singleton_method(:method_added, &:itself); end" => "0 Integer, String or an id has a method_added",
+      "20.times { #{MADE[:refinement]} }; class Integer; define_singleton_method(:method_added, &:itself); end" => "0 Integer, String or an id has",
       "20.times { #{MADE[:method]} }; class Integer; def abs = 7; end" => "0 Integer#abs isn't",
       "20.times { #{MADE[:refinement]} }; class String; def strip = self; end" => "1 String#strip isn't" }.each do |change, reason|
       assert_operator ran("eval(#{change.inspect}, TOPLEVEL_BINDING)", LOOK), :start_with?, reason

@@ -85,6 +85,23 @@ rules rest on. [The `pnk` command](../reference/pnk.md#a-file-read-while-the-che
 
 So start there: when you take out what stops the proof, the others are proved again.
 
+### Code that changes Integer or String
+
+The proof translates Ruby's own methods of Integer and String. So it follows no code at all while the app has one of these:
+
+- a method of Integer or String that the app redefined, or a refinement of one;
+- Ruby's own `eql?`, `equal?` or `===` of a value, kept as a `Method`;
+- a Hash with `compare_by_identity`, turned into a proc;
+- a `method_added`, or a method like it, that isn't written in Ruby, such as `define_singleton_method(:method_added, &:itself)`.
+  That counts on Integer, String, an id, and anything they have methods from, such as `Comparable`. Write it with `def`.
+
+**A `Method`, a refinement or a proc that your app is done with doesn't count.** Pinky has Ruby collect its garbage once, and
+looks again. One collection isn't always enough: when only a finalizer still holds the object, your rules can read as
+searched, or the check gives no answer.
+
+**Code that looks for such an object stops the proof,** through `ObjectSpace.each_object` or an `ObjectSpace::WeakKeyMap`. What
+it finds depends on when Ruby collects, and not only on what the code is given.
+
 ## Accepting a lower level
 
 Sometimes the code is right, the rule is right, and the proof still can't follow. You can then settle for less, beside the
