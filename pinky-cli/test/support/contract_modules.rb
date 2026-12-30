@@ -125,4 +125,107 @@ class ContractTest < Minitest::Test
   LeastPack, PackLeast, WholePack, PackWhole = [%i[Least Pack], %i[Pack Least], %i[Whole Pack], %i[Pack Whole]].map { |parts| asking(parts) }
   OtherRate = asking(%i[Ship], look: { rate: :other, other: :rate })
   ShipAlone = asking(%i[Ship])
+
+  # A door that is shut only while it is open.
+  module Doors
+    extend Pinky::Module
+    exposes :build, :shut
+
+    class Built < Pinky::Event; end
+    class Closed < Pinky::Event; end
+
+    class Door < Pinky::Aggregate
+      machine :status, refusal: :wrong_status do
+        on Built, to: :open
+        on Closed, from: :open, to: :shut, refusal: :shut_already
+      end
+
+      evolve do
+        creates(Built) { |_| new }
+        on Closed
+      end
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Shut < Pinky::Operation
+      changes Door
+      emits Closed
+      def decide(_door, _input) = [Closed.new]
+    end
+  end
+
+  # Bookmarks name a door by a plain id, which may be of another kind. `Twice` paints the door of a bookmark two times,
+  # and `Fresh` one that it builds.
+  module Paints
+    extend Pinky::Module
+    exposes :keep, :build, :twice, :again, :fresh
+    exposes :follow, :paint, to: :flows
+
+    class Kept < Pinky::Event
+      field :door_id, Pinky::Id
+    end
+    class Built < Pinky::Event; end
+    class Painted < Pinky::Event; end
+
+    class Bookmark < Pinky::Aggregate
+      field :door_id, Pinky::Id
+      evolve { creates(Kept) { |event| new(door_id: event.door_id) } }
+    end
+
+    class Door < Pinky::Aggregate
+      field :coats, Integer
+      invariant("a door has at most three coats", refusal: :too_thick) { |door| door.coats <= 3 }
+      evolve do
+        creates(Built) { |_| new(coats: 0) }
+        on(Painted) { |door, _| door.with(coats: door.coats + 1) }
+      end
+    end
+
+    class Keep < Pinky::Operation
+      creates Bookmark
+      emits Kept
+      input { field :door_id, Pinky::Id }
+      def decide(input) = [Kept.new(door_id: input.door_id)]
+    end
+
+    class Build < Pinky::Operation
+      creates Door
+      emits Built
+      def decide(_input) = [Built.new]
+    end
+
+    class Follow < Pinky::Operation
+      reads Bookmark
+      answers :door_id
+    end
+
+    class Paint < Pinky::Operation
+      changes Door
+      emits Painted
+      requires("there is room for a coat", refusal: :too_thick) { |door, _input| door.coats < 3 }
+      def decide(_door, _input) = [Painted.new]
+    end
+
+    class Twice < Pinky::Flow
+      part Follow
+      part Paint
+      part Paint
+    end
+
+    class Again < Pinky::Flow
+      part Paint
+      part Paint
+    end
+
+    class Fresh < Pinky::Flow
+      part Build
+      part Paint
+      part Paint
+    end
+  end
 end

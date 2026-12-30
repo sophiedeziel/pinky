@@ -41,7 +41,8 @@ module SavedLevels
     bounds = search.bounds
     rests_on = Internal::Levels::Search.new(steps: bounds.steps, per_kind: bounds.per_kind, states: search.states, exhausted: search.exhausted,
                                             covered: search.steps_covered, values: bounds.values, inputs: bounds.inputs, left_out: search.left_out)
-    rules = SavedLevels.saved.fetch(mod.name) { raise "no levels are saved for #{mod.name}.\n#{AGAIN}" }.map do |on, sentence, level, expected|
+    # A module without a rule has no level to save. If it gets a rule, the contract can't be made: the check has no level for it.
+    rules = SavedLevels.saved.fetch(mod.name, []).map do |on, sentence, level, expected|
       guarantee(Object.const_get(on), sentence, level.to_sym, expected.to_sym, rests_on)
     end
     levels = Internal::Levels.new(rules:, vacuous: [], search: rests_on, unsteady: nil)
