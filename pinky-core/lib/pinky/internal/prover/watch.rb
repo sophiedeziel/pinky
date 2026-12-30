@@ -74,9 +74,6 @@ module Pinky
           return kept if kept
           return unless lookup_as_proc?
 
-          GC.start # One that nothing refers to any more does no harm.
-          return unless lookup_as_proc?
-
           NoTranslation.new(reason: "a Hash with compare_by_identity was turned into a proc, and calls to it can't be seen",
                             next_step: "use a Hash without compare_by_identity", location: "an unknown place")
         end
