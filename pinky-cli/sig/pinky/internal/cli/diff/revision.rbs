@@ -4,10 +4,12 @@ module Pinky
       module Diff
         class Revision
           ENVIRONMENT: Hash[String, String]
+          SETTINGS: Array[String]
           FILES: Array[String]
 
           @folder: String
           @base: String
+          @environment: Hash[String, String?]
 
           attr_reader commit: String
 
@@ -18,6 +20,7 @@ module Pinky
 
           private
 
+          def found_from_the_folder: () -> Hash[String, String?]
           def check_repository: () -> void
           def resolve: () -> String
           def ask: (*String arguments) -> String

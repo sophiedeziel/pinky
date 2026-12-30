@@ -11,8 +11,10 @@ module Pinky
         class Revision
           # Without the first, Git fetches a file that a partial clone left out. The second keeps it from taking locks.
           ENVIRONMENT = { "GIT_NO_LAZY_FETCH" => "1", "GIT_OPTIONAL_LOCKS" => "0", "LC_ALL" => "C" }.freeze
+          # What a person or CI sets for Git, such as safe.directory. Git passes these on to a submodule too.
+          SETTINGS = %w[GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT].freeze
           FILES = %w[100644 100755].freeze
-          private_constant :ENVIRONMENT, :FILES
+          private_constant :ENVIRONMENT, :SETTINGS, :FILES
 
           attr_reader :commit
 
@@ -20,6 +22,8 @@ module Pinky
           def initialize(folder, base)
             @folder = folder
             @base = base
+            @environment = ENVIRONMENT
+            @environment = found_from_the_folder
             check_repository
             @commit = resolve
           end
@@ -48,11 +52,18 @@ module Pinky
 
           private
 
+          # Git runs a hook with GIT_DIR and the like set, and then takes the folder it is in for the top of the repository: it
+          # read the contracts of another app, that were there. Without them, it finds the repository from the app's folder.
+          def found_from_the_folder
+            names, = git("rev-parse", "--local-env-vars")
+            { **(names.split("\n") - SETTINGS).to_h { |name| [name, nil] }, **ENVIRONMENT }
+          end
+
           def check_repository
             _, found, said = git("rev-parse", "--git-dir")
             return if found
 
-            raise Failure.new("Git finds no repository here: #{said.strip.delete_prefix("fatal: ")}", "run this in the folder of an app that is in a Git repository. If this one is, do what Git says.")
+            raise Failure.new("Git finds no repository here: #{said.strip.delete_prefix("fatal: ")}", "run this in the folder of an app that is in a Git repository. If this one is, do what Git says.#{" GIT_DIR isn't used here: the repository has to be around the app." if ENV["GIT_DIR"]}")
           end
 
           def resolve
@@ -80,7 +91,8 @@ module Pinky
           end
 
           def git(*arguments)
-            answer, said, status = Open3.capture3(ENVIRONMENT, *["git", "-C", @folder, *arguments], binmode: true)
+            # escape: a variable that is nil is taken out of the environment, which RBS doesn't have for Open3.
+            answer, said, status = Open3.capture3((_ = @environment), *["git", "-C", @folder, *arguments], binmode: true)
             [answer.force_encoding(Encoding::UTF_8), status.success? == true, said.force_encoding(Encoding::UTF_8).scrub]
           rescue Errno::ENOENT
             raise Failure.new("pnk diff needs Git, which isn't installed or isn't on the PATH.", "install Git, then run this again.")

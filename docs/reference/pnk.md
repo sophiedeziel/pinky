@@ -364,7 +364,8 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 **What it refuses,** each with exit code 2:
 
 - a `BASE` that isn't a commit here. A clone in CI often has only the last commit: fetch the others first;
-- a folder that isn't in a Git repository, or a machine without Git;
+- a folder that isn't in a Git repository, or a machine without Git. `GIT_DIR` isn't used: the repository is the one around
+  the app, also when a Git hook runs `pnk diff`;
 - no contracts in one of the two. An app that has just started with contracts can be compared from the commit that has them
   on;
 - a contract that this version of Pinky can't read, on either side. The message names the side.

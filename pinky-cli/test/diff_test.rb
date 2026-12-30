@@ -244,6 +244,41 @@ class DiffTest < Minitest::Test
     end
   end
 
+  # Git sets GIT_DIR for a hook in a worktree, and then takes the current folder for the top of the repository, where another
+  # app has its contracts (the maintainer, on #322).
+  def test_a_hook_in_a_worktree_reads_the_contracts_of_this_app
+    other = "#{@repository}/#{PASSES}"
+    FileUtils.mkdir_p(File.dirname(other))
+    File.write(other, contract(min: 7).to_s)
+    commit("another app at the top")
+    hook = "#{@repository}/.git/hooks/pre-commit"
+    FileUtils.mkdir_p(File.dirname(hook))
+    File.write(hook, "#!/bin/sh\necho \"GIT_DIR is $GIT_DIR\"\ncd apps/ferry\n#{PNK.map { |word| "'#{word}'" }.join(" ")} diff main\n")
+    File.chmod(0o755, hook)
+    Dir.mktmpdir do |folder|
+      git("worktree", "add", "-q", "-b", "work", "#{folder}/tree")
+      said = git("commit", "--allow-empty", "-m", "nothing", at: "#{folder}/tree")
+      assert_match(%r{^GIT_DIR is /.*/worktrees/tree$}, said)
+      assert_match(/^No contract differs from main/, said)
+
+      File.write("#{folder}/tree/apps/ferry/#{PASSES}", contract(min: 2).to_s)
+      _, err, = Open3.capture3(GIT, "git", "-C", "#{folder}/tree", "commit", "--allow-empty", "-m", "breaks")
+      assert_match(/^breaking  Passes: use_rides: the input rides had min: 1, and now has min: 2$/, err)
+    end
+  end
+
+  # Set by a person, with no repository around the app: no answer, and never another folder's contracts.
+  def test_git_dir_set_on_purpose
+    save(contract(min: 2))
+    says(1, /^breaking/, "main", env: { "GIT_DIR" => "#{@repository}/.git" })
+    says(1, /^breaking/, "main", env: { "GIT_DIR" => "/nowhere", "GIT_WORK_TREE" => "/", "GIT_INDEX_FILE" => "/nowhere" })
+    Dir.mktmpdir do |folder|
+      FileUtils.cp_r("#{@app}/.", folder)
+      env = { "GIT_DIR" => "#{@repository}/.git", "GIT_CEILING_DIRECTORIES" => File.dirname(File.realpath(folder)) }
+      says(2, /\AGit finds no repository here: .*\nNext: .* GIT_DIR isn't used here: the repository has to be around the app\.$/, "main", at: folder, env:)
+    end
+  end
+
   # As in CI.
   def test_a_clone_without_the_whole_history_says_to_fetch_it
     save(contract(min: 2))
