@@ -131,8 +131,9 @@ class TLCTest < Minitest::Test
     assert_equal ["Counter.tla", "small values.cfg"], Dir.children(@folder).sort
   end
 
+  # Java starts as Pinky starts it, so that TLC is seen to find a broken rule that way too.
   def test_with_java_each_kind_of_broken_rule_is_found
-    java = real_java
+    java = real_java(as_it_is: true)
 
     assert_equal :invariant, check(java, "INVARIANT Small", most: 4).broken
     assert_equal :property, check(java, "PROPERTY Falls").broken
