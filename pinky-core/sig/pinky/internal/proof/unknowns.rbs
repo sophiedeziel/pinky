@@ -8,6 +8,7 @@ module Pinky
         NUL: String
         WIDE_SPACE: Array[String]
         LETTERS: Array[String]
+        CHARACTERS: String
 
         @fields: Array[Field]
         @named: Hash[Symbol, Field]
@@ -26,12 +27,25 @@ module Pinky
 
         def integers: (Aggregate state, Array[Id] ids) -> Hash[Symbol, Integer]
         def text: (Field field, Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> String?
+        def length_of: (Symbol characters) -> Symbol
+        def texts_in: (Prover::term term) -> Array[Symbol]
+        def compared: (Symbol characters, Integer length, Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> Array[Symbol]
+        def exact: (Integer number, Integer length) -> String?
+        def other_text: (Integer number, Integer length, Array[Symbol] names, Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> String?
         def kinds: (Integer length, Integer number) -> Array[Enumerator::Lazy[String, void]]
         def about?: (Prover::term term, Symbol name) -> bool
         # escape: a term is a number or a truth, and which one its function says, which Steep doesn't follow.
         def value: (Prover::term term, Hash[Symbol, Integer] values) -> untyped
         def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
         def id: (Integer integer, Array[Id] ids) -> Id
+      end
+
+      class Limited < Unknowns
+        def limits: (?declared: bool) -> Array[Prover::term]
+
+        private
+
+        def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
       end
     end
   end

@@ -18,7 +18,8 @@
   amended 2026-12-29 by RFC 0021 (`pnk help`) ·
   amended 2026-12-29 by RFC 0022 (which constants a contract file records, and where the files go) ·
   amended 2026-12-29 by RFC 0023 (a call that is tried in part) ·
-  amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking)
+  amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking) ·
+  amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -156,8 +157,8 @@ A few conventions keep these keywords few:
 - **An id is named after its aggregate.** `changes Sailing` takes `sailing_id`, and `creates Sailing` answers with it.
   Nobody declares it.
 - **A flow asks for whatever its parts need** and no earlier part answered. `part Op, theirs: :ours` renames a value,
-  for example when two parts use two passes. A flow's `ensures` sees each aggregate under its id's name, without
-  `_id`.
+  for example when two parts use two passes. Several inputs of a part, and one answer, may be given one name (RFC 0025).
+  A flow's `ensures` sees each aggregate under its id's name, without `_id`.
 - **An operation that emits can answer with values of its events.** `answers :number` lets a later part use a number
   that an earlier one decided. Nothing else about the event gets out.
 - **Every refusal an app declares can say what to do next.** A machine's `next:` goes with the status guard derived from
@@ -291,7 +292,7 @@ A change to a module's contract is one of three kinds:
 
 | Kind | When |
 |---|---|
-| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An input is gone, or its type no longer accepts what it did. An answered value is gone, or its type changed. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before (RFC 0019). A guard is new. A refusal code is new, renamed or judged in a different order. |
+| **breaking** | A call that worked may now fail or mean something else. Something exposed, to everyone or to flows, is gone or renamed. A required input is new, or an input's limits are tighter. An input is gone, or its type no longer accepts what it did. An answered value is gone, or its type changed. In a flow, a value that a part takes, or that the flow answers, comes from somewhere else than before (RFC 0019), or an input that a part took, or a part, is gone (RFC 0025). A guard is new. A refusal code is new, renamed or judged in a different order. |
 | **weakening** | A rule is gone, its level or its search bounds are lower, or the search covers fewer steps (RFC 0012). |
 | **compatible** | Anything else: something new is exposed, a value is added to an answer and moves no value in the module's own flows, a limit is looser, a refusal is gone, a rule is new or stronger. |
 

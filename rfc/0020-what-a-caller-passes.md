@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#211
 - **Amends:** RFC 0008 (one more entry in the list of what is public)
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
-  accepted 2026-12-29 (merged as PR #211)
+  accepted 2026-12-29 (merged as PR #211) ·
+  amended 2026-12-29 by RFC 0025 (a key `deprecated`)
 
 ## Summary
 

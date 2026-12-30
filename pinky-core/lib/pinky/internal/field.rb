@@ -50,15 +50,26 @@ module Pinky
         said.freeze
       end
 
-      # What is wrong with `value` for this field, as a sentence, or nil when nothing is.
-      def problem(value)
-        return "#{name} must be #{article} #{type_name}, got #{written(value)}" unless value.is_a?(type)
-        return "#{name} must be UTF-8 text, and #{not_utf8(Value.plain(value))}" if value.is_a?(String) && !Value.utf8?(value)
-        return "#{name} must be an id of #{kind}, got #{written(value)}" if kind && value.kind != kind
-        return "#{name} must be at least #{min}, got #{value}" if min && value < min
-        return "#{name} must be at most #{max}, got #{value}" if max && value > max
+      # What is wrong with `value` for this field, or nil when nothing is. It puts nothing into words, so that the prover can
+      # ask it of an unknown value.
+      def wrong(value)
+        return :type unless value.is_a?(type)
+        return :encoding if value.is_a?(String) && !Value.utf8?(value)
+        return :kind if kind && value.kind != kind
+        return :min if min && value < min
 
-        nil
+        :max if max && value > max
+      end
+
+      # The same as a sentence, or nil.
+      def problem(value)
+        case wrong(value)
+        when :type then "#{name} must be #{article} #{type_name}, got #{written(value)}"
+        when :encoding then "#{name} must be UTF-8 text, and #{not_utf8(Value.plain(value))}"
+        when :kind then "#{name} must be an id of #{kind}, got #{written(value)}"
+        when :min then "#{name} must be at least #{min}, got #{value}"
+        when :max then "#{name} must be at most #{max}, got #{value}"
+        end
       end
 
       # What to do about a text that isn't UTF-8, or nil for any other value.

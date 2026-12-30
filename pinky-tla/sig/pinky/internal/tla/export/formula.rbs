@@ -22,6 +22,7 @@ module Pinky
           JUNCTION: Integer
           OPEN: Integer
           WIDTH: Integer
+          CHARACTERS: String
           SIGNS: Hash[Symbol, String]
           OPPOSITE: Hash[String, String]
           STRIPPED: String
@@ -43,6 +44,7 @@ module Pinky
           def self.plain: (Prover::term term, Symbol characters) -> Prover::term
           def self.unknowns: (Prover::term term) -> Array[Symbol]
           def self.known: (Prover::Term::Application asked) -> String?
+          def self.compared: (Prover::term term) -> Array[Symbol]?
           def self.quoted: (String text) -> String?
           def self.not_followed: (String where) -> String
           def self.hang: (String prefix, String text) -> String

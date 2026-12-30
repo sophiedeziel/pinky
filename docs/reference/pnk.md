@@ -71,7 +71,8 @@ show that no call can break one (the proof). It needs [Z3](https://github.com/Z3
 proof's questions.
 
 **Argument:** `MODULE`, optional: the full Ruby name of one module, such as `Passes`. Without it, every module is checked.
-A module is always searched together with those that flows link it to.
+A module is always searched together with those that flows link it to. Only those modules are walked, so it can pass
+while the check of the whole app gives no answer, since code of another module [reads a file](#a-file-read-while-the-check-runs).
 
 **Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
 
@@ -262,8 +263,22 @@ once when the app loads.
 find what to call. Only an app that requires its files by hand can have one, since `Pinky.load_app` refuses such an
 `autoload` in a module.
 
+Code that no rule is about counts too: a listing, the guards of a read, a flow's `ensures`, and an operation on an
+aggregate with no rules. So `"e".unicode_normalize` or `"e".encode("UTF-16LE")` in a listing's `where` leaves no
+answer, since Ruby reads a file of its own for each the first time.
+
 **What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
-thread is still loading when the check ends.
+thread is still loading when the check ends. Nor a file that would be loaded after the point where the proof stops
+following the code, in code that no rule is about: the guards of a read or a listing, a flow's `ensures`, and an
+operation on an aggregate with no rules ([#272](https://github.com/sophiedeziel/pinky/issues/272)). One walk of such
+code follows 40,000 paths at most: past them, no rule of the check reads proved, and the reason names what has more.
+
+**Not walked there,** so a file that only this loads isn't seen: a method of a module's own, which isn't a call of
+Pinky's; an `ensures` past the point where it rescues the `Pinky::Violation` for a name that stood for two aggregates;
+and an input class's own `self.judge`.
+
+**Code there that never ends,** such as `loop {}` in a listing's `where`, never ends the check either, and nothing says
+where it is ([#251](https://github.com/sophiedeziel/pinky/issues/251)).
 
 **Where the proof stops following the code,** such as at a call that hands something to another thread, or at an error
 after an unknown number was put into words, no other rule of that check reads proved: each reads searched at most. It
@@ -273,7 +288,8 @@ proof there brings proved back.
 
 **What it doesn't see:**
 
-- **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
+- **Listings.** They change nothing, so no rule is checked against them. A `where` that raises shows only when it is
+  called.
 - **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
 **`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
