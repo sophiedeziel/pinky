@@ -547,13 +547,17 @@ class ContractComparisonTest < Minitest::Test
     assert_equal :weakening, lost.kind
     assert_match(/the file before doesn't say which kinds about was given/, lost.message)
 
-    # A hidden part that reads another aggregate than before: only the id that it takes shows it.
-    reads = lambda do |id_name|
-      look = Contract::Part.new(operation: "Street::Look", takes: [Contract::Taken.new(name: id_name, from: "Depot::Park", part: 1, answer: "about")], refusals: [])
+    # A hidden part that reads another aggregate than before: only the id that it takes shows it, by its name or its `of`.
+    reads = lambda do |id_name, of = nil|
+      look = Contract::Part.new(operation: "Street::Look", takes: [Contract::Taken.new(name: id_name, from: "Depot::Park", part: 1, answer: "about", of:)], refusals: [])
       arrive(row([], max: 9), id.([])).then { |flow| flow.with(parts: [*flow.parts, look]) }
     end
     assert_equal :weakening, only(on_the_linked(app(nil, reads.("lane_id")), app(part, reads.("road_id"), **longer))).kind
     assert_equal :shown, only(on_the_linked(app(nil, reads.("lane_id")), app(part, reads.("lane_id"), **longer))).kind
+    # storefront: an aggregate with the same short name, in a module inside this one.
+    lane = reads.("lane_id", "Street::Lane")
+    assert_equal :weakening, only(on_the_linked(app(nil, lane), app(part, reads.("lane_id", "Street::Old::Lane"), **longer))).kind
+    assert_equal :shown, only(on_the_linked(app(nil, lane), app(part, lane, **longer))).kind
   end
 
   # storefront, round 2 of #320. No flow linked the modules, so they weren't searched together.

@@ -768,12 +768,13 @@ module Pinky
 
         # Whether the files show that a search of these modules has the same kinds of aggregate on both sides: the same modules
         # are linked, with the same calls, which take and answer the ids of the same kinds. A part that only reads may be an
-        # operation that no module exposes. What it takes says which aggregate it reads: its own module's, by the name of the id.
+        # operation that no module exposes. What it takes says which aggregate it reads, by the name of the id, and by its `of`
+        # when a module inside has one with the same short name.
         def same_kinds?
           before, after = @app.map do |contracts|
             linked_modules([contracts]).sort.map do |name|
               contracts[name]&.calls&.map do |call|
-                [call.name, call.to, call.parts.to_a.map { |part| [part.operation, part.takes.map(&:name)] }, (call.inputs + call.answers).filter_map(&:of)]
+                [call.name, call.to, call.parts.to_a.map { |part| [part.operation, part.takes.map { |taken| [taken.name, taken.of] }] }, (call.inputs + call.answers).filter_map(&:of)]
               end
             end
           end
