@@ -6,6 +6,7 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # The files that `pnk check` writes in contracts/ (#29; RFC 0008, RFC 0022).
 class ContractFilesTest < Minitest::Test
@@ -25,7 +26,7 @@ class ContractFilesTest < Minitest::Test
   def teardown = FileUtils.remove_entry(@folder)
 
   def check(expected, *arguments, env: {})
-    out, status = Open3.capture2e({ "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
+    out, status = Open3.capture2e({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", *arguments, chdir: @folder)
     assert_equal expected, status.exitstatus, out
     out
   end
@@ -204,7 +205,7 @@ class ContractFilesTest < Minitest::Test
   # and covered every step is such a one, until the file has a place for what was left out (RFC 0023, #233).
   def test_a_contract_that_could_not_be_read_back_is_not_written
     write("contracts/keep.txt", "")
-    out, status = Open3.capture2e(*RUBY, "-e", <<~'RUBY', chdir: @folder)
+    out, status = Open3.capture2e(PlainRuby::ENVIRONMENT, *RUBY, "-e", <<~'RUBY', chdir: @folder)
       require "pinky-cli"
       require "pinky/internal/proof"
       require "./app.rb"

@@ -4,6 +4,7 @@ require "minitest/autorun"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "support/plain_ruby"
 
 # A file that the app's code reads for the first time during a check comes too late for what was looked at before it, so
 # the check gives no answer (#198, #229). Each case runs in a process of its own, since a second proof sees the file
@@ -390,7 +391,7 @@ class LoadedDuringCheckTest < Minitest::Test
 
   def run_in(folder, app)
     File.write(File.join(folder, "app.rb"), app)
-    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
+    out, err, status = Open3.capture3(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), File.join(folder, "app.rb"))
     assert_predicate status, :success?, err
     out.lines(chomp: true)
   end

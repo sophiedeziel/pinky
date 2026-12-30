@@ -34,6 +34,7 @@ module Pinky
             def at: (value key) -> value
             def put: (value key, value value) -> Function
             def over: (Function other) -> Function
+            def under: (Function other) -> Function
             def same?: (Function other) -> bool
           end
 

@@ -5,6 +5,7 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # `pnk export tla`, run as a person does in a copy of the ferry company's app (RFC 0016, "Exporting a slice", #178). What the
 # files say is tested in pinky-tla.
@@ -24,7 +25,7 @@ class PnkExportTest < Minitest::Test
   def files = Dir.glob("**/*.{tla,cfg}", base: @folder).sort
 
   def pnk(*arguments, libraries: LIBRARIES, env: {})
-    out, err, status = Open3.capture3(env, RbConfig.ruby, *libraries, PNK, *arguments, chdir: @folder)
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, **env }, RbConfig.ruby, *libraries, PNK, *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
@@ -64,10 +65,11 @@ class PnkExportTest < Minitest::Test
     err
   end
 
+  # Through Bundler: the gemspecs have to give pnk and pinky-tla.
   def test_it_writes_the_spec_and_its_values
-    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+    out, err, status = PlainRuby.through_bundler("pnk", "export", "tla", "Crossings::Sailing", chdir: @folder)
 
-    assert_equal [0, ""], [code, err]
+    assert_equal [0, ""], [status.exitstatus, err]
     assert_match(%r{\ACreated spec/Crossings\.tla and spec/Crossings\.cfg\..*\nNext: read spec/Crossings\.tla}, out)
     assert_equal %w[spec/Crossings.cfg spec/Crossings.tla], files
     assert_match(/\A---- MODULE Crossings ----$/, File.read(path("spec/Crossings.tla")))
