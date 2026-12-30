@@ -122,7 +122,7 @@ module Pinky
             # When every rule passes and a file can't be written, they were compared.
             return ["The check has no answer.#{created}", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
 
-            "The check passed#{to_look_at}.#{created}#{recorded}#{not_recorded}#{one_module}"
+            "The check passed#{to_look_at}.#{created}#{recorded}#{one_module}"
           end
 
           # A missing file fails nothing, since it hid nothing (RFC 0010).
@@ -139,16 +139,6 @@ module Pinky
             did = [*("created #{list(files.created)}" if files.created.any?), *("updated #{list(files.updated)}" if files.updated.any?),
                    *("removed #{list(files.removed)}, since #{files.removed.size == 1 ? "its module is" : "their modules are"} gone" if files.removed.any?)]
             " #{sentence(did.join("; "))}. #{files.stale? ? "Review what changed there, and commit" : "Commit"} #{Contract::Files::FOLDER}/ with your code."
-          end
-
-          # Until the file has a place for what a search left out (RFC 0023, #233).
-          def not_recorded
-            left = @verdict.left.to_a
-            return if left.empty?
-
-            kept = @verdict.kept.to_a
-            old = " #{list(kept)} #{kept.size == 1 ? "is" : "are"} from before, and #{kept.size == 1 ? "wasn't" : "weren't"} compared or updated." if kept.any?
-            " No contract is written for #{list(left.map(&:name))}: a call was searched in part, and a contract can't record that yet.#{old}"
           end
 
           # With MODULE, the files of the others may be out of date (storefront, #290).

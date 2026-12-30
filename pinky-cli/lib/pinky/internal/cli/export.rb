@@ -25,8 +25,8 @@ module Pinky
           refuse(files, name)
           bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
           export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:, specs: [folder, FOLDER]) }
-          write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
-          report(files, export, folder)
+          left = write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
+          report(files, export, folder, left)
         end
 
         # The aggregate's name and the folder, in either order.
@@ -128,36 +128,54 @@ module Pinky
         end
 
         # No file under the spec's name is ever deleted or written over: a person may have saved it a moment ago. So a .tla that
-        # was made before the .cfg failed stays.
+        # was made before the .cfg failed stays. Gives the texts beside them that it couldn't remove.
         def self.write(folder, files, name)
           # escape: an empty list doesn't say what it will hold.
           made = [] #: Array[String]
+          # escape: the same.
+          left = [] #: Array[String]
           FileUtils.mkdir_p(full(folder))
-          files.each { |file, text| create(file, text, made) or raise exists(file, name) }
+          files.each { |file, text| create(file, text, made, left) or raise exists(file, name) }
+          left
         rescue Failure, SystemCallError => e
           problem, next_step = e.message.split("\nNext: ", 2) if e.is_a?(Failure)
-          problem ||= "The spec can't be written: #{e.message}."
+          problem = "#{problem || "The spec can't be written: #{e.message}."}#{unremoved(left.to_a)}"
           raise Failure.new(problem, next_step || "correct that, and try again.") if made.to_a.empty?
 
           again = "correct that, then write both files elsewhere: pnk export tla #{name} --to #{free(File.basename(files.keys.fetch(0), ".*"))}."
           raise Failure.new("#{problem} This run made #{made.to_a.join(" and ")}, and left it there.", next_step || again)
         end
 
+        # What a person has to clear away, since no later run does.
+        def self.unremoved(left) = left.any? ? " This run couldn't remove #{left.join(" and ")}: remove #{left.one? ? "it" : "them"} by hand." : ""
+
         # Makes a new file, or gives false when the name is taken. The name appears with the whole text in it: the text is
-        # written beside it, under a name that no one else has, and a link is refused where there is a file already.
-        def self.create(file, text, made)
+        # written beside it, under a name that no one else has, and a link is refused where there is a file already. `left` gets the name of
+        # that text when it can't be removed, which never hides what went wrong before.
+        def self.create(file, text, made, left)
           path = full(file)
-          beside = "#{path}.#{SecureRandom.hex(8)}.new"
+          new = ".#{SecureRandom.hex(8)}.new"
+          beside = "#{path}#{new}"
           File.open(beside, File::WRONLY | File::CREAT | File::EXCL) do |io|
             io.write(text)
             io.close
             link(beside, path, file)
             made << file
           ensure
-            File.delete(beside)
+            remove(beside) or left << "#{file}#{new}"
           end
           true
         rescue Errno::EEXIST
+          false
+        end
+
+        # Whether the file is gone.
+        def self.remove(beside)
+          File.delete(beside)
+          true
+        rescue Errno::ENOENT
+          true
+        rescue SystemCallError
           false
         end
 
@@ -169,8 +187,9 @@ module Pinky
                             "write it on another disk, with --to FOLDER, then move both files here.")
         end
 
-        def self.report(files, export, folder)
+        def self.report(files, export, folder, left)
           puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours."
+          puts unremoved(left).strip if left.any?
           report_connection(files, export, folder)
           puts "In #{files.last}:", *export.untried.map { |line| "  #{line}" } if export.untried.any?
           if export.gaps.any?
@@ -187,7 +206,7 @@ module Pinky
           puts "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
           puts(*export.notes) if export.notes.any?
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :link, :report, :report_connection
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report, :report_connection
       end
     end
   end

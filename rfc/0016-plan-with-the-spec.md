@@ -13,7 +13,8 @@
   ones; revised 2026-12-28, after the leads' reviews; revised 2026-12-28, after Sophie chose one rule for how specs
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
-  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186)
+  amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
+  corrected when an export needs Java (issue #186)
 
 ## Summary
 
@@ -30,8 +31,8 @@ progress report: what is done, what is open, and what isn't built yet. Once an i
 main --ratchet` fails when a change undoes it. The ratchet also holds the rules of modules that have no spec. A refactor
 leaves the spec as it is. Most changes start from code that exists, so `pnk export tla` writes the first version of the
 behaviour from it, for the state that the change touches and no more. TLC checks a spec, so an app that has one needs
-Java for its checks, and only for them. The core of this is planned for v0.1.0. What can wait is listed under
-"Implementation".
+Java for its checks, and for an export that connects a new spec to one that is there, but never in production. The core
+of this is planned for v0.1.0. What can wait is listed under "Implementation".
 
 ## Motivation
 
@@ -959,11 +960,12 @@ checks, since no row of the code would show it. An implementing change can't tou
 
 **TLC needs Java 11 or later, and so does `pnk check` on an app with a spec,** since Pinky reads the spec with SANY,
 TLC's own parser. So Java is on the machines that check the app, such as the one that runs CI. Production never needs
-it, and an app without a spec never does.
+it, and an app without a spec never does. **`pnk export tla` needs it only to connect the new spec to one that is
+there,** since it reads that spec the same way.
 
-- **Nothing to install by hand.** Pinky uses the Java that is there. Without one, both commands stop with exit code 2,
-  and name the command that fetches one: `pnk spec --fetch-java`. It keeps a pinned version in a folder of its own,
-  after checking its fingerprint. That is a download of about 48 MB, once per machine.
+- **Nothing to install by hand.** Pinky uses the Java that is there. Without one, a command that needs it stops with
+  exit code 2, and names the command that fetches one: `pnk spec --fetch-java`. It keeps a pinned version in a folder of
+  its own, after checking its fingerprint. That is a download of about 48 MB, once per machine.
 - **TLC stops at numbers above 32 bits,** even one that nothing uses. A larger limit is a definition of its own, written
   as a product, such as `MaxKey == 67108864 * 134217728 - 1`. The `.cfg` puts a small one in its place, `MaxKey = 3`,
   for TLC only. So a shop's real amounts aren't tried on the design. They are proved on the code, and the report says so

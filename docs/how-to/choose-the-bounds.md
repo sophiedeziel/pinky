@@ -78,9 +78,8 @@ searched in part: some inputs were left out
 ```
 
 **What it means:** no run with the inputs that were tried breaks a rule. A bug that only another input shows isn't found.
-The check can still pass, so read this line even when it does. It then writes no
-[contract](../reference/pnk.md#the-contracts-it-writes) for the modules of that search, since the file can't record yet
-what was left out.
+The check can still pass, so read this line even when it does. The
+[contract](../reference/pnk.md#the-contracts-it-writes) records that the call was tried in part.
 
 **What to do:**
 

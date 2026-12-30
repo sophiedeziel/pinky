@@ -857,37 +857,120 @@ class CheckTest < Minitest::Test
     refute_match(/in part|Never seen|left out/, whole)
   end
 
-  IN_PART = "a call was searched in part, and a contract can't record that yet."
-
-  # Until the contract has a place for what a search left out (RFC 0023, #233).
-  def test_a_search_in_part_passes_and_writes_no_contract_until_every_input_is_tried
+  # RFC 0023: the file says what was left out, whether the search stopped early too or not.
+  def test_a_search_in_part_writes_its_contract_and_says_so_there
     cabins
-    said = assert_code(0, /No contract is written for Cabins: #{IN_PART}$/)
+    recorded = -> { Internal::Contract.read(read("contracts/cabins.json"), "Cabins") }
+    in_part = -> { recorded.().calls.select(&:in_part).map(&:name) }
+    said = assert_code(0, %r{Created contracts/cabins\.json and contracts/passes\.json\. Commit})
+    refute_match(/No contract/, said)
+    assert_equal [%w[reserve], false, 5, 10_000], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered, search.inputs] }]
+    assert_equal [5], recorded.().calls.find { |call| call.name == "reserve" }.inputs.map(&:given).uniq
     # Passes has a search of its own, which left nothing out.
-    assert_match(%r{Created contracts/passes\.json\. Commit}, said)
-    refute_match(/compared|bug in Pinky/, said)
-    assert_equal ["passes.json"], Dir.children(File.join(@folder, "contracts"))
+    assert Internal::Contract.read(read("contracts/passes.json"), "Passes").search.exhausted
+    refute_match(/contracts/, assert_code(0, /^The check passed/))
+
+    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
+    assert_match(/^stopped early: at 2 states/, assert_code(0, %r{Updated contracts/cabins\.json\. Review}))
+    assert_equal [%w[reserve], false, true], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.steps_covered < 5] }]
 
     write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n")
-    refute_match(/No contract/, assert_code(0, %r{Created contracts/cabins\.json\. Commit}))
-    search = Internal::Contract.read(read("contracts/cabins.json"), "Cabins").search
-    assert_equal [true, 5], [search.exhausted, search.steps_covered]
+    assert_code(0, %r{Updated contracts/cabins\.json\. Review})
+    assert_equal [[], true, 15_625], [in_part.(), *recorded.().search.then { |search| [search.exhausted, search.inputs] }]
   end
 
-  def test_a_search_in_part_leaves_an_older_contract_as_it_is
-    cabins
-    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      inputs: 15_625\n      steps: 1\n")
-    assert_code(0, %r{Created contracts/cabins\.json})
-    before = read("contracts/cabins.json")
-    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      steps: 1\n")
-    2.times { assert_code(0, %r{No contract is written for Cabins: #{IN_PART} contracts/cabins\.json is from before, and wasn't compared or updated\.$}) }
-    assert_equal before, read("contracts/cabins.json")
+  # storefront's (#320). Street's flow has a part of Depot, and only Depot has a lower inputs:, so only Depot's search leaves
+  # some out. Its rule then rests on less, and once no line of the comparison was a weakening.
+  LINKED = {
+    "app/depot.rb" => "module Depot\n  extend Pinky::Module\n  exposes :park, to: :flows\nend\n",
+    "app/depot/events.rb" => "module Depot\n  class Parked < Pinky::Event\n    field :row, Integer\n  end\nend\n",
+    "app/depot/aggregates/slot.rb" => <<~RUBY,
+      module Depot
+        class Slot < Pinky::Aggregate
+          field :row, Integer
+          invariant("a row has a number") { |slot| slot.row >= 0 }
+          evolve { creates(Parked) { |event| new(row: event.row) } }
+        end
+      end
+    RUBY
+    "app/depot/operations/park.rb" => <<~RUBY,
+      module Depot
+        class Park < Pinky::Operation
+          creates Slot
+          emits Parked
+          input { %i[row height].each { |name| field name, Integer, min: 0, max: 1 } }
+          def decide(input) = [Parked.new(row: input.row)]
+        end
+      end
+    RUBY
+    "app/street.rb" => "module Street\n  extend Pinky::Module\n  exposes :arrive\nend\n",
+    "app/street/flows/arrive.rb" => "module Street\n  class Arrive < Pinky::Flow\n    part Depot::Park\n  end\nend\n"
+  }.freeze
 
-    # Also when the search stopped early, which a contract could record: it would hide the rest.
-    write("pinky.yml", "search:\n  modules:\n    Cabins:\n      states: 2\n")
-    said = assert_code(0, /^stopped early: at 2 states/)
-    assert_match(/No contract is written for Cabins: #{IN_PART}/, said)
-    assert_equal before, read("contracts/cabins.json")
+  def test_a_module_whose_own_search_left_inputs_out_of_a_linked_call_says_so_and_a_loss_there_is_a_weakening
+    files(LINKED)
+    write("pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n  modules:\n    Depot:\n      inputs: 10\n")
+    recorded = -> { %w[Depot Street].to_h { |name| [name, Internal::Contract.read(read("contracts/#{name.downcase}.json"), name)] } }
+    assert_code(0, %r{Created .*contracts/depot\.json})
+    before = recorded.()
+    change("app/depot/operations/park.rb", "max: 1", "max: 9")
+    assert_code(0, %r{Updated contracts/depot\.json and contracts/street\.json})
+    after = recorded.()
+
+    assert_equal [true, true], [after["Street"].search.exhausted, after["Street"].calls.first.in_part.nil?]
+    assert_equal [%w[Street arrive]], after["Depot"].search.linked_in_part.map { |call| [call.module, call.name] }
+    weaker = Internal::Contract::Comparison.of_app(before, after).select { |change| change.kind == :weakening }
+    assert_equal ["Depot: search: Street.arrive"], weaker.map(&:where)
+    assert_match(/row was given 2 values, and is now given 5; height was given 2 values, and is now given 5\. No file says whether .*\.\nNext: /, weaker.first.message)
+  end
+
+  PORT = {
+    "app/port.rb" => "module Port\n  extend Pinky::Module\n  exposes :build, :hire\nend\n",
+    "app/port/events.rb" => "module Port\n  class Built < Pinky::Event\n    field :seats, Integer\n  end\n\n  class Hired < Pinky::Event; end\nend\n",
+    "app/port/aggregates/boat.rb" => <<~RUBY,
+      module Port
+        class Boat < Pinky::Aggregate
+          field :seats, Integer
+          invariant("a boat has a seat", refusal: :no_seat) { |boat| boat.seats >= 1 }
+          evolve { creates(Built) { |event| new(seats: event.seats) } }
+        end
+      end
+    RUBY
+    "app/port/aggregates/crew.rb" => "module Port\n  class Crew < Pinky::Aggregate\n    evolve { creates(Hired) { |_| new } }\n  end\nend\n",
+    "app/port/operations/build.rb" => <<~RUBY,
+      module Port
+        class Build < Pinky::Operation
+          creates Boat
+          emits Built
+          input { field :seats, Integer, min: 1, max: 5 }
+          def decide(input) = [Built.new(seats: input.seats)]
+        end
+      end
+    RUBY
+    "app/port/operations/hire.rb" => <<~RUBY
+      module Port
+        class Hire < Pinky::Operation
+          creates Crew
+          emits Hired
+          input do
+            field :for_what, Pinky::Id
+            field :hours, Integer, min: 1, max: 9
+          end
+          def decide(_input) = [Hired.new]
+        end
+      end
+    RUBY
+  }.freeze
+
+  # The file is one that `pnk check` wrote before format 2, when a boat could have 9 seats. RFC 0022: it stays readable.
+  def test_a_contract_of_format_1_is_brought_up_to_date_once_and_keeps_what_it_remembers
+    files(PORT)
+    FileUtils.mkdir_p(File.join(@folder, "contracts"))
+    write("contracts/port.json", read_support("port.format1.json"))
+    assert_code(0, %r{Updated contracts/port\.json\. Review what changed there}, "Port")
+    now = Internal::Contract.read(read("contracts/port.json"), "Port")
+    assert_equal [2, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
+    refute_match(/contracts/, assert_code(0, /^The check passed/, "Port").lines.last.sub(/The files of .*/, ""))
   end
 
   # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
@@ -975,8 +1058,8 @@ class CheckTest < Minitest::Test
     assert_match(/^searched in part: some inputs were left out\n  Desk::OpenBox: at most 100 of 225 inputs were tried from one state, where the proof called it/, said)
     assert_match(/^UNCONFIRMED: keys 1 and 2 open no box .*\n(  .*\n)*  Next: correct its decide .*: raise inputs: above 100 in pinky\.yml, since Desk::OpenBox was tried in part\.$/, said)
 
-    assert_match(/No contract is written for Desk: #{IN_PART}/, said)
-    refute_path_exists File.join(@folder, "contracts/desk.json")
+    written = Internal::Contract.read(read("contracts/desk.json"), "Desk")
+    assert_equal [%w[open_box], false], [written.calls.select(&:in_part).map(&:name), written.search.exhausted]
 
     # What Next: says to do.
     write("pinky.yml", "search:\n  steps: 2\n  inputs: 225\n")
