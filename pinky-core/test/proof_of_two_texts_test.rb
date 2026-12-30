@@ -106,4 +106,36 @@ class ProofOfTwoTextsTest < Minitest::Test
       refute(rule.call(mod.const_get(:Letter).new(**input)), name)
     end
   end
+
+  # Five texts, each compared with the next one only: what is made for one has to be made for all of them (chirp's, #304).
+  def self.chain(guard)
+    names = %i[first second third fourth last]
+    Module.new do
+      extend Pinky::Module
+      exposes :link
+      linked = const_set(:Linked, Class.new(Pinky::Event) { names.each { |name| field name, String } })
+      chain = const_set(:Chain, Class.new(Pinky::Aggregate) {
+        names.each { |name| field name, String }
+        invariant("a long chain ends blank") { |one| one.first.length != 281 || one.last.strip.empty? }
+        evolve { creates(linked) { |event| new(**names.to_h { |name| [name, event.public_send(name)] }) } }
+      })
+      const_set(:Link, Class.new(Pinky::Operation) {
+        creates chain
+        emits linked
+        input { names.each { |name| field name, String } }
+        requires("each is the next one", refusal: :broken_chain) { |input| names.each_cons(2).all? { |one, other| input.public_send(one) == input.public_send(other) } }
+        requires("the chain is allowed", refusal: :not_allowed, &guard)
+        define_method(:decide) { |input| [linked.new(**names.to_h { |name| [name, input.public_send(name)] })] }
+      })
+    end
+  end
+
+  def test_a_finding_about_a_chain_of_texts_is_played_with_one_text_for_all
+    input = assert_broken(self.class.chain(proc { |_| true }), "a long chain ends blank").input
+
+    assert_equal 1, input.values.uniq.size
+    assert_equal [281, false], [input[:last].length, input[:last].strip.empty?]
+    # Its twin asks the first one what the rule asks of the last.
+    assert_predicate claim(self.class.chain(proc { |i| i.first.strip.empty? }), "a long chain ends blank"), :proved?
+  end
 end
