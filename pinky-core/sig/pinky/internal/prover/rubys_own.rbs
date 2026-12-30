@@ -11,6 +11,7 @@ module Pinky
         SILENT: Array[Symbol]
         WORDS: Array[Symbol]
         ALIASES: Hash[Symbol, Symbol]
+        REFINEMENT: String
 
         module MixedIn : ::Module
           def ===: (Object other) -> bool

@@ -36,7 +36,6 @@ module Pinky
         @watch: Watch
 
         def self.refusal: () -> NoTranslation?
-        private def self.refused_now: () -> NoTranslation?
         # escape: the block is the app's code, with one value for each unknown.
         def self.paths: (*Symbol unknowns, ?max_paths: Integer, ?max_questions: Integer, ?looked: bool) { (*untyped) -> top } -> Array[Path]
         def initialize: (Array[Symbol] unknowns, Proc code, max_paths: Integer, max_questions: Integer, ?looked: bool) -> void

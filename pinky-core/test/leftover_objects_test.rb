@@ -95,6 +95,18 @@ class LeftoverObjectsTest < Minitest::Test
     kept.each { |what, made| assert_equal "searched an answer", ran(made, CHECK), what }
   end
 
+  # Ruby can't take away a method that the app redefined, so collecting would only cost time, at every look. With something
+  # left behind as well, it is still the answer.
+  def test_a_method_that_the_app_redefined_is_the_answer_at_once
+    { "class Integer; def abs = 7; end" => "0 Integer#abs isn't", "class String; alias long length; def length = long; end" => "0 String#length isn't",
+      "class Integer; alias same? eql?; end" => "0 Integer#same? isn't", "class Integer; def self.===(other) = super; end" => "0 Integer.=== isn't",
+      "20.times { #{MADE[:method]} }; class Integer; def abs = 7; end" => "0 Integer#abs isn't",
+      "20.times { #{MADE[:refinement]} }; class String; def strip = self; end" => "1 String#strip isn't" }.each do |change, reason|
+      assert_operator ran("eval(#{change.inspect}, TOPLEVEL_BINDING)", LOOK), :start_with?, reason
+    end
+    assert_operator ran("KEPT << #{MADE[:method]}", LOOK), :start_with?, "1 "
+  end
+
   # One that is kept isn't hidden by others that are left behind.
   def test_one_that_is_kept_among_those_left_behind_stops_the_proof
     MADE.each_value do |kept|
