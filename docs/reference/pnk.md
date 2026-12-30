@@ -6,7 +6,7 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
-| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's signatures. |
+| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
@@ -113,9 +113,60 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
 `pinky.yaml`, a module that the app doesn't have, an app with nothing to check, a machine without Z3, a file in
-`sig/pinky/` that Pinky didn't write, where it needs to write one, a link in place of the folder `sig/` or `sig/pinky/`,
-since what is behind it may be another app's, and two modules whose signatures would be in one file, such as `PDFExport`
-and `PdfExport`. That is refused with `MODULE` too, whichever two they are.
+`sig/pinky/` that Pinky didn't write, where it needs to write one, a `.json` file in `contracts/` that isn't a contract, a
+link in place of the folder `sig/`, `sig/pinky/` or `contracts/`, since what is behind it may be another app's, and two
+modules whose files would be the same, such as `PDFExport` and `PdfExport`. That is refused with `MODULE` too, whichever
+two they are.
+
+### The contracts it writes
+
+A **contract file** records what a module promises and how strongly: its calls with their limits and refusals, its rules
+with their levels, how far the search got, and more. A check that passes writes one per module, such as
+`contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the
+change. Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**A constant's value is recorded only when the code writes it out,** so that no key from the environment gets in:
+
+```ruby
+MOST_RIDES = 100
+MOST_GROUP_RIDES = MOST_RIDES * 10
+HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
+```
+
+```json
+{"name": "HELP_EMAIL", "value": "not written out in the code"},
+{"name": "MOST_GROUP_RIDES", "value": "1000"},
+{"name": "MOST_RIDES", "value": "100"}
+```
+
+- **A module should read nothing from outside,** such as an environment variable. The rule above covers constants only.
+  A field's `min:` or `max:`, a sentence and a refusal code are recorded as they are, wherever they came from.
+- **Write a constant's path on one line.** `Limits::MOST` is followed. With `MOST` on the next line, it counts as not
+  written out.
+- **A shared limit may change with no line in any contract,** when only a guard or a rule reads it from `app/limits.rb`
+  ([#313](https://github.com/sophiedeziel/pinky/issues/313)). Until that is settled, give the module a constant that
+  names it, such as `MOST_RIDES = Limits::MOST`. Its value then shows each change.
+- **Don't assign a constant on a condition,** as in `GUARDED = 5 if ENV["SK"]`. Its name is then in the file only on a
+  machine that has `SK`, so the file differs between machines. No value gets in.
+- **Keep what you don't commit out of `app/`.** A key that is written in a file there counts as written out.
+- **A changed contract fails nothing.** The last lines name the files that are new, changed or removed.
+- **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
+  [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
+  passes and writes the contract.
+- **When a call was [searched in part](#a-call-searched-in-part), the check passes and writes no contract** for the modules
+  of that search. The file can't record yet what was left out ([#233](https://github.com/sophiedeziel/pinky/issues/233)).
+  The last lines name those modules. A file that one of them has already isn't compared or updated. Raise `inputs:` until
+  every input is tried, and the contract is written.
+- **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
+  of a module that is gone.
+- **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
+  take the file of the other commit when a merge can't settle one, and run `pnk check` again.
+- **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
+- **When a file can't be written,** the exit code is 2, as for the signatures below. The same goes for a Ruby file under
+  `app/` that changed while the check ran: the check was of other code than there is now, so no contract is written. Run
+  `pnk check` again.
+- **No contract is ever half written.** A run that is killed can leave a file such as
+  `passes.json.0123456789abcdef.new`. Remove it, so that you don't commit it: Pinky never does.
 
 ### The signatures it writes
 
@@ -126,7 +177,7 @@ app declares to `sig/pinky/`, one file per module, in RBS, Ruby's format for the
 **Example:** in the app that `pnk new` creates, the first check ends with:
 
 ```text
-The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code. No contract file is written: this version of pnk doesn't write them yet.
+The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code. Created contracts/passes.json. Commit contracts/ with your code.
 ```
 
 After `field :holder, String` is added to `Pass`, every rule still passes, but the file is out of date. The check writes
@@ -148,7 +199,7 @@ Next: review the change in Problem 1, then run pnk check again.
 - **A check that finds another problem, or has no answer, writes nothing.** The report then says that the signatures weren't
   compared, so they may be out of date. Correct the other problem first.
 - **With `MODULE`,** only that module's file is compared and written, and none is removed. The files of the other modules
-  may then be out of date, and the check doesn't say so. Run `pnk check` without `MODULE` before Steep.
+  may then be out of date, and the last lines name those modules. Run `pnk check` without `MODULE` before Steep.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
 - **When a file can't be written,** such as on a full disk, the exit code is 2. If some files had changed before that, the
@@ -196,13 +247,18 @@ listed, but a break that only the file brings about, or takes away, may not be f
 
 ```text
 No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
-Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads it again while the code runs.
+Next: require lib/lazy.rb where the app loads its code, with require_relative if it's the app's own file, so that production has it too, and take out any line that loads it again while the code runs.
 ```
 
-**What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
-harmless file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a
-method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
-conversion once when the app loads.
+**What to do:** require the file where the app loads its code, so that production has it too. For a file of the app's
+own, write `require_relative "lib/lazy.rb"` at the end of `app.rb`: `require "lib/lazy.rb"` doesn't find it. A harmless
+file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a method.
+For an encoding's conversion, which is read from a path that differs from one machine to the next, do the conversion
+once when the app loads.
+
+**A file left to `autoload` counts too,** also when it holds an operation that a module exposes: the check reads it to
+find what to call. Only an app that requires its files by hand can have one, since `Pinky.load_app` refuses such an
+`autoload` in a module.
 
 **What this doesn't see:** a data file such as JSON or YAML, a text that is read and given to `eval`, and a file that a
 thread is still loading when the check ends.
@@ -218,12 +274,12 @@ proof there brings proved back.
 - **Listings.** They change nothing, so the check never runs them. A `where` that raises shows only when it is called.
 - **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
-**It writes no contract file yet,** and `--json` isn't built yet
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0010](../../rfc/0010-types.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md),
-[RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
+[RFC 0012](../../rfc/0012-search-bounds.md), [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md),
+[RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## `pnk explain [MODULE]`
 
@@ -405,3 +461,16 @@ Next: correct it, then run this again.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)
+
+## The signatures of `pinky-cli` and `pinky-tla`
+
+Both gems ship RBS signatures of their own code, and those refer to types of `pinky-core`. A type checker that loads one
+of them has to load `pinky-core` too. In a `Steepfile`:
+
+```ruby
+library "pinky-core", "pinky-cli" # and "pinky-tla", for an app with a spec
+```
+
+With `rbs`, it is `rbs -r pinky-core -r pinky-cli validate`, or `rbs -r pinky-core -r pinky-tla validate`. `-r pinky-tla`
+alone fails, and so does `-r pinky-cli`. An app needs neither gem's signatures to check its own code: the `Steepfile` that
+`pnk new` writes loads only `pinky-core`.

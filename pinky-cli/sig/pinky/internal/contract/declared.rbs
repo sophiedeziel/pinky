@@ -14,12 +14,14 @@ module Pinky
 
         VALUES: String
         NUMBERS: Array[String]
+        NOT_WRITTEN_OUT: String
 
         @module: ::Module & Pinky::Module
         @check: Check
+        @written_out: WrittenOut
         @remembered: Hash[String, Array[Field]]
 
-        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before) -> void
+        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before, ?folder: String) -> void
         def contract: () -> Contract
 
         private
