@@ -113,8 +113,8 @@ module Pinky
                    "Integer or String changed while it ran, so part of it was made before that change"
                  end
         next_step = if file
-                      "require #{file} where the app loads its code, so that production has it too, and take out any line " \
-                        "that loads it again while the code runs"
+                      "require #{file} where the app loads its code, with require_relative if it's the app's own file, so that " \
+                        "production has it too, and take out any line that loads it again while the code runs"
                     else
                       "make that change where the app loads its code, so that production has it too"
                     end

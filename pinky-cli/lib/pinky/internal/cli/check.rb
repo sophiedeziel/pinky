@@ -69,19 +69,23 @@ module Pinky
           unloaded = App.unloaded
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
           signatures = nil #: SignatureFiles?
+          # escape: the same.
+          contracts = nil #: ContractFiles?
           checks = listening do
             planned = planned(name)
             unless planned.any? { |one| one.together.any? { |mod| calls?(mod) } }
               raise Failure.new("#{name || "The app"} exposes no operation and no flow, so there is nothing to check.",
                                 "name one after exposes, in the module's file.")
             end
-            # Before the search, since it refuses a file that Pinky didn't write.
+            # Before the search, since they refuse a file that Pinky didn't write.
             signatures = SignatureFiles.new(name)
+            contracts = ContractFiles.new(name)
             results(planned)
           end
 
           verdict = Verdict.new(checks, unloaded)
           signatures&.update(verdict)
+          contracts&.update(verdict)
           puts short(Report.new(verdict).to_s)
           warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
           verdict.code
@@ -181,3 +185,4 @@ require_relative "check/calls"
 require_relative "check/verdict"
 require_relative "check/report"
 require_relative "check/signature_files"
+require_relative "check/contract_files"
