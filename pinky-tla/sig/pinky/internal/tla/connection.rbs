@@ -15,6 +15,7 @@ module Pinky
         def self.kinds: (Array[::Module & Pinky::Module] modules) -> Array[Links::Owned]
         def self.aggregates: (Array[::Module & Pinky::Module] modules) -> Array[singleton(Pinky::Aggregate)]
         def self.statuses: (Array[::Module & Pinky::Module] modules) -> Hash[Links::Owned, [String, Array[String]]]
+        def self.classes: (::Module & Pinky::Module mod) -> Array[untyped] # escape: an aggregate, an operation, a flow or anything else.
         def self.changed: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
 
         def self.touched: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
@@ -26,6 +27,7 @@ module Pinky
         def problems: (String folder) -> Array[problem]
         def unchecked: () -> Array[String]
         def remarks: () -> Array[String]
+        def asked: (String folder) -> Array[Calls::Asked]
 
         private
 

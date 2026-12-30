@@ -124,6 +124,7 @@ Moves_ensures(before, after, pass_id) == pass' = <<>>
 \* These take the place of Environment, of Init and of a postcondition.
 Environment_drops == \E pass_id \in PassIds : Drop(pass_id)
 Environment_takes == Needs!Take
+Next_takes == Operations \/ Environment \/ Needs!Take
 Starts(state) == state = <<>>
 Init_named == Starts(pass)
 Exactly(after, pass_id, rides) == after[pass_id].rides = rides

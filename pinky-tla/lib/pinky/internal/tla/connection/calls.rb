@@ -16,6 +16,9 @@ module Pinky
           end
           # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action.
           Branch = Data.define(:named, :line, :takes, :body, :kept)
+          # A call of Operations. `types` has, for each value that it takes from a constant, what the ASSUMEs say of that one, each with
+          # its line: "Int" or "STRING". Any other value is an id.
+          Asked = Data.define(:name, :line, :types)
           NEIGHBOURS = "Neighbours_change"
           OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
@@ -82,6 +85,26 @@ module Pinky
           def remarks
             problems
             @remarks.uniq
+          end
+
+          # For a spec without problems.
+          def asked
+            said = @root.assumptions.flat_map do |one|
+              number = @whole.of(one.body, @whole.root)
+              # escape: Steep takes a pair for an Array of either.
+              (@whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]).map { |part| [part, one.line] } #: Array[[Integer, Integer]]
+            end
+            lists(@whole.root).fetch("Operations").map do |branch|
+              constants = branch.takes.select { |_, set| @whole.node(set).form == :constant }
+              types = constants.transform_values do |set|
+                TYPES.flat_map do |type|
+                  wanted = @whole.number(:operator, "\\subseteq", [set, @whole.number(:operator, type)])
+                  # escape: Steep takes a pair for an Array of either.
+                  said.filter_map { |number, line| [type, line] if number == wanted } #: Array[[String, Integer]]
+                end
+              end
+              Asked.new(name: branch.named.name, line: branch.line, types:)
+            end
           end
 
           private
