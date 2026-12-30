@@ -5,6 +5,7 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "../../pinky-core/test/support/plain_ruby"
 
 # The signatures of an app (RFC 0010). Constants stay once they are defined, so each app loads in a Ruby of its own.
 class SignaturesTest < Minitest::Test
@@ -31,7 +32,7 @@ class SignaturesTest < Minitest::Test
   end
 
   def generate(before = "")
-    Open3.capture3(*RUBY, "-rpinky-cli", "-e", <<~RUBY, @folder)
+    Open3.capture3(PlainRuby::ENVIRONMENT, *RUBY, "-rpinky-cli", "-e", <<~RUBY, @folder)
       #{before}
       written = Pinky::Internal::Signatures.write(ARGV[0])
       print Marshal.dump({ **written.to_h, changed: written.changed?, stale: written.stale? })
@@ -156,5 +157,13 @@ class SignaturesTest < Minitest::Test
     refute passed
     { "operations/board.rb" => "pasengers", "flows/board_with_pass.rb" => "rides", "listings/sailings_with_room.rb" => "rides" }
       .each { |file, name| assert_match(/#{Regexp.escape(file)}:\d+:\d+: \[error\] .*does not have method `#{name}`/, out) }
+  end
+
+  def test_a_constant_that_the_module_removed_is_left_out
+    app
+    edit("app/passes.rb", "  exposes", "  GUARDED = 5\n  remove_const(:GUARDED)\n  exposes")
+    write_signatures
+
+    assert_equal File.binread("#{SUPPORT}/passes.rbs"), read("sig/pinky/passes.rbs")
   end
 end

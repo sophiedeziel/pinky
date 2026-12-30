@@ -43,7 +43,10 @@ module Pinky
           def apart?(operation) = @scope.slice.links.key?(operation) || effect(operation).after.values.any? { |tree| open?(tree) }
 
           # The definitions of an operation, written the first time that they are asked for.
-          def parts(operation) = @parts[operation] ||= write_parts(operation)
+          def parts(operation)
+            answers = (@scope.slice.links[operation]&.answers || []) - [operation.id_name]
+            @parts[operation] ||= @scope.used_for(operation)&.parts(operation, Names.short(operation), answers) || write_parts(operation)
+          end
 
           # The body of an action that changes `kind` by itself, with the names of its id and its inputs.
           def whole(operation, kind)

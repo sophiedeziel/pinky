@@ -12,10 +12,12 @@ module Pinky
           @named: Hash[Integer, String]
           @lengths: Array[Integer]
           @plain: Array[Integer]
+          @least: Hash[Integer, Integer]
           @small: Hash[Integer, Integer]?
 
           def initialize: (Names names) -> void
           def write: (Integer value, ?lengths: bool) -> String
+          def beside: (Array[Integer] plain, Array[Integer] lengths, Array[Used::Limit] limits) -> void
           def definitions: () -> Array[String]
           def small: () -> Hash[Integer, Integer]
           def replaced: () -> Array[[String, Integer]]

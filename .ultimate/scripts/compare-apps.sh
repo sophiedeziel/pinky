@@ -7,14 +7,14 @@
 #   --runs N          runs of each side (default 2, so that each goes first once).
 #   --with-printers   also check printfarm's Printers. Its one long run took 85 minutes and then crashed (#220), so raise
 #                     TIMEOUT too.
-# Env: PINKY_REPO (default ~/dev/pinky), BASE (default origin/main), APPS_DIR (default ~/dev), TIMEOUT (seconds for one
+# Env: PINKY_REPO (default ~/dev/pinky), BASE (default: where REF left origin/main, so that newer changes of main don't count as REF's), APPS_DIR (default ~/dev), TIMEOUT (seconds for one
 # check of one app, default 2400).
 # The last line is RESULT SAME (exit 0), RESULT DIFFERENT (exit 1) or RESULT FAIL: why (exit 2).
 # Not compared: which guards never refused a call, which can change from one run to the next (#235).
 set -uo pipefail
 
 repo=${PINKY_REPO:-$HOME/dev/pinky}
-base_ref=${BASE:-origin/main}
+base_ref=${BASE:-}
 apps_dir=${APPS_DIR:-$HOME/dev}
 limit=${TIMEOUT:-2400}
 short=0 runs=2 printers=0 work="" verdict=""
@@ -52,6 +52,7 @@ export PATH=/opt/homebrew/bin:$PATH
 unset BUNDLE_GEMFILE BUNDLE_APP_CONFIG RUBYOPT RUBYLIB
 command -v z3 >/dev/null || fail "no z3"
 
+[ -n "$base_ref" ] || base_ref=$(git -C "$repo" merge-base origin/main "$ref") || fail "$ref and origin/main have no common commit"
 base_sha=$(git -C "$repo" rev-parse -q --verify "$base_ref^{commit}") || fail "$repo has no commit $base_ref"
 ref_sha=$(git -C "$repo" rev-parse -q --verify "$ref^{commit}") || fail "$repo has no commit $ref"
 work=$(mktemp -d /tmp/compare-apps.XXXXXX) || fail "no temporary folder"

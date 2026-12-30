@@ -23,6 +23,7 @@ module Pinky
         when "new" then New.run(rest)
         when "check" then return Check.run(rest)
         when "explain" then return Explain.run(rest)
+        when "diff" then return Diff.run(rest)
         when "console" then Console.run(rest)
         when "export" then Export.run(rest)
         when "help", "-h", "--help" then puts USAGE
@@ -38,6 +39,7 @@ module Pinky
         pnk new NAME              Create an app with one small module.
         pnk check [MODULE]        Search and prove the app's rules, and say what was found.
         pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+        pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
         pnk console               Open a Ruby prompt with the app loaded, on an empty store.
         pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
         pnk help                  List the commands. Also -h and --help.
@@ -47,10 +49,12 @@ module Pinky
   end
 end
 
+require_relative "cli/document"
 require_relative "cli/app"
 require_relative "cli/settings"
 require_relative "cli/new"
 require_relative "cli/console"
 require_relative "cli/check"
 require_relative "cli/explain"
+require_relative "cli/diff"
 require_relative "cli/export"

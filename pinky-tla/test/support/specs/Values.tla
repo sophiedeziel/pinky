@@ -113,6 +113,133 @@ UsesUnknown == Unknown
 Deep(a) == SharedMistake(a)
 FromTwoLevels(a) == Deepest(a) + 1
 
+\* Actions, for EvaluatorWithUnknownsTest: the right ones first, and then each mistake.
+Board(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Rename(a, name) ==
+  /\ not_found:: a \in DOMAIN sailing
+  /\ blank:: ~Blank(name)
+  /\ same_name:: name /= sailing[a].name
+  /\ sailing' = [sailing EXCEPT ![a].name = name]
+  /\ UNCHANGED pass
+Sail(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Board_one_more(a, n) ==
+  /\ invalid_input:: n \in 1..21
+  /\ not_found:: a \in DOMAIN sailing
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Board_full_first(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Board_never_missing(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+\* These take the conditions of Board, and say what happens after them.
+Board_wrong_at_ten(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF n = 10 THEN 9 ELSE n)] /\ UNCHANGED pass
+Board_wrong_where_no_run_gets(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF sailing[a].capacity = 777 THEN 0 ELSE n)] /\ UNCHANGED pass
+Board_wrong_against_a_rule(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF @ > sailing[a].capacity THEN 0 ELSE n)] /\ UNCHANGED pass
+Board_every(a, n) == sailing' = [x \in DOMAIN sailing |-> [sailing[x] EXCEPT !.aboard = @ + n]] /\ UNCHANGED pass
+Board_another_too(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].aboard = 0] /\ UNCHANGED pass
+Board_one_that_may_be_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![One].aboard = 0] /\ UNCHANGED pass
+Board_and_a_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ pass' = [pass EXCEPT ![Two].rides = @ - 1]
+Board_without_a_word_on_the_boats(a, n) == UNCHANGED pass
+Board_and_no_word_of_the_others(a, n) == sailing'[a] = [sailing[a] EXCEPT !.aboard = @ + n] /\ sailing'[Two] = sailing[Two] /\ UNCHANGED pass
+Board_and_the_pass_or_three(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ pass[Two].rides = 3)
+Board_and_three_or_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (pass[Two].rides = 3 \/ UNCHANGED pass)
+Board_and_the_pass_if_not_three(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (IF pass[Two].rides = 3 THEN TRUE ELSE UNCHANGED pass)
+Board_and_the_pass_or_one_unknown(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ pass[One].rides = 3)
+Board_and_one_unknown_or_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (pass[One].rides = 3 \/ UNCHANGED pass)
+Board_and_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+\* These are wrong only for a boat that the spec names.
+Board_wrong_for_two(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = Two THEN 0 ELSE @ + n] /\ UNCHANGED pass
+Board_wrong_for_one(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = One THEN 0 ELSE @ + n] /\ UNCHANGED pass
+Board_and_the_pass_but_for_named(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ (UNCHANGED pass \/ a \in {One, Two})
+Board_right_for_two(a, n) == sailing' = [sailing EXCEPT ![a].aboard = IF a = Two THEN n + @ ELSE @ + n] /\ UNCHANGED pass
+Board_not_two(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing /\ a /= Two
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Sail_wrong_for_two(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> IF a = Two THEN 1 ELSE 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+\* These leave one field free.
+Board_any_name(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = sailing'[a].name] /\ UNCHANGED pass
+Name_after(a) == sailing'[a].name
+Board_any_name_by_another_name(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = Name_after(a)] /\ UNCHANGED pass
+Sail_any_captain(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> sailing'[a].captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Sail_any_status(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> sailing'[a].status])
+  /\ UNCHANGED pass
+Sail_at_least(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> sailing'[a].aboard, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ sailing'[a].aboard >= 0
+  /\ UNCHANGED pass
+Sail_at_most(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> sailing'[a].aboard, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ sailing'[a].aboard <= 0
+  /\ UNCHANGED pass
+Board_any_captain_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].captain = IF a = Two THEN @ ELSE sailing'[Two].captain] /\ UNCHANGED pass
+Board_any_capacity_beside(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].capacity = sailing'[Two].capacity] /\ UNCHANGED pass
+\* Another module has each of these names too, for something else.
+quiet == <<>>
+Board_quiet(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED quiet
+Board_quiet_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED shared_pass
+Board_rises_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = SharedRise(@, n)] /\ UNCHANGED pass
+Board_any_name_by_a_let(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = SharedNameAfter(a)] /\ UNCHANGED pass
+Board_any_name_by_a_parameter(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = SharedGiven(sailing'[a].name)] /\ UNCHANGED pass
+\* The code never does the second one. RFC 0016 asks only that the state after is one that the spec allows.
+Sail_or_one_more(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ (sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"]) \/ sailing' = sailing @@ (a :> [aboard |-> 1, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"]))
+  /\ UNCHANGED pass
+Board_over(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ sailing /\ UNCHANGED pass
+Board_over_another_too(a, n) == sailing' = (a :> [sailing[a] EXCEPT !.aboard = @ + n]) @@ (Two :> [sailing[Two] EXCEPT !.aboard = 0]) @@ sailing /\ UNCHANGED pass
+Board_and_no_word_of_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+Sail_with_one(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 1, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Rename_to_blank(a, name) ==
+  /\ not_found:: a \in DOMAIN sailing
+  /\ same_name:: name /= sailing[a].name
+  /\ sailing' = [sailing EXCEPT ![a].name = name]
+  /\ UNCHANGED pass
+
 \* Names that ValuesShared uses too, for a LET or a parameter of its own.
 listed == <<pass>>
 named == 50

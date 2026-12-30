@@ -4,8 +4,9 @@ module Pinky
       class Spec < Data
         attr_reader name: String
         attr_reader modules: Hash[String, Unit]
+        attr_reader left_out: Array[String]
 
-        def self.new: (name: String, modules: Hash[String, Unit]) -> instance
+        def self.new: (name: String, modules: Hash[String, Unit], left_out: Array[String]) -> instance
         def root: () -> Unit
 
         class Unit < Data

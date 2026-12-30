@@ -20,12 +20,13 @@ module Pinky
           def rules: (kind aggregate) -> String?
           def write_neighbours: (Hash[Rule, bool] levels) -> Hash[Scope::Kind, Array[Config::size]]
 
+          def hints: (kind aggregate, Field field) -> Values::Hints
+
           private
 
           def write_any: (Scope::Kind kind) -> String
           def sizes: (kind aggregate) -> Array[Config::size]
           def set: (kind aggregate, Hash[Symbol, String] fields) -> String
-          def hints: (kind aggregate, Field field) -> Values::Hints
           def kinds_of: (kind aggregate, Field field) -> Array[kind]
           def same_ids: () -> Array[Array[Scope::Origin]]
           def invariant: (Scope::Kind kind, Rule rule, Integer at) -> String

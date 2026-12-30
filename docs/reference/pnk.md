@@ -8,12 +8,12 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
+| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
 
-Only `pnk export` takes an option. `pnk diff` is coming
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+`pnk check`, `pnk explain` and `pnk diff` take [`--json`](#--json), and `pnk export` has an option of its own.
 
 ## `pnk new NAME`
 
@@ -124,7 +124,7 @@ two they are.
 A **contract file** records what a module promises and how strongly: its calls with their limits and refusals, its rules
 with their levels, how far the search got, and more. A check that passes writes one per module, such as
 `contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the
-change. Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+change. [`pnk diff`](#pnk-diff-base) compares two versions.
 
 **A constant's value is recorded only when the code writes it out,** so that no key from the environment gets in:
 
@@ -154,15 +154,19 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 - **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
   [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
   passes and writes the contract.
-- **When a call was [searched in part](#a-call-searched-in-part), the check passes and writes no contract** for the modules
-  of that search. The file can't record yet what was left out ([#233](https://github.com/sophiedeziel/pinky/issues/233)).
-  The last lines name those modules. A file that one of them has already isn't compared or updated. Raise `inputs:` until
-  every input is tried, and the contract is written.
+- **When a call was [searched in part](#a-call-searched-in-part), its contract says so:** the call has `"in_part": true`, and
+  each of its fields, except ids, has how many values it was `"given"`. The search has `"exhausted": false`. A module
+  that flows link to that call names it under `"linked_in_part"`, when its own search left inputs of it out.
+- **`"kinds"` lists the aggregates that a plain `Pinky::Id` was given ids of.** It is in the search's order, and not sorted,
+  since that order decides which inputs are tried of a call that has too many.
+- **A file that an earlier Pinky wrote is brought up to date once.** It keeps the values that it remembers.
 - **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
   of a module that is gone.
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
   take the file of the other commit when a merge can't settle one, and run `pnk check` again.
 - **Only contracts may be `.json` files there.** Another one gives exit code 2 before the search, and is left as it is.
+- **A folder in `contracts/` that can't be read** gives exit code 2 before the search. A file of a module that is gone could
+  stay in it unseen. The same goes for `sig/pinky/`.
 - **When a file can't be written,** the exit code is 2, as for the signatures below. The same goes for a Ruby file under
   `app/` that changed while the check ran: the check was of other code than there is now, so no contract is written. Run
   `pnk check` again.
@@ -204,7 +208,7 @@ Next: review the change in Problem 1, then run pnk check again.
 - **Your own files are never changed.** Pinky knows its files by their first line. Write the signatures of your own methods
   in other files in `sig/`.
 - **When a file can't be written,** such as on a full disk, the exit code is 2. If some files had changed before that, the
-  message names them.
+  message names them. It also names a `.new` file that it couldn't remove.
 - **No file is ever half written.** A run that is killed can leave one such as `passes.rbs.0123456789abcdef.new`, which you
   can remove.
 
@@ -290,7 +294,7 @@ proof there brings proved back.
   called.
 - **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
 
-**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+**For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0010](../../rfc/0010-types.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md),
@@ -333,10 +337,144 @@ count what follows, and say what `:invalid_input` is for.
 | How strongly the rules hold isn't known: time ran out, another thread got in the way, or [a file was read while the check ran](#a-file-read-while-the-check-runs). The rest is still explained. | 2 |
 
 **What it refuses,** each with exit code 2: an app that doesn't load, a mistake in `pinky.yml`, a file named
-`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3. `--json` isn't built yet
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+`pinky.yaml`, a module that the app doesn't have, an app without a module, and a machine without Z3.
+
+**For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
+
+## `pnk diff BASE`
+
+Compares the app's [contracts](#the-contracts-it-writes) with those of another commit, and sorts what changed. It reads the
+files in `contracts/` as they are in the folder, committed or not. It doesn't load the app, needs no Z3, and writes nothing.
+
+**Arguments:** a commit, or a branch or a tag that names one, such as `main` or `HEAD~1`.
+
+**Run [`pnk check`](#pnk-check-module) first.** Only a check that passes writes the contracts. If the code has changed since,
+`pnk diff` doesn't see it.
+
+**Example:** in the app that `pnk new` creates, the smallest number of rides that a call can use went from 1 to 2:
+
+```text
+Compared contracts/ with main (9dc5ec5).
+
+breaking  Passes: use_rides: the input rides had min: 1, and now has min: 2
+
+compatible  Passes: use_rides: the search now tries 3 for the input rides
+
+Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
+
+Found 1 breaking change, listed first. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+Next: make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.
+```
+
+| Kind | What it means | Exit code |
+|---|---|---|
+| `breaking` | A call that worked may now fail, or mean something else. | 1 |
+| `weakening` | A rule is gone or claims less, or the search covers less. | 1 |
+| `not judged` | It may change what a call does, and often doesn't. A person has to look. | 0, when nothing else is wrong |
+| `shown` | A constant, a field, an event or a status changed. It is never judged. | 0, when nothing else is wrong |
+| `compatible` | Anything else, such as a new call. | 0, when nothing else is wrong |
+
+- **Exit code 1 isn't a mistake in itself.** What your app promises its callers is your decision. The code lets a script ask.
+- **When `BASE` has commits that yours doesn't have,** what they added reads as gone here. The report says so, with the
+  command that compares with the last commit that both have.
+- **A module that is new or gone** is compared as all new or all gone.
+- **When a change can leave rules weaker,** the first three are named and the others counted.
+
+**What it refuses,** each with exit code 2:
+
+- a `BASE` that isn't a commit here. A clone in CI often has only the last commit: fetch the others first;
+- a range such as `main..HEAD`: `BASE` is one commit, and it is compared with the folder;
+- a `BASE` that names two things, such as a branch and a tag. The message gives their full names, such as
+  `refs/heads/v1`;
+- a folder that isn't in a Git repository, or a machine without Git. `GIT_DIR` isn't used: the repository is the one around
+  the app, also when a Git hook runs `pnk diff`;
+- no contracts in one of the two. An app that has just started with contracts can be compared from the commit that has them
+  on;
+- a contract that this version of Pinky can't read, on either side. The message names the side;
+- a folder in `contracts/` that can't be read;
+- a link in `contracts/`, on either side, or a contract that a sparse checkout leaves out;
+- a repository whose `core.bare` or `core.worktree` says that the app's folder isn't where it is.
+
+**For a program:** [`--json`](#--json).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
+[RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
+
+## `--json`
+
+`pnk check`, `pnk explain` and `pnk diff` take `--json`, before or after their argument. Each then prints one JSON document
+on one line, and nothing else on standard output. The exit code is the same as without it.
+
+**The document is provisional:** any release may change it. `format` is then a higher number.
+
+**Example:** the change above, from `pnk diff main --json`, on more lines and without its last two texts:
+
+```json
+{
+  "format": 1,
+  "command": "diff",
+  "exit_code": 1,
+  "error": null,
+  "next": "make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.",
+  "base": "main",
+  "commit": "7137cc7126e66c0618959e58c027eefc1c2928ea",
+  "moved_on": null,
+  "changes": [
+    {
+      "kind": "breaking",
+      "module": "Passes",
+      "where": "Passes: use_rides",
+      "message": "the input rides had min: 1, and now has min: 2",
+      "related": [],
+      "next": null
+    },
+    {
+      "kind": "compatible",
+      "module": "Passes",
+      "where": "Passes: use_rides",
+      "message": "the search now tries 3 for the input rides",
+      "related": [],
+      "next": null
+    }
+  ]
+}
+```
+
+**Every document starts with:**
+
+| Field | What it holds |
+|---|---|
+| `format` | The number of this format, now 1 |
+| `command` | `check`, `explain` or `diff` |
+| `exit_code` | The exit code of the command |
+| `error` | Why there is no answer, when `exit_code` is 2. Else `null` |
+| `next` | What to do, or `null`. A next step is always in a field of this name, and never inside another text |
+
+**Then, for each command:**
+
+| Command | Field | What it holds |
+|---|---|---|
+| `check` | `problems` | Each with its kind, modules, title, details, rules, message and next step. `run` has the calls that break something, as text and as data |
+| | `searches` | One for each search: its modules, its bounds, how far it got, its rules with their levels, what checks nothing (`vacuous`), what the prover found and no run confirmed (`unconfirmed`), and how many calls and paths were tried (`work`) |
+| | `this_run` | What may differ between two runs of the same code: the seconds, and the files that this run wrote |
+| `explain` | `problems` | How many problems `pnk check` finds |
+| | `modules` | Each with its calls, its machines, its rules with their levels, and its search. These are facts, without the sentences that a person gets |
+| `diff` | `base`, `commit` | `BASE` as you wrote it, and the full name of its commit |
+| | `moved_on` | `null`, unless `BASE` has commits that yours doesn't have. It then has the last commit that both have (`shared`, or `null` for none), a message and a next step |
+| | `changes` | Each change, in the order of the report. `related` has every rule that it may leave weaker, and not only three |
+| | `not_shown`, `compares` | What a comparison can't see, and what it compares. Show both beside a verdict |
+
+- **`level` is `null` when the check has no answer.** How strongly a rule holds isn't known then, which
+  isn't the same as checked at runtime only.
+- **`exhausted` is `true`** when the search reached every state within its bounds.
+- **A command that can't answer prints a document too,** also for a wrong argument or an app that doesn't load. It then has
+  only the five fields above, unless the check ran and has more to say. The words are on standard error as well.
+- **What the app prints goes to standard error,** also from a process that it starts.
+- **Read the exit code too.** When the app calls `exit!` or `exec`, there may be no document: see [Exit codes](#exit-codes).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0012](../../rfc/0012-search-bounds.md)
 
 ## `pnk console`
 
@@ -377,7 +515,8 @@ runs none of the app's calls. A person then corrects what isn't what they meant,
 | `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
 | `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
 
-**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It doesn't need Java.
+**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It needs
+Java 11 or later only when it connects the spec to another one that is there: see below.
 
 **Example,** in an app with a module `Crossings`:
 
@@ -399,8 +538,17 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
-- **Another module's operations** are replaced by `Neighbours_change`: any of its records change, each to anything that its
+- **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
+  `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
+  file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of
+  the `.cfg` names those left out. Pinky looks for the file in the folder that it writes to, and else in `spec/`.
+- **Another module without a spec** is replaced by `Neighbours_change`: any of its records change, each to anything that its
   rules allow. The comment above it says which of those rules are proved.
+- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
+  each other, or when a flow also uses records that the spec doesn't have. The command and the top of the file then say
+  `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by
+  itself. Export it again into another folder once Pinky can connect it.
+- **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
   ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
 
@@ -419,6 +567,9 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   `Crossings.tla.0123456789abcdef.new`, and then linked, so that a file saved meanwhile is never written over. A run that is killed
   can leave that other file, which you can remove;
 - a bundle without `pinky-tla`, or a machine without Z3;
+- another module's spec that it would use and can't: one that TLA+ can't read, that lacks what this spec needs, or that
+  has a form Pinky doesn't know. The message names that file, and the line when it knows it;
+- a machine without Java, when there is a spec to connect to;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
 
@@ -432,6 +583,7 @@ Lists the commands on standard output, with exit code 0. It needs no app. `pnk -
 pnk new NAME              Create an app with one small module.
 pnk check [MODULE]        Search and prove the app's rules, and say what was found.
 pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
+pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
 pnk console               Open a Ruby prompt with the app loaded, on an empty store.
 pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
 pnk help                  List the commands. Also -h and --help.
@@ -465,7 +617,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any

@@ -1,0 +1,23 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Connecting
+          @name: String
+          @modules: Array[::Module & Pinky::Module]
+          @there: Array[String]
+          @beside: Beside
+
+          def initialize: (String home, Array[::Module & Pinky::Module] modules, Array[String] there, Beside beside) -> void
+          def export: () { (Array[Used] used) -> Export } -> Export
+
+          private
+
+          def problems: (String text, Reader reader, Hash[String, Array[String]] listed) -> Array[Connection::problem]
+          def files: () -> String
+          def refuse: (Array[Connection::problem] problems) -> bot
+        end
+      end
+    end
+  end
+end

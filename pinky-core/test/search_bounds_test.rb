@@ -161,8 +161,7 @@ class SearchBoundsTest < Minitest::Test
   end
 
   def integers(bounds: Search::BOUNDS, **limits)
-    field = Pinky::Internal::Field.declare(:number, Integer, **limits)
-    Search.new([], [], bounds).__send__(:integers, field)
+    bounds.tries(Pinky::Internal::Field.declare(:number, Integer, **limits))
   end
 
   def result(steps:, states:, covered:, per_kind: 2, values: :field_limits_and_samples)
@@ -346,6 +345,14 @@ class SearchBoundsTest < Minitest::Test
 
   def test_modules_are_linked_through_others
     assert_equal [[Passes, Tours, Crossings], [Depot]], Search.linked([Passes, Depot, Tours, Crossings])
+  end
+
+  # Ruby's own flatten would make that call, to look inside the module (#310).
+  def test_a_linked_module_may_expose_a_call_named_to_ary
+    Tours.define_singleton_method(:to_ary) { raise "Pinky called to_ary" }
+    assert_equal [[Passes, Tours, Crossings], [Depot]], Search.linked([Passes, Depot, Tours, Crossings])
+  ensure
+    Tours.singleton_class.remove_method(:to_ary)
   end
 
   # Depot keeps the id of a pass, and is searched alone.

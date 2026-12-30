@@ -11,14 +11,19 @@ module Pinky
           @operations: Operations
           @actions: Actions
           @name: String
+          @notes: Array[String]
 
-          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds) -> void
+          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes) -> void
           def export: () -> Export
 
           private
 
           def write_operations: () -> void
           def branches: (Array[Slice::Flow] flows, Array[Slice::Operation] operations) -> Array[Actions::Branch]
+          def calls_of_others: () -> Array[Actions::Branch]
+          def rules_of_others: () -> Array[String]
+          def size: (String set) -> Config::size
+          def borrowed: () -> Array[Used::Borrowed]
           def write_next: (Array[Actions::Branch] own, Array[Actions::Branch] others, bool neighbours) -> void
           def any: (Array[String] branches) -> String
           def branch: (Actions::Branch branch) -> String

@@ -11,6 +11,8 @@ module Pinky
           def cfg: () -> String
           def gaps: () -> Array[_ToS]
           def untried: () -> Array[String]
+          def notes: () -> Array[String]
+          def uses: () -> Array[String]
         end
 
         def self.run: (Array[String] arguments) -> void
@@ -25,12 +27,16 @@ module Pinky
         private def self.exists: (String file, String name, ?String? alone) -> Failure
         private def self.free: (String home) -> String
         private def self.there?: (String file) -> bool
+        private def self.gone?: (String file) -> bool
         private def self.full: (String path) -> String
         private def self.written_by_pinky: () { () -> _Exported } -> _Exported
-        private def self.write: (String folder, Hash[String, String] files, String name) -> void
-        private def self.create: (String file, String text, Array[String] made) -> bool
+        private def self.write: (String folder, Hash[String, String] files, String name) -> Array[String]
+        private def self.create: (String file, String text, Array[String] made, Array[String] left) -> bool
+        private def self.unremoved: (Array[String] left) -> String
+        private def self.remove: (String beside) -> bool
         private def self.link: (String beside, String path, String file) -> void
-        private def self.report: (Array[String] files, _Exported export) -> void
+        private def self.report: (Array[String] files, _Exported export, String folder, Array[String] left) -> void
+        private def self.report_connection: (Array[String] files, _Exported export, String folder) -> void
       end
     end
   end

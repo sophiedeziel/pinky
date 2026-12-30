@@ -12,7 +12,7 @@ module Pinky
       end
 
       class Unfinished < StandardError
-        def initialize: (Exception error, Array[String] done) -> void
+        def initialize: (Exception error, Array[String] done, Array[String] left) -> void
       end
 
       @app: String
@@ -22,6 +22,8 @@ module Pinky
       def initialize: (String app, String inside, String extension) -> void
       def path: (String name) -> String
       def all: () -> Array[String]
+      def links: () -> Array[String]
+      def closed: () -> Array[String]
       def full: (String path) -> String
       def read: (String path) -> String
       def there?: (String path) -> bool
@@ -32,8 +34,10 @@ module Pinky
 
       private
 
+      def closed?: (String folder) -> bool
       def above: (String folder) -> Array[String]
       def replace: (Hash[String, String] texts, Array[String] removed) -> void
+      def remove: (String file) -> bool
     end
   end
 end

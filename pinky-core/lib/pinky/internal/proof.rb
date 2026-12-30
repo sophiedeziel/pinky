@@ -108,7 +108,7 @@ module Pinky
         end
         # A compiled extension is read without being compiled here.
         read.merge($LOADED_FEATURES - loaded)
-        [result, read.first, changed]
+        [result, read.first&.then { |file| Layout.utf8(file) }, changed]
       end
 
       # Why there is no answer after `file` was read, or with nil after Integer or String changed.
@@ -202,8 +202,9 @@ module Pinky
       def run
         @assumed = {}
         # The flows that the proof calls by itself: one search for all of them, which says what it left out (RFC 0023). With
-        # the higher limit of the two searches, so that whatever it leaves out is over the limit of both.
-        @plays = Search.new([], @exposed_flows, @search.bounds.with(inputs: [@search, @judged].map { |one| one.bounds.inputs }.max.to_i))
+        # the higher limit of the two searches, so that whatever it leaves out is over the limit of both. It is given the
+        # operations too, which it never calls: a plain id gets one value for each kind of aggregate that they have.
+        @plays = Search.new(under(@exposed, Operation), @exposed_flows, @search.bounds.with(inputs: [@search, @judged].map { |one| one.bounds.inputs }.max.to_i))
         @watch.proving(@aggregates.sum { |aggregate| writing(aggregate).sum { |o| about(aggregate).size + o.postconditions.size } })
         claims = @aggregates.flat_map do |aggregate|
           writing = writing(aggregate)

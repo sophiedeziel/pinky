@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "open3"
+require "psych"
 require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
@@ -308,12 +309,74 @@ class SettingsTest < Minitest::Test
     end
   end
 
+  # Psych is slow to load. With settings it is loaded before the check listens for files, or it would count as the app's (#243).
+  # Date is there either way (#363).
+  def test_psych_is_loaded_only_for_a_file_with_something_in_it
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      script = 'require "pinky-cli"; at_exit { puts "psych: #{$LOADED_FEATURES.any? { |file| File.basename(file) == "psych.rb" }}, #{defined?(Date)}" }; exit Pinky::Internal::CLI.run(ARGV)'
+      [[nil, false, "check"], ["", false, "check"], ["search:\n  steps: 3\n", true, "check"], ["search:\n  steps: 3\n", true, "explain"]].each do |text, loaded, command|
+        File.write(File.join(folder, "ferry/pinky.yml"), text) if text
+        out, err, status = Open3.capture3(*RUBY, "-e", script, command, chdir: File.join(folder, "ferry"))
+
+        assert_equal [0, "psych: #{loaded}, constant"], [status.exitstatus, out.lines.last.chomp], [text, command, err].inspect
+        refute_match(/it read/, out + err)
+      end
+    end
+  end
+
+  # Whatever else psych loads is loaded without it too, so that a check doesn't depend on whether there are settings. Psych
+  # reads its encodings only once it parses.
+  def test_an_app_without_settings_has_all_that_psych_loads_but_psych
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      script = <<~'RUBY'
+        require "pinky-cli"
+        Pinky::Internal::CLI::Check.load_app
+        before = $LOADED_FEATURES.dup
+        require "psych"
+        Psych.parse_stream("")
+        own, others = ($LOADED_FEATURES - before).partition { |file| file.include?("/psych/") || File.basename(file, ".*") == "psych" }
+        puts own.any?, others
+      RUBY
+
+      assert_equal ["true\n", ""], Open3.capture3(*RUBY, "-e", script, chdir: File.join(folder, "ferry")).first(2)
+    end
+  end
+
+  # storefront, on #367: the check read Ruby's file for the encoding while it ran, and had no answer.
+  def test_an_app_without_settings_may_name_an_encoding_that_psych_loads
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      file = File.join(folder, "ferry/app/passes/operations/issue.rb")
+      text = File.read(file)
+      %w[UTF-16LE UTF-16BE].each do |name|
+        File.write(file, text.sub("def decide(input) = ", "def decide(input) = Encoding.find(\"#{name}\") && "))
+        out, err, status = Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", chdir: File.join(folder, "ferry"))
+
+        assert_includes File.read(file), name
+        assert_equal 0, status.exitstatus, out + err
+      end
+    end
+  end
+
   def test_pnk_new_does_not_create_the_file
     Dir.mktmpdir do |folder|
       Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
 
       assert_path_exists File.join(folder, "ferry/app.rb")
       refute_path_exists File.join(folder, "ferry/pinky.yml")
+    end
+  end
+
+  # The second byte of \u00c9 is a control character in Latin-1, which YAML refuses (#321).
+  def test_the_file_is_read_as_utf_8_whatever_the_locale
+    Dir.mktmpdir do |folder|
+      File.write("#{folder}/pinky.yml", "# \u00c9t\u00e9\nsearch:\n  steps: 3\n")
+      code = "require 'pinky-cli'; print Pinky::Internal::CLI::Settings.read(ARGV[0], []).bounds(Kernel).steps"
+      out, status = Open3.capture2e(*RUBY, "-E", "ISO-8859-1", "-e", code, folder)
+
+      assert_equal ["3", true], [out, status.success?]
     end
   end
 end

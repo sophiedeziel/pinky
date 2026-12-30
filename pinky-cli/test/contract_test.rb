@@ -707,12 +707,294 @@ class ContractTest < Minitest::Test
 
     assert_equal [{}, true], [checked.search.left_out, checked.search.exhausted]
     assert_equal({ Scales::Weigh => 9 }, checked.proof.levels.search.left_out)
-    refute Contract.write([checked]).fetch(Scales.name).search.exhausted
+    written = Contract.write([checked]).fetch(Scales.name)
+    refute written.search.exhausted
+    assert_equal({ "pack" => nil, "weigh" => true, "lift" => nil, "note" => nil }, written.calls.to_h { |call| [call.name, call.in_part] }.slice("pack", "weigh", "lift", "note"))
+    assert_equal written, Contract.read(written.to_s, Scales.name)
+  end
+
+  # The app whose file of format 1 is in support/, with a lower limit on the seats.
+  module Port
+    class Built < Pinky::Event
+      field :seats, Integer
+    end
+
+    class Hired < Pinky::Event; end
+
+    class Boat < Pinky::Aggregate
+      field :seats, Integer
+      invariant("a boat has a seat", refusal: :no_seat) { |boat| boat.seats >= 1 }
+      evolve { creates(Built) { |event| new(seats: event.seats) } }
+    end
+
+    class Crew < Pinky::Aggregate
+      evolve { creates(Hired) { |_| new } }
+    end
+
+    class Build < Pinky::Operation
+      creates Boat
+      emits Built
+      input { field :seats, Integer, min: 1, max: 5 }
+      def decide(input) = [Built.new(seats: input.seats)]
+    end
+
+    class Hire < Pinky::Operation
+      creates Crew
+      emits Hired
+      input do
+        field :for_what, Pinky::Id
+        field :hours, Integer, min: 1, max: 9
+      end
+      def decide(_input) = [Hired.new]
+    end
+
+    extend Pinky::Module
+    exposes :build, :hire
+  end
+
+  # RFC 0023, "In the contract, and in `pnk diff`".
+  def test_the_file_says_what_was_tried_in_part_and_which_kinds_a_plain_id_was_given
+    whole = contract(Port)
+    build, hire = whole.calls
+    kinds = %w[Boat Crew].map { |kind| "#{Port.name}::#{kind}" }
+    assert_equal [10_000, true, nil, nil], [whole.search.inputs, whole.search.exhausted, build.in_part, hire.in_part]
+    assert_equal [[kinds, nil], [nil, nil]], hire.inputs.map { |input| [input.kinds, input.given] }
+
+    # From the empty system it has 8 inputs, and 12 once there is a boat.
+    part = contract(Port, bounds: BOUNDS.with(inputs: 6))
+    build, hire = part.calls
+    assert_equal [6, false, 2, 2], [part.search.inputs, part.search.exhausted, part.search.steps, part.search.steps_covered]
+    assert_equal [nil, true], [build.in_part, hire.in_part]
+    assert_equal [[kinds, nil], [nil, 4]], hire.inputs.map { |input| [input.kinds, input.given] }
+    assert_match(/"in_part": true/, part.to_s)
+    assert_equal part, Contract.read(part.to_s, Port.name)
+    # What such a file can't say.
+    { edited(part.to_s) { |held| held["search"]["exhausted"] = true } => /says that it left no input out, and a call was tried in part/,
+      edited(part.to_s) { |held| held["calls"].last["inputs"].last["given"] = 3 } => /hours was given fewer values than were tried/,
+      # storefront (#320): this once hid that the call was tried in part.
+      edited(part.to_s) { |held| held["search"]["exhausted"] = true; held["calls"].last.tap { |call| call.delete("in_part") }["inputs"].last.delete("given") } => /hire had more inputs than inputs: allows, and doesn't say/,
+      edited(part.to_s) { |held| held["calls"].last["inputs"].last["given"] = 0 } => /hours was given no value/,
+      edited(whole.to_s) { |held| held["search"]["exhausted"] = false } => /its steps say otherwise/ }.each do |text, words|
+      assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(text, Port.name) }.message)
+    end
+    refute_match(/in_part|given/, whole.to_s)
+
+    # One input a call: the values that weren't chosen aren't tried, and the file says that there were more.
+    one = contract(Port, bounds: BOUNDS.with(inputs: 1)).calls.last.inputs.last
+    assert_operator one.tried.size, :<, one.given
+  end
+
+  # A search that never makes a call was given nothing for it. Else a later file would seem to take something away.
+  def test_a_call_that_the_search_never_made_was_given_no_kinds
+    checked = check(Port)
+    coverage = checked.search.coverage.with(tried: checked.search.coverage.tried.except(Port::Hire))
+    never = Contract::Declared.new(Port, checked.with(search: checked.search.with(coverage:)), nil).contract.calls.last
+
+    assert_equal [[], []], [never.inputs[0].kinds, never.inputs[1].tried]
+  end
+
+  # A flow of one module with a part of another: they are searched together, and only Street has the call in part.
+  module Depot
+    class Parked < Pinky::Event
+      field :row, Integer
+    end
+
+    class Slot < Pinky::Aggregate
+      field :row, Integer
+      invariant("a row has a number") { |slot| slot.row >= 0 }
+      evolve { creates(Parked) { |event| new(row: event.row) } }
+    end
+
+    class Park < Pinky::Operation
+      creates Slot
+      emits Parked
+      input { %i[row height].each { |name| field name, Integer, min: 0, max: 9 } }
+      def decide(input) = [Parked.new(row: input.row)]
+    end
+
+    extend Pinky::Module
+    exposes :park, to: :flows
+  end
+
+  module Street
+    class Arrive < Pinky::Flow
+      part Depot::Park
+    end
+
+    extend Pinky::Module
+    exposes :arrive
+  end
+
+  # storefront (#320): it names the call and what this search gave it, since the other module may have a search of its own.
+  def test_a_linked_module_s_file_names_the_call_that_its_search_left_inputs_out_of
+    bounds = BOUNDS.with(inputs: 10)
+    search = Internal::Search.run(Depot, Street, bounds:)
+    checked = Contract::Check.new(modules: [Depot, Street], search:, proof: Internal::Proof.run(Depot, Street, bounds:, levels: search))
+    depot, street = Contract.write([checked]).values
+
+    assert_equal [[nil], [true]], [depot, street].map { |contract| contract.calls.map(&:in_part) }
+    assert_equal [false, false], [depot, street].map { |contract| contract.search.exhausted }
+    linked = depot.search.linked_in_part
+    assert_equal [[Street.name, "arrive"]], linked.map { |call| [call.module, call.name] }
+    assert_equal street.calls.first.inputs, linked.first.inputs
+    assert_nil street.search.linked_in_part
+    { ->(calls) { calls.clear } => /linked_in_part has no call/, ->(calls) { calls[0]["module"] = Depot.name } => /has a call of this module/,
+      ->(calls) { calls[0]["inputs"] = [] } => /has a call with no input/, ->(calls) { calls << calls[0] } => /linked_in_part has an entry twice/,
+      ->(calls) { calls[0]["inputs"].each { |input| input.merge!("tried" => [0], "given" => 1) } } => /arrive says that it was tried in part, and had no more inputs/ }.each do |edit, words|
+      broken = edited(depot.to_s) { |held| edit.(held["search"]["linked_in_part"]) }
+      assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(broken, Depot.name) }.message)
+    end
+    [depot, street].each { |contract| assert_equal contract, Contract.read(contract.to_s, contract.module) }
+
+    # storefront (#320): hand edits that can't be true, on the module's own call and on a linked one.
+    { { "given" => 11 } => /was given more values than its limits allow/, { "tried" => [] } => /was given values, and none was tried/,
+      { "tried" => [99] } => /has a tried value that its limits don't allow/ }.each do |edit, words|
+      { depot => ->(held) { held["search"]["linked_in_part"] }, street => ->(held) { held["calls"] } }.each do |contract, calls|
+        broken = edited(contract.to_s) { |held| calls.(held)[0]["inputs"][0].merge!(edit) }
+        assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(broken, contract.module) }.message)
+      end
+    end
+  end
+
+  # A search that stops inside a call has noted what it leaves out of it, and nothing that it tried. So Pinky writes this,
+  # and it is no hand edit.
+  def test_a_call_that_the_search_stopped_in_is_read_with_nothing_tried
+    bounds = BOUNDS.with(inputs: 10, states: 2)
+    search = Internal::Search.run(Depot, Street, bounds:)
+    street = Contract.write([Contract::Check.new(modules: [Street], search:, proof: Internal::Proof.run(Depot, Street, bounds:, levels: search))]).values.first
+
+    assert_equal [[[], 5], [[], 5]], street.calls.first.inputs.map { |input| [input.tried, input.given] }
+    assert_equal street, Contract.read(street.to_s, Street.name)
+  end
+
+  # The same two modules, where the call takes a plain id, so that it has more inputs once more exists.
+  module Quay
+    class Moored < Pinky::Event
+      field :row, Integer
+    end
+
+    class Berth < Pinky::Aggregate
+      field :row, Integer
+      invariant("a berth has a number") { |berth| berth.row >= 0 }
+      evolve { creates(Moored) { |event| new(row: event.row) } }
+    end
+
+    class Moor < Pinky::Operation
+      creates Berth
+      emits Moored
+      input do
+        field :row, Integer, min: 0, max: 9
+        field :about, Pinky::Id
+      end
+      def decide(input) = [Moored.new(row: input.row)]
+    end
+
+    extend Pinky::Module
+    exposes :moor, to: :flows
+  end
+
+  module River
+    class Land < Pinky::Flow
+      part Quay::Moor
+    end
+
+    extend Pinky::Module
+    exposes :land
+  end
+
+  # The contracts of both, when only Quay has a lower inputs:, so that each has a search of its own.
+  def quay_and_river(**bounds)
+    { Quay => 5, River => 10_000 }.flat_map do |mod, inputs|
+      bounded = Internal::Search::BOUNDS.with(inputs:, **bounds)
+      search = Internal::Search.run(Quay, River, bounds: bounded)
+      Contract.write([Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(Quay, River, bounds: bounded, levels: search))]).to_a
+    end.to_h
+  end
+
+  # Modules inside a module, as an app that loads its own files may have (RFC 0022).
+  module Harbour
+    module Pier
+      class Tied < Pinky::Event
+        field :row, Integer
+      end
+
+      class Ring < Pinky::Aggregate
+        field :row, Integer
+        evolve { creates(Tied) { |event| new(row: event.row) } }
+      end
+
+      class Tie < Pinky::Operation
+        creates Ring
+        emits Tied
+        input { %i[row height].each { |name| field name, Integer, min: 0, max: 9 } }
+        def decide(input) = [Tied.new(row: input.row)]
+      end
+
+      extend Pinky::Module
+      exposes :tie, to: :flows
+    end
+
+    module Lane
+      class ComeIn < Pinky::Flow
+        part Pier::Tie
+      end
+
+      extend Pinky::Module
+      exposes :come_in
+    end
+  end
+
+  def test_a_linked_call_of_a_module_inside_another_one
+    modules = [Harbour::Pier, Harbour::Lane]
+    before, after = [100, 10].map do |inputs|
+      modules.zip([inputs, 10_000]).flat_map do |mod, limit|
+        bounds = BOUNDS.with(inputs: limit)
+        search = Internal::Search.run(*modules, bounds:)
+        Contract.write([Contract::Check.new(modules: [mod], search:, proof: Internal::Proof.run(*modules, bounds:, levels: search))]).to_a
+      end.to_h
+    end
+    pier = after.fetch(Harbour::Pier.name)
+
+    assert_equal [[Harbour::Lane.name, "come_in"]], pier.search.linked_in_part.map { |call| [call.module, call.name] }
+    assert_equal pier, Contract.read(pier.to_s, pier.module)
+    # The other module's file is found by that name: it says that the call is no other than before.
+    said = Contract::Comparison.of_app(before, after).select { |change| change.where == "#{pier.module}: search: #{Harbour::Lane.name}.come_in" }
+    assert_equal [:shown], said.map(&:kind)
+    assert_match(/It has the same fields, with as many values/, said.first.message)
+  end
+
+  # RFC 0023: a higher bound alone loses no run. Here with what real searches write, for a call of a linked module.
+  def test_a_linked_call_that_only_a_higher_bound_takes_over_the_limit_is_no_weakening
+    { { steps: 1, per_kind: 2 } => { steps: 2, per_kind: 2 }, { steps: 3, per_kind: 1 } => { steps: 3, per_kind: 2 } }.each do |lower, higher|
+      before, after = quay_and_river(**lower), quay_and_river(**higher)
+      assert_equal [nil, [[River.name, "land"]]], [before, after].map { |app| app.fetch(Quay.name).search.linked_in_part&.map { |call| [call.module, call.name] } }
+      assert_equal ["#{Quay.name}::Berth"], after.fetch(Quay.name).search.linked_in_part.first.inputs.last.kinds
+
+      changes = Contract::Comparison.of_app(before, after)
+      assert_empty changes.select { |change| change.kind == :weakening }.map(&:message)
+      assert_includes changes.map { |change| [change.kind, change.where] }, [:shown, "#{Quay.name}: search: #{River.name}.land"]
+    end
+  end
+
+  # The file as #298 writes it (format 1): what it remembers isn't lost, and the new one is of format 2.
+  def test_a_file_of_format_1_gives_the_values_it_remembers
+    old = File.read("#{SUPPORT}/port.format1.json").gsub(/"Port(?=[":])/, "\"#{Port.name}")
+    assert_equal 1, Contract.read(old, Port.name).format
+
+    # With the bounds that the file has.
+    bounds = Internal::Search::BOUNDS
+    now = contract(Port, bounds:, before: { Port.name => old })
+    assert_equal [2, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
+    # And a file of format 2 goes on remembering.
+    assert_equal [8, 9], contract(Port, bounds:, before: { Port.name => now.to_s }).calls.first.inputs.first.not_allowed
+
+    changes = Contract::Comparison.new(Contract.read(old, Port.name), now).changes
+    assert_empty changes.select { |change| change.kind == :weakening }
   end
 
   def test_the_bounds_and_the_steps_covered_of_a_search_that_stopped
     whole = contract(Shop).search
-    assert_equal [2, 1, 200_000, "field_limits_and_samples", true, 2], whole.deconstruct_keys(nil).values
+    assert_equal [2, 1, 200_000, 10_000, "field_limits_and_samples", true, 2, nil], whole.deconstruct_keys(nil).values
 
     stopped = contract(Doors, bounds: BOUNDS.with(steps: 3, states: 2)).search
     assert_equal [2, false], [stopped.states, stopped.exhausted]
@@ -817,10 +1099,13 @@ class ContractTest < Minitest::Test
   # The kinds of change from one module's contract to another's, as if it were the same module at a later time. A finding
   # stops neither: these modules are only about what a call is refused with.
   def compared(before, after)
-    was, now = [before, after].map { |mod| Contract::Declared.new(mod, check(mod), nil).contract }
+    was, now = [before, after].map { |mod| declared(mod) }
     text = now.to_s.gsub("#{after.name}::", "#{before.name}::").sub("\"#{after.name}\"", "\"#{before.name}\"")
     Contract::Comparison.new(was, Contract.read(text, before.name)).changes
   end
+
+  # Each module is checked once in a test, which compares it in both directions. Never kept for another test.
+  def declared(mod) = (@declared ||= {})[mod] ||= Contract::Declared.new(mod, check(mod), nil).contract
 
   def codes(*modules, &call) = modules.map { |mod| Pinky.from_empty { call.call(mod).refusal&.code } }
   def breaking?(changes) = changes.any? { |change| change.kind == :breaking }
@@ -1011,18 +1296,119 @@ class ContractTest < Minitest::Test
     assert(breaking(ShutLock, LockShut).any? { |message| message.include?("changed places") })
   end
 
+  # RFC 0025's table: a crossing of 3 with the tip, 5 in all. `takes` are the inputs of Sell, with the flow's name for each.
+  # The ticket costs the first of them.
+  def self.selling(takes, stamped: false)
+    Module.new do
+      sold = const_set(:Sold, Class.new(Pinky::Event) { field :cost, Integer })
+      noted = const_set(:Noted, Class.new(Pinky::Event) { field :fare, Integer; field :total, Integer })
+      ticket = const_set(:Ticket, Class.new(Pinky::Aggregate) { field :cost, Integer; evolve { creates(sold) { |event| new(cost: event.cost) } } })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      stamp = const_set(:Seal, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      const_set(:WriteReceipt, Class.new(Pinky::Operation) {
+        creates note
+        emits noted
+        input { field :fare, Integer; field :total, Integer }
+        define_method(:decide) { |input| [noted.new(fare: input.fare, total: input.total)] }
+      })
+      const_set(:Stamp, Class.new(Pinky::Operation) {
+        creates stamp
+        emits noted
+        define_method(:decide) { |_input| [noted.new(fare: 0, total: 0)] }
+      })
+      const_set(:Sell, Class.new(Pinky::Operation) {
+        creates ticket
+        emits sold
+        input { takes.each_key { |name| field name, Integer } }
+        define_method(:decide) { |input| [sold.new(cost: input.public_send(takes.keys.first))] }
+      })
+      const_set(:Show, Class.new(Pinky::Operation) { reads ticket; answers :cost })
+      receipt, sell, seal = %i[WriteReceipt Sell Stamp].map { |name| const_get(name) }
+      const_set(:SellCrossing, Class.new(Pinky::Flow) { part receipt; part sell, **takes; part seal if stamped })
+      extend Pinky::Module
+      exposes :sell_crossing, :show
+    end
+  end
+
+  Cents, Price, PriceOfTotal = selling({ cents: :fare }), selling({ price: :fare }), selling({ price: :total })
+  CentsAndTip, Tip, Stamped = selling({ cents: :fare, tip: :total }), selling({ tip: :total }), selling({ cents: :fare }, stamped: true)
+
+  # #263: a name that is gone can hide a value that moved, so it is breaking, and so is a part that is gone.
+  def test_what_is_gone_from_a_flow_breaks_whatever_is_new_beside_it
+    cost = ->(mod) { mod.show(ticket_id: mod.sell_crossing(fare: 3, total: 5).value[:ticket_id]).value[:cost] }
+    { [Cents, Price] => [3, 3, "cents"], [Cents, PriceOfTotal] => [3, 5, "cents"], [CentsAndTip, Tip] => [3, 5, "cents"], [CentsAndTip, Cents] => [3, 3, "tip"] }
+      .each do |(before, after), (was, now, gone)|
+        assert_equal [was, now], [cost[before], cost[after]]
+        assert(breaking(before, after).any? { |message| message.include?("Sell no longer takes #{gone}, which came from") }, "#{before} to #{after}")
+      end
+    assert_equal [3, 3], [cost[Stamped], cost[Cents]]
+    assert(breaking(Stamped, Cents).any? { |message| message.match?(/\Aits part .+::Stamp is gone\z/) })
+
+    # What is only new isn't.
+    assert_empty breaking(Cents, CentsAndTip)
+    assert_empty breaking(Cents, Stamped)
+  end
+
+  # A call that both holds and takes, then one that only holds. Both act on one item, so no input and no answer tells them apart.
+  def self.reserving(kind)
+    Module.new do
+      added = const_set(:Added, Class.new(Pinky::Event))
+      held, taken = %i[HeldUp TakenOut].map { |name| const_set(name, Class.new(Pinky::Event) { field :count, Integer }) }
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :held, Integer
+        field :taken, Integer
+        evolve do
+          creates(added) { |_| new(held: 0, taken: 0) }
+          on(held) { |state, event| state.with(held: state.held + event.count) }
+          on(taken) { |state, event| state.with(taken: state.taken + event.count) }
+        end
+      })
+      acting = ->(event) {
+        Class.new(Pinky::Operation) {
+          changes item
+          emits event
+          input { field :count, Integer }
+          define_method(:decide) { |_item, input| [event.new(count: input.count)] }
+        }
+      }
+      const_set(:Add, Class.new(Pinky::Operation) { creates item; emits added; define_method(:decide) { |_input| [added.new] } })
+      const_set(:Show, Class.new(Pinky::Operation) { reads item; answers :held, :taken })
+      hold, take = const_set(:Hold, acting[held]), const_set(:Take, acting[taken])
+      const_set(:Reserve, kind == :flow ? Class.new(Pinky::Flow) { part hold; part take } : acting[held])
+      extend Pinky::Module
+      exposes :add, :reserve, :show
+    end
+  end
+
+  ReserveFlow, ReserveOperation = reserving(:flow), reserving(:operation)
+
+  # Found by storefront (#323): the same call no longer takes.
+  def test_a_flow_that_becomes_an_operation_breaks_and_the_other_way_is_not_judged
+    left = [ReserveFlow, ReserveOperation].map do |mod|
+      id = mod.add.value[:item_id]
+      mod.reserve(item_id: id, count: 3)
+      mod.show(item_id: id).value
+    end
+    assert_equal [{ held: 3, taken: 3 }, { held: 3, taken: 0 }], left
+
+    assert_equal %w[Hold Take], breaking(ReserveFlow, ReserveOperation).filter_map { |message| message[/\Aits part .+::(\w+) is gone\z/, 1] }
+    assert_empty breaking(ReserveOperation, ReserveFlow)
+    assert_equal %i[not_judged], compared(ReserveOperation, ReserveFlow).map(&:kind) - %i[shown compatible]
+  end
+
   # The part is the same, and another of its answers is used.
   def test_a_value_that_comes_from_another_answer_of_the_same_part_breaks
     assert_equal [nil, :invalid_input], [ShipAlone, OtherRate].map { |mod| run_code(mod, rate: 7, other: 2) }
     assert(breaking(ShipAlone, OtherRate).any? { |message| message.match?(/Ship takes rate from what .* answers as other, and it came from what .* answers as rate/) })
   end
 
-  # RFC 0019 names this gap: what comes from the renamed part reads as moved, although a call does the same.
+  # RFC 0025: a part that is gone is breaking. What comes from the renamed part reads as moved too, although a call does the same.
   def test_a_part_whose_operation_is_renamed_is_one_gone_and_one_new
     assert_equal [[7, 1], [7, 1]], [kept(MerchantAndRate, units: 1), kept(Renamed, units: 1)]
     changes = compared(MerchantAndRate, Renamed)
 
     assert_includes changes.select { |change| change.kind == :not_judged }.map(&:message).join, "its parts were"
+    assert(breaking(MerchantAndRate, Renamed).any? { |message| message.match?(/\Aits part .+ is gone\z/) })
     assert_equal ["order_id"], breaking(MerchantAndRate, Renamed).filter_map { |message| message[/\Ait answers (\w+) from/, 1] }
   end
 
@@ -1035,7 +1421,9 @@ class ContractTest < Minitest::Test
     [seven, eleven].each { |call| assert_equal %i[units units], codes(PartOverUnitsOver, PartUnitsOver, &call) }
     assert_equal %i[compatible], compared(PartOverUnitsOver, PartUnitsOver).map(&:kind).uniq
 
-    assert_empty compared(PartUnitsOverOver, PartUnitsOverOver)
+    # Checked twice here: a second check in one process gives the same contract.
+    again = Contract::Declared.new(PartUnitsOverOver, check(PartUnitsOverOver), nil).contract
+    assert_empty Contract::Comparison.new(declared(PartUnitsOverOver), Contract.read(again.to_s, PartUnitsOverOver.name)).changes
     assert breaking?(compared(PartOverUnitsOver, PartUnitsOverOver))
   end
 
@@ -1133,20 +1521,27 @@ class ContractTest < Minitest::Test
     {
       "" => //, "<<<<<<< HEAD\n#{text}" => //, text[0, text.size / 2] => //, "[]" => /the file isn't an object/, "\xFF" => /UTF-8/,
       edited(text) { |held| held["module"] = "Other" } => /of the module Other/, edited(text) { |held| held.delete("rules") } => /rules isn't a list/,
-      edited(text) { |held| held["format"] = 2 } => /format 2,/, edited(text) { |held| held.delete("format") } => /format nil/,
-      text.sub('"format": 1', '"format": 1.0') => /format 1.0,/,
+      edited(text) { |held| held["format"] = 3 } => /format 3,.* reads 1 and 2\./, edited(text) { |held| held.delete("format") } => /format nil/,
+      text.sub('"format": 2', '"format": 2.0') => /format 2.0,/,
       edited(text) { |held| held["spec"] = {} } => /has spec/, checkout.() { |call| call["cost"] = 1 } => /has cost/,
       edited(text) { |held| held["rules"][0].delete("level") } => /level is missing/,
       edited(text) { |held| held["rules"] *= 2 } => /rules has an entry twice/, edited(text) { |held| held["calls"] *= 2 } => /calls has an entry twice/,
       units.() { |input| input["min"] = "1" } => /min isn't a whole number/, units.() { |input| input["min"] = nil } => /min isn't a whole number/,
       units.() { |input| input["min"] = 11 } => /min: above its max:/, units.() { |input| input.delete("tried") } => /doesn't say what was tried/,
       units.() { |input| input["tried"] = [1, "a"] } => /isn't Integer/, units.() { |input| input["not_allowed"] = ["a"] } => /isn't Integer/,
-      units.() { |input| input["not_allowed"] = [3] } => /its limits allow/,
+      units.() { |input| input["not_allowed"] = [3] } => /its limits allow/, units.() { |input| input["tried"] = [99] } => /a tried value that its limits don't allow/,
       checkout.() { |call| call["inputs"][0]["tried"] = [1] } => /has tried/,
       edited(text) { |held| held["calls"].find { |call| call["name"] == "place" }["inputs"][0]["tried"] = [1] } => /has tried/,
       edited(text) { |held| held["rules"][0]["level"] = "runtime" } => /doesn't say that the app accepts it/,
       edited(text) { |held| held["rules"][0]["accept"] = "searched" } => /doesn't say why/,
-      edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"]["exhausted"] = false } => /say otherwise/,
+      edited(text) { |held| held["search"]["steps_covered"] = 9 } => /covers 9 steps of 2/, edited(text) { |held| held["search"].merge!("exhausted" => false, "steps_covered" => 2, "steps" => 2) && held["format"] = 1 } => /has inputs/,
+      edited(text) { |held| held["search"].delete("inputs") } => /inputs is missing/,
+      checkout.() { |call| call["in_part"] = false } => /in_part isn't true/, checkout.() { |call| call["in_part"] = true } => /doesn't say how many values it was given/,
+      units.() { |input| input["given"] = 5 } => /has given/,
+      # storefront (#320): bounds that no settings file can have, and a call in part with nothing to leave out.
+      **%w[steps per_kind states inputs].to_h { |name| [edited(text) { |held| held["search"][name] = 0 }, /#{name} is below 1|covers 2 steps of 0/] },
+      edited(text) { |held| held["search"]["steps_covered"] = -1 } => /steps_covered is below 0/,
+      checkout.() { |call| call.replace(call.to_a.insert(3, ["in_part", true]).to_h.merge("inputs" => [], "parts" => [], "refusals" => ["invalid_input"])) } => /has no input/,
       taken.(from: "caller", input: "nothing") => /the flow doesn't have/,
       taken.(from: lookup, part: 9, answer: "merchant") => /isn't part 9/, taken.(from: "ContractTest::Shop::Place", part: 2, answer: "order_id") => /before it/,
       taken.(from: lookup, part: 1, answer: "rate") => /doesn't answer it/, taken.(from: lookup, part: 1, answer: "merchant", min: 2, max: 1) => /min: above its max:/,

@@ -10,9 +10,14 @@ module Pinky
           TYPES = { "Integer" => "a whole number", "String" => "a text", "Pinky::Id" => "an id" }.freeze
           # Every call can refuse with it, so it is said once for a module.
           INVALID = ":invalid_input is for an input that is missing, unknown, of another type, past its limits, or a text that isn't valid UTF-8."
-          # A guard as it is told: what has to hold, and what a caller gets when it doesn't.
-          Told = Data.define(:code, :condition, :next)
-          private_constant :TYPES, :INVALID, :Told
+          # What a call is refused with: the code, what has to hold, and what a caller is told to do. `missing` is what isn't
+          # there, in words, for :not_found.
+          Refusal = Data.define(:code, :conditions, :next, :missing) do
+            # @implements Refusal
+
+            def initialize(code:, conditions: [], next: nil, missing: nil) = super
+          end
+          private_constant :TYPES, :INVALID, :Refusal
 
           def initialize(mod, check)
             @module = mod
@@ -22,6 +27,14 @@ module Pinky
           end
 
           def to_s = [title, *calls("everyone"), *calls("flows"), *statuses, *rules].join("\n\n")
+
+          # The same facts as data, for --json.
+          def to_h
+            {
+              module: @module.name, calls: @contract.calls.map { |call| described(call) }, machines:,
+              rules: own_rules.map { |rule| Check::Facts.rule(@check, rule, rule.pass?) }, search: Check::Facts.search(@check)
+            }
+          end
 
           private
 
@@ -55,9 +68,42 @@ module Pinky
             [to == "everyone" ? "What anyone can call:" : "What only a flow can use:", *calls.map { |call| indented(call(call), 1) }]
           end
 
+          # escape: a module says what a name stands for in a private method, as its calls do.
+          def called(call) = (_ = @module).__send__(:_operation, call.name.to_sym)
+
+          def described(call)
+            called = called(call)
+            # escape: Steep doesn't narrow the union by the comparisons. This is nil when the call isn't one.
+            operation = (called < Operation ? called : nil) #: singleton(Operation)?
+            # escape: the same.
+            flow = (called < Flow ? called : nil) #: singleton(Flow)?
+            # escape: the same.
+            listing = (called < Listing ? called : nil) #: singleton(Listing)?
+            {
+              name: call.name, kind: call.kind, to: call.to, verb: operation&.verb, aggregate: (operation || listing)&.aggregate,
+              inputs: call.inputs.map { |input| { name: input.name, type: input.type, of: input.of, min: input.min, max: input.max } },
+              answers: call.answers.each_with_index.map { |answer, at| { name: answer.name, type: answer.type, of: answer.of, from: from(call.answered&.fetch(at)) } },
+              parts: (flow&.parts || []).zip(call.parts || []).filter_map { |part, recorded| part(recorded, part.operation) if recorded },
+              refusals: all_refusals(call, called).map { |part, refusal| { part:, code: refusal.code, unless: refusal.conditions, next: refusal.next } }
+            }
+          end
+
+          def part(recorded, operation)
+            { operation:, verb: operation.verb, aggregate: operation.aggregate, takes: recorded.takes.map { |taken| { name: taken.name, from: from(taken) } } }
+          end
+
+          # The caller's input, or the answer of an earlier part, by its place from 1. Nil outside a flow.
+          def from(taken) = taken && { input: taken.input, part: taken.part, answer: taken.answer }
+
+          def machines
+            @contract.aggregates.filter_map do |aggregate|
+              machine = aggregate.machine or next
+              { aggregate: aggregate.name, name: machine.name, moves: machine.moves.map { |move| { event: move.event, from: move.from, to: move.to } } }
+            end
+          end
+
           def call(call)
-            # escape: a module says what a name stands for in a private method, as its calls do.
-            called = (_ = @module).__send__(:_operation, call.name.to_sym)
+            called = called(call)
             lines = ["#{@module.name}.#{call.name}#{"(#{call.inputs.map { |input| "#{input.name}:" }.join(", ")})" if call.inputs.any?}: #{does(called)}"]
             lines += call.inputs.map { |input| "  #{input.name}: #{typed(input)}" }
             lines += parts(call, called) + answers(call, called)
@@ -117,33 +163,48 @@ module Pinky
           # In the order a call is judged. A flow's own input comes first, then what each part can refuse. Which of those an
           # earlier part rules out isn't worked out: the contract lists them all, and the two must not disagree.
           def refusals(call, called)
-            return ["  It refuses:", "    :invalid_input"] if called < Listing
+            own, parts = all_refusals(call, called).partition { |part, _| part.nil? }
+            order = ", in this order" if !(called < Flow) && call.refusals.size > 1
+            said = "  Each part's refusals, in this order. An earlier part may already rule some of them out:"
+            ["  It refuses#{order}:", *own.map { |_, refusal| indented(refused(refusal), 2) }, *(parts.any? ? [said] : []),
+             *parts.map { |part, refusal| indented("part #{part}: #{refused(refusal)}", 2) }]
+          end
+
+          # Each with the place of the part that refuses, or nil for the call itself.
+          def all_refusals(call, called)
+            invalid = Refusal.new(code: :invalid_input)
+            return [[nil, invalid]] if called < Listing
             if called < Operation
               own = called.verb == :creates ? ["invalid_input"] : %w[invalid_input not_found]
-              return ["  It refuses#{", in this order" if call.refusals.size > 1}:", *refused(called, own).map { |line| indented(line, 2) }]
+              return of_operation(called, own).map { |refusal| [nil, refusal] }
             end
 
-            parts = call.parts || []
             # escape: Steep doesn't narrow the union by the comparisons.
             flow = _ = called #: singleton(Flow)
-            told = flow.parts.zip(parts).each_with_index.flat_map do |(part, recorded), at|
+            told = flow.parts.zip(call.parts || []).each_with_index.flat_map do |(part, recorded), at|
               own = (recorded&.refusals || []) & %w[invalid_input not_found]
-              refused(part.operation, own).map { |line| indented("part #{at + 1}: #{line}", 2) }
+              of_operation(part.operation, own).map { |refusal| [at + 1, refusal] }
             end
-            said = "  Each part's refusals, in this order. An earlier part may already rule some of them out:"
-            ["  It refuses:", "    :invalid_input", *(said if told.any?), *told]
+            [[nil, invalid], *told]
+          end
+
+          def refused(refusal)
+            return ":#{refusal.code} when there is no such #{refusal.missing}" if refusal.missing
+
+            ":#{refusal.code}#{" unless #{refusal.conditions.join(", and ")}" if refusal.conditions.any?}#{advice(refusal.next)}"
           end
 
           # What an operation refuses: `own` are Pinky's codes that it can give here, and then come its guards.
-          def refused(operation, own)
+          def of_operation(operation, own)
             # What a call is really given, so that the two can't differ.
             gives = Transition.new(operation)
-            pinkys = own.map { |code| code == "not_found" ? ":not_found when there is no such #{Names.words(operation.aggregate)}" : ":invalid_input" }
-            guards = [*status_guard(operation), *operation.guards.map { |guard| Told.new(code: guard.refusal, condition: guard.sentence, next: gives.refusal(guard).next) }]
+            kind = Names.words(operation.aggregate)
+            pinkys = own.map { |code| code == "not_found" ? Refusal.new(code: :not_found, conditions: ["the #{kind} exists"], missing: kind) : Refusal.new(code: :invalid_input) }
+            guards = [*status_guard(operation), *operation.guards.map { |guard| Refusal.new(code: guard.refusal, conditions: [guard.sentence], next: gives.refusal(guard).next) }]
             # Two in a row that a caller can't tell apart are one line. Any other one between them keeps them apart: it comes
             # before the second.
             told = guards.chunk_while { |one, other| [one.code, one.next] == [other.code, other.next] }.map do |same|
-              ":#{same.fetch(0).code} unless #{same.map(&:condition).join(", and ")}#{advice(same.fetch(0).next)}"
+              same.fetch(0).with(conditions: same.flat_map(&:conditions))
             end
             [*pinkys, *told]
           end
@@ -157,7 +218,7 @@ module Pinky
             return [] if allowed == machine.statuses
 
             code, next_step = machine.refusal_for(operation.emits.fetch(0))
-            [Told.new(code:, condition: "the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}", next: next_step)]
+            [Refusal.new(code:, conditions: ["the #{machine.name} of the #{Names.words(operation.aggregate)} is #{allowed.join(" or ")}"], next: next_step)]
           end
 
           def advice(text) = text ? "\n  Next: #{text}" : ""
@@ -193,7 +254,7 @@ module Pinky
 
           def strength(rule)
             case rule.level
-            when :proved then "Proved: no call can break these, whatever the state and the input."
+            when :proved then "Proved: no call can break these, whatever the state and the input. This trusts that the app's code reads nothing from outside, such as the clock."
             when :searched then "#{rule.words[0].to_s.upcase}#{rule.words[1..]}. No run broke these. A longer run, or another value, still might."
             when :runtime then "Checked at runtime only: a call that would break one of these raises an error, and stores nothing."
             else "#{rule.words}."

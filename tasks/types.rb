@@ -11,7 +11,7 @@ class Types
   end
 
   def check
-    problems = stale + unexplained
+    problems = stale + unexplained + not_standard
     abort "#{problems.join("\n")}\nNext: correct the signatures in #{@library}/sig, or write # escape: and the reason." if problems.any?
 
     puts "#{@library}: #{escapes.size} escapes, each with a reason (#{by_place})."
@@ -45,6 +45,16 @@ class Types
   end
 
   def unexplained = escapes.reject(&:last).map { |file, line, _| "#{file}:#{line}: an escape with no reason" }
+
+  # rbs collection takes each name in sig/manifest.yaml for a library whose signatures come with rbs. An app that has no other
+  # source for one can't load any of ours (#288).
+  def not_standard
+    require "rbs"
+    require "yaml"
+    names = YAML.load_file("#{@library}/sig/manifest.yaml").fetch("dependencies").map { |one| one.fetch("name") }
+    names.reject { |name| RBS::EnvironmentLoader::DEFAULT_CORE_ROOT.parent.join("stdlib", name).directory? }
+         .map { |name| "#{@library}/sig/manifest.yaml: rbs has no signatures of #{name}, so keep what names its types in a folder that starts with _" }
+  end
 
   # Ruby's own classes, whose methods don't count as Pinky's.
   RUBY = [BasicObject, Kernel, Object, Module, Class].freeze

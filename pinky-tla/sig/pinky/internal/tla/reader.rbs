@@ -24,6 +24,7 @@ module Pinky
         def theirs?: (String name) -> bool
         def refuse: (Hash[String, String] files) -> bot
         def file: (String name, String folder) -> String?
+        def left_out: (Hash[String, Spec::Unit] units, String folder) -> Array[String]
         def check_encoding: (String file) -> void
         def unit: (XML node) -> Spec::Unit
         def own?: (XML definition, String name) -> bool

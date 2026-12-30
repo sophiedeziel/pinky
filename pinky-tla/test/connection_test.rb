@@ -22,7 +22,18 @@ class ConnectionTest < Minitest::Test
     end
     module Crew
       extend Pinky::Module
-      class Member < Pinky::Aggregate; end
+      class Joined < Pinky::Event; end
+      class Left < Pinky::Event; end
+      class Member < Pinky::Aggregate
+        evolve do
+          creates(Joined) { |_event| new }
+          on Left
+        end
+        machine :status, refusal: :gone, next: "Pick another one." do
+          on Joined, to: :active
+          on Left, from: :active, to: :left
+        end
+      end
     end
   RUBY
   # Crossings has no holders: it gives an empty system for them, in which each rule about them is true.
@@ -50,6 +61,21 @@ class ConnectionTest < Minitest::Test
   ASKS_AND_USES = "  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n"
   OPENED = "  /\\ \\E one \\in SET : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n"
   ONE_ID = /Hold gives Passes!UseRide_after something else than one id/
+  # Nobody could follow how many rides are left, so they are open, and a rule of Passes holds after it.
+  OPEN_RIDES = "  /\\ Passes!Spend_allowed(passes_pass, pass_id)\n  /\\ \\E left \\in Passes!Spend_any_rides :\n       /\\ passes_pass' = Passes!Spend_after(passes_pass, pass_id, left)\n" \
+               "       /\\ Passes!Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)\n"
+  SPEND = [["\nRenew(", "Spend_any_rides == Renew_rides\nSpend_allowed(before, pass_id) == UseRide_allowed(before, pass_id)\nSpend_after(before, pass_id, left) == [before EXCEPT ![pass_id].rides = left]\n" \
+                          "Spend_keeps(before, after, pass_id) == after[pass_id].rides >= 0\n\nRenew("]].freeze
+  # Such a part of Passes under another name, since every variant is read at once: what is open, the state after, and what is kept.
+  def self.spend(name, any: "Renew_rides", after: "left", keeps: "after[pass_id].rides >= 0")
+    [[[ASKS_AND_USES, OPEN_RIDES.gsub("Spend_", "#{name}_")]],
+     [["\nRenew(", "#{name}_any_rides == #{any}\n#{name}_allowed(before, pass_id) == UseRide_allowed(before, pass_id)\n#{name}_after(before, pass_id, left) == [before EXCEPT ![pass_id].rides = #{after}]\n#{name}_keeps(before, after, pass_id) == #{keeps}\n\nRenew("]]]
+  end
+  MANY = "before[pass_id].rides > 5"
+  FEW = "before[pass_id].rides <= 5"
+  # It was followed for some passes and not for others.
+  IN_PART = { "a part that wasn't followed for many rides" => spend("Many", after: "IF #{MANY} THEN left ELSE 1", keeps: "#{FEW} \\/ after[pass_id].rides >= 0"),
+              "a part that wasn't followed for few rides" => spend("Few", after: "IF #{MANY} THEN 1 ELSE left", keeps: "#{MANY} \\/ after[pass_id].rides >= 0") }.freeze
   # Passes has its half of Board, as an export does.
   THEIR_HALF = [["\nOperations ==", "\nCrossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n  /\\ UNCHANGED holder\n\nOperations =="],
                 ["Environment == FALSE", "Environment == \\E pass_id \\in PassIds_given : Crossings_Board(pass_id)"]].freeze
@@ -62,12 +88,15 @@ class ConnectionTest < Minitest::Test
   HALF_THERE = "a flow that is whole here, and there in part"
 
   # Written in another way, and right.
+  OPEN_PART = "a part that wasn't followed"
   RIGHT = {
     HALF_THERE => [],
     "a part that is given the id that a record of its own names" => [
       ["\nOperations ==", "Hold_named(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n#{ASKS_AND_USES.gsub("pass_id", "sailing[sailing_id].pass_id")}  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
       ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_named(sailing_id)\nEnvironment =="]
     ],
+    OPEN_PART => [[ASKS_AND_USES, OPEN_RIDES]],
+    **IN_PART.transform_values(&:first),
     "a part that is given the one id of a list" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{pass_id}")}"]],
     "a part that is given the field of a record that is written out" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> pass_id, other |-> 1].item")}"]],
     "a new record behind a guard" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n", "  /\\ there:: ~(sailing_id \\in DOMAIN sailing)\n  /\\ sailing' = [id \\in DOMAIN sailing \\cup {sailing_id} |-> [aboard |-> 0]]\n"]],
@@ -84,7 +113,9 @@ class ConnectionTest < Minitest::Test
     "two ways to go, each whole" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>", "  /\\ (sailing' = sailing @@ (sailing_id :> [aboard |-> 0]) \\/ sailing' = sailing @@ (sailing_id :> [aboard |-> 1]))\n  /\\ UNCHANGED <<passes_pass, passes_holder, crew_member>>"]],
     "the calls of Passes in a definition of their own" => [[/^  .*Passes_Note\(pass_id, about_id\)\n/, ""], [/^  .*Passes_Renew\(pass_id, rides\)\n/, ""], [/^  .*Passes_Register\(holder_id\)\n/, ""], [/^  .*Passes_Sell\(pass_id, holder_id\)\n/, ""],
                                                             ["\nEnvironment ==\n", "\nOf_passes ==\n#{OF_PASSES}\nEnvironment ==\n  \\/ Of_passes\n"]],
-    "one neighbour at a time" => [[NEIGHBOURS, ONE_NEIGHBOUR]]
+    "one neighbour at a time" => [[NEIGHBOURS, ONE_NEIGHBOUR]],
+    "neighbours that never leave" => [["status: {\"active\", \"left\"}", "status: {\"active\"}"]],
+    "neighbours with one name" => [["name: Crew_Member_name", "name: {\"x\"}"]]
   }.freeze
 
   # Each has what is planted in Crossings, what the answer has to name, and what is planted in Passes.
@@ -182,6 +213,26 @@ class ConnectionTest < Minitest::Test
     "a part that is given an id of an empty list" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{}")}"]], ONE_ID],
     "a part that is given an id of two fixed lists" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "({7} \\\\cup {8})")}"]], ONE_ID],
     "a part that is given a fixed id beside every other" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "(Passes!PassIds_given \\\\cup {7})")}"]], ONE_ID],
+    **{
+      "asked of the state before it" => ["Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)", "Spend_keeps(passes_pass, passes_pass, pass_id)"],
+      "asked about something else" => ["left), pass_id)", "left), sailing_id)"],
+      "asked of another state before it" => ["Spend_keeps(passes_pass,", "Spend_keeps(<<>>,"],
+      "asked with a way out" => ["/\\ Passes!Spend_keeps", "/\\ TRUE \\/ Passes!Spend_keeps"],
+      "turned round" => ["/\\ Passes!Spend_keeps", "/\\ ~Passes!Spend_keeps"],
+      "that another part made" => ["Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left), pass_id)", "Spend_keeps(passes_pass, Passes!UseRide_after(passes_pass, pass_id), pass_id)"]
+    }.to_h do |name, (right, wrong)|
+      ["what wasn't followed, #{name}", [[[ASKS_AND_USES, OPEN_RIDES.sub(right) { wrong }]], /Hold uses Passes!Spend_keeps on something else than/, SPEND]]
+    end,
+    "what wasn't followed, from a set of this spec" => [[[ASKS_AND_USES, OPEN_RIDES.sub("Passes!Spend_any_rides") { "Load_cars" }]], /Hold uses Passes!Spend_keeps on something else than/, SPEND],
+    **{
+      "what wasn't followed, from a narrower set" => [spend("Narrow", any: "{1}"), /Hold uses Passes!Narrow_keeps on something else than/],
+      "a part that leaves nothing open for many rides" => [spend("Many2", after: "IF #{MANY} THEN left ELSE -1"), /Passes\.tla:\d+: Many2_keeps limits rides, which its part doesn't leave open/],
+      "a part that leaves the other rides open" => [spend("Many3", after: "IF #{MANY} THEN left ELSE -1", keeps: "#{MANY} \\/ after[pass_id].rides >= 0"), /Many3_keeps limits rides/],
+      "a part that leaves the other rides open, turned round" => [spend("Few2", after: "IF #{MANY} THEN -1 ELSE left", keeps: "#{FEW} \\/ after[pass_id].rides >= 0"), /Few2_keeps limits rides/],
+      "what isn't a rule" => [spend("More", keeps: "after[pass_id].rides >= 1"), /More_keeps asks for something that isn't a rule of its module/],
+      "what is asked of the state before" => [spend("Before", keeps: "before[pass_id].rides >= 0"), /Before_keeps asks for something that isn't a rule of its module/]
+    }.transform_values { |(mine, theirs), words| [mine, words, theirs] },
+    "what wasn't followed, asked of a state that it never makes" => [[[ASKS_AND_USES, OPEN_RIDES.sub("Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, left)") { "Spend_keeps(passes_pass, Passes!Spend_after(passes_pass, pass_id, -1)" }]], /Hold uses Passes!Spend_after and keeps nothing of it/, SPEND],
     "a part that is given an id of a fixed list that the other spec names" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Passes!Lucky")}"]], ONE_ID, [["\nRenew(", "Lucky == {7}\n\nRenew("]]],
     "a part that is given an id of a fixed table" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "DOMAIN [n \\\\in {7} |-> 1]")}"]], ONE_ID],
     "a part that is given a number to try" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "Load_cars")}"]], ONE_ID],
@@ -245,7 +296,7 @@ class ConnectionTest < Minitest::Test
   }.freeze
 
   def test_the_connection_is_worked_out_and_each_mistake_is_named
-    read = variants(**RIGHT.to_h { |name, mine| [name, [mine, name == HALF_THERE ? THEIR_HALF : []]] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
+    read = variants(**RIGHT.to_h { |name, mine| [name, [mine, { HALF_THERE => THEIR_HALF, OPEN_PART => SPEND, **IN_PART.transform_values(&:last) }.fetch(name, [])]] }, **PLANTED.transform_values { |mine, _, theirs| [mine, theirs || []] })
     modules = app(APP)
     connections = read.transform_values { |spec| TLA::Connection.new(spec, modules) }
     RIGHT.each_key do |name|
@@ -257,9 +308,13 @@ class ConnectionTest < Minitest::Test
       message = assert_no_answer(words) { connections.fetch(name).check("spec") }
       assert_match(%r{^  spec/\w+\.tla:\d+: }, message, name)
     end
-    single = "Neighbours_change changes one record of crew_member at a time, and one call may change several"
+    said = RIGHT.to_h { |name, _| [name, connections.fetch(name).remarks.reject { |one| one.include?("nobody has written yet") }] }.reject { |_, all| all.empty? }
 
-    assert_equal(["one neighbour at a time"], RIGHT.keys.select { |name| connections.fetch(name).remarks.include?(single) })
+    assert_equal({
+                   "one neighbour at a time" => ["Neighbours_change changes one record of crew_member at a time, and one call may change several"],
+                   "neighbours that never leave" => ["Neighbours_change tries only some values of crew_member's status, without left, and other modules may set others"],
+                   "neighbours with one name" => ["Neighbours_change tries only some values of crew_member's name, and other modules may set others"]
+                 }, said)
     without = connections.fetch("a call that needs records given as empty")
 
     assert_equal ["Passes!Holder_1"], without.unchecked
@@ -395,6 +450,58 @@ class ConnectionTest < Minitest::Test
     refused.call(/it has records of Desks, and doesn't use Desks\.tla/)
   end
 
+  # tickoff's RemoveFile: its code looks up the owner in other modules, and a spec written by hand has a constant in that place.
+  def test_a_flow_without_the_records_that_its_code_reads_is_named
+    text = <<~'TLA'
+      ---- MODULE Files ----
+      EXTENDS Integers
+      CONSTANTS FileIds, FileIds_elsewhere, Owner
+      VARIABLE file
+      Init == file = <<>>
+      Remove(file_id) == file_id \in DOMAIN file /\ Owner = 1 /\ file' = [file EXCEPT ![file_id].status = "removed"]
+      Operations == \E file_id \in DOMAIN file \cup FileIds_elsewhere : Remove(file_id)
+      Environment == FALSE
+      Next == Operations \/ Environment
+      ====
+    TLA
+    source = <<~RUBY
+      module Tasks
+        extend Pinky::Module
+        exposes :owner_of_task, to: :flows
+        class Task < Pinky::Aggregate; field :owner, String; end
+        class OwnerOfTask < Pinky::Operation
+          reads Task
+          answers :owner
+        end
+      end
+      module Files
+        extend Pinky::Module
+        exposes :remove
+        class FileRemoved < Pinky::Event; end
+        class File < Pinky::Aggregate; end
+        class RemoveFile < Pinky::Operation
+          changes File
+          emits FileRemoved
+          def decide(_file, _input) = [FileRemoved.new]
+        end
+        class Remove < Pinky::Flow
+          part RemoveFile
+          part Tasks::OwnerOfTask
+        end
+      end
+    RUBY
+    read = TLA::Reader.new(real_java).read(write("Files.tla", text))
+    connection = TLA::Connection.new(read, app(source))
+
+    assert_nil connection.check("spec")
+    assert_equal ["Remove uses Tasks's task in the code, and this spec has no such records"], connection.remarks
+
+    right = TLA::Connection.new(read, app(source, { "\n    part Tasks::OwnerOfTask" => "" }))
+
+    assert_nil right.check("spec")
+    assert_empty right.remarks
+  end
+
   # A call that only the code has, since the spec doesn't use the one of the module that declares it.
   def test_a_call_that_only_the_code_has_is_named
     read = TLA::Reader.new(real_java).read("#{SPECS}/Passes.tla")
@@ -493,7 +600,10 @@ class ConnectionTest < Minitest::Test
 
   # Each variant of the two specs, as Spec data, from one start of SANY. What a variant changes is at the end of its file, under a
   # name with its number, and takes the place of the right one in what was read.
-  def variants(planted)
+  def variants(planted) = planted.each_slice(40).map { |some| read_together(some.to_h) }.reduce(:merge)
+
+  # Not all in one text: SANY's XML of it would take too long to read on a busy machine.
+  def read_together(planted)
     texts = %w[Crossings Passes].each_with_index.to_h { |file, at| [file, changed(file, planted.transform_values { |changes| changes.fetch(at) })] }
     read = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(path("Crossings.tla"))
     planted.keys.each_with_index.to_h do |name, at|

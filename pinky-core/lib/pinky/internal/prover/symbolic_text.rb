@@ -22,8 +22,12 @@ module Pinky
         # same one exactly when Ruby's == says that they are equal: when they have the same bytes. It is negative for a text of
         # which `strip` leaves nothing. Its size, divided by 3, leaves 2 for a text that Spaces::ONLY matches, and 1 for one that it
         # matches only after `strip`, which takes the NUL, unlike that pattern, and leaves U+00A0, unlike it again.
+        # Any other text raises, since its characters can't be read or its number would say something else.
         def self.number(text)
           text = Value.plain(text)
+          unless Value.utf8?(text) || text.ascii_only?
+            Internal.misdeclared "the prover has no number for #{text.inspect}, in #{text.encoding}", "give it a text in UTF-8."
+          end
           spaces = if text.match?(Spaces::ONLY) then 2
                    elsif text.strip.match?(Spaces::ONLY) then 1
                    else 0

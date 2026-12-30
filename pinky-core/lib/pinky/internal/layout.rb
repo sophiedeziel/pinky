@@ -35,7 +35,14 @@ module Pinky
       end
 
       def initialize(folder)
-        @folder = File.expand_path(folder)
+        @folder = Layout.utf8(File.expand_path(folder))
+      end
+
+      # A path in UTF-8. Ruby gives some paths in the encoding of the locale, and it can't join or compare two paths that have
+      # an accent and different encodings (#306). A path that isn't UTF-8 stays as it is.
+      def self.utf8(path)
+        utf8 = path.dup.force_encoding(Encoding::UTF_8)
+        utf8.valid_encoding? ? utf8 : path
       end
 
       # The modules of the apps loaded so far, each one with its file under app/, in the order they were loaded. pnk reads
@@ -44,6 +51,7 @@ module Pinky
 
       # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
       def self.made(mod, file)
+        file = utf8(file)
         folder = loaded
         folder ? check_module(mod, [file], folder) : (unchecked[mod] ||= []) << file
       end
@@ -84,7 +92,8 @@ module Pinky
         name = found.name
         return unless name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(found)
 
-        Object.const_source_location(name)&.first
+        file = Object.const_source_location(name)&.first
+        utf8(file) if file
       end
 
       # What a module of a loaded app runs for each constant added to it: nothing would check such a class, so it is
@@ -101,10 +110,10 @@ module Pinky
 
         # Another name for a class of the app adds nothing.
         own = found.to_s
-        return if own != "#{mod}::#{constant}" && Object.const_source_location(own)&.first.to_s.start_with?("#{folder}/app/")
+        return if own != "#{mod}::#{constant}" && utf8(Object.const_source_location(own)&.first.to_s).start_with?("#{folder}/app/")
 
         file, = mod.const_source_location(constant, false)
-        Internal.misdeclared "#{file.to_s.delete_prefix("#{folder}/")} adds #{mod}::#{constant}, #{kind.one}, " \
+        Internal.misdeclared "#{utf8(file.to_s).delete_prefix("#{folder}/")} adds #{mod}::#{constant}, #{kind.one}, " \
                              "after the app was loaded, so nothing checks its place",
                              "move it to #{place(kind, mod.to_s, constant.name)}."
       end
@@ -118,7 +127,7 @@ module Pinky
       # Returns the app's modules, in the order of their files under app/.
       def load
         unless File.directory?("#{@folder}/app")
-          Internal.misdeclared "#{@folder} has no app/ folder", "give Pinky.load_app the app's folder, such as __dir__."
+          Internal.misdeclared "#{@folder} has no app/ folder", "create app/ there, with a module in it, or give Pinky.load_app the folder that has it."
         end
 
         # Until the check at the end, modules are only noted.
@@ -138,7 +147,7 @@ module Pinky
 
       # Every file under `inside`, but for hidden ones.
       def files(inside)
-        Dir.children("#{@folder}/#{inside}").sort.flat_map do |name|
+        Dir.children("#{@folder}/#{inside}").map { |name| Layout.utf8(name) }.sort.flat_map do |name|
           next [] if name.start_with?(".")
 
           path = "#{inside}/#{name}"
@@ -191,7 +200,7 @@ module Pinky
 
       # The file that Ruby's line is in, which is another one when `source` required it.
       def failed_in(source, error)
-        file = error.backtrace&.first.to_s[/\A(.+?):\d+/, 1]
+        file = Layout.utf8(error.backtrace&.first.to_s)[/\A(.+?):\d+/, 1]
         root = "#{File.realpath(@folder)}/"
         file&.start_with?(root) ? file.delete_prefix(root) : source.path
       end
@@ -212,7 +221,7 @@ module Pinky
                       "open the module, then the class: module #{home}, and the class inside it."
                     elsif (misplaced = in_module_file(source, path, missing))
                       misplaced
-                    elsif (shared = shared_constant(source, path, missing))
+                    elsif (shared = shared_constant(source, path, missing) || own_constant(source, path, missing, error))
                       shared
                     elsif source.kind.is_a?(Symbol)
                       "take what needs it out of #{path}, which loads before the modules' events and classes, or correct the name."
@@ -259,11 +268,22 @@ module Pinky
         # Only one of the classes may have forgotten its own, and would then take another's value without a word (#216).
         several = found.sum { |_, values| values.size } > 1
         from = found.keys.join(" and ")
-        classes = found.values.flatten.flat_map { |value| classes_named(value, source.home) }.uniq
-        share = share(name, several ? "one" : "#{name} from #{from}", source.home, classes)
+        named = found.values.flatten.map { |value| classes_named(value, source.home) }
+        classes = named.flatten.uniq
+        # The reader may choose a value that names no class, which moves as it is (#291).
+        some = classes.any? && named.any?(&:empty?)
+        share = share(name, several ? "one" : "#{name} from #{from}", source.home, some ? [] : classes)
         return share unless several
 
-        "choose the #{name} that #{path} needs, since #{from} #{found.size > 1 ? "each assign one" : "assigns several"}. " \
+        if some
+          mod = module_of(source.home)
+          share += " If that one names #{classes.join(" or ")}, write it as a method there instead, def self.#{method_for(name, mod)}, and call #{mod}.#{method_for(name, mod)}."
+        end
+        choose = "choose the #{name} that #{path} needs, since #{from} #{found.size > 1 ? "each assign one" : "assigns several"}. "
+        # In the module's own file, a value of its own is the shared one.
+        return "#{choose}Then #{share}" if path == "app/#{source.home}.rb"
+
+        "#{choose}" \
         "For a value of its own, assign #{name} in #{path}, above the line that reads it. To share one, #{share}"
       end
 
@@ -274,13 +294,33 @@ module Pinky
         return "move #{what} to #{file}. Every class of the module then finds it as #{name}." if classes.empty?
 
         mod = module_of(home)
-        method = Names.snake(name).name
-        # `def self.name` would replace Ruby's own.
-        method = "shared_#{method}" if mod.respond_to?(method, true)
+        method = method_for(name, mod)
         later = classes.reject { |one| mod&.const_defined?(one, false) }
         "write #{what} as a method in #{file}: def self.#{method}. A constant there can't name #{classes.join(" and ")}, which #{classes.size > 1 ? "load" : "loads"} later. " \
         "Every class of the module then calls #{mod}.#{method}" \
         "#{", but only in code that a call runs, such as decide, since #{later.join(" and ")} #{later.size > 1 ? "aren't" : "isn't"} loaded yet here either" if later.any?}."
+      end
+
+      # What to do when the module's file gives a constant a value that names a class of the module, which loads later (#291).
+      def own_constant(source, path, missing, error)
+        mod = module_of(source.home)
+        name = missing.delete_prefix("#{mod}::")
+        return unless mod && source.kind == :module && path == source.path && class_of?(mod, name, "app/#{source.home}")
+
+        line = error.backtrace&.first.to_s[/:(\d+)/, 1].to_i
+        node = shared_in(path).filter_map { |one| one if one.is_a?(Prism::ConstantWriteNode) }
+                                    .find { |one| line.between?(one.location.start_line, one.location.end_line) }
+        return unless node && shared?(node.name.name, node.value) && classes_named(node.value, source.home).include?(name)
+
+        method = method_for(node.name.name, mod)
+        "write #{node.name} as a method there: def self.#{method}. A constant there can't name #{name}, which loads later. " \
+        "Every class of the module then calls #{mod}.#{method}."
+      end
+
+      # `def self.name` would replace Ruby's own.
+      def method_for(name, mod)
+        method = Names.snake(name).name
+        mod.respond_to?(method, true) ? "shared_#{method}" : method
       end
 
       def written_in?(constant, path)
@@ -293,42 +333,60 @@ module Pinky
       # is between =begin and =end. A name with a small letter counts only for a Data or a Struct, since
       # `RecordOffline = recording(:offline)` may be an operation. None for a file that doesn't parse.
       def assigned(path, name)
-        text = File.read("#{@folder}/#{path}", encoding: "UTF-8")
-        return [] unless text.include?(name)
+        return [] unless File.read("#{@folder}/#{path}", encoding: "UTF-8").include?(name)
 
-        # Only here, where the load has failed: no app pays for it otherwise.
-        require "prism"
-        parsed = Prism.parse(text)
-        return [] unless parsed.success?
-
-        shared_nodes(parsed.value.statements, 0).filter_map do |node|
+        shared_in(path).filter_map do |node|
           case node
           when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode
-            node.value if node.name.name == name && (!name.match?(/[a-z]/) || data?(node.value))
+            node.value if node.name.name == name && shared?(name, node.value)
           when Prism::MultiWriteNode
             node.value if !name.match?(/[a-z]/) && node.lefts.any? { |left| left.is_a?(Prism::ConstantTargetNode) && left.name.name == name }
           end
         end
       end
 
-      def data?(value) = value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/)
+      def shared?(name, value) = !name.match?(/[a-z]/) || value.slice.match?(/\A(?:Data\.define|Struct\.new)\b/)
+
+      # Read only here, where the load has failed: no app pays for it otherwise.
+      def shared_in(path)
+        require "prism"
+        parsed = Prism.parse(File.read("#{@folder}/#{path}", encoding: "UTF-8"))
+        parsed.success? ? shared_nodes(parsed.value.statements, 0) : []
+      end
 
       # The classes of the module's folder that a value names as it is assigned. What a lambda or a method names is looked up later.
       def classes_named(node, home)
         return [] if node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
         unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
-          return node.compact_child_nodes.flat_map { |child| classes_named(child, home) }
+          inside = node.compact_child_nodes
+          inside -= [node.block] if node.is_a?(Prism::CallNode) && runs_later?(node)
+          return inside.flat_map { |child| classes_named(child, home) }
         end
 
         mod = module_of(home)
+        # `::Pass` is outside the module.
+        return [] if node.slice.start_with?("::") && !node.slice.start_with?("::#{mod}::")
+
         # `Passes::Pass` and `Pass::MOST` both need Pass. `self::MOST` and `shelf::MOST` start with no constant.
         name = node.slice.delete_prefix("::").delete_prefix("#{mod}::")[/\A[[:upper:]][[:word:]]*/]
         name && class_of?(mod, name, "app/#{home}") ? [name] : []
       end
 
-      # An event is found once events.rb is loaded, and any other class by its file too, which has its name.
+      # Whether the call's block is kept for later, unlike that of `map`.
+      def runs_later?(call)
+        return %i[lambda proc].include?(call.name) unless call.receiver
+
+        call.name == :new && %w[Proc Hash].include?(call.receiver&.slice)
+      end
+
+      # Until it is loaded, an event is found in events.rb, and any other class by its file, which has its name.
       def class_of?(mod, name, folder)
-        return files(folder).any? { |file| File.basename(file, ".rb") == Names.snake(name).name } unless mod&.const_defined?(name, false)
+        unless mod&.const_defined?(name, false)
+          return true if files(folder).any? { |file| File.basename(file, ".rb") == Names.snake(name).name }
+
+          events = "#{@folder}/#{folder}/events.rb"
+          return File.file?(events) && File.read(events, encoding: "UTF-8").match?(/^\s*class (?:\w+::)?#{Regexp.escape(name)}\b/)
+        end
 
         found = mod.const_get(name, false)
         found.is_a?(::Class) && KINDS.any? { |kind| found < kind.base }

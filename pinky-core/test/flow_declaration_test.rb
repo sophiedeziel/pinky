@@ -356,6 +356,54 @@ class FlowDeclarationTest < Minitest::Test
     end
   end
 
+  # Before and after are only given to it, on what is no aggregate (#338).
+  def test_a_helper_may_have_the_name_of_a_hidden_aggregate
+    helper = Module.new { def self.voucher(*, **) = 7 }
+    self.class.const_set(:Help, helper)
+    {
+      silent: [proc { |_before, after, _input| Help.voucher(after) == 7 }, proc { |before, after, _input| Help.voucher(1, before.gift, x: after) == 7 },
+               proc { |_before, after, input| input.value == 5 && Help.voucher(after) == 7 }, proc { Help.voucher(_2) == 7 }],
+      refused: [proc { |_before, after, _input| after.voucher(Help, after) }, proc { |_before, after, _input| after.voucher(Help, x: after) },
+                proc { |before, after, _input| (before ? after : Help).voucher(after) }, proc { |before, after, _input| after.voucher(before ? Help : 1, after) },
+                proc { |_before, after, _input| after&.voucher(Help, after) }, proc { |_before, after, _input| [after, Help].first.voucher(after) },
+                proc { |_before, after, _input| after.voucher(Help, &after) }, proc { |_before, after, _input| Help.voucher(after) && after.voucher(after) }]
+    }.each do |expected, rules|
+      rules.each_with_index do |rule, at|
+        made = flow(Gifts) do
+          part Gifts::Wrap
+          part Vouchers::Redeem
+          ensures("it says so", &rule)
+        end
+        next assert_match(/ If voucher is a method of something else there, such as a helper, give it another name\.\z/, assert_misdeclared { made.plan }.message, at) if expected == :refused
+
+        voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+        assert_predicate Pinky::Internal.run_flow(made, { value: 5, voucher_id: voucher }), :ok?, at
+      end
+    end
+  ensure
+    self.class.send(:remove_const, :Help)
+  end
+
+  # A call on after that is given something is seen only when before or after is read last, right before it. Any other one
+  # is accepted when declared, as after.voucher(1) is, and raises when the flow runs (storefront, on #372).
+  def test_a_hidden_aggregate_asked_for_with_the_answer_of_a_helper_raises_when_the_flow_runs
+    self.class.const_set(:Help, Module.new { def self.voucher(*) = 7 })
+    [proc { |_before, after, _input| after.voucher(1) }, proc { |_before, after, _input| after.voucher(Help.voucher(after)) },
+     proc { |_before, after, _input| after.voucher(Help.voucher(after), Help) }].each_with_index do |rule, at|
+      made = flow(Gifts) do
+        part Gifts::Wrap
+        part Vouchers::Redeem
+        ensures("it says so", &rule)
+      end
+      made.plan
+      voucher = Vouchers.hand_out.value.fetch(:voucher_id)
+      error = assert_raises(Pinky::Violation, "rule #{at}") { Pinky::Internal.run_flow(made, { value: 5, voucher_id: voucher }) }
+      assert_match(/asked for voucher, of another module that exposes no read of it\.\nNext: expose a read/, error.message, at)
+    end
+  ensure
+    self.class.send(:remove_const, :Help)
+  end
+
   def test_a_hidden_aggregate_read_through_another_value_raises_when_the_rule_asks_for_it
     made = flow do
       part Vouchers::Redeem

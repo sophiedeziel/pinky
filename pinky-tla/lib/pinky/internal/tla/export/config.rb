@@ -17,13 +17,17 @@ module Pinky
 
           # `branches` are what can be called, and `any` how many values each field has of the records that
           # the environment makes, by their kind.
-          def initialize(scope, branches, any, bounds)
+          def initialize(scope, records, branches, any, bounds)
             @scope = scope
+            @records = records
             @branches = branches
             @any = any
             @bounds = bounds
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
+            borrowed = scope.used.each_value.flat_map(&:borrowed)
+            borrowed.each { |one| @values[one.name] = declared((one.values + own(one, chooser)).uniq(&:value)) }
+            @elsewhere = borrowed.to_h { |one| [one.name, one.left(@values.fetch(one.name)) + (one.values - @values.fetch(one.name)).select { |value| one.type == "AnyId" && value }.flat_map(&:missed)] }
             @chooser = chooser
             @left_out = []
             @fewer = []
@@ -47,6 +51,8 @@ module Pinky
                       "CONSTRAINT Within_steps", "CHECK_DEADLOCK FALSE", "INVARIANTS", *invariants.map { |name| "  #{name}" }, "CONSTANTS", *ids]
             lines += @values.map { |name, values| values.all? { |one| plain?(one.value) } ? "  #{name} = {#{written(values)}}" : "  #{name} <- #{tried(name)}" }
             replaced = @scope.numbers.replaced.map { |name, number| number.negative? ? "  #{name} <- #{tried(name)}" : "  #{name} = #{number}" }
+            small = @scope.numbers.replaced.to_h
+            replaced += @scope.used.each_value.flat_map { |used| used.limits.map { |one| small.fetch(one.name).then { |number| number.negative? ? "  #{one.name} <-[#{used.name}] #{tried(one.name)}" : "  #{one.name} =[#{used.name}] #{number}" } } }
             lines += ["\\* Small numbers in the place of real ones.", *replaced] if replaced.any?
             "#{lines.join("\n")}\n"
           end
@@ -54,8 +60,8 @@ module Pinky
           # What isn't tried, since there would be too much, and what is still too much, as lines.
           def left_out
             never = @left_out.group_by(&:first).filter_map do |name, all|
-              constant = @scope.constants.find { |one| one.name == name } || raise(ArgumentError, "no constant #{name}")
-              missed = @chooser.no_other(constant, @values.fetch(name))
+              constant = @scope.constants.find { |one| one.name == name }
+              missed = constant ? @chooser.no_other(constant, @values.fetch(name)) : Array.new
               missed = all.filter_map(&:last).reverse.flat_map(&:missed) if missed.empty?
               "  #{name}: #{missed.join(", ")}" if missed.any?
             end
@@ -66,7 +72,12 @@ module Pinky
             many = calls.select { |_, count| count > MOST }.map { |name, count| "  #{name}: #{Search::Result.grouped(count)} calls" }
             many << "  Neighbours_change: #{Search::Result.grouped(changes)} changes" if changes > MOST_CHANGES
             many.unshift("Too many to try from one state, even so. Take out what isn't needed:") if many.any?
-            few + never + many
+            large = @elsewhere.select { |_, missed| missed.any? }.map { |name, missed| "  #{name}: #{missed.join(", ")}" }
+            if large.any?
+              large.unshift("Of the values in the .cfg of other modules, not every one is tried here. Left out are:")
+              large << "A call that needs one of these never runs here, so TLC says nothing about it, also when it finds no error."
+            end
+            few + never + large + many
           end
 
           # The calls of each action from one state, by its name.
@@ -76,6 +87,11 @@ module Pinky
           def changes = @any.map { |kind, records| (records_of(records) + 1)**per_kind(kind) }.reduce(1, :*)
 
           private
+
+          # What this spec would try by itself for what its own flows leave open: only one of them may ask for a value.
+          def own(borrowed, chooser)
+            borrowed.fields.flat_map { |aggregate, field| chooser.of(Scope::Constant.new(name: borrowed.name, field:, hints: @records.hints(aggregate, field), within: true)) }
+          end
 
           # The guards about one input that no value in the .cfg puts to the test. One that is dead looks the same.
           def never_refuse
@@ -98,6 +114,13 @@ module Pinky
                   .map { |part, at| part.takes[part.operation.id_name] || at }.uniq.size
             end
             [most.max.to_i, 1].max.clamp(1, @bounds.per_kind)
+          end
+
+          # Without the ids of what this spec has no records of, or fewer of.
+          def declared(values)
+            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..@bounds.per_kind).map { |number| Config.id(kind, number) }] }]
+            kept = values.reject { |one| one.value.is_a?(Values::Named) && !known.include?(one.value.name) }
+            kept.empty? ? [Values::Value.new(value: Values::Named.new(name: Values::OTHER), rank: 0)] : kept
           end
 
           def tried(name) = @tried[name] ||= @scope.names.take("#{name}_tried")

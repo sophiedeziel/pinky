@@ -253,7 +253,7 @@ class TimeLimitTest < Minitest::Test
           raise
         end
       end)
-      Watch.prepend(Module.new { private def called(event) = (event.method_id if event.is_a?(Watch::OneMethod)) })
+      Watch.prepend(Module.new { private def called(event, *) = (event.method_id if event.is_a?(Watch::OneMethod)) })
       mine = Class.new(StandardError) { define_method(:backtrace) { ($reached = true) && Queue.new([1]).pop && super() } }
       until $reached
         TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + #{SECONDS}).run do
