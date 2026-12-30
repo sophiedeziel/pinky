@@ -250,6 +250,31 @@ class PnkExportTest < Minitest::Test
 
     assert_equal ["", 0], [err, code]
     assert_match(/\ACreated /, out)
+    refute_includes out, "couldn't remove"
+  end
+
+  # Runs an export in which `code` runs right after the file of this type got its name.
+  def once_made(type, code)
+    meanwhile("File.singleton_class.prepend(Module.new { def link(from, to) = super.tap { (#{code}) if to.end_with?('.#{type}') } })", "export", "tla", "Passes::Pass")
+  end
+
+  # "Created" is only said of files that are there (found by chirp on #339).
+  def test_a_spec_that_is_removed_while_the_export_runs_is_not_called_created
+    both = "spec/Passes.tla and spec/Passes.cfg"
+    { ["cfg", "FileUtils.rm_rf('spec')"] => both, ["cfg", "File.rename('spec', 'moved')"] => both, ["cfg", "File.unlink(to)"] => "spec/Passes.cfg",
+      ["tla", "FileUtils.rm_rf('spec')"] => "", ["cfg", "FileUtils.rm_rf('spec'); File.write('spec', 'mine')"] => both }.each do |(type, code), gone|
+      out, err, status = once_made(type, code)
+
+      assert_equal ["", 2], [out, status], code
+      assert_match(/\AThe spec can't be written: No such file or directory.*#{Regexp.escape(gone)}\./, err)
+      refute_includes err, "couldn't remove"
+      # What this run left there is named, and only that.
+      assert_equal files.include?("spec/Passes.tla"), err.include?("This run made spec/Passes.tla, and left it there.")
+      assert_equal files.include?("spec/Passes.tla"), err.include?("write both files elsewhere")
+      assert_equal 1, err.scan("Next: ").size
+    ensure
+      %w[spec moved].each { |one| FileUtils.rm_rf(path(one)) }
+    end
   end
 
   # A run that was killed leaves its text, and no later run may be refused for it: each has a name of its own (#273).

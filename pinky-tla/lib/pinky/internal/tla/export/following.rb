@@ -203,7 +203,9 @@ module Pinky
           # Each status of each state is followed apart, so a rule about many states can't be followed.
           def too_many(subjects, place)
             count = subjects.map { |subject| subject.statuses.size }.reduce(1, :*)
-            Prover::NoTranslation.new(reason: "it is about states that can be in #{count} combinations of statuses", location: place) if count > MAX_STATUSES
+            return if count <= MAX_STATUSES
+
+            Prover::NoTranslation.new(reason: "it is about states that can be in #{count} combinations of statuses, and at most #{MAX_STATUSES} are followed", location: place)
           end
 
           def combine(lists)

@@ -136,14 +136,19 @@ module Pinky
           left = [] #: Array[String]
           FileUtils.mkdir_p(full(folder))
           files.each { |file, text| create(file, text, made, left) or raise exists(file, name) }
+          # Someone may have removed or moved the folder since.
+          gone = files.keys.reject { |file| there?(file) }
+          raise Errno::ENOENT, gone.join(" and ") if gone.any?
+
           left
         rescue Failure, SystemCallError => e
           problem, next_step = e.message.split("\nNext: ", 2) if e.is_a?(Failure)
           problem = "#{problem || "The spec can't be written: #{e.message}."}#{unremoved(left.to_a)}"
-          raise Failure.new(problem, next_step || "correct that, and try again.") if made.to_a.empty?
+          stayed = made.to_a.select { |file| there?(file) }
+          raise Failure.new(problem, next_step || "correct that, and try again.") if stayed.empty?
 
           again = "correct that, then write both files elsewhere: pnk export tla #{name} --to #{free(File.basename(files.keys.fetch(0), ".*"))}."
-          raise Failure.new("#{problem} This run made #{made.to_a.join(" and ")}, and left it there.", next_step || again)
+          raise Failure.new("#{problem} This run made #{stayed.join(" and ")}, and left it there.", next_step || again)
         end
 
         # What a person has to clear away, since no later run does.
@@ -173,7 +178,7 @@ module Pinky
         def self.remove(beside)
           File.delete(beside)
           true
-        rescue Errno::ENOENT
+        rescue Errno::ENOENT, Errno::ENOTDIR
           true
         rescue SystemCallError
           false
