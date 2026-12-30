@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
-require "pinky/internal/proof"
-require_relative "../evaluator/followed"
 require_relative "code"
-require_relative "said"
+require_relative "tally"
+require_relative "watching"
 require_relative "rule_form"
 
 module Pinky
@@ -22,39 +21,6 @@ module Pinky
           # proved (#172): :never_false when no record at all breaks it, :premise_never_true when the A of an A => B never holds, and
           # :untold when Pinky can't tell.
           Row = Data.define(:name, :unit, :status, :reasons, :notes, :checks_nothing, :rests_on, :line, :paths)
-
-          # It also says which premises were true, each at the place that it is called from.
-          class Watching < Evaluator::Followed
-            attr_reader :asked, :met
-
-            def watch
-              @asked = []
-              @met = []
-              @from = []
-              yield
-            end
-
-            private
-
-            def call(expression, scope)
-              @from.push(expression)
-              super
-            ensure
-              @from.pop
-            end
-
-            def operator(name, parts, scope)
-              return super unless name == "=>"
-
-              place = [*@from, parts.fetch(0)].map(&:object_id)
-              @asked << place
-              return true unless true?(parts.fetch(0), scope)
-
-              @met << place
-              true?(parts.fetch(1), scope)
-            end
-          end
-          private_constant :Watching
 
           NOTES = {
             never_false: "no record at all breaks it, so it checks nothing",
@@ -152,78 +118,33 @@ module Pinky
           def each(one)
             kind = @code.kinds[one.variable] || raise(ArgumentError, "no aggregate for #{one.variable}")
             evaluator = Watching.new(@spec.with(name: one.unit.name))
-            seen = false
-            doubt = false
-            # escape: an empty list doesn't say what it will hold.
-            asked = [] #: Array[place]
-            # escape: the same.
-            met = [] #: Array[place]
-            (kind.machine&.statuses || [nil]).each do |status|
+            tally = Tally.new(@solver, Tally.premises(@text, one.body, one.unit))
+            statuses = kind.machine&.statuses || [nil]
+            statuses.each do |status|
               assumed = assumed(kind, status)
               @rests_on.concat(assumed.rules)
               state = Proof::Unknowns.new("state", kind.fields)
-              walk(evaluator, one, kind, status, state, assumed) do |path, holds, here, true_here|
-                next if holds && seen && (here - asked).empty? && (true_here - met).empty?
+              follow(evaluator, one, kind, status, state, assumed).each do |path|
+                outcome = path.outcome
+                next tally.stop(path, outcome) unless outcome.is_a?(Prover::Returned)
 
-                model = found(path) or next
-                # No real text is like that, so it shows nothing.
-                next doubt = true if holds && state.unmade?(model, path.conditions)
-
-                seen = true
-                asked |= here
-                met |= true_here
-                next if holds
-
-                @reasons << "the module's rules allow a #{Export::Names.short(kind)} that breaks it, #{shown(model, status)}. No run is known to reach it"
-                @reasons.concat(assumed.left_out.map { |rule, gap| "Pinky can't follow the module's rule #{rule.sentence.inspect}, at #{gap.location}, so it wasn't taken as true" })
+                said = Tally.held(outcome) or next
+                tally.add(path, [state], said.fetch(0), said.fetch(1), said.fetch(2)) do |model|
+                  ["the module's rules allow a #{Export::Names.short(kind)} that breaks it, #{shown(model, status)}. No run is known to reach it", *Said.left_out(assumed)]
+                end
               end
             end
-            @reasons << "the module's rules allow no #{Export::Names.short(kind)}, so nothing was compared" if !seen && @reasons.empty?
+            @reasons.concat(tally.reasons)
+            @reasons << "the module's rules allow no #{Export::Names.short(kind)}, so nothing was compared" if !tally.seen? && tally.reasons.empty?
             return if @reasons.any?
 
-            false_somewhere = breakable(evaluator, one, kind)
-            return false_somewhere unless false_somewhere == :yes
-
-            (doubt ? :untold : :premise_never_true) if (asked - met).any? || unasked?(one, asked)
+            # Neither the module's rules nor its limits are asked here.
+            free = Proof::Limited.new("state", kind.fields)
+            tally.checks_nothing(statuses.lazy.map { |status| [follow(evaluator, one, kind, status, free, Proof::Assumed::NOTHING), free.limits(declared: false), [free]] })
           end
 
           # What the module's rules say of a record, worked out once for all the rules of the spec.
           def assumed(kind, status) = @assumed[[kind, status]] ||= Proof::Assumed.of(kind, status, @solver)
-
-          # Whether some record breaks it when neither the module's rules nor its limits are asked: then the rule checks something.
-          def breakable(evaluator, one, kind)
-            told = true
-            state = Proof::Limited.new("state", kind.fields)
-            limits = state.limits(declared: false)
-            (kind.machine&.statuses || [nil]).each do |status|
-              paths = follow(evaluator, one, kind, status, state, Proof::Assumed::NOTHING)
-              paths.each do |path|
-                path = path.with(conditions: limits + path.conditions)
-                outcome = path.outcome
-                next if outcome.is_a?(Prover::Returned) && held(outcome).then { |said| said.nil? || said.fetch(0) }
-
-                answer = @solver.ask(path.conditions, path.unknowns)
-                next if answer.is_a?(Prover::Unsatisfiable)
-                return :yes if outcome.is_a?(Prover::Returned) && answer.is_a?(Prover::Satisfiable) && !state.unmade?(answer.model, path.conditions)
-
-                told = false
-              end
-            end
-            told ? :never_false : :untold
-          end
-
-          # A => that no record gets to has a premise that is never true.
-          def unasked?(one, asked)
-            all = premises(one.body, one.unit)
-            all.any? { |premise| asked.none? { |place| place.last == premise.object_id } }
-          end
-
-          def premises(expression, unit)
-            nodes = [*nodes(expression), *@text.reach(@text.called(expression, unit)).flat_map { |one| @text.nodes(one) }]
-            nodes.select { |node| node.form == :operator && node.value == "=>" }.map { |node| node.parts.fetch(0) }
-          end
-
-          def nodes(expression) = [expression, *[*expression.parts, *expression.definitions.map(&:body)].flat_map { |one| nodes(one) }]
 
           def follow(evaluator, one, kind, status, state, assumed)
             paths = evaluator.paths(*state.names) do |*integers|
@@ -244,31 +165,6 @@ module Pinky
             end
             @paths += paths.size
             paths
-          end
-
-          def walk(evaluator, one, kind, status, state, assumed)
-            follow(evaluator, one, kind, status, state, assumed).each do |path|
-              outcome = path.outcome
-              if outcome.is_a?(Prover::Returned)
-                said = held(outcome)
-                yield path, said.fetch(0), said.fetch(1), said.fetch(2) if said
-              elsif found(path)
-                @reasons << Said.outcome(outcome)
-              end
-            end
-          end
-
-          # What the block of follow gives, or nil for a record that the rules don't allow.
-          def held(outcome) = outcome.value
-
-          # Values that take this path, or nil when there are none.
-          def found(path)
-            answer = @solver.ask(path.conditions, path.unknowns)
-            return if answer.is_a?(Prover::Unsatisfiable)
-            return answer.model if answer.is_a?(Prover::Satisfiable)
-
-            @reasons << answer.message
-            nil
           end
 
           def shown(model, status) = [Said.values(model).sub("any call", "any record"), *("in the status #{status}" if status)].join(", ")

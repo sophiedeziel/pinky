@@ -20,6 +20,11 @@ module Pinky
             "the code raises #{error.class}: #{error&.message.to_s.lines.first.to_s.strip}"
           end
 
+          # The module's rules that weren't taken as true, which can be why something breaks.
+          def self.left_out(assumed)
+            assumed.left_out.map { |rule, gap| "Pinky can't follow the module's rule #{rule.sentence.inspect}, at #{gap.location}, so it wasn't taken as true" }
+          end
+
           # A state as the spec writes it.
           def self.record(state)
             kind = state.class

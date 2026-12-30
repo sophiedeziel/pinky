@@ -10,12 +10,14 @@ module Pinky
           @own: Hash[String, untyped] # escape: an operation or a flow, which share no type.
           @exposed: Array[untyped] # escape: the same, or a listing.
           @operations: Hash[String, singleton(Operation)]
+          @flows: Array[String]
           @kinds: Hash[String, kind?]
 
           def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
           def own: () -> Hash[String, untyped] # escape: as for @own.
           def exposed: () -> Array[untyped] # escape: as for @exposed.
           def operations: () -> Hash[String, singleton(Operation)]
+          def flows: () -> Array[String]
           def kinds: () -> Hash[String, kind?]
           def held: () -> Array[kind]
           def outside: () -> Array[String]

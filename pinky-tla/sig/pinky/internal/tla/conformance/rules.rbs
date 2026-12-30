@@ -17,22 +17,6 @@ module Pinky
             def self.new: (name: String, unit: String, status: Symbol, reasons: Array[String], notes: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], line: Integer, paths: Integer) -> instance
           end
 
-          # The expressions on the way to a premise, and the premise, by object_id.
-          type place = Array[Integer]
-          class Watching < Evaluator::Followed
-            @from: Array[Spec::Expression]
-
-            attr_reader asked: Array[place]
-            attr_reader met: Array[place]
-
-            def watch: [T] () { () -> T } -> T
-
-            private
-
-            def call: (Spec::Expression expression, Evaluator::Scope scope) -> Evaluator::Values::value
-            def operator: (String name, Array[Spec::Expression] parts, Evaluator::Scope scope) -> Evaluator::Values::value
-          end
-
           NOTES: Hash[Symbol, String]
 
           @spec: Spec
@@ -61,15 +45,7 @@ module Pinky
           def compare: (Contents::Item item, Array[RuleForm::Each] rules) -> Row
           def each: (RuleForm::Each one) -> Symbol?
           def assumed: (kind kind, Symbol? status) -> Proof::Assumed
-          def breakable: (Watching evaluator, RuleForm::Each one, kind kind) -> Symbol
-          def unasked?: (RuleForm::Each one, Array[place] asked) -> bool
-          def premises: (Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Expression]
-          def nodes: (Spec::Expression expression) -> Array[Spec::Expression]
           def follow: (Watching evaluator, RuleForm::Each one, kind kind, Symbol? status, Proof::Unknowns state, Proof::Assumed assumed) -> Array[Prover::Path]
-          def walk: (Watching evaluator, RuleForm::Each one, kind kind, Symbol? status, Proof::Unknowns state, Proof::Assumed assumed) { (Prover::Path path, bool holds, Array[place] asked, Array[place] met) -> void } -> void
-          # escape: a path can end with any value, and these end with what the block of follow gives.
-          def held: (Prover::Returned outcome) -> untyped
-          def found: (Prover::Path path) -> Hash[Symbol, Integer]?
           def shown: (Hash[Symbol, Integer] model, Symbol? status) -> String
         end
       end
