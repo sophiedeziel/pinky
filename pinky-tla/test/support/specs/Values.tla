@@ -113,6 +113,67 @@ UsesUnknown == Unknown
 Deep(a) == SharedMistake(a)
 FromTwoLevels(a) == Deepest(a) + 1
 
+\* Actions, for EvaluatorWithUnknownsTest: the right ones first, and then each mistake.
+Board(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Rename(a, name) ==
+  /\ not_found:: a \in DOMAIN sailing
+  /\ blank:: ~Blank(name)
+  /\ same_name:: name /= sailing[a].name
+  /\ sailing' = [sailing EXCEPT ![a].name = name]
+  /\ UNCHANGED pass
+Sail(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 0, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Board_one_more(a, n) ==
+  /\ invalid_input:: n \in 1..21
+  /\ not_found:: a \in DOMAIN sailing
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Board_full_first(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_found:: a \in DOMAIN sailing
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+Board_never_missing(a, n) ==
+  /\ invalid_input:: n \in 1..20
+  /\ not_boarding:: sailing[a].status = "boarding"
+  /\ full:: sailing[a].aboard + n <= sailing[a].capacity
+  /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+  /\ UNCHANGED pass
+\* These take the conditions of Board, and say what happens after them.
+Board_wrong_at_ten(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF n = 10 THEN 9 ELSE n)] /\ UNCHANGED pass
+Board_wrong_where_no_run_gets(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF sailing[a].capacity = 777 THEN 0 ELSE n)] /\ UNCHANGED pass
+Board_wrong_against_a_rule(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + (IF @ > sailing[a].capacity THEN 0 ELSE n)] /\ UNCHANGED pass
+Board_every(a, n) == sailing' = [x \in DOMAIN sailing |-> [sailing[x] EXCEPT !.aboard = @ + n]] /\ UNCHANGED pass
+Board_another_too(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![Two].aboard = 0] /\ UNCHANGED pass
+Board_one_that_may_be_there(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![One].aboard = 0] /\ UNCHANGED pass
+Board_and_a_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ pass' = [pass EXCEPT ![Two].rides = @ - 1]
+Board_without_a_word_on_the_boats(a, n) == UNCHANGED pass
+Board_and_no_word_of_the_others(a, n) == sailing'[a] = [sailing[a] EXCEPT !.aboard = @ + n] /\ sailing'[Two] = sailing[Two] /\ UNCHANGED pass
+Board_and_no_word_of_the_pass(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n]
+Sail_with_one(a, capacity, name, captain) ==
+  /\ invalid_input:: capacity \in 1..500
+  /\ blank:: ~Blank(name)
+  /\ sailing' = sailing @@ (a :> [aboard |-> 1, capacity |-> capacity, name |-> name, captain |-> captain, status |-> "boarding"])
+  /\ UNCHANGED pass
+Rename_to_blank(a, name) ==
+  /\ not_found:: a \in DOMAIN sailing
+  /\ same_name:: name /= sailing[a].name
+  /\ sailing' = [sailing EXCEPT ![a].name = name]
+  /\ UNCHANGED pass
+
 \* Names that ValuesShared uses too, for a LET or a parameter of its own.
 listed == <<pass>>
 named == 50

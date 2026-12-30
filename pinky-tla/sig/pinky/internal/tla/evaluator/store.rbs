@@ -1,0 +1,26 @@
+module Pinky
+  module Internal
+    module TLA
+      class Evaluator
+        class Unfollowed < StandardError
+        end
+
+        class Store < Values::Function
+          @pairs: Hash[Values::value, Values::value]
+          @missing: Array[Values::value]
+          @others: Object
+
+          def initialize: (Hash[Values::value, Values::value] records, ?missing: Array[Values::value], ?others: Object) -> void
+
+          attr_reader others: Object
+          def records: () -> Hash[Values::value, Values::value]
+
+          private
+
+          def with: (Hash[Values::value, Values::value] records) -> Store
+          def unfollowed: (String what) -> bot
+        end
+      end
+    end
+  end
+end
