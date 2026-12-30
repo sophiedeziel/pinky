@@ -17,6 +17,7 @@ module Pinky
         COUNTS: Integer
         FINISHED: Integer
         FALSE_ASSUME: Integer
+        ASSERTED: Integer
         HARMLESS: Array[Integer]
         SANY_WARNED: Regexp
         PASSED: Integer
