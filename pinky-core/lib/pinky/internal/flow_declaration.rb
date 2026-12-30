@@ -91,17 +91,21 @@ module Pinky
                     "write ensures(\"…\") { |before, after, input| … }."
         end
 
-        hidden = plan.sights.select { |_, sight| sight.hidden? }.keys & called_in(rule.condition)
+        called = called_in(rule.condition)
+        hidden = plan.sights.select { |_, sight| sight.hidden? }.keys & called.map(&:first)
         return if hidden.empty?
 
-        fail_with "says #{rule.sentence.inspect} about #{hidden.first}, of another module that exposes no read of it",
-                  "expose a read of it in its module: a flow's rules see another module's aggregates only through what its exposed reads answer."
+        name = hidden.first
+        helper = " If #{name} is a method of something else there, such as a helper, give it another name." if called.include?([name, true])
+        fail_with "says #{rule.sentence.inspect} about #{name}, of another module that exposes no read of it",
+                  "expose a read of it in its module: a flow's rules see another module's aggregates only through what its exposed reads answer.#{helper}"
       end
 
       # The names a block calls on its before or after, as `after.voucher` (RFC 0004, "Between modules"). A call on the
       # input, on another value or in a nested block may be any method of it, so it isn't counted. Only CRuby lets its
       # instructions be read, so only CRuby refuses such a rule here: elsewhere this finds no name, and the rule raises
-      # when it asks for the aggregate (Seen, in FlowRun).
+      # when it asks for the aggregate (Seen, in FlowRun). Each comes with whether the call has arguments: before or after may
+      # then be one of them.
       def called_in(block)
         return [] unless defined?(RubyVM::InstructionSequence)
 
@@ -115,8 +119,9 @@ module Pinky
       end
 
       # In a block's own instructions, a call on before or after reads that local, then sends a Hash with the method's
-      # name.
+      # name. In `Help.label(after)` too, where after is only given: that one is left out.
       def calls_in(code, receivers)
+        elsewhere = calls_elsewhere(code)
         code.each_cons(2).filter_map do |read, call|
           next unless read.is_a?(Array) && call.is_a?(Array)
 
@@ -124,10 +129,42 @@ module Pinky
           next unless (op == :getlocal_WC_0 || (op == :getlocal && level == 0)) && receivers.include?(place)
 
           send = call.find { |operand| operand.is_a?(Hash) }
-          name = send[:mid] if send.is_a?(Hash)
-          name if name.is_a?(Symbol)
+          next unless send.is_a?(Hash) && elsewhere.none? { |one| one.equal?(call) }
+
+          name = send[:mid]
+          [name, given_to(send).positive?] if name.is_a?(Symbol)
         end
       end
+
+      # The calls that are surely on a constant or on self, as `Help.label(after)` is (#338). It follows what each instruction
+      # leaves for the next ones. A jump, or an instruction that isn't here, makes all of that unknown, and a call on
+      # something unknown isn't one of these.
+      def calls_elsewhere(code)
+        # escape: an empty list doesn't say what it will hold.
+        left = [] #: Array[Symbol]
+        code.select do |line|
+          # The number of a line, or an event for a debugger.
+          next if line.is_a?(Integer) || (line.is_a?(Symbol) && line.start_with?("RUBY_EVENT_"))
+
+          op, send = line if line.is_a?(Array)
+          case op
+          when :opt_getconstant_path, :putself then left << :elsewhere
+          when :getlocal, :getlocal_WC_0, :getlocal_WC_1, :putobject, :putobject_INT2FIX_0_, :putobject_INT2FIX_1_, :putnil, :putstring, :putchilledstring
+            left << :unknown
+          when :opt_send_without_block, :send
+            # With * or &, how many it takes isn't told.
+            on = left.pop(given_to(send) + 1) if (send[:flag] & 3).zero? && left.size > given_to(send)
+            left.clear unless on
+            left << :unknown
+            next on&.first == :elsewhere
+          else left.clear
+          end
+          false
+        end
+      end
+
+      # How many arguments a call is given, by place and by name.
+      def given_to(send) = send.fetch(:orig_argc) + send.fetch(:kw_arg, []).size
 
       # What no earlier part answered, in the order the parts need it. Two parts that ask for the same name get the same
       # value, so they must agree on what it is. A `Pinky::Id` input takes the id of another part's aggregate, so a guard
