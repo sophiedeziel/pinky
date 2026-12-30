@@ -71,7 +71,7 @@ class RaisedInAFlowTest < Minitest::Test
 
   def assert_raised(where, finding)
     assert_equal :counterexample, finding.kind
-    assert_match(/\A\S+::Go raised ArgumentError: retired tier\.\nIt was raised #{where}\. \S+::Make raises the same error when it creates with \{tier: 19\}\.\nNext: /, finding.message)
+    assert_match(/\A\S+::Go raised ArgumentError: retired tier\.\nIt was raised #{where}\. \S+::Make raises the same error when it creates with \{tier: 19\}\.\n(Not every run was tried: [^\n]+\n)?Next: /, finding.message)
   end
 
   def test_an_error_of_the_operation_itself_is_filed_as_its_own
@@ -216,6 +216,32 @@ class RaisedInAFlowTest < Minitest::Test
 
       assert_equal [:runtime, 1], [level.level, found.size]
       raiser == "Make" ? assert_match(/\A\S+::Make raised/, found.first.message) : assert_raised(/in \S+::Early, part 1 of \S+::Go, before \S+::Make ran/, found.first)
+    end
+  end
+
+  # Said only when a run was left untried: 14 runs follow the first one found, so a limit of 14 leaves none.
+  def test_the_finding_says_when_the_limit_left_a_run_untried
+    raises = ->(tier) { tier == 19 }
+    mod = shop(early: raises, make: raises)
+    said = [0, 13, 14, 1_000].map do |further|
+      found = nil
+      looking_further(further) { _, found = check(mod) }
+      message = found.first.message
+      assert_equal [:counterexample, "It was raised in"], [found.first.kind, message.lines[1][0, 16]]
+      message.lines[2..].map(&:chomp)
+    end
+    next_step = "Next: correct the code, or refuse this call with a guard."
+    untried = ->(limit) { "Not every run was tried: Pinky looks through #{limit} more at most, for one in which #{mod}::Make raises it itself." }
+
+    assert_equal [[untried.call(0), next_step], [untried.call(13), next_step], [next_step], [next_step]], said
+  end
+
+  # Another limit may end the looking first, and a run in which the operation itself raises needs no such line.
+  def test_a_run_of_the_operation_itself_says_nothing_of_the_limit
+    mod = shop(early: ->(tier, account) { tier == 19 && account.n == 0 }, make: ->(tier) { tier == 19 }, late: true)
+    [1, 2].each do |further|
+      _, found = looking_further(further) { check(mod) }
+      assert_equal further == 1, found.first.message.include?("Not every run was tried"), further
     end
   end
 

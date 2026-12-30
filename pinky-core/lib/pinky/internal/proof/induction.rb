@@ -144,7 +144,7 @@ module Pinky
         #
         # Another part, or a rule of the flow, may raise the same error in the operation's place (#169). Then a run in which the
         # operation raises it is looked for further, in at most FURTHER runs. Without one, the first run stays the finding,
-        # since it does go wrong, and says where.
+        # since it does go wrong, and says where, and whether a run was left untried.
         def through_a_flow(path)
           return if calling_flows.empty?
 
@@ -155,14 +155,15 @@ module Pinky
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
           first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|
+            if first
+              break first = first.with(message: with_line(first.message, untried)) if @further.zero?
+
+              @further -= 1
+            end
             finding, elsewhere = play_flow(part, run, found)
             return finding if finding && !elsewhere
 
             first ||= finding
-            next unless first
-            break if @further.zero?
-
-            @further -= 1
           end
           @elsewhere << first if first
           first
@@ -208,7 +209,7 @@ module Pinky
             if expected && Plain.same?(expected, raised)
               # escape: only a flow is played here, and a step may be an operation's too.
               where = raised_elsewhere(_ = last.operation, playing, input)
-              message = where ? elsewhere_message(raised, last.operation, where) : Plain.error(@operation, raised)
+              message = where ? with_line(Plain.error(last.operation, raised), where) : Plain.error(@operation, raised)
             end
           end
           [Finding.new(kind: :counterexample, state: nil, input: values, run:, message:), !where.nil?] if message
@@ -229,9 +230,14 @@ module Pinky
           "It was raised #{where}. #{@operation} raises the same error when it creates with #{Words.new(nil, input).input}."
         end
 
-        def elsewhere_message(raised, flow, where)
-          problem, next_step = Plain.error(flow, raised).split("\nNext: ", 2)
-          ["#{problem}\n#{where}", next_step].compact.join("\nNext: ")
+        def untried
+          "Not every run was tried: Pinky looks through #{Levels.grouped(FURTHER)} more at most, for one in which #{@operation} raises it itself."
+        end
+
+        # The message with one more line, before its next step.
+        def with_line(message, line)
+          problem, next_step = message.split("\nNext: ", 2)
+          ["#{problem}\n#{line}", next_step].compact.join("\nNext: ")
         end
 
         # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.

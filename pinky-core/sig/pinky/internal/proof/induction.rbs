@@ -39,7 +39,8 @@ module Pinky
         def flow_runs: (values found) -> Enumerator::Lazy[[Part, Run]]
         def play_flow: (Part part, Run run, values found) -> [Finding, bool]?
         def raised_elsewhere: (singleton(Flow) flow, FlowRun::playing playing, values input) -> String?
-        def elsewhere_message: (Exception raised, singleton(Operation) | singleton(Flow) flow, String where) -> String
+        def untried: () -> String
+        def with_line: (String message, String line) -> String
         def unraised: () -> Exception?
         def nothing_playing: () -> FlowRun::playing
         def nothing_elsewhere: () -> Array[Finding]
