@@ -86,14 +86,14 @@ module Pinky
       # fit, which no rule and no proof would know of.
       def whole(state, event)
         fields = @aggregate.fields
-        known = [*fields.map(&:name), @aggregate.machine&.name]
-        extra = state.instance_variables.map { |name| name.name.delete_prefix("@").to_sym } - known
-        problem = "#{extra.first} isn't a field" if extra.any?
+        variables = variables(fields)
+        extra = state.instance_variables.find { |variable| !variables.value?(variable) }
+        problem = "#{extra.name.delete_prefix("@")} isn't a field" if extra
         problem ||= "it has methods of its own" if state.singleton_methods.any?
-        values = fields.to_h { |field| [field.name, state.instance_variable_get(:"@#{field.name}")] }
+        values = fields.to_h { |field| [field.name, state.instance_variable_get(variables.fetch(field.name))] }
         step = @aggregate.next_step(values) unless problem
         problem ||= fields.filter_map { |field| field.problem(values[field.name]) }.first
-        return copy(state, known.compact) unless problem
+        return copy(state, variables.values) unless problem
 
         step ||= "end the block with new(…) or with(…), and declare every value as a field"
         fail_with "evolve gave a #{@aggregate} that can't be, for #{event.class}: #{problem}", "#{step}."
@@ -102,13 +102,29 @@ module Pinky
       # The same values in a new object, which leaves behind what else was put on the old one, such as a module it was
       # extended with. `dup` would run the app's own code after the values were checked. A text is made plain again, since a
       # changed copy can have been given another.
-      def copy(state, names)
+      def copy(state, variables)
         copied = @blank.call
-        names.each do |name|
-          value = state.instance_variable_get(:"@#{name}")
-          copied.instance_variable_set(:"@#{name}", value.is_a?(String) ? Value.plain(value) : value)
+        variables.each do |variable|
+          value = state.instance_variable_get(variable)
+          copied.instance_variable_set(variable, value.is_a?(String) ? Value.plain(value) : value)
         end
         copied.freeze
+      end
+
+      # The instance variable of each field and of the status, by its name. Kept, since this runs for every event, until the
+      # aggregate has other fields or another machine: `fields` is the same frozen list until then. It is kept in one write,
+      # so another thread sees all of it or nothing.
+      def variables(fields)
+        machine = @aggregate.machine
+        of, with, kept = @variables
+        return kept if kept && fields.equal?(of) && machine.equal?(with)
+
+        names = [*fields.map(&:name), machine&.name].compact
+        variables = names.to_h { |name| [name, :"@#{name}"] }.freeze
+        # escape: Steep takes a frozen list of three for a list of any length.
+        kept = [fields, machine, variables] #: [Array[Field], Machine?, Hash[Symbol, Symbol]]
+        @variables = kept.freeze
+        variables
       end
 
       # The machine alone writes the status, whatever the block did.
