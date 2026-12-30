@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "pinky/internal/tla/conformance/calls"
 require_relative "support/exported"
 
 # What the app below declares, compared with support/specs/declared/Crossings.tla, which says the same. Each case plants one
@@ -283,6 +284,26 @@ class DeclaredTest < Minitest::Test
     assert_empty TLA::Contents.of(specs.fetch("filtered")).items.find { |item| item.name == "Next" }.reason.to_s
     assert_no_answer(/Next has to be Operations \\\/ Environment, and nothing else/) { compare(specs.fetch("filtered")) }
     assert_no_answer(/Depart takes sailing_id from another set than the ids that a caller can give/) { compare(specs.fetch("narrowed")) }
+  end
+
+  # The same app and spec, by what each call does. A flow isn't compared yet.
+  def test_each_operation_that_can_be_called_alone_is_compared
+    specs = variants("another number" => [["LET sailing_1 == Board_after(sailing, sailing_id, passengers)\n  IN /\\ invalid_input:: passengers \\in 1..20\n     /\\ Board_allowed(sailing, sailing_id, passengers)\n     /\\ sailing' = sailing_1",
+                                           "LET sailing_1 == Board_after(sailing, sailing_id, passengers + 1)\n  IN /\\ invalid_input:: passengers \\in 1..20\n     /\\ Board_allowed(sailing, sailing_id, passengers)\n     /\\ sailing' = sailing_1"]],
+                     "one id" => [[TAKES, "Depart(1)"]])
+    calls = lambda do |spec, modules = app(APP)|
+      Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Calls.of(spec, modules, folder: @folder, solver:) }.to_h { |row| [row.name, [row.status, row.reasons]] }
+    end
+
+    assert_equal({ "Board" => [:done, []], "Depart" => [:done, []], "Schedule" => [:done, []] }, calls.call(right))
+    found = calls.call(specs.fetch("another number"))
+    assert_equal %w[Board], found.select { |_, (status, _)| status == :open }.keys
+    assert_match(/\Athe state after isn't the spec's/, found.fetch("Board").last.fetch(0))
+    # An operation that isn't built is no row here, and the others keep theirs.
+    unbuilt = app(APP, [[":depart, ", ""], [/^  class Depart < Pinky::Operation.*?^  end\n/m, ""]])
+    assert_equal %w[Board Schedule], calls.call(right, unbuilt).keys.sort
+    # RFC 0016: Mark(1) alone, where the code takes any id, is no answer.
+    assert_no_answer(/Crossings\.tla:\d+: Pinky can't tell which call this branch of Operations is/) { calls.call(specs.fetch("one id")) }
   end
 
   def test_a_field_that_is_not_compared_is_named_with_its_reason

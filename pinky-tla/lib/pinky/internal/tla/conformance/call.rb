@@ -65,12 +65,14 @@ module Pinky
             @elsewhere = Internal.id(operation.aggregate, "elsewhere")
             @other = Internal.id(Aggregate, "other")
             @evaluator = Evaluator::Followed.new(spec, constants: ids)
-            same_inputs
           end
 
           def result
             unwritten = @text.marks_in(@definition.body, @root).select { |mark| mark.word == "NotFollowed" }
             return Result.new(status: :open, reasons: unwritten.map { |mark| "a person still has to write what the export couldn't follow: #{mark.said} (#{mark.unit}.tla:#{mark.line})" }, notes: [], paths: 0) if unwritten.any?
+
+            others = other_inputs
+            return Result.new(status: :open, reasons: [others], notes: [], paths: 0) if others
 
             @action = Action.new(@text, @root, @definition)
             @agrees = []
@@ -87,13 +89,11 @@ module Pinky
 
           def creates? = @operation.verb == :creates
 
-          # Asked before anything runs: Declared has the row for an input that only one of them has.
-          def same_inputs
+          # Declared has a row for each input that only one of them has. A module that is half built keeps its other rows.
+          def other_inputs
             theirs = @definition.parameters.map { |name| plain(name) }
             ours = [@operation.id_name, *@operation.input.fields.map(&:name)]
-            return if theirs.sort == ours.sort
-
-            raise NoAnswer.new("#{@root.name}.tla:#{@definition.line}: #{@definition.name} takes #{theirs.join(", ")}, and #{@operation} takes #{ours.join(", ")}.", "give both the same inputs.")
+            "the spec takes #{theirs.join(", ")}, and the code takes #{ours.join(", ")}, so nothing was compared" if theirs.sort != ours.sort
           end
 
           # A name that TLA+ has already gets a number: capacity__2.

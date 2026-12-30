@@ -1,0 +1,22 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        module Calls
+          class Row < Data
+            attr_reader name: String
+            attr_reader status: Symbol
+            attr_reader reasons: Array[String]
+            attr_reader notes: Array[String]
+            attr_reader line: Integer
+            attr_reader paths: Integer
+
+            def self.new: (name: String, status: Symbol, reasons: Array[String], notes: Array[String], line: Integer, paths: Integer) -> instance
+          end
+
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Row]
+        end
+      end
+    end
+  end
+end

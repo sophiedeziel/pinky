@@ -81,7 +81,7 @@ module Pinky
           private
 
           def creates?: () -> bool
-          def same_inputs: () -> void
+          def other_inputs: () -> String?
           def plain: (String name) -> Symbol
           def places: () -> Array[[Id, Symbol?]]
           def ids: () -> Evaluator::state

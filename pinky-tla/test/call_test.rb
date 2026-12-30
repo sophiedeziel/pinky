@@ -106,11 +106,12 @@ class CallTest < Minitest::Test
     assert_open(/app\/boats\.rb:14/, "Board_unwritten_unasked")
   end
 
-  def test_other_inputs_are_no_answer
+  # Not no answer: that would hide every other row of a module that is half built.
+  def test_other_inputs_are_open
     operation = Boats.const_get(:Board)
     crew = action("Board", operation).then { |one| one.with(parameters: [one.parameters.first, "crew"]) }
-    error = assert_raises(TLA::NoAnswer) { Conformance::Call.new(Evaluating.spec, KINDS, operation, crew, nil) }
+    found = Conformance::Call.new(Evaluating.spec, KINDS, operation, crew, nil).result
 
-    assert_match(/Board takes boat_id, crew, and Boats::Board takes boat_id, people\./, error.message)
+    assert_equal [:open, ["the spec takes boat_id, crew, and the code takes boat_id, people, so nothing was compared"]], [found.status, found.reasons]
   end
 end
