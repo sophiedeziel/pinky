@@ -36,8 +36,7 @@ class CallTest < Minitest::Test
 
   def compare(name, **)
     operation = Boats.const_get(name[/\A[A-Z][a-z]+/])
-    read = Conformance::Action.new(TLA::Contents::Text.new(Evaluating.spec), Evaluating.spec.root, action(name, operation, **))
-    Pinky::Internal::Prover::Solver.open { |z3| Conformance::Call.new(Evaluating.spec, KINDS, operation, read, z3).result }
+    Pinky::Internal::Prover::Solver.open { |z3| Conformance::Call.new(Evaluating.spec, KINDS, operation, action(name, operation, **), z3).result }
   end
 
   def assert_done(*names, notes: [])
@@ -101,10 +100,16 @@ class CallTest < Minitest::Test
     assert_open(/\Athe spec has no value there: a store that has nothing for an id, at Values\.tla:\d+\z/, "Board_never_missing")
   end
 
+  # RFC 0016: such a row is never done, even when nothing else differs, and it isn't no answer either.
+  def test_what_a_person_still_has_to_write_is_open
+    assert_open(/\Aa person still has to write what the export couldn't follow: app\/boats\.rb:12 \(Values\.tla:\d+\)\z/, "Board_unwritten")
+    assert_open(/app\/boats\.rb:14/, "Board_unwritten_unasked")
+  end
+
   def test_other_inputs_are_no_answer
     operation = Boats.const_get(:Board)
-    read = Conformance::Action.new(TLA::Contents::Text.new(Evaluating.spec), Evaluating.spec.root, action("Board", operation).then { |one| one.with(parameters: [one.parameters.first, "crew"]) })
-    error = assert_raises(TLA::NoAnswer) { Conformance::Call.new(Evaluating.spec, KINDS, operation, read, nil) }
+    crew = action("Board", operation).then { |one| one.with(parameters: [one.parameters.first, "crew"]) }
+    error = assert_raises(TLA::NoAnswer) { Conformance::Call.new(Evaluating.spec, KINDS, operation, crew, nil) }
 
     assert_match(/Board takes boat_id, crew, and Boats::Board takes boat_id, people\./, error.message)
   end

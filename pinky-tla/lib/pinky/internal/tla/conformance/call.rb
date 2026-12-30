@@ -11,7 +11,7 @@ module Pinky
         # One operation compared with its action, for every state that the module's rules allow and every value that can be asked (RFC 0016,
         # "Conformance", part 2). Production's own Attempt says what the code does.
         #
-        #   call = TLA::Conformance::Call.new(spec, { "sailing" => Crossings::Sailing }, Crossings::Board, action, solver)
+        #   call = TLA::Conformance::Call.new(spec, { "sailing" => Crossings::Sailing }, Crossings::Board, definition, solver)
         #   call.result # done and proved, or open with what differs
         #
         # Raises NoAnswer for an action that can't be taken where no condition with a label is false: it doesn't say how to refuse.
@@ -53,11 +53,12 @@ module Pinky
           end
 
           # `kinds` has the aggregate of each variable of the spec.
-          def initialize(spec, kinds, operation, action, solver)
+          def initialize(spec, kinds, operation, definition, solver)
             @root = spec.root
             @kinds = kinds
             @operation = operation
-            @action = action
+            @definition = definition
+            @text = Contents::Text.new(spec)
             @solver = solver
             @variable = kinds.key(operation.aggregate) || raise(ArgumentError, "no variable for #{operation.aggregate}")
             @own = Internal.id(operation.aggregate, "own")
@@ -68,6 +69,10 @@ module Pinky
           end
 
           def result
+            unwritten = @text.marks_in(@definition.body, @root).select { |mark| mark.word == "NotFollowed" }
+            return Result.new(status: :open, reasons: unwritten.map { |mark| "a person still has to write what the export couldn't follow: #{mark.said} (#{mark.unit}.tla:#{mark.line})" }, notes: [], paths: 0) if unwritten.any?
+
+            @action = Action.new(@text, @root, @definition)
             @agrees = []
             @different = []
             @open = []
@@ -84,11 +89,11 @@ module Pinky
 
           # Asked before anything runs: Declared has the row for an input that only one of them has.
           def same_inputs
-            theirs = @action.definition.parameters.map { |name| plain(name) }
+            theirs = @definition.parameters.map { |name| plain(name) }
             ours = [@operation.id_name, *@operation.input.fields.map(&:name)]
             return if theirs.sort == ours.sort
 
-            raise NoAnswer.new("#{@root.name}.tla:#{@action.definition.line}: #{@action.definition.name} takes #{theirs.join(", ")}, and #{@operation} takes #{ours.join(", ")}.", "give both the same inputs.")
+            raise NoAnswer.new("#{@root.name}.tla:#{@definition.line}: #{@definition.name} takes #{theirs.join(", ")}, and #{@operation} takes #{ours.join(", ")}.", "give both the same inputs.")
           end
 
           # A name that TLA+ has already gets a number: capacity__2.
@@ -182,7 +187,7 @@ module Pinky
           def against(id, before, values, code, done)
             was = @kinds.keys.to_h { |name| [name, Evaluator::Store.new({})] }
             was[@variable] = before ? Evaluator::Store.new({ id => record(before) }) : Evaluator::Store.new({}, missing: [id])
-            given = @action.definition.parameters.to_h { |name| [name, asked(name, id, values)] }
+            given = @definition.parameters.to_h { |name| [name, asked(name, id, values)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused
             return code&.name == label ? Agrees.new(refused:, more: false) : Differs.new("the code #{word(code)}, and the spec #{word(label)}") if refused
@@ -194,7 +199,7 @@ module Pinky
             record = record(done.after)
             after = was.merge(@variable => before ? was.fetch(@variable).put(id, record) : was.fetch(@variable).over(Evaluator::Values::Function.new({ id => record })))
             same, others = ways.partition { |way| way.values.map { |name, value| Evaluator::Values.same?(@evaluator.evaluate(value, before: was, given:), after.fetch(name)) }.all? }
-            return Differs.new("the state after isn't the spec's (line #{@action.definition.line})") if same.empty?
+            return Differs.new("the state after isn't the spec's (line #{@definition.line})") if same.empty?
 
             Agrees.new(refused: nil, more: others.any?)
           end
@@ -232,8 +237,8 @@ module Pinky
           end
 
           def no_answer
-            line = @action.definition.line
-            raise NoAnswer.new("#{@root.name}.tla:#{line}: #{@action.definition.name} can't be taken for some values, and no condition with a label says how they are refused.",
+            line = @definition.line
+            raise NoAnswer.new("#{@root.name}.tla:#{line}: #{@definition.name} can't be taken for some values, and no condition with a label says how they are refused.",
                                "give what is refused a condition with a label, such as full:: ….")
           end
         end

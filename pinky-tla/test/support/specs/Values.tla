@@ -254,6 +254,10 @@ Board_label_on_one_way(a, n) == (((small:: n = 1) /\ sailing' = [sailing EXCEPT 
 Board_in_a_set(a, n) == sailing' \in {[sailing EXCEPT ![a].aboard = @ + n]} /\ UNCHANGED pass
 Board_pair(a, n) == sailing' = [sailing EXCEPT ![a].aboard = sailing'[a].aboard, ![a].capacity = sailing'[a].capacity] /\ sailing'[a].aboard - sailing'[a].capacity = sailing[a].aboard + n - sailing[a].capacity /\ UNCHANGED pass
 Board_in_a_let(a, n) == LET more == n + 0 IN sailing' = [sailing EXCEPT ![a].aboard = @ + more] /\ UNCHANGED <<pass>>
+\* The export writes these where the prover can't follow the code.
+Any_name == NotFollowed("app/boats.rb:12", STRING)
+Board_unwritten(a, n) == \E any \in Any_name : sailing' = [sailing EXCEPT ![a].aboard = @ + n, ![a].name = any] /\ UNCHANGED pass
+Board_unwritten_unasked(a, n) == (full:: (TRUE \/ NotFollowed("app/boats.rb:14", TRUE))) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 Asked(boats, id) == (not_found:: id \in DOMAIN boats) /\ (not_boarding:: boats[id].status = "boarding")
 Board_asked(a, n) == Asked(sailing, a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 

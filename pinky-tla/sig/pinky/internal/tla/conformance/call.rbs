@@ -61,6 +61,8 @@ module Pinky
           @root: Spec::Unit
           @kinds: Hash[String, kind]
           @operation: singleton(Operation)
+          @definition: Spec::Definition
+          @text: Contents::Text
           @action: Action
           @solver: Prover::Solver
           @variable: String
@@ -73,7 +75,7 @@ module Pinky
           @open: Array[String]
           @paths: Integer
 
-          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Action action, Prover::Solver solver) -> void
+          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver) -> void
           def result: () -> Result
 
           private
