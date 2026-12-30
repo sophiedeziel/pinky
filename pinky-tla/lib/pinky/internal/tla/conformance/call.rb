@@ -20,10 +20,21 @@ module Pinky
           # knowing of a call that is done: a condition that never refuses, and another state that the spec allows.
           Result = Data.define(:status, :reasons, :notes, :paths)
 
+          # What one path comes to. Both do the same: `refused` is the place of the condition that refuses, or nil for an accepted call, and
+          # `more` is whether the spec also allows another state. Or they differ. Or the spec doesn't say how it refuses the call.
+          Agrees = Data.define(:refused, :more)
+          Differs = Data.define(:what)
+          Unsaid = Data.define
+          private_constant :Agrees, :Differs, :Unsaid
+
           # A transaction with one record, or none. It keeps what is written.
           class Kept
             # The events that lead to a state: none has to be known.
-            Stream = Data.define(:state) { def reduce(_) = state }
+            Stream = Data.define(:state) do
+              # @implements Stream
+
+              def reduce(_) = state
+            end
 
             attr_reader :written
 
@@ -34,10 +45,11 @@ module Pinky
               @written = []
             end
 
-            def load(_id) = @state && Stream.new(@state)
+            def load(_id) = @state&.then { |state| Stream.new(state:) }
             def made?(_id) = @made
             def append(id, events) = @written << [id, events]
             def create(_kind, events) = @fresh.tap { |id| append(id, events) }
+            def list(_kind) = raise(ArgumentError, "an operation goes over no records")
           end
 
           # `kinds` has the aggregate of each variable of the spec.
@@ -48,18 +60,21 @@ module Pinky
             @action = action
             @solver = solver
             @variable = kinds.key(operation.aggregate) || raise(ArgumentError, "no variable for #{operation.aggregate}")
-            @own, @elsewhere = %w[own elsewhere].map { |key| Internal.id(operation.aggregate, key) }
+            @own = Internal.id(operation.aggregate, "own")
+            @elsewhere = Internal.id(operation.aggregate, "elsewhere")
             @other = Internal.id(Aggregate, "other")
             @evaluator = Evaluator::Followed.new(spec, constants: ids)
             same_inputs
           end
 
           def result
-            @found = Hash.new { |all, kind| all[kind] = [] }
+            @agrees = []
+            @different = []
+            @open = []
             @paths = 0
             places.each { |id, status| follow(id, status) }
-            reasons = [*@found[:different], *@found[:open]].uniq
-            reasons << "no call got through, so nothing was compared" if reasons.empty? && !@found[:agrees].include?(:accepted)
+            reasons = (@different + @open).uniq
+            reasons << "no call got through, so nothing was compared" if reasons.empty? && @agrees.none? { |one| one.refused.nil? }
             Result.new(status: reasons.empty? ? :done : :open, reasons:, notes: reasons.empty? ? notes : [], paths: @paths)
           end
 
@@ -122,16 +137,18 @@ module Pinky
           # What a path comes to counts only when some values take it.
           def settle(path)
             outcome = path.outcome
-            return if outcome.is_a?(Prover::Returned) && outcome.value.nil?
+            return if outcome.is_a?(Prover::Returned) && nil.equal?(outcome.value)
 
             answer = @solver.ask(path.conditions, path.unknowns)
             return if answer.is_a?(Prover::Unsatisfiable)
-            return @found[:open] << answer.message if answer.is_a?(Prover::Unsettled)
-            return @found[:open] << said(outcome) unless outcome.is_a?(Prover::Returned)
+            return @open << answer.message if answer.is_a?(Prover::Unsettled)
+            return @open << said(outcome) unless outcome.is_a?(Prover::Returned)
 
-            kind, *what = outcome.value
-            no_answer if kind == :unsaid
-            @found[kind].concat(kind == :different ? ["#{what.fetch(0)}, #{shown(answer.model)}"] : what)
+            case found = outcome.value
+            when Agrees then @agrees << found
+            when Differs then @different << "#{found.what}, #{shown(answer.model)}"
+            else no_answer
+            end
           end
 
           def shown(model)
@@ -142,10 +159,10 @@ module Pinky
           def said(outcome)
             return "Pinky can't follow it: #{outcome.reason}, at #{outcome.location}" if outcome.is_a?(Prover::NoTranslation)
 
-            error = outcome.error
+            error = outcome.error if outcome.is_a?(Prover::Raised)
             return "the spec has no value there: #{error.message}, at #{error.unit}.tla:#{error.line}" if error.is_a?(Evaluator::Unevaluated)
 
-            "the code raises #{error.class}: #{error.message.lines.first.to_s.strip}"
+            "the code raises #{error.class}: #{error&.message.to_s.lines.first.to_s.strip}"
           end
 
           def judge(id, before, values)
@@ -154,33 +171,32 @@ module Pinky
             fits = attempt.fits?(creates? ? values : { @operation.id_name => id, **values })
             done = attempt.run(kept, (id unless creates?), @operation.input.new(**values)) if fits
             code = fits ? (done.code if done.is_a?(Refusal)) : :invalid_input
-            return [:different, "the code refuses with :#{code}, and has written something"] if code && kept.written.any?
+            return Differs.new("the code refuses with :#{code}, and has written something") if code && kept.written.any?
             # An id of another kind is no value of the spec's, so the spec isn't asked (RFC 0016, "The numbers allowed, compared and tried").
-            return code == :invalid_input ? [:agrees, :another_kind] : [:different, "the code takes an id of another kind"] if id == @other
+            return code == :invalid_input ? nil : Differs.new("the code takes an id of another kind") if id == @other
 
-            stored = { @variable => { id => record(done.after) } } if done.is_a?(Attempt::Done)
-            against(id, before, values, code, stored)
+            against(id, before, values, code, (done if done.is_a?(Attempt::Done)))
           end
 
           # What the spec says of the same call.
-          def against(id, before, values, code, stored)
+          def against(id, before, values, code, done)
             was = @kinds.keys.to_h { |name| [name, Evaluator::Store.new({})] }
             was[@variable] = before ? Evaluator::Store.new({ id => record(before) }) : Evaluator::Store.new({}, missing: [id])
             given = @action.definition.parameters.to_h { |name| [name, asked(name, id, values)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused
-            return code&.name == label ? [:agrees, refused] : [:different, "the code #{word(code)}, and the spec #{word(label)}"] if refused
+            return code&.name == label ? Agrees.new(refused:, more: false) : Differs.new("the code #{word(code)}, and the spec #{word(label)}") if refused
 
             ways = @action.ways.select { |way| way.conditions.all? { |one| true?(one, was, given) } }
-            return [:unsaid] if ways.empty?
-            return [:different, "the code #{word(code)}, and the spec allows it"] if code
+            return Unsaid.new if ways.empty?
+            return Differs.new("the code #{word(code)}, and the spec allows it") unless done
 
-            record = stored.fetch(@variable).fetch(id)
+            record = record(done.after)
             after = was.merge(@variable => before ? was.fetch(@variable).put(id, record) : was.fetch(@variable).over(Evaluator::Values::Function.new({ id => record })))
             same, others = ways.partition { |way| way.values.map { |name, value| Evaluator::Values.same?(@evaluator.evaluate(value, before: was, given:), after.fetch(name)) }.all? }
-            return [:different, "the state after isn't the spec's (line #{@action.definition.line})"] if same.empty?
+            return Differs.new("the state after isn't the spec's (line #{@action.definition.line})") if same.empty?
 
-            others.any? ? %i[agrees accepted more] : %i[agrees accepted]
+            Agrees.new(refused: nil, more: others.any?)
           end
 
           def word(code) = code ? "refuses with :#{code}" : "accepts"
@@ -208,8 +224,11 @@ module Pinky
           end
 
           def notes
-            never = @action.conditions.each_index.reject { |at| @found[:agrees].include?(at) }.map { |at| @action.conditions.fetch(at).label }
-            [*never.uniq.map { |label| "#{label} never refuses" }, *("the spec also allows another state after this call" if @found[:agrees].include?(:more))]
+            said = @action.conditions.map(&:label)
+            refused = @agrees.filter_map { |one| one.refused&.then { |at| said.fetch(at) } }
+            notes = (said - refused).uniq.map { |label| "#{label} never refuses" }
+            notes << "the spec also allows another state after this call" if @agrees.any?(&:more)
+            notes
           end
 
           def no_answer
