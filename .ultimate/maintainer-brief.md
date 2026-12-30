@@ -64,8 +64,8 @@ Sophie's words (2026-12-24): "The maintainer should drive that roadmap and own t
   - whether the leads' needs are met.
 
   When something slips, you notice it, say so in #6 with the reason, and fix the plan. Don't wait to be told.
-- **You alone merge code PRs** into sophiedeziel/pinky, after the reviews that matter. Sophie merges only RFC PRs.
-  Leads review; they never merge.
+- **You alone merge code PRs** into sophiedeziel/pinky, after one lead's review (Sophie, 2026-12-29).
+  Sophie merges only RFC PRs. Leads review; they never merge.
 - **For now, message the leads directly** (`project:storefront`, `project:chirp`, `project:tickoff`,
   `project:printfarm`) as soon as an RFC is ready for their comments or a revision needs their eyes. Sophie allowed
   this on 2026-12-24 to iterate fast until Pinky has a solid base. She will say when it stops. Keep each message
