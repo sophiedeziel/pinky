@@ -21,6 +21,14 @@ module Pinky
             def with: (line: Integer) -> Branch
           end
 
+          class Part < Data
+            attr_reader owned: Links::Owned
+            attr_reader name: String
+            attr_reader reads: bool
+
+            def self.new: (owned: Links::Owned, name: String, reads: bool) -> instance
+          end
+
           class Asked < Data
             attr_reader name: String
             attr_reader line: Integer
@@ -41,6 +49,7 @@ module Pinky
 
           @spec: Spec
           @links: Links
+          @parts: Hash[Named, Array[Part]]
           @changed: Hash[Named, Array[Links::Owned]]
           @touched: Hash[Named, Array[Links::Owned]]
           @statuses: Hash[Links::Owned, [String, Array[String]]]
@@ -54,7 +63,7 @@ module Pinky
           @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
 
-          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed, Hash[Named, Array[Links::Owned]] touched, Hash[Links::Owned, [String, Array[String]]] statuses, Hash[String, Array[String]] listed) -> void
+          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Part]] parts, Hash[Links::Owned, [String, Array[String]]] statuses, Hash[String, Array[String]] listed) -> void
           def problems: () -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
@@ -86,6 +95,13 @@ module Pinky
           def written: (Expansion expansion, Array[[String, Spec::Expression]] binds, Hash[String, String] names, Spec::Expression action, Expansion::Place place) -> [Hash[String, Integer], Integer]
           def compare_lists: (Hash[String, Array[Branch]] read) -> void
           def look: (Branch branch) -> void
+          def by_parts?: (Named named) -> bool
+          def here?: (Links::Owned owned) -> bool
+          def compare_parts: (Branch branch) -> void
+          def times: (Integer count) -> String
+          def part_name: (Part part) -> String
+          def names_in: (Spec::Expression expression) -> Array[String]
+          def any?: (Integer set) -> bool
           def can_run?: (Branch branch) -> bool
           def ids: (Integer number) -> Array[String]
           def not_made: (String name) -> String

@@ -141,22 +141,6 @@ class ExportConnectedTest < Minitest::Test
     assert_no_answer(%r{spec/Passes\.tla:\d+: UseRide_allowed takes before, pass_id, more, and the code gives before, pass_id\.}) { exports("Passes::Pass", "Desk::Till", edits: { "Passes.tla" => more }) }
   end
 
-  # Leave changes a till now, so the spec of Desk has only half of it, and can't be connected to that of Passes. Nobody can correct
-  # that there.
-  def test_a_used_spec_that_can_not_be_connected_yet
-    changes = { "part Desk::CheckTill" => "part Desk::CloseTill" }
-    desk = exports("Passes::Pass", "Desk::Till", changes:)
-    why = "Mall::Leave changes records that"
-
-    assert_match(/\ANOT CONNECTED to spec\/Passes\.tla: #{why} this spec has, and also uses Mall::Visit, which it doesn't have\./, desk.notes.first)
-    mall = exports("Passes::Pass", "Desk::Till", "Mall::Visit", changes:)
-
-    assert_match(/\ANOT CONNECTED to spec\/Desk\.tla, spec\/Passes\.tla: #{why} the spec of Desk has, and also uses Mall::Visit/, mall.notes.first)
-    assert_empty mall.uses
-    refute_match(/INSTANCE/, mall.tla)
-    assert_nil check(mall, steps: 3)
-  end
-
   # Desk.tla isn't there yet, so none of these may name it as the file to correct.
   def test_an_assume_of_the_other_spec_that_says_more_than_a_type
     real_java

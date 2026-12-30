@@ -84,6 +84,26 @@ module Pinky
                   used.flat_map { |_, _, sets| sets }.flat_map { |set| written_out(set, changes) }]
           end
 
+          # The ids of an aggregate that a caller can give: those that are made, and those of another store. Or nil.
+          def given(variable)
+            name = ids(variable) or return
+            @whole.union([domain(variable), @whole.number(:constant, "#{name}_elsewhere")])
+          end
+
+          # Those of any kind, or nil when this spec has no OtherKinds.
+          def any_id
+            sets = (@root.variables.keys - @links.outside(@root)).filter_map { |variable| given(variable) }
+            @root.constants.key?(Links::OTHERS) ? @whole.union([*sets, @whole.number(:constant, Links::OTHERS)]) : nil
+          end
+
+          # A constant for an input. What its ASSUME says is compared apart, for every spec.
+          def value?(set)
+            node = @whole.node(set)
+            return false if node.form != :constant || node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS
+
+            @root.assumptions.none? { |one| one.body.value == "\\subseteq" && one.body.parts.first&.value == node.value && one.body.parts.last&.value == "AnyId" }
+          end
+
           private
 
           def listed?(number) = @whole.operator?(number, "/\\") || @whole.operator?(number, "\\/")
@@ -149,24 +169,6 @@ module Pinky
 
           def ids(variable) = @root.constants.keys.find { |name| name.end_with?("Ids") && Links.snake(name.delete_suffix("Ids")) == variable }
           def domain(variable) = @whole.number(:operator, "DOMAIN", [@whole.number(:variable, variable)])
-
-          def given(variable)
-            name = ids(variable) or return
-            @whole.union([domain(variable), @whole.number(:constant, "#{name}_elsewhere")])
-          end
-
-          def any_id
-            sets = (@root.variables.keys - @links.outside(@root)).filter_map { |variable| given(variable) }
-            @root.constants.key?(Links::OTHERS) ? @whole.union([*sets, @whole.number(:constant, Links::OTHERS)]) : nil
-          end
-
-          # A constant for an input. What its ASSUME says is compared apart, for every spec.
-          def value?(set)
-            node = @whole.node(set)
-            return false if node.form != :constant || node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS
-
-            @root.assumptions.none? { |one| one.body.value == "\\subseteq" && one.body.parts.first&.value == node.value && one.body.parts.last&.value == "AnyId" }
-          end
 
           # What a new state is made of: the new records, the ids that they are for, and the sets that both are from. Or nil.
           def change(effect)

@@ -22,6 +22,7 @@ module Pinky
 
           def export
             check_names
+            @slice.flows.reject(&:own).group_by { |found| @scope.used_for(found.flow) }.each { |used, all| used&.written_here(all.map { |found| Names.short(found.flow) }) }
             variables = @scope.kinds.values.map(&:variable)
             @notes += @scope.used.each_value.flat_map { |used| used.unchecked(variables) }
             elsewhere = @scope.used.each_value.flat_map(&:environment)
@@ -29,7 +30,7 @@ module Pinky
             @records.write_sets
             write_operations
             own = branches(@slice.flows.select(&:own), @slice.operations)
-            others = @scope.used.any? ? calls_of_others : branches(@slice.flows.reject(&:own), [])
+            others = calls_of_others + branches(@slice.flows.reject(&:own), [])
             outside = @scope.neighbours
             remark_on_what_isnt_whole(outside)
             any = outside.any? ? @records.write_neighbours(levels(outside)) : Hash.new

@@ -15,8 +15,7 @@ module Pinky
       #
       #   TLA::Connection.new(TLA::Reader.new(java).read("spec/Sales.tla"), modules).check("spec")
       #
-      # What it can't work out is refused too. For now that is half of a flow, whose other half changes records that this spec doesn't
-      # have, and two specs that would need each other.
+      # What it can't work out is refused too. For now that is two specs that would need each other.
       class Connection
         # How many problems one message names.
         MOST = 10
@@ -27,7 +26,7 @@ module Pinky
         def initialize(spec, modules, listed = {})
           homes = modules.map { |mod| Connection.written(mod) }
           @links = Links.new(spec, homes, Connection.kinds(modules))
-          @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules), listed)
+          @calls = Calls.new(spec, @links, homes, Connection.parts(modules), Connection.statuses(modules), listed)
         end
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.
@@ -84,22 +83,17 @@ module Pinky
           mod.__send__(:_inside).select { |name| mod.const_defined?(name, false) }.map { |name| mod.const_get(name, false) }.grep(Class)
         end
 
-        # What each call of the code changes.
-        def self.changed(modules) = calls(modules) { |operations| operations.reject { |one| one.verb == :reads } }
-
-        # What each call of the code changes or reads.
-        def self.touched(modules) = calls(modules) { |operations| operations }
-
-        # The aggregates of the operations that the block keeps, for each call that has any.
-        def self.calls(modules)
+        # The parts of each call of the code, in their order. An operation that is called alone is its own only part.
+        def self.parts(modules)
           pairs = modules.flat_map do |mod|
             mod.exposes.map do |name|
               # escape: a module says what a name stands for in a private method, as its calls do.
               call = mod.__send__(:_operation, name)
-              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), yield(operations(call)).map { |one| owned(one.aggregate) }.uniq]
+              parts = operations(call).map { |one| Calls::Part.new(owned: owned(one.aggregate), name: one.name.to_s.split("::").last.to_s, reads: one.verb == :reads) }
+              [Calls::Named.new(home: written(mod), name: call.name.to_s.split("::").last.to_s), parts]
             end
           end
-          pairs.to_h.reject { |_, owned| owned.empty? }
+          pairs.to_h.reject { |_, parts| parts.empty? }
         end
 
         def self.operations(call)

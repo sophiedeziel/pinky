@@ -35,7 +35,7 @@ module Pinky
           notes = Export.notes(others, there, obstacle, beside)
           write = lambda do |used|
             Export.followed(aggregate) do
-              Prover::Solver.open(**solver) { |z3| Export::Writer.new(slice, modules, Export::Code.new(z3, folder), bounds, used, notes).export }
+              Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, notes).export }
             end
           end
           there.empty? || obstacle ? write.call([]) : Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
