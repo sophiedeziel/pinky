@@ -1,6 +1,6 @@
 ---- MODULE Crossings ----
 \* What RulesTest reads: the export of the app there, and then each case.
-EXTENDS Integers, TLC, Pinky
+EXTENDS Integers, Sequences, TLC, Pinky
 CONSTANTS
   SailingIds,
   SailingIds_elsewhere,
@@ -166,6 +166,10 @@ Empty_unasked == \A id \in DOMAIN sailing : sailing[id].aboard <= sailing[id].ca
 
 Within(record, most) == record.capacity < most => record.capacity <= 500
 Empty_twice == \A id \in DOMAIN sailing : Within(sailing[id], 5) /\ Within(sailing[id], 600)
+
+\* Only a capacity that the field can't have leaves it without a value.
+Empty_untold == \A id \in DOMAIN sailing : 100 \div sailing[id].capacity >= 0
+Empty_text == \A id \in DOMAIN sailing : Blank(sailing[id].name) /\ Len(sailing[id].name) = 1 => sailing[id].capacity >= 10
 
 \* None of these is on the list.
 Off_exists == ~\E id \in DOMAIN sailing : sailing[id].aboard > sailing[id].capacity

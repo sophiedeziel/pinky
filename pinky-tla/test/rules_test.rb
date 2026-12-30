@@ -148,10 +148,29 @@ class RulesTest < Minitest::Test
 
   # Such a rule is never proved (#172), whatever the module's rules reach. #183 reads the field.
   def test_a_rule_that_checks_nothing_says_so
-    rows = compare("Empty_").select { |name, _| name.start_with?("Empty_") }
+    rows = compare("Empty_").select { |name, _| name.start_with?("Empty_") && name != "Empty_text" }
     assert_equal({ "Empty_always" => :never_false, "Empty_status" => :never_false, "Empty_premise" => :premise_never_true, "Empty_second" => :premise_never_true,
-                   "Empty_called" => :premise_never_true, "Empty_unasked" => :premise_never_true, "Empty_twice" => :premise_never_true }, rows.transform_values(&:checks_nothing))
+                   "Empty_called" => :premise_never_true, "Empty_unasked" => :premise_never_true, "Empty_twice" => :premise_never_true,
+                   "Empty_untold" => :untold }, rows.transform_values(&:checks_nothing))
     rows.each_value { |row| assert_equal [:done, 1], [row.status, row.notes.size], row.name }
+  end
+
+  CREW = /^( *)invariant\("the crew has.*\n/
+
+  # The module's rule names every blank text of one character, so none is left. What Z3 finds is no real text, and shows nothing (#130).
+  def test_a_text_that_can_not_exist_meets_no_premise
+    listed = { CREW => "    invariant(\"the crew has a boat of ten\", refusal: :small) { |sailing| sailing.capacity >= 10 }\n    " \
+                       "invariant(\"a name is no blank\", refusal: :blank) { |sailing| ![\"\\0\", *Pinky::Internal::Spaces::ALL].include?(sailing.name) }\n" }
+    assert_equal [:done, nil], compare("Empty_").fetch("Empty_text").then { |row| [row.status, row.checks_nothing] }
+    assert_equal [:done, :untold], compare("Empty_", changes: listed).fetch("Empty_text").then { |row| [row.status, row.checks_nothing] }
+  end
+
+  # Pinky can't follow this rule of the module, and only for a sailing that has departed. It isn't taken as true there.
+  def test_a_module_rule_that_can_be_followed_in_one_status_only
+    partly = { CREW => "    invariant(\"the crew has a boat of ten\", refusal: :small) { |sailing| sailing.capacity >= 10 }\n    " \
+                       "invariant(\"no admin leaves\", refusal: :admin) { |sailing| sailing.status != :departed || sailing.name.downcase != \"admin\" }\n" }
+    row = compare("Sailing_", changes: partly).fetch("Sailing_1")
+    assert_equal [:done, [], [*SAILING, "no admin leaves"]], [row.status, row.reasons, row.rests_on.map(&:sentence)]
   end
 
   OFF = {
