@@ -126,6 +126,7 @@ Passes_UseRides_allowed__copy(before, pass_id, rides) ==
   /\ not_found:: pass_id \in DOMAIN before
   /\ too_few:: before[pass_id].rides > rides
 Passes_SeePass_rides__answer(before, pass_id) == before[pass_id].rides + 1
+Passes_SeePass_rides__unwritten(before, pass_id) == NotFollowed("app/passes.rb:9", before[pass_id].rides)
 Passes_SeePass_after__read(before, pass_id) == [before EXCEPT ![pass_id].rides = 0]
 Fill__any(pass_id, sailing_id) ==
   \E any_aboard \in Nat : LET passengers == Passes_SeePass_rides(passes_pass, pass_id)
@@ -166,5 +167,13 @@ Fill__no_answer(pass_id, sailing_id) ==
      /\ sailing' = sailing_1
      /\ UNCHANGED passes_pass
 Ghost_allowed__new(before, sailing_id) == /\ not_found:: sailing_id \in DOMAIN before
+Fill__ghost(pass_id, sailing_id) ==
+  LET passengers == Passes_SeePass_rides(passes_pass, pass_id)
+      sailing_1 == Board_after(sailing, sailing_id, passengers)
+  IN /\ Passes_SeePass_allowed(passes_pass, pass_id)
+     /\ Ghost_allowed__new(sailing, sailing_id)
+     /\ Board_allowed(sailing, sailing_id, passengers)
+     /\ sailing' = sailing_1
+     /\ UNCHANGED passes_pass
 Depart_after__new(before, sailing_id) == before
 ====

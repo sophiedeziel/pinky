@@ -154,6 +154,10 @@ class PartsTest < Minitest::Test
     assert_equal [:open, [WHOLE, "its part Passes_UseRides is done", "its part Board is done"].sort], found.fetch("BoardWithPass").then { |row| [row.status, row.reasons.sort] }
     assert_equal [:open, [WHOLE, "its part Passes_SeePass is done", "its part Board is done"].sort], found.fetch("Fill").then { |row| [row.status, row.reasons.sort] }
     assert_includes compare("Board_after__effect").fetch("Fill").reasons, "its part Board is open"
+    # Nor does it read better than a part that isn't built.
+    unbuilt = compare("Ghost_allowed__new", "Fill__ghost").fetch("Fill")
+    assert_equal :not_built, unbuilt.status
+    assert_includes unbuilt.reasons, "its part Ghost is not built"
   end
 
   def test_a_part_that_differs_is_open
@@ -195,6 +199,7 @@ class PartsTest < Minitest::Test
   def test_what_is_not_written_is_open_and_never_done
     assert_open("Board", /\ABoard_after takes any_aboard, and Board_allowed doesn't, so nothing was compared\z/, "Board_after__any", "Fill__any", "BoardWithPass__any")
     assert_open("Board", /\Aa person still has to write what the export couldn't follow: app\/crossings\.rb:12 /, "Board_allowed__unwritten")
+    assert_open("Passes_SeePass", /\Aa person still has to write what the export couldn't follow: app\/passes\.rb:9 /, "Passes_SeePass_rides__unwritten")
     error = assert_raises(TLA::NoAnswer) { compare("Board_allowed__unlabelled") }
     assert_match(/a condition without a label/, error.message)
   end
