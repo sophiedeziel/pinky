@@ -9,7 +9,6 @@ module Pinky
 
         def initialize: (String folder) -> void
         def check: (Array[Pinky::Module] modules) -> Hash[String, String]
-        def of: (Array[Pinky::Module] modules) -> Array[String]
         def update: (Array[Check] checks, Array[Pinky::Module] modules, whole: bool) -> ModuleFiles::Written
 
         private

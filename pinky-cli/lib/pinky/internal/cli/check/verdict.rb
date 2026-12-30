@@ -33,9 +33,6 @@ module Pinky
           # What the check wrote in contracts/, or nil when it didn't pass.
           attr_reader :contracts
 
-          # The modules that got no contract, since a call was searched in part, and the files that they have from before.
-          attr_reader :left, :kept
-
           def initialize(checks, unloaded)
             @checks = checks
             @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq
@@ -47,11 +44,7 @@ module Pinky
             @problems += [outdated(signatures)] if signatures.stale?
           end
 
-          def recorded(contracts, left:, kept:)
-            @contracts = contracts
-            @left = left
-            @kept = kept
-          end
+          def recorded(contracts) = @contracts = contracts
           def not_written(reason) = @unwritten = reason
 
           def code
