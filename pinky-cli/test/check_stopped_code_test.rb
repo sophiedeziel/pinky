@@ -21,16 +21,21 @@ class CheckStoppedCodeTest < Minitest::Test
     "a join on a new thread" => "Thread.new { sleep }.join",
     "a new thread that sleeps" => "Thread.new { sleep }"
   }.transform_values { |code| "begin; nil while true; ensure; #{code}; end" }.freeze
-  # The code holds the stop back itself, and goes on once the stop is there and Pinky's hooks are on as before.
-  WAITS = "on = hooks; nil until Thread.pending_interrupt?; nil until hooks == on; "
+  # The code holds the stop back itself, or leaves it held back, and goes on once the stop is there.
+  NEVER = "Thread.handle_interrupt(Interrupt => :never)"
+  THERE = "nil until Thread.pending_interrupt?; "
   HELD_BACK = {
-    "a pop" => "#{WAITS}Queue.new.pop",
-    "a new thread that sleeps" => "#{WAITS}Thread.new { sleep }",
-    "a pop in a fiber" => "Fiber.new { #{WAITS}Queue.new.pop }.resume",
-    "a join in a fiber" => "Fiber.new { #{WAITS}WORKER.join }.resume",
-    "a new thread in a fiber" => "Fiber.new { #{WAITS}Thread.new { sleep } }.resume",
-    "a pop in an enumerator" => "Enumerator.new { |all| #{WAITS}all << Queue.new.pop }.next"
-  }.to_h { |kind, code| ["#{kind}, with the stop held back", "Thread.handle_interrupt(Interrupt => :never) { #{code} }"] }.freeze
+    "a pop" => "#{NEVER} { #{THERE}Queue.new.pop }",
+    "a new thread that sleeps" => "#{NEVER} { #{THERE}Thread.new { sleep } }",
+    "a pop in a fiber" => "#{NEVER} { Fiber.new { #{THERE}Queue.new.pop }.resume }",
+    "a join in a fiber" => "#{NEVER} { Fiber.new { #{THERE}WORKER.join }.resume }",
+    "a new thread in a fiber" => "#{NEVER} { Fiber.new { #{THERE}Thread.new { sleep } }.resume }",
+    "a pop in an enumerator" => "#{NEVER} { Enumerator.new { |all| #{THERE}all << Queue.new.pop }.next }",
+    "a pop after an enumerator that yielded" => "Enumerator.new { |all| #{NEVER} { all << 1 } }.next; sleep 6; Queue.new.pop",
+    "a pop after a fiber that yielded" => "Fiber.new { #{NEVER} { Fiber.yield } }.resume; #{THERE}Queue.new.pop",
+    "a new thread after a fiber that yielded" => "Fiber.new { #{NEVER} { Fiber.yield } }.resume; #{THERE}Thread.new { sleep }",
+    "a pop after a fiber in a fiber that yielded" => "Fiber.new { Fiber.new { #{NEVER} { Fiber.yield } }.resume }.resume; #{THERE}Queue.new.pop"
+  }.transform_keys { |kind| "#{kind}, with the stop held back" }.freeze
   APP = <<~'RUBY'
     require "pinky"
     WORKER = Thread.new { sleep }
@@ -65,8 +70,6 @@ class CheckStoppedCodeTest < Minitest::Test
         end
 
         private
-
-        def hooks = ObjectSpace.each_object(TracePoint).count(&:enabled?)
 
         def endless
           %s

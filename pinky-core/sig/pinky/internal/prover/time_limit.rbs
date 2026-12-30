@@ -3,41 +3,32 @@ module Pinky
     module Prover
       class TimeLimit
         class OutOfTime < Interrupt
-          @limit: TimeLimit?
-
-          def initialize: (?TimeLimit? limit) -> void
+          def initialize: () -> void
           def backtrace: () -> Array[String]?
         end
 
         FIRST_PAUSE: Float
         LONGEST_PAUSE: Float
-        PINKY: String
         LOCK: Mutex
-        DEAF: Array[TimeLimit]
 
         @deadline: Float
         @code: Thread
         @hooks: Array[Watch::Hook]
         @late: bool
-        @deaf: bool
 
-        private def self.none: () -> Array[TimeLimit]
         def self.here: () -> TimeLimit?
         def self.held: [T] () { () -> T } -> T
         def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
-        def self.unless_deaf: [T] (String name) { () -> T } -> T
+        def self.with_hooks_on: [T] () { () -> T } -> T
 
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
         def hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
-        def arrived: () -> void
 
         private
 
         def stop: () -> void
-        def listen: () -> void
         def wait: () { () -> boolish } -> void
-        def held_back?: () -> bool
         def now: () -> Float
       end
     end
