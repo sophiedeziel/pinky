@@ -231,15 +231,30 @@ module Pinky
             called = @definitions.keys.filter_map { |name| name.delete_suffix("_allowed") if name.end_with?("_allowed") }
             left = own.flat_map do |unit|
               found = unit.definitions.reject { |one| used.include?("#{unit.name}!#{one.name}") || called.any? { |part| part?(one, part) } }
-              found.map { |one| "#{one.name} (#{@files.fetch(unit.name)}:#{one.line})" }
+              found.map { |one| placed(unit, one) }
             end
-            # An export writes these too. One that is about no call here is a rule that nobody checks, as any other.
-            after, rules = left.partition { |one| one[/\A(\w+)_ensures /, 1]&.then { |call| [*called, *@definitions.keys].include?(call) } }
+            after, rules = left.partition { |one| postconditions.include?(one) }
             constants = @unit.constants.keys.reject { |name| ids?(name) || name == Connection::Links::OTHERS } - reached(@definitions.keys).fetch(:constant, [])
             [("Nothing uses these and no .cfg lists them, so nothing checks what they say: #{rules.join(", ")}." if rules.any?),
              ("Postconditions that aren't checked here, and that pnk spec will check (#180): #{after.join(", ")}." if after.any?),
              *constants.map { |name| "#{@file}:#{@unit.constants.fetch(name)} has a constant #{name} that nothing uses." },
              ("#{@file} doesn't use #{@name}Requirements.tla, which is beside it, so nothing checks the rules there." if @unused)].compact
+          end
+
+          def placed(unit, definition) = "#{definition.name} (#{@files.fetch(unit.name)}:#{definition.line})"
+
+          # Its postconditions, which an export writes too. Each is about a call that this spec offers: an action of its Operations, or a part.
+          # Under any other name it is a rule that nobody checks, as RFC 0016 has no such postcondition.
+          def postconditions
+            @postconditions ||= begin
+              actions = branches(@definitions["Operations"]&.body || lacks("Operations")).map do |body|
+                body = body.parts.fetch(1) while body.form == :exists
+                body.value.to_s if body.form == :call
+              end
+              parts = @definitions.keys.filter_map { |name| name.delete_suffix("_after") if name.end_with?("_after") }.select { |name| @definitions.key?("#{name}_allowed") }
+              names = [*actions.compact, *parts].map { |name| "#{name}_ensures" }
+              @unit.definitions.select { |one| names.include?(one.name) && one.parameters.any? }.map { |one| placed(@unit, one) }
+            end
           end
 
           # Whether this is one of the definitions that an operation has for flows. A flow that this spec doesn't have may use it.
