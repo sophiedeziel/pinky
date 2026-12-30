@@ -39,16 +39,7 @@ class CheckTest < Minitest::Test
     test_there_is_no_answer_without_something_to_check: "an environment of its own",
     test_an_app_that_changes_folder_is_checked_all_the_same: "which files are loaded",
     test_a_file_that_was_not_loaded_fails_the_check: "which files are loaded",
-    test_a_file_read_during_the_check_is_no_answer_and_is_named: "a file read during the check",
-    test_a_problem_beside_a_file_read_during_the_check_is_a_problem: "a file read during the check",
-    test_a_file_read_to_find_what_a_module_exposes_is_no_answer: "a file read during the check",
-    test_a_file_read_for_one_module_leaves_no_answer_for_another_that_no_flow_links_to_it: "a file read during the check",
-    test_a_file_that_pinky_did_not_write_is_refused_before_the_search: "a file that isn't read",
-    test_a_file_that_a_modules_own_name_reads_is_no_answer: "a file read during the check",
-    test_a_broken_rule_is_still_said_beside_such_a_file: "a file read during the check",
-    test_a_harmless_file_is_no_answer_too_until_the_app_requires_it: "a file read during the check, and an environment of its own",
-    test_a_linked_accept_without_its_reason_is_said_beside_a_file_read_during_the_check: "a file read during the check",
-    test_a_file_read_in_one_of_two_checks_never_passes_the_command: "a file read during the check"
+    test_a_harmless_file_is_no_answer_too_until_the_app_requires_it: "a file read during the check, and an environment of its own"
   }.freeze
 
   def check(*arguments, **)
@@ -116,6 +107,19 @@ class CheckTest < Minitest::Test
         assert_equal alone, result(forked)
       end
     end
+  end
+
+  # A file that the loader had read already would hide that the app, or the check, reads it.
+  def test_a_fork_has_loaded_what_a_fresh_pnk_has_when_the_app_loads
+    write("app.rb", "File.write(\"loaded\", $LOADED_FEATURES.join(\"\\n\"))\n#{read("app.rb")}")
+    # Read after each run, since the next one writes the same file.
+    alone, copy = %i[fresh forked].map do |way|
+      _, err, code = send(way)
+      assert_equal 0, code, err
+      read("loaded").lines(chomp: true)
+    end
+
+    assert_equal alone, copy
   end
 
   # The app refuses to load where it has been loaded before.
