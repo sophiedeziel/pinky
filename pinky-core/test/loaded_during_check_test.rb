@@ -149,15 +149,15 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_match(/it read .*lazy\.rb while it ran/, later[1])
   end
 
-  # No file is read: a walk mixes a module into String and repairs the table.
-  def test_a_table_repaired_beside_a_change_to_string_with_no_file_leaves_no_answer
+  # No file is read: the code would mix a module into String and repair the table. The walk stops before it does either, so
+  # the table is still broken, and nothing reads proved (#337).
+  def test_a_change_to_string_stops_the_walk_before_it_repairs_a_table
     own = "module Own\n  TABLE = { vip: -1 }\nend\nmodule Marked\nend\n"
     score = "Own::TABLE[:vip]"
     change = "(String.include(Marked); Own::TABLE[:vip] = 5; 0)"
-    level, reason, = later_rule("", score, "require", own:, work: change)
+    level, _, after = later_rule("", score, "require", own:, work: change)
 
-    assert_equal "runtime", level
-    assert_match(/Integer or String changed while it ran, .* before that change/, reason)
+    assert_equal ["runtime", "broken after"], [level, after]
   end
 
   def test_a_file_that_was_read_before_the_check_counts_when_it_is_loaded_again
@@ -315,16 +315,30 @@ class LoadedDuringCheckTest < Minitest::Test
     assert_equal ["stopped inside the check", "0 hooks on"], run_app(app)
   end
 
-  # No file is read, so only what Integer and String stand on shows it.
-  def test_a_module_mixed_into_integer_or_string_with_no_file_leaves_no_answer
+  # The search plays plain Ruby, where nothing stops at a change. By the first walk it is there for good, so only a look at
+  # what Integer and String stand on, before the search and after the proof, shows it.
+  def test_a_module_mixed_in_during_the_search_leaves_no_answer
+    { "Integer" => INTEGER, "String" => STRING }.each do |type, shape|
+      mixing = "(#{type}.include(Marked) unless #{type} <= Marked; 0)"
+      app = format(APP, **shape, score: mixing, load: "module Marked\nend")
+      level, reason, = run_app(app)
+      twin, = run_app(format(APP, **shape, score: "0", load: "module Marked\nend"))
+
+      assert_equal %w[runtime proved], [level, twin], type
+      assert_match(/Integer or String changed while it ran, .* before that change/, reason, type)
+    end
+  end
+
+  # No file is read. The walk stops at the change itself (#337).
+  def test_a_module_mixed_into_integer_or_string_with_no_file_is_never_proved
     [INTEGER, STRING].each do |shape|
       type = shape[:type]
       score = "(#{type}.include(Marked) unless #{type} <= Marked; Marked === given ? -1 : 0)"
       app = format(APP, **shape, score: shape[:score].sub("Lazy.score(given)", score), load: "module Marked\nend")
       level, reason, production = run_app(app)
 
-      assert_equal ["runtime", "broken"], [level, production], type
-      assert_match(/Integer or String changed while it ran/, reason, type)
+      assert_equal ["searched", "broken"], [level, production], type
+      assert_match(/it changes what Integer, String or an id does while it runs \(include\)/, reason, type)
     end
   end
 

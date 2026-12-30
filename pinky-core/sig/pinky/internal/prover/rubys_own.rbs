@@ -11,12 +11,15 @@ module Pinky
         SILENT: Array[Symbol]
         WORDS: Array[Symbol]
         ALIASES: Hash[Symbol, Symbol]
+        IDENTITY: Integer
 
         module MixedIn : ::Module
           def ===: (Object other) -> bool
         end
 
         def self.changed: () -> NoTranslation?
+        def self.mistakes?: (::Module mod) -> bool
+        def self.copy?: (::Module? owner, Symbol? name, Integer hash) -> bool
         private def self.recognise: (symbolic symbolic, ::Class `type`) -> void
         private def self.answering: (symbolic symbolic) -> Array[Symbol]
         private def self.redefined: (symbolic symbolic, ::Class `type`) -> Symbol?
