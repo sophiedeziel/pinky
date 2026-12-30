@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
-# Not used here. psych loads it, and psych is now loaded only for an app with settings. Without this line, a check of an app
-# that uses Date and never requires it would pass or fail by whether the app has a pinky.yml (#363).
+# Not used here. psych loads these, and psych is now loaded only for an app with settings. Without them, a check of an app that
+# uses Date and never requires it, or that names one of these encodings, would pass or fail by whether the app has a pinky.yml
+# (#363). Ruby reads a file of its own for each encoding, the first time that it is looked up.
 require "date"
+Encoding.find("UTF-16LE")
+Encoding.find("UTF-16BE")
 
 module Pinky
   module Internal

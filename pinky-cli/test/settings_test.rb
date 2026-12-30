@@ -325,6 +325,41 @@ class SettingsTest < Minitest::Test
     end
   end
 
+  # Whatever else psych loads is loaded without it too, so that a check doesn't depend on whether there are settings. Psych
+  # reads its encodings only once it parses.
+  def test_an_app_without_settings_has_all_that_psych_loads_but_psych
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      script = <<~'RUBY'
+        require "pinky-cli"
+        Pinky::Internal::CLI::Check.load_app
+        before = $LOADED_FEATURES.dup
+        require "psych"
+        Psych.parse_stream("")
+        own, others = ($LOADED_FEATURES - before).partition { |file| file.include?("/psych/") || File.basename(file, ".*") == "psych" }
+        puts own.any?, others
+      RUBY
+
+      assert_equal ["true\n", ""], Open3.capture3(*RUBY, "-e", script, chdir: File.join(folder, "ferry")).first(2)
+    end
+  end
+
+  # storefront, on #367: the check read Ruby's file for the encoding while it ran, and had no answer.
+  def test_an_app_without_settings_may_name_an_encoding_that_psych_loads
+    Dir.mktmpdir do |folder|
+      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      file = File.join(folder, "ferry/app/passes/operations/issue.rb")
+      text = File.read(file)
+      %w[UTF-16LE UTF-16BE].each do |name|
+        File.write(file, text.sub("def decide(input) = ", "def decide(input) = Encoding.find(\"#{name}\") && "))
+        out, err, status = Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "check", chdir: File.join(folder, "ferry"))
+
+        assert_includes File.read(file), name
+        assert_equal 0, status.exitstatus, out + err
+      end
+    end
+  end
+
   def test_pnk_new_does_not_create_the_file
     Dir.mktmpdir do |folder|
       Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
