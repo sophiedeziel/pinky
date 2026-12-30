@@ -226,7 +226,7 @@ module Pinky
           end
 
           # It says what happens to a variable, as an action does, and only a rule names it. What a rule says of each step can compare the
-          # two states, as in pass' <= pass, and is looked at with the rule.
+          # two states, as in pass' <= pass, or read the next one, as in pass'[1].rides = 9, and is looked at with the rule.
           def stray?(definition, uses) = !uses.intersect?(%i[action spec]) && !@fixed.key?(definition) && @text.changes?(definition)
 
           def unknown(definition)
