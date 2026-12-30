@@ -25,5 +25,11 @@
   "app": {
     "name": "Ultimate - pinky",
     "icon": "assets/logo.png"
+  },
+  "tester": {
+    "commands": [
+      "bundle exec rake test",
+      "bundle exec ruby -Itest"
+    ]
   }
 }
