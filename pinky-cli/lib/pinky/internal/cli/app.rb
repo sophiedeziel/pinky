@@ -30,7 +30,7 @@ module Pinky
 
         # The file that loads the app, in the folder where pnk started, or Failure when that is no app's.
         def self.entry
-          @folder = File.realpath(Dir.pwd)
+          @folder = here
           file = "#{@folder}/#{FILE}"
           return file if File.file?(file)
 
@@ -38,7 +38,10 @@ module Pinky
         end
 
         # The folder that pnk started in. The app may have changed the current one since.
-        def self.folder = @folder || File.realpath(Dir.pwd)
+        def self.folder = @folder || here
+
+        def self.here = Layout.utf8(File.realpath(Dir.pwd))
+        private_class_method :here
 
         # The Ruby files under app/ that aren't what they were just before the app was loaded: new, gone or with another text.
         def self.edited
@@ -73,15 +76,19 @@ module Pinky
         # The Ruby files under app/ that nothing has required, by their paths from the app's folder (RFC 0011). One that was
         # read with `load` is among them: Ruby keeps no list of those.
         def self.unloaded
-          loaded = $LOADED_FEATURES.to_set { |file| File.exist?(file) ? File.realpath(file) : file }
+          loaded = $LOADED_FEATURES.to_set { |file| Layout.utf8(File.exist?(file) ? File.realpath(file) : file) }
           Dir.glob("app/**/*.rb", base: folder).sort.reject { |file| loaded.include?(File.realpath(file, folder)) }
         end
+
+        # A message in UTF-8, as the paths are, with a mark in place of what isn't UTF-8. An error of the app may hold anything.
+        def self.text(message) = message.dup.force_encoding(Encoding::UTF_8).scrub
 
         # What went wrong, with paths from the app's folder. Ruby's own suggestion is only in detailed_message, beside an
         # excerpt of the code, which may be Pinky's and is left out.
         def self.problem(message, error, folder)
+          message = text(message)
           first, *rest = message.lines(chomp: true)
-          suggestion = error.detailed_message(highlight: false)[/^Did you mean\?.*/m]
+          suggestion = text(error.detailed_message(highlight: false))[/^Did you mean\?.*/m]
           line = place(error, folder)
           # A message such as one for a misspelled keyword names the line already.
           at = ", at #{line}" if line && !message.match?(/#{Regexp.escape(line)}(?!\d)/)
@@ -93,10 +100,10 @@ module Pinky
         # The app's own line that the error comes from, and not one of Pinky's or of another gem, which Bundler may have
         # installed inside the app's folder. A SyntaxError in the app starts with its own place.
         def self.place(error, folder)
-          return if error.is_a?(SyntaxError) && error.message.start_with?("#{folder}/")
+          return if error.is_a?(SyntaxError) && text(error.message).start_with?("#{folder}/")
 
-          gems = Gem.path.select { |path| File.directory?(path) }.map { |path| "#{File.realpath(path)}/" }
-          line = error.backtrace&.find { |frame| frame.start_with?("#{folder}/") && !frame.start_with?(*gems) }
+          gems = Gem.path.select { |path| File.directory?(path) }.map { |path| "#{Layout.utf8(File.realpath(path))}/" }
+          line = error.backtrace&.map { |frame| Layout.utf8(frame) }&.find { |frame| frame.start_with?("#{folder}/") && !frame.start_with?(*gems) }
           line[/\A.+?:\d+/] if line
         end
         private_class_method :place

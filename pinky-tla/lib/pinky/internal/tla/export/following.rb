@@ -176,7 +176,7 @@ module Pinky
           end
 
           # A place in the app's code, from its folder.
-          def written(place) = place.to_s.delete_prefix("#{@folder}/")
+          def written(place) = Layout.utf8(place.to_s).delete_prefix("#{@folder}/")
 
           private
 
@@ -291,10 +291,10 @@ module Pinky
           end
 
           # Where in the app's code an error comes from, or nil.
-          def app_line(error) = error.backtrace.to_a.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
+          def app_line(error) = error.backtrace.to_a.map { |frame| Layout.utf8(frame) }.filter_map { |frame| frame[/\A.+?:\d+/] if frame.start_with?("#{@folder}/") }.first
 
           def unfollowed(gap, place)
-            Unfollowed.new(where: written(gap.location.start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)
+            Unfollowed.new(where: written(Layout.utf8(gap.location).start_with?("#{@folder}/") ? gap.location : place), reason: gap.reason)
           end
 
           # The tree without the answers that no value gives.

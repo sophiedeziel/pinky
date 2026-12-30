@@ -158,4 +158,12 @@ class SignaturesTest < Minitest::Test
     { "operations/board.rb" => "pasengers", "flows/board_with_pass.rb" => "rides", "listings/sailings_with_room.rb" => "rides" }
       .each { |file, name| assert_match(/#{Regexp.escape(file)}:\d+:\d+: \[error\] .*does not have method `#{name}`/, out) }
   end
+
+  def test_a_constant_that_the_module_removed_is_left_out
+    app
+    edit("app/passes.rb", "  exposes", "  GUARDED = 5\n  remove_const(:GUARDED)\n  exposes")
+    write_signatures
+
+    assert_equal File.binread("#{SUPPORT}/passes.rbs"), read("sig/pinky/passes.rbs")
+  end
 end

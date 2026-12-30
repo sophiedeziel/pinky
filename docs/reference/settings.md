@@ -74,6 +74,7 @@ aggregate in the run, and ids that name none.
 
 ## How to write a value
 
+- The file is in UTF-8, whatever the machine's locale.
 - A number is written without quotes. Underscores are allowed: `300_000`.
 - Everything is plain YAML. Pinky runs nothing in the file, and refuses quotes around a key or a value, tags and anchors.
 - `search:`, `modules:` or a module's name with nothing under it changes nothing.

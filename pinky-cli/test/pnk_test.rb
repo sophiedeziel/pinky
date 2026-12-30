@@ -15,9 +15,9 @@ class PnkTest < Minitest::Test
   def setup = @folder = Dir.mktmpdir("pnk")
   def teardown = FileUtils.remove_entry(@folder)
 
-  def pnk(*arguments, inside: ".", typed: "")
+  def pnk(*arguments, inside: ".", typed: "", env: {})
     # HOME, so that the settings of whoever runs the tests don't reach irb.
-    Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
+    Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
          .then { |out, err, status| [out, err, status.exitstatus] }
   end
 
@@ -249,5 +249,21 @@ class PnkTest < Minitest::Test
   def test_a_command_that_does_not_exist
     assert_no_answer(/pnk needs a command. It has:\n.*pnk new NAME/)
     assert_no_answer(/pnk has no command chekc/, "chekc")
+  end
+
+  # There, Ruby gives the folder's path in another encoding than the paths of the files it loads (#306).
+  def test_a_folder_with_an_accent_is_read_under_the_locale_c
+    env = { "LC_ALL" => "C" }
+    Dir.mkdir(File.join(@folder, "caf\u00e9"))
+    pnk("new", "ferry", inside: "caf\u00e9")
+    inside = "caf\u00e9/ferry"
+    %w[check explain].each do |command|
+      out, err, code = pnk(command, inside:, env:)
+      assert_equal [0, ""], [code, err], command + out
+    end
+
+    # The app's own error, by its place in the app.
+    write("#{inside}/app.rb", "#{read("#{inside}/app.rb")}File.read(\"\#{Dir.pwd}/none.yml\")\n")
+    assert_no_answer(/\AThe app doesn't load: No such file .* none\.yml \(Errno::ENOENT, at app\.rb:\d+\)$/, "check", inside:, env:)
   end
 end

@@ -30,6 +30,7 @@ module Pinky
       attr_reader self.unchecked: Hash[::Module, Array[String]]
       attr_accessor self.loaded: String?
 
+      def self.utf8: (String path) -> String
       def self.made: (::Module mod, String file) -> void
       def self.check_module: (::Module mod, Array[String] files, String folder) -> void
       def self.defining_file: (::Module found) -> String?

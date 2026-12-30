@@ -27,8 +27,8 @@ class ExplainTest < Minitest::Test
     write(file, read(file).sub(from) { to })
   end
 
-  def explain(*arguments)
-    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "explain", *arguments, chdir: @folder)
+  def explain(*arguments, flags: [])
+    out, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, *flags, "#{ROOT}/pinky-cli/exe/pnk", "explain", *arguments, chdir: @folder)
     [out, err, status.exitstatus]
   end
 
@@ -303,5 +303,16 @@ class ExplainTest < Minitest::Test
     assert_equal 2, code
     assert_match(/^Passes\.use_rides|Passes\.use_rides/, out)
     assert_match(/No level in this report can be trusted: Z3 took more than 120 seconds\.\nNext: run the check again\./, err)
+  end
+
+  # A mark takes its place, and what the output does have stays (#321).
+  def test_a_character_that_the_output_lacks_does_not_stop_it
+    app("template")
+    change("app/passes/aggregates/pass.rb", "a pass never has", "a pass \u65e5 \u00e9 never has")
+    out, err, code = explain(flags: ["-E", "ISO-8859-1:UTF-8"])
+
+    assert_equal [0, ""], [code, err]
+    assert_includes out.dup.force_encoding("ISO-8859-1").encode("UTF-8"), "a pass ? \u00e9 never has"
+    assert_includes explain.first, "a pass \u65e5 \u00e9 never has"
   end
 end

@@ -15,4 +15,9 @@ at_exit do
   end
   exit(code || Pinky::Internal::CLI::NO_ANSWER)
 end
+# A character that the output's encoding lacks becomes a ? there, and doesn't stop the command (#321). Without an encoding of
+# its own, an output takes every text as it is.
+[$stdout, $stderr].each do |io|
+  io.set_encoding(io.external_encoding, io.internal_encoding, invalid: :replace, undef: :replace) if io.external_encoding
+end
 code = Pinky::Internal::CLI.run(ARGV)

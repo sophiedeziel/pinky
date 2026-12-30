@@ -172,7 +172,7 @@ module Pinky
           path = full(file)
           new = ".#{SecureRandom.hex(8)}.new"
           beside = "#{path}#{new}"
-          File.open(beside, File::WRONLY | File::CREAT | File::EXCL) do |io|
+          File.open(beside, File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |io|
             io.write(text)
             io.close
             link(beside, path, file)

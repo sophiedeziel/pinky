@@ -45,9 +45,10 @@ module Pinky
           nil # `read` says what is wrong.
         end
 
+        # In UTF-8 whatever the locale, so that every machine reads the same file (#321).
         def self.text(folder)
           file = File.join(folder, FILE)
-          File.file?(file) ? File.read(file) : ""
+          File.file?(file) ? File.binread(file).force_encoding(Encoding::UTF_8) : ""
         end
         private_class_method :text
 
