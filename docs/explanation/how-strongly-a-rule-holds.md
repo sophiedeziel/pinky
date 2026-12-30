@@ -20,6 +20,10 @@ or an `ensures`. This page says what each level tells you, what lowers one, and 
 tried. A bug that only another input shows may be left. See [A call was searched in
 part](../how-to/choose-the-bounds.md#a-call-was-searched-in-part).
 
+**A type isn't a level.** `field :rides_left, Integer` says what a value is. A rule says what must stay true, such as never
+fewer than zero rides left. So a type checker that finds nothing wrong says nothing about your rules, and `accept:` takes
+only the three levels above.
+
 ## Why the proof is stronger than the search
 
 The search plays real runs from an empty store, so whatever it finds really happens. But it can only play so many.
@@ -134,6 +138,10 @@ end
 something sets it, a call uses 5 rides of a pass that has 1, and it raises `Pinky::Violation`. The clock, a random number, a
 file or an environment variable do the same. Pass such a value as an input instead: the search and the proof then try it.
 
+**The search can miss code that changes its answer.** It usually makes the same call on the same aggregate only once, and
+keeps what it gave. A guard that says no the first time and yes the second looks right to it, and lets the call through in
+production.
+
 ## Read more
 
 - [`accept:` and `because:`](../reference/keywords.md#accept-and-because), in the reference
@@ -141,3 +149,4 @@ file or an environment variable do the same. Pass such a value as an input inste
 - [RFC 0004](../../rfc/0004-domain-model.md): the levels
 - [RFC 0007](../../rfc/0007-verification.md): how the search and the proof give them
 - [RFC 0008](../../rfc/0008-public-surface.md): accepting a lower level
+- [RFC 0010](../../rfc/0010-types.md): types, and what they don't say
