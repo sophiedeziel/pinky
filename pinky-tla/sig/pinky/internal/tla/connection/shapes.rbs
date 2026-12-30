@@ -7,7 +7,6 @@ module Pinky
           type change = [Integer, Integer, Array[Integer]]
 
           SAYS: Array[Symbol]
-          TYPES: Array[String]
           WORDS: Hash[Symbol, String]
           OPEN: String
 
@@ -26,7 +25,7 @@ module Pinky
           def listed?: (Integer number) -> bool
           def elsewhere: (Integer number, String where) -> String?
           def named: (String name) -> Array[String]
-          def uses: (String name, Integer body) -> [Array[String], Array[String]]
+          def uses: (String name, Integer body) -> [Array[String], Array[String], Array[String]]
           def variable: (Integer state) -> String
           def new_id: (String name, Integer set, String variable, Calls::Branch branch) -> String?
           def ids: (String variable) -> String?

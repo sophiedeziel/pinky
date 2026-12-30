@@ -2,6 +2,7 @@
 \* Written by hand for ConnectionTest. A pass belongs to a holder.
 EXTENDS Integers, TLC
 CONSTANTS PassIds, PassIds_elsewhere, HolderIds, HolderIds_elsewhere, OtherKinds, Renew_rides
+ASSUME Renew_rides \subseteq Int
 VARIABLES pass, holder
 PassIds_given == DOMAIN pass \cup PassIds_elsewhere
 HolderIds_given == DOMAIN holder \cup HolderIds_elsewhere

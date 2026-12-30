@@ -8,10 +8,9 @@ module Pinky
         # a mistake that isn't named. Each method gives what is wrong, or nil.
         class Shapes
           SAYS = %i[primed unchanged].freeze
-          TYPES = %w[Int Nat STRING].freeze
           WORDS = { if: "an IF", all: "a \\A", case: "a CASE", label: "a condition" }.freeze
           OPEN = "NotFollowed"
-          private_constant :SAYS, :TYPES, :WORDS
+          private_constant :SAYS, :WORDS
 
           def initialize(whole, links, root)
             @whole = whole
@@ -38,9 +37,10 @@ module Pinky
           # and tried"). What the action does with an id says whose it is.
           def take(name, branch)
             set = branch.takes.fetch(name)
-            created, asked = uses(name, branch.body)
+            created, asked, denied = uses(name, branch.body)
             return "for a new record of #{created.join(" and of ")}" if created.size > 1
             return new_id(name, set, created.fetch(0), branch) if created.any?
+            return new_id(name, set, denied.fetch(0), branch) if asked.empty? && denied.size == 1
             return if set == any_id || (asked.empty? && value?(set))
 
             kinds = asked
@@ -96,15 +96,23 @@ module Pinky
           # The variables that an id can be of by its name, when the action looks for it nowhere.
           def named(name) = name.end_with?("_id") ? @root.variables.keys.select { |one| "_#{one}".end_with?("_#{name.delete_suffix("_id")}") } : []
 
-          # The variables that an action creates a record of with this id, and those that it looks for the id in.
+          # The variables that an action creates a record of with this id, those that it looks for the id in, and those that it refuses to
+          # find it in.
           def uses(name, body)
             taken = @whole.number(:taken, name)
             # escape: Steep has to be told what an empty list is for.
             created = [] #: Array[String]
             # escape: the same.
             asked = [] #: Array[String]
-            @whole.reached(body).each do |number|
+            # escape: the same.
+            denied = [] #: Array[String]
+            looks = ->(number, word) { @whole.operator?(number, word) && @whole.node(number).parts.then { |one, all| one == taken && all && @whole.operator?(all, "DOMAIN") } }
+            numbers = [body]
+            numbers.each do |number|
               node = @whole.node(number)
+              not_there = looks.call(number, "\\notin") ? number : (node.parts.find { |part| looks.call(part, "\\in") } if node.value == "~")
+              denied << variable(@whole.node(@whole.node(not_there).parts.fetch(1)).parts.fetch(0)) if not_there
+              numbers.concat(node.parts - numbers) unless not_there
               state = node.parts.first
               found = case node.form
                       when :apply then node.parts.last == taken
@@ -116,7 +124,7 @@ module Pinky
                       end
               asked << variable(state) if found && state
             end
-            [created.uniq, asked.uniq]
+            [created.uniq, asked.uniq, denied.uniq]
           end
 
           # The variable whose state this is, through what a call did to it before.
@@ -150,13 +158,12 @@ module Pinky
             @root.constants.key?(Links::OTHERS) ? @whole.union([*sets, @whole.number(:constant, Links::OTHERS)]) : nil
           end
 
-          # A constant for an input, by the type that its ASSUME says.
+          # A constant for an input. What its ASSUME says is compared apart, for every spec.
           def value?(set)
             node = @whole.node(set)
-            node.form == :constant && @root.assumptions.any? do |one|
-              of, type = one.body.parts
-              one.body.value == "\\subseteq" && of && of.value == node.value && of.form == :constant && TYPES.include?(type&.value)
-            end
+            return false if node.form != :constant || node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS
+
+            @root.assumptions.none? { |one| one.body.value == "\\subseteq" && one.body.parts.first&.value == node.value && one.body.parts.last&.value == "AnyId" }
           end
 
           # What a new state is made of: the new records, the ids that they are for, and the sets that both are from. Or nil.

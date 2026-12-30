@@ -26,6 +26,8 @@ module Pinky
           LATER: String
           FORM: String
           STARTS: Array[String]
+          CALLS: Array[String]
+          TYPES: Array[String]
           OWN_WORDS: Array[String]
 
           @spec: Spec
@@ -54,6 +56,7 @@ module Pinky
           def compare_rules: () -> void
           def compare_starts: () -> void
           def starts: (Expansion::Place place) -> Array[Integer]
+          def compare_assumptions: (Expansion::Place place, Hash[String, Array[Branch]] lists) -> void
           def compare_with_code: (Array[Branch] here) -> void
           def wrong: (Branch | Spec::Definition | Integer at, String problem) -> void
           def environment: () -> Integer
@@ -91,7 +94,11 @@ module Pinky
           def used_by: (Spec::Unit unit, Array[Spec::Definition] definitions) -> Array[String]
           def calls_in: (Spec::Expression? expression) -> Array[String]
           def one_id?: (Integer number) -> bool
+          def named_by?: (Expansion::Node record, Expansion::Node::value field) -> bool
           def open?: (Integer number) -> bool
+          def state?: (Integer number) -> bool
+          def opened: (Integer number) -> Expansion::Node
+          def written_out: (Expansion::Node call) -> Integer
         end
       end
     end

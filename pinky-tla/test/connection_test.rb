@@ -48,6 +48,8 @@ class ConnectionTest < Minitest::Test
   ONE_NEIGHBOUR = "  \\E member_id \\in Crew_MemberIds, new \\in Crew_Member_any :\n      /\\ Crew_Member_rules(new)\n      /\\ crew_member' = (member_id :> new) @@ crew_member\n"
 
   ASKS_AND_USES = "  /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n  /\\ passes_pass' = Passes!UseRide_after(passes_pass, pass_id)\n"
+  OPENED = "  /\\ \\E one \\in SET : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n"
+  ONE_ID = /Hold gives Passes!UseRide_after something else than one id/
   # Passes has its half of Board, as an export does.
   THEIR_HALF = [["\nOperations ==", "\nCrossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n  /\\ UNCHANGED holder\n\nOperations =="],
                 ["Environment == FALSE", "Environment == \\E pass_id \\in PassIds_given : Crossings_Board(pass_id)"]].freeze
@@ -66,6 +68,9 @@ class ConnectionTest < Minitest::Test
       ["\nOperations ==", "Hold_named(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n#{ASKS_AND_USES.gsub("pass_id", "sailing[sailing_id].pass_id")}  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
       ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_named(sailing_id)\nEnvironment =="]
     ],
+    "a part that is given the one id of a list" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{pass_id}")}"]],
+    "a part that is given the field of a record that is written out" => [[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> pass_id, other |-> 1].item")}"]],
+    "a new record behind a guard" => [["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n", "  /\\ there:: ~(sailing_id \\in DOMAIN sailing)\n  /\\ sailing' = [id \\in DOMAIN sailing \\cup {sailing_id} |-> [aboard |-> 0]]\n"]],
     "a part that is given an id that is left open" => [
       ["\nOperations ==", "Hold_any(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n  /\\ \\E one \\in Passes!PassIds_given : Passes!UseRide_allowed(passes_pass, one) /\\ passes_pass' = Passes!UseRide_after(passes_pass, one)\n  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
       ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_any(sailing_id)\nEnvironment =="]
@@ -167,6 +172,23 @@ class ConnectionTest < Minitest::Test
     "an id that nothing uses" => [[["\\in DOMAIN sailing\n  /\\ sailing' = [sailing EXCEPT ![sailing_id].aboard = @ + cars]", "\\in DOMAIN sailing \\/ TRUE\n  /\\ sailing' = [sailing EXCEPT ![1].aboard = @ + cars]"], ["Load(sailing_id, cars) ==\n  /\\ not_found:: sailing_id", "Load(sailing_id, cars) ==\n  /\\ 1"]],
                                   /Load takes sailing_id and Pinky can't see what it does with it/],
     "a value under another name" => [[["Passes_Renew(pass_id, rides) == Passes!Renew(pass_id, rides)", "Passes_Renew(id, rides) == Passes!Renew(id, rides)"]], /Passes!Renew calls its values id, rides, and Passes calls them pass_id, rides: use those names/],
+    # The last points on #297: what an ASSUME may say, and by what a part's id is known.
+    "an input that is a Nat" => [[["ASSUME Load_cars \\subseteq Int", "ASSUME Load_cars \\subseteq Nat"]], /Load takes cars from a constant whose ASSUME is narrower than its type: write \\subseteq Int .* invalid_input/],
+    "an input with a second, narrower ASSUME" => [[["ASSUME Load_cars \\subseteq Int", "ASSUME Load_cars \\subseteq Int\nASSUME Load_cars \\subseteq 1..5"]], /Load takes cars from a constant whose ASSUME is narrower/],
+    "an input without an ASSUME" => [[["ASSUME Load_cars \\subseteq Int\n", ""]], /Load takes cars from a constant without an ASSUME/],
+    "another module's input that is a Nat" => [[], /Passes\.tla:\d+: Passes!Renew takes rides from a constant whose ASSUME is narrower/, [["ASSUME Renew_rides \\subseteq Int", "ASSUME Renew_rides \\subseteq Nat"]]],
+    "another module's input that is one number" => [[["ASSUME Passes_Renew_rides \\subseteq Int", "ASSUME Passes_Renew_rides = {1}"]], /Crossings\.tla:\d+: Passes!Renew takes rides from a constant whose ASSUME is narrower/],
+    "a part that is given one id of two in a list" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{pass_id, 7}")}"]], ONE_ID],
+    "a part that is given an id of an empty list" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "{}")}"]], ONE_ID],
+    "a part that is given an id of two fixed lists" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "({7} \\\\cup {8})")}"]], ONE_ID],
+    "a part that is given a fixed id beside every other" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{OPENED.sub("SET", "(Passes!PassIds_given \\\\cup {7})")}"]], ONE_ID],
+    "a part that is given the fixed field of a record" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> 7, other |-> pass_id].item")}"]], ONE_ID],
+    "a part that is given a field that the record lacks" => [[[ASKS_AND_USES, "  /\\ pass_id \\in DOMAIN passes_pass\n#{ASKS_AND_USES.gsub("pass_id", "[item |-> pass_id].pass")}"]], ONE_ID],
+    "a new record behind a guard, in a form that isn't known" => [[["  /\\ sailing' = sailing @@ (sailing_id :> [aboard |-> 0])\n", "  /\\ there:: ~(sailing_id \\in DOMAIN sailing)\n  /\\ sailing' = [id \\in DOMAIN sailing \\cup {sailing_id} |-> [aboard |-> 0]]\n"],
+                                                                  ["\\E sailing_id \\in SailingIds \\ DOMAIN sailing : Schedule", "\\E sailing_id \\in SailingIds_given : Schedule"]],
+                                                                 /Schedule takes sailing_id from another set than the ids that no record has: write SailingIds \\ DOMAIN sailing/],
+    "a promise that rests on records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Fair_holders == WF_sailing(Passes!Holder_1 /\\ Next)\n====\n"]], /Fair_holders reads Passes!holder/],
+    "an action in no list, about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Aside == Passes!Holder_1 /\\ sailing' = sailing\n====\n"]], /Aside reads Passes!holder/],
     # A part, and the aggregate that it is about.
     "a pass's part used on the holders" => [ON_HOLDERS, /Hold uses Passes!UseRide_after on something else than passes_pass/],
     "a part whose second parameter names nothing" => [[], /Hold uses Passes!UseRide_after on something else than the records of one aggregate/, [["UseRide_after(before, pass_id) == [before EXCEPT ![pass_id]", "UseRide_after(before, card_id) == [before EXCEPT ![card_id]"]]],
@@ -317,7 +339,12 @@ class ConnectionTest < Minitest::Test
                              "or else DOMAIN sailing \\cup SailingIds_elsewhere."
     assert_includes message, "Board takes pass_id from PassIds, the ids of Passes that this spec has no records of: write AnyId_given."
     assert_includes message, "Board takes holder_id from Passes_HolderIds, the ids of Passes that this spec has no records of: write AnyId_given."
-    assert_includes message, "such as Open_name \\subseteq Int for a number or \\subseteq STRING for a text"
+    assert_includes message, "Open takes name from a constant without an ASSUME: write \\subseteq Int for a number or \\subseteq STRING for a text"
+
+    # In one file with the passes, their ids have the module's name.
+    one_file = wrong.sub("VARIABLE sailing", "VARIABLES sailing, passes_pass")
+
+    assert_no_answer(/Board takes pass_id from PassIds, and the ids of passes_pass are called Passes_PassIds here: use that name/) { checked.call(one_file) }
 
     right = wrong.sub("VARIABLE sailing", "ASSUME Names \\subseteq STRING\nVARIABLE sailing").sub("\\in PassIds", "\\in AnyId_given").sub("\\in Passes_HolderIds", "\\in AnyId_given")
     right = right.sub("\\in SailingIds, name", "\\in SailingIds \\ DOMAIN sailing, name").sub("\\in SailingIds, pass_id", "\\in DOMAIN sailing \\cup SailingIds_elsewhere, pass_id")
@@ -335,6 +362,14 @@ class ConnectionTest < Minitest::Test
     assert_nil checked.call
     assert_no_answer(/Desks\.tla:\d+: no branch for Passes!Sell, which changes passes_pass/) { checked.call(Desks: without_branch(desks, "Passes_Sell")) }
     assert_no_answer(/Desks\.tla:\d+: no branch for Crossings!Board, which changes crossings_sailing, passes_pass/) { checked.call(Desks: without_branch(desks, "Crossings_Board")) }
+    # Passes says that a call of Crossings changes a holder, and neither Crossings nor Desks says so.
+    passes = read.modules.fetch("Passes")
+    register = passes.definitions.find { |one| one.name == "Register" }
+    environment = passes.definitions.find { |one| one.name == "Environment" }
+    branch = passes.definitions.find { |one| one.name == "Operations" }.body.parts.find { |part| calls(part).include?("Register") }
+    renamed = branch.with(parts: [branch.parts.fetch(0), branch.parts.fetch(1).with(value: "Crossings_Schedule")])
+    disagrees = passes.with(definitions: [*(passes.definitions - [environment]), register.with(name: "Crossings_Schedule"), environment.with(body: renamed)])
+    assert_no_answer(/Desks\.tla:\d+: Crossings!Schedule leaves passes_holder as it is, and the spec that has it says that Crossings!Schedule changes it/) { checked.call(Passes: disagrees) }
     passes = crossings.instances.fetch(0)
     swapped = passes.class.new(**passes.to_h, with: passes.with.merge("pass" => passes.with.fetch("holder")))
     message = assert_no_answer(/Passes is given passes_holder for pass, and it should be passes_pass/) { checked.call(Crossings: crossings.with(instances: [swapped])) }
@@ -409,6 +444,8 @@ class ConnectionTest < Minitest::Test
       ---- MODULE Desks ----
       EXTENDS Integers, TLC, Pinky
       CONSTANTS DeskIds, DeskIds_elsewhere, #{ids}
+      ASSUME Load_cars \\subseteq Int
+      ASSUME Passes_Renew_rides \\subseteq Int
       VARIABLES desk, #{others}
       Crossings == INSTANCE Crossings WITH sailing <- crossings_sailing, SailingIds <- Crossings_SailingIds,
                      SailingIds_elsewhere <- Crossings_SailingIds_elsewhere, OtherKinds <- DeskIds \\cup DeskIds_elsewhere \\cup OtherKinds
@@ -470,12 +507,16 @@ class ConnectionTest < Minitest::Test
     more = texts.values.each_with_index.flat_map do |text, at|
       (defined(text).to_a - defined(right).to_a).map { |name, written| defined(right).key?(name) ? written.sub(name) { "#{name}__#{at}" } : written }
     end
+    more += texts.values.flat_map { |text| assumed(text) - assumed(right) }
     declared = texts.values.flat_map { |text| variables(text) }.uniq
-    write("#{file}.tla", right.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.uniq.join("\n")}\n====" })
+    named = texts.values.flat_map { |text| constants(text) - constants(right) }.uniq
+    write("#{file}.tla", right.sub(/^CONSTANTS /) { ["CONSTANTS", *named.map { |name| "#{name}," }, ""].join(" ") }.sub(/^VARIABLES .*$/, "VARIABLES #{declared.join(", ")}").sub(/^====$/) { "#{more.uniq.join("\n")}\n====" })
     texts
   end
 
   def defined(text) = text.scan(DEFINED).flatten.zip(text.to_enum(:scan, DEFINED).map { Regexp.last_match(0) }).to_h
+  def assumed(text) = text.scan(/^ASSUME .*$/)
+  def constants(text) = text[/^CONSTANTS (.*?)^(?:ASSUME|VARIABLES)/m, 1].scan(/\w+/)
   def variables(text) = text[/^VARIABLES (.*)$/, 1].split(", ")
 
   def variant(unit, text, number)
@@ -483,7 +524,8 @@ class ConnectionTest < Minitest::Test
       found = unit.public_send(kind).to_h { |one| [one.name, one] }
       [kind, defined(text).keys.filter_map { |name| (found["#{name}__#{number}"] || found[name])&.then { |one| one.class.new(**one.to_h, name:) } }]
     end
-    constants = text[/^CONSTANTS (.*?)^(?:ASSUME|VARIABLES)/m, 1].scan(/\w+/)
-    unit.with(constants: unit.constants.slice(*constants), variables: unit.variables.slice(*variables(text)), **parts)
+    lines = File.readlines(path("#{unit.name}.tla"), chomp: true)
+    assumptions = unit.assumptions.select { |one| assumed(text).include?(lines.fetch(one.line - 1)) }
+    unit.with(assumptions:, constants: unit.constants.slice(*constants(text)), variables: unit.variables.slice(*variables(text)), **parts)
   end
 end

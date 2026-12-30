@@ -17,13 +17,15 @@ module Pinky
           # A branch: `takes` has the set of each value it takes, by the action's own names, and `body` the action.
           Branch = Data.define(:named, :line, :takes, :body, :kept)
           NEIGHBOURS = "Neighbours_change"
-          LISTS = %w[Operations Environment].freeze
           OWN_WORDS = %w[NotFollowed NotCompared].freeze
           LATER = "Pinky can't work this out yet"
           FORM = "Pinky can't work out this form yet"
+          LISTS = %w[Operations Environment].freeze
           # What a run starts from, which isn't a rule. pnk spec compares Spec with its one form.
           STARTS = %w[Init Spec].freeze
-          private_constant :STARTS, :NEIGHBOURS, :LISTS, :OWN_WORDS
+          TYPES = %w[Int STRING].freeze
+          CALLS = [*LISTS, "Next"].freeze
+          private_constant :STARTS, :CALLS, :TYPES, :NEIGHBOURS, :LISTS, :OWN_WORDS
 
           # `changed` has, for each call of the app's code, the aggregates that it changes, as Links::Owned.
           def initialize(spec, links, homes, changed)
@@ -53,6 +55,8 @@ module Pinky
             compare_lists(read)
             all.each { |branch| look(branch) }
             neighbours.each { |branch| can_run?(branch) && whole_effect(branch) }
+            compare_assumptions(@whole.root, read)
+            used.each { |unit, place| compare_assumptions(place, theirs.fetch(unit.name)) }
             compare_calls(all, theirs)
             compare_neighbours(neighbours)
             compare_with_code(all)
@@ -100,16 +104,17 @@ module Pinky
               found = at.unit.definitions.reject { |one| STARTS.include?(one.name) }.to_h do |one|
                 [one, @whole.of(one.body, at.with(names: one.parameters.to_h { |name| [name, @whole.number(:taken, name)] }))]
               end
-              actions, others = found.partition { |_, number| action?(number) }
-              parts = used_by(at.unit, actions.map(&:first))
-              others.filter_map do |one, number|
+              asked = used_by(at.unit, at.unit.definitions.select { |one| LISTS.include?(one.name) })
+              found.filter_map do |one, number|
                 missing = @whole.missing(number)
-                [at.unit, one, missing] unless missing.empty? || set?(number) || (one.parameters.any? && parts.include?(one.name))
+                next if missing.empty? || set?(number) || CALLS.include?(one.name)
+
+                [at.unit, one, missing] unless asked.include?(one.name) && (one.parameters.any? || action?(number))
               end
             end
           end
 
-          # The definitions that these use, directly or not. What an action takes from them is asked of the action.
+          # The definitions that these use, directly or not. What an action in the two lists takes from them is asked of the action.
           def used_by(unit, definitions)
             names = definitions.flat_map { |one| calls_in(one.body) }.uniq
             names.each { |name| names.concat(calls_in(unit.definitions.find { |one| one.name == name }&.body) - names) }
@@ -161,6 +166,25 @@ module Pinky
 
             number = @whole.of(definition.body, home)
             (@whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]).uniq
+          end
+
+          # An input can be asked with every value of its type, which its ASSUME says. A narrower one hides what a call does with the rest
+          # (RFC 0016, "The numbers allowed, compared and tried").
+          def compare_assumptions(place, lists)
+            any, home = @whole.definition("AnyId", place)
+            types = TYPES.map { |type| @whole.number(:operator, type) } + (any && home ? [@whole.of(any.body, home)] : [])
+            said = @whole.all_of(place.unit.assumptions.map { |one| @whole.of(one.body, place) }).then { |all| @whole.operator?(all, "/\\") ? @whole.node(all).parts : [all] }
+            lists.values.flatten.each do |branch|
+              branch.takes.each do |name, set|
+                next if @whole.node(set).form != :constant || @whole.node(set).value.to_s.match?(Links::IDS) || @whole.node(set).value == Links::OTHERS
+
+                about = said.select { |one| @whole.reached(one).include?(set) }
+                next if about.any? && about.all? { |one| types.any? { |type| one == @whole.number(:operator, "\\subseteq", [set, type]) } }
+
+                @problems << [place.unit.name, branch.line, "#{shown(branch.named)} takes #{name} from a constant #{about.empty? ? "without an ASSUME" : "whose ASSUME is narrower than its type"}: " \
+                                                            "write \\subseteq Int for a number or \\subseteq STRING for a text, and refuse what isn't allowed with an invalid_input condition"]
+              end
+            end
           end
 
           # A call of a module whose spec isn't used here is seen only in the code.
@@ -340,6 +364,9 @@ module Pinky
             variable = Links.snake(name.delete_suffix("Ids"))
             unless @root.variables.key?(variable)
               home = @links.home_of_ids(@root, variable)
+              here = @links.called(@root, Links::Owned.new(home:, name: variable)) if home
+              return "#{name}, and the ids of #{here} are called #{home}_#{name} here: use that name" if here && @root.variables.key?(here)
+
               return "#{name}, #{home ? "the ids of #{home}" : "ids"} that this spec has no records of: write AnyId_given"
             end
 
@@ -419,16 +446,48 @@ module Pinky
             case node.form
             when :taken then true
             when :bound then open?(node.parts.fetch(0))
-            when :field then @kept.node(node.parts.fetch(0)).then { |record| record.form == :apply && one_id?(record.parts.fetch(1)) }
+            when :field then named_by?(opened(node.parts.fetch(0)), node.value)
             when :call then node.parts.size > 1 && one_id?(node.parts.fetch(1))
             else false
             end
           end
 
-          # Ids that are left open come from all those that there are, and not from a list.
+          # Whether this field of a record is one id: of a stored record, or by what is written there in one that is made or answered.
+          def named_by?(record, field)
+            return one_id?(record.parts.fetch(1)) if record.form == :apply
+
+            at = record.value.index(field) if record.form == :record && record.value.is_a?(Array)
+            at ? one_id?(record.parts.fetch(at)) : false
+          end
+
+          # Ids that are left open come from all those that there are, or from a list in which each is one id by the same rule.
           def open?(number)
             node = @kept.node(number)
-            node.form == :constant || (node.form == :call && node.parts.empty?) || @kept.operator?(number, "\\cup") || @kept.operator?(number, "DOMAIN")
+            return node.value.to_s.match?(Links::IDS) || node.value == Links::OTHERS if node.form == :constant
+            return node.parts.any? && node.parts.all? { |part| one_id?(part) } if node.form == :set
+            return node.parts.all? { |part| open?(part) } if @kept.operator?(number, "\\cup")
+            return state?(node.parts.fetch(0)) if @kept.operator?(number, "DOMAIN")
+
+            node.form == :call && node.parts.empty? && open?(written_out(node))
+          end
+
+          # The records of an aggregate, as they are or after a part.
+          def state?(number)
+            node = @kept.node(number)
+            return true if node.form == :variable || (node.form == :call && node.name.end_with?("_after"))
+
+            (node.form == :except || @kept.operator?(number, "@@")) && state?(node.parts.fetch(0))
+          end
+
+          # What a definition of another spec says, and anything else as it is.
+          def opened(number) = @kept.node(number).then { |node| node.form == :call ? @kept.node(written_out(node)) : node }
+
+          def written_out(call)
+            place = used.find { |unit, _| unit.name == call.home }&.last || raise(ArgumentError, "no spec #{call.home}")
+            definition, home = @kept.definition(call.name, place)
+            raise ArgumentError, "no #{call.name} in #{call.home}" unless definition && home
+
+            @kept.of(definition.body, home.with(names: definition.parameters.zip(call.parts).to_h))
           end
 
           # The variable that a part of another spec is about. Its second parameter is the id of its aggregate, by which the export and
@@ -465,8 +524,7 @@ module Pinky
               next if left.empty?
               next wrong(environment, "no branch for #{shown(named)}, which changes #{left.join(", ")}") unless found
 
-              # Another module's call is compared whole.
-              wrong(found, "#{shown(named)} leaves #{left.join(", ")} as it is, and the spec that has it says that #{shown(named)} changes it") if named.home == @root.name
+              wrong(found, "#{shown(named)} leaves #{left.join(", ")} as it is, and the spec that has it says that #{shown(named)} changes it")
             end
             here.each { |one| compare(one, expected[one.named], theirs.key?(one.named.home)) if one.named.home != @root.name }
           end
@@ -529,11 +587,8 @@ module Pinky
             @remarks.concat(said.map { |one| "#{NEIGHBOURS} #{one}" })
           end
 
-          # What says what happens in a step. A rule about every step has it inside a [].
-          def action?(number)
-            forms = @whole.all(number).map(&:form)
-            forms.intersect?(%i[primed unchanged]) && !forms.include?(:always)
-          end
+          # What says what happens in a step.
+          def action?(number) = @whole.all(number).any? { |one| %i[primed unchanged].include?(one.form) }
 
           # A set of ids or of records, or the list of the variables. With nothing in it, it says nothing that is true or false.
           def set?(number)

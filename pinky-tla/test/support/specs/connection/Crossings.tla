@@ -4,6 +4,7 @@ EXTENDS Integers, TLC, Pinky
 CONSTANTS SailingIds, SailingIds_elsewhere, Passes_PassIds, Passes_PassIds_elsewhere, Passes_HolderIds, Passes_HolderIds_elsewhere,
           Crew_MemberIds, Crew_MemberIds_elsewhere, OtherKinds, Passes_Renew_rides, Load_cars, Crew_Member_name, Crew_Member_holder_id
 ASSUME Load_cars \subseteq Int
+ASSUME Passes_Renew_rides \subseteq Int
 VARIABLES sailing, passes_pass, passes_holder, crew_member
 Passes == INSTANCE Passes WITH pass <- passes_pass, holder <- passes_holder, PassIds <- Passes_PassIds,
             PassIds_elsewhere <- Passes_PassIds_elsewhere, HolderIds <- Passes_HolderIds,
