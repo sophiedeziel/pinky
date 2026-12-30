@@ -10,28 +10,6 @@ module Pinky
       #
       # It runs the app's code, so it is called inside Ending.refused, as the proof is.
       class Vacuity
-        # The same unknowns, with the fields' limits given to the solver rather than asked by the code. Asked by the code,
-        # each limit is a path of its own, and a large aggregate has a hundred of them in each of its explorations.
-        class Limited < Unknowns
-          # Without the declared ones, only what every value has is left: a text's length is never negative.
-          def limits(declared: true)
-            @named.flat_map do |name, field|
-              unknown = Prover::Term::Unknown.new(name)
-              min = if field.type == String then 0
-                    elsif declared then field.min
-                    end
-              max = field.max if declared
-              low = Prover::Term.apply(:<=, Prover::Term::Constant.new(min), unknown) if min
-              high = Prover::Term.apply(:<=, unknown, Prover::Term::Constant.new(max)) if max
-              [low, high].compact
-            end
-          end
-
-          private
-
-          def allowed?(_field, _integer) = true
-        end
-
         # How long the app's code may run to show that one guard can refuse. Without the guard it gets values that it was
         # never written for, and may not end: then nothing is shown, and the finding stays.
         GUARD_SECONDS = 5

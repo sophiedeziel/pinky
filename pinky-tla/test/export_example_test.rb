@@ -13,7 +13,7 @@ class ExportExampleTest < Minitest::Test
   def exported(mod, name) = TLA::Export.of(mod.const_get(name), Pinky::Internal::Layout.modules, folder: FERRY)
 
   def test_every_aggregate_is_exported_whole_and_keeps_its_rules
-    java = real_java
+    java = real_java(as_it_is: true)
     { Crossings => :Sailing, Passes => :Pass }.each do |mod, name|
       export = exported(mod, name)
 

@@ -165,7 +165,7 @@ module Pinky
             many = too_many(subjects, place)
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
-            unknowns = subjects.map { |subject| Proof::Vacuity::Limited.new(subject.owner, subject.fields) }
+            unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
             found = gap ? combinations.map { [] } : explore(subjects, unknowns, combinations, limited, &code)
             limits = unknowns.flat_map(&:limits)
             trees = combinations.zip(found).to_h do |statuses, paths|
