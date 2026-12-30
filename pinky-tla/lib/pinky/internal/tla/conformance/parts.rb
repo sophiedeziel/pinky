@@ -63,6 +63,9 @@ module Pinky
             missing = answers.key(nil)
             return row(name, allowed.line, "a later part takes what it answers as #{missing}, and the spec has no #{name}_#{missing}") if missing
 
+            stale = [allowed, after, *answers.values].compact.flat_map { |one| stale(one) }
+            return row(name, allowed.line, stale.join("; ")) if stale.any?
+
             inputs = allowed.parameters.drop(1)
             others = [after, *answers.values].compact.filter_map { |one| (one.parameters.drop(1) - inputs).then { |more| "#{one.name} takes #{more.join(", ")}, and #{allowed.name} doesn't, so nothing was compared" if more.any? } }
             return row(name, allowed.line, others.join("; ")) if others.any?
@@ -71,6 +74,15 @@ module Pinky
             said = answers.compact.transform_values { |one| call(one, variable) }
             found = Call.new(@spec, @code.kinds.compact, operation, action(allowed, after, variable), @solver, answered: link&.answered || [], answers: said).result
             Calls::Row.new(name:, status: found.status, reasons: found.reasons, notes: found.notes, line: allowed.line, paths: found.paths)
+          end
+
+          # Where a definition of a part, or one that it calls, reads a variable by its name. Here the part starts from the variable itself, so
+          # nothing would differ. In a flow it can start from what an earlier part left, which only its first parameter has.
+          def stale(definition)
+            @text.reach([definition]).filter_map do |one|
+              read = @text.nodes(one).find { |node| %i[variable primed].include?(node.form) } or next
+              "#{definition.name} reads #{read.value}#{"'" if read.form == :primed} (#{@text.unit(one).name}.tla:#{read.line}), and a flow can start it from what an earlier part left: read #{definition.parameters.first || "a first parameter"} there"
+            end
           end
 
           # The part as an action of its own: its conditions, what it stores, and nothing else changes. A read stores nothing.

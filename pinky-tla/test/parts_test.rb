@@ -167,6 +167,23 @@ class PartsTest < Minitest::Test
     assert_open("Passes_SeePass", /\Athe state after isn't the spec's /, "Passes_SeePass_after__read")
   end
 
+  # tickoff's, on #383: a part that reads the variable is right only when no earlier part has changed it, which nothing here shows.
+  def test_a_part_that_reads_a_variable_by_its_name_is_open
+    reads = ->(definition, name) { /\A#{definition} reads #{name} \(Crossings\.tla:\d+\), and a flow can start it from what an earlier part left: read before there/ }
+    %w[stale stale_definition stale_let stale_domain].each { |one| assert_open("Board", reads.call("Board_allowed", "sailing"), "Board_allowed__#{one}", "Room_left__new") }
+    # How the specs connect is checked first, and nothing in a part may say what happens to a variable.
+    %w[Board_allowed__stale_primed Board_allowed__stale_unchanged Board_after__primed Passes_SeePass_rides__primed].each do |one|
+      error = assert_raises(TLA::NoAnswer, one) { compare(one) }
+      assert_match(/says what happens to a variable inside (a condition|the new value of another variable)/, error.message, one)
+    end
+    assert_open("Board", reads.call("Board_allowed", "passes_pass"), "Board_allowed__stale_other")
+    %w[stale stale_value].each { |one| assert_open("Board", reads.call("Board_after", "sailing"), "Board_after__#{one}") }
+    assert_open("Passes_SeePass", reads.call("Passes_SeePass_rides", "passes_pass"), "Passes_SeePass_rides__stale")
+    assert_open("Passes_UseRides", reads.call("Passes_UseRides_allowed", "passes_pass"), "Passes_UseRides_allowed__stale")
+    # Its twin gives `before` to another definition.
+    assert_equal [:done, []], compare("Board_allowed__through", "Room_of__new").fetch("Board").then { |row| [row.status, row.reasons] }
+  end
+
   # The export writes TRUE for a part without a condition. It refuses nothing, and it isn't a condition that lacks its label.
   def test_a_part_that_refuses_nothing_is_compared
     found = assert_open("Board", /\Athe code refuses with :full, and the spec allows it, /, "Board_allowed__nothing")

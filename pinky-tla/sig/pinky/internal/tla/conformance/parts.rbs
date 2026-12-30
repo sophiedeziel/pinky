@@ -26,6 +26,7 @@ module Pinky
           def row: (String name, Integer line, String reason, ?status: Symbol) -> Calls::Row
           def part: (String name) -> Calls::Row
           def compare: (String name, singleton(Operation) operation, Spec::Definition allowed, Spec::Definition? after) -> Calls::Row
+          def stale: (Spec::Definition definition) -> Array[String]
           def action: (Spec::Definition allowed, Spec::Definition? after, String variable) -> Spec::Definition
           def call: (Spec::Definition definition, String variable) -> Spec::Expression
           def made: (Symbol form, Spec::Expression::value value, Array[Spec::Expression] parts, Integer line) -> Spec::Expression

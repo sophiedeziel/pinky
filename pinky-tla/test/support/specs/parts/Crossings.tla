@@ -119,6 +119,48 @@ Board_allowed__unwritten(before, sailing_id, passengers) ==
   /\ invalid_input:: passengers \in 1..20
   /\ not_found:: sailing_id \in DOMAIN before
   /\ full:: NotFollowed("app/crossings.rb:12", TRUE)
+Board_allowed__stale(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: sailing[sailing_id].capacity - sailing[sailing_id].aboard >= passengers
+Room_left__new(id) == sailing[id].capacity - sailing[id].aboard
+Board_allowed__stale_definition(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: Room_left__new(sailing_id) >= passengers
+Board_allowed__stale_let(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: LET boats == sailing IN boats[sailing_id].capacity - boats[sailing_id].aboard >= passengers
+Board_allowed__stale_domain(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN sailing
+  /\ full:: before[sailing_id].capacity - before[sailing_id].aboard >= passengers
+Board_allowed__stale_primed(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: sailing'[sailing_id].aboard >= 0
+Board_allowed__stale_unchanged(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: (UNCHANGED <<sailing>>) \/ before[sailing_id].capacity - before[sailing_id].aboard >= passengers
+Board_allowed__stale_other(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: before[sailing_id].capacity - before[sailing_id].aboard >= passengers /\ passes_pass = passes_pass
+Room_of__new(boats, id) == boats[id].capacity - boats[id].aboard
+Board_allowed__through(before, sailing_id, passengers) ==
+  /\ invalid_input:: passengers \in 1..20
+  /\ not_found:: sailing_id \in DOMAIN before
+  /\ full:: Room_of__new(before, sailing_id) >= passengers
+Board_after__stale(before, sailing_id, passengers) == [sailing EXCEPT ![sailing_id].aboard = sailing[sailing_id].aboard + passengers]
+Board_after__stale_value(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = sailing[sailing_id].aboard + passengers]
+Passes_SeePass_rides__primed(before, pass_id) == passes_pass'[pass_id].rides
+Board_after__primed(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = sailing'[sailing_id].aboard]
+Passes_SeePass_rides__stale(before, pass_id) == passes_pass[pass_id].rides
+Passes_UseRides_allowed__stale(before, pass_id, rides) ==
+  /\ not_found:: pass_id \in DOMAIN before
+  /\ too_few:: passes_pass[pass_id].rides >= rides
 Board_allowed__nothing(before, sailing_id, passengers) == TRUE
 Board_after__effect(before, sailing_id, passengers) == [before EXCEPT ![sailing_id].aboard = @ + passengers + 1]
 Board_after__any(before, sailing_id, passengers, any_aboard) == [before EXCEPT ![sailing_id].aboard = any_aboard]
