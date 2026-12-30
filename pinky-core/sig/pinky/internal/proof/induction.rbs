@@ -4,6 +4,7 @@ module Pinky
       class Induction
         MADE_IN: String
         BATCH: Integer
+        FURTHER: Integer
 
         @operation: singleton(Operation)
         @rule: rule
@@ -19,6 +20,8 @@ module Pinky
         @state: Unknowns
         @input: Unknowns
         @questions: Integer
+        @elsewhere: Array[Finding]
+        @further: Integer
 
         def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], solver: Prover::Solver, search: Search::Result, plays: Search) -> void
         def judge: () -> Step
@@ -34,14 +37,19 @@ module Pinky
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
         def through_a_flow: (Prover::Path path) -> Finding?
         def flow_runs: (values found) -> Enumerator::Lazy[[Part, Run]]
-        def play_flow: (Part part, Run run, values found) -> Finding?
+        def play_flow: (Part part, Run run, values found) -> [Finding, bool]?
+        def raised_elsewhere: (singleton(Flow) flow, FlowRun::playing playing, values input) -> String?
+        def untried: () -> String
+        def with_line: (String message, String line) -> String
         def unraised: () -> Exception?
+        def nothing_playing: () -> FlowRun::playing
+        def nothing_elsewhere: () -> Array[Finding]
         def calling_flows: () -> Array[singleton(Flow)]
         def too_short: () -> String?
         def steps_needed: (singleton(Flow) flow) -> Integer
         def short: () -> Array[Prover::term]
         def play: (Prover::Path path, Hash[Symbol, Integer] model, Reached::Place place) -> (Finding | gap)
-        def goes_wrong?: (Run run) ?{ (Exception) -> void } -> bool
+        def goes_wrong?: (Run run) ?{ (Exception, FlowRun::playing) -> void } -> bool
         def unconfirmed: (Prover::Path path) -> (Finding | gap)
         def unconfirmed_message: (String problem, Aggregate? before, values input) -> String
         def further_to_see: () -> String

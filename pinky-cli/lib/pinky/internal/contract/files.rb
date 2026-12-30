@@ -19,11 +19,14 @@ module Pinky
           @files.check_names(modules)
           paths = modules.map { |mod| @files.path(mod.name.to_s) }
           @files.check_folders(paths)
-          (@files.all | paths.select { |path| @files.there?(path) }).to_h { |path| known(path) }
+          read((@files.all | paths.select { |path| @files.there?(path) }).to_h { |path| [path, (@files.read(path) if @files.plain?(path))] })
         end
 
-        # The files that these modules have already.
-        def of(modules) = modules.map { |mod| @files.path(mod.name.to_s) }.select { |path| @files.there?(path) }
+        # The same for the files of another commit: their texts by path, with nil for what is no plain file.
+        def read(texts) = texts.to_h { |path, text| known(path, text) }
+
+        def links = @files.links
+        def closed = @files.closed
 
         # Writes the contracts of these checks. With `whole`, the modules are all that the app has, and the file of one that is
         # gone is removed.
@@ -46,8 +49,8 @@ module Pinky
         end
 
         # The module that a file is of, and its text.
-        def known(path)
-          text = @files.read(path).force_encoding(Encoding::UTF_8) if @files.plain?(path)
+        def known(path, text)
+          text = text&.dup&.force_encoding(Encoding::UTF_8)
           # As Pinky lays it out. Whether the rest is right, reading it tells.
           name = text&.scrub&.slice(/^  "module": "([^"]+)",\r?$/, 1)
           unless text && name

@@ -8,12 +8,12 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
+| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
 
-Only `pnk export` takes an option. `pnk diff` is coming
-([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+Only `pnk export` takes an option.
 
 ## `pnk new NAME`
 
@@ -124,7 +124,7 @@ two they are.
 A **contract file** records what a module promises and how strongly: its calls with their limits and refusals, its rules
 with their levels, how far the search got, and more. A check that passes writes one per module, such as
 `contracts/passes.json`. **Commit the folder.** A changed promise is then a changed line, for whoever reviews the
-change. Later, `pnk diff` will compare two versions ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+change. [`pnk diff`](#pnk-diff-base) compares two versions.
 
 **A constant's value is recorded only when the code writes it out,** so that no key from the environment gets in:
 
@@ -154,10 +154,12 @@ HELP_EMAIL = ENV.fetch("HELP_EMAIL", "help@ferry.example")
 - **A check that finds a problem or has no answer writes no contract.** Neither does one that finds
   [signatures out of date](#the-signatures-it-writes), since that run fails too. It has updated them, so the next run
   passes and writes the contract.
-- **When a call was [searched in part](#a-call-searched-in-part), the check passes and writes no contract** for the modules
-  of that search. The file can't record yet what was left out ([#233](https://github.com/sophiedeziel/pinky/issues/233)).
-  The last lines name those modules. A file that one of them has already isn't compared or updated. Raise `inputs:` until
-  every input is tried, and the contract is written.
+- **When a call was [searched in part](#a-call-searched-in-part), its contract says so:** the call has `"in_part": true`, and
+  each of its fields has how many values it was `"given"`. The search has `"exhausted": false`. A module that flows link to
+  that call names it under `"linked_in_part"`, when its own search left inputs of it out.
+- **`"kinds"` lists the aggregates that a plain `Pinky::Id` was given ids of.** It is in the search's order, and not sorted,
+  since that order decides which inputs are tried of a call that has too many.
+- **A file that an earlier Pinky wrote is brought up to date once.** It keeps the values that it remembers.
 - **With `MODULE`,** only that module's file is written, and none is removed. A check of the whole app removes the file
   of a module that is gone.
 - **Don't edit these files.** They also remember the values that a search tried and that a limit no longer allows, so
@@ -338,6 +340,65 @@ count what follows, and say what `:invalid_input` is for.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
+## `pnk diff BASE`
+
+Compares the app's [contracts](#the-contracts-it-writes) with those of another commit, and sorts what changed. It reads the
+files in `contracts/` as they are in the folder, committed or not. It doesn't load the app, needs no Z3, and writes nothing.
+
+**Arguments:** a commit, or a branch or a tag that names one, such as `main` or `HEAD~1`.
+
+**Run [`pnk check`](#pnk-check-module) first.** Only a check that passes writes the contracts. If the code has changed since,
+`pnk diff` doesn't see it.
+
+**Example:** in the app that `pnk new` creates, the smallest number of rides that a call can use went from 1 to 2:
+
+```text
+Compared contracts/ with main (9dc5ec5).
+
+breaking  Passes: use_rides: the input rides had min: 1, and now has min: 2
+
+compatible  Passes: use_rides: the search now tries 3 for the input rides
+
+Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
+
+Found 1 breaking change, listed first. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+Next: make sure that every caller can take what is breaking. Say why in the pull request, or change the code back.
+```
+
+| Kind | What it means | Exit code |
+|---|---|---|
+| `breaking` | A call that worked may now fail, or mean something else. | 1 |
+| `weakening` | A rule is gone or claims less, or the search covers less. | 1 |
+| `not judged` | It may change what a call does, and often doesn't. A person has to look. | 0, when nothing else is wrong |
+| `shown` | A constant, a field, an event or a status changed. It is never judged. | 0, when nothing else is wrong |
+| `compatible` | Anything else, such as a new call. | 0, when nothing else is wrong |
+
+- **Exit code 1 isn't a mistake in itself.** What your app promises its callers is your decision. The code lets a script ask.
+- **When `BASE` has commits that yours doesn't have,** what they added reads as gone here. The report says so, with the
+  command that compares with the last commit that both have.
+- **A module that is new or gone** is compared as all new or all gone.
+- **When a change can leave rules weaker,** the first three are named and the others counted.
+
+**What it refuses,** each with exit code 2:
+
+- a `BASE` that isn't a commit here. A clone in CI often has only the last commit: fetch the others first;
+- a range such as `main..HEAD`: `BASE` is one commit, and it is compared with the folder;
+- a `BASE` that names two things, such as a branch and a tag. The message gives their full names, such as
+  `refs/heads/v1`;
+- a folder that isn't in a Git repository, or a machine without Git. `GIT_DIR` isn't used: the repository is the one around
+  the app, also when a Git hook runs `pnk diff`;
+- no contracts in one of the two. An app that has just started with contracts can be compared from the commit that has them
+  on;
+- a contract that this version of Pinky can't read, on either side. The message names the side;
+- a folder in `contracts/` that can't be read;
+- a link in `contracts/`, on either side, or a contract that a sparse checkout leaves out;
+- a repository whose `core.bare` or `core.worktree` says that the app's folder isn't where it is.
+
+**`--json` isn't built yet** ([#29](https://github.com/sophiedeziel/pinky/issues/29)).
+
+**Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
+[RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
+
 ## `pnk console`
 
 Loads the app in the current folder, and opens a Ruby prompt (irb). The store starts empty, whatever the app stored
@@ -465,7 +526,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any

@@ -1,0 +1,37 @@
+module Pinky
+  module Internal
+    module TLA
+      class Contents < Data
+        # One of those that Item lists.
+        type purpose = Symbol
+
+        attr_reader items: Array[Item]
+
+        def self.of: (Spec spec) -> Contents
+        def self.new: (items: Array[Item]) -> instance
+        def open: () -> Array[Item]
+
+        class Item < Data
+          attr_reader unit: String
+          attr_reader name: String
+          attr_reader line: Integer
+          attr_reader meaning: String
+          attr_reader uses: Array[purpose]
+          attr_reader marks: Array[Mark]
+          attr_reader reason: String?
+
+          def self.new: (unit: String, name: String, line: Integer, meaning: String, uses: Array[purpose], marks: Array[Mark], reason: String?) -> instance
+        end
+
+        class Mark < Data
+          attr_reader word: String
+          attr_reader said: String?
+          attr_reader unit: String
+          attr_reader line: Integer
+
+          def self.new: (word: String, said: String?, unit: String, line: Integer) -> instance
+        end
+      end
+    end
+  end
+end

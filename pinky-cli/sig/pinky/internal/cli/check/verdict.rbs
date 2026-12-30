@@ -27,13 +27,11 @@ module Pinky
           attr_reader problems: Array[Problem]
           attr_reader signatures: ModuleFiles::Written?
           attr_reader contracts: ModuleFiles::Written?
-          attr_reader left: Array[Pinky::Module]?
-          attr_reader kept: Array[String]?
           attr_reader unwritten: String?
 
           def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
           def wrote: (ModuleFiles::Written signatures) -> void
-          def recorded: (ModuleFiles::Written contracts, left: Array[Pinky::Module], kept: Array[String]) -> void
+          def recorded: (ModuleFiles::Written contracts) -> void
           def not_written: (String reason) -> void
           def code: () -> Integer
           def no_answer: () -> String?
