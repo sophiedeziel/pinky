@@ -132,32 +132,50 @@ module Pinky
         def self.write(folder, files, name)
           # escape: an empty list doesn't say what it will hold.
           made = [] #: Array[String]
+          # escape: the same.
+          left = [] #: Array[String]
           FileUtils.mkdir_p(full(folder))
-          files.each { |file, text| create(file, text, made) or raise exists(file, name) }
+          files.each { |file, text| create(file, text, made, left) or raise exists(file, name) }
+          puts unremoved(left).strip if left.any?
         rescue Failure, SystemCallError => e
           problem, next_step = e.message.split("\nNext: ", 2) if e.is_a?(Failure)
-          problem ||= "The spec can't be written: #{e.message}."
+          problem = "#{problem || "The spec can't be written: #{e.message}."}#{unremoved(left.to_a)}"
           raise Failure.new(problem, next_step || "correct that, and try again.") if made.to_a.empty?
 
           again = "correct that, then write both files elsewhere: pnk export tla #{name} --to #{free(File.basename(files.keys.fetch(0), ".*"))}."
           raise Failure.new("#{problem} This run made #{made.to_a.join(" and ")}, and left it there.", next_step || again)
         end
 
+        # What a person has to clear away, since no later run does.
+        def self.unremoved(left) = left.any? ? " This run couldn't remove #{left.join(" and ")}: remove it by hand." : ""
+
         # Makes a new file, or gives false when the name is taken. The name appears with the whole text in it: the text is
-        # written beside it, under a name that no one else has, and a link is refused where there is a file already.
-        def self.create(file, text, made)
+        # written beside it, under a name that no one else has, and a link is refused where there is a file already. `left` gets the name of
+        # that text when it can't be removed, which never hides what went wrong before.
+        def self.create(file, text, made, left)
           path = full(file)
-          beside = "#{path}.#{SecureRandom.hex(8)}.new"
+          new = ".#{SecureRandom.hex(8)}.new"
+          beside = "#{path}#{new}"
           File.open(beside, File::WRONLY | File::CREAT | File::EXCL) do |io|
             io.write(text)
             io.close
             link(beside, path, file)
             made << file
           ensure
-            File.delete(beside)
+            remove(beside) or left << "#{file}#{new}"
           end
           true
         rescue Errno::EEXIST
+          false
+        end
+
+        # Whether the file is gone.
+        def self.remove(beside)
+          File.delete(beside)
+          true
+        rescue Errno::ENOENT
+          true
+        rescue SystemCallError
           false
         end
 
@@ -179,7 +197,7 @@ module Pinky
             puts "Next: read #{files.first}, and correct what isn't what you meant."
           end
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :create, :link, :report
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report
       end
     end
   end

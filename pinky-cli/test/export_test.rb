@@ -209,6 +209,62 @@ class PnkExportTest < Minitest::Test
     File.chmod(0o755, path("spec")) if File.directory?(path("spec"))
   end
 
+  # The folder turns read-only once the text is there, so its file can't be removed either (#273). The first error stays the main one.
+  def test_a_text_that_stays_beside_the_spec_is_named
+    skip "root can write anywhere" if Process.uid.zero?
+    %w[tla cfg].each do |type|
+      naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.#{type}') && File.chmod(0o555, 'spec'); super) })"
+      _, err, code = meanwhile(naming, "export", "tla", "Passes::Pass")
+      stayed = left.grep(/\.new\z/)
+
+      assert_equal [2, 1], [code, stayed.size]
+      assert_match(%r{\Aspec/Passes\.#{type}\.\h{16}\.new\z}, stayed.first)
+      assert_match(/\AThe spec can't be written: Permission denied @ rb_file_s_link /, err)
+      assert_includes err.lines.first, " This run couldn't remove #{stayed.first}: remove it by hand."
+      assert_equal type == "cfg", err.include?("This run made spec/Passes.tla, and left it there.")
+      assert_equal 1, err.scan("Next: ").size
+    ensure
+      File.chmod(0o755, path("spec"))
+      FileUtils.rm_r(path("spec"))
+    end
+  end
+
+  # What someone saved meanwhile is still what stops the run, and a spec that is whole is still written.
+  def test_a_text_that_stays_hides_nothing_else
+    stays = "File.singleton_class.prepend(Module.new { def delete(file) = file.end_with?('.new') ? raise(Errno::EACCES) : super })"
+    out, err, code = meanwhile("#{stays}; Dir.mkdir('spec'); File.write('spec/Passes.tla', 'mine')", "export", "tla", "Passes::Pass")
+    assert_equal ["", 2, "mine"], [out, code, File.read(path("spec/Passes.tla"))]
+    assert_match(%r{\Aspec/Passes\.tla exists already, .* This run couldn't remove spec/Passes\.tla\.\h+\.new: remove it by hand\.$}, err)
+    FileUtils.rm_r(path("spec"))
+
+    out, err, code = meanwhile(stays, "export", "tla", "Passes::Pass")
+    assert_equal ["", 0], [err, code]
+    assert_match(%r{\AThis run couldn't remove spec/Passes\.tla\.\h+\.new and spec/Passes\.cfg\.\h+\.new: remove it by hand\.\nCreated }, out)
+    assert_checked
+  end
+
+  # A text that is gone by then didn't stay.
+  def test_a_text_that_someone_else_removed_is_not_named
+    gone = "File.singleton_class.prepend(Module.new { def delete(file) = (File.unlink(file); super) })"
+    out, err, code = meanwhile(gone, "export", "tla", "Passes::Pass")
+
+    assert_equal ["", 0], [err, code]
+    assert_match(/\ACreated /, out)
+  end
+
+  # A run that was killed leaves its text, and no later run may be refused for it: each has a name of its own (#273).
+  def test_what_a_killed_run_left_stops_no_other
+    killed = "File.singleton_class.prepend(Module.new { def link(...) = Process.kill(:KILL, Process.pid) })"
+    meanwhile(killed, "export", "tla", "Passes::Pass")
+    stayed = left
+    assert_equal 1, stayed.size
+    assert_match(/\.new\z/, stayed.first)
+
+    _, err, code = pnk("export", "tla", "Passes::Pass")
+    assert_equal [0, ""], [code, err]
+    assert_equal [*stayed, "spec/Passes.cfg", "spec/Passes.tla"].sort, left
+  end
+
   # It never writes in place instead.
   def test_a_disk_without_hard_links
     %w[ENOTSUP EPERM].each do |error|
@@ -269,6 +325,53 @@ class PnkExportTest < Minitest::Test
     assert_match(/a mistake of Pinky \(ArgumentError\)/, err)
     refute_match(/^Next:/, err)
     assert_empty files
+  end
+
+  FAILS = { "a guard" => ["operations/use_rides", "input.rides <= pass.rides_left"], "a rule" => ["aggregates/pass", "pass.rides_left >= 0"],
+            "decide" => ["operations/use_rides", "[RidesUsed.new(rides: input.rides)]"], "evolve" => ["aggregates/pass", "pass.with(rides_left: pass.rides_left - event.rides)"] }.freeze
+
+  # The app's code, with `failure` just before what it does in one place.
+  def failing(file, code, failure)
+    file = path("app/passes/#{file}.rb")
+    good = File.read(file)
+    assert_equal 1, good.scan(code).size
+    File.write(file, good.sub(code) { "(#{failure}; #{code})" })
+    yield
+  ensure
+    File.write(file, good) if good
+  end
+
+  # As pnk check does: no answer, with words (found by chirp on #247, #259). The twin is an error of the code itself.
+  def test_code_that_runs_out_of_memory_is_no_answer
+    FAILS.each do |where, (file, code)|
+      ["raise NoMemoryError, 'no memory'", "'a' * (2**62)"].each do |failure|
+        failing(file, code, failure) do
+          line = File.readlines(path("app/passes/#{file}.rb")).index { |text| text.include?(failure) } + 1
+          # Ruby doesn't say where one of its own comes from, so the code that was followed is named: for evolve, the operation's.
+          at = failure.start_with?("raise") ? "at app/passes/#{file}\\.rb:#{line}" : "in what app/passes/\\S+\\.rb:\\d+ runs"
+          err = assert_no_answer(/\AThe app can't be exported: .* \(NoMemoryError\), #{at}\.\nNext: if the app's own code doesn't explain it, report this to Pinky\.\n\z/, "export", "tla", "Passes::Pass")
+          refute_includes err, @folder, where
+          assert_empty left, where
+        end
+      end
+      failing(file, code, "raise 'no'") { assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "twin/#{where[-4..]}").last, where }
+    end
+  end
+
+  # Nobody could correct a bug of Pinky without its backtrace. One is after the app's code ran, and one inside the export.
+  def test_an_error_of_pinky_itself_keeps_its_backtrace
+    %w[NoMemoryError SystemStackError NoMethodError].product(["TLA::Export::Following", "TLA::Export::Writer"]) do |error, place|
+      method = place.end_with?("Writer") ? "export" : "explore"
+      probe = path("ours.rb")
+      File.write(probe, "require 'pinky-tla'\nPinky::Internal::#{place}.prepend(Module.new { def #{method}(...) = (super; raise #{error}, 'ours') })\n")
+      out, err, code = pnk("export", "tla", "Passes::Pass", libraries: [*LIBRARIES, "-r#{probe}"])
+
+      assert_equal ["", 2], [out, code], probe
+      assert_match(/ours \(#{error}\)$/, err)
+      assert_match(/^\s+from /, err)
+      refute_match(/^Next:/, err)
+      assert_empty files
+    end
   end
 
   # Another file that is missing isn't pinky-tla.

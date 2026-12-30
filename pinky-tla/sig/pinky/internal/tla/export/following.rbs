@@ -104,6 +104,8 @@ module Pinky
 
           private
 
+          # escape: as for follow.
+          def with_memory: [T] (String place, ^(*untyped) -> top code) { (^(*untyped) -> top) -> T } -> T
           def too_many: (Array[Subject] subjects, String place) -> Prover::NoTranslation?
           def combine: (Array[statuses] lists) -> Array[statuses]
           # escape: as for follow.
@@ -112,6 +114,7 @@ module Pinky
           def grow: (Array[Prover::Path] paths, Integer depth, String place, ^(untyped) -> tree result) -> tree
                   # escape: as for follow.
           def outcome: (Prover::outcome outcome, String place, ^(untyped) -> tree result) -> tree
+          def app_line: (Exception error) -> String?
           def unfollowed: (Prover::NoTranslation gap, String place) -> Unfollowed
           def prune: (tree tree, Array[Prover::term] known, Array[Prover::term] knowing) -> tree
           def related: (Prover::term asked, Array[Prover::term] known) -> Array[Prover::term]

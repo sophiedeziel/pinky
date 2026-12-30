@@ -28,7 +28,9 @@ module Pinky
         private def self.full: (String path) -> String
         private def self.written_by_pinky: () { () -> _Exported } -> _Exported
         private def self.write: (String folder, Hash[String, String] files, String name) -> void
-        private def self.create: (String file, String text, Array[String] made) -> bool
+        private def self.create: (String file, String text, Array[String] made, Array[String] left) -> bool
+        private def self.unremoved: (Array[String] left) -> String
+        private def self.remove: (String beside) -> bool
         private def self.link: (String beside, String path, String file) -> void
         private def self.report: (Array[String] files, _Exported export) -> void
       end
