@@ -106,7 +106,6 @@ class ExportNotFollowedTest < Minitest::Test
     assert_checked wrong
   end
 
-  # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   # Each status of each state is followed apart, and a box has three: two of them, before and after, have 81 combinations, and
   # four have 6561 (#253).
   def test_a_rule_about_too_many_statuses_says_how_many_are_followed
@@ -122,6 +121,7 @@ class ExportNotFollowedTest < Minitest::Test
     assert_gap(/it is about states that can be in 6561 combinations of statuses, and at most 1000 are followed\z/, too_many)
   end
 
+  # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   def test_an_effect_is_any_value_that_keeps_the_rules
     wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })
 
