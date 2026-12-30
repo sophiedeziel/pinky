@@ -139,6 +139,18 @@ class ContentsTest < Minitest::Test
     assert_no_answer(/\ARidesRequirements\.tla:\d+: Take says what happens to a variable/) { contents(instead: { "Environment" => "Environment_takes" }, required: %w[Few Take Takes]) }
   end
 
+  # printfarm's, on #324: with a Spec, which says Next of every step, each of these was open.
+  def test_an_action_of_the_requirements_that_only_next_calls_is_no_answer
+    assert_no_answer(/\ARidesRequirements\.tla:\d+: Take says what happens to a variable/) { contents("Spec_right", "Fair", instead: { "Next" => "Next_takes" }, required: %w[Few Take]) { |spec| as_spec(spec, "Spec_right") } }
+    assert_no_answer(/\ARidesRequirements\.tla:\d+: Environment says what happens to a variable/) do
+      contents("Spec_right", "Fair", required: %w[Few Take]) do |spec|
+        from_requirements(as_spec(spec, "Spec_right"), "Take", "Environment", instances: spec.root.instances.map { |one| TLA::Spec::Instance.new(name: nil, of: one.of, with: one.with, line: one.line) })
+      end
+    end
+    # A rule about each step still can name one, with a Spec too.
+    assert_equal [:step_rule], item(contents("Spec_right", "Fair", required: %w[Few Take Takes]) { |spec| as_spec(spec, "Spec_right") }, "Takes").uses
+  end
+
   # ReaderTest has the file itself. Its twin is the test above.
   def test_a_requirements_file_that_is_left_out_is_no_answer
     assert_no_answer(/\ARides\.tla doesn't use RidesRequirements\.tla, which is beside it, so nothing reads the rules there\.\nNext: write INSTANCE RidesRequirements in Rides\.tla/) do
@@ -337,6 +349,23 @@ class ContentsTest < Minitest::Test
     found = with_spec("Assumes_its_own", "Calm", required: %w[Few Steady])
     assert_equal [[:spec], nil], item(found, "Calm").then { |one| [one.uses, one.reason] }
     assert_equal [[:run_rule], "only TLC checks it, since it is about a whole run"], item(found, "Steady").then { |one| [one.uses, one.reason] }
+  end
+
+  # printfarm's, on #324: the requirements can also come in through EXTENDS, and so can what they extend.
+  def test_a_requirement_that_spec_takes_for_granted_is_open_through_extends
+    extended = lambda do |through, taken|
+      contents("Assumes_its_own", "Calm", required: %w[Few Steady]) do |spec|
+        spec = as_spec(spec, "Assumes_its_own")
+        spec = from_requirements(spec, "Steady", "Calm", instances: []) if taken
+        spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances: [], extends: spec.root.extends + [through])))
+      end
+    end
+
+    there = item(extended.call("RidesRequirements", true), "Calm")
+    assert_equal ["RidesRequirements", %i[spec run_rule]], [there.unit, there.uses]
+    assert_match(/\ASpec takes it for granted, so nothing checks it/, there.reason)
+    ours = extended.call("RidesRequirements", false).items.find { |one| one.unit == "Rides" && one.name == "Calm" }
+    assert_equal [[:spec], nil], [ours.uses, ours.reason]
   end
 
   # Only the Outside of Rides says what is outside the app.

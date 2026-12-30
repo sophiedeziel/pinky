@@ -38,7 +38,8 @@ module Pinky
           def unit(definition) = @units.fetch(definition)
 
           # Whether this module is the spec's own or one that it EXTENDS, and not the requirements or what only they use.
-          def own?(unit) = shared(@spec.root).any? { |one| one.equal?(unit) }
+          # EXTENDS can bring in the requirements too: `except` leaves out that module, and what only it brings in.
+          def own?(unit, except: nil) = shared(@spec.root, except:).any? { |one| one.equal?(unit) }
 
           # The definition that `name` means in a module, or nil. A module doesn't see those of one that extends it.
           def find(unit, name)
@@ -168,7 +169,7 @@ module Pinky
           end
 
           # A module and those that it EXTENDS, directly or not: they share their constants.
-          def shared(unit) = [unit, *unit.extends.filter_map { |name| @spec.modules[name] }.flat_map { |other| shared(other) }]
+          def shared(unit, except: nil) = [unit, *(unit.extends - [except]).filter_map { |name| @spec.modules[name] }.flat_map { |other| shared(other, except:) }]
 
           def says_set?(body, constant)
             set = body.parts.first

@@ -115,6 +115,7 @@ class DeclaredTest < Minitest::Test
   SPECS = {
     "a limit that is one too high" => [[[CAPACITY, CAPACITY.sub("500", "501")]], [:action, "Schedule", :open, /the code refuses 501 for capacity, and the spec allows it/]],
     "a limit that is one too low" => [[[LIMIT, LIMIT.sub("20", "19")]], [:action, "Board", :open, /the code allows 20 for passengers, and the spec doesn't/]],
+    "a limit that only the code has" => [[[CAPACITY, CAPACITY.sub("\\in 1..500", ">= 1")]], [:action, "Schedule", :open, /the code refuses 501 for capacity, and the spec allows it/]],
     "a limit with a hole" => [[[LIMIT, LIMIT.sub("1..20", "(1..20) \\ {7}")]], [:action, "Board", :open, /the code allows 7 for passengers/]],
     "a limit far away" => [[[CAPACITY, CAPACITY.sub("1..500", "(1..500) \\cup {-4000}")]], [:action, "Schedule", :open, /the code refuses -4000 for capacity/]],
     "a limit in arithmetic" => [[[LIMIT, LIMIT.sub("passengers \\in 1..20", "passengers % 2 = 0 \\/ passengers \\in 1..20")]], [:action, "Board", :open, /the limits of passengers aren't compared: Pinky can't compare this for every number/]],
@@ -125,6 +126,7 @@ class DeclaredTest < Minitest::Test
     "a limit of what an earlier part answered" => [[["Board_allowed(before, sailing_id, passengers) ==\n  /\\ invalid_input:: sailing_id \\in SailingIds \\cup SailingIds_elsewhere\n  /\\ invalid_input__2:: passengers \\in 1..20",
                                                      "Board_allowed(before, sailing_id, passengers) ==\n  /\\ invalid_input:: sailing_id \\in SailingIds \\cup SailingIds_elsewhere\n  /\\ invalid_input__2:: passengers \\in 1..22"]],
                                                    [:action, "Board_allowed", :open, /the code refuses 21 for passengers/]],
+    "no limit of what an earlier part answered" => [[["  /\\ invalid_input__2:: passengers \\in 1..20\n", ""]], [:action, "Board_allowed", :open, /the code refuses 0 for passengers, and the spec allows it/]],
     "a kind that nobody checks" => [[["  /\\ invalid_input:: sailing_id \\in SailingIds \\cup SailingIds_elsewhere\n", ""]], [:action, "Board_allowed", :open, /it takes an id that an earlier part answers, which can be of another kind/]],
     "a limit for a text" => [[["  /\\ invalid_input:: capacity \\in 1..500\n", "  /\\ invalid_input:: capacity \\in 1..500\n  /\\ invalid_input__2:: Len(name) <= 80\n"]], [:action, "Schedule", :open, /refuses some values of name as invalid_input/]],
     "an invalid_input about a record" => [[["Depart(sailing_id) ==\n", "Depart(sailing_id) ==\n  /\\ invalid_input:: sailing[sailing_id].aboard > 0\n"]], [:action, "Depart", :open, /its invalid_input isn't the limit/]],
@@ -231,6 +233,8 @@ class DeclaredTest < Minitest::Test
     assert_equal FLOWS, compare(specs.fetch("the right ones, joined")).rows.map(&:name).sort
     changed = [["field :name, String\n      field :ferry_id, Pinky::Id\n    end\n    def", "field :name, Pinky::Id\n      field :ferry_id, Pinky::Id\n    end\n    def"]]
     assert_no_answer(/Schedule takes name, which is an id in the code, and its ASSUME says STRING/) { compare(right, app(APP, changed)) }
+    number = [["field :ferry_id, Pinky::Id\n    end\n    def", "field :ferry_id, Integer\n    end\n    def"]]
+    assert_no_answer(/Schedule takes ferry_id, which is Int in the code, and the spec takes it from ids/) { compare(right, app(APP, number)) }
   end
 
   # However it is written, an ASSUME gives its type with its line, and one that gives another type is found.
