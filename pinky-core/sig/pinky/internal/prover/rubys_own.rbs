@@ -6,6 +6,7 @@ module Pinky
 
         STANDS_FOR: Hash[symbolic, ::Class]
         OURS: Array[::Module]
+        PINKYS: Array[Symbol]
         ASKED: Hash[symbolic, Array[Symbol]]
         SILENT: Array[Symbol]
         WORDS: Array[Symbol]

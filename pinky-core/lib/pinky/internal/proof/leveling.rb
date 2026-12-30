@@ -13,6 +13,8 @@ module Pinky
         # that the proof and `vacuity` ask.
         def initialize(claims:, search:, seeds:, aggregates:, operations:, flows:, writing:, vacuity:, vacuous:, solver:)
           @claims = claims
+          # escape: an empty Hash doesn't say what it will hold.
+          @looked = {} #: Hash[Integer, Vacuity::answer]
           @solver = solver
           @search = search
           @searches = [search, seeds].uniq(&:object_id)
@@ -36,9 +38,10 @@ module Pinky
         # Why no rule is proved when a walk stopped, or nil: a gap of Pinky's (#236). Known once `levels` was asked.
         attr_reader :elsewhere
 
-        def levels
+        # `past` is the gap of a walk for files that was left at its limit (FileWalks), or nil.
+        def levels(past = nil)
           # Before the rules are leveled, so that every one of them hears it.
-          @elsewhere = stopped_elsewhere
+          @elsewhere = stopped_elsewhere || past
           rules = @claims.map { |claim| guarantee(claim) }
           Levels.new(rules:, vacuous: @vacuous, search: @bounds, unsteady:)
         end
@@ -130,7 +133,8 @@ module Pinky
           rule = claim.rule
           return unless rule.is_a?(Rule) && !@kept.key?(rule.object_id)
 
-          found = @vacuity.falsified(claim.on, rule)
+          # Kept, since `levels` may be asked twice: a second look, under its clock, could come to something else.
+          found = @looked.fetch(claim.object_id) { @looked[claim.object_id] = @vacuity.falsified(claim.on, rule) }
           found unless found == :shown
         end
 

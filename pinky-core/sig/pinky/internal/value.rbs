@@ -10,6 +10,7 @@ module Pinky
 
       def self.field: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> void
       def self.fields: () -> Array[Field]
+      def self.fit?: (given values, ?Array[Field] fields) -> bool
       def self.problem: (given values, ?Array[Field] fields) -> String?
 
       def self.next_step: (given values, ?Array[Field] fields) -> String?

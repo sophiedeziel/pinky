@@ -74,9 +74,10 @@ module Pinky
 
         # The paths of Exploration, whose questions are for this solver. What stops a walk is noted here, since many who ask
         # only want a yes or a no. `limits` are conditions that every value keeps and that the code wasn't made to ask: they
-        # are noted with a path that stops, and the walk doesn't take them.
-        def paths(*unknowns, limits: [], &code)
-          Exploration.paths(*unknowns, &code).each do |path|
+        # are noted with a path that stops, and the walk doesn't take them. With `looked`, the caller has just asked
+        # Exploration.refusal for these walks, and was refused nothing.
+        def paths(*unknowns, limits: [], looked: false, &code)
+          Exploration.paths(*unknowns, looked:, &code).each do |path|
             outcome = path.outcome
             # In a look for what checks nothing, an error after an unknown value was put into words hides the rest as a
             # stop does. The induction notes its own once Z3 has said that some values take the path (#236).
