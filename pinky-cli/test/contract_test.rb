@@ -1273,18 +1273,119 @@ class ContractTest < Minitest::Test
     assert(breaking(ShutLock, LockShut).any? { |message| message.include?("changed places") })
   end
 
+  # RFC 0025's table: a crossing of 3 with the tip, 5 in all. `takes` are the inputs of Sell, with the flow's name for each.
+  # The ticket costs the first of them.
+  def self.selling(takes, stamped: false)
+    Module.new do
+      sold = const_set(:Sold, Class.new(Pinky::Event) { field :cost, Integer })
+      noted = const_set(:Noted, Class.new(Pinky::Event) { field :fare, Integer; field :total, Integer })
+      ticket = const_set(:Ticket, Class.new(Pinky::Aggregate) { field :cost, Integer; evolve { creates(sold) { |event| new(cost: event.cost) } } })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      stamp = const_set(:Seal, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      const_set(:WriteReceipt, Class.new(Pinky::Operation) {
+        creates note
+        emits noted
+        input { field :fare, Integer; field :total, Integer }
+        define_method(:decide) { |input| [noted.new(fare: input.fare, total: input.total)] }
+      })
+      const_set(:Stamp, Class.new(Pinky::Operation) {
+        creates stamp
+        emits noted
+        define_method(:decide) { |_input| [noted.new(fare: 0, total: 0)] }
+      })
+      const_set(:Sell, Class.new(Pinky::Operation) {
+        creates ticket
+        emits sold
+        input { takes.each_key { |name| field name, Integer } }
+        define_method(:decide) { |input| [sold.new(cost: input.public_send(takes.keys.first))] }
+      })
+      const_set(:Show, Class.new(Pinky::Operation) { reads ticket; answers :cost })
+      receipt, sell, seal = %i[WriteReceipt Sell Stamp].map { |name| const_get(name) }
+      const_set(:SellCrossing, Class.new(Pinky::Flow) { part receipt; part sell, **takes; part seal if stamped })
+      extend Pinky::Module
+      exposes :sell_crossing, :show
+    end
+  end
+
+  Cents, Price, PriceOfTotal = selling({ cents: :fare }), selling({ price: :fare }), selling({ price: :total })
+  CentsAndTip, Tip, Stamped = selling({ cents: :fare, tip: :total }), selling({ tip: :total }), selling({ cents: :fare }, stamped: true)
+
+  # #263: a name that is gone can hide a value that moved, so it is breaking, and so is a part that is gone.
+  def test_what_is_gone_from_a_flow_breaks_whatever_is_new_beside_it
+    cost = ->(mod) { mod.show(ticket_id: mod.sell_crossing(fare: 3, total: 5).value[:ticket_id]).value[:cost] }
+    { [Cents, Price] => [3, 3, "cents"], [Cents, PriceOfTotal] => [3, 5, "cents"], [CentsAndTip, Tip] => [3, 5, "cents"], [CentsAndTip, Cents] => [3, 3, "tip"] }
+      .each do |(before, after), (was, now, gone)|
+        assert_equal [was, now], [cost[before], cost[after]]
+        assert(breaking(before, after).any? { |message| message.include?("Sell no longer takes #{gone}, which came from") }, "#{before} to #{after}")
+      end
+    assert_equal [3, 3], [cost[Stamped], cost[Cents]]
+    assert(breaking(Stamped, Cents).any? { |message| message.match?(/\Aits part .+::Stamp is gone\z/) })
+
+    # What is only new isn't.
+    assert_empty breaking(Cents, CentsAndTip)
+    assert_empty breaking(Cents, Stamped)
+  end
+
+  # A call that both holds and takes, then one that only holds. Both act on one item, so no input and no answer tells them apart.
+  def self.reserving(kind)
+    Module.new do
+      added = const_set(:Added, Class.new(Pinky::Event))
+      held, taken = %i[HeldUp TakenOut].map { |name| const_set(name, Class.new(Pinky::Event) { field :count, Integer }) }
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :held, Integer
+        field :taken, Integer
+        evolve do
+          creates(added) { |_| new(held: 0, taken: 0) }
+          on(held) { |state, event| state.with(held: state.held + event.count) }
+          on(taken) { |state, event| state.with(taken: state.taken + event.count) }
+        end
+      })
+      acting = ->(event) {
+        Class.new(Pinky::Operation) {
+          changes item
+          emits event
+          input { field :count, Integer }
+          define_method(:decide) { |_item, input| [event.new(count: input.count)] }
+        }
+      }
+      const_set(:Add, Class.new(Pinky::Operation) { creates item; emits added; define_method(:decide) { |_input| [added.new] } })
+      const_set(:Show, Class.new(Pinky::Operation) { reads item; answers :held, :taken })
+      hold, take = const_set(:Hold, acting[held]), const_set(:Take, acting[taken])
+      const_set(:Reserve, kind == :flow ? Class.new(Pinky::Flow) { part hold; part take } : acting[held])
+      extend Pinky::Module
+      exposes :add, :reserve, :show
+    end
+  end
+
+  ReserveFlow, ReserveOperation = reserving(:flow), reserving(:operation)
+
+  # Found by storefront (#323): the same call no longer takes.
+  def test_a_flow_that_becomes_an_operation_breaks_and_the_other_way_is_not_judged
+    left = [ReserveFlow, ReserveOperation].map do |mod|
+      id = mod.add.value[:item_id]
+      mod.reserve(item_id: id, count: 3)
+      mod.show(item_id: id).value
+    end
+    assert_equal [{ held: 3, taken: 3 }, { held: 3, taken: 0 }], left
+
+    assert_equal %w[Hold Take], breaking(ReserveFlow, ReserveOperation).filter_map { |message| message[/\Aits part .+::(\w+) is gone\z/, 1] }
+    assert_empty breaking(ReserveOperation, ReserveFlow)
+    assert_equal %i[not_judged], compared(ReserveOperation, ReserveFlow).map(&:kind) - %i[shown compatible]
+  end
+
   # The part is the same, and another of its answers is used.
   def test_a_value_that_comes_from_another_answer_of_the_same_part_breaks
     assert_equal [nil, :invalid_input], [ShipAlone, OtherRate].map { |mod| run_code(mod, rate: 7, other: 2) }
     assert(breaking(ShipAlone, OtherRate).any? { |message| message.match?(/Ship takes rate from what .* answers as other, and it came from what .* answers as rate/) })
   end
 
-  # RFC 0019 names this gap: what comes from the renamed part reads as moved, although a call does the same.
+  # RFC 0025: a part that is gone is breaking. What comes from the renamed part reads as moved too, although a call does the same.
   def test_a_part_whose_operation_is_renamed_is_one_gone_and_one_new
     assert_equal [[7, 1], [7, 1]], [kept(MerchantAndRate, units: 1), kept(Renamed, units: 1)]
     changes = compared(MerchantAndRate, Renamed)
 
     assert_includes changes.select { |change| change.kind == :not_judged }.map(&:message).join, "its parts were"
+    assert(breaking(MerchantAndRate, Renamed).any? { |message| message.match?(/\Aits part .+ is gone\z/) })
     assert_equal ["order_id"], breaking(MerchantAndRate, Renamed).filter_map { |message| message[/\Ait answers (\w+) from/, 1] }
   end
 
