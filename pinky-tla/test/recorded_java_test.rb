@@ -16,6 +16,13 @@ class RecordedJavaTest < Minitest::Test
       def ask(body) = TLA::SANY.new(real_java).xml(write("Ferry.tla", "---- MODULE Ferry ----\\n\#{body}\\n====\\n"))
       def test_one = assert_includes(ask("A == 1"), "in \#{@folder}")
       def test_two = assert_includes(ask(ENV.fetch("BODY", "B == 2")), "</modules>")
+      # As pnk does: a program of its own, which looks for a Java.
+      def test_across
+        spec = write("Ferry.tla", "---- MODULE Ferry ----\n\#{ENV.fetch("ACROSS")}\n====\n")
+        code = "require 'pinky-tla'; tla = Pinky::Internal::TLA; print tla::SANY.new(tla::Java.find).xml(ARGV[0])"
+        out = RecordedJava.across { |option, env| IO.popen([env, RbConfig.ruby, *$LOAD_PATH.grep(/pinky/).map { |one| "-I\#{one}" }, option, "-e", code, spec, { err: File::NULL }], &:read) }
+        assert_includes out, "in \#{@folder}"
+      end if ENV["ACROSS"]
       def test_that_starts_one = system("java", "-version", err: File::NULL) if ENV["STARTS"]
     end
   RUBY
@@ -77,6 +84,47 @@ class RecordedJavaTest < Minitest::Test
     refute passed
     assert_match(/AskingTest#test_that_starts_one.*\n?.*A Java was started, with "-version", and rake test never starts one\.\nNext: /, said)
     assert_match(/3 runs, .* 1 failures, 0 errors, 0 skips/, said)
+  end
+
+  def test_what_a_program_that_a_test_starts_asks_is_recorded_too
+    passed, said = asking(ACROSS: "A == 1")
+    refute passed
+    assert_match(/AskingTest#test_across .*\n?There is no recorded answer of tla2sany\.xml\.XMLExporter of Ferry\.tla/, said)
+
+    passed, said = asking(RECORD: "1", ACROSS: "D == 4")
+    assert passed, said
+    assert_match(/6 new answers and 0 dropped.*AskingTest#test_across: /m, said)
+    before = asked
+    assert_equal [true, before], [asking(ACROSS: "D == 4").first, asked]
+    # It isn't dropped as one that nothing asks for.
+    first = answers
+    asking(RECORD: "1", ACROSS: "D == 4")
+    assert_equal first, answers
+
+    passed, said = asking(RECORDED: "compare", ACROSS: "D == 4", says: "another")
+    refute passed
+    assert_match(/3 runs, .* 3 failures/, said)
+  end
+
+  # What TLC writes of itself is made the same, and what the spec prints is kept (storefront, on #390).
+  def test_only_the_times_that_java_writes_are_replaced
+    places = [["/tmp/one".b, "{SCRATCH}".b]]
+    calm = ->(text) { RecordedJava.send(:plain, text, places) }
+    said = ->(date, took, speed, number, machine) { <<~TEXT }
+      Running breadth-first search Model-Checking with fp 0 and seed 0 with 1 worker on #{machine}
+      Parsing file /tmp/one/tlc-#{number}/Integers.tla (jar:file:x.jar!/Integers.tla)
+      Starting... (#{date})
+      Finished computing initial states: 1 distinct state generated at #{date}.
+      Progress(2) at #{date}: 17 states generated (#{speed} s/min), 5 distinct states found (#{speed} ds/min), 0 states left on queue.
+      Checking temporal properties for the complete state space with 4 total distinct states at (#{date})
+      Finished checking temporal properties in #{took} at #{date}
+      Finished in #{took} at (#{date})
+    TEXT
+
+    assert_equal calm.(said.("2026-12-30 04:11:13", "117ms", "3,763", 163, "10 cores")), calm.(said.("2027-01-02 05:00:00", "01min 02s", "9", 7, "2 cores"))
+    ['"seen 2026-01-01 00:00:00"', '"Finished in 3s at (2026-01-01 00:00:00)"', '"Parsing file /x/tlc-7"', '<<"Progress(2)", "(5 s/min)">>', "<StringValue>in 3s at 2026-01-01 00:00:00</StringValue>"].each do |text|
+      assert_equal text.b, calm.(text)
+    end
   end
 
   def test_another_answer_than_the_recorded_one_is_found

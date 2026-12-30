@@ -17,12 +17,10 @@ require_relative "quick_java"
 # That needs a Java. It asks only for what is missing, names the tests that asked, and, when all the tests of the file ran and passed,
 # drops the answers that none of them asked for. `rake recorded` asks the real Java everything again, and compares.
 #
-# The answers of a test file are one file in answers/. Nobody edits or merges it: after a conflict, take the one of main and
+# The answers of a test file are one file in support/answers/, beside it. Nobody edits or merges it: after a conflict, take the one of main and
 # record again.
 module RecordedJava
   TLA = Pinky::Internal::TLA
-  # Its own test records elsewhere.
-  FOLDER = ENV.fetch("RECORDED_ANSWERS", File.join(__dir__, "answers"))
   REPOSITORY = File.expand_path("../../..", __dir__)
   MODE = if ENV["RECORD"] then :record
          elsif ENV["RECORDED"] == "compare" then :compare
@@ -44,7 +42,9 @@ module RecordedJava
 
     def initialize(test_file)
       @test_file = test_file
-      @file = File.join(FOLDER, "#{File.basename(test_file, ".rb")}.gz")
+      # The test of this file records elsewhere.
+      folder = ENV.fetch("RECORDED_ANSWERS", File.join(File.dirname(test_file), "support/answers"))
+      @file = File.join(folder, "#{File.basename(test_file, ".rb")}.gz")
       @held = File.file?(@file) ? read : {}
       @asked = {}
       @new = Hash.new { |all, test| all[test] = [] }
@@ -69,7 +69,7 @@ module RecordedJava
       unused.each { |key| @held.delete(key) }
       return if @new.empty? && unused.empty?
 
-      FileUtils.mkdir_p(FOLDER)
+      FileUtils.mkdir_p(File.dirname(@file))
       @held.empty? ? FileUtils.rm_f(@file) : write
       said = @new.map { |test, what| "\n  #{test}: #{what.tally.map { |one, times| times > 1 ? "#{one} (#{times} times)" : one }.join(", ")}" }
       warn "recorded: #{File.basename(@file)}, #{@new.values.sum(&:size)} new answers and #{unused.size} dropped#{", asked for by:" if said.any?}#{said.join}"
@@ -100,11 +100,15 @@ module RecordedJava
     end
   end
 
-  # What differs from one run or one machine to another, and what is always there in its place. TLC names the machine and its
-  # Java in the line that starts with Running.
+  # What differs from one run or one machine to another, and what is always there in its place. Each is only looked for in the lines
+  # where TLC or SANY writes it, so that a time in a text of the spec stays: TLC prints such a text after a quote. TLC names the
+  # machine and its Java in the line that starts with Running.
+  DATE = /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/n
   CALM = {
-    /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/n => "2000-01-01 00:00:00", /\([\d,]+ (d?s)\/min\)/n => '(0 \1/min)', /\btlc-\d+/n => "tlc-1",
-    /^(Running .*? with \d+ workers?) on .*$/n => '\1 on a machine.', /\bin (?:\d+d )?(?:\d+h )?(?:\d+min )?\d+m?s at\b/n => "in 0s at"
+    /^((?:Starting\.\.\.|Finished|Progress\(\d+\)|Checking temporal properties) [^"\n]*?)#{DATE}/n => '\12000-01-01 00:00:00',
+    /^(Progress\(\d+\) at [^"\n]*?)\([\d,]+ s\/min\)([^"\n]*?)\([\d,]+ ds\/min\)/n => '\1(0 s/min)\2(0 ds/min)',
+    /^(Finished (?:checking temporal properties )?in )(?:\d+d )?(?:\d+h )?(?:\d+min )?\d+m?s(?= at )/n => '\10s',
+    /^(Running [^"\n]*? with \d+ workers?) on .*$/n => '\1 on a machine.', /^(Parsing file \{SCRATCH\}\/tlc-)\d+/n => '\11'
   }.freeze
 
   @files = {}
@@ -142,13 +146,18 @@ module RecordedJava
       key = fingerprint(arguments, folder, places)
       answers = files(test_file)
       held = answers[key]
+      tell(:asked, key)
       return done(held, places) if held && MODE != :compare
 
       what = "#{arguments.grep(ASKED).first} of #{arguments.last}"
       missing(what) if held.nil? && MODE != :record
       done = yield
       fresh = [plain(done.out, places), plain(done.err, places), done.status.exitstatus, done.status.termsig]
-      held ? compare(held, fresh, what) : answers.add(key, fresh, test, what)
+      if held then compare(held, fresh, what)
+      else
+        answers.add(key, fresh, test, what)
+        tell(:new, key, fresh, what)
+      end
       done(fresh, places)
     end
 
@@ -170,23 +179,60 @@ module RecordedJava
       TLA::Reader.new(nil, sany:).read(spec)
     end
 
+    # Starts a program that asks Java by itself, such as pnk: the block gets the option that makes Ruby load this file there, and the
+    # environment to give it. What it asked counts as asked by this test, and an answer that it missed fails the test.
+    def across
+      Dir.mktmpdir("recorded-java") do |folder|
+        told = File.join(folder, "told")
+        File.write(told, "")
+        yield("-r#{__FILE__}", { "RECORDED_TO" => told, "RECORDED_FOR" => test_file }).tap { hear(told) }
+      end
+    end
+
     def files(test_file) = @files[test_file] ||= Answers.new(test_file)
 
     def save
-      all = Minitest::Runnable.runnables.flat_map { |tests| tests.runnable_methods.map { |name| tests.instance_method(name).source_location.first } }.tally
+      all = Minitest::Runnable.runnables.flat_map { |tests| tests.runnable_methods.map { |name| File.expand_path(tests.instance_method(name).source_location.first) } }.tally
       @files.each { |file, answers| answers.save(all[file]) }
     end
 
-    def again(test_file) = "RECORD=1 bundle exec ruby -Ipinky-tla/lib -Ipinky-tla/test pinky-tla/test/#{File.basename(test_file)}, with a Java."
+    def again(test_file)
+      file = test_file.delete_prefix("#{REPOSITORY}/")
+      library = file[/\Apinky-\w+/] || "pinky-tla"
+      "RECORD=1 bundle exec ruby -I#{library}/lib -I#{library}/test #{file}, with a Java."
+    end
 
     # Not a NoAnswer, which a test may expect.
     def missing(what)
-      raise Minitest::Assertion, "There is no recorded answer of #{what}: the spec, its .cfg or what it uses changed.\n" \
-                                 "Next: read what changed in the spec first. If that is what you meant, #{again(test_file)} " \
-                                 "After a merge conflict in answers/, take the file of main, then do the same."
+      wrong "There is no recorded answer of #{what}: the spec, its .cfg or what it uses changed.\n" \
+            "Next: read what changed in the spec first. If that is what you meant, #{again(test_file)} " \
+            "After a merge conflict in answers/, take the file of main, then do the same."
     end
 
     private
+
+    # In a program that a test started, the test hears of it (across).
+    def wrong(problem)
+      raise Minitest::Assertion, problem unless ENV["RECORDED_TO"]
+
+      tell(:wrong, problem)
+      raise problem
+    end
+
+    def tell(*what) = ENV["RECORDED_TO"] && File.open(ENV["RECORDED_TO"], "ab") { |file| file.write(Marshal.dump(what)) }
+
+    def hear(told)
+      File.open(told, "rb") do |file|
+        until file.eof?
+          kind, *given = Marshal.load(file)
+          case kind
+          when :asked then files(test_file)[given.first]
+          when :new then given.then { |key, answer, what| files(test_file).add(key, answer, test, what) }
+          when :wrong then raise Minitest::Assertion, given.first
+          end
+        end
+      end
+    end
 
     def write_spec(recorded, given, xml)
       Zlib::GzipWriter.open(recorded) do |file|
@@ -233,16 +279,16 @@ module RecordedJava
       at = %w[output errors exit\ code signal].zip(held, fresh).find { |_, one, other| one != other }
       one, other = at.drop(1).map { |value| value.is_a?(String) ? value.lines : [value.inspect] }
       line = one.zip(other).index { |was, is| was != is } || one.size
-      raise Minitest::Assertion, "Java now gives another answer than the recorded one, for #{what}: line #{line + 1} of its #{at.first} was\n" \
-                                 "  #{one[line].to_s.strip[0, 300]}\nand is now\n  #{other[line].to_s.strip[0, 300]}\n" \
-                                 "Next: find out why, since nothing that it was given changed. Then remove #{File.basename(test_file, ".rb")}.gz from answers/, and #{again(test_file)}"
+      wrong "Java now gives another answer than the recorded one, for #{what}: line #{line + 1} of its #{at.first} was\n" \
+            "  #{one[line].to_s.strip[0, 300]}\nand is now\n  #{other[line].to_s.strip[0, 300]}\n" \
+            "Next: find out why, since nothing that it was given changed. Then remove #{File.basename(test_file, ".rb")}.gz from answers/, and #{again(test_file)}"
     end
   end
 
   # Fails the test that starts a Java all the same, also from another program: in a replay, the Java of this machine is one
   # that only notes it. One that is started by its own path isn't seen.
   module Guard
-    STARTED = (File.join(Dir.mktmpdir("no-java"), "started") if MODE == :replay)
+    STARTED = (File.join(Dir.mktmpdir("no-java"), "started") if MODE == :replay && !ENV["RECORDED_TO"])
 
     def self.set
       home = File.dirname(STARTED)
@@ -270,7 +316,7 @@ module RecordedJava
   module Asking
     def before_setup
       RecordedJava.test = "#{self.class}##{name}"
-      RecordedJava.test_file = method(name).source_location.first
+      RecordedJava.test_file = File.expand_path(method(name).source_location.first)
       super
     end
 
@@ -281,9 +327,13 @@ module RecordedJava
     end
   end
 
-  Minitest::Test.prepend(Asking)
-  Guard.set if MODE == :replay
-  Minitest.after_run { save } if MODE == :record
+  if ENV["RECORDED_TO"] # In a program that a test started.
+    self.test_file = ENV.fetch("RECORDED_FOR")
+  else
+    Minitest::Test.prepend(Asking)
+    Guard.set if MODE == :replay
+    Minitest.after_run { save } if MODE == :record
+  end
 
   # The export looks for a Java by itself. A test of Java.find says where to look, and gets the real method.
   TLA::Java.singleton_class.prepend(Module.new do
