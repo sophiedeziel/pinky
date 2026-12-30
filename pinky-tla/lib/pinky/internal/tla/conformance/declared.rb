@@ -260,7 +260,7 @@ module Pinky
               asks, others = asks(action.body).partition { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
               asks = asks.map { |one| one.value.to_s.delete_suffix("_allowed") }
               beside = others.find { |one| !invalid?(one) && !effect?(one) && !(one.form == :call && one.value.to_s.end_with?("_keeps")) }
-              does = @text.nodes(action).select { |node| node.form == :call && node.value.to_s.end_with?("_after") }.map { |node| node.value.to_s.delete_suffix("_after") }
+              does = stored(action)
               changing = ours.reject { |one| one.verb == :reads }.map { |one| called(one) }
               missing = "the code runs #{listed(ours.map { |one| called(one) })}, and the spec asks #{listed(asks)}" if asks != ours.map { |one| called(one) }
               missing ||= "the code changes records with #{listed(changing)}, and the spec with #{listed(does)}" if does.sort != changing.sort
@@ -271,6 +271,25 @@ module Pinky
               here(found).each { |part| answered(part) }
               left = found.parts.map(&:operation) - ours
               row(:action, name, :open, "its parts are the same, in the same order#{", except #{listed(left.map { |one| called(one) })}, whose records the spec doesn't have" if left.any?}. #{FLOW}", action.line)
+            end
+
+            # The parts that the new value of a variable rests on, through the names of its LETs. One whose records are only read for what
+            # another part is given isn't stored, so of a part only the records that it starts from are followed.
+            def stored(action)
+              nodes = @text.nodes(action)
+              named = nodes.flat_map(&:definitions).to_h { |one| [one.name, one.body] }
+              left = nodes.select { |node| node.form == :operator && node.value == "=" && node.parts.fetch(0).form == :primed }.map { |node| node.parts.fetch(1) }
+              # escape: an empty list doesn't say what it will hold.
+              found = [] #: Array[String]
+              while (one = left.pop)
+                name = one.form == :call ? one.value.to_s : ""
+                part = name.end_with?("_after") && !named.key?(name)
+                found << name.delete_suffix("_after") if part
+                left.concat(part ? one.parts.first(1) : one.parts)
+                left.concat([named[name]].compact)
+                named[name] = nil if named.key?(name) # Once, however often it is named.
+              end
+              found
             end
 
             def listed(names) = names.empty? ? "nothing" : names.join(", ")

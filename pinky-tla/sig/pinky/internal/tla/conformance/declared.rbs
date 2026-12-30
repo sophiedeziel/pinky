@@ -96,6 +96,7 @@ module Pinky
             def refusals: (singleton(Pinky::Operation) operation) -> Array[String]
             def status_code: (singleton(Pinky::Operation) operation) -> String?
             def parts: (String name, Spec::Definition action, Slice::Flow found) -> void
+            def stored: (Spec::Definition action) -> Array[String]
             def listed: (Array[String] names) -> String
             def effect?: (Spec::Expression expression) -> bool
             def own_id: (String name, Spec::Definition definition, Array[Spec::Expression] conditions, Slice::Part part) -> void

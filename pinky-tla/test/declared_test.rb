@@ -151,6 +151,9 @@ class DeclaredTest < Minitest::Test
                                  [:action, "MoveOver", :open, /the code runs Unload, Board, and the spec asks Board, Unload/]],
     "a part that is missing" => [[["     /\\ Board_allowed(sailing_1, sailing_id, second)\n", ""]], [:action, "BoardTwice", :open, /the code runs Board, Board, and the spec asks Board/]],
     "a part that changes nothing" => [[["Board_after(sailing_1, sailing_id, second)", "sailing_1"]], [:action, "BoardTwice", :open, /the code changes records with Board, Board, and the spec with Board/]],
+    "a part that isn't stored" => [[["sailing' = sailing_2\n\nMoveOver", "sailing' = sailing_1\n\nMoveOver"]], [:action, "BoardTwice", :open, /the code changes records with Board, Board, and the spec with Board\z/]],
+    "a part that starts from the records before the other one" => [[["Board_after(sailing_1, sailing_id, second)", "Board_after(sailing, sailing_id, second)"]], [:action, "BoardTwice", :open, /and the spec with Board\z/]],
+    "a part that is only read for a number" => [[["Board_after(sailing_1, sailing_id, second)", "Board_after(sailing, sailing_id, sailing_1[sailing_id].aboard)"]], [:action, "BoardTwice", :open, /and the spec with Board\z/]],
     "something asked beside the parts" => [[["     /\\ Board_allowed(sailing_1, sailing_id, second)\n", "     /\\ Board_allowed(sailing_1, sailing_id, second)\n     /\\ full:: first < second\n"]],
                                            [:action, "BoardTwice", :open, /it asks something beside its parts/]]
   }.freeze
@@ -164,6 +167,8 @@ class DeclaredTest < Minitest::Test
     "a limit that refuses what isn't there" => [[LIMIT, LIMIT.sub("passengers \\in 1..20", "~(passengers < 1 \\/ passengers > 20)")]],
     "a field's limits from a number" => [["aboard: Nat", "aboard: (Int \\ (-3..-1)) \\cap Nat"]],
     "every id written out" => [["ferry_id: AnyId, status", "ferry_id: OtherKinds \\cup SailingIds_elsewhere \\cup SailingIds, status"]],
+    "a part that is stored without a name" => [["sailing' = sailing_2\n\nMoveOver", "sailing' = Board_after(sailing_1, sailing_id, second)\n\nMoveOver"]],
+    "a part that is stored through another name" => [["sailing' = sailing_2\n\nMoveOver", "sailing' = (LET stored == sailing_2 IN stored)\n\nMoveOver"]],
     "a start that a function says" => [["  /\\ sailing = <<>>", "  /\\ DOMAIN sailing = {}"]],
     "statuses in another order" => [["{\"boarding\", \"departed\"}]", "{\"departed\", \"boarding\"}]"]]
   }.freeze
