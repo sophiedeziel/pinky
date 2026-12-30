@@ -1,0 +1,91 @@
+module Pinky
+  module Internal
+    module TLA
+      class Evaluator
+        class Unevaluated < StandardError
+          attr_reader unit: String
+          attr_reader line: Integer
+          attr_reader found: Values::value?
+
+          def initialize: (String what, unit: String, line: Integer, ?found: Values::value?) -> void
+        end
+
+        class Known < Data
+          attr_reader definition: Spec::Definition
+          attr_reader unit: String
+
+          def self.new: (definition: Spec::Definition, unit: String) -> instance
+        end
+
+        class Local < Data
+          attr_reader definition: Spec::Definition
+          attr_reader scope: Scope
+
+          def self.new: (definition: Spec::Definition, scope: Scope) -> instance
+        end
+
+        type state = Hash[String, Values::value]
+
+        class Scope < Data
+          attr_reader before: state
+          attr_reader after: state
+          attr_reader names: Hash[String, Later]
+          attr_reader locals: Hash[String, Later | Local]
+          attr_reader at: Later?
+          attr_reader unit: String
+
+          def self.new: (before: state, after: state, names: Hash[String, Later], locals: Hash[String, Later | Local], at: Later?, unit: String) -> instance
+          def with: (?names: Hash[String, Later], ?locals: Hash[String, Later | Local], ?at: Later?, ?unit: String) -> instance
+        end
+
+        class Later
+          @from: (^() -> Values::value)?
+          @value: Values::value
+
+          def initialize: () { () -> Values::value } -> void
+          def value: () -> Values::value
+        end
+
+        TEMPORAL: String
+        LEFT: Hash[Symbol | String, String]
+
+        @root: String
+        @constants: state
+        @definitions: Hash[String, Known]
+
+        def initialize: (Spec spec, ?constants: state) -> void
+        def evaluate: (Spec::Expression expression, ?before: state, ?after: state, ?given: state) -> Values::value
+
+        private
+
+        def extended: (Spec spec, Spec::Unit unit) -> Array[Spec::Unit]
+        def value: (Spec::Expression expression, Scope scope) -> Values::value
+        def found: (Spec::Expression expression, Scope scope) -> Values::value
+        def left: (Symbol | String what, Array[Spec::Expression] parts) -> bot
+        def values: (Array[Spec::Expression] parts, Scope scope) -> Array[Values::value]
+        def true?: (Spec::Expression part, Scope scope) -> bool
+        def group: (Spec::Expression part, Scope scope) -> Values::Group
+        def number: (Spec::Expression part, Scope scope) -> Integer
+        def literal: (Spec::Expression expression) -> (Integer | String)
+        def name: (Spec::Expression expression) -> String
+        def fields: (Spec::Expression expression) -> Array[String]
+        def known: [T] (Hash[String, T] values, String what, Spec::Expression expression) -> T
+        def call: (Spec::Expression expression, Scope scope) -> Values::value
+        def inside: (Array[Spec::Definition] definitions, Scope scope) -> Scope
+        def arm: (Array[Spec::Expression] parts, Scope scope) -> Values::value
+        def each_member: (Spec::Expression expression, Scope scope) -> Array[[Values::value, Values::value]]
+        def judged: (Spec::Expression expression, Scope scope) -> Array[bool]
+        def function: (Spec::Expression expression, Scope scope) -> Values::Function
+        def except: (Array[Spec::Expression] parts, Scope scope) -> Values::value
+        def unchanged?: (Spec::Expression part, Scope scope) -> bool
+        def variables: (Spec::Expression part) -> Array[Spec::Expression]
+        def operator: (String name, Array[Spec::Expression] parts, Scope scope) -> Values::value
+        def pair: (Array[Spec::Expression] parts, Scope scope) -> [Values::value, Values::value]
+        def arithmetic: (String name, Array[Spec::Expression] parts, Scope scope) -> Values::value
+        def divided: (String name, Integer left, Integer right) -> Integer
+        def sets: (String name, Array[Spec::Expression] parts, Scope scope) -> Values::value
+        def member?: (Array[Spec::Expression] parts, Scope scope) -> bool
+      end
+    end
+  end
+end
