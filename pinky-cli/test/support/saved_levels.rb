@@ -14,8 +14,8 @@ module SavedLevels
   MODULES = File.expand_path("contract_modules.rb", __dir__)
   AGAIN = "Next: RECORD=1 bundle exec ruby pinky-cli/test/contract_test.rb"
 
-  # What the levels were recorded of.
-  def self.source = Digest::SHA256.hexdigest(File.read(MODULES) + Contracts::BOUNDS.to_h.inspect)
+  # What the levels were recorded of. As JSON, since Ruby 3.4 writes a Hash in another way than 3.3.
+  def self.source = Digest::SHA256.hexdigest(File.read(MODULES) + JSON.generate(Contracts::BOUNDS.to_h))
 
   def self.saved
     raise "no levels are recorded: #{FILE} isn't there.\n#{AGAIN}" unless File.exist?(FILE)
