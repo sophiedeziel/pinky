@@ -131,6 +131,25 @@ class CallTest < Minitest::Test
     assert_done "Board"
   end
 
+  # RFC 0016, "Plain ids": a part whose id an earlier part answers checks its kind first. The caller's own id is of the right kind.
+  def test_a_part_that_is_answered_its_id_checks_the_kind
+    operation = Boats.const_get(:Board)
+    board = action("Board", operation)
+    made = ->(form, value, *parts) { board.body.with(form:, value:, parts:) }
+    ids = made.call(:operator, "\\cup", made.call(:constant, "Boats_BoatIds"), made.call(:constant, "Boats_BoatIds_elsewhere"))
+    kind = made.call(:label, "invalid_input", made.call(:operator, "\\in", made.call(:parameter, "boat_id"), ids))
+    checked = board.with(body: board.body.with(parts: [kind, *board.body.parts]))
+    compared = lambda do |definition, answered|
+      Pinky::Internal::Prover::Solver.open { |z3| Conformance::Call.new(Evaluating.spec, KINDS, operation, definition, z3, answered:).result }
+    end
+
+    assert_equal :done, compared.call(checked, [:boat_id]).status
+    found = compared.call(board, [:boat_id])
+    assert_equal :open, found.status
+    assert found.reasons.all? { |reason| reason.start_with?("the code refuses with :invalid_input, and the spec refuses with :not_found") }, found.reasons.inspect
+    assert_equal :done, compared.call(board, []).status
+  end
+
   def test_what_nobody_can_follow_is_open
     assert_open(/\APinky can't follow it: it asks for every id of a store, at Values\.tla:\d+\z/, "Board_every")
     assert_open(/\Athe spec has no value there: a store that has nothing for an id, at Values\.tla:\d+\z/, "Board_never_missing")

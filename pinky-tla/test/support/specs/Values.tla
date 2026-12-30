@@ -3,6 +3,8 @@
 EXTENDS Integers, Sequences, TLC, Pinky, ValuesShared
 CONSTANTS One, Two, Unknown
 Other == INSTANCE FormsPasses WITH SailingIds <- {One, Two}
+Moved == INSTANCE ValuesShared WITH sailing <- [id \in DOMAIN sailing |-> [aboard |-> -1]]
+Between == INSTANCE ValuesBetween
 
 Plus(a, b) == a + b
 Minus(a, b) == a - b
@@ -245,6 +247,15 @@ Most_people == 100
 Board_other(a, n) == Other!Fits(n) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 Board_other_few(a, n) == Other!Fits_few(n) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 Board_other_value(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n + Other!Few_people] /\ UNCHANGED pass
+Board_afloat(a, n) == Afloat(a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_moved(a, n) == Moved!Afloat(a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Afloat_moved(a) == Moved!Afloat(a)
+Board_moved_through(a, n) == Afloat_moved(a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_moved_there(a, n) == Between!Moved!Afloat(a) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Board_moved_value(a, n) == sailing' = [sailing EXCEPT ![a].aboard = Moved!Weight(a) + n] /\ UNCHANGED pass
+Board_moved_let(a, n) == (LET low == Moved!Weight(a) IN full:: low >= 0) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
+Heavy(m) == full:: m >= 0
+Board_moved_given(a, n) == Heavy(Moved!Weight(a)) /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ UNCHANGED pass
 Board_two_calls(a, n) == Board(a, 1) \/ Board(a, 2)
 Board_twice(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = @ + n + 1] /\ UNCHANGED pass
 Board_twice_the_same(a, n) == sailing' = [sailing EXCEPT ![a].aboard = @ + n] /\ sailing' = [sailing EXCEPT ![a].aboard = n + @] /\ UNCHANGED pass

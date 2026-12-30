@@ -62,6 +62,8 @@ module Pinky
           @kinds: Hash[String, kind]
           @operation: singleton(Operation)
           @definition: Spec::Definition
+          @answered: Array[Symbol]?
+          @answers: Hash[Symbol, Spec::Expression]
           @text: Contents::Text
           @action: Action
           @solver: Prover::Solver
@@ -75,7 +77,7 @@ module Pinky
           @open: Array[String]
           @paths: Integer
 
-          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver) -> void
+          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver, ?answered: Array[Symbol]?, ?answers: Hash[Symbol, Spec::Expression]) -> void
           def result: () -> Result
 
           private
@@ -84,6 +86,8 @@ module Pinky
           def other_inputs: () -> String?
           def plain: (String name) -> Symbol
           def places: () -> Array[[Id, Symbol?]]
+          def any?: (Symbol name) -> bool
+          def asked_fields: () -> Array[Field]
           def ids: () -> Evaluator::state
           def operation_kind?: (kind kind) -> bool
           def only: () { (Evaluator::Values::value) -> bool } -> Evaluator::Values::Group
@@ -94,6 +98,7 @@ module Pinky
           def said: (Prover::outcome outcome) -> String
           def judge: (Id id, Aggregate? before, inputs values) -> found
           def against: (Id id, Aggregate? before, inputs values, Symbol? code, Attempt::Done? done) -> found
+          def said_as: (Attempt::Done done, Symbol name) -> Evaluator::Values::value
           def word: ((Symbol | String)? code) -> String
           def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
           def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state

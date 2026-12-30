@@ -76,8 +76,8 @@ module Pinky
             # Everything that is compared is read with the spec's own names.
             def find(name)
               found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
-              other = @text.foreign([found]) or return found
-              raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there.",
+              other = @text.foreign(found.body, @text.unit(found)) or return found
+              raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there.",
                                  "write what it says in #{@root.name}.tla.")
             end
 
@@ -154,7 +154,7 @@ module Pinky
               when :label then [body.with(parts: body.parts.map { |part| inside(part, lets) })]
               when :call
                 called = @text.find(@root, body.value.to_s) if deep && lets.none? { |one| one.name == body.value }
-                return [body] unless called && @text.own?(@text.unit(called))
+                return [body] unless called && @text.shares?(@root, body.value.to_s)
 
                 asks(with(called.body, called.parameters.zip(body.parts.map { |part| inside(part, lets) }).to_h), deep:)
               else [body]

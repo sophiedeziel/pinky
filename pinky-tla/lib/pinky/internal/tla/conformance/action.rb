@@ -38,8 +38,8 @@ module Pinky
 
           # What is read here is read with the names of the spec and of what it EXTENDS, which share theirs.
           def own_names
-            other = @text.foreign(@text.called(@definition.body, @root)) or return
-            refuse(@definition, "it uses #{other.name} of #{@text.unit(other).name}, whose names can mean something else there", "write what it says in #{@root.name}.tla")
+            other = @text.foreign(@definition.body, @root) or return
+            refuse(@definition, "it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there", "write what it says in #{@root.name}.tla")
           end
 
           # What always has to hold: conditions with a label, and what the variables become.
@@ -49,6 +49,8 @@ module Pinky
             when :label then return condition(expression, lets, names)
             end
             return joined(expression.parts.map { |part| judged(part, lets, names) }) if operator?(expression, "/\\")
+            # It refuses nothing. The export writes it for a part that has no condition.
+            return [Way.new(conditions: [], values: {})] if operator?(expression, "TRUE")
             return called(expression, lets, names) if expression.form == :call && !after?(inside(expression, lets))
 
             refuse(expression, "a condition without a label doesn't say how the call is refused", "give it the label of the refusal, as in full:: …") unless after?(inside(expression, lets))

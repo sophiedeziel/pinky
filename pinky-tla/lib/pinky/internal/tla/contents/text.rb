@@ -18,7 +18,8 @@ module Pinky
 
           # What one definition has in it: every expression, and the definitions that it calls. The direct ones
           # aren't in what says something of every step, such as [][…]_v.
-          Read = Data.define(:nodes, :calls, :direct_nodes, :direct_calls)
+          # `foreign` are the calls that go through an INSTANCE.
+          Read = Data.define(:nodes, :calls, :direct_nodes, :direct_calls, :foreign)
           private_constant :Read
 
           def initialize(spec)
@@ -41,9 +42,15 @@ module Pinky
           # EXTENDS can bring in the requirements too: `except` leaves out that module, and what only it brings in.
           def own?(unit, except: nil) = shared(@spec.root, except:).any? { |one| one.equal?(unit) }
 
-          # The first of these definitions, or of those that they call, that isn't the spec's own: a module that is used through INSTANCE has its
-          # own names, and other values for its constants. Or nil.
-          def foreign(definitions) = reach(definitions).find { |one| !own?(unit(one)) }
+          # The first definition that an expression of this module gets to through an INSTANCE, directly or not, or nil. There, names, constants
+          # and variables can stand for something else. How it is named decides, and not its module: the spec can EXTENDS that one too.
+          def foreign(expression, unit)
+            read = look(expression, unit, [])
+            read.foreign.first || reach(read.calls).lazy.flat_map { |one| read(one).foreign }.first
+          end
+
+          # Whether this name of a module is its own or that of one that it EXTENDS, and not one of an INSTANCE, with a name or without.
+          def shares?(unit, name) = shared(unit).any? { |other| other.definitions.any? { |one| one.name == name } }
 
           # The definition that `name` means in a module, or nil. A module doesn't see those of one that extends it.
           def find(unit, name)
@@ -124,13 +131,16 @@ module Pinky
             locals += expression.definitions.map(&:name)
             inside = [*expression.parts, *expression.definitions.map(&:body)].map { |part| look(part, unit, locals) }
             own = own_call(expression, unit, locals)
+            foreign = own.reject { shares?(unit, expression.value.to_s) }
             Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: [*own, *inside.flat_map(&:calls)],
-                     direct_nodes: [expression, *inside.flat_map(&:direct_nodes)], direct_calls: [*own, *inside.flat_map(&:direct_calls)])
+                     direct_nodes: [expression, *inside.flat_map(&:direct_nodes)], direct_calls: [*own, *inside.flat_map(&:direct_calls)],
+                     foreign: foreign + inside.flat_map(&:foreign))
           end
 
           def of_steps(expression, unit, locals)
             inside = expression.parts.map { |part| look(part, unit, locals) }
-            Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: inside.flat_map(&:calls), direct_nodes: [expression], direct_calls: [])
+            Read.new(nodes: [expression, *inside.flat_map(&:nodes)], calls: inside.flat_map(&:calls), direct_nodes: [expression], direct_calls: [],
+                     foreign: inside.flat_map(&:foreign))
           end
 
           def own_call(expression, unit, locals)

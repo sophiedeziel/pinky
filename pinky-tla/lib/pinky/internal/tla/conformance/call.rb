@@ -52,12 +52,15 @@ module Pinky
             def list(_kind) = raise(ArgumentError, "an operation goes over no records")
           end
 
-          # `kinds` has the aggregate of each variable of the spec.
-          def initialize(spec, kinds, operation, definition, solver)
+          # `kinds` has the aggregate of each variable of the spec. A part of a flow also gives `answered`, those of its inputs that an earlier
+          # part answers in some flow: the flow has judged the others. `answers` has what the spec says of each answer that a later part takes.
+          def initialize(spec, kinds, operation, definition, solver, answered: nil, answers: {})
             @root = spec.root
             @kinds = kinds
             @operation = operation
             @definition = definition
+            @answered = answered
+            @answers = answers
             @text = Contents::Text.new(spec)
             @solver = solver
             @variable = kinds.key(operation.aggregate) || raise(ArgumentError, "no variable for #{operation.aggregate}")
@@ -68,7 +71,7 @@ module Pinky
           end
 
           def result
-            unwritten = @text.marks_in(@definition.body, @root).select { |mark| mark.word == "NotFollowed" }
+            unwritten = [@definition.body, *@answers.values].flat_map { |one| @text.marks_in(one, @root) }.uniq.select { |mark| mark.word == "NotFollowed" }
             return Result.new(status: :open, reasons: unwritten.map { |mark| "a person still has to write what the export couldn't follow: #{mark.said} (#{mark.unit}.tla:#{mark.line})" }, notes: [], paths: 0) if unwritten.any?
 
             others = other_inputs
@@ -79,7 +82,7 @@ module Pinky
             @different = []
             @open = []
             @paths = 0
-            places.each { |id, status| follow(id, status) }
+            places.each { |id, status| follow(id, status) if id != @other || any?(@operation.id_name) }
             reasons = (@different + @open).uniq
             reasons << "no call got through, so nothing was compared" if reasons.empty? && @agrees.none? { |one| one.refused.nil? }
             Result.new(status: reasons.empty? ? :done : :open, reasons:, notes: reasons.empty? ? notes : [], paths: @paths)
@@ -106,6 +109,11 @@ module Pinky
             [*(@operation.aggregate.machine&.statuses || [nil]).map { |status| [@own, status] }, [@elsewhere, nil], [@other, nil]]
           end
 
+          # Whether this input can be any value that can be asked, also one that is refused. A flow lets only what is allowed through to a part,
+          # except for what an earlier part answers.
+          def any?(name) = (answered = @answered) ? answered.include?(name) : true
+          def asked_fields = @operation.input.fields.map { |field| any?(field.name) ? field.with(min: nil, max: nil) : field }
+
           # The sets of ids of each aggregate, which only say whether they have an id.
           def ids
             @kinds.each_value.flat_map do |kind|
@@ -121,9 +129,8 @@ module Pinky
           def follow(id, status)
             # The state's limits are asked first, so that its rules are asked only of states within them: that is far fewer paths.
             state = Proof::Unknowns.new("state", id == @own && !creates? ? @operation.aggregate.fields : [])
-            # Any value that can be asked, also one that is refused.
-            input = Proof::Limited.new("input", @operation.input.fields)
-            limits = input.limits(declared: false)
+            input = Proof::Limited.new("input", asked_fields)
+            limits = input.limits
             assumed = id == @own && !creates? ? Proof::Assumed.of(@operation.aggregate, status, @solver) : Proof::Assumed::NOTHING
             paths = @evaluator.paths(*state.names, *input.names) do |*integers|
               Proof::Ending.watched { Current.judging { compare(id, status, state, input, assumed, integers) } }
@@ -181,8 +188,9 @@ module Pinky
             done = attempt.run(kept, (id unless creates?), @operation.input.new(**values)) if fits
             code = fits ? (done.code if done.is_a?(Refusal)) : :invalid_input
             return Differs.new("the code refuses with :#{code}, and has written something") if code && kept.written.any?
-            # An id of another kind is no value of the spec's, so the spec isn't asked (RFC 0016, "The numbers allowed, compared and tried").
-            return code == :invalid_input ? nil : Differs.new("the code takes an id of another kind") if id == @other
+            # No caller of the spec gives an id of another kind, so the spec isn't asked (RFC 0016, "The numbers allowed, compared and tried"). An
+            # earlier part can answer one, and then the part itself refuses it.
+            return code == :invalid_input ? nil : Differs.new("the code takes an id of another kind") if id == @other && @answered.nil?
 
             against(id, before, values, code, (done if done.is_a?(Attempt::Done)))
           end
@@ -205,8 +213,14 @@ module Pinky
             same, others = ways.partition { |way| way.values.map { |name, value| Evaluator::Values.same?(@evaluator.evaluate(value, before: was, given:), after.fetch(name)) }.all? }
             return Differs.new("the state after isn't the spec's (line #{@definition.line})") if same.empty?
 
+            wrong = @answers.find { |name, one| !Evaluator::Values.same?(@evaluator.evaluate(one, before: was, given:), said_as(done, name)) }
+            return Differs.new("what it answers as #{wrong.first} isn't the spec's (line #{wrong.last.line})") if wrong
+
             Agrees.new(refused: nil, more: others.any?)
           end
+
+          # A status is its name.
+          def said_as(done, name) = done.value.fetch(name).then { |value| value.is_a?(Symbol) ? value.name : value }
 
           def word(code) = code ? "refuses with :#{code}" : "accepts"
           def true?(condition, was, given) = Evaluator::Values.truth(@evaluator.evaluate(condition, before: was, given:))
