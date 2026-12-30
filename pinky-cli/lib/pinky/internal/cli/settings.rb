@@ -24,13 +24,26 @@ module Pinky
 
         # Reads the settings file of `folder` for an app that has `modules`. Without the file, every bound is Pinky's.
         def self.read(folder, modules)
-          file = File.join(folder, FILE)
           if File.file?(File.join(folder, MISNAMED))
             raise Failure.new("Pinky reads #{FILE}, and not #{MISNAMED}.",
-                              File.file?(file) ? "move what you need from #{MISNAMED} to #{FILE}, then remove it." : "rename it to #{FILE}.")
+                              File.file?(File.join(folder, FILE)) ? "move what you need from #{MISNAMED} to #{FILE}, then remove it." : "rename it to #{FILE}.")
           end
-          new(File.file?(file) ? File.read(file) : "", modules)
+          new(text(folder), modules)
         end
+
+        # Has Ruby load what it needs to read this YAML: files of its own, for encodings, and which ones depends on the
+        # machine's language. A check does this before it listens for files, so that they aren't taken for the app's (#243).
+        def self.warm_up(folder)
+          Psych.parse_stream(text(folder))
+        rescue Psych::SyntaxError
+          nil # `read` says what is wrong.
+        end
+
+        def self.text(folder)
+          file = File.join(folder, FILE)
+          File.file?(file) ? File.read(file) : ""
+        end
+        private_class_method :text
 
         def initialize(text, modules)
           @modules = modules

@@ -241,7 +241,7 @@ class LoadedDuringCheckTest < Minitest::Test
     said = later.drop(2)
 
     assert_equal ["false", "[:runtime]", "true", "violation"], said.first(4)
-    assert_match(/\ANext: require .*lazy\.rb where the app loads its code, so that production has it too/, said[4])
+    assert_match(/\ANext: require .*lazy\.rb where the app loads its code, with require_relative if it's the app's own file, so that production has it too/, said[4])
     assert_match(/\[\[:counterexample, true\]/, said[5])
   end
 

@@ -1,0 +1,75 @@
+module Pinky
+  module Internal
+    module TLA
+      class Evaluator
+        module Values
+          type value = Integer | String | bool | Id | Group | Function
+
+          class Unclear < StandardError
+            attr_reader found: value?
+
+            def initialize: (String what, ?value? found) -> void
+          end
+
+          def self.unclear: (String what, ?value? found) -> bot
+          def self.kind: (value value) -> String
+          def self.called: (value value) -> String
+          def self.number: (value value) -> Integer
+          def self.text: (value value) -> String
+          def self.truth: (value value) -> bool
+          def self.group: (value value) -> Group
+          def self.function: (value value) -> Function
+          def self.wrong: (value value, String wanted) -> bot
+          def self.same?: (value one, value other) -> bool
+          def self.alike: (Array[value] values) -> Array[value]
+          def self.changed: (value value, Array[value] path) { (value) -> value } -> value
+
+          class Function
+            attr_reader pairs: Hash[value, value]
+
+            def initialize: (Hash[value, value] pairs) -> void
+            def values: () -> Array[value]
+            def domain: () -> Group
+            def has?: (value key) -> bool
+            def at: (value key) -> value
+            def put: (value key, value value) -> Function
+            def over: (Function other) -> Function
+            def same?: (Function other) -> bool
+          end
+
+          class Group
+            MOST: Integer
+            INTEGERS: Group
+            NATURALS: Group
+            TEXTS: Group
+
+            @list: ^() -> Array[value]
+            @has: ^(value) -> bool
+
+            def self.of: (Array[value] values) -> Group
+            def self.range: (Integer first, Integer last) -> Group
+            def self.subsets: (Group group) -> Group
+            def self.functions: (Group from, Group to) -> Group
+            def self.records: (Hash[String, Group] sets) -> Group
+            def self.every: (Hash[value, Group] sets) -> Array[value]
+            def self.few: (Integer count) -> nil
+            def self.distinct: (Array[value] values) -> Array[value]
+            def self.endless: (String name) { (value) -> bool } -> Group
+
+            attr_reader known: Array[value]?
+
+            def initialize: (^() -> Array[value] list, ?Array[value]? known) { (value) -> bool } -> void
+            def has?: (value value) -> bool
+            def list: () -> Array[value]
+            def union: (Group other) -> Group
+            def intersection: (Group other) -> Group
+            def difference: (Group other) -> Group
+            def within?: (Group other) -> bool
+            def same?: (Group other) -> bool
+            def size: () -> Integer
+          end
+        end
+      end
+    end
+  end
+end

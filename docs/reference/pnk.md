@@ -248,13 +248,18 @@ listed, but a break that only the file brings about, or takes away, may not be f
 
 ```text
 No level in this report can be trusted: it read lib/lazy.rb while it ran, so part of it was made without that file.
-Next: require lib/lazy.rb where the app loads its code, so that production has it too, and take out any line that loads it again while the code runs.
+Next: require lib/lazy.rb where the app loads its code, with require_relative if it's the app's own file, so that production has it too, and take out any line that loads it again while the code runs.
 ```
 
-**What to do:** require the file where the app loads its code, such as in `app.rb`, so that production has it too. A
-harmless file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a
-method. For an encoding's conversion, which is read from a path that differs from one machine to the next, do the
-conversion once when the app loads.
+**What to do:** require the file where the app loads its code, so that production has it too. For a file of the app's
+own, write `require_relative "lib/lazy.rb"` at the end of `app.rb`: `require "lib/lazy.rb"` doesn't find it. A harmless
+file counts too, and so does one of Ruby's own or of a gem, such as `json` or `digest/sha2` required inside a method.
+For an encoding's conversion, which is read from a path that differs from one machine to the next, do the conversion
+once when the app loads.
+
+**A file left to `autoload` counts too,** also when it holds an operation that a module exposes: the check reads it to
+find what to call. Only an app that requires its files by hand can have one, since `Pinky.load_app` refuses such an
+`autoload` in a module.
 
 Code that no rule is about counts too: a listing, the guards of a read, a flow's `ensures`, and an operation on an
 aggregate with no rules. So `"e".unicode_normalize` or `"e".encode("UTF-16LE")` in a listing's `where` leaves no

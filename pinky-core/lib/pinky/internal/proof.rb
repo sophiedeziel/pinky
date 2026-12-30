@@ -117,8 +117,8 @@ module Pinky
                    "Integer or String changed while it ran, so part of it was made before that change"
                  end
         next_step = if file
-                      "require #{file} where the app loads its code, so that production has it too, and take out any line " \
-                        "that loads it again while the code runs"
+                      "require #{file} where the app loads its code, with require_relative if it's the app's own file, so that " \
+                        "production has it too, and take out any line that loads it again while the code runs"
                     else
                       "make that change where the app loads its code, so that production has it too"
                     end
@@ -160,7 +160,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :none_read, :unanswered, :stood_on
+      private_class_method :attempt, :none_read, :stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
