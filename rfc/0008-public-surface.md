@@ -19,7 +19,8 @@
   amended 2026-12-29 by RFC 0022 (which constants a contract file records, and where the files go) ·
   amended 2026-12-29 by RFC 0023 (a call that is tried in part) ·
   amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking) ·
-  amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name)
+  amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name) ·
+  amended 2026-12-30 by RFC 0029 (`pnk check --no-search`)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -359,7 +360,7 @@ checks nor the solver.
 | Command | What it does |
 |---|---|
 | `pnk new NAME` | Creates an app with one small module that passes its first check. |
-| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. For a module with a spec, also says how much of it is done. With `--strict`, fails until all of it is (RFC 0016). |
+| `pnk check [MODULE]` | Runs the search and the proof, reports every finding, and writes the contract file and the app's signatures (RFC 0010) when all is well. For a module with a spec, also says how much of it is done. With `--strict`, fails until all of it is (RFC 0016). With `--no-search`, proves only, and writes nothing (RFC 0029). |
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
 | `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails when a guarantee goes backwards (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
