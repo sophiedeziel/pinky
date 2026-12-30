@@ -1,0 +1,49 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        class Shapes
+          # The new records, the ids that they are for, and the sets that both are from.
+          type change = [Integer, Integer, Array[Integer]]
+
+          SAYS: Array[Symbol]
+          WORDS: Hash[Symbol, String]
+          OPEN: String
+
+          @whole: Expansion
+          @links: Links
+          @root: Spec::Unit
+
+          def initialize: (Expansion whole, Links links, Spec::Unit root) -> void
+          def effects: (Integer number) -> String?
+          def says?: (Integer number) -> bool
+          def take: (String name, Calls::Branch branch) -> String?
+          def neighbours: (Integer number, Array[String] variables) -> [String?, Array[String]]
+
+          private
+
+          def listed?: (Integer number) -> bool
+          def elsewhere: (Integer number, String where) -> String?
+          def named: (String name) -> Array[String]
+          def uses: (String name, Integer body) -> [Array[String], Array[String], Array[String]]
+          def variable: (Integer state) -> String
+          def new_id: (String name, Integer set, String variable, Calls::Branch branch) -> String?
+          def ids: (String variable) -> String?
+          def domain: (String variable) -> Integer
+          def given: (String variable) -> Integer?
+          def any_id: () -> Integer?
+          def value?: (Integer set) -> bool
+          def change: (Integer effect) -> change?
+          def one_record: (Integer pair, Integer every) -> change?
+          def record_set?: (Integer number) -> bool
+          def about?: (Integer condition, Array[change] used) -> bool
+          def only?: (Integer condition, Integer new) -> bool
+          def alone: (Integer condition) -> Array[Integer]
+          def unwritten?: (Integer number) -> bool
+          def one?: (Integer new) -> bool
+          def listed_all: (Integer number) -> Array[Integer]
+        end
+      end
+    end
+  end
+end
