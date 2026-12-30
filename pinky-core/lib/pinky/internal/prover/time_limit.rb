@@ -27,9 +27,11 @@ module Pinky
         # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
         FIRST_PAUSE = 0.001
         LONGEST_PAUSE = 1.0
+        # In seconds, between two stops.
+        AGAIN = 1.0
         # Held while the hooks are off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
         LOCK = Mutex.new
-        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK
+        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :AGAIN, :LOCK
 
         # The one that this code runs in, or nil.
         def self.here = Fiber[:pinky_time_limit]
@@ -72,6 +74,7 @@ module Pinky
             timer = Thread.new do
               sleep left
               stop
+              stop_again
             end
             begin
               Fiber[:pinky_time_limit] = self
@@ -111,6 +114,15 @@ module Pinky
             wait { !Watch.hearing?(@code) }
             @code.raise(OutOfTime.new)
             @hooks.each(&:on)
+          end
+        end
+
+        # The code can go on after a stop: it rescued it, or the stop came while Ruby asked an error for its backtrace, and was
+        # gone after that. So it is stopped again until `run` ends this thread, but never while a stop still has to arrive.
+        def stop_again
+          loop do
+            sleep AGAIN
+            stop unless @code.pending_interrupt?
           end
         end
 

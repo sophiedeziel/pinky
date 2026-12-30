@@ -9,6 +9,7 @@ module Pinky
 
         FIRST_PAUSE: Float
         LONGEST_PAUSE: Float
+        AGAIN: Float
         LOCK: Mutex
 
         @deadline: Float
@@ -28,6 +29,7 @@ module Pinky
         private
 
         def stop: () -> void
+        def stop_again: () -> bot
         def wait: () { () -> boolish } -> void
         def now: () -> Float
       end

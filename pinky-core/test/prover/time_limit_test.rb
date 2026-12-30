@@ -297,6 +297,47 @@ class TimeLimitTest < Minitest::Test
     end
   end
 
+  # The time between two stops, instead of a second.
+  def with_stops_every(seconds)
+    usual = TimeLimit.send(:remove_const, :AGAIN)
+    TimeLimit.const_set(:AGAIN, seconds)
+    yield
+  ensure
+    TimeLimit.send(:remove_const, :AGAIN)
+    TimeLimit.const_set(:AGAIN, usual)
+  end
+
+  def test_code_that_goes_on_after_a_stop_is_stopped_again
+    rescued = 0
+    with_stops_every(0.05) do
+      assert_nil(stopped { rescuing { (rescued += 1) && rescuing { (rescued += 1) && loop { nil } } } }) until rescued >= 2
+    end
+
+    assert_equal 0, hooks_on
+  end
+
+  # Else they would all arrive, one after the other, in the cleanup of the code.
+  def test_no_second_stop_is_sent_while_the_first_has_not_arrived
+    sent = 0
+    held = false
+    with_stops_every(0.01) do
+      until held
+        sent = 0
+        one = limit
+        one.define_singleton_method(:stop) { (sent += 1) && super() }
+        one.run do
+          Thread.handle_interrupt(Interrupt => :never) do
+            sleep 0.001 until Thread.pending_interrupt?
+            sleep 0.3
+            held = true
+          end
+        end
+      end
+    end
+
+    assert_equal 1, sent
+  end
+
   # A timer that is still at work could stop what comes after, or turn hooks on there.
   def test_the_timer_has_ended_when_the_limit_has
     ended = false

@@ -36,9 +36,17 @@ class CheckStoppedCodeTest < Minitest::Test
     "a new thread after a fiber that yielded" => "Fiber.new { #{NEVER} { Fiber.yield } }.resume; #{THERE}Thread.new { sleep }",
     "a pop after a fiber in a fiber that yielded" => "Fiber.new { Fiber.new { #{NEVER} { Fiber.yield } }.resume }.resume; #{THERE}Queue.new.pop"
   }.transform_keys { |kind| "#{kind}, with the stop held back" }.freeze
+  # The first stop often gets lost here: it comes while Ruby asks the error for its backtrace.
+  GOES_ON = { "errors with a backtrace that raises" => "loop { begin; raise Slow; rescue Slow; end }" }.freeze
   APP = <<~'RUBY'
     require "pinky"
     WORKER = Thread.new { sleep }
+    class Slow < StandardError
+      def backtrace
+        50.times { begin; raise ArgumentError; rescue ArgumentError; end }
+        super
+      end
+    end
     module Bank
       extend Pinky::Module
       exposes :open, :move
@@ -80,7 +88,7 @@ class CheckStoppedCodeTest < Minitest::Test
 
   # All at once, since they mostly wait.
   def test_the_check_ends_whatever_the_code_does_after_it_was_stopped
-    ended = STOPPED.merge(HELD_BACK).to_h { |kind, code| [kind, Thread.new { check(code) }] }.transform_values(&:value)
+    ended = STOPPED.merge(HELD_BACK, GOES_ON).to_h { |kind, code| [kind, Thread.new { check(code) }] }.transform_values(&:value)
 
     ended.each do |kind, (out, status)|
       refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
