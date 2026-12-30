@@ -11,6 +11,8 @@ module Pinky
           def cfg: () -> String
           def gaps: () -> Array[_ToS]
           def untried: () -> Array[String]
+          def notes: () -> Array[String]
+          def uses: () -> Array[String]
         end
 
         def self.run: (Array[String] arguments) -> void
@@ -30,7 +32,8 @@ module Pinky
         private def self.write: (String folder, Hash[String, String] files, String name) -> void
         private def self.create: (String file, String text, Array[String] made) -> bool
         private def self.link: (String beside, String path, String file) -> void
-        private def self.report: (Array[String] files, _Exported export) -> void
+        private def self.report: (Array[String] files, _Exported export, String folder) -> void
+        private def self.report_connection: (Array[String] files, _Exported export, String folder) -> void
       end
     end
   end

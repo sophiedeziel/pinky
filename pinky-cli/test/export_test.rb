@@ -94,6 +94,78 @@ class PnkExportTest < Minitest::Test
     end
   end
 
+  # No Java that works, whatever this machine has.
+  def no_java
+    z3 = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |folder| File.join(folder, "z3") }.find { |file| File.executable?(file) } or skip "it needs Z3"
+    FileUtils.mkdir_p(path("only_z3"))
+    FileUtils.ln_sf(z3, path("only_z3/z3"))
+    { "JAVA_HOME" => nil, "PATH" => path("only_z3"), "HOME" => @folder, "XDG_CACHE_HOME" => @folder }
+  end
+
+  # Crossings has a flow that uses a pass, so its spec uses the one of Passes when that is there.
+  def test_it_connects_to_the_spec_that_is_there
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{^It uses what spec/Passes\.tla says now\.$}, out)
+    assert_match(/^Passes == INSTANCE Passes WITH pass <- passes_pass,$/, File.read(path("spec/Crossings.tla")))
+    assert_checked
+  end
+
+  # The next step of a spec that exists is to write one elsewhere, where no other spec is.
+  def test_it_connects_to_the_specs_of_the_app_from_another_folder
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    out, err, code = pnk("export", "tla", "Crossings::Sailing", "--to", "tmp/spec")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{^It uses what spec/Passes\.tla}, out)
+    assert_match(%r{^tmp/spec/Crossings\.tla can only be read beside spec/Passes\.tla: put them in one folder\.$}, out)
+    FileUtils.mv(Dir.glob(path("tmp/spec/*")), path("spec"))
+    assert_checked
+  end
+
+  def test_java_is_asked_for_only_to_connect
+    _, err, code = pnk("export", "tla", "Crossings::Sailing", "--to", "alone", env: no_java)
+    assert_equal [0, ""], [code, err]
+    assert_equal 0, pnk("export", "tla", "Passes::Pass", env: no_java).last
+    assert_no_answer(/needs Java/, "export", "tla", "Crossings::Sailing", env: no_java)
+  end
+
+  # A person changed the other spec: nothing is written, and the message names that file.
+  def test_a_mistake_in_the_other_spec_is_named_there
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    spec = path("spec/Passes.tla")
+    text = File.read(spec)
+    { ["UseRides_after(before", "TakeRides_after(before"] => %r{spec/Passes\.tla},
+      ["Next == Operations \\/ Environment", "Next == Operations"] => %r{in the specs that it uses.*\n  spec/Passes\.tla:\d+: Next has to be} }.each do |(right, wrong), words|
+      changed = text.sub(right) { wrong }
+      refute_equal text, changed
+      File.write(spec, changed)
+      assert_no_answer(words, "export", "tla", "Crossings::Sailing")
+    end
+  end
+
+  # Passes also changes a sailing now, so each of the two would need the other.
+  def test_a_spec_that_can_not_be_connected_yet_says_so
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    FileUtils.mkdir_p(path("app/passes/flows"))
+    File.write(path("app/passes/flows/use_and_board.rb"), "module Passes\n  class UseAndBoard < Pinky::Flow\n    part UseRides, rides: :passengers\n    part Crossings::Board\n  end\nend\n")
+    File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :use_and_board, :issue"))
+    File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::Module\n", "\\0  exposes :board, to: :flows\n"))
+    out, err, code = pnk("export", "tla", "Crossings::Sailing", env: no_java)
+
+    assert_equal [0, ""], [code, err]
+    said = "NOT CONNECTED to spec/Passes.tla: Crossings uses Passes uses Crossings, and two specs can't use each other. " \
+           "Pinky can't work that out yet (#186), and refuses the connection until then."
+    assert_includes out, said
+    assert_match(/won't be updated by itself\. Export it again into another folder/, out)
+    refute_match(/It uses/, out)
+    top = File.read(path("spec/Crossings.tla"))[/\A.*?(?=^EXTENDS)/m].gsub(/\n\\\* /, " ")
+    assert_includes top, said
+    refute_match(/INSTANCE/, File.read(path("spec/Crossings.tla")))
+  end
+
   # Runs `code` once the app's export is made, just before the files are written, and has it in `@folder` as `folder`.
   def meanwhile(code, *arguments)
     probe = path("meanwhile.rb")
