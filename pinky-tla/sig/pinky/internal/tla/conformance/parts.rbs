@@ -1,0 +1,38 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Parts
+          FLOW: String
+          NAMED: Regexp
+
+          @spec: Spec
+          @root: Spec::Unit
+          @modules: Array[::Module & Pinky::Module]
+          @asked: Array[Connection::Calls::Asked]
+          @solver: Prover::Solver
+          @code: Code
+          @text: Contents::Text
+          @links: Hash[singleton(Operation), Slice::Link]
+
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Calls::Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver) -> void
+          def rows: () -> Array[Calls::Row]
+
+          private
+
+          def find: (String name) -> Spec::Definition?
+          def plain: (String name) -> String
+          def row: (String name, Integer line, String reason, ?status: Symbol) -> Calls::Row
+          def part: (String name) -> Calls::Row
+          def compare: (String name, singleton(Operation) operation, Spec::Definition allowed, Spec::Definition? after) -> Calls::Row
+          def action: (Spec::Definition allowed, Spec::Definition? after, String variable) -> Spec::Definition
+          def call: (Spec::Definition definition, String variable) -> Spec::Expression
+          def made: (Symbol form, Spec::Expression::value value, Array[Spec::Expression] parts, Integer line) -> Spec::Expression
+          def links: () -> Hash[singleton(Operation), Slice::Link]
+          def flow: (Connection::Calls::Asked branch, Hash[String, Calls::Row] parts) -> Calls::Row?
+        end
+      end
+    end
+  end
+end

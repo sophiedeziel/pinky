@@ -18,6 +18,9 @@ module Pinky
           # escape: a module says what a name stands for in a private method, as its calls do.
           def exposed = @exposed ||= (mod = @module) ? mod.exposes.map { |name| mod.__send__(:_operation, name) } : []
 
+          # Every operation of the app, by the name that the spec has for it: a part can be another module's.
+          def operations = @operations ||= @modules.flat_map { |mod| Connection.classes(mod) }.select { |one| one < Pinky::Operation }.to_h { |one| [called(one), one] }
+
           # The aggregates of the code that the spec has the records of, each with its variable.
           def kinds
             @kinds ||= begin
