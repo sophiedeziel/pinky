@@ -513,7 +513,8 @@ runs none of the app's calls. A person then corrects what isn't what they meant,
 | `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
 | `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
 
-**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It doesn't need Java.
+**What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It needs
+Java 11 or later only when it connects the spec to another one that is there: see below.
 
 **Example,** in an app with a module `Crossings`:
 
@@ -535,8 +536,17 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
-- **Another module's operations** are replaced by `Neighbours_change`: any of its records change, each to anything that its
+- **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
+  `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
+  file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of
+  the `.cfg` names those left out. Pinky looks for the file in the folder that it writes to, and else in `spec/`.
+- **Another module without a spec** is replaced by `Neighbours_change`: any of its records change, each to anything that its
   rules allow. The comment above it says which of those rules are proved.
+- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
+  each other, or when a flow also uses records that the spec doesn't have. The command and the top of the file then say
+  `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by
+  itself. Export it again into another folder once Pinky can connect it.
+- **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
   ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
 
@@ -555,6 +565,9 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   `Crossings.tla.0123456789abcdef.new`, and then linked, so that a file saved meanwhile is never written over. A run that is killed
   can leave that other file, which you can remove;
 - a bundle without `pinky-tla`, or a machine without Z3;
+- another module's spec that it would use and can't: one that TLA+ can't read, that lacks what this spec needs, or that
+  has a form Pinky doesn't know. The message names that file, and the line when it knows it;
+- a machine without Java, when there is a spec to connect to;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
 

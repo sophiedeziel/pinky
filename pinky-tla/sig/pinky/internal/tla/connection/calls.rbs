@@ -36,11 +36,14 @@ module Pinky
           STARTS: Array[String]
           CALLS: Array[String]
           TYPES: Array[String]
+          ASSUMES: String
           OWN_WORDS: Array[String]
 
           @spec: Spec
           @links: Links
           @changed: Hash[Named, Array[Links::Owned]]
+          @touched: Hash[Named, Array[Links::Owned]]
+          @statuses: Hash[Links::Owned, [String, Array[String]]]
           @homes: Array[String]
           @whole: Expansion
           @kept: Expansion
@@ -48,9 +51,10 @@ module Pinky
           @shapes: Shapes
           @remarks: Array[String]
           @problems: Array[problem]
+          @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
 
-          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed) -> void
+          def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed, Hash[Named, Array[Links::Owned]] touched, Hash[Links::Owned, [String, Array[String]]] statuses, Hash[String, Array[String]] listed) -> void
           def problems: () -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
@@ -61,6 +65,7 @@ module Pinky
           def resting: (Expansion::Place place) -> Array[[Spec::Unit, Spec::Definition, Array[String]]]
           def refuse_own_words: () -> void
           def name_absent_flows: (Hash[String, Array[Branch]] read, Hash[String, Hash[String, Array[Branch]]] theirs) -> void
+          def name_absent_records: (Array[Branch] here) -> void
           def refuse_copies: () -> void
           def compare_rules: () -> void
           def compare_starts: () -> void
@@ -102,6 +107,10 @@ module Pinky
           def set?: (Integer number) -> bool
           def used_by: (Spec::Unit unit, Array[Spec::Definition] definitions) -> Array[String]
           def calls_in: (Spec::Expression? expression) -> Array[String]
+          def keeps?: (Expansion::Node node) -> boolish
+          def every?: (Integer number, Expansion::Node node) -> bool
+          def from_part?: (Expansion::Node set, Expansion::Node node) -> bool
+          def compare_kept: (Expansion::Node node) -> void
           def one_id?: (Integer number) -> bool
           def named_by?: (Expansion::Node record, Expansion::Node::value field) -> bool
           def open?: (Integer number) -> bool

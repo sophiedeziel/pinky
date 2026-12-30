@@ -24,9 +24,9 @@ module Pinky
           refuse_inside_app(folder, name, home)
           refuse(files, name)
           bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
-          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:) }
+          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:, specs: [folder, FOLDER]) }
           left = write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
-          report(files, export, left)
+          report(files, export, folder, left)
         end
 
         # The aggregate's name and the folder, in either order.
@@ -203,9 +203,10 @@ module Pinky
                             "write it on another disk, with --to FOLDER, then move both files here.")
         end
 
-        def self.report(files, export, left)
+        def self.report(files, export, folder, left)
           puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours."
           puts unremoved(left).strip if left.any?
+          report_connection(files, export, folder)
           puts "In #{files.last}:", *export.untried.map { |line| "  #{line}" } if export.untried.any?
           if export.gaps.any?
             puts "Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }
@@ -214,7 +215,14 @@ module Pinky
             puts "Next: read #{files.first}, and correct what isn't what you meant."
           end
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report
+        # SANY and TLC look for a spec that is used beside the one that uses it.
+        def self.report_connection(files, export, folder)
+          puts "It uses what #{export.uses.join(" and ")} #{export.uses.one? ? "says" : "say"} now." if export.uses.any?
+          elsewhere = export.uses.reject { |file| File.expand_path(File.dirname(file), App.folder) == full(folder) }
+          puts "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
+          puts(*export.notes) if export.notes.any?
+        end
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report, :report_connection
       end
     end
   end

@@ -12,7 +12,8 @@ module Pinky
           OPEN = "NotFollowed"
           private_constant :SAYS, :WORDS
 
-          def initialize(whole, links, root)
+          def initialize(whole, links, root, statuses)
+            @statuses = statuses
             @whole = whole
             @links = links
             @root = root
@@ -79,7 +80,8 @@ module Pinky
 
             single = changes.filter_map { |variable, made| variable if made && one?(made.fetch(0)) }
             [nil, open.map { |part| "keeps a rule that nobody has written yet, at #{@whole.node(@whole.node(part).parts.fetch(0)).value}" } +
-                  single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" }]
+                  single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" } +
+                  used.flat_map { |_, _, sets| sets }.flat_map { |set| written_out(set, changes) }]
           end
 
           private
@@ -193,6 +195,23 @@ module Pinky
 
             record = @whole.node(new).parts.fetch(0)
             [new, id, [every, record]] if @whole.node(id).parts == [every] && record_set?(record)
+          end
+
+          # The fields of the new records that come from a set which is written out, and not from the values to try. A status is
+          # written out too, and has to have each one of the code.
+          def written_out(set, changes)
+            record = @whole.all(set).find { |node| node.form == :record_set } or return Array.new
+            variable = changes.find { |_, made| made && made.fetch(2).include?(set) }&.first.to_s
+            status, all = @statuses[@links.owner(@root, variable)]
+            names = record.value.is_a?(Array) ? record.value : Array.new
+            names.zip(record.parts).filter_map do |name, values|
+              next if values.nil? || @whole.all(values).any? { |node| node.form == :constant }
+
+              left = name == status ? all.to_a - @whole.all(values).map { |node| node.value.to_s } : Array.new
+              next if name == status && left.empty?
+
+              "tries only some values of #{variable}'s #{name}#{", without #{left.join(", ")}" if left.any?}, and other modules may set others"
+            end
           end
 
           def record_set?(number)

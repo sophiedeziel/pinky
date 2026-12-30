@@ -15,6 +15,8 @@ module Pinky
           # `Sailing == [capacity: 1..500, …]`, for each aggregate.
           def write_sets
             @scope.kinds.each_value do |kind|
+              next if @scope.used_for(kind.aggregate)
+
               fields = kind.aggregate.fields.to_h { |field| [field.name, @scope.range(field)] }
               @scope.define(kind.records, [], set(kind.aggregate, fields))
             end
@@ -24,7 +26,7 @@ module Pinky
           def write_invariants
             fields = @scope.kinds.values.map { |kind| "\\A #{kind.id} \\in DOMAIN #{kind.variable} : #{kind.variable}[#{kind.id}] \\in #{kind.records}" }
             [@scope.define("Fields", [], fields.size == 1 ? fields.fetch(0) : Formula.lines("/\\", fields)),
-             *@scope.kinds.values.flat_map { |kind| kind.aggregate.invariants.each_with_index.map { |rule, at| invariant(kind, rule, at) } }]
+             *@scope.kinds.values.reject { |kind| @scope.used_for(kind.aggregate) }.flat_map { |kind| kind.aggregate.invariants.each_with_index.map { |rule, at| invariant(kind, rule, at) } }]
           end
 
           # The values to try for a field of an aggregate, within its limits, as a set.
@@ -70,7 +72,7 @@ module Pinky
           # any record that its rules allow (RFC 0016, "Exporting a slice"). `levels` says whether each rule is proved. It gives
           # how many values each field of such a record has: a number, or a constant's name.
           def write_neighbours(levels)
-            kinds = @scope.outside.map { |aggregate| @scope.kinds.fetch(aggregate) }
+            kinds = @scope.neighbours.map { |aggregate| @scope.kinds.fetch(aggregate) }
             names = @scope.names.inside
             changed = kinds.to_h { |kind| [kind, names.take("#{kind.variable}_ids")] }
             new = kinds.to_h { |kind| [kind, names.take("new_#{kind.variable}")] }
@@ -95,6 +97,17 @@ module Pinky
 
           def self.unchanged(kinds) = "UNCHANGED #{kinds.size == 1 ? kinds.fetch(0).variable : "<<#{kinds.map(&:variable).join(", ")}>>"}"
 
+          # What is asked of this field alone in the rules of its aggregate and in the guards that read it, and values from states that keep them all. Those from
+          # which a flow can go ahead come first: with none, it would never run.
+          def hints(aggregate, field)
+            rules = @scope.code.invariants(aggregate).to_h { |rule, found| [rule.sentence, found.tree] }
+            using = @scope.slice.flows.flat_map { |flow| flow.parts.map(&:operation) }.uniq.select { |one| one.aggregate == aggregate && one.verb != :creates }
+            states = using.filter_map { |operation| @scope.code.passing(operation)&.first } + @scope.code.allowed(aggregate)
+            examples = field.type == Id ? kinds_of(aggregate, field) : Values.often(states.map { |values| values.fetch(field.name) })
+            trees = rules.values + using.flat_map { |operation| @scope.code.guards(operation).values.map(&:tree) }
+            Values::Hints.new(at: Values.about(trees, "before", field), examples:, judges: Values.judges(rules, "before", field))
+          end
+
           private
 
           # `Passes_Pass_any`: the records that TLC tries for another module's aggregate.
@@ -115,17 +128,6 @@ module Pinky
 
             line = "[#{fields.map { |name, set| "#{Names.check(name.name)}: #{set}" }.join(", ")}]"
             line.size > 100 ? line.gsub(/, (?=\w+: )/, ",\n ") : line
-          end
-
-          # What is asked of this field alone in the rules of its aggregate and in the guards that read it, and values from states that keep them all. Those from
-          # which a flow can go ahead come first: with none, it would never run.
-          def hints(aggregate, field)
-            rules = @scope.code.invariants(aggregate).to_h { |rule, found| [rule.sentence, found.tree] }
-            using = @scope.slice.flows.flat_map { |flow| flow.parts.map(&:operation) }.uniq.select { |one| one.aggregate == aggregate && one.verb != :creates }
-            states = using.filter_map { |operation| @scope.code.passing(operation)&.first } + @scope.code.allowed(aggregate)
-            examples = field.type == Id ? kinds_of(aggregate, field) : Values.often(states.map { |values| values.fetch(field.name) })
-            trees = rules.values + using.flat_map { |operation| @scope.code.guards(operation).values.map(&:tree) }
-            Values::Hints.new(at: Values.about(trees, "before", field), examples:, judges: Values.judges(rules, "before", field))
           end
 
           # The aggregates that a plain id in this field names, as the flows use it: a later part takes what one answers from the

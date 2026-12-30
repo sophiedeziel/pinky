@@ -13,8 +13,9 @@ module Pinky
           @whole: Expansion
           @links: Links
           @root: Spec::Unit
+          @statuses: Hash[Links::Owned, [String, Array[String]]]
 
-          def initialize: (Expansion whole, Links links, Spec::Unit root) -> void
+          def initialize: (Expansion whole, Links links, Spec::Unit root, Hash[Links::Owned, [String, Array[String]]] statuses) -> void
           def effects: (Integer number) -> String?
           def says?: (Integer number) -> bool
           def take: (String name, Calls::Branch branch) -> String?
@@ -35,6 +36,7 @@ module Pinky
           def value?: (Integer set) -> bool
           def change: (Integer effect) -> change?
           def one_record: (Integer pair, Integer every) -> change?
+          def written_out: (Integer set, Hash[String, change?] changes) -> Array[String]
           def record_set?: (Integer number) -> bool
           def about?: (Integer condition, Array[change] used) -> bool
           def only?: (Integer condition, Integer new) -> bool

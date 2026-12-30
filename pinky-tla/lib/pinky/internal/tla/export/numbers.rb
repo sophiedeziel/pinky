@@ -22,6 +22,7 @@ module Pinky
             @named = {}
             @lengths = []
             @plain = [0]
+            @least = {}
           end
 
           # The number as an expression. `lengths` says that it is compared with the length of a text.
@@ -35,6 +36,17 @@ module Pinky
             @lengths |= [value] if lengths
           end
 
+          # A spec that this one uses compares with these too. One small number stands for a limit in both, so it is above the numbers of each,
+          # and at least what the other .cfg says.
+          def beside(plain, lengths, limits)
+            @plain |= plain
+            @lengths |= lengths
+            limits.each do |one|
+              write(one.value, lengths: one.value.abs <= MOST)
+              @least[one.value] = [one.small.to_i, @least[one.value].to_i].max_by(&:abs).to_i
+            end
+          end
+
           # `Limit_280 == 280`, for each one.
           def definitions = @named.sort.map { |value, name| "#{name} == #{product(value)}" }
 
@@ -43,8 +55,9 @@ module Pinky
             @small ||= @named.keys.group_by { |value| @lengths.include?(value) && value.abs <= MOST }.flat_map do |lengths, values|
               below, above = values.sort.partition(&:negative?)
               start = lengths ? [SHORT - 1, *(@lengths - @named.keys)].max : [SHORT - 1, *@plain].max
-              [*above.each_with_index.map { |value, at| [value, start.to_i + 1 + at] },
-               *below.reverse.each_with_index.map { |value, at| [value, [-SHORT, *@plain].min.to_i - 1 - at] }]
+              up = start.to_i
+              down = [-SHORT, *@plain].min.to_i
+              [*above.map { |value| [value, up = [up + 1, @least[value].to_i].max] }, *below.reverse.map { |value| [value, down = [down - 1, @least[value].to_i].min] }]
             end.to_h
           end
 
