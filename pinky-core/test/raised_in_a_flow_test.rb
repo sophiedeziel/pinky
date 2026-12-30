@@ -14,10 +14,10 @@ class RaisedInAFlowTest < Minitest::Test
 
   # Go has a part Early, which reads, and a part Make, which creates. `early`, `make` and `rule` say for which tiers each
   # raises, and `parts` lists the parts. The search doesn't try 19.
-  def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false)
+  def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false, alone: false)
     mod = Module.new do
       extend Pinky::Module
-      exposes :open, :go, *(:open_late if late)
+      exposes :open, (alone ? :make : :go), *(:open_late if late)
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })
       account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |event| new(n: event.n) } } })
@@ -258,6 +258,159 @@ class RaisedInAFlowTest < Minitest::Test
     end
 
     assert_equal [2 + 5, (4 * 2) + 5], played
+  end
+
+  # What `pnk check`'s search finds says it too (#341). It tries 0 and 1.
+  def searched(mod) = Pinky::Internal::Search.run(mod, bounds: SEARCH).findings
+
+  def test_an_error_that_the_search_meets_in_a_flow_names_the_part
+    raises = ->(tier) { tier == 1 }
+    {
+      { early: raises } => "in %<mod>s::Early, part 1 of %<mod>s::Go",
+      { make: raises } => "in %<mod>s::Make, part 2 of %<mod>s::Go",
+      { rule: raises } => "as %<mod>s::Go checked its own rules, after all its parts ran"
+    }.each do |how, where|
+      mod = shop(**how)
+      found = searched(mod)
+
+      assert_equal [[:error, mod::Go]], found.map { |one| [one.kind, one.run.steps.last.operation] }
+      assert_equal "#{mod}::Go raised ArgumentError: retired tier.\nIt was raised #{format(where, mod:)}.\n" \
+                   "Next: correct the code, or refuse this call with a guard.", found.first.message
+    end
+    assert_empty searched(shop)
+  end
+
+  # An app's own Pinky::Violation may have a next step, which stays the last line.
+  def test_a_next_step_that_the_app_wrote_stays_last
+    raises = ->(tier) { tier == 1 && raise(Pinky::Violation, "retired tier\nNext: use another.") }
+    mod = shop(early: raises)
+
+    assert_equal ["retired tier\nIt was raised in #{mod}::Early, part 1 of #{mod}::Go.\nNext: use another."], searched(mod).map(&:message)
+  end
+
+  # What the app can raise, and what a finding says for it.
+  TEXTS = {
+    "bad tag \xff" => "bad tag \uFFFD", "\u00e9 \xff" => "\u00e9 \uFFFD", "\xff".b => "\uFFFD", "\u00e9".b => "\u00e9", "" => "",
+    "\u00e9".encode("UTF-16LE") => "\u00e9", "\u00e9".encode("ISO-8859-1") => "\u00e9", "odd".dup.force_encoding("UTF-7") => "odd"
+  }.freeze
+
+  # Ruby raises when it splits a message that isn't text, or puts two encodings together. The finding was lost to that (#341).
+  def test_a_message_in_any_bytes_is_still_a_finding
+    TEXTS.each do |bytes, text|
+      { ArgumentError => "ArgumentError: #{text}", Pinky::Violation => text }.each do |error, said|
+        [[1, ->(mod) { searched(mod) }, :error], [19, ->(mod) { check(mod).last }, :counterexample]].each do |at, look, kind|
+          raises = ->(tier) { tier == at && raise(error, bytes.dup) }
+          { { early: raises, make: raises } => "\nIt was raised in ", { make: raises, parts: %i[Make] } => "" }.each do |how, line|
+            mod = shop(**how)
+            found = look.call(mod)
+            what = [bytes, error, kind, how.keys].inspect
+
+            assert_equal [kind], found.map(&:kind), what
+            message = found.first.message
+            assert_equal [Encoding::UTF_8, true], [message.encoding, message.valid_encoding?], what
+            assert_includes message, said, what
+            assert_includes message, line, what
+          end
+        end
+      end
+    end
+  end
+
+  # Whoever adds a line to a message needn't know where it comes from.
+  def test_a_line_is_added_to_a_message_in_any_bytes
+    TEXTS.each do |bytes, text|
+      assert_equal "#{text}\none more", Pinky::Internal::Run.with_line(bytes, "one more"), bytes.inspect
+    end
+    assert_equal "\uFFFD\none more\nNext: do this.", Pinky::Internal::Run.with_line("\xff\nNext: do this.", "one more")
+  end
+
+  # The same for an operation that is called on its own.
+  def test_a_message_in_any_bytes_is_a_finding_of_an_operation_too
+    TEXTS.each do |bytes, text|
+      [ArgumentError, Pinky::Violation].each do |error|
+        [[1, ->(mod) { searched(mod) }, :error], [19, ->(mod) { check(mod).last }, :counterexample]].each do |at, look, kind|
+          found = look.call(shop(make: ->(tier) { tier == at && raise(error, bytes.dup) }, alone: true))
+
+          assert_equal [[kind, "Make"]], found.map { |one| [one.kind, (one.run&.steps&.last&.operation || "::Make").to_s.split("::").last] }, bytes.inspect
+          assert_equal [true, true], [found.first.message.valid_encoding?, found.first.message.include?(text)], bytes.inspect
+        end
+      end
+    end
+  end
+
+  # Sell adds an item of another module, then makes a receipt. A flow reads each aggregate for its rules, also when it has
+  # none, and the item raises when it is read at `bad`. The receipt raises the same at 19, but only for an n that no account has.
+  def across(bad:, rule: false)
+    raises = ->(tier) { raise(ArgumentError, "retired tier") if tier == bad }
+    stock = Module.new do
+      extend Pinky::Module
+      exposes :show
+      exposes :add, to: :flows
+      added = const_set(:Added, Class.new(Pinky::Event) { field :tier, Integer })
+      item = const_set(:Item, Class.new(Pinky::Aggregate) {
+        field :tier, Integer
+        evolve { creates(added) { |event| new(tier: event.tier) } }
+        define_method(:price) { raises.call(tier) || 1 }
+      })
+      const_set(:Add, Class.new(Pinky::Operation) {
+        creates item
+        emits added
+        input { field :tier, Integer, min: 0, max: 100 }
+        define_method(:decide) { |input| [added.new(tier: input.tier)] }
+      })
+      const_set(:Show, Class.new(Pinky::Operation) { reads item; answers :price })
+    end
+    self.class.const_set("Stock#{stock.object_id}", stock)
+    mod = Module.new do
+      extend Pinky::Module
+      exposes :open, :sell
+      opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
+      made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :n, Integer; evolve { creates(opened) { |event| new(n: event.n) } } })
+      receipt = const_set(:Receipt, Class.new(Pinky::Aggregate) {
+        field :tier, Integer
+        invariant("a small tier") { |one| one.tier <= 1000 }
+        evolve { creates(made) { |event| new(tier: event.tier) } }
+      })
+      const_set(:Open, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_| [opened.new(n: 0)] } })
+      zero = const_set(:Zero, Class.new(Pinky::Operation) { reads account; answers :n })
+      make = const_set(:Make, Class.new(Pinky::Operation) {
+        creates receipt
+        emits made
+        input { field :tier, Integer, min: 0, max: 100; field :n, Integer }
+        define_method(:decide) { |input| input.tier == 19 && input.n == 7 ? raise(ArgumentError, "retired tier") : [made.new(tier: input.tier)] }
+      })
+      const_set(:Sell, Class.new(Pinky::Flow) {
+        part stock.const_get(:Add)
+        part zero
+        part make
+        ensures("the item has a price") { |_, after, _| after.item.price > 0 } if rule
+      })
+    end
+    self.class.const_set("Shop#{mod.object_id}", mod)
+  end
+
+  READING = { false => "read what its parts did, after all of them ran", true => "checked its own rules, after all its parts ran" }.freeze
+
+  def test_a_flow_without_rules_isnt_told_that_it_checked_them
+    READING.each do |rule, words|
+      mod = across(bad: 1, rule:)
+      message = searched(mod).find { |one| one.run.steps.last.operation == mod::Sell }.message
+
+      assert_equal "It was raised as #{mod}::Sell #{words}.", message.lines[1].chomp
+      assert_empty searched(across(bad: 50, rule:)), rule
+    end
+  end
+
+  # The same words where the proof finds it.
+  def test_the_proof_doesnt_say_it_either
+    READING.each do |rule, words|
+      mod = across(bad: 19, rule:)
+      _, found = check(mod)
+
+      assert_equal [:counterexample], found.map(&:kind)
+      assert_match(/\AIt was raised as #{mod}::Sell #{words}\. #{mod}::Make raises the same error when it creates with /, found.first.message.lines[1])
+    end
   end
 
   def looking_further(runs)

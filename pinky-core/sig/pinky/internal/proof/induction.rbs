@@ -40,7 +40,6 @@ module Pinky
         def play_flow: (Part part, Run run, values found) -> [Finding, bool]?
         def raised_elsewhere: (singleton(Flow) flow, FlowRun::playing playing, values input) -> String?
         def untried: () -> String
-        def with_line: (String message, String line) -> String
         def unraised: () -> Exception?
         def nothing_playing: () -> FlowRun::playing
         def nothing_elsewhere: () -> Array[Finding]

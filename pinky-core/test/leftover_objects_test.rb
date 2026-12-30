@@ -111,6 +111,16 @@ class LeftoverObjectsTest < Minitest::Test
     assert_operator ran("KEPT << #{MADE[:method]}", LOOK), :start_with?, "1 "
   end
 
+  # Collecting runs the app's finalizers, and one of them can leave a hook that hides a change. The same look says so.
+  def test_what_a_finalizer_leaves_behind_during_the_look_is_seen
+    hook = "Integer.define_singleton_method(:singleton_method_added, &:itself)"
+    { hook => /\A1 Integer, String or an id has a method_added/, "nil" => /\A1 nothing\z/ }.each do |left, answer|
+      made = "ran = false; fin = proc { ran ||= (#{left}; true) }; 30.times { ObjectSpace.define_finalizer(Object.new, fin) }; 20.times { #{MADE[:method]} }"
+
+      assert_match answer, ran(made, LOOK), left
+    end
+  end
+
   # One that is kept isn't hidden by others that are left behind.
   def test_one_that_is_kept_among_those_left_behind_stops_the_proof
     MADE.each_value do |kept|

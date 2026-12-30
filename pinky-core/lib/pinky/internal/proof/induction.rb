@@ -156,7 +156,7 @@ module Pinky
           first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|
             if first
-              break first = first.with(message: with_line(first.message, untried)) if @further.zero?
+              break first = first.with(message: Run.with_line(first.message, untried)) if @further.zero?
 
               @further -= 1
             end
@@ -209,7 +209,7 @@ module Pinky
             if expected && Plain.same?(expected, raised)
               # escape: only a flow is played here, and a step may be an operation's too.
               where = raised_elsewhere(_ = last.operation, playing, input)
-              message = where ? with_line(Plain.error(last.operation, raised), where) : Plain.error(@operation, raised)
+              message = where ? Run.with_line(Plain.error(last.operation, raised), where) : Plain.error(@operation, raised)
             end
           end
           [Finding.new(kind: :counterexample, state: nil, input: values, run:, message:), !where.nil?] if message
@@ -217,27 +217,18 @@ module Pinky
 
         # Where in the flow the error was raised, when that isn't in this operation, or nil when it is.
         def raised_elsewhere(flow, playing, input)
-          where = case playing
-                  when nil then "as #{flow} judged its input, before any part ran"
-                  when :rules then "as #{flow} checked its own rules, after all its parts ran"
-                  else
-                    part = flow.parts.fetch(playing).operation
-                    return if part == @operation
+          where = FlowRun.place(flow, playing)
+          if playing.is_a?(Integer)
+            return if flow.parts.fetch(playing).operation == @operation
 
-                    ran = flow.parts.take(playing).any? { |one| one.operation == @operation }
-                    "in #{part}, part #{playing + 1} of #{flow}, #{ran ? "after" : "before"} #{@operation} ran"
-                  end
+            ran = flow.parts.take(playing).any? { |one| one.operation == @operation }
+            where = "#{where}, #{ran ? "after" : "before"} #{@operation} ran"
+          end
           "It was raised #{where}. #{@operation} raises the same error when it creates with #{Words.new(nil, input).input}."
         end
 
         def untried
           "Not every run was tried: Pinky looks through #{Levels.grouped(FURTHER)} more at most, for one in which #{@operation} raises it itself."
-        end
-
-        # The message with one more line, before its next step.
-        def with_line(message, line)
-          problem, next_step = message.split("\nNext: ", 2)
-          ["#{problem}\n#{line}", next_step].compact.join("\nNext: ")
         end
 
         # What a step raised, before its run is played: nothing yet. A method, so that the variable it starts has its type.

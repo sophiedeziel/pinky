@@ -37,7 +37,8 @@ module Pinky
           return unless changed || Watch.hidden_lookup
 
           GC.start
-          RubysOwn.changed || Watch.hidden_lookup
+          # All of it again: a finalizer of the app has run since, and can have left any of these.
+          Watch.hidden_change || RubysOwn.changed || Watch.hidden_lookup
         end
 
         def self.paths(*unknowns, max_paths: MAX_PATHS, max_questions: MAX_QUESTIONS, looked: false, &code)

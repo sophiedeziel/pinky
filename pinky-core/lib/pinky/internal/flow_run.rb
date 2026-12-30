@@ -29,6 +29,17 @@ module Pinky
       # before the first one (#169).
       attr_reader :playing
 
+      # Where in the flow an error was raised, given what was running then (`playing`): "in AddTask, part 1 of AddTwo". A flow
+      # reads what its rules would see also when it has none, and another module's exposed read can raise there.
+      def self.place(flow, playing)
+        case playing
+        when nil then "as #{flow} judged its input, before any part ran"
+        when :rules
+          flow.postconditions.empty? ? "as #{flow} read what its parts did, after all of them ran" : "as #{flow} checked its own rules, after all its parts ran"
+        else "in #{flow.parts.fetch(playing).operation}, part #{playing + 1} of #{flow}"
+        end
+      end
+
       def initialize(flow)
         @flow = flow
         @playing = nil
