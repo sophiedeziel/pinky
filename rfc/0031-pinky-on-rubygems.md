@@ -147,8 +147,15 @@ sequenceDiagram
   editing the `Gemfile`. `Gemfile.lock` keeps the exact version in either case.
 - **A `pnk` from `main`** has a version such as `0.2.0.dev`, which is never published. It writes the `git` block with
   `branch: "main"`, as today.
-- **`pnk export`'s message** for an app without `pinky-tla` says to add it beside `pinky-cli`, without the words "git
-  block".
+- **`pnk export`'s message** for an app without `pinky-tla` names the line to add, in the style of the `Gemfile`. A
+  released `pnk` 0.1.0 will print:
+
+  ```text
+  pnk export needs the gem pinky-tla, which isn't in this app's bundle.
+  Next: add gem "pinky-tla", "~> 0.1.0", group: :development, require: false to the Gemfile, then run bundle install.
+  ```
+
+  A `pnk` from `main` keeps today's message, which says to add the line in the `git` block that has `pinky-cli`.
 
 ### What stays supported from Git
 
@@ -179,8 +186,9 @@ every release is still a tag on `main`. It needs access to the repository. A rel
   All three gems of that version are yanked together, as they pin each other. A yanked version disappears from installs,
   but an app's `Gemfile.lock` that names it can no longer install.
 - **The last version of a gem is never yanked.** A gem whose every version is yanked loses its owners, and someone else
-  can push under its name (rubygems.org, `app/models/pusher.rb`, read 2026-12-31). So the fix is pushed first, then the
-  harmful version is yanked.
+  can push under its name (rubygems.org, `app/models/pusher.rb`, read 2026-12-31). So the fix is pushed first, and the
+  harmful version is yanked only once all three gems of the fix are on RubyGems. If `rake publish` stopped after
+  `pinky-core`, yanking would remove the last version of `pinky-cli`.
 - **A secret pushed in a gem is changed at once,** even after a yank. Mirrors may have copied it already.
 
 ### Links while the repository is private
@@ -252,4 +260,12 @@ None.
 
 ## Discussion
 
-None yet.
+### First round
+
+**tickoff (lead)** approved at `894a7ddf`. It found `"~> X.Y.Z"` right for a new user, and that a push that stops halfway
+leaves what an app installs consistent, because the gems pin each other with `=`. Two points, not blockers:
+
+- **A yank while the fix is only partly pushed** could remove `pinky-cli`'s last version. Taken: the yank waits until all
+  three gems of the fix are on RubyGems.
+- **The exact line `pnk export` gives for `pinky-tla`.** Taken: it has `"~> X.Y.Z"`, like the other two, and the RFC
+  shows it.
