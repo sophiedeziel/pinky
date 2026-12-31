@@ -31,19 +31,23 @@ module Pinky
           def places: () -> Hash[Symbol, String]
         end
 
-        # The original `require`, by the name that it is kept under.
-        interface _Required
-          def pinky_required: (String name) -> bool
+        self.@newest: Hash[::Module, Integer]
+        self.@mine: Hash[::Module, UnboundMethod]
+        self.@wrapping: bool
+
+        def self.wrap: (::Module owner) -> void
+        def self.newest?: (::Module owner, Integer number) -> bool
+
+        # BasicObject's hook, which Ruby's signatures leave out.
+        interface _SingletonMethodAdded
+          def singleton_method_added: (Symbol name) -> void
         end
 
-        module Noted : Kernel, _Required
+        module Rewrap : ::Module, _SingletonMethodAdded
           private
 
-          def require: (String name) -> bool
-        end
-
-        module NotedOnKernel : Kernel, _Required
-          def require: (String name) -> bool
+          def method_added: (Symbol name) -> void
+          def singleton_method_added: (Symbol name) -> void
         end
       end
     end

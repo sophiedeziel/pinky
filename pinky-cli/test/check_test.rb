@@ -543,12 +543,13 @@ class CheckTest < Minitest::Test
       end
     end
 
-    # Where the code runs, too, and through a wrapper of the same name in a gem's file, as Zeitwerk's and bootsnap's are.
+    # Where the code runs, too, and through a wrapper in a gem's file, as Zeitwerk wraps both: with an alias, and a method of
+    # the same name, which has a name of its own to load. Once, pnk's `require` went around it, or it around pnk's.
     write("app.rb", app)
     change(USE, "Date.new", "Kernel.require(\"date\").then { Date }.new")
     assert_code(0, /The check passed/)
     wrapper = Dir.mktmpdir("gem")
-    write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\nrequire #{"#{wrapper}/wrapper".inspect}\n"))
+    write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\nrequire #{"#{wrapper}/wrapper".inspect}\nrequire \"wrapped\"\n"))
     File.write("#{wrapper}/wrapper.rb", <<~RUBY)
       module Kernel
         module_function
@@ -558,7 +559,7 @@ class CheckTest < Minitest::Test
           alias_method :wrapped_require, :require
         end
 
-        def require(path) = wrapped_require(path)
+        def require(path) = path == "wrapped" || wrapped_require(path)
       end
     RUBY
     assert_code(0, /The check passed/)

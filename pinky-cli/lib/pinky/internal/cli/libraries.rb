@@ -107,36 +107,62 @@ module Pinky
           end
         end
 
-        # The `require` that each one below wraps, which Ruby or RubyGems defines.
-        Kernel.alias_method(:pinky_required, :require)
-        Kernel.send(:private, :pinky_required)
-        Kernel.singleton_class.alias_method(:pinky_required, :require)
-        Kernel.singleton_class.send(:private, :pinky_required)
+        # Every `require`, wherever it is called from, and `Kernel.require`, Kernel's own copy of it (#410). Zeitwerk and
+        # bootsnap wrap `require` with an alias of the method they find, and a new method of the same name. A module that is
+        # prepended to Kernel doesn't mix with that: on Ruby 3.3 and 3.4 its `super` keeps calling the method that it called
+        # first, and on Ruby 4.0 their alias calls the module again. So pnk wraps it in the same way, and again over each new
+        # one, so that it sees each `require` first, as the app wrote it. Only the newest wrapper notes the call; those below
+        # pass it on. `require_relative` needs nothing: the file that it loads is the app's own, or a library's that a noted
+        # `require` loads.
+        @newest = {}
+        @mine = {}
+        @wrapping = false
 
-        # Every `require`, wherever it is called from. Zeitwerk and bootsnap wrap `require` too, each with an alias of the one
-        # it finds. On Ruby 4.0 that alias calls this method again, with the alias's name: then it is only the original.
-        module Noted
+        # Wraps the `require` of `owner`, unless it is pnk's already: bootsnap gives its own alias of it the same name, so that
+        # Ruby doesn't warn when bootsnap defines it again.
+        def self.wrap(owner)
+          return if @wrapping || owner.instance_method(:require) == @mine[owner]
+
+          @wrapping = true
+          number = @newest[owner] = @newest.fetch(owner, 0) + 1
+          below = :"pinky_required_#{number}"
+          hidden = owner.private_method_defined?(:require)
+          owner.alias_method(below, :require)
+          owner.send(:private, below)
+          # A method that calls the one below by its name, which Pinky's prover can follow.
+          owner.class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+            def require(name)
+              return #{below}(name) unless Pinky::Internal::CLI::Libraries.newest?(#{owner.equal?(Kernel) ? "Kernel" : "Kernel.singleton_class"}, #{number})
+
+              Pinky::Internal::CLI::Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { #{below}(name) }
+            end
+          RUBY
+          owner.send(:private, :require) if hidden
+          @mine[owner] = owner.instance_method(:require)
+        ensure
+          @wrapping = false
+        end
+
+        def self.newest?(owner, number) = @newest[owner] == number
+
+        # Wraps each new `require` of a library, such as Zeitwerk's, as soon as it is defined.
+        module Rewrap
           private
 
-          def require(name)
-            return pinky_required(name) unless __callee__ == :require
+          def method_added(name)
+            Libraries.wrap(Kernel) if name == :require
+            super
+          end
 
-            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
+          def singleton_method_added(name)
+            Libraries.wrap(Kernel.singleton_class) if name == :require
+            super
           end
         end
-        Kernel.prepend(Noted)
 
-        # `Kernel.require` too, which is Kernel's own copy of the method, and public (#410). An alias of it, such as Zeitwerk's,
-        # calls this method again on every Ruby. `require_relative` needs nothing: the file that it loads is the app's own, or
-        # a library's that a noted `require` loads.
-        module NotedOnKernel
-          def require(name)
-            return pinky_required(name) unless __callee__ == :require
-
-            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
-          end
-        end
-        Kernel.singleton_class.prepend(NotedOnKernel)
+        wrap(Kernel)
+        wrap(Kernel.singleton_class)
+        Kernel.singleton_class.prepend(Rewrap)
       end
     end
   end
