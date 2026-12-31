@@ -140,7 +140,11 @@ module Pinky
               end
             end
           end
-          rules.map { |rule| true_of(operation, rule, "whatever the state before, the state after and the input") }
+          whatever = "whatever the state before, the state after and the input"
+          # Fewer pairs than every one: the machine rules out the others, and the reader must know that it was assumed.
+          moves = pairs.size < (creates ? 1 : statuses(aggregate).size) * statuses(aggregate).size
+          whatever += ", in each move that its machine allows" if moves
+          rules.map { |rule| true_of(operation, rule, whatever, said: moves ? "the fields' limits or the machine" : "the fields' limits") }
         end
 
         # Whether something shows that the rule can be false: plain Ruby gives false with sample values, or else with ones
@@ -400,11 +404,11 @@ module Pinky
         # proof says which those are, and needs nothing of its own to do so.
         def own_making?(aggregate) = Proof.own_making(aggregate) ? true : false
 
-        def true_of(on, rule, whatever)
+        def true_of(on, rule, whatever, said: "the fields' limits")
           # It leads with what is wrong: "shown impossible" first reads as good news, that the rule can't break (tickoff).
           Vacuous.new(what: :always_true, on:, subject: rule, evidence: :shown_impossible,
                       message: "protects nothing: the rule #{rule.sentence.inspect} of #{on} is true #{whatever}.\n" \
-                               "Next: remove it if the fields' limits already say so, or correct it.")
+                               "Next: remove it if #{said} already say so, or correct it.")
         end
 
         def sentences(declared) = declared.map { |one| one.sentence.inspect }.join(" and ")

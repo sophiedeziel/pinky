@@ -46,7 +46,7 @@ module Pinky
         def pairs: (singleton(Operation) operation) -> Array[Array[Symbol?]]
         def assumed: (kind aggregate, Symbol? status) -> Assumed
         def own_making?: (kind aggregate) -> bool
-        def true_of: (kind | singleton(Operation) on, Rule rule, String whatever) -> Vacuous
+        def true_of: (kind | singleton(Operation) on, Rule rule, String whatever, ?said: String) -> Vacuous
         def sentences: (Array[Rule | Guard] declared) -> String
         def finding: (Vacuous::what what, Vacuous::on on, Vacuous::subject subject, String problem, String next_step) -> Vacuous
       end
