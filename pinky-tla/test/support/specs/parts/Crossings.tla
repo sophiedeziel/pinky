@@ -301,6 +301,35 @@ BoardTwice__other_input(sailing_id, first, second) ==
      /\ Board_allowed(sailing_1, sailing_id, first)
      /\ sailing' = sailing_2
      /\ UNCHANGED passes_pass
+\* storefront's flows without a part, or with their parts in another order.
+BoardTwice__missing(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+BoardWithPass__order(pass_id, passengers, sailing_id) ==
+  LET passes_pass_1 == Passes_UseRides_after(passes_pass, pass_id, passengers)
+      sailing_1 == Board_after(sailing, sailing_id, passengers)
+  IN /\ invalid_input:: passengers \in 1..20
+     /\ Board_allowed(sailing, sailing_id, passengers)
+     /\ Passes_UseRides_allowed(passes_pass, pass_id, passengers)
+     /\ sailing' = sailing_1
+     /\ passes_pass' = passes_pass_1
+\* storefront's Charge that takes only ids of sailings that are there.
+Operations__narrow ==
+  \/ \E sailing_id \in SailingIds \ DOMAIN sailing, capacity \in Schedule_capacity : Schedule(sailing_id, capacity)
+  \/ \E sailing_id \in DOMAIN sailing,
+        first \in BoardTwice_first,
+        second \in BoardTwice_second :
+       BoardTwice(sailing_id, first, second)
+  \/ \E pass_id \in Passes_PassIds_given,
+        passengers \in BoardWithPass_passengers,
+        sailing_id \in SailingIds_given :
+       BoardWithPass(pass_id, passengers, sailing_id)
+  \/ \E pass_id \in Passes_PassIds_given, sailing_id \in SailingIds_given : Fill(pass_id, sailing_id)
 BoardTwice__inline(sailing_id, first, second) ==
   LET sailing_1 == [sailing EXCEPT ![sailing_id].aboard = @ + first]
       sailing_2 == [sailing_1 EXCEPT ![sailing_id].aboard = @ + second]

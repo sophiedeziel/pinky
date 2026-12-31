@@ -190,6 +190,14 @@ class PartsTest < Minitest::Test
                   "Board_after gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides"], given.call("Fill", "Fill__caller")
   end
 
+  # storefront's list from #297: a flow without a part, with its parts in another order, or that takes fewer ids than a caller can give.
+  def test_a_flow_with_other_parts_is_open
+    assert_equal ["the code runs Board, Board, and the spec asks Board"], compare("BoardTwice__missing").fetch("BoardTwice").reasons.first(1)
+    assert_equal ["the code runs Passes_UseRides, Board, and the spec asks Board, Passes_UseRides"], compare("BoardWithPass__order").fetch("BoardWithPass").reasons.first(1)
+    %w[BoardTwice__missing BoardWithPass__order].each { |one| assert_equal :open, compare(one).fetch(one[/\A[^_]+/]).status }
+    assert_no_answer(/BoardTwice takes sailing_id from/) { compare("Operations__narrow") }
+  end
+
   # Decision 4a of #182: a flow written in another form than the export's is open, with the line, and the others are still compared.
   def test_a_flow_in_another_form_is_open_with_its_line
     found = compare("Fill__no_answer", without: %w[Passes_SeePass_rides])
