@@ -79,6 +79,45 @@ class VacuityTest < Minitest::Test
     assert_includes found.last.message, '"over five" and "under three"'
   end
 
+  SPACES = /\A[[:space:]]*\z/
+  # Blank to `strip` and of one character, so a space or the NUL: Z3 doesn't know that no other text is (#173).
+  ONE_BLANK = "a name of one character that strip takes"
+  STRIPPED = proc { |a| a.name.length != 1 || !a.name.strip.empty? }
+
+  def blank_rule(&either) = { ONE_BLANK => proc { |a| STRIPPED.call(a) || either.call(a.name) } }
+
+  def test_a_rule_that_every_blank_character_keeps_protects_nothing
+    assert_shown :always_true, ONE_BLANK, rules: blank_rule { |name| name == "\0" || name.match?(SPACES) }
+    six = [" ", "\t", "\n", "\v", "\f", "\r"]
+    assert_shown :always_true, ONE_BLANK, rules: blank_rule { |name| name == "\0" || six.any? { |space| name == space } }
+  end
+
+  # Their twins, which a real text breaks: a space, the NUL, a Unicode space, or a blank text of two characters.
+  def test_a_rule_that_a_blank_text_breaks_is_not_found
+    five = [" ", "\t", "\n", "\v", "\f"]
+    twins = [proc { |name| name == "\0" }, proc { |name| name.match?(SPACES) }, proc { |name| name == "\0" || five.any? { |space| name == space } }]
+    twins.each { |twin| assert_empty findings(rules: blank_rule(&twin)) }
+    wide = { "a Unicode space" => proc { |a| a.name.length != 1 || a.name.strip.empty? || !a.name.match?(SPACES) || a.name == "\u00A0" } }
+    assert_empty findings(rules: wide)
+    two = { "two blank characters" => proc { |a| a.name.length != 2 || !a.name.strip.empty? || a.name.match?(SPACES) || a.name == "\0\0" } }
+    assert_empty findings(rules: two)
+  end
+
+  # What is left out as a kind with no real text must be every real text of it: a blank text is made of the seven
+  # characters that `strip` takes (UnicodeTranslationTest), and the others here stand for every one it leaves.
+  def test_every_text_of_a_small_blank_kind_is_tried
+    unknowns = Proof::Unknowns.new("state", [])
+    characters = ["\0", "\t", "\n", "\v", "\f", "\r", " ", "a", "\u00A0"]
+    (1..3).each do |length|
+      texts = characters.repeated_permutation(length).map(&:join)
+      kinds = texts.group_by { |text| Prover::SymbolicText.number(text).then { |number| [number.negative?, number.abs % 3] } }
+      [[true, 0], [true, 1], [true, 2], [false, 1]].each do |negative, left|
+        made = unknowns.send(:of_kind, length, negative ? -3 - left : 3 + left)
+        assert_equal kinds.fetch([negative, left], []).sort, made.sort if made
+      end
+    end
+  end
+
   def test_a_sound_module_has_no_finding
     assert_empty findings
   end
