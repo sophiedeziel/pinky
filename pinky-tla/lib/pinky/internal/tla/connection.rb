@@ -59,6 +59,9 @@ module Pinky
         # be, a flow that no spec has whole, or one that is here without the records that its code reads.
         def remarks = @calls.remarks
 
+        # The flows of other modules that the spec has half of, as Calls::Named, once `check` or `asked` has found no problem.
+        def halves = @calls.halves
+
         # What each call of Operations takes, as Calls::Asked. Raises NoAnswer as `check` does: in a spec that connects in another way, a
         # call or a type could be missing.
         def asked(folder)

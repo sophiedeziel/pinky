@@ -15,9 +15,10 @@ module Pinky
           @code: Code
           @text: Contents::Text
           @links: Hash[singleton(Operation), Slice::Link]
+          @halves: Array[Connection::Calls::Named]
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?) -> Array[Calls::Row]
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries) -> void
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries, ?Array[Connection::Calls::Named] halves) -> void
           def rows: () -> Array[Calls::Row]
 
           private
@@ -33,6 +34,7 @@ module Pinky
           def made: (Symbol form, Spec::Expression::value value, Array[Spec::Expression] parts, Integer line) -> Spec::Expression
           def links: () -> Hash[singleton(Operation), Slice::Link]
           def flow: (Connection::Calls::Asked branch, Hash[String, Calls::Row] parts) -> Calls::Row?
+          def half: (Connection::Calls::Named named, Hash[String, Calls::Row] parts) -> Calls::Row
         end
       end
     end

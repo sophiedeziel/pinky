@@ -11,9 +11,9 @@ module Pinky
         #   Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec, modules, folder: "spec", solver:) } # a Rules::Row for each
         module Promises
           # Each operation is followed once for everything that is asked of it. Raises NoAnswer for a spec that connects in another way than
-          # Pinky works out.
-          def self.of(spec, modules, folder:, solver:)
-            Connection.new(spec, modules).asked(folder)
+          # Pinky works out. Without `reader`, the Reader that read the spec, half of another module's flow is refused too.
+          def self.of(spec, modules, folder:, solver:, reader: nil)
+            Connection.new(spec, modules, reader:).asked(folder)
             steps = Steps.new(spec, solver)
             asked = [Rules, Ensures].flat_map { |one| one.new(spec, modules, solver, steps).asked }
             steps.follow
