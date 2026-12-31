@@ -33,7 +33,7 @@ module Pinky
         # Frames of Pinky itself and of Ruby's own library say nothing about the app's code.
         OWN_FRAMES = ["#{File.expand_path("../..", __dir__)}/", "<internal:"].freeze
         PURE = "make it give the same answer for the same values, and keep nothing between calls"
-        private_constant :OWN_FRAMES
+        private_constant :KEPT, :OWN_FRAMES
 
         # Why the walk stopped, or nil.
         attr_reader :failure

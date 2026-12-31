@@ -231,8 +231,8 @@ module Pinky
           # unknown number says which combination a walk is about, and its first questions settle it.
           #
           # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
-          # its status is read: one of an earlier walk stops the walk, as a kept number does. And a path that reads no status
-          # does the same in every combination, when the code is pure.
+          # its status is read: one of an earlier walk stops the walk, and all of them, as a kept number does. And a path that
+          # reads no status does the same in every combination, when the code is pure.
           def explore(subjects, unknowns, combinations, limited, place, result)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
@@ -267,12 +267,9 @@ module Pinky
             end
           end
 
-          # A path that ends them all, when the code isn't pure, or nil. Either it read a status of an earlier walk, or a path that
-          # read no status isn't the same in every combination: the same questions, answered the same, and the same end.
+          # A path that ends them all when the code isn't pure, or nil: a path that read no status isn't the same in every
+          # combination, with the same questions, answered the same, and the same end.
           def changing(paths, read, count, place, result)
-            kept = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.outcome.reason == Prover::Walk::KEPT }
-            return kept if kept
-
             blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
               found.reject { |_, seen| seen }.map do |path, _|
                 [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, result)]

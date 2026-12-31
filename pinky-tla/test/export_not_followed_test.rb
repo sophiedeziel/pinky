@@ -134,7 +134,8 @@ class ExportNotFollowedTest < Minitest::Test
     first_call, its_twin_too = flows.call("(KEPT << 1).size == 1 ? after.a.status == :new : true"), flows.call("KEPT << 1; after.a.status == :new")
 
     assert_gap(/it keeps an unknown value after its path has ended\z/, kept_box)
-    assert_match(/NotFollowed\("app/, definition(kept_box, "WeighTwo_ensures"))
+    # Not even for the statuses of the first call: those answered for the later calls too.
+    assert_match(/\A[^\n]*\n\s*\/\\ NotFollowed\("app\/boxes\.rb:\d+", TRUE\)\z/, definition(kept_box, "WeighTwo_ensures"))
     assert_gap(/it doesn't do the same thing each time it runs\z/, first_call)
     assert_match(/NotFollowed\("app/, definition(first_call, "WeighTwo_ensures"))
     assert_empty its_twin.gaps
