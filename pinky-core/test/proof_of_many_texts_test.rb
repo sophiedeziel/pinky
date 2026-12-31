@@ -117,6 +117,7 @@ class ProofOfManyTextsTest < Minitest::Test
       field :name, String
       invariant("a one-letter name is b") { |member| member.name.length != 1 || member.name == "b" }
       invariant("nobody is called a") { |member| member.name != "a" }
+      invariant("a name has two letters") { |member| member.name.length >= 2 }
       evolve { creates(Joined) { |event| new(name: event.name) } }
     end
 
@@ -125,6 +126,7 @@ class ProofOfManyTextsTest < Minitest::Test
       emits Held
       input { field :name, String }
       requires("the name isn't a", refusal: :taken) { |input| input.name != "a" }
+      requires("there is a name", refusal: :blank) { |input| !input.name.empty? }
       def decide(input) = [Held.new(name: input.name)]
     end
 
@@ -148,6 +150,14 @@ class ProofOfManyTextsTest < Minitest::Test
     assert_equal 1, finding.input[:name].length
     refute_includes %w[a b], finding.input[:name]
     assert_equal :violation, finding.run.replay.last.verdict
+  end
+
+  # The number of an empty text says nothing, so it is left out by its length.
+  def test_a_flow_whose_first_part_refuses_an_empty_text_is_played_with_another
+    finding = findings(claim(Members, "a name has two letters")).first
+
+    assert_equal :counterexample, finding.kind
+    assert_equal 1, finding.input[:name].length
   end
 
   # Only "a" breaks it, and Reserve refuses it: no run breaks the rule, and Join alone does.
