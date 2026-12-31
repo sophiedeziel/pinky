@@ -50,6 +50,13 @@ class ExportCirclesTest < Minitest::Test
     exports("Passes::Pass", "Desk::Till", changes: CIRCLE)
     copy = "Passes_UseRide_allowed(before, pass_id) =="
     allowed = File.read(path("spec/Desk.tla"))[/^#{Regexp.escape(copy)}.*?(?=\n\n)/m] or flunk "no #{copy} in Desk.tla"
+    # The names that the original takes are its own.
+    passes = File.read(path("spec/Passes.tla"))
+    original = passes[/^UseRide_allowed\(before, pass_id\) ==.*?(?=\n\n)/m] or flunk "no UseRide_allowed in Passes.tla"
+    write("spec/Passes.tla", passes.sub(original, original.gsub("pass_id", "id")))
+
+    assert_nil connection("Desk", CIRCLE).check(path("spec"))
+    write("spec/Passes.tla", passes)
     loose = allowed.sub("> 0", ">= 0").tap { |changed| refute_equal allowed, changed }
     write("spec/Desk.tla", File.read(path("spec/Desk.tla")).sub(allowed, loose))
 

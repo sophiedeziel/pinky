@@ -10,13 +10,12 @@ module Pinky
         # call of the two lists or half of a flow, isn't a copy: Calls and Halves judge it. Neither is a definition of a spec that uses the
         # other one: it takes what that one says from there, and what a person writes beside it is the spec's own.
         class Copies
-          LISTS = %w[Operations Environment].freeze
           LIMIT = /\ALimit_/
           # The values that a spec tries are its own, as those of its .cfg are.
           TRIED = "_tried"
           # What each problem with a copy says.
           DIFFERENT = "is a copy of"
-          private_constant :LISTS, :LIMIT, :TRIED
+          private_constant :LIMIT, :TRIED
 
           # `apart` has the specs that are read by themselves, since this one doesn't use them, by name. `configs` gives what the .cfg of a spec
           # says, as Export::Settings, or nil when there is none.
@@ -39,11 +38,10 @@ module Pinky
             # escape: Steep has to be told what an empty list is for.
             found = [] #: Array[problem]
             places.each do |place|
-              calls = LISTS.flat_map { |list| actions(place.unit, list) }
               place.unit.definitions.each do |one|
                 home = @homes.find { |name| name != place.unit.name && one.name.start_with?("#{name}_") }
                 next if home.nil? || !@units.key?(home) || place.unit.instances.any? { |instance| instance.of == home }
-                next if calls.include?(one.name) || action?(one.body) || one.name.end_with?(TRIED)
+                next if action?(one.body) || one.name.end_with?(TRIED)
 
                 found.concat(compare(place, one, @units.fetch(home), one.name.delete_prefix("#{home}_")))
               end
@@ -160,20 +158,6 @@ module Pinky
             %i[primed unchanged].include?(expression.form) || (expression.parts + expression.definitions.map(&:body)).any? { |part| action?(part) }
           end
 
-          # The names of the actions that a list calls, also through a definition that only groups some of them.
-          def actions(unit, list)
-            definition = unit.definitions.find { |one| one.name == list } or return []
-            branches(definition.body, unit)
-          end
-
-          def branches(body, unit)
-            body = body.parts.fetch(1) while body.form == :exists
-            return body.parts.flat_map { |part| branches(part, unit) } if body.form == :operator && %w[\\/ /\\].include?(body.value)
-            return [] unless body.form == :call
-
-            group = unit.definitions.find { |one| one.name == body.value && one.parameters.empty? && one.body.form == :operator && one.body.value == "\\/" }
-            group ? branches(group.body, unit) : [body.value.to_s]
-          end
         end
       end
     end

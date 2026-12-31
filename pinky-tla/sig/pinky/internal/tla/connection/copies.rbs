@@ -3,7 +3,6 @@ module Pinky
     module TLA
       class Connection
         class Copies
-          LISTS: Array[String]
           LIMIT: Regexp
           TRIED: String
           DIFFERENT: String
@@ -33,8 +32,6 @@ module Pinky
           def reached: (Spec::Unit unit, Spec::Definition definition) -> Array[String]
           def calls: (Spec::Expression expression) -> Array[String]
           def action?: (Spec::Expression expression) -> bool
-          def actions: (Spec::Unit unit, String list) -> Array[String]
-          def branches: (Spec::Expression body, Spec::Unit unit) -> Array[String]
         end
       end
     end
