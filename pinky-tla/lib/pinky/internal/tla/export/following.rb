@@ -59,11 +59,11 @@ module Pinky
             name = aggregate.machine&.name
             return state unless seen && name
 
-            read = aggregate.instance_method(name)
             copy = state.dup
             copy.define_singleton_method(name) do
               seen.call
-              read.bind_call(self)
+              # escape: the aggregate's own reader, which Steep doesn't see from a block. Watch stops a walk that binds a method.
+              super() # steep:ignore UnexpectedSuper
             end
             copy.freeze
           end
