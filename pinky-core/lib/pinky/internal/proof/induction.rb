@@ -154,6 +154,7 @@ module Pinky
         def through_a_flow(path)
           return if calling_flows.empty?
 
+          # escape: an empty array doesn't say what it will hold.
           others = [] #: Array[Prover::term]
           AGAIN.times do
             answer = ask(path, *short, *others)
