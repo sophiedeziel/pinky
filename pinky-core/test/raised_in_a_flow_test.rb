@@ -330,6 +330,13 @@ class RaisedInAFlowTest < Minitest::Test
   def broken(base, way) = Class.new(base) { define_method(way) { raise "in #{way}" } }
   def working(base) = Class.new(base) { define_method(:message) { "no shelf" } }
 
+  # What the block gives. An error whose message raises would stop the test run too, so it fails with its class alone.
+  def escaped(what)
+    yield
+  rescue Exception => e
+    flunk "#{what}: the check stopped with #{e.class}"
+  end
+
   # Such a message stopped the check, with no finding (#387). Now the finding names the call and the error's class, and
   # says what its message raised. For the search and for the proof, in a flow and in an operation.
   def test_an_error_whose_message_raises_is_still_a_finding
@@ -339,8 +346,8 @@ class RaisedInAFlowTest < Minitest::Test
           raises = ->(tier) { tier == at && raise(error) }
           { { early: raises, make: raises } => "Go", { make: raises, alone: true } => "Make" }.each do |how, called|
             mod = shop(**how)
-            found = look.call(mod)
             what = [base, way, kind, said, called].inspect
+            found = escaped(what) { look.call(mod) }
 
             assert_equal [kind], found.map(&:kind), what
             assert_includes found.first.message, said, what
@@ -358,7 +365,7 @@ class RaisedInAFlowTest < Minitest::Test
   def test_a_message_that_raises_an_unreadable_error_names_its_class
     inner = broken(StandardError, :message)
     outer = Class.new(StandardError) { define_method(:message) { raise inner } }
-    found = searched(shop(make: ->(tier) { tier == 1 && raise(outer) }, alone: true))
+    found = escaped("nested") { searched(shop(make: ->(tier) { tier == 1 && raise(outer) }, alone: true)) }
 
     assert_equal ["#{outer}, whose message raised #{inner}."], found.map { |one| one.message.lines.first.split(" raised ", 2).last.chomp }
   end
