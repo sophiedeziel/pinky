@@ -3,9 +3,9 @@
 - **Status:** draft
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#446
 - **Amends:** RFC 0005 (how an app depends on Pinky: a release comes from RubyGems, and unreleased code from Git)
-- **History:** draft 2026-12-31
+- **History:** draft 2026-12-31 · discussion 2026-12-31
 
 ## Summary
 
