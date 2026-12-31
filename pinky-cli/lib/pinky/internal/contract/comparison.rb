@@ -737,11 +737,20 @@ module Pinky
           return level unless level == "searched"
 
           search = contract.search
-          values = { "field_limits" => :field_limits, "field_limits_and_samples" => :field_limits_and_samples }[search.values] or return level
+          values = values(search.values) or return level
           # A contract records which calls were tried in part, and not how many inputs each one had.
-          left_out = [*contract.calls.select(&:in_part).map { |call| "#{contract.module}.#{call.name}" }, *linked(contract).keys].to_h { |name| [name, nil] }
+          # escape: a contract names a call by its text, and the words only print it.
+          left_out = (_ = [*contract.calls.select(&:in_part).map { |call| "#{contract.module}.#{call.name}" }, *linked(contract).keys].to_h { |name| [name, nil] })
           Levels::Search.new(steps: search.steps, per_kind: search.per_kind, states: search.states, exhausted: search.exhausted, covered: search.steps_covered,
                              values:, inputs: search.inputs.to_i, left_out:).words
+        end
+
+        # The values that a search tried, as a contract names them (RFC 0017), or nil for a choice that this version doesn't know.
+        def values(named)
+          case named
+          when "field_limits" then :field_limits
+          when "field_limits_and_samples" then :field_limits_and_samples
+          end
         end
 
         def accepted(rule) = rule.accept ? "accepts #{rule.accept}, because: #{rule.because}" : "accepts no lower level"

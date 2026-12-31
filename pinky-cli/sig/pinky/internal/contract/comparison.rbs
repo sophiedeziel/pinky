@@ -124,6 +124,7 @@ module Pinky
         def compare_rule: (Rule was, Rule now) -> void
         def known?: (String level) -> bool
         def leveled: (String level, Contract contract) -> String
+        def values: (String named) -> Internal::Search::values?
         def accepted: (Rule rule) -> String
         def compare_search: () -> void
         def ending: (Search search) -> (:finished | :stopped | :in_part)
