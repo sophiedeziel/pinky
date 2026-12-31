@@ -4,9 +4,11 @@ module Pinky
       module Ending
         self.@refused: bool
 
+        def self.refuse: () -> void
         def self.refused: [T] () { () -> T } -> T
         def self.watched: [T] () { () -> T } -> T
         def self.refused?: () -> bool
+        def self.refuse_call: (String call) -> bot
 
         CALLS: Array[String]
 

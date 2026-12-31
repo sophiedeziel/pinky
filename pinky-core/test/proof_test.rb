@@ -681,6 +681,20 @@ class ProofTest < Minitest::Test
     })), "it ends the program"
   end
 
+  # A refused call that ends the program after all, as one in trap(:EXIT) does on Ruby 4, gives no answer, never 0 (#415).
+  # Ruby's own `exit` keeps its status.
+  def test_a_refused_call_that_ends_the_program_gives_no_answer
+    ended = Pinky::Internal::Proof::Ending.refused do
+      [-> { exit!(0) }, -> { Process.exit!(0) }, -> { exec("true") }, -> { Process.daemon }, -> { fork { } }, -> { exit(0) }].map do |call|
+        call.call
+      rescue SystemExit => e
+        [e.message, e.status]
+      end
+    end
+
+    assert_equal [["exit!", 2], ["exit!", 2], ["exec", 2], ["Process.daemon", 2], ["fork", 2], ["exit", 0]], ended
+  end
+
   # Whatever makes a state, it has its fields and nothing else, and each one fits. The proof assumes it of every state.
   def test_a_changed_copy_with_more_than_its_fields_is_a_finding
     mod = bank(more: proc { attr_accessor :last })
