@@ -527,6 +527,9 @@ class CheckTest < Minitest::Test
   # #410: `Kernel.require` is a method of its own, which went around the one that notes `require`. Each way passes where the
   # app requires date, and fails where it requires another library in the same way.
   def test_every_way_of_require_counts
+    # pnk's own `require` is private, as Ruby's is, and `Kernel.require` public.
+    refute_respond_to Object.new, :require
+    assert_respond_to Kernel, :require
     FileUtils.mkdir_p(File.join(@folder, "lib"))
     app = read("app.rb")
     change(USE, "def decide(_pass, input) = ", "def decide(_pass, input) = Date.new(2026, 1, 1) && ")
