@@ -155,8 +155,7 @@ module Pinky
 
           # Everything that a half and its branch name, directly or not, is what the export writes there. A person may change only these, since something else
           # judges each:
-          # - what a part says (_allowed, _after and its answers): conformance compares it with the operation, and Keeping its _keeps. Conformance
-          #   still refuses a spec with a half, so nothing judges an edit to _allowed, _after or an answer there yet;
+          # - what a part says (_allowed, _after and its answers): conformance compares it with the operation, given the reader, and Keeping its _keeps;
           # - what another spec says: Used and Shapes look at its sets, and the rest is compared where it is written;
           # - the values of a constant that the export declares too, with the same ASSUME: the .cfg says how much is tried, and never what is allowed.
           # Each name is also the same kind of thing: with a constant in the place of a definition, the .cfg would say what is allowed.
