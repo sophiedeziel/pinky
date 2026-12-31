@@ -189,6 +189,22 @@ class PartsTest < Minitest::Test
     assert_match(/\Athe state after isn't the spec's \(line \d+\), from a state made from the rules that no run of the search reaches: Sailing capacity \d+, aboard [12]; Pass rides \d+, with /, row.reasons.first)
   end
 
+  # The states made from the rules are limited by the rules of the code alone. The spec isn't asked, so none of its requirements, design
+  # only or not, can limit them (RFC 0016).
+  def test_states_made_from_the_rules_keep_only_the_rules_of_the_code
+    made = lambda do |changes|
+      modules = app(APP, changes)
+      kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
+      tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map { |start| start.system.values.first.then { |sailing| [sailing.capacity, sailing.aboard] } }
+    end
+    free = made.call({})
+    kept = made.call({ "    field :aboard, Integer, min: 0\n" => "    field :aboard, Integer, min: 0\n    invariant(\"nobody stands\", refusal: :full) { |sailing| sailing.aboard <= sailing.capacity }\n" })
+
+    assert_equal 36, free.size
+    assert_includes free, [1, 2]
+    assert_equal free.reject { |capacity, aboard| aboard > capacity }, kept
+  end
+
   # The page's row for a flow whose limits differ from the spec's by one: the real calls try one value past each limit. Its twin is
   # BoardWithPass itself, searched above.
   def test_a_flow_whose_limit_differs_by_one_is_found_by_a_real_call
