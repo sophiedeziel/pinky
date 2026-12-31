@@ -9,6 +9,7 @@ module Pinky
         WIDE_SPACE: Array[String]
         LETTERS: Array[String]
         CHARACTERS: String
+        SMALL_KIND: Integer
 
         @fields: Array[Field]
         @named: Hash[Symbol, Field]
@@ -22,6 +23,7 @@ module Pinky
         def in?: (Hash[Symbol, Integer] model, Aggregate state, Array[Id] ids) -> bool
         def unmade?: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> bool
         def short: (?Integer longest) -> Array[Prover::term]
+        def unreal: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> Prover::Term::Application?
 
         private
 
@@ -36,6 +38,8 @@ module Pinky
         def about?: (Prover::term term, Symbol name) -> bool
         # escape: a term is a number or a truth, and which one its function says, which Steep doesn't follow.
         def value: (Prover::term term, Hash[Symbol, Integer] values) -> untyped
+        def of_kind: (Integer length, Integer number) -> Array[String]?
+        def not_of_kind: (Symbol length_name, Symbol characters, Integer length, Integer number) -> Prover::Term::Application
         def allowed?: (Field field, Prover::SymbolicInteger integer) -> bool
         def id: (Integer integer, Array[Id] ids) -> Id
       end

@@ -191,6 +191,15 @@ class LevelsTest < Minitest::Test
     assert_match(/protects nothing: the rule "the label is a text" .* is true whatever the state/, rule.reason)
   end
 
+  # True of every real text, though Z3 finds a number for a blank one that no text has (#173).
+  def test_a_rule_true_of_every_blank_text_is_not_proved
+    blank = proc { |a| a.label.length != 1 || !a.label.strip.empty? || a.label == "\0" || a.label.match?(/\A[[:space:]]*\z/) }
+    rule = level(bank(more: proc { invariant("a blank label is a space", &blank) }), "a blank label is a space")
+
+    assert_equal :runtime, rule.level
+    assert_match(/protects nothing: the rule "a blank label is a space" .* is true whatever the state/, rule.reason)
+  end
+
   def test_contradictory_invariants_prove_nothing
     found = levels(bank(more: proc { invariant("the balance is below 0") { |a| a.balance.negative? } }))
 

@@ -18,7 +18,9 @@ module Pinky
         NUL = "\0"
         LETTERS = [*"a".."z", *"A".."Z", *"\u4E00".."\u9FFF"].freeze
         CHARACTERS = ", its characters"
-        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS, :CHARACTERS
+        # The longest blank text whose every kind is tried whole: 7 characters make 343 texts of 3.
+        SMALL_KIND = 3
+        private_constant :SPACE, :NUL, :WIDE_SPACE, :LETTERS, :CHARACTERS, :SMALL_KIND
 
         def initialize(owner, fields)
           @fields = fields
@@ -59,6 +61,26 @@ module Pinky
         # Z3 found then need not exist, as when the code lists every blank text of one character (#130).
         def unmade?(model, conditions)
           @named.any? { |name, field| field.type == String && model.fetch(name) <= LONGEST && !text(field, model, conditions) }
+        end
+
+        # A condition that leaves out the texts of the model's kind for one blank text when shown that no real text of that
+        # kind gives the code's answers, or nil. The kind is the length, and what the size of the number leaves when divided
+        # by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may answer with one that none has:
+        # a blank text of one character that is neither a space nor the NUL (#173).
+        # Only a text that the code compared with no other one is looked at, and only a kind that is empty, or small enough
+        # to try whole: so a text that would answer is never left out.
+        def unreal(model, conditions)
+          @characters.each_value do |characters|
+            length = model.fetch(length_of(characters))
+            number = model.fetch(characters)
+            asked = conditions.select { |condition| about?(condition, characters) }
+            next if asked.any? { |condition| texts_in(condition).uniq != [characters] }
+
+            texts = of_kind(length, number) or next
+            fits = texts.any? { |text| asked.all? { |condition| value(condition, model.merge(characters => Prover::SymbolicText.number(text))) } }
+            return not_of_kind(length_of(characters), characters, length, number) unless fits
+          end
+          nil
         end
 
         # Says that the unknowns are those of `state`, whose ids are all in `ids`.
@@ -201,6 +223,28 @@ module Pinky
             else one <= rest.fetch(0)
             end
           end
+        end
+
+        # Every real text of this length that has a number of this kind, or nil when they are too many to try. Only blank
+        # kinds are tried: `strip` leaves nothing of a text made only of what it takes, and the pattern of spaces then matches
+        # it unless it has a NUL. So no blank text has a number that leaves 0.
+        def of_kind(length, number)
+          return unless number.negative? && length <= SMALL_KIND
+
+          left = number.abs % 3
+          return [] if left.zero?
+
+          spaces = SPACE.repeated_permutation(length).map(&:join)
+          return spaces if left == 2
+
+          [*SPACE, NUL].repeated_permutation(length).map(&:join).select { |text| text.include?(NUL) }
+        end
+
+        def not_of_kind(length_name, characters, length, number)
+          character = Prover::Term::Unknown.new(characters)
+          same = Prover::Term.apply(:and, Prover::Term.apply(:"=", Prover::Term::Unknown.new(length_name), Prover::Term::Constant.new(length)),
+                                    Prover::SymbolicText.stripped_away(character), Prover::SymbolicText.leaves(character, number.abs % 3))
+          Prover::Term.apply(:not, same)
         end
 
         def allowed?(field, integer)
