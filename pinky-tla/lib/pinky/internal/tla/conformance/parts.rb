@@ -127,7 +127,7 @@ module Pinky
             action = find(name) or raise ArgumentError, "no definition of #{name}"
             here, away = found.parts.map(&:operation).partition { |one| @code.held.include?(one.aggregate) }
             used = here.filter_map { |one| parts[@code.called(one)] }.uniq
-            left = "only half of it is here: what #{away.map(&:name).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
+            left = "only half of it is here: what #{[away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
             status = used.any? { |one| one.status == :not_built } ? :not_built : :open
             Calls::Row.new(name:, status:, reasons: [FLOW, *left, *used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }], notes: [], line: action.line, paths: 0)
           end
