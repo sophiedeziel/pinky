@@ -43,6 +43,7 @@ module Pinky
         def now: () -> Float
         def paths: (Array[Limited] unknowns) { (*Hash[Symbol, unknown]) -> bool } -> Array[Prover::Path]
         def statuses: (kind aggregate) -> Array[Symbol?]
+        def pairs: (singleton(Operation) operation) -> Array[Array[Symbol?]]
         def assumed: (kind aggregate, Symbol? status) -> Assumed
         def own_making?: (kind aggregate) -> bool
         def true_of: (kind | singleton(Operation) on, Rule rule, String whatever) -> Vacuous
