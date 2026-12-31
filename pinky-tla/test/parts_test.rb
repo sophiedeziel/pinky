@@ -181,6 +181,17 @@ class PartsTest < Minitest::Test
     assert_equal ["Crossings::Schedule", "Crossings::BoardTwice"], row.run.steps.map { |step| step.operation.to_s }
   end
 
+  # The same for a refusal: the second Board refuses a small sailing that has someone aboard, where the spec lets it board.
+  def test_a_refusal_only_after_an_earlier_part_is_found
+    stricter = { "{ |sailing, input| sailing.capacity - sailing.aboard >= input.passengers }" => "{ |sailing, input| (sailing.aboard.digits.sum.zero? || sailing.capacity > 400) && sailing.capacity - sailing.aboard >= input.passengers }" }
+    found = compare(changes: hidden.merge(stricter), search: { steps: 1 })
+
+    assert_equal :searched, found.fetch("Board").status
+    row = found.fetch("BoardTwice")
+    assert_equal [:open, "the code refuses with :full, and the spec allows it"], [row.status, row.reasons.first]
+    assert_equal ["Crossings::Schedule", "Crossings::BoardTwice"], row.run.steps.map { |step| step.operation.to_s }
+  end
+
   # BoardWithPass boards once, so only a state made from the rules, with someone aboard already, shows it. No run of the search leads there.
   def test_a_part_that_breaks_only_from_a_state_made_from_the_rules_names_that_state
     row = compare(changes: hidden(" + (sailing.aboard > 0 ? 1 : 0)"), search: { steps: 1 }).fetch("BoardWithPass")
