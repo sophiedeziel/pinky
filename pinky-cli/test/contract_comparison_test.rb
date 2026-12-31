@@ -165,6 +165,9 @@ class ContractComparisonTest < Minitest::Test
     stopped = orders(rules: [rule("a", "searched")], search: SEARCH.with(states: 10_000, exhausted: false, steps_covered: 3, values: "field_limits"))
     assert_includes words.(proved, stopped), "the invariant \"a\" was proved, and is now searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
                                              "with 2 of each kind and each input with two limits tried at those limits only"
+    # Each side says its own search.
+    assert_includes words.(stopped, proved), "the invariant \"a\" was searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
+                                             "with 2 of each kind and each input with two limits tried at those limits only, and is now proved"
     in_part = orders(calls: [place(in_part: true)], rules: [rule("a", "searched")], search: SEARCH.with(exhausted: false))
     assert_includes words.(proved, in_part), "the invariant \"a\" was proved, and is now searched in part, up to 5 steps, " \
                                              "with 2 of each kind and a few sample values per field, and 10,000 of the inputs of Orders.place"
