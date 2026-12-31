@@ -109,11 +109,12 @@ module Pinky
         def self.elsewhere(name, home) = "a folder that has no spec of #{home} and that pnk can write: pnk export tla #{name} --to #{free(home)}"
 
         # A folder that has no spec of this module, whatever the one that was asked for is called, and that pnk can write. One that
-        # can't be searched may hold a spec (#366). The first one that isn't there yet ends the search: none after it is better.
+        # can't be searched may hold a spec (#366). The first one that isn't there, or can't be seen, ends the search: none after it is
+        # better, and the search always ends.
         def self.free(home)
           number = 1
           folder = first = room?("tmp") && !inside_app?("tmp/spec") ? "tmp/spec" : "new_spec"
-          folder = "#{first}#{number += 1}" until gone?(folder) || (room?(folder) && %w[tla cfg].all? { |type| gone?("#{folder}/#{home}.#{type}") })
+          folder = "#{first}#{number += 1}" until !there?(folder) || (room?(folder) && %w[tla cfg].none? { |type| there?("#{folder}/#{home}.#{type}") })
           folder
         end
 
