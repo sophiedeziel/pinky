@@ -124,8 +124,8 @@ is one of these:
 - **`v` can be any list of variables.** A step that changes `v` changes `vars` too, so it stays a step of `Next`.
 - **In `Spec`, `\A` and `/\` around the fairness are accepted, as today.** Any other form there is exit code 2, as
   today. In a rule, fairness can stand anywhere, as in the second case of Motivation.
-- **Fairness that is never possible isn't refused.** `WF_vars(Zero /\ Next)`, where `Next` never sets 0, assumes nothing.
-  TLC then finds the rule broken, if it is.
+- **Fairness that is never possible isn't refused.** An action that `Next` never allows, joined with `/\ Next`, can never
+  happen, so its fairness assumes nothing. TLC then finds the rule broken, if it is.
 - **The message ends with the `Next:` line of the example** in the spec itself. Following it never hides a broken
   rule: the conjunction can only assume less.
 
@@ -171,19 +171,21 @@ yet.
   "We seldom want to write a specification that isn't machine closed. If we do write one, it's usually by mistake." It is
   guaranteed when every fairness is about a subaction of `Next`, also under `\A` (p. 112, note 8). This RFC turns that
   guarantee into a rule that a reader can check by the form alone.
-- **Departure:** Lamport also accepts any subaction, such as a branch by name. Pinky accepts only the forms that are
-  subactions whatever their body says, so that it never has to compare two actions.
+- **Departure:** Lamport's guarantee holds for any subaction, such as a branch by name that is one. Pinky accepts only
+  the forms that are subactions whatever the rest of the action says, so that it never has to compare two actions.
 
 ## Alternatives
 
 1. **Do nothing.** The gap stays, and a false "eventually" can pass, with exit code 0.
 2. **Accept `Next`, `Operations`, `Environment`, or any action that one of their branches calls.** That was the first
-   direction in the issue. TLC shows that it lets a false "eventually" pass: `WF_vars(Less)`, where the branch is
-   `pass > 1 /\ Less`, and `WF_vars(Take(1))`, where the branch is `\E n \in {2} : Take(n)`.
+   direction proposed. TLC shows that it lets a false "eventually" pass. In a spec where `pass` counts down from 3 and the
+   rule is `<>(pass = 0)`, two cases pass: `WF_vars(Less)`, where the branch is `pass > 1 /\ Less`, and `WF_vars(Take(1))`,
+   where the branch is `\E n \in {2} : Take(n)`.
 3. **Also accept a branch by name,** when Pinky shows that it has no condition around it and takes its values from the
    same set. Shorter specs, but more rules to get right and to explain. It can be added later, compatibly.
-4. **Show with TLC that `A` implies `Next`.** It would accept every subaction. TLC can't check that for every state, only
-   for those it reaches, and it adds a run.
+4. **Check with TLC that each `A` is a subaction,** by the weaker definition of p. 111, note 6. It would accept every
+   subaction. But it adds a run for each fairness, and its answer covers only the values of the `.cfg`. A form that is
+   right whatever the values needs neither.
 5. **Refuse all fairness.** Then no rule about "eventually" could ever hold, since a run can stop.
 
 ## Unresolved questions
