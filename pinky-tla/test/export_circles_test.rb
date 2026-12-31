@@ -89,6 +89,18 @@ class ExportCirclesTest < Minitest::Test
     assert_no_answer(%r{spec/Passes\.tla:\d+: Mall_EndVisit_after is a copy of Mall!EndVisit_after, and says something else than Mall\.tla}) { connection("Mall", THREE).check(path("spec")) }
   end
 
+  # A pass is about an id of any kind. Passes knows the ids of a visit, and Desk doesn't: those are among its OtherKinds.
+  def test_ids_that_only_the_other_spec_has_a_name_for
+    real_java
+    three = { **RICH, "exposes :top_up, :welcome\n" => "exposes :top_up, :welcome, :open_desk\n", **THREE.except("exposes :top_up\n") }
+    exports("Desk::Till", "Passes::Pass", changes: three)
+
+    assert_match(/^CONSTANTS\n(?:  \w+,\n)*  Mall_VisitIds,/, File.read(path("spec/Passes.tla")))
+    refute_match(/Mall_VisitIds/, File.read(path("spec/Desk.tla")))
+    assert_match(/^Passes_Pass == \[.*about_id: AnyId\]$/, File.read(path("spec/Desk.tla")))
+    assert_nil connection("Desk", three).check(path("spec"))
+  end
+
   # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes, with a limit that the .cfg makes small.
   def test_a_spec_that_was_exported_before_the_one_it_copies
     real_java
@@ -97,6 +109,11 @@ class ExportCirclesTest < Minitest::Test
 
     assert_empty desk.uses
     assert_match(/^Passes_SellPass_keeps\(/, desk.tla)
+    assert_nil connection("Desk", RICH).check(path("spec"))
+    # Which values each spec tries is its own.
+    tried = File.read(path("spec/Desk.tla"))
+    write("spec/Desk.tla", tried.sub(/^(Passes_Pass_rides_tried == )\{.*\}$/, '\1{7}').tap { |changed| refute_equal tried, changed })
+
     assert_nil connection("Desk", RICH).check(path("spec"))
     # Desk's copy runs with the small number of its own .cfg, and Passes with its own.
     cfg = File.read(path("spec/Passes.cfg"))
