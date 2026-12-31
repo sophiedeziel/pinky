@@ -10,6 +10,11 @@ module Pinky
       module Ending
         @refused = false
 
+        # For the rest of the process: for a command that owns it, such as pnk check.
+        def self.refuse
+          @refused = true
+        end
+
         def self.refused
           was = @refused
           begin

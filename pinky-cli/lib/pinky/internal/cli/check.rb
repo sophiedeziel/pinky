@@ -58,11 +58,33 @@ module Pinky
           asked = Document.asked(arguments)
           return Document.print("check") { Facts.new(judge(asked)).to_h } if asked
 
-          verdict = judge(arguments)
-          puts short(Report.new(verdict).to_s)
-          warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
-          verdict.code
+          # Copies made before the app loads: whatever its code does to $stdout, $stderr or their file descriptors, the report
+          # still reaches where they went (#415).
+          outputs = [$stdout, $stderr]
+          out = $stdout.dup
+          err = $stderr.dup
+          begin
+            verdict = judge(arguments)
+            show(outputs, out, short(Report.new(verdict).to_s))
+            show(outputs, err, short(verdict.no_answer.to_s)) if verdict.code == NO_ANSWER
+            verdict.code
+          ensure
+            out.close
+            err.close
+          end
         end
+
+        # What the app printed before comes first. It may have closed an output: the copy is still open.
+        def self.show(outputs, copy, text)
+          outputs.each do |output|
+            output.flush
+          rescue IOError, SystemCallError
+            next
+          end
+          copy.puts text
+          copy.flush
+        end
+        private_class_method :show
 
         # Checks the app, and writes what a check that passes writes.
         def self.judge(arguments)
@@ -71,9 +93,13 @@ module Pinky
             raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
           end
 
+          # From before the app loads until the program ends, also in the app's threads and its at_exit: none may end or split
+          # the program, before the report is out or after it, and so decide the exit code (#319, #415). pnk check owns its
+          # process.
+          require "pinky/internal/proof/ending"
+          Proof::Ending.refuse
           load_app
-          # The app's threads may still run: none may end or split the program before the verdict either (#319).
-          Proof::Ending.refused { judged(name) }
+          judged(name)
         end
         private_class_method :judge
 

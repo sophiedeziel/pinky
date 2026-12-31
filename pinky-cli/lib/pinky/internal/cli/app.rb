@@ -17,8 +17,10 @@ module Pinky
           begin
             Libraries.loading_app(folder) { require file }
           rescue SystemExit => e
-            raise Failure.new(problem("it ends the program with exit code #{e.status}", e, folder),
-                              "take exit and abort out of #{FILE} and the files it loads, then run this again.")
+            # pnk check refuses the calls that Ruby can't catch while the app loads too (#415).
+            called = CLI.refused(e)
+            raise Failure.new(problem(called ? "it calls #{called}" : "it ends the program with exit code #{e.status}", e, folder),
+                              "take #{called || "exit and abort"} out of #{FILE} and the files it loads, then run this again.")
           rescue NoMemoryError, SystemStackError => e
             raise Failure.new(problem(e.message, e, folder), "correct what #{FILE} runs while it loads, then run this again.")
           rescue StandardError, ScriptError, Violation => e
