@@ -180,6 +180,8 @@ class JsonTest < Minitest::Test
   # On the file descriptor, so that a process of the app's is covered too.
   def test_what_the_app_prints_is_on_standard_error
     change(USE, GUARD, "(puts('guard'); STDOUT.puts('constant'); $stdout.write(\"dollar\\n\"); system('echo child'); #{GUARD})")
+    # A guard that starts a program is searched at most (#416).
+    change(AGGREGATE, "refusal: :not_enough_rides", "refusal: :not_enough_rides, accept: :searched, because: \"the guard starts a program\"")
     File.write("#{@folder}/app.rb", "#{File.read("#{@folder}/app.rb")}puts 'at load'\nat_exit { puts 'at exit'; system('echo last') }\n")
     said = ["guard", "constant", "dollar", "child", "at load", "at exit", "last"]
     %w[check explain].each do |command|
