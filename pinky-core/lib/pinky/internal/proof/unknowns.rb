@@ -68,7 +68,8 @@ module Pinky
         # by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may answer with one that none has:
         # a blank text of one character that is neither a space nor the NUL (#173).
         # Only a text that the code compared with no other one is looked at, and only a kind that is empty, or small enough
-        # to try whole: so a text that would answer is never left out.
+        # to try whole: so a text that would answer is never left out. The model's other integers stay as they are: a condition
+        # about the characters of a text comes from SymbolicText, which names only its length and its number in it (#418).
         def unreal(model, conditions)
           @characters.each_value do |characters|
             length = model.fetch(length_of(characters))
