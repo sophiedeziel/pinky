@@ -108,8 +108,151 @@ class ExportConnectedTest < Minitest::Test
 
       assert_equal passes, tried(desk, "Passes_PassIds"), per_kind
       assert_equal ["till_id_1", *passes, "id_of_another_kind"], tried(desk, "Passes_Pass_about_id"), per_kind
+      # Desk has as many pass ids as Passes, so only the holder is left out of what Passes tries there (#430).
+      assert_match(/^\\\*   Passes_Pass_about_id: passes_holder_id_1$/, desk.cfg, per_kind)
       assert_nil check(desk, steps: 2), per_kind
     end
+  end
+
+  # Entries and Tags have records with a few statuses, and other modules change them. The prover can't follow the entry of a list, so the
+  # .cfg of Lists tries values for it: two entry ids. Boards uses the spec of Lists, and moves entries and tags too. Other modules could
+  # change too many of them at once there, so Boards has one entry id, and the second one that Lists tries is named as left out (#430).
+  BOARDS = <<~'RUBY'
+    module Entries
+      extend Pinky::Module
+      class Made < Pinky::Event; end
+      class Moved < Pinky::Event; end
+      class Kept < Pinky::Event; end
+      class Entry < Pinky::Aggregate
+        machine(:status, refusal: :done) { on Made, to: :new; on Moved, from: :new, to: :moved; on Kept, from: :moved, to: :kept }
+        evolve { creates(Made) { |_| new }; on Moved; on Kept }
+      end
+      class MakeEntry < Pinky::Operation
+        creates Entry
+        emits Made
+        def decide(_) = [Made.new]
+      end
+      class Move < Pinky::Operation
+        changes Entry
+        emits Moved
+        def decide(_, _) = [Moved.new]
+      end
+      exposes :make_entry
+      exposes :move, to: :flows
+    end
+    module Tags
+      extend Pinky::Module
+      class Made < Pinky::Event; end
+      class Moved < Pinky::Event; end
+      class Tag < Pinky::Aggregate
+        machine(:status, refusal: :done) { on Made, to: :new; on Moved, from: :new, to: :moved }
+        evolve { creates(Made) { |_| new }; on Moved }
+      end
+      class MakeTag < Pinky::Operation
+        creates Tag
+        emits Made
+        def decide(_) = [Made.new]
+      end
+      class Move < Pinky::Operation
+        changes Tag
+        emits Moved
+        def decide(_, _) = [Moved.new]
+      end
+      exposes :make_tag
+      exposes :move, to: :flows
+    end
+    module Lists
+      extend Pinky::Module
+      class Started < Pinky::Event
+        field :entry_id, Pinky::Id
+      end
+      class List < Pinky::Aggregate
+        field :entry_id, Pinky::Id
+        evolve { creates(Started) { |event| new(entry_id: event.entry_id) } }
+      end
+      class Start < Pinky::Operation
+        creates List
+        emits Started
+        input { field :entry_id, Pinky::Id }
+        def decide(input) = [Started.new(entry_id: [input.entry_id].max_by(&:hash))]
+      end
+      class FindList < Pinky::Operation
+        reads List
+        answers :entry_id
+      end
+      class MoveOfList < Pinky::Flow
+        part FindList
+        part Entries::Move
+      end
+      class StartList < Pinky::Flow
+        part Start
+      end
+      exposes :start_list, :move_of_list
+      exposes :start, :find_list, to: :flows
+    end
+    module Boards
+      extend Pinky::Module
+      class Opened < Pinky::Event
+        field :tag_id, Pinky::Id
+        field :entry_id, Pinky::Id
+      end
+      class Board < Pinky::Aggregate
+        field :tag_id, Pinky::Id
+        field :entry_id, Pinky::Id
+        evolve { creates(Opened) { |event| new(tag_id: event.tag_id, entry_id: event.entry_id) } }
+      end
+      class Open < Pinky::Operation
+        creates Board
+        emits Opened
+        input { field :tag_id, Pinky::Id; field :entry_id, Pinky::Id }
+        def decide(input) = [Opened.new(tag_id: input.tag_id, entry_id: input.entry_id)]
+      end
+      class FindTag < Pinky::Operation
+        reads Board
+        answers :tag_id
+      end
+      class FindEntry < Pinky::Operation
+        reads Board
+        answers :entry_id
+      end
+      class OpenWithList < Pinky::Flow
+        part Open
+        part Lists::Start
+      end
+      class MoveOfTag < Pinky::Flow
+        part FindTag
+        part Tags::Move
+      end
+      class MoveOfEntry < Pinky::Flow
+        part FindEntry
+        part Entries::Move
+      end
+      class MoveOfListEntry < Pinky::Flow
+        part Lists::FindList
+        part Entries::Move
+      end
+      exposes :open_with_list, :move_of_tag, :move_of_entry, :move_of_list_entry
+    end
+  RUBY
+
+  def test_a_borrowed_id_that_fewer_ids_leave_out
+    real_java
+    boards = exports("Lists::List", "Boards::Board", source: BOARDS, per_kind: 2)
+
+    assert_includes boards.untried, "  Entries_EntryIds: 1"
+    assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    assert_match(/^\\\* Of the values in the \.cfg of other modules, not every one is tried here\. Left out are:\n\\\*   Lists_List_entry_id: entries_entry_id_2\n/, boards.cfg)
+    assert_nil check(boards, steps: 2)
+  end
+
+  # With one id of each kind, Lists tries one entry id too, and Boards tries every value that Lists tries.
+  def test_no_borrowed_id_left_out_with_one_id_of_each_kind
+    real_java
+    boards = exports("Lists::List", "Boards::Board", source: BOARDS)
+
+    refute_match(/Fewer ids|Left out are/, boards.cfg)
+    assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    assert_nil check(boards, steps: 2)
   end
 
   # A till is what the pass is about, so nothing that Desk does itself takes an id of any kind.
