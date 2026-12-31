@@ -129,6 +129,8 @@ module Pinky
         # Which rule TLC found broken, by its own words.
         def broken_rule(result)
           said = result.messages.errors.map(&:text).join("\n")
+          return "CHECK_DEADLOCK" if result.broken == :deadlock
+
           said[/(?:Invariant|Temporal properties?|Action property) (\w+) (?:is|was) violated/, 1] || (result.broken == :property ? "a rule about steps or runs" : "a rule")
         end
 
