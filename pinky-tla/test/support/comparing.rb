@@ -187,11 +187,14 @@ module Comparing
   end
 
   FAR = 1_000_003
-  private_constant :FAR
+  # An id far from an unknown one. Its number is protected, and while the code runs, `send` stops at it, and so does a
+  # method taken from a class. An id may read another one's.
+  FarId = Class.new(Prover::SymbolicId) { def far(id) = Prover::SymbolicId.new(id.number + FAR) }
+  private_constant :FAR, :FarId
 
   def far(value)
     case value
-    when Prover::SymbolicId then [Prover::SymbolicId.new(value.__send__(:number) + FAR)]
+    when Prover::SymbolicId then [FarId.allocate.far(value)]
     when Pinky::Id then [UNNAMED]
     when String then ["#{FAR}"].reject { |other| value == other }
     else [value + FAR, value - FAR]
