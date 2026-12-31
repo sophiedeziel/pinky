@@ -99,6 +99,10 @@ class VacuityTest < Minitest::Test
     twins.each { |twin| assert_empty findings(rules: blank_rule(&twin)) }
     wide = { "a Unicode space" => proc { |a| a.name.length != 1 || a.name.strip.empty? || !a.name.match?(SPACES) || a.name == "\u00A0" } }
     assert_empty findings(rules: wide)
+    # Blank by the pattern, and maybe to `strip`: a space that it leaves breaks it.
+    six = [" ", "\t", "\n", "\v", "\f", "\r"]
+    unicode = { "a space" => proc { |a| a.name.length != 1 || !a.name.match?(SPACES) || six.any? { |space| a.name == space } || a.name == "\u00A0" } }
+    assert_empty findings(rules: unicode)
     two = { "two blank characters" => proc { |a| a.name.length != 2 || !a.name.strip.empty? || a.name.match?(SPACES) || a.name == "\0\0" } }
     assert_empty findings(rules: two)
   end

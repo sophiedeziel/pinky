@@ -74,7 +74,7 @@ module Pinky
             length = model.fetch(length_of(characters))
             number = model.fetch(characters)
             asked = conditions.select { |condition| about?(condition, characters) }
-            next if length.zero? || asked.any? { |condition| texts_in(condition).uniq != [characters] }
+            next if asked.any? { |condition| texts_in(condition).uniq != [characters] }
 
             texts = of_kind(length, number) or next
             fits = texts.any? { |text| asked.all? { |condition| value(condition, model.merge(characters => Prover::SymbolicText.number(text))) } }
