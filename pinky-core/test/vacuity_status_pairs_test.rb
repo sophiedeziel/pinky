@@ -16,7 +16,7 @@ class VacuityStatusPairsTest < Minitest::Test
     const_set(:"Orders#{@made}", Module.new).module_eval do
       extend Pinky::Module
       exposes(*%i[place finish], *(:shelve if flow))
-      events = %i[Placed Finished Archived Noted].to_h { |name| [name, const_set(name, Class.new(Pinky::Event))] }
+      events = %i[Placed Finished Archived Noted Reopened].to_h { |name| [name, const_set(name, Class.new(Pinky::Event))] }
       order = const_set(:Order, Class.new(Pinky::Aggregate) {
         machine :status, refusal: :wrong_status do
           on events[:Placed], to: :placed
@@ -70,6 +70,25 @@ class VacuityStatusPairsTest < Minitest::Test
     message = found.vacuous.find { |one| one.what == :always_true }.message
     assert_includes message, "in each move that its machine allows"
     assert_includes message, "Next: remove it if the fields' limits or the machine already say so"
+  end
+
+  # Another operation's event moves an order from :done back to :placed: Finish's step still never does.
+  def test_an_event_that_the_operation_does_not_emit_does_not_count
+    assert_equal [[:always_true, "the rule"]], vacuous(levels(NOT_PLACED_AGAIN, lines: [[:Reopened, :done, :placed]]))
+  end
+
+  # Nor does a pair that no step makes show the rule false, as the level asks before it calls a rule proved (#172).
+  # Its twin: a step from :done to :placed shows it.
+  def test_a_pair_that_no_step_makes_does_not_show_a_rule_false
+    assert_equal :not_found, falsified(NOT_PLACED_AGAIN)
+    assert_equal :shown, falsified(NOT_PLACED_AGAIN, lines: [[:Finished, :done, :placed]])
+  end
+
+  def falsified(rule, **)
+    finish = self.class.orders(rule, **).const_get(:Finish)
+    Pinky::Internal::Prover::Solver.open do |solver|
+      Proof::Ending.refused { Proof::Vacuity.new(solver).falsified(finish, finish.postconditions.first) }
+    end
   end
 
   # Its twin: Finish also goes from :done to :placed, so a step breaks the rule.
