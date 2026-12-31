@@ -79,17 +79,26 @@ module Pinky
             limits(place.unit, copy, theirs, original)
           end
 
-          # The other spec as if this module used it: each name of it has the one that this module has for it, or none.
+          # The other spec as if this module used it: each name of it has the one that this module has for it, or none. Its OtherKinds are the
+          # ids that it has no name for, as Links wants them.
           def as_used(unit, theirs)
             with = theirs.variables.keys.to_h { |name| [name, word(:variable, @links.called(unit, @links.owner(theirs, name)), unit)] }
             with.merge!(theirs.constants.keys.to_h { |name| [name, word(:constant, constant(unit, theirs, name), unit)] })
+            named = theirs.constants.keys.grep(Links::IDS).map { |name| constant(unit, theirs, name) }
+            rest = unit.constants.keys.grep(Links::IDS) - named + [Links::OTHERS].select { |name| unit.constants.key?(name) }
+            with[Links::OTHERS] = union(rest) if theirs.constants.key?(Links::OTHERS)
             Spec::Instance.new(name: theirs.name, of: theirs.name, with:, line: 0)
+          end
+
+          def union(sets)
+            parts = sets.map { |name| Spec::Expression.new(form: :constant, value: name, parts: [], definitions: [], line: 0) }
+            return Spec::Expression.new(form: :set, value: nil, parts: [], definitions: [], line: 0) if parts.empty?
+
+            parts.size == 1 ? parts.fetch(0) : Spec::Expression.new(form: :operator, value: "\\cup", parts:, definitions: [], line: 0)
           end
 
           # A constant goes by the name of its module, as the ids do (Links).
           def constant(unit, theirs, name)
-            return name if name == Links::OTHERS
-
             home = @homes.find { |one| one != theirs.name && name.start_with?("#{one}_") }
             short = home ? name.delete_prefix("#{home}_") : name
             (home || theirs.name) == unit.name ? short : "#{home || theirs.name}_#{short}"

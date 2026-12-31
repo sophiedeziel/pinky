@@ -1,0 +1,106 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "support/connected"
+
+# Specs that need each other, and specs that were exported before those that they need. Each has its own copy of what it needs from the
+# other one, and Pinky compares each copy with the spec that it was copied from (RFC 0016, "Flows"), in either order of export.
+class ExportCirclesTest < Minitest::Test
+  include Connected
+
+  # Passes also lets a pass open a till, so Desk and Passes use each other. Its flow is written after Desk.
+  CIRCLE = {
+    "exposes :top_up\n" => "exposes :top_up, :open_desk\n",
+    /\z/ => "module Passes\n  class OpenDesk < Pinky::Flow\n    part UseRide\n    part Desk::OpenTill\n  end\nend\n",
+    "exposes :close_till, :check_till, to: :flows" => "exposes :open_till, :close_till, :check_till, to: :flows"
+  }.freeze
+  # Desk uses Passes, Passes uses Mall, and Mall uses Desk.
+  THREE = {
+    **CIRCLE,
+    "    part UseRide\n    part Desk::OpenTill" => "    part UseRide\n    part Mall::EndVisit",
+    "exposes :leave\n" => "exposes :leave\n  exposes :end_visit, to: :flows\n",
+    "    part Passes::CheckPass\n    part Desk::CheckTill" => "    part Desk::CheckTill"
+  }.freeze
+
+  # The spec as Pinky reads it, compared with the others in spec/.
+  def connection(name, changes)
+    java = real_java
+    reader = TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java)))
+    TLA::Connection.new(reader.read(path("spec/#{name}.tla")), app(APP, changes), reader:)
+  end
+
+  def test_two_specs_that_use_each_other_in_either_order
+    real_java
+    [%w[Desk::Till Passes::Pass], %w[Passes::Pass Desk::Till]].each do |order|
+      FileUtils.rm_rf(path("spec"))
+      first, last = order.map { |name| exports(name, changes: CIRCLE) }
+
+      assert_empty first.notes.grep(/use each other/), order.inspect
+      assert_empty last.uses, order.inspect
+      assert_equal ["#{last.name} and #{first.name} use each other, and TLA+ lets no two files use each other. So this file doesn't use spec/#{first.name}.tla: " \
+                    "it has its own copy of what it needs from there, and Pinky compares each copy with spec/#{first.name}.tla."], last.notes.grep(/use each other/), order.inspect
+      [first, last].each { |one| assert_nil connection(one.name, CIRCLE).check(path("spec")), order.inspect }
+      assert_nil check(last, steps: 3), order.inspect
+    end
+  end
+
+  # A mistake made by hand in either side is found, also in the one that is exported last, and in its .cfg alone.
+  def test_a_copy_that_says_something_else_than_its_spec
+    real_java
+    exports("Passes::Pass", "Desk::Till", changes: CIRCLE)
+    copy = "Passes_UseRide_allowed(before, pass_id) =="
+    allowed = File.read(path("spec/Desk.tla"))[/^#{Regexp.escape(copy)}.*?(?=\n\n)/m] or flunk "no #{copy} in Desk.tla"
+    loose = allowed.sub("> 0", ">= 0").tap { |changed| refute_equal allowed, changed }
+    write("spec/Desk.tla", File.read(path("spec/Desk.tla")).sub(allowed, loose))
+
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla}) { connection("Desk", CIRCLE).check(path("spec")) }
+    # Passes is read beside it, and its own copy of what Desk does is compared too.
+    message = assert_no_answer(/Passes_UseRide_allowed is a copy of Passes!UseRide_allowed/) { connection("Passes", CIRCLE).check(path("spec")) }
+    assert_match(%r{spec/Desk\.tla:\d+:}, message)
+    # Exported again, the copy is written from the code. The other side was changed by hand, and the code says something else.
+    write("spec/Desk.tla", File.read(path("spec/Desk.tla")).sub(loose, allowed))
+    passes = File.read(path("spec/Passes.tla"))
+    opened = 'Desk_OpenTill_after(before, till_id) == before @@ (till_id :> [status |-> "open"])'
+    write("spec/Passes.tla", passes.sub(opened, opened.sub('"open"', '"closed"')).tap { |changed| refute_equal passes, changed })
+    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", changes: CIRCLE) }
+    assert_match(%r{\ADesk can't be exported, since a copy of what one spec says, in another one, says something else:\n  spec/Passes\.tla:\d+: Desk_OpenTill_after is a copy of Desk!OpenTill_after}, error.message)
+    assert_match(/\nNext: make the spec and the code say the same/, error.message)
+  end
+
+  def test_three_specs_in_a_circle
+    real_java
+    mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit", changes: THREE)
+    %w[Desk Passes Mall].each { |name| assert_nil connection(name, THREE).check(path("spec")), name }
+
+    assert_match(/Mall and Desk use each other/, mall.tla)
+    refute_match(/INSTANCE/, mall.tla)
+    assert_nil check(mall, steps: 3)
+    # Passes has its own copy of what Mall does, and Desk is between the two.
+    passes = File.read(path("spec/Passes.tla"))
+    ended = passes[/^Mall_EndVisit_after\(before, visit_id\) == .*$/] or flunk "no Mall_EndVisit_after in Passes.tla"
+    write("spec/Passes.tla", passes.sub(ended, ended.sub('"over"', '"open"')).tap { |changed| refute_equal passes, changed })
+
+    assert_no_answer(%r{spec/Passes\.tla:\d+: Mall_EndVisit_after is a copy of Mall!EndVisit_after, and says something else than Mall\.tla}) { connection("Mall", THREE).check(path("spec")) }
+  end
+
+  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes, with a limit that the .cfg makes small.
+  def test_a_spec_that_was_exported_before_the_one_it_copies
+    real_java
+    desk = exports("Desk::Till", changes: RICH)
+    exports("Passes::Pass", changes: RICH)
+
+    assert_empty desk.uses
+    assert_match(/^Passes_SellPass_keeps\(/, desk.tla)
+    assert_nil connection("Desk", RICH).check(path("spec"))
+    # Desk's copy runs with the small number of its own .cfg, and Passes with its own.
+    cfg = File.read(path("spec/Passes.cfg"))
+    write("spec/Passes.cfg", cfg.sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4").tap { |changed| refute_equal cfg, changed })
+
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and spec/Desk\.cfg puts 3 in the place of Limit_80 for it, where spec/Passes\.cfg puts 4 for Passes}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    write("spec/Desk.cfg", File.read(path("spec/Desk.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
+
+    assert_nil connection("Desk", RICH).check(path("spec"))
+  end
+end
