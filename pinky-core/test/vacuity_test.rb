@@ -134,6 +134,9 @@ class VacuityTest < Minitest::Test
 
     assert_nil Proof::Unknowns.new("state", fields).unreal(model, [differ])
     refute_nil Proof::Unknowns.new("state", fields).unreal(model, [alone])
+    # Nor is a text that isn't blank: the kinds of those are too large to try whole.
+    kept = Prover::Term.apply(:not, Prover::SymbolicText.stripped_away(characters))
+    assert_nil Proof::Unknowns.new("state", fields).unreal(model.merge(names[0][1] => 3), [kept])
   end
 
   def test_a_sound_module_has_no_finding
