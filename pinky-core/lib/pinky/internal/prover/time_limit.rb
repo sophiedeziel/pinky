@@ -27,8 +27,9 @@ module Pinky
         # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
         FIRST_PAUSE = 0.001
         LONGEST_PAUSE = 1.0
-        # In seconds, between two stops.
-        AGAIN = 1.0
+        # In seconds, between two stops. Long enough for the code's own cleanup: one that a second stop cuts short leaves no
+        # answer (Proof.noting_changes).
+        AGAIN = 10.0
         # Held while the hooks are off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
         LOCK = Mutex.new
         private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :AGAIN, :LOCK

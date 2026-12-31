@@ -100,8 +100,8 @@ class CheckStoppedCodeTest < Minitest::Test
   # The second stop comes in the middle of the cleanup. The module after it breaks its rule, unless `$off` was never put back.
   CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
   CUT = {
-    "a global that is put back after 2 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 2; $off = false",
-    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.1 }; " \
+    "a global that is put back after 12 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 12; $off = false",
+    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.4 }; " \
                                "File.write('marker', ''); $off = false"
   }.freeze
   AFTER = <<~'RUBY'
@@ -145,11 +145,14 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
+  # Also one of a few seconds: only one that takes longer than Pinky waits before a second stop leaves no answer.
   def test_a_short_cleanup_is_left_to_finish
-    out, status, = check("$off = true; begin; nil while true; ensure; $off = false; end", AFTER)
+    { "at once" => "$off = false", "after 4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 4; $off = false" }.each do |kind, code|
+      out, status, = check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER)
 
-    assert_equal 1, status&.exitstatus, out
-    refute_includes out, "had to be stopped more than once"
+      assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
+      refute_includes out, "had to be stopped more than once", kind
+    end
   end
 
   # What it wrote and how it ended, or nil when it had to be stopped.

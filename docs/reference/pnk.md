@@ -245,8 +245,8 @@ bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part
 
 ### Code that had to be stopped more than once
 
-Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that goes on
-after its stop, such as a cleanup that takes over a second, is stopped again. That may cut the cleanup short, and what is
+Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that is still
+running 10 seconds after its stop, such as a long cleanup, is stopped again. That may cut the cleanup short, and what is
 left behind, such as a global that wasn't put back, can change every answer after it. So the check then gives no answer:
 exit code 2, or 1 when a run broke a rule, and no contract is written.
 
