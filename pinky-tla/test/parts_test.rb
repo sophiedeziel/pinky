@@ -104,13 +104,14 @@ class PartsTest < Minitest::Test
 
   def compare(*, changes: {}, search: false, **)
     modules = app(APP, changes)
-    tries = tries(modules) if search
+    tries = tries(modules, search) if search
     Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Parts.of(spec(*, **), modules, folder: SPECS, solver:, tries:) }.to_h { |row| [row.name, row] }
   end
 
-  def tries(modules)
+  # `search` is true, or the bounds of the search.
+  def tries(modules, search)
     reached = Pinky::Internal::Proof::Reached.new
-    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, per_kind: 1)
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, per_kind: 1, **(search == true ? {} : search))
     TLA::Conformance::Tries.new(reached, Pinky::Internal::Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) })
   end
 
@@ -147,6 +148,58 @@ class PartsTest < Minitest::Test
 
     wrong = compare(changes: hidden.call(" + 1"), search: true).fetch("Board")
     assert_equal [:open, "Crossings::Board"], [wrong.status, wrong.run.steps.last.operation.to_s]
+  end
+
+  # The prover can't follow Board here, so each flow that has it is played whole too, by real calls (#182, PR 2): from what the search reached,
+  # and from states made from the rules. `more` is added to what Board stores, and depends on the state.
+  def hidden(more = "") = { "def decide(_sailing, input) = [Boarded.new(passengers: input.passengers)]" => "def decide(sailing, input) = [Boarded.new(passengers: input.passengers.digits.reverse.reduce(0) { |all, one| all * 10 + one }#{more})]" }
+
+  def test_a_flow_with_a_part_that_is_not_proved_is_compared_by_real_calls
+    found = compare(changes: hidden, search: { steps: 1 })
+
+    assert_equal [:searched, []], [found.fetch("Board").status, found.fetch("Board").reasons]
+    %w[BoardTwice BoardWithPass Fill].each do |name|
+      row = found.fetch(name)
+      assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
+      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
+      assert_equal 36, row.searched.made
+    end
+    # Where each part is done, no flow is played.
+    assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched
+  end
+
+  # Board, compared alone, starts only from the states that the search reached, where nobody is aboard. In BoardTwice, its second call
+  # starts from what the first one left, which a run of the search reaches.
+  def test_a_part_that_breaks_only_after_an_earlier_part_is_found_with_its_run
+    found = compare(changes: hidden(" + (sailing.aboard > 0 ? 1 : 0)"), search: { steps: 1 })
+
+    assert_equal :searched, found.fetch("Board").status
+    row = found.fetch("BoardTwice")
+    assert_equal :open, row.status
+    assert_equal "the state after isn't the spec's (line #{row.line})", row.reasons.first
+    assert_includes row.reasons, "its part Board is searched"
+    assert_equal ["Crossings::Schedule", "Crossings::BoardTwice"], row.run.steps.map { |step| step.operation.to_s }
+  end
+
+  # BoardWithPass boards once, so only a state made from the rules, with someone aboard already, shows it. No run of the search leads there.
+  def test_a_part_that_breaks_only_from_a_state_made_from_the_rules_names_that_state
+    row = compare(changes: hidden(" + (sailing.aboard > 0 ? 1 : 0)"), search: { steps: 1 }).fetch("BoardWithPass")
+
+    assert_equal [:open, nil], [row.status, row.run]
+    assert_match(/\Athe state after isn't the spec's \(line \d+\), from a state made from the rules that no run of the search reaches: Sailing capacity \d+, aboard [12]; Pass rides \d+, with /, row.reasons.first)
+  end
+
+  # tickoff's question on #435: a spec without a part's _keeps leaves what the part stores open. That part has a value that the export
+  # couldn't follow, so it is open, and so is every flow that has it: no flow reads searched, nor is played by real calls.
+  def test_a_part_that_leaves_a_value_open_keeps_its_flows_open
+    [false, { steps: 1 }].each do |search|
+      found = compare("Board_after__any", "Fill__any", "BoardWithPass__any", "BoardTwice__any", search:)
+      %w[BoardTwice BoardWithPass Fill].each do |name|
+        row = found.fetch(name)
+        assert_equal [:open, nil], [row.status, row.searched], name
+        assert_includes row.reasons, "its part Board is open"
+      end
+    end
   end
 
   # RFC 0016, "Flows": a flow has no code between its parts. When each part is done and gets what the code gives it, the flow reads
