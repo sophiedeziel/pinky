@@ -11,7 +11,7 @@ Only when all of these are true:
 3. Each reason that keeps the row open says that nobody can tell: the prover can't follow the code or the spec ("Pinky can't follow it: …"), or Z3 gives no answer.
 4. Nothing else keeps it open. A flow that changes a record in two parts (#182), a rule that can't be read, an operation that no call reaches: these stay open, and no call is made.
 
-Real calls are made only for the operations whose walk gave such a reason. An operation that the proof settled is not called again.
+Then real calls are made for every operation that the row is about: the one of a postcondition, or each operation that changes the record of a rule about a step. An operation that the proof settled is called too: that is simpler, and only adds calls that agree or show a break.
 
 ## What is compared, and from which states
 

@@ -98,7 +98,7 @@ class EnsuresTest < Minitest::Test
   # With `tries`, real calls from the states of a search of the app, with these bounds.
   def compare(*cases, changes: {}, tries: nil)
     modules = app(APP, changes)
-    given = tries && { tries: TLA::Conformance::Tries.new(*searched(modules, **tries)) }
+    given = tries ? { tries: TLA::Conformance::Tries.new(*searched(modules, **tries)) } : {}
     rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:, **given) }
     rows.select { |row| row.name.end_with?("_ensures") || row.name == "Step" }.to_h { |row| [row.name, row] }
   end
