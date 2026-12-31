@@ -11,10 +11,12 @@ module Pinky
       # and only then stops it.
       # The stop turns them on again as it arrives, before any more of the code runs: the code may rescue it, and then wait
       # for ever, start a thread or end the program, and Watch has to see that.
+      #
+      # Ctrl-C is stopped in the same way (#312): the signal's own Interrupt can land in a hook too.
       class TimeLimit
         # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
         class OutOfTime < Interrupt
-          def initialize = super("out of time")
+          def initialize(message = "out of time") = super
 
           # Ruby asks for it as it raises the error in the stopped thread, before any `rescue` or `ensure` there. The timer may
           # still be turning the hooks on, so this waits for it. Nothing in here may raise.
@@ -22,6 +24,11 @@ module Pinky
             LOCK.synchronize { nil } if LOCK.locked? && !LOCK.owned?
             super
           end
+        end
+
+        # Ctrl-C. It is held back and sent as OutOfTime is, and `run` lets it through.
+        class Interrupted < OutOfTime
+          def initialize = super("interrupted")
         end
 
         # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
@@ -32,9 +39,12 @@ module Pinky
         AGAIN = 10.0
         # Held while the hooks are off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
         LOCK = Mutex.new
-        private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :AGAIN, :LOCK
+        private_constant :OutOfTime, :Interrupted, :FIRST_PAUSE, :LONGEST_PAUSE, :AGAIN, :LOCK
 
         @stopped_again = false
+        @interrupted = false
+        # The one whose walk has its hooks on, or nil.
+        @hearing = nil
 
         # Whether any code in this process was stopped more than once. The second stop may have cut its cleanup short, so what
         # it leaves behind, such as a global that it didn't put back, can change every answer from then on.
@@ -47,8 +57,26 @@ module Pinky
         # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
         def self.held = Thread.handle_interrupt(OutOfTime => :never) { yield }
 
-        # Walks, with these hooks on.
-        def self.hearing(hooks, &walks) = (limit = here) ? limit.hearing(hooks, &walks) : walks.call
+        # Whether the person stopped the check, with Ctrl-C. Then it has no answer, even when the code rescued the stop.
+        def self.interrupted? = @interrupted
+
+        # For the handler of SIGINT, which takes no lock: stops the walk from another thread, as the timer does. Outside a
+        # walk, `held` keeps the stop until the hooks are off.
+        def self.interrupt
+          @interrupted = true
+          Thread.new do
+            limit = LOCK.synchronize { @hearing }
+            limit ? limit.__send__(:stop, Interrupted.new) : Thread.main.raise(Interrupted.new)
+          end
+        end
+
+        def self.listening = @hearing
+        def self.listening=(limit)
+          @hearing = limit
+        end
+
+        # Walks, with these hooks on. A walk without a time limit can still be stopped with Ctrl-C.
+        def self.hearing(hooks, &) = (here || new(Float::INFINITY)).hearing(hooks, &)
 
         # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before that
         # happens, so this waits until its hooks are on.
@@ -93,20 +121,30 @@ module Pinky
               Fiber[:pinky_time_limit] = outer
             end
           end
-        rescue OutOfTime
+        rescue OutOfTime => e
+          raise if e.is_a?(Interrupted)
+
           nil
         end
 
         def hearing(hooks)
-          LOCK.synchronize do
-            # The time ran out while they went on, so the timer left them on. The walk mustn't start.
-            raise OutOfTime if @late
+          outer = TimeLimit.listening
+          begin
+            LOCK.synchronize do
+              raise Interrupted if TimeLimit.interrupted?
+              # The time ran out while they went on, so the timer left them on. The walk mustn't start.
+              raise OutOfTime if @late
 
-            @hooks = hooks
+              @hooks = hooks
+              TimeLimit.listening = self
+            end
+            yield
+          ensure
+            LOCK.synchronize do
+              @hooks = []
+              TimeLimit.listening = outer
+            end
           end
-          yield
-        ensure
-          LOCK.synchronize { @hooks = [] }
         end
 
         private
@@ -115,12 +153,12 @@ module Pinky
         # once, before it has arrived, because the code may hold it back with a handle_interrupt that nobody can see from here.
         # With them off, a wait or a new thread would then keep the check from ever ending. So a stop that arrives late can
         # still land in a hook.
-        def stop
+        def stop(error = OutOfTime.new)
           LOCK.synchronize do
             @late = true
             @hooks.each(&:disable)
             wait { !Watch.hearing?(@code) }
-            @code.raise(OutOfTime.new)
+            @code.raise(error)
             @hooks.each(&:on)
           end
         end
