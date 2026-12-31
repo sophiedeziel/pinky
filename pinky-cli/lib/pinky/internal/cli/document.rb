@@ -68,8 +68,8 @@ module Pinky
         rescue Failure => e
           warn e.message
           failed(command, e.message)
-        rescue SystemExit
-          said = "The program was ended while pnk was running.\nNext: take exit and abort out of the app and its threads."
+        rescue SystemExit => e
+          said = CLI.ended(e)
           warn said
           failed(command, said)
         rescue Violation, StandardError, ScriptError, NoMemoryError, SystemStackError => e

@@ -35,6 +35,7 @@ class CheckTest < Minitest::Test
   FRESH = {
     test_nothing_the_app_does_decides_the_exit_code: "threads, at_exit, and how the program ends",
     test_code_that_ends_the_program_is_a_finding: "how the program ends, and a backtrace",
+    test_a_thread_that_ends_the_program_after_the_proofs_leaves_no_answer: "threads, and how the program ends",
     test_a_write_that_fails_changes_nothing_or_names_what_it_changed: "an environment of its own",
     test_there_is_no_answer_without_something_to_check: "an environment of its own",
     test_an_app_that_changes_folder_is_checked_all_the_same: "which files are loaded",
@@ -536,15 +537,17 @@ class CheckTest < Minitest::Test
   end
 
   def test_nothing_the_app_does_decides_the_exit_code
-    { "exit 0" => "exit 0", "exit 1" => "exit 1", "abort" => "abort" }.each do |name, ending|
+    # Those that Ruby can't catch are refused, and named: they once gave exit code 0 and no report (#319).
+    { "exit 0" => nil, "exit 1" => nil, "abort" => nil, "exit!(0)" => "exit!", "exec('true')" => "exec",
+      "Process.daemon" => "Process.daemon", "fork { }" => "fork" }.each do |ending, called|
       app, use = read("app.rb"), read(USE)
       # The thread ends the program while the search runs this guard.
       write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; #{ending} }\n")
       change(USE, GUARD, "$go << 1; sleep 0.001\n      #{GUARD}")
       out, err, code = check
 
-      assert_equal [2, ""], [code, out], name
-      assert_match(/The program was ended while pnk was running\.\nNext: /, err)
+      assert_equal [2, ""], [code, out], ending
+      assert_match(/\AThe program was ended while pnk was running#{": the app called #{Regexp.escape(called)}" if called}\.\nNext: /, err, ending)
       write("app.rb", app)
       write(USE, use)
     end
@@ -556,14 +559,37 @@ class CheckTest < Minitest::Test
     assert_code(1, /The check failed/)
   end
 
-  # A guard that ends the program is the app's bug, and the search shows the run.
+  # After the proofs, while pnk writes its files, the app's threads may still run. Here one ends the program while pnk makes its
+  # verdict: no check ends with exit code 0 and no report then either (#319).
+  def test_a_thread_that_ends_the_program_after_the_proofs_leaves_no_answer
+    app = read("app.rb")
+    after = "Pinky::Internal::CLI::Check::Verdict.prepend(Module.new { def initialize(...) = (super; $go << 1; sleep 1) })"
+    { "Process.daemon" => "Process.daemon", "exit!(0)" => "exit!" }.each do |ending, called|
+      write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; #{ending} }\n#{after}\n")
+      out, err, code = check
+
+      assert_equal [2, ""], [code, out], ending
+      assert_match(/\AThe program was ended while pnk was running: the app called #{Regexp.escape(called)}\.\nNext: /, err)
+    end
+    # The same thread, which waits for nothing that comes.
+    write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; exit!(0) }\n")
+    assert_code(0, /The check passed/)
+  end
+
+  # A guard that ends the program, or splits it in two, is the app's bug, and the search shows the run. Process.daemon once
+  # ended the check with exit code 0 and no report, and went on in the background (#319).
   def test_code_that_ends_the_program_is_a_finding
-    ["exit 0", "exit!(0)", "abort"].each do |ending|
+    { "exit 0" => "exit", "exit!(0)" => "exit!", "abort" => "exit", "exec('true')" => "exec", "Process.daemon" => "Process.daemon",
+      "Process.daemon(true, true)" => "Process.daemon", "fork { }" => "fork", "fork || exit!(0)" => "fork",
+      "IO.popen('-') { }" => "fork" }.each do |ending, said|
       whole = read(USE)
-      change(USE, GUARD, "#{ending} if input.rides == 2\n      #{GUARD}")
-      assert_code(1, /The code fails: Passes::UseRides/)
+      change(USE, GUARD, "(#{ending}) if input.rides == 2\n      #{GUARD}")
+      out = assert_code(1, /The code fails: Passes::UseRides/)
+      assert_match(/^  Passes::UseRides raised SystemExit: #{Regexp.escape(said)}\.$/, out, ending)
       write(USE, whole)
     end
+    # Nothing of it stays behind for the guard as it was.
+    assert_code(0, /The check passed/)
   end
 
   def test_a_search_that_stops_says_so_and_passes

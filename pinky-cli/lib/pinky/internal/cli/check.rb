@@ -72,6 +72,12 @@ module Pinky
           end
 
           load_app
+          # The app's threads may still run: none may end or split the program before the verdict either (#319).
+          Proof::Ending.refused { judged(name) }
+        end
+        private_class_method :judge
+
+        def self.judged(name)
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
@@ -96,7 +102,7 @@ module Pinky
           contracts&.update(verdict)
           verdict
         end
-        private_class_method :judge
+        private_class_method :judged
 
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = App.text(text).gsub("#{App.folder}/", "")

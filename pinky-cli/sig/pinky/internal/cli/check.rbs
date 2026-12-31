@@ -25,6 +25,7 @@ module Pinky
 
         def self.run: (Array[String] arguments) -> Integer
         private def self.judge: (Array[String] arguments) -> Verdict
+        private def self.judged: (String? name) -> Verdict
         def self.short: (String text) -> String
         def self.load_app: () -> void
         def self.listening: () { () -> Array[Checked] } -> Array[Checked]
