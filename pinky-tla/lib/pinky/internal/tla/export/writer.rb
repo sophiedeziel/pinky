@@ -6,7 +6,8 @@ module Pinky
       class Export
         # Puts the parts of a spec together, in the order that TLA+ needs: each name before it is used.
         class Writer
-          def initialize(slice, modules, code, bounds, used = [], notes = [])
+          def initialize(slice, modules, code, bounds, used = [], notes = [], read = nil)
+            @read = read
             @notes = notes
             @slice = slice
             @modules = modules
@@ -70,13 +71,19 @@ module Pinky
             write_next(own, others, outside.any?)
             invariants = @records.write_invariants + rules_of_others
             @scope.plain! if borrowed.any? { |one| one.type == "AnyId" }
-            config = Config.new(@scope, @records, own + others, any, @bounds)
+            config = Config.new(@scope, @records, own + others, any, @bounds, texts)
             tried = config.definitions
             cfg = config.text(invariants)
             Export.new(name: @name, tla: text(tried), cfg:, gaps: @scope.gaps, remarks: @scope.remarks, untried: config.left_out, notes: @notes, uses: @scope.used.each_value.map(&:file))
           end
 
           private
+
+          # In a spec with half of a flow, what is done with the texts of other modules, as this spec will say it.
+          def texts
+            read = @read
+            Texts.new(read.call(text([])), @modules) if read && @slice.flows.any? { |flow| flow.callable && !@slice.whole?(flow) }
+          end
 
           # Every operation that an action needs is written before the actions.
           def write_operations
