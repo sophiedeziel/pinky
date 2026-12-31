@@ -54,8 +54,8 @@ module Pinky
             input.freeze
           end
 
-          # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made with `with`, which reads nothing itself:
-          # the status goes along unread.
+          # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made
+          # with `with`.
           def self.noting(aggregate, state, seen)
             name = aggregate.machine&.name
             return state unless seen && name
@@ -71,7 +71,7 @@ module Pinky
               # escape: as for the reader.
               super(variable) # steep:ignore UnexpectedSuper
             end
-            # Its own read is the machine's: it reaches the status through Machine#status_of, from here.
+            # Its own read is the machine's: it reaches the status through Machine#status_of, from this file.
             copy.define_singleton_method(:with) do |**changes|
               # escape: as for the reader, and its copy is a state too.
               Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper, FallbackAny
@@ -247,7 +247,7 @@ module Pinky
           #
           # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
           # its status is read for the app's code: one of an earlier walk stops the walk, and all of them, as a kept number does.
-          # And a path on which no status is read so does the same in every combination, when the code is pure. Pinky's machine
+          # And a path on which no status is read does the same in every combination, when the code is pure. Pinky's machine
           # reads the status on every path of an effect, so its own reads don't count (#439): a status that decide or evolve
           # copied would answer for all of them.
           def explore(subjects, unknowns, combinations, limited, place, blind)
@@ -296,10 +296,10 @@ module Pinky
 
           # A path that ends them all when the code isn't pure, or nil: a path that read no status isn't the same in every
           # combination, with the same questions, answered the same, and the same end.
-          def changing(paths, read, count, place, blind)
+          def changing(paths, read, count, place, ending)
             blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
               found.reject { |_, seen| seen }.map do |path, _|
-                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, blind)]
+                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, ending)]
               end.tally
             end
             return if blind.size == count && blind.values.uniq.size < 2

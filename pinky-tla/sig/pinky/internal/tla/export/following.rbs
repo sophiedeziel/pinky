@@ -113,7 +113,7 @@ module Pinky
           # escape: as for follow.
           def explore: (Array[Subject] subjects, Array[Proof::Limited] unknowns, Array[statuses] combinations, bool limited, String place, ^(untyped) -> untyped blind) { (*untyped) -> top } -> Array[Array[Prover::Path]]
           # escape: as for follow.
-          def changing: (Array[Prover::Path] paths, Array[bool] read, Integer count, String place, ^(untyped) -> untyped blind) -> Prover::Path?
+          def changing: (Array[Prover::Path] paths, Array[bool] read, Integer count, String place, ^(untyped) -> untyped ending) -> Prover::Path?
           def for_the_app?: (Array[Thread::Backtrace::Location] frames) -> bool
           # escape: as for follow.
           def grow: (Array[Prover::Path] paths, Integer depth, String place, ^(untyped) -> tree result) -> tree
