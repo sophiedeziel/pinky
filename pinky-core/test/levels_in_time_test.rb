@@ -214,6 +214,121 @@ class LevelsInTimeTest < Minitest::Test
     assert_equal :searched, levels(notes(&threaded)).rules.first.level
   end
 
+  # A rule that rescues what stops it and tries again for ever (#175). Its sample runs in a child process, which is ended
+  # with SIGKILL, so the check goes on. The prover stops at the thread before the loop: a walk has no time limit. Its twin
+  # answers false for revision 0 instead. In a process of its own, so that a check that hangs fails the test.
+  def test_a_rule_that_retries_an_endless_loop_when_stopped_doesnt_hang_the_check
+    endless, twin = ["loop { }", "next n.revision.to_s != '0'"].map do |code|
+      Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", format(RETRIED, code)) do |input, output, running|
+        input.close
+        said = Thread.new { output.read }
+        Process.kill(:KILL, running.pid) unless running.join(120)
+        said.value
+      end
+    end
+
+    assert_match(/\A\[:searched, false, "Not proved: .* ran past the 0\.2 seconds/, endless)
+    assert_equal "[:proved, true, nil]\n", twin
+  end
+
+  RETRIED = <<~'RUBY'
+    require "pinky/internal/proof"
+    require "support/levels"
+    include LevelsHelp
+    vacuity = Pinky::Internal::Proof::Vacuity
+    vacuity.send(:remove_const, :GUARD_SECONDS)
+    vacuity.const_set(:GUARD_SECONDS, 0.2)
+    rule = levels(notes do |n|
+      if n.revision.to_s != "1"
+        Thread.new { }.join
+        %s
+      end
+      true
+    rescue Interrupt
+      retry
+    end).rules.first
+    p [rule.level, rule.pass?, rule.reason]
+  RUBY
+
+  # Rules that keep what they answer between calls (#194). Each holds in every state that can be. Stopped in the middle, it
+  # would keep a wrong answer for revision 0, and a later try would read it. A stopped try runs in a child process of its
+  # own, so what it kept stays there. Each twin keeps a right answer, in time, that is false for revision 0.
+  def test_a_rule_that_keeps_its_answers_is_not_proved_by_one_kept_from_a_stopped_try
+    validator = lambda do |stopped|
+      cache = {}
+      valid = lambda do |key|
+        sleep(1) if stopped && key == "0"
+        stopped || key != "0"
+      rescue Exception # rubocop:disable Lint/RescueException
+        false
+      end
+      proc { |n| cache.fetch(n.revision.to_s) { |key| cache[key] = valid.call(key) } }
+    end
+    table = lambda do |stopped|
+      rows = {}
+      build = lambda do
+        return unless rows.empty?
+
+        rows["-1"] = "-1"
+        sleep(1) if stopped
+        rows["0"] = stopped ? "0" : "zero"
+      end
+      proc { |n| %w[0 -1].include?(n.revision.to_s) ? build.call.then { rows[n.revision.to_s] == n.revision.to_s } : true }
+    end
+
+    { "a memoized validator that rescues Exception" => validator, "a table filled one row at a time" => table }.each do |way, rule|
+      kept, twin = [true, false].map { |stopped| with_guard_seconds(0.2) { levels(notes(&rule.call(stopped))).rules.first } }
+
+      assert_equal [:searched, false], [kept.level, kept.pass?], way
+      assert_equal [:proved, true], [twin.level, twin.pass?], "#{way}, twin"
+    end
+  end
+
+  # The same, when a guard that was stopped while Pinky asked whether it can refuse writes the cache that a rule reads.
+  def test_a_rule_is_not_proved_by_what_a_stopped_guard_left_in_a_cache
+    kept, twin = [[1, true], [0, false]].map do |seconds, answer|
+      cache = {}
+      reader = notes { |n| cache.fetch(n.revision.to_s, true) }
+      found = with_guard_seconds(0.3) { Pinky::Internal::Proof.run(guard_writing(cache, seconds, answer), reader).levels }
+      found.rules.find { |rule| rule.on == reader.const_get(:Note) }
+    end
+
+    assert_equal [:searched, false], [kept.level, kept.pass?]
+    assert_equal [:proved, true], [twin.level, twin.pass?], "twin"
+  end
+
+  # As rarely_refusing, with a guard that says in `cache` whether it ended, after `seconds`, and then what it answers.
+  def guard_writing(cache, seconds, answer)
+    Module.new do
+      extend Pinky::Module
+      exposes :write
+      written = const_set(:Written, Class.new(Pinky::Event) { field :times, Integer })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) {
+        field :times, Integer
+        evolve { creates(written) { |event| new(times: event.times) } }
+      })
+      const_set(:Write, Class.new(Pinky::Operation) {
+        creates note
+        emits written
+        input { field :times, Integer }
+        requires("not that many times", refusal: :too_many, next: "Ask for less.") do |input|
+          next true unless input.times == 123_456
+
+          done = false
+          begin
+            sleep(seconds)
+            done = answer
+          ensure
+            cache["0"] = done
+          end
+          false
+        end
+        ensures("the times are not that many", refusal: :too_many) { |made, _| made.times != 123_456 }
+        define_method(:decide) { |input| [written.new(times: input.times)] }
+      })
+    end
+  end
+
   # The same limit says whether a guard can refuse.
   def test_a_guard_is_not_shown_to_refuse_by_what_a_rule_says_after_the_time_ran_out
     { 0.6 => true, 0 => false }.each do |seconds, never_seen|
