@@ -162,12 +162,13 @@ every release is still a tag on `main`. It needs access to the repository. A rel
   RubyGems then asks for a one-time code at each push, yank and change of owners. Agents hold no key and never push.
 - **Each gemspec sets `metadata["rubygems_mfa_required"] = "true"`.** RubyGems then refuses a push from any owner without
   MFA, from that version on.
-- **The owner runs one task, `rake release`, on the tagged commit.** It stops unless the working tree is clean, `HEAD` is
+- **The owner runs one task, `rake publish`, on the tagged commit.** It stops unless the working tree is clean, `HEAD` is
   the tag `vX.Y.Z` on `main`, and the version is `X.Y.Z` with no `.dev`. It builds the three gems and pushes `pinky-core`
   first, then `pinky-tla`, then `pinky-cli`. So `gem install pinky-cli` never finds a `pinky-cli` whose `pinky-core` is
   missing. It skips a gem that RubyGems already has at that version, so it can be run again after a failed push.
+  It isn't called `release`, as Bundler's task of that name also tags and pushes to Git.
 - **The release steps (#32) become:** the maintainer prepares the release and tags it, as RFC 0001 says. The owner runs
-  `rake release`. Then, from an empty folder and without the repository, `gem install pinky-cli`, `pnk new todo` and the
+  `rake publish`. Then, from an empty folder and without the repository, `gem install pinky-cli`, `pnk new todo` and the
   new app's tests pass. Only then is the release announced.
 
 ### A broken release
