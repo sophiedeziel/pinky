@@ -57,8 +57,14 @@ class ExportCirclesTest < Minitest::Test
     # Passes is read beside it, and its own copy of what Desk does is compared too.
     message = assert_no_answer(/Passes_UseRide_allowed is a copy of Passes!UseRide_allowed/) { connection("Passes", CIRCLE).check(path("spec")) }
     assert_match(%r{spec/Desk\.tla:\d+:}, message)
+    # A part that Passes doesn't have can't be a copy of one, and a definition that isn't a part may be Desk's own.
+    write("spec/Desk.tla", File.read(path("spec/Desk.tla")).sub(loose, "#{allowed}\n\nPasses_Ghost_allowed(before, pass_id) == TRUE\n\nPasses_Note == 1"))
+
+    ghost = assert_no_answer(/Passes_Ghost_allowed is a copy of Passes!Ghost_allowed, and it has no Ghost_allowed: write it as Passes\.tla has it\./) do
+      connection("Desk", CIRCLE).check(path("spec"))
+    end
+    refute_match(/Passes_Note/, ghost)
     # Exported again, the copy is written from the code. The other side was changed by hand, and the code says something else.
-    write("spec/Desk.tla", File.read(path("spec/Desk.tla")).sub(loose, allowed))
     passes = File.read(path("spec/Passes.tla"))
     opened = 'Desk_OpenTill_after(before, till_id) == before @@ (till_id :> [status |-> "open"])'
     write("spec/Passes.tla", passes.sub(opened, opened.sub('"open"', '"closed"')).tap { |changed| refute_equal passes, changed })
