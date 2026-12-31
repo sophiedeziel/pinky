@@ -355,7 +355,7 @@ class PnkExportTest < Minitest::Test
       refute_includes err, "couldn't remove"
       # What this run left there is named, and only that.
       assert_equal files.include?("spec/Passes.tla"), err.include?("This run made spec/Passes.tla, and left it there.")
-      assert_equal files.include?("spec/Passes.tla"), err.include?("write both files elsewhere")
+      assert_equal files.include?("spec/Passes.tla"), err.include?("write both files in a folder")
       assert_equal 1, err.scan("Next: ").size
     ensure
       %w[spec moved].each { |one| FileUtils.rm_rf(path(one)) }
@@ -435,6 +435,33 @@ class PnkExportTest < Minitest::Test
       FileUtils.rm_r(path("tmp/spec3"))
     end
     assert_checked
+  end
+
+  # A folder that can't be searched may hold a spec, and one that can't be written takes none: neither is suggested, and the
+  # suggestion works as written (#366).
+  def test_the_next_step_names_no_folder_that_pnk_cannot_use
+    skip "root can look in and write every folder" if Process.uid.zero?
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    FileUtils.mkdir_p(path("tmp/spec"))
+    { "tmp/spec" => [0o600, 0o500], "tmp" => [0o600, 0o500] }.each do |locked, modes|
+      modes.each do |mode|
+        File.chmod(mode, path(locked))
+        err = assert_no_answer(%r{\Aspec/Passes\.tla exists already}, "export", "tla", "Passes::Pass")
+        File.chmod(0o755, path(locked))
+        suggested = err[/ --to (\S+)\.$/, 1]
+        assert_equal locked == "tmp" ? "new_spec" : "tmp/spec2", suggested, "#{locked} #{mode.to_s(8)}"
+        assert_match(/write one in a folder that has no spec of Passes and that pnk can write: /, err)
+        File.chmod(mode, path(locked))
+        assert_equal 0, pnk(*err[/pnk (export .*)\.$/, 1].split).last, "#{locked} #{mode.to_s(8)}"
+        File.chmod(0o755, path(locked))
+        FileUtils.rm_r(path(suggested))
+      ensure
+        File.chmod(0o755, path(locked))
+      end
+    end
+    # The twin: a folder that pnk can search and write, without a spec of Passes, is suggested.
+    err = assert_no_answer(/ --to tmp\/spec\.$/, "export", "tla", "Passes::Pass")
+    assert_equal 0, pnk(*err[/pnk (export .*)\.$/, 1].split).last
   end
 
   # Pinky loads every file under app/, so a spec there would stop the app from loading (found by chirp on #247).
