@@ -95,7 +95,7 @@ class SavedTest < Minitest::Test
   def test_a_result_that_pinky_did_not_write_is_unreadable
     file = save(spec)
     text = File.read(file)
-    ["", "{", "[]", text.sub('"format": 1', '"format": 2'), text.sub('"exit_code": 0', '"exit_code": 2'), text.sub('"Passes.tla"', '"../Passes.tla"'),
+    ["", "{", "[]", text.sub('"format": 1', '"format": 2'), text.sub('"exit_code": 0', '"exit_code": 2'), text.sub('"Passes.tla"', '"../Passes.tla"'), text.sub('"Passes.tla"', '"other/Passes.tla"'),
      text.sub(/"files": \{.*?\}/m, '"files": {}'), text.sub('"broken": []', '"broken": "none"')].each do |wrong|
       File.write(file, wrong)
       state = TLA::Saved.of(path("spec/Crossings.tla"), revision: REVISION)
