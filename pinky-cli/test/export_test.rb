@@ -159,21 +159,21 @@ class PnkExportTest < Minitest::Test
     end
   end
 
-  # Passes also changes a sailing now, so each of the two would need the other.
-  def test_a_spec_that_can_not_be_connected_yet_says_so
+  # Passes also changes a sailing now, so each of the two needs the other. TLA+ lets no two files use each other, so Crossings has its own copy of
+  # what it needs from Passes, and Pinky compares it with Passes.tla.
+  def test_two_modules_that_use_each_other
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
     FileUtils.mkdir_p(path("app/passes/flows"))
     File.write(path("app/passes/flows/use_and_board.rb"), "module Passes\n  class UseAndBoard < Pinky::Flow\n    part UseRides, rides: :passengers\n    part Crossings::Board\n  end\nend\n")
     File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :use_and_board, :issue"))
     File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::Module\n", "\\0  exposes :board, to: :flows\n"))
-    out, err, code = pnk("export", "tla", "Crossings::Sailing", env: no_java)
+    out, err, code = pnk("export", "tla", "Crossings::Sailing", java: true)
 
     assert_equal [0, ""], [code, err]
-    said = "NOT CONNECTED to spec/Passes.tla: Crossings uses Passes uses Crossings, and two specs can't use each other. " \
-           "Pinky can't work that out yet (#186), and refuses the connection until then."
+    said = "Crossings and Passes use each other, and TLA+ lets no two files use each other. So this file doesn't use spec/Passes.tla: " \
+           "it has its own copy of what it needs from there, and Pinky compares each copy with spec/Passes.tla."
     assert_includes out, said
-    assert_match(/won't be updated by itself\. Export it again into another folder/, out)
-    refute_match(/It uses/, out)
+    refute_match(/NOT CONNECTED|It uses/, out)
     top = File.read(path("spec/Crossings.tla"))[/\A.*?(?=^EXTENDS)/m].gsub(/\n\\\* /, " ")
     assert_includes top, said
     refute_match(/INSTANCE/, File.read(path("spec/Crossings.tla")))
