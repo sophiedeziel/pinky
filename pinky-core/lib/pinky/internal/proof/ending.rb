@@ -22,16 +22,16 @@ module Pinky
 
         # During a walk they are called for real, and Watch stops the walk before they do anything. An error could be rescued.
         def self.watched
-          was = Fiber[:pinky_walk] ? true : nil
+          was = Fiber[:pinky_walking] ? true : nil
           begin
-            Fiber[:pinky_walk] = true
+            Fiber[:pinky_walking] = true
             yield
           ensure
-            Fiber[:pinky_walk] = was
+            Fiber[:pinky_walking] = was
           end
         end
 
-        def self.refused? = @refused && !Fiber[:pinky_walk]
+        def self.refused? = @refused && !Fiber[:pinky_walking]
 
         # What SystemExit says for each, and what the program says when one ended it from a thread.
         CALLS = %w[exit! exec Process.daemon fork].freeze
