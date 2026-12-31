@@ -572,10 +572,13 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
-- **Code that keeps something between calls is `NotFollowed`.** A guard or a rule that keeps a state, a number or a
-  status for its next call, and answers from it, is marked so. Pinky can't notice it in `decide` or `evolve` when the
-  kept thing is a status that the code copied, such as `$last ||= box.status`. The spec then says what the first call
-  did, for every call. Keep nothing between calls there.
+- **Code that keeps something between calls is `NotFollowed`.** A guard, a rule, `decide` or `evolve` that keeps a
+  state, a number or a status for its next call, and answers from it, is marked so. This counts a status that the code
+  copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`. Pinky can't notice a status
+  that the code read from a copy made with `dup`, or through Ruby's other ways around the reader. Keep nothing between
+  calls there.
+- **An aggregate with its own reader of the status has its effects `NotFollowed`.** The reader runs each time Pinky's
+  machine reads the status, so Pinky can't tell what it keeps. Use the reader that `machine` gives.
 - **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
   `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
   file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of
