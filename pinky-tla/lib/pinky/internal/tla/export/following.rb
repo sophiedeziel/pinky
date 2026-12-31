@@ -54,16 +54,29 @@ module Pinky
             input.freeze
           end
 
-          # A copy of the state whose status, once read, calls `seen`.
+          # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made with `with`, which reads nothing itself:
+          # the status goes along unread.
           def self.noting(aggregate, state, seen)
             name = aggregate.machine&.name
             return state unless seen && name
 
+            copying = false
             copy = state.dup
             copy.define_singleton_method(name) do
-              seen.call
+              seen.call unless copying
               # escape: the aggregate's own reader, which Steep doesn't see from a block. Watch stops a walk that binds a method.
               super() # steep:ignore UnexpectedSuper
+            end
+            copy.define_singleton_method(:instance_variable_get) do |variable|
+              seen.call if variable.to_s == "@#{name}"
+              super(variable)
+            end
+            copy.define_singleton_method(:with) do |**changes|
+              copying = true
+              # escape: as for the reader.
+              Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper
+            ensure
+              copying = false
             end
             copy.freeze
           end
@@ -174,13 +187,16 @@ module Pinky
           # followed. It simplifies nothing: a rule that says the same as a limit would come back as TRUE, and be lost for
           # whoever changes the limit in the spec. With `limited`, the code only gets values within the limits. An effect needs
           # it: evolve looks at the limits of every field again.
-          def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, &code)
+          #
+          # `blind` turns what the block gives into what a path that reads no status must end with in every combination. An
+          # effect leaves out the status after, which Pinky's machine moves.
+          def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, blind: result, &code)
             gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) }.first
             many = too_many(subjects, place)
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
             unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
-            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, place, result, &watched) }
+            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, place, blind, &watched) }
             limits = unknowns.flat_map(&:limits)
             trees = combinations.zip(found).to_h do |statuses, paths|
               tree = gap ? unfollowed(gap, place) : grow(paths.to_a, 0, place, result)
@@ -231,9 +247,11 @@ module Pinky
           # unknown number says which combination a walk is about, and its first questions settle it.
           #
           # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
-          # its status is read: one of an earlier walk stops the walk, and all of them, as a kept number does. And a path that
-          # reads no status does the same in every combination, when the code is pure.
-          def explore(subjects, unknowns, combinations, limited, place, result)
+          # the app's code reads its status: one of an earlier walk stops the walk, and all of them, as a kept number does. And a
+          # path on which the app's code reads no status does the same in every combination, when the code is pure. Pinky's
+          # machine reads the status on every path of an effect, so its reads don't count (#439): a status that decide or evolve
+          # copied would answer for all of them.
+          def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
             exploring = true
@@ -246,7 +264,7 @@ module Pinky
               next OUTSIDE if limited && !subjects.each_with_index.all? { |subject, at| subject.within?(values.fetch(at)) }
 
               seen = lambda do
-                next unless exploring
+                next unless exploring && app_reads?(caller_locations(2).to_a)
 
                 read[walk] = true
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
@@ -258,7 +276,7 @@ module Pinky
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
             stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
             stopped ||= paths.last if paths.size > MAX_PATHS
-            stopped ||= changing(paths, read, combinations.size, place, result)
+            stopped ||= changing(paths, read, combinations.size, place, blind)
             return combinations.map { [stopped.with(conditions: [])] } if stopped
 
             settled = paths.group_by { |path| Following.settled(path.conditions, 0...combinations.size) }
@@ -267,12 +285,18 @@ module Pinky
             end
           end
 
+          # Whether the app's code read the status, from these frames of the walk. The frames before the walk was started don't
+          # count: `pnk` may be run from the app's folder.
+          def app_reads?(frames)
+            frames.take_while { |frame| frame.path != __FILE__ }.any? { |frame| Layout.utf8(frame.absolute_path || frame.path.to_s).start_with?("#{@folder}/") }
+          end
+
           # A path that ends them all when the code isn't pure, or nil: a path that read no status isn't the same in every
           # combination, with the same questions, answered the same, and the same end.
-          def changing(paths, read, count, place, result)
+          def changing(paths, read, count, place, blind)
             blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
               found.reject { |_, seen| seen }.map do |path, _|
-                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, result)]
+                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, blind)]
               end.tally
             end
             return if blind.size == count && blind.values.uniq.size < 2
