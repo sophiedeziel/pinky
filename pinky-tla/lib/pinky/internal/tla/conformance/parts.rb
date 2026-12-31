@@ -16,7 +16,7 @@ module Pinky
           NAMED = /\A(.+)_(?:allowed|after)\z/
           private_constant :FLOW, :NAMED
 
-          # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186). Half of another module's flow is compared only with
+          # Raises NoAnswer as Calls does, and for requirements that use another module's spec. Half of another module's flow is compared only with
           # `reader`, the Reader that read the spec: without one, it is refused.
           def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
             connection = Connection.new(spec, modules, reader:)

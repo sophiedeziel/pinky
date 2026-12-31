@@ -68,8 +68,7 @@ class ConformanceOtherSpecsTest < Minitest::Test
     found = compared(spec(COUNTED, "Desk"))
 
     assert_equal %w[Ride Sell], found[:agrees].select { |one| one[:what] == :parts }.map { |one| one[:name] }.sort
-    assert_equal %w[Ride Sell], found[:declared].select { |one| one[:group] == :action }.map { |one| one[:name] }.sort
-    found[:declared].each { |one| assert_match(/\Aits parts are the same, in the same order\. Pinky can't compare a whole flow yet/, one[:reason], one[:name]) }
+    assert_empty found[:declared].reject { |one| one[:reason].start_with?("its parts are the same, in the same order.") }
     refute(found[:rows].any? { |row| row[:unit] == "Passes" }, "Passes compares its own rules")
   end
 

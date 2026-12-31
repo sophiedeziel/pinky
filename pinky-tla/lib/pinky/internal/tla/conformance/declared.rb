@@ -21,8 +21,9 @@ module Pinky
           # @implements Declared
 
           # `modules` are all those of the app, and `folder` is where its specs are. Raises NoAnswer for a spec that connects in another way
-          # than Pinky works out, one that uses another module's (#186), and an input whose ASSUME gives another type than the code. Without `reader`,
-          # the Reader that read the spec, half of another module's flow is refused too.
+          # than Pinky works out, requirements that use another module's spec, and an input whose ASSUME gives another type than the code. Without
+          # `reader`, the Reader that read the spec, half of another module's flow is refused too. What another spec has is compared there: `uncompared`
+          # names each of its rules and actions that read what this spec gives as empty.
           def self.of(spec, modules, folder:, reader: nil) = Declared::Comparison.new(spec, modules, folder, reader).declared
         end
 

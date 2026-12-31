@@ -102,6 +102,7 @@ module Pinky
           def others
             @others ||= begin
               whole = @whole = Connection::Expansion.new(@spec)
+              # escape: an empty hash doesn't say what it will hold.
               found = Hash.new.compare_by_identity #: Hash[Spec::Unit, Connection::Expansion::Place]
               places = @text.modules.select { |unit| @text.own?(unit) }.map { |unit| whole.root.with(unit:) }
               places.each do |place|
@@ -127,7 +128,7 @@ module Pinky
             read = place.instance&.of == place.unit.name && !FIXED.key?(definition.name) && definition.name != "Spec" && shape(definition).empty? && !value
             missing = read ? whole.missing(whole.of(definition.body, place.with(names: definition.parameters.to_h { |name| [name, whole.number(:taken, name)] }))) : Array.new
             reason = "it reads #{missing.join(", ")}, which #{@spec.name}.tla gives as empty, so #{@spec.name}.tla doesn't check it" if missing.any?
-            Item.new(unit: place.unit.name, name: definition.name, line: definition.line, meaning: definition.comment, uses: [:other].freeze, marks: [].freeze, reason:)
+            Item.new(unit: place.unit.name, name: definition.name, line: definition.line, meaning: definition.comment, uses: [:other].freeze, marks: Array.new.freeze, reason:)
           end
 
           # They say what must be true, and never how (RFC 0016, "Three layers").

@@ -13,6 +13,8 @@ module Pinky
           @text: Text
           @fixed: Hash[Spec::Definition, purpose]
           @called: Hash[Spec::Definition, bool]?
+          @others: Hash[Spec::Unit, Connection::Expansion::Place]?
+          @whole: Connection::Expansion?
 
           def initialize: (Spec spec) -> void
           def items: () -> Array[Item]
@@ -26,6 +28,8 @@ module Pinky
           def refuse: (Spec::Unit unit, Integer line, String problem, String next_step) -> bot
           def requirements: () -> String
           def refuse_other_specs: () -> void
+          def others: () -> Hash[Spec::Unit, Connection::Expansion::Place]
+          def other: (Spec::Definition definition, Connection::Expansion::Place place) -> Item
           def refuse_actions_in_requirements: () -> void
           def check_spec: () -> void
           def conditions: (Spec::Expression body) -> Array[Spec::Expression]
