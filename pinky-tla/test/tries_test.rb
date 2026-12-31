@@ -31,6 +31,7 @@ class TriesTest < Minitest::Test
     # A refused call is tried, and isn't counted as compared (#421).
     assert_operator found.searched.compared, :<, found.searched.tried
     assert_operator found.searched.compared, :>, 0
+    assert_includes found.searched.words, ", and #{found.searched.compared} of them got through and were compared, "
     assert_match(/\A(\d+) of \1 calls tried, and [\d,]+ of them got through and were compared, from the states of a search: searched up to 3 steps, with 1 of each kind/,
                  found.searched.words)
     assert_nil found.run
