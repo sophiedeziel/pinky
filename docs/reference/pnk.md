@@ -253,8 +253,9 @@ exit code 2, or 1 when a run broke a rule, and no contract is written.
 **What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out. Keep
 cleanup short, and don't rescue `Interrupt`.
 
-**What this doesn't see:** a first stop that comes in the middle of a cleanup cuts it short too, and the check still
-answers.
+**What this doesn't see:** code that is stopped only once can leave something behind too, for example when the stop comes
+in the middle of its cleanup. The check still answers then, and can pass an app that breaks a rule
+([#398](https://github.com/sophiedeziel/pinky/issues/398)).
 
 ### A file read while the check runs
 
