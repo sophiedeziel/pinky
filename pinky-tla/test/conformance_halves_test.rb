@@ -13,6 +13,7 @@ class ConformanceHalvesTest < Minitest::Test
   include Half
 
   Conformance = Pinky::Internal::TLA::Conformance
+  SAME = "each part here gets what the code gives it"
   LEFT_OPEN = "only half of it is here: what Mall::EndVisit answers or refuses is left open, so a part here can look broken where the whole flow would refuse first"
   # Nothing in the code refuses the code 2 any more, so Leave breaks the rule.
   NOTHING_REFUSES = { **MARKED, "input.code <= 1 }" => "input.code <= 2 }" }.freeze
@@ -40,7 +41,7 @@ class ConformanceHalvesTest < Minitest::Test
       half = rows.fetch("Mall_Leave")
 
       assert_equal :open, half.status
-      assert_equal [LEFT_OPEN, "its part MarkTill is open"], half.reasons.drop(1)
+      assert_equal [SAME, LEFT_OPEN, "its part MarkTill is open"], half.reasons
       assert_equal :open, rows.fetch("MarkTill").status
       assert_match(/broke the rule "a till is never spoilt"/, rows.fetch("MarkTill").reasons.join)
     end
@@ -54,13 +55,13 @@ class ConformanceHalvesTest < Minitest::Test
 
     assert_equal :done, right.fetch("MarkTill").status
     assert_equal :open, right.fetch("Mall_Leave").status, "a half is never done"
-    assert_equal [LEFT_OPEN, "its part MarkTill is done"], right.fetch("Mall_Leave").reasons.drop(1)
+    assert_equal [SAME, LEFT_OPEN, "its part MarkTill is done"], right.fetch("Mall_Leave").reasons
 
     wrong = parts(ANY_CODE, { "Desk.tla" => { "MarkTill_allowed(before, till_id, code) ==\n  /\\ not_found:: till_id \\in DOMAIN before\n  /\\ closed:: before[till_id].status \\in {\"open\"}" =>
                                                 "MarkTill_allowed(before, till_id, code) ==\n  /\\ not_found:: till_id \\in DOMAIN before" } })
 
     assert_equal :open, wrong.fetch("MarkTill").status
-    assert_equal [LEFT_OPEN, "its part MarkTill is open"], wrong.fetch("Mall_Leave").reasons.drop(1)
+    assert_equal [SAME, LEFT_OPEN, "its part MarkTill is open"], wrong.fetch("Mall_Leave").reasons
   end
 
   # A half that says something else than the export is refused, as Connection refuses it, and so is any half without a reader to compare it.

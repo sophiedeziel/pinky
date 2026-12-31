@@ -107,6 +107,16 @@ class VacuityTest < Minitest::Test
     assert_empty findings(rules: two)
   end
 
+  # A rule that a blank text breaks only beside one balance: the NUL with 7 (#418). Leaving out a kind keeps the model's
+  # integers, but a condition about the characters of a text names only its length and its number, so no other integer can
+  # make a text of the kind answer. Its twin, which no balance lets a blank character break, protects nothing.
+  def test_a_rule_that_a_blank_text_breaks_beside_one_integer_is_not_found
+    beside = { ONE_BLANK => proc { |a| STRIPPED.call(a) || a.name.match?(SPACES) || a.balance != 7 } }
+    assert_empty findings(rules: beside)
+    twin = { ONE_BLANK => proc { |a| STRIPPED.call(a) || a.name == "\0" || a.name.match?(SPACES) || a.balance != 7 } }
+    assert_shown :always_true, ONE_BLANK, rules: twin
+  end
+
   # What is left out as a kind with no real text must be every real text of it: a blank text is made of the seven
   # characters that `strip` takes (UnicodeTranslationTest), and the others here stand for every one it leaves.
   def test_every_text_of_a_small_blank_kind_is_tried

@@ -7,6 +7,7 @@ module Pinky
       # another one, and `fork` splits it in two (#319). A check would stop without a word, and look like a pass. While Pinky
       # tries the app's code, each raises SystemExit, as `exit` does, in every thread: one that the app started while it loaded
       # too. Only a check loads this. pnk check refuses them from before the app loads until the program ends (#415).
+      # Pinky's own `fork` and end pass (Prover::TimeLimit).
       module Ending
         @refused = false
 
@@ -36,7 +37,7 @@ module Pinky
           end
         end
 
-        def self.refused? = @refused && !Fiber[:pinky_walking]
+        def self.refused? = @refused && !Fiber[:pinky_walking] && !Prover::TimeLimit.own?
 
         # Its status is 2, no answer (RFC 0008), should it end the program: on Ruby 4, one raised in trap(:EXIT) does, after the
         # report (#415).

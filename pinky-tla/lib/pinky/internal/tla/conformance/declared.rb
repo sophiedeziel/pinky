@@ -14,7 +14,7 @@ module Pinky
         # says nothing of what a call does.
         #
         #   declared = TLA::Conformance::Declared.of(spec, modules, folder: "spec")
-        #   declared.rows       # what differs, and every flow
+        #   declared.rows       # what differs
         #   declared.compared   # what agrees
         #   declared.uncompared # what Pinky leaves out, each with the reason
         Declared = Data.define(:rows, :compared, :uncompared) do
@@ -41,10 +41,9 @@ module Pinky
 
           # Finds them.
           class Comparison
-            FLOW = "Pinky can't compare a whole flow yet (#182), nor what each part is given"
             # What is compared here, whole.
             READ = %i[start records operations].freeze
-            private_constant :FLOW, :READ
+            private_constant :READ
 
             def initialize(spec, modules, folder, reader = nil)
               @asked = Connection.new(spec, modules, reader:).asked(folder) # First: nothing here says anything of a filter in Next.
@@ -249,8 +248,7 @@ module Pinky
               machine.refusal_for(operation.emits.fetch(0)).first.name if machine && operation.verb == :changes
             end
 
-            # RFC 0016, "Conformance": the same parts as its action, in the same order. A row that agrees stays open, since the flow is only
-            # played by the search.
+            # RFC 0016, "Conformance": the same parts as its action, in the same order. What each part is given is Parts' to compare, with the flow's row.
             def parts(name, action, found)
               ours = here(found).map(&:operation)
               asks, others = asks(action.body).partition { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
@@ -265,8 +263,6 @@ module Pinky
 
               agrees(:parts, name, action.line)
               here(found).each { |part| answered(part) if @text.find(@root, "#{@code.called(part.operation)}_allowed") } # Another spec compares its own parts.
-              left = found.parts.map(&:operation) - ours
-              row(:action, name, :open, "its parts are the same, in the same order#{", except #{listed(left.map { |one| @code.called(one) })}, whose records the spec doesn't have" if left.any?}. #{FLOW}", action.line)
             end
 
             # The parts that the new value of a variable rests on, through the names of its LETs. One whose records are only read for what

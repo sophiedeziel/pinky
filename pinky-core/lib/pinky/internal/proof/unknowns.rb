@@ -68,7 +68,8 @@ module Pinky
         # by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may answer with one that none has:
         # a blank text of one character that is neither a space nor the NUL (#173).
         # Only a text that the code compared with no other one is looked at, and only a kind that is empty, or small enough
-        # to try whole: so a text that would answer is never left out.
+        # to try whole: so a text that would answer is never left out. The model's other integers stay as they are: a condition
+        # about the characters of a text comes from SymbolicText, which names only its length and its number in it (#418).
         def unreal(model, conditions)
           @characters.each_value do |characters|
             length = model.fetch(length_of(characters))
@@ -93,6 +94,22 @@ module Pinky
 
         # Whether the unknowns of the model are those of `state`.
         def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
+
+        # For the name of each text of these values, a condition that leaves it out: by its length and its characters, or
+        # by its length alone when it is empty, since the number of an empty text says nothing.
+        def other_texts(values)
+          @characters.filter_map do |field, characters|
+            text = values.fetch(field.name)
+            next unless text.is_a?(String)
+
+            same = Prover::Term.apply(:"=", Prover::Term::Unknown.new(length_of(characters)), Prover::Term::Constant.new(text.length))
+            unless text.empty?
+              number = Prover::Term.apply(:"=", Prover::Term::Unknown.new(characters), Prover::Term::Constant.new(Prover::SymbolicText.number(text)))
+              same = Prover::Term.apply(:and, same, number)
+            end
+            [field.name, Prover::Term.apply(:not, same)]
+          end.to_h
+        end
 
         # Says that every text is short enough to be made.
         def short(longest = LONGEST)
@@ -183,7 +200,9 @@ module Pinky
         # The texts of this length that can be made, one kind after another: made of one character, blank ones first when the
         # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
         # another, without a NUL or with one. Those after a NUL come first when the number leaves 1, which asks for them.
-        # The texts of one kind answer alike to all but which known ones they are.
+        # The texts of one kind answer alike to all but which known ones they are. Those come first, as the ones a person
+        # is likely to meet. Of one character, they are every text of each kind but the letters. Of more, every text of each
+        # kind but the letters comes after them (#196): a code that lists every text of the first ones still gets another.
         def kinds(length, number)
           blank = [SPACE, [NUL]]
           other = [LETTERS, WIDE_SPACE]
@@ -194,7 +213,31 @@ module Pinky
           mixed = [SPACE.permutation(2).to_a, SPACE.product([NUL]) + [NUL].product(SPACE)].map do |pairs|
             pairs.lazy.map { |pair| pair.fetch(0) + pair.fetch(1) * (length - 1) }
           end
-          number.abs % 3 == 1 ? [between, *made, *mixed] : [*made, between, *mixed]
+          (number.abs % 3 == 1 ? [between, *made, *mixed] : [*made, between, *mixed]) + whole(length, number)
+        end
+
+        # Every text of this length of each kind that the number tells apart, but those with a letter, of which LETTERS make
+        # enough: blank ones without a NUL and with one, spaces with a wide one, and those spaces after a NUL or before
+        # one, which `strip` takes. Blank ones first when the number says blank. Lazy, so that a long text costs only the
+        # texts that are tried.
+        def whole(length, number)
+          blank = [blank(length, 2), blank(length, 1)]
+          wide = wide(length)
+          shorter = wide(length - 1)
+          beside = [shorter.map { |spaces| NUL + spaces }, shorter.map { |spaces| spaces + NUL }]
+          number.negative? ? [*blank, wide, *beside] : [wide, *beside, *blank]
+        end
+
+        # The blank texts of this length that the size of their number leaves `left` for: 2 without a NUL, 1 with one.
+        def blank(length, left)
+          return SPACE.repeated_permutation(length).lazy.map(&:join) if left == 2
+
+          [*SPACE, NUL].repeated_permutation(length).lazy.select { |characters| characters.include?(NUL) }.map(&:join)
+        end
+
+        # The texts of this length made only of spaces, with at least one that `strip` leaves.
+        def wide(length)
+          [*WIDE_SPACE, *SPACE].repeated_permutation(length).lazy.select { |characters| characters.intersect?(WIDE_SPACE) }.map(&:join)
         end
 
         def about?(term, name)
@@ -232,12 +275,7 @@ module Pinky
           return unless number.negative? && length <= SMALL_KIND
 
           left = number.abs % 3
-          return [] if left.zero?
-
-          spaces = SPACE.repeated_permutation(length).map(&:join)
-          return spaces if left == 2
-
-          [*SPACE, NUL].repeated_permutation(length).map(&:join).select { |text| text.include?(NUL) }
+          left.zero? ? [] : blank(length, left).to_a
         end
 
         def not_of_kind(length_name, characters, length, number)

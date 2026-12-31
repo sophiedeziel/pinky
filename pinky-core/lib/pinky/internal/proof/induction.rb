@@ -21,6 +21,9 @@ module Pinky
         # 1,000 take about 0.3 s, and one error is looked for again for each of 20 rules. All 200,000 took 76 s for one rule.
         FURTHER = 1_000
 
+        # How many inputs a flow's runs are played with, when an earlier part refuses the first ones (#196).
+        AGAIN = 3
+
         def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
@@ -145,13 +148,53 @@ module Pinky
         # Another part, or a rule of the flow, may raise the same error in the operation's place (#169). Then a run in which the
         # operation raises it is looked for further, in at most FURTHER runs. Without one, the first run stays the finding,
         # since it does go wrong, and says where, and whether a run was left untried.
+        #
+        # A part before the operation may refuse what was made for it, where another text would get through (#196). So
+        # when no run goes wrong, Z3 is asked again without every text of that input at once, AGAIN times at most. A run
+        # may need one text kept and another one changed (#437). So then, for each text in turn, Z3 is asked again
+        # without that text alone, starting from the first input, AGAIN times at most too.
         def through_a_flow(path)
           return if calling_flows.empty?
 
-          answer = ask(path, *short)
-          return unless answer.is_a?(Prover::Satisfiable)
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          first = nil #: values?
+          finding = again(path, []) do |found|
+            first ||= found
+            @input.other_texts(found).values
+          end
+          return finding if finding || first.nil?
 
-          found = @input.plain(answer.model, [], path.conditions)
+          texts = @input.other_texts(first)
+          return if texts.size < 2
+
+          texts.each do |name, without|
+            one = again(path, [without]) { |found| [@input.other_texts(found).fetch(name)] }
+            return one if one
+          end
+          nil
+        end
+
+        # A finding of the flows with an input that Z3 finds without `others`, or nil. When no run goes wrong, the block
+        # says what the next input leaves out too.
+        def again(path, others)
+          AGAIN.times do
+            answer = ask(path, *short, *others)
+            return unless answer.is_a?(Prover::Satisfiable)
+
+            found = @input.plain(answer.model, [], path.conditions + others)
+            finding = flow_finding(found)
+            return finding if finding
+
+            more = yield(found)
+            return if more.empty?
+
+            others += more
+          end
+          nil
+        end
+
+        # What the runs of the flows show with this input for the operation, or nil when none of them goes wrong.
+        def flow_finding(found)
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
           first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|

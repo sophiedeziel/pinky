@@ -60,7 +60,7 @@ module Pinky
       # state reachable in that many steps, with the inputs that were tried, was checked (RFC 0012, "A search that stops").
       # `values` says which integers it tried (RFC 0017): a search with field limits only never reads like one with samples.
       # `inputs` is the most inputs of one call that it tried, and `left_out` the calls that had more, each with how many
-      # (RFC 0023).
+      # (RFC 0023). A count is nil where it isn't known, as in a contract file, which records which calls had more but not how many.
       Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered, :values, :inputs, :left_out) do
         # @implements Search
 
@@ -85,9 +85,9 @@ module Pinky
 
         # The call that had the most inputs, and how many others were tried in part.
         def some_inputs
-          called, count = left_out.max_by { |_, inputs| inputs }
+          called, count = left_out.max_by { |_, inputs| inputs.to_i }
           others = left_out.size - 1
-          "and #{Levels.grouped(inputs)} of the #{Levels.grouped(count.to_i)} inputs of #{called}" \
+          "and #{Levels.grouped(inputs)} of the #{"#{Levels.grouped(count)} " if count}inputs of #{called}" \
             "#{" (#{Levels.counted(others, "other call")} #{others == 1 ? "was" : "were"} tried in part too)" if others.positive?}"
         end
       end

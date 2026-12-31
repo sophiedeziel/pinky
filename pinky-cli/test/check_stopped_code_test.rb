@@ -11,9 +11,6 @@ require "tmpdir"
 class CheckStoppedCodeTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
-  # A second stop after half a second, and not after 10 (support/stops_sooner.rb).
-  SOONER = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "-r#{__dir__}/support/stops_sooner",
-            "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
   # In seconds. Only a check that hangs comes near it.
   LONGEST = 180
   STOPPED = {
@@ -100,7 +97,8 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
-  # With a second stop after half a second, it comes in the middle of the cleanup. The module after it breaks its rule, unless `$off` was never put back.
+  # The code runs in a child process, which is ended in the middle of its cleanup (#398). The module after it breaks its rule,
+  # unless `$off` leaked out of the child.
   CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
   CUT = {
     "a global that is put back after 3 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 3; $off = false",
@@ -137,33 +135,64 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   RUBY
 
-  def test_a_check_whose_cleanup_was_cut_short_has_no_answer
-    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER, pnk: SOONER) }] }.each do |kind, running|
+  def test_code_whose_cleanup_was_cut_short_leaves_nothing_behind
+    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER) }] }.each do |kind, running|
       out, status, contracts = running.value
 
-      assert_equal 2, status&.exitstatus, "#{kind}: #{out}"
-      assert_includes out, "had to be stopped more than once", kind
-      refute_includes out, "The check passed", kind
+      assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
+      assert_includes out, "A rule breaks", kind
       assert_empty contracts, kind
     end
   end
 
-  # Only one that takes longer than the 10 seconds that Pinky waits before a second stop leaves no answer.
-  def test_a_short_cleanup_is_left_to_finish
+  # A cleanup that would finish changes nothing either.
+  def test_a_short_cleanup_leaves_nothing_behind
     { "at once" => "$off = false", "after 4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 4; $off = false" }.each do |kind, code|
       out, status, = check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER)
 
       assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
-      refute_includes out, "had to be stopped more than once", kind
+      assert_includes out, "A rule breaks", kind
+    end
+  end
+
+  # The rows of #398: what the stopped code leaves behind in memory stays in its child process, so the module after it is
+  # still seen to break its rule. Each twin has a module after it that keeps its rule, and passes.
+  LEFT = {
+    "a global, then a loop" => "$off = true; nil while true; $off = false",
+    "a cleanup that would put the global back" => "$off = true; begin; nil; ensure; from = #{CLOCK}; nil while #{CLOCK} - from < 12; $off = false; end",
+    "the stop held back, and let in in a backtrace" =>
+      "$off = true; Thread.handle_interrupt(Interrupt => :never) { nil until Thread.pending_interrupt?; begin; raise LetIn; rescue LetIn; end; $off = false }",
+    "a constant's contents" => "SWITCH[:off] = true; nil while true"
+  }.freeze
+  LET_IN = <<~'RUBY'
+    class LetIn < StandardError
+      def backtrace = Thread.handle_interrupt(Interrupt => :immediate) { [1].first && super() }
+    end
+    SWITCH = {}
+  RUBY
+
+  def test_what_stopped_code_leaves_behind_doesnt_reach_the_rest_of_the_check
+    broken = AFTER.sub("$off ? 0 : -1", "$off || SWITCH[:off] ? 0 : -1")
+    kept = AFTER.sub("$off ? 0 : -1", "0")
+    runs = LEFT.flat_map do |kind, code|
+      [[kind, 1, Thread.new { check(code, LET_IN + broken) }], ["#{kind}, twin", 0, Thread.new { check(code, LET_IN + kept) }]]
+    end
+
+    runs.each do |kind, code, running|
+      out, status, contracts = running.value
+
+      assert_equal code, status&.exitstatus, "#{kind}: #{out}"
+      assert_includes out, code.zero? ? "The check passed" : "A rule breaks", kind
+      assert_equal(code.zero? ? %w[bank.json zed.json] : [], contracts.sort, kind)
     end
   end
 
   # What it wrote and how it ended, or nil when it had to be stopped.
-  def check(code, after = "", pnk: PNK)
+  def check(code, after = "")
     Dir.mktmpdir("pnk-stopped") do |folder|
       File.write("#{folder}/app.rb", format(APP, code) + after)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
-      Open3.popen2e({ "HOME" => folder }, *pnk, chdir: folder) do |input, output, running|
+      Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
         input.close
         text = Thread.new { output.read }
         ended = running.join(LONGEST)

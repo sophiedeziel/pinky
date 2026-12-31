@@ -86,7 +86,7 @@ module Pinky
             rules.group_by { |rule| [rule.level, rule.reason, rule.accept && rule.because] }.map do |_, same|
               first = same.fetch(0)
               because = first.because if first.accept
-              ["#{first.level == :searched ? "Searched, and not proved" : "Checked at runtime only"}:", *same.map { |rule| "  - #{rule.sentence} (#{rule.on})" },
+              ["#{first.level == :searched ? "#{sentence(first.words)}, and not proved" : "Checked at runtime only"}:", *same.map { |rule| "  - #{rule.sentence} (#{rule.on})" },
                *("  The app accepts it, because: #{because}" if because), indented(first.reason.to_s.gsub("\nNext: ", "\nTo raise it: "))].join("\n")
             end
           end
