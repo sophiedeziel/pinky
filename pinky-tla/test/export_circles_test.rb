@@ -108,5 +108,31 @@ class ExportCirclesTest < Minitest::Test
     write("spec/Desk.cfg", File.read(path("spec/Desk.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
 
     assert_nil connection("Desk", RICH).check(path("spec"))
+    # Mall uses both, and its .cfg gives the copy and the original the same number.
+    mall = exports("Mall::Visit", changes: RICH)
+
+    assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
+    assert_match(/^  Limit_80 =\[Desk\] 4$/, mall.cfg)
+    write("spec/Mall.cfg", mall.cfg.sub("Limit_80 =[Desk] 4", "Limit_80 =[Desk] 3"))
+
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and \S*spec/Mall\.cfg puts 3 in the place of Limit_80 for it, where \S*spec/Mall\.cfg puts 4 for Passes}) do
+      connection("Mall", RICH).check(path("spec"))
+    end
+  end
+
+  # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
+  def test_a_limit_in_a_circle
+    real_java
+    circle = { **RICH, "exposes :top_up, :welcome\n" => "exposes :top_up, :welcome, :open_desk\n", **CIRCLE.except("exposes :top_up\n") }
+    [%w[Desk::Till Passes::Pass], %w[Passes::Pass Desk::Till]].each do |order|
+      FileUtils.rm_rf(path("spec"))
+      last = order.map { |name| exports(name, changes: circle) }.last
+
+      assert_match(/^  Limit_80 = 3$/, last.cfg, order.inspect)
+      assert_nil connection(last.name, circle).check(path("spec")), order.inspect
+    end
+    write("spec/Desk.cfg", File.read(path("spec/Desk.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
+
+    assert_no_answer(/puts 4 in the place of Limit_80 for it, where \S*spec\/Passes\.cfg puts 3 for Passes/) { connection("Desk", circle).check(path("spec")) }
   end
 end
