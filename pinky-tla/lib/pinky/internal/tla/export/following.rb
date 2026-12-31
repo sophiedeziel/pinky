@@ -44,11 +44,10 @@ module Pinky
           end
 
           # Made without its own `new`, which would ask whether each value is within its limits. A guard that asks the same
-          # again would then look as if it asked nothing.
-          # `seen` is called each time the code reads the status.
+          # again would then look as if it asked nothing. `seen` is called each time the code reads the status.
           def make(values, status, seen = nil)
             aggregate = self.aggregate
-            return Subject.noting(Proof.state(aggregate, values, status), seen) if aggregate
+            return Subject.noting(aggregate, Proof.state(aggregate, values, status), seen) if aggregate
 
             input = kind.allocate
             values.each { |name, value| input.instance_variable_set(:"@#{name}", value) }
@@ -56,14 +55,15 @@ module Pinky
           end
 
           # A copy of the state whose status, once read, calls `seen`.
-          def self.noting(state, seen)
-            name = state.class.machine&.name
+          def self.noting(aggregate, state, seen)
+            name = aggregate.machine&.name
             return state unless seen && name
 
+            read = aggregate.instance_method(name)
             copy = state.dup
             copy.define_singleton_method(name) do
               seen.call
-              super()
+              read.bind_call(self)
             end
             copy.freeze
           end
@@ -267,8 +267,8 @@ module Pinky
             end
           end
 
-          # A path whose code read no status, and that another combination doesn't have, as the end of the code's own path; or
-          # nil. A path that read a status from an earlier walk was stopped there, and ends them all.
+          # A path that ends them all, when the code isn't pure, or nil. Either it read a status of an earlier walk, or a path that
+          # read no status isn't the same in every combination: the same questions, answered the same, and the same end.
           def changing(paths, read, count, place, result)
             kept = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.outcome.reason == Prover::Walk::KEPT }
             return kept if kept
@@ -276,9 +276,9 @@ module Pinky
             blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
               found.reject { |_, seen| seen }.map do |path, _|
                 [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, result)]
-              end.sort_by(&:inspect)
+              end.tally
             end
-            return if blind.values.uniq.size < 2 && blind.size == count
+            return if blind.size == count && blind.values.uniq.size < 2
 
             paths.first&.with(outcome: Prover::NoTranslation.new(reason: Prover::Walk::CHANGING, next_step: Prover::Walk::PURE, location: place))
           end
