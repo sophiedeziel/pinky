@@ -39,7 +39,9 @@ module Pinky
           new: [Thread.singleton_class],
           start: [Thread.singleton_class],
           fork: [Thread.singleton_class, Process.singleton_class, Kernel, Kernel.singleton_class],
-          _fork: [Process.singleton_class]
+          _fork: [Process.singleton_class],
+          # It goes on in another process, and Ruby doesn't call `_fork` for it (#319).
+          daemon: [Process.singleton_class]
         }.freeze
         # What the walking thread uses to hand something to another one, or to wait for it: any method when there is no list.
         HANDS_OVER = {
@@ -266,7 +268,7 @@ module Pinky
         def matters?(walk, name, owner, object, called = name)
           case name
           when :enable, :trace, :set_trace_func, :add_trace_func, # HOOK_NAMES
-               :new, :start, :fork, :_fork, # STARTS
+               :new, :start, :fork, :_fork, :daemon, # STARTS
                :exit!, :exec, :bind, :bind_call, :super_method, :raise, :fail, :pass, :sleep, # ENDS, BINDS, RAISES, WAITS
                :throw, :compatible?, :size, :refine, :each_object,
                :method_added, :method_removed, :method_undefined, # CHANGES
