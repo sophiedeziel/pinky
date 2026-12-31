@@ -633,6 +633,15 @@ class CheckTest < Minitest::Test
         write("app.rb", app)
       end
     end
+    # What the guard printed comes before the report, as it did when both went through $stdout.
+    change(USE, GUARD, "(print(\"guard\\n\"); #{GUARD})")
+    assert_match(/^guard\n(?:.*\n)*Passes: 1 rule, 1 proved$/, check.first)
+    # What says that a check has no answer is on standard error, also once the app sent $stderr elsewhere.
+    write(USE, use)
+    loads_during_the_proof("$stderr.reopen(File::NULL)")
+    _, err, code = check
+    assert_equal 2, code
+    assert_match(%r{^Next: require lib/lazy\.rb where the app loads its code}, err)
   end
 
   # A guard that ends the program, or splits it in two, is the app's bug, and the search shows the run. Process.daemon once
