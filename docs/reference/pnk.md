@@ -414,6 +414,10 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
   command that compares with the last commit that both have.
 - **A module that is new or gone** is compared as all new or all gone.
 - **When a change can leave rules weaker,** the first three are named and the others counted.
+- **A rule that reads searched has the bounds beside it,** from the contract of that side, in the words of `pnk check`:
+  `the invariant "a pass never has fewer than zero rides left" was proved, and is now searched up to 5 steps, with 2 of each
+  kind and a few sample values per field`. A contract doesn't record how many inputs a call had, so a search in part names
+  only the call.
 
 **What it refuses,** each with exit code 2:
 

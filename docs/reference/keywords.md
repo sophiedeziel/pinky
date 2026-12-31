@@ -706,7 +706,7 @@ invariant("the digits of a card's number add up to a multiple of 10", refusal: :
 `pnk check` then passes, and says:
 
 ```text
-Searched, and not proved:
+Searched up to 5 steps, with 2 of each kind and a few sample values per field, and not proved:
   - the digits of a card's number add up to a multiple of 10 (Cards::Card)
   The app accepts it, because: the proof can't follow digits
   The prover can't follow this code: Integer#digits can't be translated for an unknown value, at app/cards/operations/register.rb:10.
