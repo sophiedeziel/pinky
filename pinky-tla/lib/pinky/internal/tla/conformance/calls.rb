@@ -12,11 +12,21 @@ module Pinky
         #
         #   Prover::Solver.open { |solver| TLA::Conformance::Calls.of(spec, modules, folder: "spec", solver:) } # a Row for each
         module Calls
-          # `status` is :done, for every value, or :open, with the reasons. `notes` is what a person should know of one that is done.
-          Row = Data.define(:name, :status, :reasons, :notes, :line, :paths)
+          # `status` is :done, for every value, or :open, with the reasons. `notes` is what a person should know of one that is done. It is :searched
+          # when the prover can't follow it and real calls show no difference: `searched` then says how many (Tries::Bound), and `run` shows a difference.
+          Row = Data.define(:name, :status, :reasons, :notes, :line, :paths, :searched, :run) do
+            # @implements Row
+
+            def initialize(name:, status:, reasons:, notes:, line:, paths:, searched: nil, run: nil) = super
+
+            def self.of(name, line, found)
+              new(name:, line:, status: found.status, reasons: found.reasons, notes: found.notes, paths: found.paths, searched: found.searched, run: found.run)
+            end
+          end
 
           # Raises NoAnswer for a spec that connects in another way than Pinky works out, and for an action that doesn't say what a call does.
-          def self.of(spec, modules, folder:, solver:)
+          # Without `tries`, what the prover can't follow is open.
+          def self.of(spec, modules, folder:, solver:, tries: nil)
             asked = Connection.new(spec, modules).asked(folder) # First: nothing here says anything of a branch that is narrower than a call.
             code = Code.new(spec, modules)
             kinds = code.kinds.compact
@@ -25,8 +35,8 @@ module Pinky
               next unless operation && operation < Pinky::Operation && operation.verb != :reads && kinds.value?(operation.aggregate)
 
               definition = spec.root.definitions.find { |one| one.name == branch.name } || raise(ArgumentError, "no definition of #{branch.name}")
-              found = Call.new(spec, kinds, operation, definition, solver).result
-              Row.new(name: branch.name, status: found.status, reasons: found.reasons, notes: found.notes, line: definition.line, paths: found.paths)
+              found = Call.new(spec, kinds, operation, definition, solver, tries:).result
+              Row.of(branch.name, definition.line, found)
             end
           end
         end

@@ -98,9 +98,16 @@ class PartsTest < Minitest::Test
     expression.with(value:, parts: expression.parts.map { |part| named(part) }, definitions: expression.definitions.map { |one| one.with(body: named(one.body)) })
   end
 
-  def compare(*, changes: {}, **)
+  def compare(*, changes: {}, search: false, **)
     modules = app(APP, changes)
-    Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Parts.of(spec(*, **), modules, folder: SPECS, solver:) }.to_h { |row| [row.name, row] }
+    tries = tries(modules) if search
+    Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Parts.of(spec(*, **), modules, folder: SPECS, solver:, tries:) }.to_h { |row| [row.name, row] }
+  end
+
+  def tries(modules)
+    reached = Pinky::Internal::Proof::Reached.new
+    bounds = Pinky::Internal::Search::BOUNDS.with(steps: 3, per_kind: 1)
+    TLA::Conformance::Tries.new(reached, Pinky::Internal::Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) })
   end
 
   PARTS = %w[Board Passes_UseRides Passes_SeePass].freeze
@@ -120,6 +127,20 @@ class PartsTest < Minitest::Test
 
     assert_equal PARTS.to_h { |name| [name, [:done, [], []]] }, found.slice(*PARTS).transform_values { |row| [row.status, row.reasons, row.notes] }
     assert_equal PARTS + %w[BoardWithPass Fill], found.keys
+  end
+
+  # The prover can't follow this decide, so real calls are compared, from what the search of the app reached.
+  def test_a_part_that_can_not_be_followed_is_searched
+    hidden = ->(more) { { "[Boarded.new(passengers: input.passengers)]" => "[Boarded.new(passengers: input.passengers.digits.reverse.reduce(0) { |all, one| all * 10 + one }#{more})]" } }
+    assert_equal :open, compare(changes: hidden.call("")).fetch("Board").status
+
+    found = compare(changes: hidden.call(""), search: true)
+    assert_equal [:searched, [], :done], [found.fetch("Board").status, found.fetch("Board").reasons, found.fetch("Passes_UseRides").status]
+    assert_match(/calls tried, from the states of a search/, found.fetch("Board").searched.words)
+    assert_includes found.fetch("BoardWithPass").reasons, "its part Board is searched"
+
+    wrong = compare(changes: hidden.call(" + 1"), search: true).fetch("Board")
+    assert_equal [:open, "Crossings::Board"], [wrong.status, wrong.run.steps.last.operation.to_s]
   end
 
   # A flow is never done, and names each of its parts.

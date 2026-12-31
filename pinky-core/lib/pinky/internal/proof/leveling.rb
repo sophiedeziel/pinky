@@ -24,7 +24,7 @@ module Pinky
           @flow_parts = flows.to_h { |flow| [flow, flow.parts.map(&:operation)] }
           # A flow's parts are called by the search too, inside it.
           @called = (operations + flows.flat_map { |flow| flow.parts.map(&:operation) }).uniq
-          @bounds = bounds_of(search)
+          @bounds = Levels::Search.of(search)
           @writing = writing
           @texts = TriedTexts.new(search.bounds.strings, @coverage.refused, vacuity)
           # What the prover shows no call gets past, whatever the text.
@@ -73,12 +73,6 @@ module Pinky
           # An aggregate with its own way of being made is no place in the code, and what to change is that.
           own = @aggregates.any? { |kind| kind.name == outcome.location }
           own ? outcome.reason : "Pinky stopped following the code at #{outcome.location}"
-        end
-
-        def bounds_of(search)
-          Levels::Search.new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states,
-                             exhausted: search.exhausted, covered: search.steps_covered, values: search.bounds.values,
-                             inputs: search.bounds.inputs, left_out: search.left_out)
         end
 
         # Looked at last, since each guarantee may walk through the code and ask Z3 too.
@@ -226,7 +220,7 @@ module Pinky
         def broken_in_search(claim)
           search = @searches.find { |one| one.coverage.broken.any? { |rule| rule.equal?(claim.rule) } } or return
 
-          "A run of the search broke this rule, beside an earlier one that its finding names, #{bounds_of(search).words}.\n" \
+          "A run of the search broke this rule, beside an earlier one that its finding names, #{Levels::Search.of(search).words}.\n" \
             "Next: correct the guards that let this run through: the finding for the earlier rule shows the run."
         end
 
@@ -236,7 +230,7 @@ module Pinky
           @searches.each do |search|
             failed = search.findings.select { |found| %i[error fault].include?(found.kind) }.map { |found| found.run.steps.last&.operation }
             called = failed.compact.find { |one| could_break?(one, claim.on) } or next
-            return "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{bounds_of(search).words}."
+            return "A run of the search ended in an error in #{called}, so it didn't check this rule in that run, #{Levels::Search.of(search).words}."
           end
           nil
         end
