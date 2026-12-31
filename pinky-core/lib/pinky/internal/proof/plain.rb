@@ -22,19 +22,25 @@ module Pinky
           return false unless one.class == other.class
 
           lines = app_lines(one)
-          one.message == other.message || (!lines.empty? && lines == app_lines(other))
+          Run.described(one) == Run.described(other) || (!lines.empty? && lines == app_lines(other))
         end
 
-        # Where an error was raised, up to the step that ran the app's code.
+        # Where an error was raised, up to the step that ran the app's code. An app's error may answer this itself, and
+        # raise: then it has no known line.
         def self.app_lines(error)
           error.backtrace_locations.to_a.take_while { |line| line.absolute_path != STEP }.map(&:to_s)
+        rescue Run::Failure
+          []
         end
 
         # What a finding says of an error that the app's code raised.
         def self.error(called, error)
-          return Run.text(error.message) if error.is_a?(Violation)
-
-          "#{called} raised #{error.class}: #{Run.text(error.message)}.\n#{Run::CORRECT}"
+          begin
+            return Run.text(error.message) if error.is_a?(Violation)
+          rescue Run::Failure
+            nil # Its message raised (#387): it is told as any other error.
+          end
+          "#{called} raised #{Run.described(error)}.\n#{Run::CORRECT}"
         end
 
         # Why the step goes wrong, as a sentence with a next step, or nil when it doesn't.
