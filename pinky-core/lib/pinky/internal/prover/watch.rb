@@ -32,8 +32,16 @@ module Pinky
       # - Ruby shows nothing of what a hook does (TracePoint, set_trace_func), so there is no proof while the app has one on.
       class Watch
         # Pinky's own hooks, to tell them from the app's. A OneMethod is on for one method, and the others for every call.
-        class Hook < TracePoint; end
-        class OneMethod < Hook; end
+        class Hook < TracePoint
+          # In every thread: the code can hand a value to one that was already running.
+          def on = enable(target_thread: nil)
+        end
+
+        class OneMethod < Hook
+          attr_accessor :watched
+
+          def on = enable(target: watched)
+        end
 
         STARTS = {
           new: [Thread.singleton_class],
@@ -166,11 +174,16 @@ module Pinky
 
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
-          calls = Hook.new(:c_call) { |event| called(event) }
-          # In every thread: the code can hand a value to one that was already running.
-          errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
+          hooks = listening
+          TimeLimit.held { with(hooks) { TimeLimit.hearing(hooks, &walks) } }
+        end
 
-          errors.enable(target_thread: nil) { in_ruby(IN_RUBY + Watch.own_hooks) { calls.enable(target_thread: nil, &walks) } }
+        # Whether this thread is in one of the hooks of `listening`, from the first moment to the last. An error from another
+        # thread that lands there ends Ruby (#220). It looks for the hook's own block and not for the methods that it calls:
+        # the thread is in the hook before and after those too, and most stops that end Ruby land there. `listening` itself
+        # has returned before any walk, so a frame with its name is one of its blocks.
+        def self.hearing?(thread)
+          thread.backtrace_locations.to_a.any? { |frame| frame.base_label == "listening" && frame.path == __FILE__ }
         end
 
         # A NoTranslation when a hook that isn't Pinky's is on, or nil. Asked while this one watches, so that none can be turned
@@ -227,13 +240,24 @@ module Pinky
 
         private
 
-        # A TracePoint watches one method, so there is one for each.
-        def in_ruby(methods, &walks)
-          method, *others = methods
-          return yield unless method
+        # Every hook of a walk, in the order in which they go on. `hearing?` finds their blocks by the name of this method.
+        def listening
+          errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
+          # A TracePoint watches one method, so there is one for each.
+          in_ruby = (IN_RUBY + Watch.own_hooks).map do |method|
+            # A hook that is an alias of another method says its own name only as the one it was called by.
+            hook = OneMethod.new(:call) { |event| called(event, ADDED.include?(event.callee_id) ? event.callee_id : event.method_id) }
+            hook.tap { hook.watched = method }
+          end
+          calls = Hook.new(:c_call) { |event| called(event) }
+          [errors, *in_ruby, calls]
+        end
 
-          # A hook that is an alias of another method says its own name only as the one it was called by.
-          OneMethod.new(:call) { |event| called(event, ADDED.include?(event.callee_id) ? event.callee_id : event.method_id) }.enable(target: method) { in_ruby(others, &walks) }
+        def with(hooks)
+          hooks.each(&:on)
+          yield
+        ensure
+          hooks.each(&:disable)
         end
 
         def called(event, name = event.method_id)

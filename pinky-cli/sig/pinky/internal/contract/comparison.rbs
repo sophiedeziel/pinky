@@ -103,6 +103,9 @@ module Pinky
         def linked_modules: (Array[app] apps) -> Array[String]
         def compare_sources: (Call was, Call now) -> void
         def compare_asked: (Call now, String operation, Taken before, Taken after) -> void
+        def compare_new_part: (String name, Array[Part] before, Array[Part] after, Part part) -> void
+        def compare_new_type: (String name, String said, Taken fitted, Taken taken) -> void
+        def new_limit: (Symbol limit, Integer? was, Integer? now) -> String
         def compare_asked_type: (String name, String asked, Taken before, Taken after) -> void
         def refuses: (Symbol limit, Integer? was, Integer? now) -> String
         def numbered: (Array[Part] parts) -> Array[[Part, Integer]]

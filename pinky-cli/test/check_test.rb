@@ -508,6 +508,34 @@ class CheckTest < Minitest::Test
     assert_code(0, /The check passed/)
   end
 
+  # #363: psych, which reads pinky.yml, loads date, and so the app had Date in pnk only. Without pnk, it raises NameError.
+  def test_a_library_that_only_pnk_requires_fails_the_check
+    change(USE, "def decide(_pass, input) = ", "def decide(_pass, input) = Date.new(2026, 1, 1) && ")
+    missing = %r{Problem 1\. app/passes/operations/use_rides\.rb:14 uses Date, and the app never requires date\n.*NameError\.\n  Next: add require "date" to app\.rb\.}
+    assert_code(1, missing)
+    write("pinky.yml", "search:\n  steps: 5\n")
+    assert_code(1, missing)
+
+    # The app may require it where it uses it, too.
+    change(USE, "Date.new", "require(\"date\").then { Date }.new")
+    assert_code(0, /The check passed/)
+    change(USE, "require(\"date\").then { Date }.new", "Date.new")
+    write("app.rb", read("app.rb").sub("require \"pinky\"\n", "require \"pinky\"\nrequire \"date\"\n"))
+    assert_code(0, /The check passed/)
+  end
+
+  # A constant of the app's own, with the name of one that pnk loads, is no problem; `::Date` is.
+  def test_only_a_constant_of_the_library_fails_the_check
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    write("lib/date.rb", "module Passes\n  module Date\n    def self.new(*) = 0\n  end\nend\n")
+    write("app.rb", read("app.rb").sub("require \"pinky\"\n", "require \"pinky\"\nrequire_relative \"lib/date\"\n"))
+    change(USE, "def decide(_pass, input) = ", "def decide(_pass, input) = Date.new(2026, 1, 1) && ")
+    assert_code(0, /The check passed/)
+
+    change(USE, "Date.new", "::Date.new")
+    assert_code(1, /use_rides\.rb:14 uses Date, and the app never requires date/)
+  end
+
   def test_nothing_the_app_does_decides_the_exit_code
     # Those that Ruby can't catch are refused, and named: they once gave exit code 0 and no report (#319).
     { "exit 0" => nil, "exit 1" => nil, "abort" => nil, "exit!(0)" => "exit!", "exec('true')" => "exec",

@@ -36,7 +36,7 @@ module Pinky
           # Before anything runs, as in a check.
           unloaded = App.unloaded
           checks = Check.listening { Check.results(Check.planned(name, "explain")) }
-          [checks, Check::Verdict.new(checks, unloaded), name]
+          [checks, Check::Verdict.new(checks, unloaded, Libraries.unrequired), name]
         end
         private_class_method :judge
 

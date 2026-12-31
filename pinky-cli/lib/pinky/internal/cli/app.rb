@@ -15,7 +15,7 @@ module Pinky
           folder = self.folder
           @sources = sources
           begin
-            require file
+            Libraries.loading_app(folder) { require file }
           rescue SystemExit => e
             raise Failure.new(problem("it ends the program with exit code #{e.status}", e, folder),
                               "take exit and abort out of #{FILE} and the files it loads, then run this again.")

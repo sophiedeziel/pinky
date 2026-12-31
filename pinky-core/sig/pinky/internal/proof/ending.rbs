@@ -18,15 +18,19 @@ module Pinky
           def exec: (*untyped) -> bot
         end
 
+        # What Ruby's Process has, and its signatures don't.
+        interface _Forks
+          def _fork: () -> Integer
+        end
+
         module RefusedInside : Object
           include Refused
         end
 
-        module Splits : singleton(Process)
-          # escape: as above, for a call that ends the program and goes on in another process, or splits it in two.
+        module Splits : singleton(Process), _Forks
+          # escape: as above, for a call that ends the program and goes on in another process.
           def daemon: (*untyped) -> untyped
-          # escape: as above.
-          def _fork: (*untyped) -> untyped
+          def _fork: () -> Integer
         end
       end
     end
