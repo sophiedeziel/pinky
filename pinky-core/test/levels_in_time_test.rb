@@ -92,6 +92,36 @@ class LevelsInTimeTest < Minitest::Test
     puts "#{found.uniq.join(" ")}, #{hooks} hooks on"
   RUBY
 
+  # What makes a walk's levels unsteady, found in a child process, is told to the parent (#398): another run may get further.
+  # Here a walk is unsteady only in a child, where only Pinky's tries without a guard go.
+  def test_an_unsteady_walk_in_a_child_process_is_told
+    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", UNSTEADY)
+
+    assert status.success?, err
+    assert_equal "\"the prover stopped following the code at a child: only there\"\n", out
+  end
+
+  UNSTEADY = <<~'RUBY'
+    require "pinky/internal/proof"
+    require "support/levels"
+    include LevelsHelp
+    prover = Pinky::Internal::Prover
+    parent = Process.pid
+    only_there = prover::NoTranslation.new(reason: "only there", location: "a child", unsteady: true)
+    prover::Solver.prepend(Module.new { define_method(:paths) { |*a, **k, &c| super(*a, **k, &c).tap { @unsteady ||= only_there unless Process.pid == parent } } })
+    mod = bank(exposes: %i[open deposit withdraw spread])
+    account = mod.const_get(:Account)
+    moved = mod.const_get(:Moved)
+    mod.const_set(:Spread, Class.new(Pinky::Operation) {
+      changes account
+      emits moved
+      input { field :size, Integer, min: 0 }
+      requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
+      define_method(:decide) { |_account, _input| [moved.new(amount: 0)] }
+    })
+    puts levels(mod).unsteady&.reason.inspect
+  RUBY
+
   # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
   def test_a_rule_whose_samples_ran_out_of_time_says_so
     reason = with_guard_seconds(0.2) do

@@ -79,6 +79,16 @@ class TimeLimitTest < Minitest::Test
     :after
   end
 
+  # A child has a Z3 of its own: one that wrote to the parent's would mix up its answers.
+  def test_a_child_asks_a_z3_of_its_own
+    Solver.open do |solver|
+      ours = solver.send(:z3).pid
+
+      refute_equal ours, limit(600).run { solver.send(:z3).pid }
+      assert_equal ours, solver.send(:z3).pid
+    end
+  end
+
   # The app's code writes on the same output as the child, so the answer comes on a pipe of Pinky's own.
   def test_what_the_code_writes_on_its_output_is_no_answer
     out, err, status = ruby(<<~RUBY)
