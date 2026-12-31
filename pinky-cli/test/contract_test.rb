@@ -214,12 +214,13 @@ class ContractTest < Minitest::Test
   # Two values: the price only fits a looser limit, and the other number a tighter one.
   NearOther5Placed, NearMin5Placed = nearing([[:Near, { price: { max: 50 }, other: { max: 5 } }], PLACE30]), nearing([[:Near, { price: { min: 5 } }], PLACE30])
   NearTextPlaced = nearing([[:Near, { price: { type: String } }], PLACE30])
-  # Only the other number had a limit, and two parts asked for one of the price.
+  # Only the other number had a limit. Or two parts asked for the price, with a least of 2 and 0.
   OtherPlaced30 = nearing([[:Place, { price: {}, other: { max: 30 } }]])
   NearPriceOtherPlaced30 = nearing([[:Near, { price: { max: 30 } }], [:Place, { price: {}, other: { max: 30 } }]])
   Mid10Placed30, Mid10Near20Placed30, Near8Mid10Placed30 = [[], [[:Near, { price: { max: 20 } }]], nil].map do |near|
     mid = [:Mid, { price: { min: 2, max: 10 } }]
-    nearing(near ? [mid, *near, PLACE30] : [[:Near, { price: { min: 1, max: 8 } }], mid, PLACE30])
+    place = [:Place, { price: { min: 0, max: 30 }, other: { max: 30 } }]
+    nearing(near ? [mid, *near, place] : [[:Near, { price: { min: 1, max: 8 } }], mid, place])
   end
 
   # The flows of RFC 0019. `Checkout` runs `parts`, each with its renames. A quote's rate is 7. `Lookup` answers `lookup`
