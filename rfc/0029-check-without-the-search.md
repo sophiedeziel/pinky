@@ -4,7 +4,7 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#385
-- **Amends:** RFC 0008 (the options of `pnk check`)
+- **Amends:** RFC 0008 (the options of `pnk check`, and what exit code 0 means)
 - **History:** draft 2026-12-30 · discussion 2026-12-30
 
 ## Summary
@@ -148,13 +148,14 @@ Each mistake was planted alone in the app that `pnk new` creates, and checked wi
 | No problem in what was checked | 0 |
 | Time that ran out, a file read while it ran, a wrong argument, an app that doesn't load | 2, as today |
 
-**Exit code 0 means that the command did what was asked, and not that the app is right.** A script that has to know runs
-`pnk check`.
+**Exit code 0 means that no problem was found in what was checked, and not that the check passed.** RFC 0008 says so for this
+option. A script that has to know whether the app passes runs `pnk check`.
 
 ### What it costs
 
 - **It can be mistaken for the whole check,** above all in a script that reads only the exit code. The last line helps a
-  person, and nothing helps the script.
+  person, and nothing helps the script. In the shop, 22 of 73 rules aren't checked, those of its money flows among them, and
+  the exit code is 0 all the same.
 - **A problem may be impossible.** The proof can start from a state that no run reaches. A whole check says so, or shows
   the run. In the modules measured above, no rule is such a case today.
 - **A real mistake can end with exit code 0,** when it breaks a rule that the app accepts at a lower level. It is listed as
@@ -165,6 +166,8 @@ Each mistake was planted alone in the app that `pnk new` creates, and checked wi
 ## Contract changes
 
 - `pnk check --no-search`: new option — a faster answer while someone works. *Compatible.*
+- Exit code 0 of `pnk check --no-search`: no problem was found in what was checked — without the option, 0 still means that
+  the check passed. *Compatible.*
 - `--json` of `pnk check`: says whether a search was made, and lists the rules not checked — its form is provisional (RFC
   0008). *Compatible.*
 
@@ -200,12 +203,19 @@ None.
 4. **Lower the bounds of the search in `pinky.yml`.** It works today. But it changes what the contract files record, and it
    is easy to commit by mistake.
 5. **Exit code 2 when a rule wasn't checked.** Safer for a script. But most apps have such a rule, so the option would
-   nearly always end as if it had failed.
+   nearly always end as if it had failed. A script couldn't tell it from an app that doesn't load, either.
+6. **An exit code of its own, 3,** for "no problem found, and this wasn't a whole check", with 0 only behind another option.
+   No script could then take it for a pass. But most tools read any code other than 0 as a failure, so
+   `pnk check --no-search && git commit` would never reach the commit. Sophie chose 0.
 
 ## Unresolved questions
 
-- Is exit code 0 right for "no problem in what was checked", or should it be 2 (alternative 5)?
+None.
 
 ## Discussion
 
-None yet.
+- **The shop's lead asked for exit code 3** instead of 0, also for a rule that the app accepts at a lower level: RFC 0008 calls
+  0 "the check passed", and a script reads only that. Sophie decided on 0 (2026-12-31), after reading that argument and what
+  each code costs. Taken from the review: RFC 0008's table now says what 0 means with this option, and "What it costs" says
+  what a script can miss.
+- **The same lead looked for a sentence that passes this off as a whole check,** and found none.

@@ -376,7 +376,7 @@ its own: a call is typed as it is written in Ruby.
 
 | Code | Meaning |
 |---|---|
-| 0 | The answer is yes: the check passed, or nothing is breaking or weakened. |
+| 0 | The answer is yes: the check passed, or nothing is breaking or weakened. With `pnk check --no-search`, only that no problem was found in what was checked (RFC 0029). |
 | 1 | The answer is no: the check has a finding, or a change is breaking or weakening. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, a missing solver, or nothing to check. An app never decides this code (RFC 0011). |
 
