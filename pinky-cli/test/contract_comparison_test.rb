@@ -166,6 +166,8 @@ class ContractComparisonTest < Minitest::Test
     assert_includes words.(proved, stopped), "the invariant \"a\" was proved, and is now searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
                                              "with 2 of each kind and each input with two limits tried at those limits only"
     # Each side says its own search.
+    assert_includes words.(orders, stopped), "the invariant \"a\" is new, and searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
+                                             "with 2 of each kind and each input with two limits tried at those limits only"
     assert_includes words.(stopped, proved), "the invariant \"a\" was searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
                                              "with 2 of each kind and each input with two limits tried at those limits only, and is now proved"
     in_part = orders(calls: [place(in_part: true)], rules: [rule("a", "searched")], search: SEARCH.with(exhausted: false))
