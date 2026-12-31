@@ -33,3 +33,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0025](0025-deprecated-by.md) | Renaming an input or an operation without breaking its callers | accepted |
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
 | [0029](0029-check-without-the-search.md) | A faster check while you work, without the search | discussion |
+| [0031](0031-pinky-on-rubygems.md) | Releases are published on RubyGems | draft |
