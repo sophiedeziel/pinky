@@ -111,11 +111,25 @@ class VacuityTest < Minitest::Test
     (1..3).each do |length|
       texts = characters.repeated_permutation(length).map(&:join)
       kinds = texts.group_by { |text| Prover::SymbolicText.number(text).then { |number| [number.negative?, number.abs % 3] } }
-      [[true, 0], [true, 1], [true, 2], [false, 1]].each do |negative, left|
-        made = unknowns.send(:of_kind, length, negative ? -3 - left : 3 + left)
-        assert_equal kinds.fetch([negative, left], []).sort, made.sort if made
+      [0, 1, 2].each do |left|
+        assert_equal kinds.fetch([true, left], []).sort, unknowns.send(:of_kind, length, -3 - left).sort
       end
     end
+  end
+
+  # A text that the code compared with another one isn't left out: what the solver gave the other may be all that keeps
+  # the real one from answering. Here a NUL would, unless the other text is the NUL too.
+  def test_a_text_compared_with_another_one_is_never_left_out
+    fields = Class.new(Pinky::Aggregate) { field(:name, String) && field(:other, String) }.fields
+    names = %i[name other].map { |name| [:"state #{name}", :"state #{name}, its characters"] }
+    (length, characters), (other_length, other_characters) = names.map { |both| both.map { |name| Prover::Term::Unknown.new(name) } }
+    nul = Prover::SymbolicText.number("\0")
+    model = { names[0][0] => 1, names[0][1] => nul - 3, names[1][0] => 1, names[1][1] => nul }
+    differ = Prover::Term.apply(:not, Prover::SymbolicText.same(length, characters, other_length, other_characters))
+    alone = Prover::Term.apply(:not, Prover::Term.apply(:"=", characters, Prover::Term::Constant.new(nul)))
+
+    assert_nil Proof::Unknowns.new("state", fields).unreal(model, [differ])
+    refute_nil Proof::Unknowns.new("state", fields).unreal(model, [alone])
   end
 
   def test_a_sound_module_has_no_finding

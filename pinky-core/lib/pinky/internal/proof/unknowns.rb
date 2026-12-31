@@ -63,10 +63,10 @@ module Pinky
           @named.any? { |name, field| field.type == String && model.fetch(name) <= LONGEST && !text(field, model, conditions) }
         end
 
-        # A condition that leaves out the texts of the model's kind for one text when shown that no real text of that kind
-        # gives the code's answers, or nil. The kind is the length, whether `strip` leaves nothing, and what the size of the
-        # number leaves when divided by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may
-        # answer with one that none has: a blank text of one character that is neither a space nor the NUL (#173).
+        # A condition that leaves out the texts of the model's kind for one blank text when shown that no real text of that
+        # kind gives the code's answers, or nil. The kind is the length, and what the size of the number leaves when divided
+        # by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may answer with one that none has:
+        # a blank text of one character that is neither a space nor the NUL (#173).
         # Only a text that the code compared with no other one is looked at, and only a kind that is empty, or small enough
         # to try whole: so a text that would answer is never left out.
         def unreal(model, conditions)
@@ -225,13 +225,14 @@ module Pinky
           end
         end
 
-        # Every real text of this length that has a number of this kind, or nil when they are too many to try. `strip` leaves
-        # nothing of a text made only of what it takes. The pattern of spaces then matches it unless it has a NUL. And `strip`
-        # leaves something of any one character that isn't among those, so only a NUL is blank this way and not by the pattern.
+        # Every real text of this length that has a number of this kind, or nil when they are too many to try. Only blank
+        # kinds are tried: `strip` leaves nothing of a text made only of what it takes, and the pattern of spaces then matches
+        # it unless it has a NUL. So no blank text has a number that leaves 0.
         def of_kind(length, number)
-          left = number.abs % 3
-          return [] if number.negative? ? left.zero? : left == 1 && length == 1
           return unless number.negative? && length <= SMALL_KIND
+
+          left = number.abs % 3
+          return [] if left.zero?
 
           spaces = SPACE.repeated_permutation(length).map(&:join)
           return spaces if left == 2
@@ -241,10 +242,8 @@ module Pinky
 
         def not_of_kind(length_name, characters, length, number)
           character = Prover::Term::Unknown.new(characters)
-          blank = Prover::SymbolicText.stripped_away(character)
           same = Prover::Term.apply(:and, Prover::Term.apply(:"=", Prover::Term::Unknown.new(length_name), Prover::Term::Constant.new(length)),
-                                    number.negative? ? blank : Prover::Term.apply(:not, blank),
-                                    Prover::SymbolicText.leaves(character, number.abs % 3))
+                                    Prover::SymbolicText.stripped_away(character), Prover::SymbolicText.leaves(character, number.abs % 3))
           Prover::Term.apply(:not, same)
         end
 
