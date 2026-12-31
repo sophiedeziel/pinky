@@ -167,6 +167,28 @@ class ExportNotFollowedTest < Minitest::Test
     end
   end
 
+  # A path of an effect that reads no status is compared without the status after, which the machine moves by the events. So
+  # the events are compared: here decide picks one by what it kept, and both leave the same fields (#439). A kept status
+  # is caught without them, as the call that copies it reads it. Its twin keeps a number too, but always picks Weighed.
+  def test_an_effect_that_keeps_which_event_it_decides_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone; " \
+              "on Lifted, from: :new, to: :gone; on Lifted, from: :old, to: :new }\n"
+    deciding = lambda do |choice|
+      boxes({ "    evolve do" => "#{machine}    evolve do", "  class Box" => "  KEPT = []\n  class Lifted < Pinky::Event\n    field :weight, Integer\n  end\n  class Box",
+              "on(Weighed) { |box, event| box.with(weight: event.weight) }" =>
+                "on(Weighed) { |box, event| box.with(weight: event.weight) }\n          on(Lifted) { |box, event| box.with(weight: event.weight) }",
+              "emits Weighed\n    input { field :weight" => "emits Weighed, Lifted\n    input { field :weight",
+              "def decide(_, input) = [Weighed.new(weight: input.weight)]" =>
+                "def decide(_, input) = [#{choice} ? Weighed.new(weight: input.weight) : Lifted.new(weight: input.weight)]" })
+    end
+    kept, its_twin = deciding.call("(KEPT << 1).size.odd?"), deciding.call("(KEPT << 1).size.positive?")
+
+    assert_gap(/what Boxes::Weigh does to label, weight, status, at app\/boxes\.rb:\d+: it doesn't do the same thing each time it runs\z/, kept)
+    assert_empty its_twin.gaps
+    assert_match(/!\[box_id\]\.status = IF box\[box_id\]\.status = "new" THEN "old" ELSE "gone"\]$/, definition(its_twin, "Weigh"))
+    assert_checked kept, its_twin
+  end
+
   # A rule reads the status itself, so one that it copies was noticed already. One that it reads around the reader, or from a
   # copy made with `with`, is too.
   def test_a_rule_that_keeps_a_status_read_around_its_reader_is_not_followed
