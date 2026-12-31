@@ -5,13 +5,15 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#444
 - **Amends:** RFC 0016 (what the fairness in a spec may be about, and what a rule about a run may assume)
-- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review)
+- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review; revised 2026-12-31,
+  after the second review)
 
 ## Summary
 
 A spec may assume fairness only in `Spec`, and only about a step that `Next` has. The action in each `WF_vars(…)` or
 `SF_vars(…)` has to be `Next`, `Operations` or `Environment`, or a conjunction with one of them, such as
-`UseReturn(id) /\ Next`. A rule assumes nothing: each `<>` and each `[][…]_v` in it stands under `/\` and `\A` only.
+`UseReturn(id) /\ Next`. A rule assumes nothing: it is made of claims, `<>P`, `[]<>P`, `<>[]P`, `P ~> Q` and `[][…]_v`,
+with `P` and `Q` each about one state, and only `/\` and `\A` around them.
 `pnk spec` refuses anything else with exit code 2, the line and a `Next:` step. Without this, a spec can assume a step that
 the app doesn't have, or a rule can assume that a run never stops, and a false "eventually" passes.
 
@@ -108,7 +110,7 @@ A rule that assumes something gets this message, for the second spec of Motivati
 
 ```text
 Passes.tla:20: UsedUp assumes something of the run, so it could hold with nothing checked.
-Next: write it as <>(…), with /\ and \A around it only; put the fairness in Spec.
+Next: write it as claims, such as <>(…) or P ~> Q, with only /\ and \A around them; put the fairness in Spec.
 ```
 
 *`pnk spec` refuses an assumption before TLC runs.*
@@ -153,17 +155,38 @@ sequenceDiagram
 
 ### A rule about a run assumes nothing
 
-**In a rule, each `<>` and each `[][…]_v` stands under `/\` and `\A` only,** and what `<>` is about is one state: no `<>`,
-`[]` or `'` in it. A rule is then a list of things that must happen, or of steps that are allowed, and never "if …, then
-…". `WF` and `SF` don't stand in a rule. Anything else is exit code 2, with the message of the example.
+**A rule is made of claims, with only `/\` and `\A` around them.** A claim is one of these, where `P` and `Q` are each
+about one state: no `'`, no `ENABLED`, no `[]`, `<>` or `~>` inside them.
+
+| Claim | Means |
+|---|---|
+| `<>P` | eventually `P` |
+| `[]<>P` | again and again `P` |
+| `<>[]P` | from some point on, always `P` |
+| `P ~> Q` | every time `P`, then `Q` later or at once: `[](P => <>Q)` |
+| `[][A]_v` | each step is an `A` step or leaves `v` as it is (RFC 0016) |
+
+**Each claim asserts something of every run, and assumes nothing of it.** The `P` of `P ~> Q` is about one state inside the
+run, and not about the run, so it excludes no run from the check. A `P` that is never true makes the rule vacuous, as a guard
+that never refuses is (RFC 0007), and not a false pass. `WF` and `SF` don't stand in a rule. Anything else is exit code 2,
+with the message of the example.
 
 | Rule | Accepted |
 |---|---|
 | `<>(pass = 0)`, `\A id \in PassIds : <>(…)`, `<>(…) /\ <>(…)` | yes |
+| `\A id \in PaymentIds : (status[id] = "pending") ~> (status[id] = "settled")` | yes |
+| `[]<>(pass = 1)`, `<>[](pass = 1)` | yes |
 | `[][pass' <= pass]_pass`, a rule about a step (RFC 0016) | yes |
-| `<>A \/ <>B` | no: write `<>(A \/ B)`, which means the same |
-| `~<>(pass = 1) => <>(pass = 0)`, `(~<>[][FALSE]_vars) => …` | no: the cases in Motivation |
+| `<>A \/ <>B`, or `\E`, `~` or `IF` around a claim | no. For `\/`, write `<>(A \/ B)`, which means the same |
+| a claim on the left of `=>`: `~<>(pass = 1) => <>(pass = 0)`, `(~<>[][FALSE]_vars) => …` | no: the cases in Motivation |
+| `(pass = 3) => <>(pass = 0)`, a state on the left of `=>` | no: `(pass = 3) ~> (pass = 0)` says it of every state, and not only of the first |
+| `[]<>(ENABLED …)`, `<>(x' = 1)`, `<>[]<>P`: an action, `ENABLED` or a temporal operator inside a claim | no |
 | `WF_vars(…) => <>(…)`, in a rule | no: put the fairness in `Spec` |
+
+**Each claim was run in TLC on the pass counter of Motivation, with `WF_vars(Next)`.** The false ones are found violated:
+`(pass = 3) ~> (pass = 0)`, `[]<>(pass = 0)` and `<>[](pass = 0)`. Their true twins pass: `(pass = 3) ~> (pass = 1)`,
+`[]<>(pass = 1)` and `<>[](pass = 1)`. Without fairness, `(pass = 3) ~> (pass = 1)` is violated too, since the run can
+stop at 3. `(pass = 7) ~> (pass = 0)` passes, and is vacuous.
 
 **The check follows every definition that `Spec` or a rule calls,** with its arguments in place, the definitions in its
 `LET`s, and a definition of another module through `INSTANCE`, such as `Other!Live`. The requirements file can't call a
@@ -181,15 +204,21 @@ definition of the spec, since the spec uses it, and not the other way round. So 
   TLC's answer is the same when the branch is a step of `Next`.
 - **One fairness for all the rules.** A rule can't assume a fairness of its own, as `WF_vars(…) => <>(…)` could. Each rule
   gets the fairness of `Spec`, as RFC 0016 has it.
-- **It narrows what a spec may say.** "If it starts at 3, then eventually 0" has to be written without the "if". A spec
-  that assumes a step that `Next` lacks, on purpose, can't be checked. Lamport calls such specs rare, and usually a mistake.
+- **It narrows what a spec may say.** These stay refused: a claim on the left of `=>` or under `~`, `\/`, `\E` or `IF`; an
+  action, `ENABLED` or a temporal operator inside a claim, such as `[]<>(ENABLED A)` or `<>[]<>P`; and fairness in a rule. A
+  spec that assumes a step that `Next` lacks, on purpose, can't be checked. Lamport calls such specs rare, and usually a
+  mistake.
+- **A vacuous `~>` isn't found here.** `(pass = 7) ~> (pass = 0)` passes when `pass` is never 7. Finding it is RFC 0007's
+  question of vacuity, for rules about a run as for the others.
 
 ## Contract changes
 
 - `pnk spec`: refuses fairness about a step that may not be a step of `Next`, and fairness outside `Spec`, with exit code 2 —
   a false "eventually" could pass. *Breaking* for a spec written so today. No release has `pnk spec` yet.
-- `pnk spec`: refuses a rule where a `<>` or a `[][…]_v` stands under anything but `/\` and `\A`, with exit code 2 — the
-  same reason. *Breaking* in the same way.
+- `pnk spec`: refuses a rule that isn't made of claims under `/\` and `\A`, with exit code 2 — the same reason. *Breaking*
+  in the same way.
+- `pnk spec`: reads `P ~> Q`, `[]<>P` and `<>[]P` in a rule — the ordinary forms of "every payment that starts eventually
+  settles", which the reader refuses today. *Compatible.*
 
 ## Rule changes
 
@@ -240,6 +269,10 @@ codemod: no app has a spec under `pnk spec` yet.
    closure says that such an assumption excludes no run that is cut short. But it is one more form to check, for a need
    that no spec has shown yet. It can be added later, compatibly.
 
+8. **Allow only `<>P` and `[][…]_v` in a rule,** as the first revision did. Fewer forms, but it refuses "every payment that
+   starts pending eventually settles". `\A id : <>(status[id] = "settled")` doesn't say the same when the ids are constants,
+   since it asks it of ids that are never made.
+
 ## Unresolved questions
 
 None.
@@ -258,3 +291,11 @@ None.
 - **A parameter that stands for `Next` doesn't count.** Taken.
 - **The reason given for `v`.** Taken: `<<A>>_v` is `A /\ v' # v`.
 - **Where the check looks.** Taken: definitions, `LET`s and `INSTANCE`. The requirements file can't call the spec.
+
+### Second round
+
+**The same lead approved at `77860cd`,** and found no rule in the allowed form that assumes something of the run.
+
+- **`P ~> Q` is the ordinary form of "every X that starts eventually ends", and was refused.** Taken: a rule may hold
+  `P ~> Q`, `[]<>P` and `<>[]P`, with `P` and `Q` each about one state (A rule about a run assumes nothing, and Alternative
+  8). Each was run in TLC, false and true. What stays refused is named in the table and in What it costs.
