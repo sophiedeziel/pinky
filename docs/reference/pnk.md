@@ -597,7 +597,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
   ```text
   spec/Crossings.tla exists already, and an export never writes over a spec.
-  Next: change that file by hand. To copy from a new export, write one elsewhere: pnk export tla Crossings::Sailing --to tmp/spec.
+  Next: change that file by hand. To copy from a new export, write one in a folder that has no spec of Crossings and that pnk can write: pnk export tla Crossings::Sailing --to tmp/spec.
   ```
 
 - a folder inside `app/`, where Pinky loads every file: the app wouldn't load with a spec there;

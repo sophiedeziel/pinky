@@ -25,7 +25,9 @@ module Pinky
         private def self.nearest: (String path) -> Pathname
         private def self.refuse: (Array[String] files, String name) -> void
         private def self.exists: (String file, String name, ?String? alone) -> Failure
+        private def self.elsewhere: (String name, String home) -> String
         private def self.free: (String home) -> String
+        private def self.room?: (String folder) -> bool
         private def self.there?: (String file) -> bool
         private def self.gone?: (String file) -> bool
         private def self.full: (String path) -> String

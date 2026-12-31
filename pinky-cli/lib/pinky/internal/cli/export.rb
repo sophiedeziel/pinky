@@ -75,7 +75,7 @@ module Pinky
           return unless inside_app?(folder)
 
           raise Failure.new("#{folder} is inside app/, or a link in app/ leads there. Pinky loads every file in it, so the app wouldn't load with a spec there.",
-                            "write it elsewhere: pnk export tla #{name} --to #{free(home)}.")
+                            "write it in #{elsewhere(name, home)}.")
         end
 
         # The folder may not be there yet, so its nearest one that is there says where it is. Compared as files, whatever their
@@ -102,15 +102,26 @@ module Pinky
 
         def self.exists(file, name, alone = nil)
           Failure.new("#{file} exists already#{alone}, and an export never writes over a spec.",
-                      "change that file by hand. To copy from a new export, write one elsewhere: pnk export tla #{name} --to #{free(File.basename(file, ".*"))}.")
+                      "change that file by hand. To copy from a new export, write one in #{elsewhere(name, File.basename(file, ".*"))}.")
         end
 
-        # A folder that has no spec of this module, whatever the one that was asked for is called.
+        # Says why the folder is suggested: following the advice as written works.
+        def self.elsewhere(name, home) = "a folder that has no spec of #{home} and that pnk can write: pnk export tla #{name} --to #{free(home)}"
+
+        # A folder that has no spec of this module, whatever the one that was asked for is called, and that pnk can write. One that
+        # can't be searched may hold a spec (#366). The first one that isn't there yet ends the search: none after it is better.
         def self.free(home)
           number = 1
-          folder = first = inside_app?("tmp/spec") ? "new_spec" : "tmp/spec"
-          folder = "#{first}#{number += 1}" while %w[tla cfg].any? { |type| there?("#{folder}/#{home}.#{type}") }
+          folder = first = room?("tmp") && !inside_app?("tmp/spec") ? "tmp/spec" : "new_spec"
+          folder = "#{first}#{number += 1}" until gone?(folder) || (room?(folder) && %w[tla cfg].all? { |type| gone?("#{folder}/#{home}.#{type}") })
           folder
+        end
+
+        # Whether pnk can make files in the folder, or in the nearest one above it that is there.
+        def self.room?(folder)
+          path = full(folder)
+          path = File.dirname(path) while gone?(path)
+          File.directory?(path) && File.writable?(path) && File.executable?(path)
         end
 
         def self.there?(file) = full(file).then { |path| File.exist?(path) || File.symlink?(path) }
@@ -159,7 +170,7 @@ module Pinky
           stayed = made.to_a.reject { |file| gone?(file) }
           raise Failure.new(problem, next_step || "correct that, and try again.") if stayed.empty?
 
-          again = "correct that, then write both files elsewhere: pnk export tla #{name} --to #{free(File.basename(files.keys.fetch(0), ".*"))}."
+          again = "correct that, then write both files in #{elsewhere(name, File.basename(files.keys.fetch(0), ".*"))}."
           raise Failure.new("#{problem} This run made #{stayed.join(" and ")}, and left it there.", next_step || again)
         end
 
@@ -223,7 +234,7 @@ module Pinky
           puts "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
           puts(*export.notes) if export.notes.any?
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :free, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report, :report_connection
+        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :elsewhere, :free, :room?, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report, :report_connection
       end
     end
   end
