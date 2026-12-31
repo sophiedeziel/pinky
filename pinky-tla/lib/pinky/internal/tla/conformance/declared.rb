@@ -42,11 +42,9 @@ module Pinky
           # Finds them.
           class Comparison
             FLOW = "Pinky can't compare a whole flow yet (#182), nor what each part is given"
-            # What a flow can call of another spec: the parts that it has for an operation.
-            PART = /_(?:allowed|after|keeps|any_\w+)\z/
             # What is compared here, whole.
             READ = %i[start records operations].freeze
-            private_constant :FLOW, :READ, :PART
+            private_constant :FLOW, :READ
 
             def initialize(spec, modules, folder, reader = nil)
               @asked = Connection.new(spec, modules, reader:).asked(folder) # First: nothing here says anything of a filter in Next.
@@ -77,12 +75,12 @@ module Pinky
             def short(named) = Export::Names.short(named)
             def plain(name) = name.sub(/__\d+\z/, "")
 
-            # Everything that is compared is read with the spec's own names. A flow can call the parts that another spec has for its records, such as
-            # Passes!UseRide_allowed: that spec compares them, and Connection has compared how they are used here.
+            # Everything that is compared is read with the spec's own names. A flow can call the parts that another spec has for an operation, such as
+            # Passes!UseRide_allowed or an answer of it: that spec compares them, and Connection has compared how they are used here.
             def find(name, flow: false)
               found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
               mine = @text.reach([found]).select { |one| @text.own?(@text.unit(one)) }
-              return found if flow && mine.flat_map { |one| @text.calls(one) }.reject { |one| @text.own?(@text.unit(one)) }.all? { |one| PART.match?(one.name) }
+              return found if flow && mine.flat_map { |one| @text.calls(one) }.reject { |one| @text.own?(@text.unit(one)) }.all? { |one| part?(one) }
 
               other = @text.foreign(found.body, @text.unit(found)) or return found
               raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there.",
@@ -292,6 +290,9 @@ module Pinky
             end
 
             def listed(names) = names.empty? ? "nothing" : names.join(", ")
+
+            # Whether a definition of another spec is about one of its operations, as its parts and their answers are: CheckSession_account_id.
+            def part?(definition) = @code.operations.key?("#{@text.unit(definition).name}_#{definition.name}".sub(/_[a-z]\w*\z/, ""))
 
             # A part of another spec under the name that the code gives it: Passes!UseRide_after is Passes_UseRide_after.
             def part_name(called)

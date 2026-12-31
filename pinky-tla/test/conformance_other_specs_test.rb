@@ -24,6 +24,12 @@ class ConformanceOtherSpecsTest < Minitest::Test
   }.freeze
   # The mistake: making a holder breaks that rule.
   MISCOUNTED = { **COUNTED, COUNTED.keys.last => COUNTED.values.last.sub("new(count: 1)", "new(count: 2)") }.freeze
+  # Ride checks the pass, and tops it up with what that answered.
+  ANSWERED = {
+    "exposes :top_up\n" => "",
+    "exposes :sell_pass, :use_ride, :check_pass, to: :flows" => "exposes :sell_pass, :use_ride, :check_pass, :top_up, to: :flows",
+    "    part CloseTill\n    part Passes::UseRide\n" => "    part CloseTill\n    part Passes::CheckPass\n    part Passes::TopUp, rides: :rides\n"
+  }.freeze
   EMPTY = "it reads Passes!holder, which Desk.tla gives as empty, so Desk.tla doesn't check it"
 
   def reader = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java)))
@@ -108,5 +114,16 @@ class ConformanceOtherSpecsTest < Minitest::Test
     asks = { "Desk.tla" => { "  IN /\\ CloseTill_allowed(till, till_id)\n" => "  IN /\\ CloseTill_allowed(till, till_id)\n     /\\ Passes!Pass_1\n" } }
 
     assert_no_answer(/Pinky can't compare Ride with the code: it uses Pass_1 of Passes through INSTANCE/) { Conformance::Declared.of(spec(COUNTED, "Desk", asks), modules, folder: path("spec"), reader:) }
+  end
+
+  # What a part of another spec answers, such as Passes!CheckPass_rides, is part of it too.
+  def test_a_flow_that_takes_an_answer_of_another_spec_is_compared
+    real_java
+    FileUtils.rm_rf(path("spec"))
+    exports("Passes::Pass", "Desk::Till", changes: ANSWERED)
+    declared = Conformance::Declared.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), reader:)
+
+    assert_includes File.read(path("spec/Desk.tla")), "rides == Passes!CheckPass_rides(passes_pass, pass_id)"
+    assert_includes declared.compared.map(&:to_h), { what: :parts, name: "Ride", line: 43 }
   end
 end
