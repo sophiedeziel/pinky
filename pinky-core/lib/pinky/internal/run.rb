@@ -44,7 +44,33 @@ module Pinky
       def self.missing(kind) = Internal.id(kind, 0)
 
       # What a step came to when the app's code raised `error`, a Failure.
-      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: "#{error.class}: #{text(error.message)}")
+      def self.error(error) = Outcome.new(verdict: :error, code: nil, message: described(error))
+
+      # An error that the app's code raised, with its class and its message, as text. Its `message` is the app's code
+      # too, and may raise: then the text says so, and what it raised, so that the call is still a finding (#387).
+      def self.described(error)
+        "#{error.class}: #{text(error.message)}"
+      rescue Failure => e
+        unreadable(error, e)
+      end
+
+      # The message of a Pinky::Violation, which is the finding's own, or what `described` says when it raises.
+      def self.said(violation)
+        text(violation.message)
+      rescue Failure => e
+        unreadable(violation, e)
+      end
+
+      # An error whose message raised `raised`. What that says is read once, without what it raises in turn.
+      def self.unreadable(error, raised)
+        what = begin
+          ": #{text(raised.message)}"
+        rescue Failure
+          ""
+        end
+        "#{error.class}, whose message raised #{raised.class}#{what}"
+      end
+      private_class_method :unreadable
 
       # A message in UTF-8, with a mark in place of what isn't text. The app's code can raise any bytes, in any encoding, and
       # Ruby raises when such a message is split, or put together with another (#341).
@@ -93,7 +119,7 @@ module Pinky
         answer.ok? ? accepted : refused(answer.refusal)
       rescue Violation => e
         raised&.call(e, flow&.playing)
-        Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: e.message)
+        Outcome.new(verdict: e.is_a?(Transition::BrokenRule) ? :violation : :error, code: nil, message: Run.said(e))
       rescue Failure => e
         raised&.call(e, flow&.playing)
         Run.error(e)

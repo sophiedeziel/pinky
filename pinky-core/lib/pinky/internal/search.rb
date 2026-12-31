@@ -472,7 +472,7 @@ module Pinky
 
         outcome.with(after: known(outcome.after))
       rescue Violation => e
-        found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
+        found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: Run.said(e)))
       rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end
@@ -515,7 +515,7 @@ module Pinky
         @record.broke(e.rules)
         found(:violation, steps, Run::Outcome.new(verdict: :violation, code: nil, message: e.message), rule: e.rule, by: e.by)
       rescue Violation => e
-        found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: e.message))
+        found(:error, steps, Run::Outcome.new(verdict: :error, code: nil, message: Run.said(e)))
       rescue Run::Failure => e
         found(:error, steps, Run.error(e))
       end

@@ -324,6 +324,56 @@ class RaisedInAFlowTest < Minitest::Test
     assert_equal "\uFFFD\none more\nNext: do this.", Pinky::Internal::Run.with_line("\xff\nNext: do this.", "one more")
   end
 
+  # An app's error whose own message raises, through `message` or through `to_s`, and its twin, whose message gives text.
+  BROKEN = { message: "in message", to_s: "in to_s" }.freeze
+
+  def broken(base, way) = Class.new(base) { define_method(way) { raise "in #{way}" } }
+  def working(base) = Class.new(base) { define_method(:message) { "no shelf" } }
+
+  # Such a message stopped the check, with no finding (#387). Now the finding names the call and the error's class, and
+  # says what its message raised. For the search and for the proof, in a flow and in an operation.
+  def test_an_error_whose_message_raises_is_still_a_finding
+    [StandardError, Pinky::Violation].product(BROKEN.keys).each do |base, way|
+      [[1, ->(mod) { searched(mod) }, :error], [19, ->(mod) { check(mod).last }, :counterexample]].each do |at, look, kind|
+        { broken(base, way) => ", whose message raised RuntimeError: #{BROKEN.fetch(way)}.\n", working(base) => "no shelf" }.each do |error, said|
+          raises = ->(tier) { tier == at && raise(error) }
+          { { early: raises, make: raises } => "Go", { make: raises, alone: true } => "Make" }.each do |how, called|
+            mod = shop(**how)
+            found = look.call(mod)
+            what = [base, way, kind, said, called].inspect
+
+            assert_equal [kind], found.map(&:kind), what
+            assert_includes found.first.message, said, what
+            next unless said.start_with?(",")
+
+            assert found.first.message.start_with?("#{mod}::#{called} raised #{error}, whose message raised "), what
+            assert_includes found.first.message, "\nIt was raised in #{mod}::Early, part 1 of #{mod}::Go", what if called == "Go"
+          end
+        end
+      end
+    end
+  end
+
+  # A message that raises an error whose own message raises in turn says only the class of that one.
+  def test_a_message_that_raises_an_unreadable_error_names_its_class
+    inner = broken(StandardError, :message)
+    outer = Class.new(StandardError) { define_method(:message) { raise inner } }
+    found = searched(shop(make: ->(tier) { tier == 1 && raise(outer) }, alone: true))
+
+    assert_equal ["#{outer}, whose message raised #{inner}."], found.map { |one| one.message.lines.first.split(" raised ", 2).last.chomp }
+  end
+
+  # The proof compares where two errors were raised, and an app's error may answer that itself, and raise.
+  def test_an_error_whose_lines_raise_is_still_a_finding_of_the_proof
+    [broken(StandardError, :backtrace_locations), StandardError].each do |error|
+      raises = ->(tier) { tier == 19 && raise(error, "retired tier") }
+      _, found = check(shop(early: raises, make: raises))
+
+      assert_equal [:counterexample], found.map(&:kind), error.inspect
+      assert_match(/\A\S+::Go raised #{Regexp.escape(error.to_s)}: retired tier\.\nIt was raised in /, found.first.message)
+    end
+  end
+
   # The same for an operation that is called on its own.
   def test_a_message_in_any_bytes_is_a_finding_of_an_operation_too
     TEXTS.each do |bytes, text|
