@@ -29,9 +29,10 @@ class ConformanceOtherSpecsTest < Minitest::Test
   def reader = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java)))
   def modules = @apps.map { |name| Object.const_get(name) }
 
-  # The spec of `home`, next to Passes.tla, which has holders.
-  def spec(changes, home, edits = {})
+  # The spec of `home`, next to Passes.tla, which has holders. `files` are written in spec/ first.
+  def spec(changes, home, edits = {}, files: {})
     FileUtils.rm_rf(path("spec"))
+    files.each { |name, text| write("spec/#{name}.tla", text) }
     exports("Passes::Holder", "Desk::Till", changes:, edits:)
     reader.read(path("spec/#{home}.tla"))
   end
@@ -85,5 +86,27 @@ class ConformanceOtherSpecsTest < Minitest::Test
       -> { Pinky::Internal::Prover::Solver.open { |solver| Conformance::Calls.of(with, modules, solver:, **given) } },
       -> { Conformance::Declared.of(with, modules, **given) }
     ].each { |compare| assert_no_answer(/Holders reads Passes!holder, which this spec doesn't have, so it can't check it/) { compare.call } }
+  end
+
+  # What the requirements and the postconditions of Passes say of holders isn't checked in Desk either, and Passes compares them itself.
+  def test_the_requirements_and_postconditions_of_the_other_spec_are_named_too
+    real_java
+    files = { "PassesRequirements" => "---- MODULE PassesRequirements ----\nEXTENDS Integers\nVARIABLES holder, pass\n" \
+                                      "Counted == \\A holder_id \\in DOMAIN holder : holder[holder_id].count <= 1\n====\n" }
+    edits = { "Passes.tla" => { "VARIABLES holder, pass\n" => "VARIABLES holder, pass\nReq == INSTANCE PassesRequirements\n",
+                                "\nOperations ==" => "\nTopUp_ensures(before, after, pass_id, rides, about_id) == after[pass_id].rides > before[pass_id].rides\n\nOperations ==" } }
+    found = compared(spec(COUNTED, "Desk", edits, files:))
+
+    assert_includes found[:left].map { |one| one.values_at(:name, :reason) }, ["PassesRequirements!Counted", EMPTY]
+    refute(found[:left].any? { |one| one[:name] == "Passes!TopUp_ensures" }, "it reads no holder")
+    assert_empty found[:rows].select { |row| %w[Passes PassesRequirements].include?(row[:unit]) }
+  end
+
+  # A flow here may call another spec's parts, and nothing else of it: there its names can stand for something else.
+  def test_a_flow_that_asks_something_else_of_another_spec_is_refused
+    real_java
+    asks = { "Desk.tla" => { "  IN /\\ CloseTill_allowed(till, till_id)\n" => "  IN /\\ CloseTill_allowed(till, till_id)\n     /\\ Passes!Pass_1\n" } }
+
+    assert_no_answer(/Pinky can't compare Ride with the code: it uses Pass_1 of Passes through INSTANCE/) { Conformance::Declared.of(spec(COUNTED, "Desk", asks), modules, folder: path("spec"), reader:) }
   end
 end
