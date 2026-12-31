@@ -13,8 +13,12 @@ module Pinky
             attr_reader rests_on: Array[Rule]
             attr_reader line: Integer
             attr_reader paths: Integer
+            attr_reader searched: Tries::Bound?
+            attr_reader run: Run?
 
-            def self.new: (name: String, unit: String, status: Symbol, reasons: Array[String], notes: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], line: Integer, paths: Integer) -> instance
+            def self.new: (name: String, unit: String, status: Symbol, reasons: Array[String], notes: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], line: Integer, paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> instance
+            def initialize: (name: String, unit: String, status: Symbol, reasons: Array[String], notes: Array[String], checks_nothing: Symbol?, rests_on: Array[Rule], line: Integer, paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> void
+            def self.searched: (Row row, Steps::Searched found) { () -> [Array[String], Symbol?] } -> Row
           end
 
           # What gives a row waits for the operations to be followed.
@@ -48,6 +52,8 @@ module Pinky
           def compare: (Contents::Item item, Array[RuleForm::Each] rules) -> Row
           def ask: (Contents::Item item, Array[RuleForm::Each] rules) -> ^() -> Row
           def found: (Contents::Item item, Array[[kind, Steps::Check]] checks) -> Row
+          def checks_nothing: (Array[[kind, Steps::Check]] checks) -> [Array[String], Symbol?]
+          def search: (Array[[kind, Steps::Check]] checks) -> Steps::Searched?
           def each: (RuleForm::Each one) -> Symbol?
           def follow: (Watching evaluator, RuleForm::Each one, kind kind, Symbol? status, Proof::Unknowns state, Proof::Assumed assumed) -> Array[Prover::Path]
           def shown: (Hash[Symbol, Integer] model, Symbol? status) -> String

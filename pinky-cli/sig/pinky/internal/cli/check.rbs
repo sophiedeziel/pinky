@@ -25,6 +25,8 @@ module Pinky
 
         def self.run: (Array[String] arguments) -> Integer
         private def self.show: (Array[IO] outputs, IO copy, String text) -> void
+        private def self.stoppable: () { () -> Integer } -> Integer
+        private def self.interrupted: () -> bot
         private def self.judge: (Array[String] arguments) -> Verdict
         private def self.judged: (String? name) -> Verdict
         def self.short: (String text) -> String

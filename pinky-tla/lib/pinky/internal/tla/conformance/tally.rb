@@ -24,6 +24,7 @@ module Pinky
             @solver = solver
             @premises = premises
             @reasons = []
+            @untold = []
             @seen = false
             @doubt = false
             @asked = []
@@ -36,6 +37,16 @@ module Pinky
 
           # How many paths broke it.
           attr_reader :breaks
+
+          # Whether nothing broke it, and each reason says only that nobody can tell: the prover can't follow it, or Z3 has no answer. Real calls
+          # can then compare it.
+          def untold? = @breaks.zero? && @untold.any? && (@reasons - @untold).empty?
+
+          # The premises that a real call asked and made true.
+          def heard(asked, met)
+            @asked |= asked
+            @met |= met
+          end
 
           # Whether a path on which it holds would say anything new.
           def news?(asked, met) = !@seen || (asked - @asked).any? || (met - @met).any?
@@ -61,7 +72,10 @@ module Pinky
           # One path that ended without an answer.
           def stop(path, outcome)
             said = Said.outcome(outcome)
-            @reasons << said if !@reasons.include?(said) && found(path)
+            return if @reasons.include?(said) || !found(path)
+
+            @reasons << said
+            @untold << said if outcome.is_a?(Prover::NoTranslation)
           end
 
           # Why it checks nothing, or nil when something shows that it does. Each of `walks` has the paths over free values, the limits of these and
@@ -101,6 +115,7 @@ module Pinky
             return answer.model if answer.is_a?(Prover::Satisfiable)
 
             @reasons << answer.message
+            @untold << answer.message
             nil
           end
         end
