@@ -69,6 +69,7 @@ module Pinky
 
           def starts: (kind kind, Id own, Id? elsewhere, Id? other) -> Array[From]
           def made: (Array[kind] kinds) -> Array[Start]
+          def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
           def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]

@@ -110,22 +110,30 @@ module Pinky
             all
           end
 
-          # Records whose fields get the values that the search tries, MADE of them at most, chosen with RFC 0023's shuffle, the same on every
-          # machine. Each has its own id, and an id field gets one of them or an id that is in no record. Those that break a rule of their aggregate are left out.
+          # Records whose fields get the values that the search tries, one of each kind in a state. Each kind's records are chosen on their
+          # own, MADE at most, with RFC 0023's shuffle, the same on every machine, and those that break a rule of their aggregate are left out:
+          # chosen together, a state of many kinds would almost never keep the rules of all of them. The nth state has the nth record of each
+          # kind, and starts again at the first of a kind that has fewer. Each record has its own id, and an id field gets one of them or an
+          # id that is in no record.
           def made(kinds)
             ids = kinds.each_with_index.to_h { |kind, at| [kind, Run.made(kind, at + 1)] }
-            lists = kinds.map { |kind| kind.fields.map { |field| field.type == Id ? [*ids.values, Run.missing(Aggregate)] : @search.bounds.tries(field) } }
-            statuses = kinds.map { |kind| kind.machine&.statuses || [nil] }
-            total = [*lists.flat_map { |fields| fields.map(&:size) }, *statuses.map(&:size)].reduce(1) { |all, size| all * size }
+            records = kinds.to_h { |kind| [kind, records(kind, ids.values)] }.reject { |_, found| found.empty? }
+            count = records.values.map(&:size).max || 0
+            Array.new(count) { |at| Start.new(system: records.to_h { |kind, found| [ids.fetch(kind), found.fetch(at % found.size)] }.freeze, steps: nil) }
+          end
+
+          def records(kind, ids)
+            lists = kind.fields.map { |field| field.type == Id ? [*ids, Run.missing(Aggregate)] : @search.bounds.tries(field) }
+            statuses = kind.machine&.statuses || [nil]
+            total = lists.reduce(statuses.size) { |all, list| all * list.size }
             places = total > MADE ? Search::Inputs.places(total, MADE) : (0...total)
+            assumed = Proof::Assumed.new(rules: kind.invariants, left_out: {})
             places.filter_map do |place|
-              system = kinds.each_with_index.to_h do |kind, at|
-                place, chosen = place.divmod(statuses.fetch(at).size)
-                values = lists.fetch(at).map { |list| place, one = place.divmod(list.size); list.fetch(one) }
-                [ids.fetch(kind), Proof.state(kind, kind.fields.map(&:name).zip(values).to_h, statuses.fetch(at).fetch(chosen))]
-              end
-              system if system.all? { |_, state| Proof::Assumed.new(rules: state.class.invariants, left_out: {}).really_allow?(state) }
-            end.uniq.map { |system| Start.new(system: system.freeze, steps: nil) }
+              place, status = place.divmod(statuses.size)
+              values = lists.map { |list| place, one = place.divmod(list.size); list.fetch(one) }
+              state = Proof.state(kind, kind.fields.map(&:name).zip(values).to_h, statuses.fetch(status))
+              state if assumed.really_allow?(state)
+            end
           end
 
           # The values that a field of a flow's input is given from a start: the ids there and one in no record, or the values that the search

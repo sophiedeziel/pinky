@@ -161,8 +161,8 @@ class PartsTest < Minitest::Test
     %w[BoardTwice BoardWithPass Fill].each do |name|
       row = found.fetch(name)
       assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
-      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
-      assert_equal 36, row.searched.made
+      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 12 made from the rules: searched up to 1 step/, row.notes.last)
+      assert_equal 12, row.searched.made
     end
     # Where each part is done, no flow is played.
     assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched
@@ -211,7 +211,7 @@ class PartsTest < Minitest::Test
     free = made.call({})
     kept = made.call({ "    field :aboard, Integer, min: 0\n" => "    field :aboard, Integer, min: 0\n    invariant(\"nobody stands\", refusal: :full) { |sailing| sailing.aboard <= sailing.capacity }\n" })
 
-    assert_equal 36, free.size
+    assert_equal 12, free.size
     assert_includes free, [1, 2]
     assert_equal free.reject { |capacity, aboard| aboard > capacity }, kept
   end
