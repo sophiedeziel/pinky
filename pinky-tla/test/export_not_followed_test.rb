@@ -189,6 +189,36 @@ class ExportNotFollowedTest < Minitest::Test
     assert_checked kept, its_twin
   end
 
+  # Pinky's machine makes the state after each event anew. With two events, evolve reads the status of the one between
+  # them, and that read counts too. Lifted keeps the status, so that state's status depends on the combination.
+  def test_an_evolve_that_keeps_the_status_between_two_events_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone; " \
+              "on Lifted, from: :new, to: :new; on Lifted, from: :old, to: :old }\n"
+    evolving = lambda do |status|
+      boxes({ "    evolve do" => "#{machine}    evolve do", "  class Box" => "  KEPT = []\n  class Lifted < Pinky::Event\n    field :weight, Integer\n  end\n  class Box",
+              "on(Weighed) { |box, event| box.with(weight: event.weight) }" =>
+                "on(Weighed) { |box, event| box.with(weight: #{status} == :new ? 1 : 2) }\n          on(Lifted) { |box, event| box.with(weight: event.weight) }",
+              "emits Weighed\n    input { field :weight" => "emits Weighed, Lifted\n    input { field :weight",
+              "def decide(_, input) = [Weighed.new(weight: input.weight)]" => "def decide(_, input) = [Lifted.new(weight: input.weight), Weighed.new(weight: input.weight)]" })
+    end
+    kept, read = evolving.call("(KEPT[0] ||= box.status)"), evolving.call("box.status")
+
+    assert_gap(/what Boxes::Weigh does to label, weight, status, at app\/boxes\.rb:\d+: it doesn't do the same thing each time it runs\z/, kept)
+    assert_empty read.gaps
+    assert_match(/!\[box_id\]\.weight = IF box\[box_id\]\.status = "new" THEN 1 ELSE 2,$/, definition(read, "Weigh"))
+    assert_checked kept, read
+  end
+
+  # A reader of the status that the app wrote runs when Pinky's machine reads the status, so an effect isn't followed. A rule
+  # still is: its own reads are the app's.
+  def test_an_effect_of_an_aggregate_with_its_own_reader_of_the_status_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
+    own = boxes({ "    evolve do" => "#{machine}    prepend(Module.new { def status = (KEPT[0] ||= super) })\n    evolve do", "  class Box" => "  KEPT = []\n  class Box" })
+
+    assert_gap(/what Boxes::Weigh does to label, weight, status, at app\/boxes\.rb:\d+: Boxes::Box has its own reader of status, which Pinky can't tell from its machine's\z/, own)
+    assert_match(/heavy:: weight <= 40$/, definition(own, "Weigh_allowed"))
+  end
+
   # A rule reads the status itself, so one that it copies was noticed already. One that it reads around the reader, or from a
   # copy made with `with`, is too.
   def test_a_rule_that_keeps_a_status_read_around_its_reader_is_not_followed

@@ -574,6 +574,8 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`. Pinky can't notice a status
   that the code read from a copy made with `dup`, or through Ruby's other ways around the reader. Keep nothing between
   calls there.
+- **An aggregate with its own reader of the status has its effects `NotFollowed`.** The reader runs each time Pinky's
+  machine reads the status, so Pinky can't tell what it keeps. Use the reader that `machine` gives.
 - **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
   `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
   file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of

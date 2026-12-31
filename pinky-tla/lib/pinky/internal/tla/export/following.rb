@@ -23,13 +23,31 @@ module Pinky
         # A known text, in a condition or as a value.
         Text = Data.define(:value)
 
+        # Where Pinky writes the reader of a status.
+        PINKY_READER = Aggregate.instance_method(:with).source_location&.first
+        # The `seen` of the walk that runs now, for the states that Pinky's machine makes in it.
+        WALK = :"pinky export walk"
+        private_constant :PINKY_READER, :WALK
+
         # What the code is given, with unknown values: a state of `kind`, in one of `statuses`, or an input.
         Subject = Data.define(:owner, :kind, :statuses) do
           # @implements Subject
 
+
           def self.state(owner, aggregate, statuses = Subject.statuses(aggregate)) = new(owner:, kind: aggregate, statuses:)
           def self.input(input) = new(owner: "input", kind: input, statuses: [nil])
           def self.statuses(aggregate) = aggregate.machine&.statuses.then { |all| all.nil? || all.empty? ? [nil] : all }
+
+          # Why the code about this aggregate can't be followed, or nil: a reader of the status that the app wrote runs when
+          # Pinky's machine reads the status, so what it keeps can't be told from what the machine reads (#439).
+          def self.own_reader(aggregate)
+            name = aggregate.machine&.name or return
+            file, line = aggregate.instance_method(name).source_location
+            return if file == PINKY_READER
+
+            Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
+                                      next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
+          end
 
           def fields = kind.fields
           # escape: Steep doesn't narrow a class by a comparison.
@@ -77,6 +95,19 @@ module Pinky
               Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper, FallbackAny
             end
             copy.freeze
+          end
+
+          # Pinky's machine makes the state after each event anew, so it has no reader of its own. Within a walk, it gets one.
+          def self.noting_events(aggregate)
+            table = aggregate.evolve
+            return if table.singleton_methods.include?(:apply)
+
+            table.define_singleton_method(:apply) do |state, event|
+              # escape: as for the reader.
+              after = super(state, event) # steep:ignore UnexpectedSuper
+              seen = Thread.current[WALK]
+              seen && after ? Subject.noting(aggregate, after, seen) : after
+            end
           end
         end
 
@@ -190,7 +221,8 @@ module Pinky
           # `blind` turns what the block gives into what a path that reads no status must end with in every combination. An
           # effect leaves out the status after, which Pinky's machine moves.
           def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, blind: result, &code)
-            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) }.first
+            # Only an effect runs Pinky's machine, and it is the only one limited.
+            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) || (Subject.own_reader(aggregate) if limited) }.first
             many = too_many(subjects, place)
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
@@ -253,6 +285,7 @@ module Pinky
           def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
+            subjects.filter_map(&:aggregate).each { |aggregate| Subject.noting_events(aggregate) }
             exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
               read << false
@@ -269,7 +302,13 @@ module Pinky
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
               end
               given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), seen) }
-              Proof::Ending.watched { Current.judging { yield(*given) } }
+              before = Thread.current[WALK]
+              begin
+                Thread.current[WALK] = seen
+                Proof::Ending.watched { Current.judging { yield(*given) } }
+              ensure
+                Thread.current[WALK] = before
+              end
             end
             exploring = false
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.

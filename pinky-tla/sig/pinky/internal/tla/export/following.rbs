@@ -42,6 +42,9 @@ module Pinky
           def self.new: (value: String) -> instance
         end
 
+        PINKY_READER: String?
+        WALK: Symbol
+
         class Subject < Data
           attr_reader owner: String
           attr_reader kind: singleton(Value)
@@ -57,6 +60,8 @@ module Pinky
           def within?: (Hash[Symbol, untyped] values) -> bool
           def make: (Hash[Symbol, top] values, Symbol? status, ?(^() -> void)? seen) -> Value
           def self.noting: (kind aggregate, Value state, (^() -> void)? seen) -> Value
+          def self.noting_events: (kind aggregate) -> void
+          def self.own_reader: (kind aggregate) -> Prover::NoTranslation?
         end
 
         module Tree
