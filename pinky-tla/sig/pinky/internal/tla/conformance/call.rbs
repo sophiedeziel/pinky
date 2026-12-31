@@ -8,8 +8,11 @@ module Pinky
             attr_reader reasons: Array[String]
             attr_reader notes: Array[String]
             attr_reader paths: Integer
+            attr_reader searched: Tries::Bound?
+            attr_reader run: Run?
 
-            def self.new: (status: Symbol, reasons: Array[String], notes: Array[String], paths: Integer) -> instance
+            def self.new: (status: Symbol, reasons: Array[String], notes: Array[String], paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> instance
+            def initialize: (status: Symbol, reasons: Array[String], notes: Array[String], paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> void
           end
 
           class Agrees < Data
@@ -75,9 +78,11 @@ module Pinky
           @agrees: Array[Agrees]
           @different: Array[String]
           @open: Array[String]
+          @untold: Array[String]
+          @tries: Tries?
           @paths: Integer
 
-          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver, ?answered: Array[Symbol]?, ?answers: Hash[Symbol, Spec::Expression]) -> void
+          def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver, ?answered: Array[Symbol]?, ?answers: Hash[Symbol, Spec::Expression], ?tries: Tries?) -> void
           def result: () -> Result
 
           private
@@ -94,6 +99,8 @@ module Pinky
           def follow: (Id id, Symbol? status) -> void
           def compare: (Id id, Symbol? status, Proof::Unknowns state, Proof::Unknowns input, Proof::Assumed assumed, Array[Prover::SymbolicInteger] integers) -> found
           def settle: (Prover::Path path) -> void
+          def search: (Tries tries) -> Result?
+          def tried: (Tries::Try try) -> found
           def judge: (Id id, Aggregate? before, inputs values) -> found
           def against: (Id id, Aggregate? before, inputs values, Symbol? code, Attempt::Done? done) -> found
           def said_as: (Attempt::Done done, Symbol name) -> Evaluator::Values::value
@@ -101,7 +108,7 @@ module Pinky
           def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
           def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state
           def asked: (String name, Id id, inputs values) -> Evaluator::Values::value
-          def notes: () -> Array[String]
+          def notes: (?String never) -> Array[String]
           def no_answer: () -> bot
         end
       end

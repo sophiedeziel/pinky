@@ -64,6 +64,12 @@ module Pinky
       Search = Data.define(:steps, :per_kind, :states, :exhausted, :covered, :values, :inputs, :left_out) do
         # @implements Search
 
+        # Of what a search found.
+        def self.of(search)
+          new(steps: search.bounds.steps, per_kind: search.bounds.per_kind, states: search.states, exhausted: search.exhausted,
+              covered: search.steps_covered, values: search.bounds.values, inputs: search.bounds.inputs, left_out: search.left_out)
+        end
+
         def words
           kinds = "with #{per_kind} of each kind and #{values == :field_limits ? Internal::Search::FIELD_LIMITS : "a few sample values per field"}"
           return "searched up to #{Levels.counted(steps, "step")}, #{kinds}" if exhausted

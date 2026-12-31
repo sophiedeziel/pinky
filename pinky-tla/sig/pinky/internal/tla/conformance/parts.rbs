@@ -11,12 +11,13 @@ module Pinky
           @modules: Array[::Module & Pinky::Module]
           @asked: Array[Connection::Calls::Asked]
           @solver: Prover::Solver
+          @tries: Tries?
           @code: Code
           @text: Contents::Text
           @links: Hash[singleton(Operation), Slice::Link]
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Calls::Row]
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver) -> void
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?) -> Array[Calls::Row]
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries) -> void
           def rows: () -> Array[Calls::Row]
 
           private

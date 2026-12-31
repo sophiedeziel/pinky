@@ -1,0 +1,56 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Tries
+          MOST: Integer
+
+          class Try < Data
+            attr_reader id: Id
+            attr_reader state: Aggregate?
+            attr_reader values: Hash[Symbol, field_value]
+            attr_reader run: Run
+
+            def self.new: (id: Id, state: Aggregate?, values: Hash[Symbol, field_value], run: Run) -> instance
+          end
+
+          class Bound < Data
+            attr_reader tried: Integer
+            attr_reader calls: Integer
+            attr_reader search: Search::Result
+
+            def self.new: (tried: Integer, calls: Integer, search: Search::Result) -> instance
+            def words: () -> String
+          end
+
+          class From < Data
+            attr_reader id: Id
+            attr_reader real: Id?
+            attr_reader state: Aggregate?
+            attr_reader ids: Array[Id]
+            attr_reader steps: Array[Run::Step]
+
+            def self.new: (id: Id, real: Id?, state: Aggregate?, ids: Array[Id], steps: Array[Run::Step]) -> instance
+          end
+
+          @reached: Proof::Reached
+          @search: Search::Result
+          @most: Integer
+          @strangers: Array[Id]
+
+          def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
+          def each: (singleton(Operation) operation, own: Id, elsewhere: Id, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+
+          private
+
+          def starts: (kind kind, Id own, Id elsewhere, Id? other) -> Array[From]
+          def strangers: () -> Array[Id]
+          def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
+          def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]
+          def try: (singleton(Operation) operation, From from, Hash[Symbol, field_value] values) -> Try
+          def named: (Aggregate state, From from) -> Aggregate
+        end
+      end
+    end
+  end
+end

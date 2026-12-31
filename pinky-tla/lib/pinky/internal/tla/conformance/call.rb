@@ -4,6 +4,7 @@ require "pinky/internal/proof"
 require_relative "../evaluator/followed"
 require_relative "action"
 require_relative "said"
+require_relative "tries"
 
 module Pinky
   module Internal
@@ -19,7 +20,14 @@ module Pinky
         class Call
           # `status` is :done, for every value, or :open. `reasons` has what differs or what nobody could follow, and `notes` what is worth
           # knowing of a call that is done: a condition that never refuses, and another state that the spec allows.
-          Result = Data.define(:status, :reasons, :notes, :paths)
+          #
+          # When the prover can't follow it and `tries` are given, real calls are compared. Then `searched` is their Bound, and `status` is :searched and
+          # never :done, or :open. `run` is one that shows a difference, or nil.
+          Result = Data.define(:status, :reasons, :notes, :paths, :searched, :run) do
+            # @implements Result
+
+            def initialize(status:, reasons:, notes:, paths:, searched: nil, run: nil) = super
+          end
 
           # What one path comes to. Both do the same: `refused` is the place of the condition that refuses, or nil for an accepted call, and
           # `more` is whether the spec also allows another state. Or they differ. Or the spec doesn't say how it refuses the call.
@@ -55,13 +63,14 @@ module Pinky
 
           # `kinds` has the aggregate of each variable of the spec. A part of a flow also gives `answered`, those of its inputs that an earlier
           # part answers in some flow: the flow has judged the others. `answers` has what the spec says of each answer that a later part takes.
-          def initialize(spec, kinds, operation, definition, solver, answered: nil, answers: {})
+          def initialize(spec, kinds, operation, definition, solver, answered: nil, answers: {}, tries: nil)
             @root = spec.root
             @kinds = kinds
             @operation = operation
             @definition = definition
             @answered = answered
             @answers = answers
+            @tries = tries
             @text = Contents::Text.new(spec)
             @solver = solver
             @variable = kinds.key(operation.aggregate) || raise(ArgumentError, "no variable for #{operation.aggregate}")
@@ -82,9 +91,14 @@ module Pinky
             @agrees = []
             @different = []
             @open = []
+            @untold = []
             @paths = 0
             places.each { |id, status| follow(id, status) if id != @other || any?(@operation.id_name) }
-            reasons = (@different + @open).uniq
+            tries = @tries
+            found = search(tries) if tries && @untold.any? && (@different + @open).empty?
+            return found if found
+
+            reasons = (@different + @open + @untold).uniq
             reasons << "no call got through, so nothing was compared" if reasons.empty? && @agrees.none? { |one| one.refused.nil? }
             Result.new(status: reasons.empty? ? :done : :open, reasons:, notes: reasons.empty? ? notes : [], paths: @paths)
           end
@@ -158,7 +172,8 @@ module Pinky
 
             answer = @solver.ask(path.conditions, path.unknowns)
             return if answer.is_a?(Prover::Unsatisfiable)
-            return @open << answer.message if answer.is_a?(Prover::Unsettled)
+            return @untold << answer.message if answer.is_a?(Prover::Unsettled)
+            return @untold << Said.outcome(outcome) if outcome.is_a?(Prover::NoTranslation)
             return @open << Said.outcome(outcome) unless outcome.is_a?(Prover::Returned)
 
             case found = outcome.value
@@ -166,6 +181,39 @@ module Pinky
             when Differs then @different << "#{found.what}, #{Said.values(answer.model)}"
             else no_answer
             end
+          end
+
+          # The same comparison with real calls. Nil when Pinky can't work out what the spec says of them either: then nothing was compared.
+          def search(tries)
+            # escape: an empty hash doesn't say what it will hold.
+            different = {} #: Hash[String, Run]
+            # escape: the same for a list.
+            agrees = [] #: Array[Agrees]
+            past = @operation.input.fields.map(&:name).select { |name| any?(name) }
+            bound = Proof::Ending.refused do
+              tries.each(@operation, own: @own, elsewhere: @elsewhere, other: (@other if any?(@operation.id_name)), past:) do |try|
+                case found = tried(try)
+                when Agrees then agrees |= [found]
+                when Differs then different[found.what] ||= try.run
+                when Unsaid then no_answer
+                end
+              end
+            end
+            reasons = different.keys
+            reasons << "none of the calls tried got through, so nothing was compared" if reasons.empty? && agrees.none? { |one| one.refused.nil? }
+            @agrees = agrees
+            Result.new(status: reasons.empty? ? :searched : :open, reasons:, notes: reasons.empty? ? notes("refused none of the calls tried") : [], paths: @paths, searched: bound, run: different.values.first)
+          rescue Evaluator::Unfollowed
+            nil
+          end
+
+          # What one real call comes to. Whatever the code raises is a difference: production raises it too.
+          def tried(try)
+            Current.judging { judge(try.id, try.state, try.values) }
+          rescue Evaluator::Unfollowed
+            raise
+          rescue Evaluator::Unevaluated, Evaluator::Values::Unclear, Violation, Run::Failure => e
+            Differs.new(Said.outcome(Prover::Raised.new(e, nil)))
           end
 
           def judge(id, before, values)
@@ -223,10 +271,10 @@ module Pinky
           # The id, or the input of this name.
           def asked(name, id, values) = plain(name) == @operation.id_name ? id : values.fetch(plain(name))
 
-          def notes
+          def notes(never = "never refuses")
             said = @action.conditions.map(&:label)
             refused = @agrees.filter_map { |one| one.refused&.then { |at| said.fetch(at) } }
-            notes = (said - refused).uniq.map { |label| "#{label} never refuses" }
+            notes = (said - refused).uniq.map { |label| "#{label} #{never}" }
             notes << "the spec also allows another state after this call" if @agrees.any?(&:more)
             notes
           end

@@ -17,13 +17,14 @@ module Pinky
           private_constant :FLOW, :NAMED
 
           # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186).
-          def self.of(spec, modules, folder:, solver:)
+          def self.of(spec, modules, folder:, solver:, tries: nil)
             asked = Connection.new(spec, modules).asked(folder)
             Contents.of(spec)
-            new(spec, modules, asked, solver).rows
+            new(spec, modules, asked, solver, tries).rows
           end
 
-          def initialize(spec, modules, asked, solver)
+          def initialize(spec, modules, asked, solver, tries)
+            @tries = tries
             @spec = spec
             @root = spec.root
             @modules = modules
@@ -72,8 +73,8 @@ module Pinky
 
             variable = @code.kinds.key(operation.aggregate).to_s
             said = answers.compact.transform_values { |one| call(one, variable) }
-            found = Call.new(@spec, @code.kinds.compact, operation, action(allowed, after, variable), @solver, answered: link&.answered || [], answers: said).result
-            Calls::Row.new(name:, status: found.status, reasons: found.reasons, notes: found.notes, line: allowed.line, paths: found.paths)
+            found = Call.new(@spec, @code.kinds.compact, operation, action(allowed, after, variable), @solver, answered: link&.answered || [], answers: said, tries: @tries).result
+            Calls::Row.of(name, allowed.line, found)
           end
 
           # Where a definition of a part, or one that it calls, reads a variable by its name. Here the part starts from the variable itself, so

@@ -30,7 +30,6 @@ module Pinky
 
         def stopped_elsewhere: () -> PinkyGap?
         def place: (Prover::Path path) -> String?
-        def bounds_of: (Search::Result search) -> Levels::Search
         def with_values: (String next_step, Array[singleton(Operation) | singleton(Flow)] calls, ?last: String) -> String
         def raise_inputs: (Array[singleton(Operation) | singleton(Flow)] calls) -> String?
         def unsteady: () -> Levels::Unsteady?

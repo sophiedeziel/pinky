@@ -10,11 +10,15 @@ module Pinky
             attr_reader notes: Array[String]
             attr_reader line: Integer
             attr_reader paths: Integer
+            attr_reader searched: Tries::Bound?
+            attr_reader run: Run?
 
-            def self.new: (name: String, status: Symbol, reasons: Array[String], notes: Array[String], line: Integer, paths: Integer) -> instance
+            def self.new: (name: String, status: Symbol, reasons: Array[String], notes: Array[String], line: Integer, paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> instance
+            def initialize: (name: String, status: Symbol, reasons: Array[String], notes: Array[String], line: Integer, paths: Integer, ?searched: Tries::Bound?, ?run: Run?) -> void
+            def self.of: (String name, Integer line, Call::Result found) -> instance
           end
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver) -> Array[Row]
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?) -> Array[Row]
         end
       end
     end
