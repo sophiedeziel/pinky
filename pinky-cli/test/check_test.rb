@@ -633,9 +633,11 @@ class CheckTest < Minitest::Test
         write("app.rb", app)
       end
     end
-    # What the guard printed comes before the report, as it did when both went through $stdout.
-    change(USE, GUARD, "(print(\"guard\\n\"); #{GUARD})")
-    assert_match(/^guard\n(?:.*\n)*Passes: 1 rule, 1 proved$/, check.first)
+    # What the app printed comes before the report, as it did when both went through $stdout. Here it prints after the last
+    # proof, since Ruby writes out what $stdout holds whenever pnk starts Z3.
+    write("app.rb", "#{app}\nPinky::Internal::CLI::Check::Verdict.prepend(Module.new { def initialize(...) = (super; print(\"late\\n\")) })\n")
+    assert_match(/^late\n(?:.*\n)*Passes: 1 rule, 1 proved$/, check.first)
+    write("app.rb", app)
     # What says that a check has no answer is on standard error, also once the app sent $stderr elsewhere.
     write(USE, use)
     loads_during_the_proof("$stderr.reopen(File::NULL)")
