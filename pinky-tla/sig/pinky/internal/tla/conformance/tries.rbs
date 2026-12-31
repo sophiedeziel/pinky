@@ -4,6 +4,7 @@ module Pinky
       module Conformance
         class Tries
           MOST: Integer
+          NOT_SEARCHED: String
 
           class Try < Data
             attr_reader id: Id
@@ -17,9 +18,10 @@ module Pinky
           class Bound < Data
             attr_reader tried: Integer
             attr_reader calls: Integer
+            attr_reader compared: Integer
             attr_reader search: Search::Result
 
-            def self.new: (tried: Integer, calls: Integer, search: Search::Result) -> instance
+            def self.new: (tried: Integer, calls: Integer, compared: Integer, search: Search::Result) -> instance
             def words: () -> String
           end
 
@@ -34,12 +36,14 @@ module Pinky
           end
 
           @reached: Proof::Reached
-          @search: Search::Result
+          @search: Search::Result?
           @most: Integer
           @strangers: Array[Id]
 
-          def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
-          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+          def self.of: (Proof::Reached reached) -> Tries
+          def initialize: (Proof::Reached reached, Search::Result? search, ?most: Integer) -> void
+          def searched?: () -> bool
+          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> bool } -> Bound
 
           def states: (kind kind, Id own) -> Array[Aggregate]
 

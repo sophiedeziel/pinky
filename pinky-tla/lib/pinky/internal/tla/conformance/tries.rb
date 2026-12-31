@@ -10,6 +10,7 @@ module Pinky
         # the values that it tries, and one past each limit (RFC 0016, "How strong the answer is"). It never searches by itself.
         #
         #   Tries.new(reached, search) # a Proof::Reached, and the Search::Result of the search that filled it
+        #   Tries.of(checked.reached)  # what pnk check reached (#183)
         class Tries
           # The most calls of one operation. When there are more, these are chosen as the search chooses its inputs, the same on every machine.
           # Calls at equal distances would give some fields the same value each time.
@@ -18,16 +19,26 @@ module Pinky
           # A call: the id and the values as the comparison names them, the state before or nil, and the run that leads to it and makes it.
           Try = Data.define(:id, :state, :values, :run)
 
-          # How far a comparison went: the calls made, how many there are, and the search that the states come from.
-          Bound = Data.define(:tried, :calls, :search) do
+          # How far a comparison went: the calls made, how many there are, how many of those made got through the code's guards and were compared,
+          # and the search that the states come from. A refused call is tried, but it isn't counted as compared (#421).
+          Bound = Data.define(:tried, :calls, :compared, :search) do
             # @implements Bound
 
-            def words = "#{Levels.grouped(tried)} of #{Levels.grouped(calls)} calls tried, from the states of a search: #{Levels::Search.of(search).words}"
+            def words
+              "#{Levels.grouped(tried)} of #{Levels.grouped(calls)} calls tried, and #{Levels.grouped(compared)} of them got through and were compared, " \
+                "from the states of a search: #{Levels::Search.of(search).words}"
+            end
           end
+
+          # Why no real call was made: no search reached a state. So it is with pnk check --no-search (RFC 0029), and after a check that has no answer.
+          NOT_SEARCHED = "no search gave states to start real calls from, so none was made"
 
           # Where calls start. `ids` are those that a field can be given.
           From = Data.define(:id, :real, :state, :ids, :steps)
           private_constant :From
+
+          # From the states that a check reached, with the search that reached them. One that has no search gives no call.
+          def self.of(reached) = new(reached, reached.search)
 
           def initialize(reached, search, most: MOST)
             @reached = reached
@@ -35,25 +46,34 @@ module Pinky
             @most = most
           end
 
-          # Gives the block each Try, and returns the Bound. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
+          # Whether a search reached the states. Without one, `each` and `states` can't be asked.
+          def searched? = !@search.nil?
+
+          # Gives the block each Try, and returns the Bound. A call counts as compared when the block gives true: it got through and was compared. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
           # store, and of another kind. `elsewhere` and `other` are nil when they aren't asked. `past` are the fields that are also given what is past their limits.
           def each(operation, own:, elsewhere:, other:, past:)
+            search = @search or raise(ArgumentError, "no search reached a state")
             fields = operation.input.fields
             starts = operation.verb == :creates ? [From.new(id: own, real: nil, state: nil, ids: strangers, steps: [])] : starts(operation.aggregate, own, elsewhere, other)
             # Where the calls from each start end, in the list of them all.
             total = 0
             ends = starts.map { |from| total += fields.reduce(1) { |all, field| all * choices(field, from, past).size } }
             places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
+            compared = 0
             places.each do |place|
               at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
               from = starts.fetch(at)
-              yield try(operation, from, input(fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1))))
+              compared += 1 if yield(try(operation, from, input(fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1)))))
             end
-            Bound.new(tried: [total, @most].min, calls: total, search: @search)
+            Bound.new(tried: [total, @most].min, calls: total, compared:, search:)
           end
 
           # Each record of this kind that the search reached, with `own` wherever it holds its own id.
-          def states(kind, own) = starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
+          def states(kind, own)
+            raise ArgumentError, "no search reached a state" unless searched?
+
+            starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
+          end
 
           private
 
@@ -71,7 +91,7 @@ module Pinky
           def choices(field, from, past)
             return from.ids if field.type == Id
 
-            tries = @search.bounds.tries(field)
+            tries = (@search || raise(ArgumentError, "no search reached a state")).bounds.tries(field)
             return tries unless field.type == Integer && past.include?(field.name)
 
             [*tries, field.min&.pred, field.max&.succ].compact.uniq

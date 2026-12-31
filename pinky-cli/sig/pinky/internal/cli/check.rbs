@@ -13,6 +13,7 @@ module Pinky
           def self.new: (modules: Array[Pinky::Module], together: Array[Pinky::Module], proof: Proof::Result, progress: Progress) -> instance
           def levels: () -> Levels
           def search: () -> Search::Result
+          def reached: () -> Proof::Reached
           def rules: () -> Array[Levels::Guarantee]
           def vacuous: () -> Array[Vacuous]
           def claims: () -> Array[Proof::Claim]

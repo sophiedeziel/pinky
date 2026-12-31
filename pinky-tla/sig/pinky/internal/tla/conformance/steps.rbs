@@ -24,12 +24,11 @@ module Pinky
           end
 
           class Searched < Data
-            attr_reader searched: Tries::Bound
+            attr_reader searched: Tries::Bound?
             attr_reader reasons: Array[String]
             attr_reader run: Run?
-            attr_reader compared: Integer
 
-            def self.new: (searched: Tries::Bound, reasons: Array[String], run: Run?, compared: Integer) -> instance
+            def self.new: (searched: Tries::Bound?, reasons: Array[String], run: Run?) -> instance
             def +: (Searched other) -> Searched
           end
 

@@ -141,7 +141,7 @@ class PartsTest < Minitest::Test
 
     found = compare(changes: hidden.call(""), search: true)
     assert_equal [:searched, [], :done], [found.fetch("Board").status, found.fetch("Board").reasons, found.fetch("Passes_UseRides").status]
-    assert_match(/calls tried, from the states of a search/, found.fetch("Board").searched.words)
+    assert_match(/calls tried, and [\d,]+ of them got through and were compared, from the states of a search/, found.fetch("Board").searched.words)
     assert_equal [:searched, []], [found.fetch("BoardWithPass").status, found.fetch("BoardWithPass").reasons]
     assert_includes found.fetch("BoardWithPass").notes, "its part Board is searched"
 
