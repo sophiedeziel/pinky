@@ -190,6 +190,19 @@ class TimeLimitTest < Minitest::Test
     assert_match(/\ANo answer: the app's code at -e:\d+:in .* ran out of time, and this Ruby has no fork.*\nNext: /m, err)
   end
 
+  # A busy machine may let the time run out before the timer starts: it still ends the check, and doesn't wait for ever.
+  def test_without_fork_a_time_that_ran_out_before_the_timer_started_still_ends_the_check
+    _, err, status = Timeout.timeout(60) { ruby(<<~RUBY) }
+      Process.singleton_class.send(:undef_method, :fork)
+      require "pinky/internal/proof"
+      limit = Pinky::Internal::Prover::TimeLimit
+      limit.prepend(Module.new { private def here(&) = sleep(0.05) && super })
+      limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01).run { nil while true }
+    RUBY
+
+    assert_equal 2, status.exitstatus, err
+  end
+
   # Ctrl-C stops a walk in this process from another thread, as `interrupt` does, once its code is reached. What the code says
   # after that, or :stopped.
   def interrupted(&code)

@@ -208,7 +208,8 @@ module Pinky
         def here
           code = Thread.current
           timer = Thread.new do
-            sleep(@deadline - now)
+            # A busy machine may have let the time run out already, and a sleep of less than nothing raises.
+            sleep([@deadline - now, 0].max)
             out_of_time(code)
           end
           begin
