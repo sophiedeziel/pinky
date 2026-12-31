@@ -30,10 +30,6 @@ module Pinky
           loaded
         end
 
-        # The file that called `require`: not this one, nor a library such as Zeitwerk or bootsnap, which wraps `require` in a
-        # method of the same name.
-        def self.asker = caller_locations(1)&.find { |place| place.path != __FILE__ && place.base_label != "require" }&.path
-
         # Loads the app with the block. Whatever it requires is the app's, and so is all that it adds.
         def self.loading_app(folder)
           @folder = "#{folder}/"
@@ -111,23 +107,36 @@ module Pinky
           end
         end
 
-        # Every `require`, wherever it is called from.
+        # The `require` that each one below wraps, which Ruby or RubyGems defines.
+        Kernel.alias_method(:pinky_required, :require)
+        Kernel.send(:private, :pinky_required)
+        Kernel.singleton_class.alias_method(:pinky_required, :require)
+        Kernel.singleton_class.send(:private, :pinky_required)
+
+        # Every `require`, wherever it is called from. Zeitwerk and bootsnap wrap `require` too, each with an alias of the one
+        # it finds. On Ruby 4.0 that alias calls this method again, with the alias's name: then it is only the original.
         module Noted
           private
 
           def require(name)
-            Libraries.required(String(name), Libraries.asker) { super }
+            return pinky_required(name) unless __callee__ == :require
+
+            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
           end
         end
         Kernel.prepend(Noted)
 
-        # `Kernel.require` too, Kernel's own copy of the method (#410). It is replaced, not prepended to: Zeitwerk aliases it,
-        # and its alias of a prepended method would call itself forever. `require_relative` needs nothing: the file that it
-        # loads is the app's own, or a library's that a noted `require` loads.
-        original = Kernel.method(:require)
-        Kernel.define_singleton_method(:require) do |name|
-          Libraries.required(String(name), Libraries.asker) { original.call(name) }
+        # `Kernel.require` too, which is Kernel's own copy of the method, and public (#410). An alias of it, such as Zeitwerk's,
+        # calls this method again on every Ruby. `require_relative` needs nothing: the file that it loads is the app's own, or
+        # a library's that a noted `require` loads.
+        module NotedOnKernel
+          def require(name)
+            return pinky_required(name) unless __callee__ == :require
+
+            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
+          end
         end
+        Kernel.singleton_class.prepend(NotedOnKernel)
       end
     end
   end

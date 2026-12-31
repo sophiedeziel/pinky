@@ -15,7 +15,6 @@ module Pinky
         self.@gems: Array[String]
 
         def self.required: [T] (String name, String? from) { () -> T } -> T
-        def self.asker: () -> String?
         def self.loading_app: (String folder) { () -> void } -> void
         def self.unrequired: () -> Array[unrequired]
         private def self.sources: () -> Array[String]
@@ -32,9 +31,18 @@ module Pinky
           def places: () -> Hash[Symbol, String]
         end
 
-        module Noted : Kernel
+        # The original `require`, by the name that it is kept under.
+        interface _Required
+          def pinky_required: (String name) -> bool
+        end
+
+        module Noted : Kernel, _Required
           private
 
+          def require: (String name) -> bool
+        end
+
+        module NotedOnKernel : Kernel, _Required
           def require: (String name) -> bool
         end
       end
