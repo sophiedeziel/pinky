@@ -11,9 +11,11 @@ module Pinky
         class Copies
           LISTS = %w[Operations Environment].freeze
           LIMIT = /\ALimit_/
+          # The values that a spec tries are its own, as those of its .cfg are.
+          TRIED = "_tried"
           # What each problem with a copy says.
           DIFFERENT = "is a copy of"
-          private_constant :LISTS, :LIMIT
+          private_constant :LISTS, :LIMIT, :TRIED
 
           # `apart` has the specs that are read by themselves, since this one doesn't use them, by name. `configs` gives what the .cfg of a spec
           # says, as Export::Settings, or nil when there is none.
@@ -39,7 +41,7 @@ module Pinky
               calls = LISTS.flat_map { |list| actions(place.unit, list) }
               place.unit.definitions.each do |one|
                 home = @homes.find { |name| name != place.unit.name && one.name.start_with?("#{name}_") }
-                next if home.nil? || !@units.key?(home) || calls.include?(one.name)
+                next if home.nil? || !@units.key?(home) || calls.include?(one.name) || one.name.end_with?(TRIED)
 
                 found.concat(compare(place, one, @units.fetch(home), one.name.delete_prefix("#{home}_")))
               end
