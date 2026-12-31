@@ -574,7 +574,10 @@ class PnkExportTest < Minitest::Test
   # The same app with all its modules in app.rb, without load_app, as pnk check takes it (#360). Its spec is the one of the
   # app laid out under app/.
   def test_an_app_in_one_app_rb_exports_as_one_under_app
-    assert_equal 0, pnk("export", "tla", "Crossings::Sailing", "--to", "under_app").last
+    aggregates = { "Passes" => "Passes::Pass", "Crossings" => "Crossings::Sailing" }
+    # Crossings uses the spec of Passes, which a Java connects.
+    aggregates.each_value { |name| assert_equal 0, pnk("export", "tla", name, java: name.start_with?("Crossings")).last }
+    File.rename(path("spec"), path("under_app"))
     order = %w[passes passes/events passes/aggregates/pass passes/operations/issue passes/operations/show_pass passes/operations/use_rides
                crossings crossings/events crossings/aggregates/sailing crossings/operations/board crossings/operations/depart
                crossings/operations/schedule crossings/operations/show_sailing crossings/listings/sailings
@@ -582,11 +585,13 @@ class PnkExportTest < Minitest::Test
     one = order.map { |file| File.read(path("app/#{file}.rb")).sub("# frozen_string_literal: true\n", "") }
     FileUtils.rm_r(path("app"))
     File.write(path("app.rb"), "require \"pinky\"\n#{one.join}")
-    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+    aggregates.each do |home, name|
+      out, err, code = pnk("export", "tla", name, java: home == "Crossings")
 
-    assert_equal [0, ""], [code, err]
-    assert_match(%r{\ACreated spec/Crossings\.tla and spec/Crossings\.cfg\.}, out)
-    %w[tla cfg].each { |type| assert_equal File.read(path("under_app/Crossings.#{type}")), File.read(path("spec/Crossings.#{type}")) }
+      assert_equal [0, ""], [code, err], name
+      assert_match(%r{\ACreated spec/#{home}\.tla and spec/#{home}\.cfg\.}, out)
+      %w[tla cfg].each { |type| assert_equal File.read(path("under_app/#{home}.#{type}")), File.read(path("spec/#{home}.#{type}")) }
+    end
     assert_checked
   end
 
