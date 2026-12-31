@@ -107,15 +107,62 @@ module Pinky
           end
         end
 
-        # Every `require`, wherever it is called from.
-        module Noted
+        # Every `require`, wherever it is called from, and `Kernel.require`, Kernel's own copy of it (#410). Zeitwerk and
+        # bootsnap wrap `require` with an alias of the method they find, and a new method of the same name. A module that is
+        # prepended to Kernel doesn't mix with that: on Ruby 3.3 and 3.4 its `super` keeps calling the method that it called
+        # first, and on Ruby 4.0 their alias calls the module again. So pnk wraps it in the same way, and again over each new
+        # one, so that it sees each `require` first, as the app wrote it. Only the newest wrapper notes the call; those below
+        # pass it on. `require_relative` needs nothing: the file that it loads is the app's own, or a library's that a noted
+        # `require` loads.
+        @newest = {}
+        @mine = {}
+        @wrapping = false
+
+        # Wraps the `require` of `owner`, unless it is pnk's already: bootsnap gives its own alias of it the same name, so that
+        # Ruby doesn't warn when bootsnap defines it again.
+        def self.wrap(owner)
+          return if @wrapping || owner.instance_method(:require) == @mine[owner]
+
+          @wrapping = true
+          number = @newest[owner] = @newest.fetch(owner, 0) + 1
+          below = :"pinky_required_#{number}"
+          hidden = owner.private_method_defined?(:require)
+          owner.alias_method(below, :require)
+          owner.send(:private, below)
+          # A method that calls the one below by its name, which Pinky's prover can follow.
+          owner.class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+            def require(name)
+              return #{below}(name) unless Pinky::Internal::CLI::Libraries.newest?(#{owner.equal?(Kernel) ? "Kernel" : "Kernel.singleton_class"}, #{number})
+
+              Pinky::Internal::CLI::Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { #{below}(name) }
+            end
+          RUBY
+          owner.send(:private, :require) if hidden
+          @mine[owner] = owner.instance_method(:require)
+        ensure
+          @wrapping = false
+        end
+
+        def self.newest?(owner, number) = @newest[owner] == number
+
+        # Wraps each new `require` of a library, such as Zeitwerk's, as soon as it is defined.
+        module Rewrap
           private
 
-          def require(name)
-            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
+          def method_added(name)
+            Libraries.wrap(Kernel) if name == :require
+            super
+          end
+
+          def singleton_method_added(name)
+            Libraries.wrap(Kernel.singleton_class) if name == :require
+            super
           end
         end
-        Kernel.prepend(Noted)
+
+        wrap(Kernel)
+        wrap(Kernel.singleton_class)
+        Kernel.singleton_class.prepend(Rewrap)
       end
     end
   end

@@ -486,6 +486,95 @@ class ExportValuesTest < Minitest::Test
     end
   end
 
+  # A list keeps the id of an entry, and an entry has ten statuses. With two ids of each kind, other modules could change too many
+  # entries at once, so the spec has one entry id: Relink, which the prover can't follow, tries only ids that the .cfg declares (#404).
+  LINKS = <<~'RUBY'
+    module Entries
+      extend Pinky::Module
+      class Made < Pinky::Event
+      end
+      STEPS = (1..10).map { |at| const_set(:"Step#{at}", Class.new(Pinky::Event)) }
+      class Entry < Pinky::Aggregate
+        field :steps, Integer
+        machine(:status, refusal: :done) { on Made, to: :s0; STEPS.each.with_index(1) { |step, at| on step, from: :"s#{at - 1}", to: :"s#{at}" } }
+        evolve do
+          creates(Made) { |_| new(steps: 0) }
+          STEPS.each { |step| on(step) { |entry, _| entry.with(steps: entry.steps + 1) } }
+        end
+      end
+      class MakeEntry < Pinky::Operation
+        creates Entry
+        emits Made
+        def decide(_) = [Made.new]
+      end
+      class TakeStep < Pinky::Operation
+        changes Entry
+        emits Step1
+        def decide(_, _) = [Step1.new]
+      end
+      exposes :make_entry
+      exposes :take_step, to: :flows
+    end
+    module Lists
+      extend Pinky::Module
+      class Started < Pinky::Event
+        field :entry_id, Pinky::Id
+      end
+      class Relinked < Pinky::Event
+        field :entry_id, Pinky::Id
+      end
+      class List < Pinky::Aggregate
+        field :entry_id, Pinky::Id
+        evolve do
+          creates(Started) { |event| new(entry_id: event.entry_id) }
+          on(Relinked) { |list, event| list.with(entry_id: event.entry_id) }
+        end
+      end
+      class Start < Pinky::Operation
+        creates List
+        emits Started
+        input { field :entry_id, Pinky::Id }
+        def decide(input) = [Started.new(entry_id: input.entry_id)]
+      end
+      class Relink < Pinky::Operation
+        changes List
+        emits Relinked
+        def decide(list, _) = [Relinked.new(entry_id: list.entry_id.to_s.size > 3 ? list.entry_id : nil)]
+      end
+      class FindList < Pinky::Operation
+        reads List
+        answers :entry_id
+      end
+      class StepOfList < Pinky::Flow
+        part FindList
+        part Entries::TakeStep
+      end
+      exposes :start, :relink, :step_of_list
+      exposes :find_list, to: :flows
+    end
+  RUBY
+
+  def test_a_kind_with_fewer_ids_has_only_those_tried
+    java = real_java
+    exported = export("Lists::List", LINKS, bounds: Pinky::Internal::Search::BOUNDS.with(per_kind: 2))
+
+    assert_includes exported.untried, "  Entries_EntryIds: 1"
+    assert_equal %w[entries_entry_id_1], tried(exported, "Entries_EntryIds")
+    assert_equal %w[list_id_1 entries_entry_id_1 id_of_another_kind], tried(exported, "List_entry_id")
+    assert_nil broken(java, exported)
+  end
+
+  # With a few statuses, there are two entry ids, and both are tried.
+  def test_a_kind_with_all_its_ids_has_them_all_tried
+    java = real_java
+    exported = export("Lists::List", LINKS, { "(1..10)" => "(1..2)" }, bounds: Pinky::Internal::Search::BOUNDS.with(per_kind: 2))
+
+    refute_match(/Fewer ids/, exported.cfg)
+    assert_equal %w[entries_entry_id_1 entries_entry_id_2], tried(exported, "Entries_EntryIds")
+    assert_equal %w[list_id_1 entries_entry_id_1 entries_entry_id_2 id_of_another_kind], tried(exported, "List_entry_id")
+    assert_nil broken(java, exported)
+  end
+
   def test_the_same_app_gives_the_same_text
     first = ferry
 

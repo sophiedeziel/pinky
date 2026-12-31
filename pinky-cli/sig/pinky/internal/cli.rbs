@@ -11,6 +11,7 @@ module Pinky
       end
 
       def self.ended: (Exception error, ?String more) -> String
+      def self.refused: (Exception error) -> String?
       def self.run: (Array[String] arguments) -> Integer
     end
   end

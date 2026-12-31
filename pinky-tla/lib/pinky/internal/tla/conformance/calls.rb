@@ -25,9 +25,9 @@ module Pinky
           end
 
           # Raises NoAnswer for a spec that connects in another way than Pinky works out, and for an action that doesn't say what a call does.
-          # Without `tries`, what the prover can't follow is open.
-          def self.of(spec, modules, folder:, solver:, tries: nil)
-            asked = Connection.new(spec, modules).asked(folder) # First: nothing here says anything of a branch that is narrower than a call.
+          # Without `tries`, what the prover can't follow is open. Without `reader`, the Reader that read the spec, half of another module's flow is refused.
+          def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
+            asked = Connection.new(spec, modules, reader:).asked(folder) # First: nothing here says anything of a branch that is narrower than a call.
             code = Code.new(spec, modules)
             kinds = code.kinds.compact
             asked.filter_map do |branch|
