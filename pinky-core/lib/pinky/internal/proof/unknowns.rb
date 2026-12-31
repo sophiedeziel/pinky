@@ -95,8 +95,8 @@ module Pinky
         # Whether the unknowns of the model are those of `state`.
         def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
 
-        # Conditions that leave out each text of these values, one by one: by its length and its characters, or by its
-        # length alone when it is empty, since the number of an empty text says nothing.
+        # For the name of each text of these values, a condition that leaves it out: by its length and its characters, or
+        # by its length alone when it is empty, since the number of an empty text says nothing.
         def other_texts(values)
           @characters.filter_map do |field, characters|
             text = values.fetch(field.name)
@@ -107,8 +107,8 @@ module Pinky
               number = Prover::Term.apply(:"=", Prover::Term::Unknown.new(characters), Prover::Term::Constant.new(Prover::SymbolicText.number(text)))
               same = Prover::Term.apply(:and, same, number)
             end
-            Prover::Term.apply(:not, same)
-          end
+            [field.name, Prover::Term.apply(:not, same)]
+          end.to_h
         end
 
         # Says that every text is short enough to be made.
