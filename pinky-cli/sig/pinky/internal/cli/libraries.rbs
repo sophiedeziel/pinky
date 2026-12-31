@@ -1,0 +1,42 @@
+module Pinky
+  module Internal
+    module CLI
+      module Libraries
+        # A constant, the place that first names it, and the library to require for it.
+        type unrequired = [Symbol, String, String]
+
+        PINKY: Array[Symbol]
+
+        self.@added: Hash[String, Array[Symbol]]
+        self.@started: Hash[String, Integer]
+        self.@asked: Array[String]
+        self.@app: bool
+        self.@folder: String?
+        self.@gems: Array[String]
+
+        def self.required: [T] (String name, String? from) { () -> T } -> T
+        def self.loading_app: (String folder) { () -> void } -> void
+        def self.unrequired: () -> Array[unrequired]
+        private def self.sources: () -> Array[String]
+        private def self.own?: (String? file) -> bool
+        private def self.library: (Symbol constant) -> String
+
+        class Named
+          @bare: Hash[Symbol, String]
+          @top: Hash[Symbol, String]
+          @own: Array[Symbol]
+
+          def initialize: () -> void
+          def read: (String path, String text) -> void
+          def places: () -> Hash[Symbol, String]
+        end
+
+        module Noted : Kernel
+          private
+
+          def require: (String name) -> bool
+        end
+      end
+    end
+  end
+end
