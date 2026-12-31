@@ -17,7 +17,8 @@ module Pinky
 
           # `branches` are what can be called, and `any` how many values each field has of the records that
           # the environment makes, by their kind.
-          def initialize(scope, records, branches, any, bounds)
+          def initialize(scope, records, branches, any, bounds, texts = nil)
+            @texts = texts
             @scope = scope
             @records = records
             @branches = branches
@@ -97,7 +98,8 @@ module Pinky
           end
 
           # With half of a flow, every value is tried with every other. So a text of another module gets two, the shortest and the longest, or as
-          # many as there are ids of a kind, and each one that a spec writes out. What this module's own flows leave open keeps all of its values.
+          # many as there are ids of a kind, and each one that a spec writes out. One that nothing asks about gets one. What this module's own
+          # flows leave open keeps all of its values.
           def take_few_texts(borrowed)
             halves = @scope.slice.flows.reject(&:own).map { |found| "#{@scope.called(found.flow)}_" }
             names = borrowed.select { |one| one.type == "STRING" && !one.own }.to_h { |one| [one.name, one.fields.any?] }
@@ -108,17 +110,22 @@ module Pinky
               texts = all.map { |one| one.value.to_s }.sort_by { |text| [text.length, text] }
               # What a part leaves open can be empty as well as any other text.
               full = open || texts.all?(&:empty?) ? texts : texts.reject(&:empty?)
-              kept = (texts & written) | [full.first, full.max_by(&:length)].compact
-              kept |= ([*full, *("a".."z")].uniq - kept).first([[2, @bounds.per_kind].max - kept.size, 0].max.to_i)
+              alone = @texts&.unread?(name)
+              kept = alone ? (texts.reject(&:empty?) | texts).first(1) : (texts & written) | [full.first, full.max_by(&:length)].compact
+              kept |= ([*full, *("a".."z")].uniq - kept).first([(alone ? 1 : [2, @bounds.per_kind].max) - kept.size, 0].max.to_i)
               @values[name] = kept.map { |text| all.find { |one| one.value == text } || Values::Value.new(value: text, rank: 0) }
               @few[name] = all - @values.fetch(name)
             end
           end
 
           def few_texts
-            left = @few.select { |_, values| values.any? }.map { |name, values| "  #{name}: #{shown(values)}" }
+            alone, others = @few.partition { |name, _| @texts&.unread?(name) }
+            left = others.select { |_, values| values.any? }.map { |name, values| "  #{name}: #{shown(values)}" }
             left.unshift("Only half of a flow is here, so fewer texts of other modules are tried than their own .cfg has. Left out are:") if left.any?
-            left
+            left << "A mistake that needs one of these, or more different texts than are tried, isn't found here, also when TLC finds no error." if left.any?
+            alone = alone.map { |name, _| "  #{name}: only #{shown(@values.fetch(name))}" }
+            alone.unshift("One text each, since nothing in this spec asks about it, and no guard or rule that isn't followed is given it. Add others if the app reads it in another way:") if alone.any?
+            left + alone
           end
 
           def shown(values) = values.map { |one| one.value.to_s.inspect }.join(", ")

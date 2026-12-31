@@ -3,6 +3,7 @@ module Pinky
     module TLA
       class Export < Data
         class Writer
+          @read: (^(String text) -> Spec)?
           @slice: Slice
           @modules: Array[::Module & Pinky::Module]
           @bounds: Search::Bounds
@@ -13,7 +14,7 @@ module Pinky
           @name: String
           @notes: Array[String]
 
-          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes) -> void
+          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules, Code code, Search::Bounds bounds, ?Array[Used] used, ?Array[String] notes, ?(^(String text) -> Spec)? read) -> void
           def export: () -> Export
           def self.assumptions: (Array[String] sets) -> Array[String]
           def self.sets: (Scope scope) -> Array[String]
@@ -22,6 +23,7 @@ module Pinky
 
           private
 
+          def texts: () -> Texts?
           def write_operations: () -> void
           def branches: (Array[Slice::Flow] flows, Array[Slice::Operation] operations) -> Array[Actions::Branch]
           def calls_of_others: () -> Array[Actions::Branch]

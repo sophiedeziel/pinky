@@ -150,6 +150,22 @@ class ExportHalfNamesTest < Minitest::Test
     end
   end
 
+  # What such an edit hides: TLC finds the broken rule in the spec as exported, and nothing in the edited one. So Connection has to refuse it.
+  def test_tlc_finds_nothing_in_a_spec_that_was_edited_so
+    real_java
+    export = desk(OPEN)
+    never = { more: "\nNever_marked == \\A one \\in DOMAIN till : till[one].code = 0\n", rules: ["Never_marked"], steps: 3 }
+    name = "MarkTill_any_code"
+    constant = export.tla.sub(/^#{name} == .*\n/, "").sub("CONSTANTS\n", "CONSTANTS\n  #{name},\n").sub(/^VARIABLES/, "ASSUME #{name} \\subseteq Int\nVARIABLES")
+    edited = export.with(tla: constant, cfg: "#{export.cfg}  #{name} = {0}\n")
+
+    assert_nil check(export, steps: 3), "nothing else is broken"
+    assert_equal :invariant, broken(real_java, export, **never)
+    assert_nil broken(real_java, edited, **never)
+    write("spec/Desk.cfg", edited.cfg)
+    assert_no_answer(/Mall!Leave names #{name}, which is no constant of the export/) { compare_text(edited.tla) }
+  end
+
   def test_a_constant_stays_one_with_its_own_assume
     real_java
     export = desk(LARGE)

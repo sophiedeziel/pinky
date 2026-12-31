@@ -11,6 +11,7 @@ module Pinky
           PLAIN: Regexp
 
           @scope: Scope
+          @texts: Texts?
           @few: Hash[String, Array[Values::Value]]
           @records: Records
           @chooser: Values
@@ -25,7 +26,7 @@ module Pinky
 
           def self.id: (Scope::Kind kind, Integer number) -> String
 
-          def initialize: (Scope scope, Records records, Array[Actions::Branch] branches, Hash[Scope::Kind, Array[size]] any, Search::Bounds bounds) -> void
+          def initialize: (Scope scope, Records records, Array[Actions::Branch] branches, Hash[Scope::Kind, Array[size]] any, Search::Bounds bounds, ?Texts? texts) -> void
           def definitions: () -> Array[String]
           def text: (Array[String] invariants) -> String
           def left_out: () -> Array[String]

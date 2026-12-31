@@ -574,7 +574,8 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - **Half of a flow:** a flow that also changes records which the spec doesn't have is there with its other parts. What the
   missing parts answer is left open, and no refusal is assumed, so a rule can look broken here when the whole flow would
   refuse. The top of the file names each such flow. Fewer texts of other modules are tried in such a spec, and the top of
-  the `.cfg` names those left out.
+  the `.cfg` names those left out. A text that nothing asks about is tried with one value. Pinky doesn't see it when a
+  method of the app reads that text from somewhere else than what it is given: add values to the `.cfg` then.
 - **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
   each other, or when a flow of `Crossings` has only parts of other modules. The command and the top of the file then say
   `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by

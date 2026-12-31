@@ -1,0 +1,25 @@
+module Pinky
+  module Internal
+    module TLA
+      class Export < Data
+        class Block
+          PLAIN: Array[Symbol]
+
+          @kinds: Hash[Symbol, singleton(Value)]
+          @block: untyped # escape: a guard's or a rule's block takes what its app declares.
+          @reads: Hash[Symbol, Array[Symbol]]
+
+          # escape: a guard's or a rule's block takes what its app declares.
+          def self.reads: (untyped block, Array[singleton(Value)] kinds) -> Array[Array[Symbol]]?
+
+          def initialize: (Hash[Symbol, singleton(Value)] kinds, untyped block) -> void # escape: the same.
+
+          private
+
+          def whole: (Symbol name) -> void
+          def reader?: (singleton(Value) kind, Symbol name) -> bool
+        end
+      end
+    end
+  end
+end
