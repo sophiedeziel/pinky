@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        # What TLC says of the actions: how often each one ran, and the run that breaks a rule. TLC names a branch of Operations or
+        # Environment by its place in the spec, and Pinky by the action that the branch calls.
+        class Runs
+          # The numbers of TLC's messages: tlc2.output.EC.
+          COVERAGE_STARTS = 2201
+          COVERAGE_OF_NEXT = 2772
+          STATE = 2217
+          STUTTERING = 2218
+          BACK_TO = 2122
+          # <Operations line 140, col 1 to line 140, col 10 of module Crossings (150 6 155 72)>: 1584:2720
+          COVERED = /\A<(\w+) line (\d+), col \d+ to line \d+, col \d+ of module (\w+)(?: \((\d+) \d+ \d+ \d+\))?>: (\d+):(\d+)\z/
+          # 3: <Operations line 150, col 6 to line 155, col 72 of module Crossings>
+          STEP = /\A(\d+): <(?:(Initial predicate)|(\w+) line (\d+), col \d+ to line \d+, col \d+ of module (\w+))>\z/
+          BRANCHED = %w[Operations Environment Next].freeze
+          private_constant :COVERAGE_STARTS, :COVERAGE_OF_NEXT, :STATE, :STUTTERING, :BACK_TO, :COVERED, :STEP, :BRANCHED
+
+          def initialize(spec)
+            @spec = spec
+            @branches = BRANCHED.flat_map { |name| definition(name)&.then { |one| branches(one.body) } || [] }
+          end
+
+          # The actions that the spec has, by name, in the order of Operations and Environment.
+          def actions = @branches.filter_map { |branch| action(branch) }.uniq
+
+          # Those of `actions` that never ran in this run of TLC, by what its last coverage says. Raises NoAnswer without one.
+          def never_ran(messages)
+            last = messages.all.rindex { |message| message.code == COVERAGE_STARTS }
+            raise NoAnswer.new("TLC didn't say how often each action ran.", "run this again. If it happens again, tell Pinky's maintainers.") unless last
+
+            ran = Hash.new(0)
+            messages.all.drop(last).select { |message| message.code == COVERAGE_OF_NEXT }.each do |message|
+              found = message.text.match(COVERED) or next
+              name = named(found[1].to_s, found[3].to_s, (found[4] || found[2]).to_i)
+              ran[name] += found[6].to_i if name
+            end
+            actions.select { |name| ran[name].zero? }
+          end
+
+          # The run that breaks a rule, as lines: each step with its action, and the variables that it changed.
+          def run(messages)
+            before = {}
+            messages.all.filter_map do |message|
+              case message.code
+              when STATE then step(message.lines.map(&:strip).reject(&:empty?), before)
+              when STUTTERING then "  #{message.text.to_i}. Nothing changes from here on."
+              when BACK_TO then "  #{message.text.to_i}. Back to state #{message.text[/state:? (\d+)/i, 1] || message.text}: the run repeats from there."
+              end
+            end.flatten
+          end
+
+          private
+
+          def definition(name) = @spec.root.definitions.find { |one| one.name == name }
+
+          # The branches of a definition that is made of \/, with those of the definitions in it that are, such as Operations in Next.
+          def branches(body)
+            return body.parts.flat_map { |part| branches(part) } if body.form == :operator && body.value == "\\/"
+            return [] if body.form == :operator && body.value == "FALSE"
+            return branches(definition(body.value.to_s)&.body || body) if body.form == :call && BRANCHED.include?(body.value) && body.parts.empty?
+
+            [body]
+          end
+
+          # What a branch calls, with \E around it, or where it is.
+          def action(branch)
+            inner = branch
+            inner = inner.parts.last || inner while %i[exists let].include?(inner.form) && inner.parts.any?
+            inner.form == :call ? inner.value.to_s : "the branch at line #{branch.line} of #{@spec.name}.tla"
+          end
+
+          # The action that TLC means: by its place, where it names a definition that has branches, or else by its name. In another module,
+          # it is the name that this spec gives it, such as Passes!Renew.
+          def named(definition, unit, line)
+            if unit == @spec.name && BRANCHED.include?(definition)
+              branch = @branches.find { |one| one.line == line } || (@branches.one? && @branches.first)
+              return branch && action(branch)
+            end
+
+            actions.find { |name| name == definition && unit == @spec.name } || actions.find { |name| name.split("!").last == definition }
+          end
+
+          def step(lines, before)
+            found = lines.first.to_s.match(STEP) or return lines.map { |line| "  #{line}" }
+
+            name = found[2] ? "Init" : named(found[3].to_s, found[5].to_s, found[4].to_i) || found[3].to_s
+            # A long value goes on over the lines after it.
+            joined = lines.drop(1).slice_before { |line| line.start_with?("/\\ ") }.map { |parts| parts.join(" ") }
+            state = joined.to_h { |line| [line[/\A\/\\ (\w+) =/, 1] || line, line.delete_prefix("/\\ ")] }
+            changed = state.reject { |variable, value| before[variable] == value }
+            before.replace(state)
+            ["  #{found[1]}. #{name}", *changed.values.map { |value| "       #{value}" }]
+          end
+        end
+      end
+    end
+  end
+end

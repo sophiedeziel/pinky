@@ -14,7 +14,7 @@ module Pinky
           @fixed: Hash[Spec::Definition, purpose]
           @called: Hash[Spec::Definition, bool]?
 
-          def initialize: (Spec spec) -> void
+          def initialize: (Spec spec, ?connected: bool) -> void
           def items: () -> Array[Item]
 
           private

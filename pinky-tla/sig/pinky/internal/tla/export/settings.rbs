@@ -27,11 +27,13 @@ module Pinky
           @file: String
           @tokens: Array[[String, Integer]]
           @line: Integer
+          @said: Array[[String, String, Integer]]
 
           attr_reader file: String
           attr_reader rules: Hash[String, Integer]
           attr_reader others: Array[String]
           attr_reader given: Hash[String, Given]
+          attr_reader said: Array[[String, String, Integer]]
 
           def initialize: (String file, String text) -> void
 

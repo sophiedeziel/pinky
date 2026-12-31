@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        # What the .cfg of a spec may hold: how much TLC tries, and nothing that changes what it checks (RFC 0016, "Checking a spec").
+        # TLC lets a .cfg do more, and some of it hides mistakes: a VIEW merges states, a constraint can cut out the state that breaks a
+        # rule, and a definition put in the place of a rule or an action checks something else.
+        class Allowed
+          RULES = %i[rule step_rule run_rule].freeze
+          # What a .cfg may say besides its constants and its rules.
+          START = [%w[INIT Init], %w[NEXT Next]].freeze
+          WHOLE = [%w[SPECIFICATION Spec]].freeze
+          PROPERTIES = %w[PROPERTY PROPERTIES].freeze
+          private_constant :RULES, :START, :WHOLE, :PROPERTIES
+
+          # `contents` are those of the spec, `settings` its .cfg.
+          def initialize(spec, contents, settings)
+            @spec = spec
+            @settings = settings
+            own = [spec.name, "#{spec.name}Requirements"]
+            @items = contents.items.select { |item| own.include?(item.unit) }
+          end
+
+          # Raises NoAnswer for the first line that the .cfg may not hold, or for a rule that it doesn't list.
+          def check
+            check_start
+            @settings.said.each { |keyword, name, line| check_said(keyword, name, line) }
+            @settings.given.each_value { |given| check_given(given) }
+            check_listed
+          end
+
+          # The rules about "eventually" that the .cfg lists, by name.
+          def eventually = listed.select { |name| uses(name).include?(:run_rule) }
+
+          # The bound on steps, as N of TLCGet("level") <= N, or nil.
+          def bound
+            name = constraint or return
+            @spec.root.definitions.find { |one| one.name == name }&.body&.parts&.last&.value.then { |most| most.is_a?(Integer) ? most : nil }
+          end
+
+          # The .cfg without its bound, for a run that checks only these rules.
+          def unbounded(rules) = config(bound: false, invariants: [], properties: rules)
+
+          # The .cfg without these rules, for the run with the bound.
+          def without(rules) = config(bound: true, invariants: @settings.rules.keys, properties: listed - @settings.rules.keys - rules)
+
+          private
+
+          def file = @settings.file
+
+          def refuse(line, problem, next_step) = raise(NoAnswer.new("#{file}:#{line}: #{problem}", next_step))
+
+          def check_start
+            pairs = @settings.said.filter_map { |keyword, name, _| [keyword, name] if %w[INIT NEXT SPECIFICATION].include?(keyword) }
+            return if [START, WHOLE].include?(pairs.sort)
+
+            raise NoAnswer.new("#{file} doesn't say INIT Init and NEXT Next, or SPECIFICATION Spec, and nothing else, so TLC would check something else than the spec.",
+                               "write INIT Init and NEXT Next in it, as pnk export tla does.")
+          end
+
+          def check_said(keyword, name, line)
+            case keyword
+            when "INIT", "NEXT", "SPECIFICATION" then nil
+            when "CONSTRAINT", "CONSTRAINTS" then check_constraint(name, line)
+            when "CHECK_DEADLOCK"
+              return if name == "FALSE"
+
+              refuse(line, "CHECK_DEADLOCK #{name} would count an app that can stop as a mistake.", "write CHECK_DEADLOCK FALSE, as pnk export tla does.")
+            when *PROPERTIES then check_rule(name, line)
+            else
+              refuse(line, "#{[keyword, name].join(" ").strip} would change what TLC checks, and only how much it tries may be said here. Such a line can hide a broken rule.",
+                     "take it out of #{file}.")
+            end
+          end
+
+          # One bound, of one form: any other constraint can cut out the state that breaks a rule. With aboard < 3, TLC never sees a full ferry.
+          def check_constraint(name, line)
+            first = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") }
+            bound = @items.find { |item| item.unit == @spec.name && item.name == name && item.uses.include?(:bound) }
+            return if bound && first == [first&.first, name, line]
+
+            what = bound ? "a second CONSTRAINT, #{name}," : "the CONSTRAINT #{name}"
+            refuse(line, "#{what} can cut out the state that breaks a rule. The only one that Pinky takes is a bound on steps, " \
+                         "one definition that is exactly TLCGet(\"level\") <= N.",
+                   "write Within_steps == TLCGet(\"level\") <= 5 in #{@spec.name}.tla, and CONSTRAINT Within_steps alone in #{file}, as pnk export tla does.")
+          end
+
+          def check_rule(name, line)
+            return if uses(name).intersect?(RULES)
+
+            refuse(line, "#{name} isn't a rule of #{@spec.name}.tla or of #{@spec.name}Requirements.tla, so TLC would check something else than the requirements.",
+                   "list only rules there.")
+          end
+
+          # A constant is given a value, or a definition that is one. A definition is given a number only when it is a limit, such as MaxKey.
+          def check_given(given)
+            unit = given.of ? @spec.modules[given.of] : @spec.root
+            refuse(given.line, "#{given.of} isn't a spec that #{@spec.name}.tla uses.", "correct the name, or take the line out.") unless unit
+            return check_constant(given) if unit.constants.key?(given.name)
+
+            definition = unit.definitions.find { |one| one.name == given.name }
+            refuse(given.line, "#{given.name} is no constant of #{unit.name}.tla, so TLC would put something else in its place.", "take the line out.") unless definition
+            return if definition.parameters.empty? && number?(definition.body, unit.name) && number_given?(given)
+
+            refuse(given.line, "#{given.name} is a definition, and the .cfg may put only a smaller number in the place of a limit, such as MaxKey. " \
+                               "Anything else would check another rule or another action than the spec has.",
+                   "take the line out of #{file}.")
+          end
+
+          def check_constant(given)
+            return unless given.arrow
+            return if given.value.is_a?(Export::Values::Named) && value?(given.value.name)
+
+            refuse(given.line, "#{given.name} <- #{given.value} isn't a definition of #{@spec.name}.tla without parameters.", "give it a value, or such a definition.")
+          end
+
+          def number_given?(given)
+            return given.value.is_a?(Integer) unless given.arrow
+
+            given.value.is_a?(Export::Values::Named) && @spec.root.definitions.find { |one| one.name == given.value.name }&.then { |one| one.parameters.empty? && number?(one.body, @spec.name) }
+          end
+
+          def value?(name) = @spec.root.definitions.any? { |one| one.name == name && one.parameters.empty? }
+
+          # A whole number, with no constant and no variable in it.
+          def number?(body, unit)
+            Evaluator.new(@spec).evaluate(body, unit:).is_a?(Integer)
+          rescue Evaluator::Unevaluated, Evaluator::Values::Unclear, Evaluator::Unfollowed, ArgumentError, KeyError
+            false
+          end
+
+          # Every rule of the spec and of its requirements, but one that another rule uses: that one is checked with it.
+          def check_listed
+            rules = @items.select { |item| item.uses.intersect?(RULES) && !item.uses.include?(:of_rule) && !item.uses.include?(:spec) }
+            missing = rules.reject { |item| listed.include?(item.name) }
+            return if missing.empty?
+
+            lines = missing.map { |item| "  #{File.join(File.dirname(file), item.unit)}.tla:#{item.line}: #{item.name}" }
+            raise NoAnswer.new("#{file} doesn't list these rules, so TLC wouldn't check them:\n#{lines.join("\n")}",
+                               "list each one in #{file}: a rule about a state under INVARIANTS, any other under PROPERTIES.")
+          end
+
+          def listed = @settings.rules.keys + @settings.said.filter_map { |keyword, name, _| name if PROPERTIES.include?(keyword) }
+          def uses(name) = @items.find { |item| item.name == name }&.uses || []
+          def constraint = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") }&.at(1)
+
+          def config(bound:, invariants:, properties:)
+            kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) }
+            lines = kept.map { |keyword, name, _| [keyword, name].join(" ").strip }
+            lines += ["INVARIANTS", *invariants.map { |name| "  #{name}" }] if invariants.any?
+            lines += ["PROPERTIES", *properties.map { |name| "  #{name}" }] if properties.any?
+            lines += ["CONSTANTS", *@settings.given.each_value.map { |given| "  #{written(given)}" }] if @settings.given.any?
+            "#{lines.join("\n")}\n"
+          end
+
+          def written(given) = "#{given.name} #{given.arrow ? "<-" : "="}#{"[#{given.of}]" if given.of} #{value(given.value)}"
+
+          def value(value)
+            case value
+            when Array then "{#{value.map { |one| value(one) }.join(", ")}}"
+            when String then "\"#{value}\""
+            else value.to_s
+            end
+          end
+        end
+      end
+    end
+  end
+end

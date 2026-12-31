@@ -1,0 +1,20 @@
+module Pinky
+  module Internal
+    module TLA
+      module Build
+        LIBRARIES: Array[String]
+        ROOT: String
+        FIRST: Hash[String, String]
+        UNSET: Array[String]
+        PATIENCE: Integer
+
+        def self.revision: (?root: String, ?loaded: Array[String]) -> String?
+
+        private
+
+        def self.same_checkout?: (String root, Array[String] loaded) -> bool
+        def self.git: (String root, *String arguments) -> String?
+      end
+    end
+  end
+end

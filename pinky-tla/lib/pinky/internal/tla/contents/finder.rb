@@ -15,10 +15,10 @@ module Pinky
           NOT_YET = "it isn't compared with the code yet"
           private_constant :FIXED, :FAIRNESS, :RULES, :COMPARED, :NOT_YET
 
-          def initialize(spec)
+          def initialize(spec, connected: false)
             @spec = spec
             refuse_requirements_left_out
-            refuse_other_specs
+            refuse_other_specs unless connected
             @text = Text.new(spec)
             @fixed = Hash.new.compare_by_identity
             FIXED.each { |name, use| @fixed[fixed(name)] = use }
@@ -104,6 +104,7 @@ module Pinky
           end
 
           # Any other Spec hides mistakes: Pinky compares Next, and TLC would play something else (RFC 0016, "Checking a spec").
+          # #445 adds RFC 0030's rule here: fairness only about a step of Next, and no rule that assumes something.
           def check_spec
             found = @text.find(@spec.root, "Spec") or return
             unit = @text.unit(found)
