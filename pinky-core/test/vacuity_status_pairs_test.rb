@@ -115,6 +115,9 @@ class VacuityStatusPairsTest < Minitest::Test
 
     never_done = proc { |_, after, _| after.status != :done }
     assert_equal [[:always_true, "the rule"]], vacuous(levels(never_done, lines: [[:Noted, :placed, nil]], finish: %i[Noted]))
+    # The status stays: it doesn't become nil.
+    has_one = proc { |_, after, _| !after.status.nil? }
+    assert_equal [[:always_true, "the rule"]], vacuous(levels(has_one, lines: [[:Noted, :placed, nil]], finish: %i[Noted]))
   end
 
   # Two events in one step take the order from :placed through :done to :archived.
