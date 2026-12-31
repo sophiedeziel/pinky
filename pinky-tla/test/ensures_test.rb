@@ -353,7 +353,25 @@ class EnsuresTest < Minitest::Test
       assert_equal alone.fetch(row.name).rests_on.map(&:sentence), row.rests_on.map(&:sentence), row.name
     end
     assert_operator found.fetch("Board_ensures").searched.tried, :>, 0
+    # A call that a guard refuses is tried, and isn't counted as compared (#421).
+    found.each_value do |row|
+      assert_operator row.searched.compared, :<, row.searched.tried, row.name
+      assert_operator row.searched.compared, :>, 0, row.name
+      assert_includes row.searched.words, ", and #{row.searched.compared} of them got through", row.name
+    end
     assert_equal :searched, compare("Step__at_most", changes: again, tries: {}).fetch("Step").status
+  end
+
+  # The rows of a rule about the steps of two kinds add up what each compared.
+  def test_what_two_kinds_compared_is_added_up
+    search = searched(app(APP, {}), steps: 1).last
+    one = TLA::Conformance::Steps::Searched.new(searched: TLA::Conformance::Tries::Bound.new(tried: 5, calls: 9, compared: 2, search:), reasons: [], run: nil)
+    other = one.with(searched: one.searched.with(tried: 4, calls: 4, compared: 3), reasons: ["it breaks"])
+    both = one + other
+    assert_equal [9, 13, 5, ["it breaks"]], [both.searched.tried, both.searched.calls, both.searched.compared, both.reasons]
+    none = one.with(searched: nil)
+    assert_nil (none + one).searched
+    assert_nil (one + none).searched
   end
 
   # Without a search, no real call is made: a row that needs them isn't checked, and says why. Its twin, that the prover can follow, is done
