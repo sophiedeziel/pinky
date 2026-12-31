@@ -93,13 +93,14 @@ module Pinky
         # short message in place of Ruby's. Code that rescues every stop would keep it running, so a second Ctrl-C ends pnk
         # at once.
         def self.stoppable
+          @ended = nil
           before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
           begin
             yield
           rescue Interrupt
             raise unless Prover::TimeLimit.interrupted?
 
-            warn "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end."
+            warn stopped(@ended)
             $stderr.flush
             $stdout.flush
             interrupted
@@ -108,12 +109,26 @@ module Pinky
           end
         end
 
+        # What a stop with Ctrl-C leaves, after a check that ended with this verdict, or nil.
+        def self.stopped(ended)
+          return "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end." unless ended
+
+          wrote = if ended.contracts
+                    "It passed, and its contracts are up to date."
+                  elsif ended.unwritten
+                    "It passed, but not every file could be written."
+                  else
+                    "It wrote no contract."
+                  end
+          "The check was stopped with Ctrl-C after it ended, so it shows no report. #{wrote}\nNext: run pnk check again to see the report."
+        end
+
         def self.interrupted
           trap("INT", "SYSTEM_DEFAULT")
           Process.kill("INT", Process.pid)
           sleep
         end
-        private_class_method :stoppable, :interrupted
+        private_class_method :stoppable, :stopped, :interrupted
 
         # Checks the app, and writes what a check that passes writes.
         def self.judge(arguments)
@@ -156,8 +171,13 @@ module Pinky
 
           # After the search, since it is then that pnk has loaded all that it loads.
           verdict = Verdict.new(checks, unloaded, Libraries.unrequired)
-          signatures&.update(verdict)
-          contracts&.update(verdict)
+          # The check has its answer. Ctrl-C waits until the files are written, since a stop between two of them would leave
+          # some old and some new (#420). Then it says what was written. A second Ctrl-C still ends pnk at once.
+          Thread.handle_interrupt(Interrupt => :never) do
+            @ended = verdict
+            signatures&.update(verdict)
+            contracts&.update(verdict)
+          end
           verdict
         end
         private_class_method :judged

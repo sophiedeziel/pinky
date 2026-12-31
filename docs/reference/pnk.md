@@ -109,7 +109,8 @@ number of calls from one state, which can take very long. Ctrl-C stops it.
 
 **After Ctrl-C,** the check has no answer and writes no contract, even when the app's code rescues `Interrupt`. It says so in
 two lines, and ends as the signal ends any program: a shell shows exit code 130. Code that rescues every stop keeps running,
-so a second Ctrl-C ends `pnk` at once.
+so a second Ctrl-C ends `pnk` at once. A Ctrl-C after the check has its answer waits until its files are written, and then
+says whether it passed and wrote its contracts.
 
 | What it finds | Exit code |
 |---|---|
