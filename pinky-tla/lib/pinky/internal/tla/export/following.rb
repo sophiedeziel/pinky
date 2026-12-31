@@ -23,13 +23,31 @@ module Pinky
         # A known text, in a condition or as a value.
         Text = Data.define(:value)
 
+        # Where Pinky writes the reader of a status.
+        PINKY_READER = Aggregate.instance_method(:with).source_location&.first
+        # The `seen` of the walk that runs now, for the states that Pinky's machine makes in it.
+        WALK = :"pinky export walk"
+        private_constant :PINKY_READER, :WALK
+
         # What the code is given, with unknown values: a state of `kind`, in one of `statuses`, or an input.
         Subject = Data.define(:owner, :kind, :statuses) do
           # @implements Subject
 
+
           def self.state(owner, aggregate, statuses = Subject.statuses(aggregate)) = new(owner:, kind: aggregate, statuses:)
           def self.input(input) = new(owner: "input", kind: input, statuses: [nil])
           def self.statuses(aggregate) = aggregate.machine&.statuses.then { |all| all.nil? || all.empty? ? [nil] : all }
+
+          # Why the code about this aggregate can't be followed, or nil: a reader of the status that the app wrote runs when
+          # Pinky's machine reads the status, so what it keeps can't be told from what the machine reads (#439).
+          def self.own_reader(aggregate)
+            name = aggregate.machine&.name or return
+            file, line = aggregate.instance_method(name).source_location
+            return if file == PINKY_READER
+
+            Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
+                                      next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
+          end
 
           def fields = kind.fields
           # escape: Steep doesn't narrow a class by a comparison.
@@ -54,7 +72,8 @@ module Pinky
             input.freeze
           end
 
-          # A copy of the state whose status, once read, calls `seen`.
+          # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made
+          # with `with`.
           def self.noting(aggregate, state, seen)
             name = aggregate.machine&.name
             return state unless seen && name
@@ -65,7 +84,30 @@ module Pinky
               # escape: the aggregate's own reader, which Steep doesn't see from a block. Watch stops a walk that binds a method.
               super() # steep:ignore UnexpectedSuper
             end
+            copy.define_singleton_method(:instance_variable_get) do |variable|
+              seen.call if variable.to_s == "@#{name}"
+              # escape: as for the reader.
+              super(variable) # steep:ignore UnexpectedSuper
+            end
+            # Its own read is the machine's: it reaches the status through Machine#status_of, from this file.
+            copy.define_singleton_method(:with) do |**changes|
+              # escape: as for the reader, and its copy is a state too.
+              Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper, FallbackAny
+            end
             copy.freeze
+          end
+
+          # Pinky's machine makes the state after each event anew, so it has no reader of its own. Within a walk, it gets one.
+          def self.noting_events(aggregate)
+            table = aggregate.evolve
+            return if table.singleton_methods.include?(:apply)
+
+            table.define_singleton_method(:apply) do |state, event|
+              # escape: as for the reader.
+              after = super(state, event) # steep:ignore UnexpectedSuper
+              seen = Thread.current[WALK]
+              seen && after ? Subject.noting(aggregate, after, seen) : after
+            end
           end
         end
 
@@ -90,13 +132,14 @@ module Pinky
           MAX_PATHS = 20_000
           MAX_STATUSES = 1_000
           WHICH = :"which statuses"
+          MACHINE = "/pinky/internal/machine.rb"
           OUTSIDE = Object.new.freeze
           TRUE = Prover::Term.apply(:"=", Prover::Term::Constant.new(0), Prover::Term::Constant.new(0))
           FALSE = Prover::Term.apply(:not, TRUE)
           # No value gets here. It is written as any other place that wasn't followed, and listed: a rule that contradicts another
           # one can lead to it.
           IMPOSSIBLE = Unfollowed.new(where: "the app", reason: "no state and no input that the rules allow get here")
-          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :OUTSIDE, :TRUE
+          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :MACHINE, :OUTSIDE, :TRUE
 
           # What was followed: a tree for each combination of the subjects' statuses.
           Result = Data.define(:owners, :trees) do
@@ -174,13 +217,17 @@ module Pinky
           # followed. It simplifies nothing: a rule that says the same as a limit would come back as TRUE, and be lost for
           # whoever changes the limit in the spec. With `limited`, the code only gets values within the limits. An effect needs
           # it: evolve looks at the limits of every field again.
-          def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, &code)
-            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) }.first
+          #
+          # `blind` turns what the block gives into what a path that reads no status must end with in every combination. An
+          # effect leaves out the status after, which Pinky's machine moves.
+          def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, blind: result, &code)
+            # Only an effect runs Pinky's machine, and it is the only one limited.
+            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) || (Subject.own_reader(aggregate) if limited) }.first
             many = too_many(subjects, place)
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
             unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
-            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, place, result, &watched) }
+            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, place, blind, &watched) }
             limits = unknowns.flat_map(&:limits)
             trees = combinations.zip(found).to_h do |statuses, paths|
               tree = gap ? unfollowed(gap, place) : grow(paths.to_a, 0, place, result)
@@ -231,11 +278,14 @@ module Pinky
           # unknown number says which combination a walk is about, and its first questions settle it.
           #
           # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
-          # its status is read: one of an earlier walk stops the walk, and all of them, as a kept number does. And a path that
-          # reads no status does the same in every combination, when the code is pure.
-          def explore(subjects, unknowns, combinations, limited, place, result)
+          # its status is read for the app's code: one of an earlier walk stops the walk, and all of them, as a kept number does.
+          # And a path on which no status is read does the same in every combination, when the code is pure. Pinky's machine
+          # reads the status on every path of an effect, so its own reads don't count (#439): a status that decide or evolve
+          # copied would answer for all of them.
+          def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
+            subjects.filter_map(&:aggregate).each { |aggregate| Subject.noting_events(aggregate) }
             exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
               read << false
@@ -246,19 +296,25 @@ module Pinky
               next OUTSIDE if limited && !subjects.each_with_index.all? { |subject, at| subject.within?(values.fetch(at)) }
 
               seen = lambda do
-                next unless exploring
+                next unless exploring && for_the_app?(caller_locations(2).to_a)
 
                 read[walk] = true
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
               end
               given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), seen) }
-              Proof::Ending.watched { Current.judging { yield(*given) } }
+              before = Thread.current[WALK]
+              begin
+                Thread.current[WALK] = seen
+                Proof::Ending.watched { Current.judging { yield(*given) } }
+              ensure
+                Thread.current[WALK] = before
+              end
             end
             exploring = false
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
             stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
             stopped ||= paths.last if paths.size > MAX_PATHS
-            stopped ||= changing(paths, read, combinations.size, place, result)
+            stopped ||= changing(paths, read, combinations.size, place, blind)
             return combinations.map { [stopped.with(conditions: [])] } if stopped
 
             settled = paths.group_by { |path| Following.settled(path.conditions, 0...combinations.size) }
@@ -267,12 +323,22 @@ module Pinky
             end
           end
 
+          # Whether the status was read for the app's code, from these frames of the walk: not by Pinky's machine alone, which
+          # reaches it through Machine#status_of. What the app's own code reads through it counts, as does what Pinky reads to
+          # show the app, such as what a flow's rule sees of another module. The frames before the walk was started don't
+          # count: `pnk` may be run from the app's folder.
+          def for_the_app?(frames)
+            walk = frames.take_while { |frame| frame.path != __FILE__ }
+            walk.any? { |frame| Layout.utf8(frame.absolute_path || frame.path.to_s).start_with?("#{@folder}/") } ||
+              walk.none? { |frame| frame.base_label == "status_of" && frame.path.to_s.end_with?(MACHINE) }
+          end
+
           # A path that ends them all when the code isn't pure, or nil: a path that read no status isn't the same in every
           # combination, with the same questions, answered the same, and the same end.
-          def changing(paths, read, count, place, result)
+          def changing(paths, read, count, place, ending)
             blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
               found.reject { |_, seen| seen }.map do |path, _|
-                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, result)]
+                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, ending)]
               end.tally
             end
             return if blind.size == count && blind.values.uniq.size < 2

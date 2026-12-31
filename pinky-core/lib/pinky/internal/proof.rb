@@ -92,31 +92,61 @@ module Pinky
       end
 
       # What the block gives, then the first file that was read while it ran the app's code, or nil, and whether what a check
-      # stands on changed, or may have: code that was stopped twice can leave anything behind (TimeLimit). Whoever follows the
-      # app's code has no answer in either case, and `disturbed` says why.
+      # stands on changed. Whoever follows the app's code has no answer in either case, and `disturbed` says why.
       def self.noting_changes
         read = none_read
-        # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
-        hook = Prover::Watch::Hook.new(:script_compiled) do |event|
-          read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+        outer_read = @read
+        outer_changed = @changed_apart
+        @read = read
+        @changed_apart = false
+        begin
+          # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
+          hook = Prover::Watch::Hook.new(:script_compiled) do |event|
+            read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+          end
+          loaded = $LOADED_FEATURES.dup
+          # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
+          # an autoload that Pinky follows.
+          result, changed = hook.enable(target_thread: nil) do
+            before = stood_on
+            made = yield
+            [made, stood_on != before]
+          end
+          # A compiled extension is read without being compiled here.
+          read.merge($LOADED_FEATURES - loaded)
+          # escape: Steep takes the array for a list, not a triple, in a block with an ensure.
+          noted = [result, read.first&.then { |file| Layout.utf8(file) }, changed || @changed_apart] #: [untyped, String?, bool]
+          noted
+        ensure
+          @read = outer_read
+          @changed_apart = outer_changed
         end
-        loaded = $LOADED_FEATURES.dup
-        # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
-        # an autoload that Pinky follows.
-        result, changed = hook.enable(target_thread: nil) do
-          before = stood_on
-          made = yield
-          [made, stood_on != before]
-        end
-        # A compiled extension is read without being compiled here.
-        read.merge($LOADED_FEATURES - loaded)
-        [result, read.first&.then { |file| Layout.utf8(file) }, changed || Prover::TimeLimit.stopped_again?]
       end
 
-      # Why there is no answer after `file` was read, or with nil after code was stopped twice, or Integer or String changed.
-      def self.disturbed(file)
-        return cut_short if file.nil? && Prover::TimeLimit.stopped_again?
+      # What the block gives, run in a child process for a limited time (Prover::TimeLimit), or nil. A file that it read, a change
+      # to Integer or String, and one that keeps any code from being followed (Exploration.refusal) stay in the child with all the
+      # rest. Its answer was made with them, so they are noted here too. The child looks for the last one only once, after the
+      # block: it goes through the objects that Ruby holds, which takes long in a large app.
+      def self.in_time(deadline)
+        read = @read
+        # escape: what comes back from the child is the triple that the block gives, or nil.
+        answer = _ = Prover::TimeLimit.new(deadline).run do
+          files = read.to_a
+          loaded = $LOADED_FEATURES.dup
+          types = types_stood_on
+          value = yield
+          [value, read.to_a - files + ($LOADED_FEATURES - loaded), types_stood_on != types, Prover::Exploration.refusal]
+        end
+        return unless answer
 
+        value, files, changed, refused = answer
+        read&.merge(files)
+        @changed_apart ||= changed || (!refused.nil? && refused != Prover::Exploration.refusal)
+        value
+      end
+
+      # Why there is no answer after `file` was read, or with nil after Integer or String changed.
+      def self.disturbed(file)
         reason = if file
                    "it read #{file} while it ran, so part of it was made without that file"
                  else
@@ -129,13 +159,6 @@ module Pinky
                       "make that change where the app loads its code, so that production has it too"
                     end
         Levels::Unsteady.new(reason:, next_step:)
-      end
-
-      def self.cut_short
-        Levels::Unsteady.new(reason: "code that ran out of time had to be stopped more than once, so its cleanup may have been cut " \
-                                     "short, and what that left behind can change any answer",
-                             next_step: "make decide, evolve, guards and rules end for every value, also one that a guard keeps out, " \
-                                        "with no long cleanup and without rescuing Interrupt")
       end
 
       # The files that the check read. A method, so that the variable it starts has its type.
@@ -168,14 +191,15 @@ module Pinky
       # What of Ruby's own a check stands on: why no code can be followed, and what answers for Integer and String. A
       # module that was mixed in, and a method that was added or that one of them now has for itself, change no method
       # that is looked at, and what was walked before didn't stop at them.
-      def self.stood_on
-        types = [Integer, String].map do |type|
+      def self.stood_on = [Prover::Exploration.refusal, *types_stood_on]
+
+      def self.types_stood_on
+        [Integer, String].map do |type|
           owners = (type.instance_methods + type.private_instance_methods).to_h { |name| [name, type.instance_method(name).owner] }
           [type.ancestors, owners]
         end
-        [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :none_read, :stood_on, :cut_short
+      private_class_method :attempt, :none_read, :stood_on, :types_stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
