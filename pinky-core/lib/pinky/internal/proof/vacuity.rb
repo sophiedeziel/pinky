@@ -15,6 +15,8 @@ module Pinky
         GUARD_SECONDS = 5
         # The longest text made to show that a rule can be false, when no shorter one does: an app may cap a text high.
         LONGEST_SHOWN = 10_000_000
+        # How many times Z3 is asked again, each time without a kind of text that no real one has (#173).
+        ASKED_AGAIN = 8
 
         def initialize(solver)
           @solver = solver
@@ -255,8 +257,21 @@ module Pinky
             outcome = path.outcome
             next true if outcome.is_a?(Prover::Returned) && answer.equal?(outcome.value)
 
-            @solver.ask(limits + path.conditions, path.unknowns).is_a?(Prover::Unsatisfiable)
+            none_real?(limits + path.conditions, path, unknowns)
           end
+        end
+
+        # Whether no real values meet these conditions. Z3 may find values with a text that no real one has: then that kind
+        # of text is left out, and it is asked again, a few times at most (#173).
+        def none_real?(conditions, path, unknowns)
+          ASKED_AGAIN.times do
+            answer = @solver.ask(conditions, path.unknowns)
+            return answer.is_a?(Prover::Unsatisfiable) unless answer.is_a?(Prover::Satisfiable)
+
+            unreal = unknowns.lazy.filter_map { |one| one.unreal(answer.model, path.conditions) }.first or return false
+            conditions += [unreal]
+          end
+          false
         end
 
         # One rule, from one status. Each path on which something goes wrong is asked for values, and they are then played

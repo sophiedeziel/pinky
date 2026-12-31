@@ -9,6 +9,7 @@ module Pinky
 
         GUARD_SECONDS: Integer
         LONGEST_SHOWN: Integer
+        ASKED_AGAIN: Integer
 
         @solver: Prover::Solver
         @assumed: Hash[[kind, Symbol?], Assumed]
@@ -28,6 +29,7 @@ module Pinky
         private
 
         def always?: (bool answer, *Limited unknowns, ?declared: bool) { (*Hash[Symbol, unknown]) -> bool } -> bool
+        def none_real?: (Array[Prover::term] conditions, Prover::Path path, Array[Limited] unknowns) -> bool
         def refuses_a_wrong_step?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Symbol? status, Assumed assumed, Limited state, Limited input, Float deadline) -> bool
         def invariant_falsified: (kind aggregate, Rule rule) -> answer
         def postcondition_falsified: (singleton(Operation) operation, Rule rule) -> answer

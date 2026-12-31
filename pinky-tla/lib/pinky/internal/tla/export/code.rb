@@ -271,9 +271,9 @@ module Pinky
           def written(value, at)
             case value
             when Prover::StrippedText then Unfollowed.new(where: at, reason: STRIPPED)
-            when Prover::SymbolicText then READ.bind_call(value, :@characters).__send__(:term)
-            when Prover::SymbolicId then value.__send__(:number).__send__(:term)
-            when Prover::SymbolicInteger then value.__send__(:term)
+            when Prover::SymbolicText then READ.bind_call(READ.bind_call(value, :@characters), :@term)
+            when Prover::SymbolicId then READ.bind_call(READ.bind_call(value, :@number), :@term)
+            when Prover::SymbolicInteger then READ.bind_call(value, :@term)
             when Integer then Prover::Term::Constant.new(value)
             when Symbol then value
             when String then Formula.quoted(value) ? Text.new(value:) : Unfollowed.new(where: at, reason: UNWRITTEN)

@@ -10,7 +10,7 @@ module Pinky
 
         @walk: Walk
 
-        attr_reader term: term
+        @term: term
 
         def initialize: (term term, Walk walk) -> void
 

@@ -10,6 +10,8 @@ module Pinky
         def initialize: (String problem, String next_step) -> void
       end
 
+      def self.ended: (Exception error, ?String more) -> String
+      def self.refused: (Exception error) -> String?
       def self.run: (Array[String] arguments) -> Integer
     end
   end

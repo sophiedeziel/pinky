@@ -59,8 +59,8 @@ class EvaluatorWithUnknownsTest < Minitest::Test
 
   def real(value, values)
     case value
-    when Prover::SymbolicInteger then holds(value.__send__(:term), values)
-    when Prover::SymbolicText then Prover::SymbolicText.numbered(holds(Object.instance_method(:instance_variable_get).bind_call(value, :@characters).__send__(:term), values))
+    when Prover::SymbolicInteger then holds(Object.instance_method(:instance_variable_get).bind_call(value, :@term), values)
+    when Prover::SymbolicText then Prover::SymbolicText.numbered(holds(Object.instance_method(:instance_variable_get).bind_call(value, :@characters).then { |characters| Object.instance_method(:instance_variable_get).bind_call(characters, :@term) }, values))
     when Values::Function then value.pairs.transform_values { |one| real(one, values) }
     when Array then value.map { |one| real(one, values) }
     else value

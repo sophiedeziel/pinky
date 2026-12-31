@@ -35,6 +35,9 @@ class CheckTest < Minitest::Test
   FRESH = {
     test_nothing_the_app_does_decides_the_exit_code: "threads, at_exit, and how the program ends",
     test_code_that_ends_the_program_is_a_finding: "how the program ends, and a backtrace",
+    test_a_thread_that_ends_the_program_after_the_proofs_leaves_no_answer: "threads, and how the program ends",
+    test_nothing_after_the_report_changes_the_exit_code: "at_exit, trap, and how the program ends",
+    test_an_app_that_ends_the_program_while_it_loads_has_no_answer: "how the program ends",
     test_a_write_that_fails_changes_nothing_or_names_what_it_changed: "an environment of its own",
     test_there_is_no_answer_without_something_to_check: "an environment of its own",
     test_an_app_that_changes_folder_is_checked_all_the_same: "which files are loaded",
@@ -523,6 +526,54 @@ class CheckTest < Minitest::Test
     assert_code(0, /The check passed/)
   end
 
+  # #410: `Kernel.require` is a method of its own, which went around the one that notes `require`. Each way passes where the
+  # app requires date, and fails where it requires another library in the same way.
+  def test_every_way_of_require_counts
+    # pnk's own `require` is private, as Ruby's is, and `Kernel.require` public.
+    refute_respond_to Object.new, :require
+    assert_respond_to Kernel, :require
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    app = read("app.rb")
+    change(USE, "def decide(_pass, input) = ", "def decide(_pass, input) = Date.new(2026, 1, 1) && ")
+    missing = /use_rides\.rb:14 uses Date, and the app never requires date/
+    { "Kernel.require" => ['Kernel.require "%s"'], "Kernel.send" => ['Kernel.send(:require, "%s")'],
+      "require_relative" => ['require_relative "lib/needs"', 'Kernel.require "%s"'],
+      "load" => ['load File.join(__dir__, "lib/needs.rb")', 'require "%s"'] }.each do |way, (line, needs)|
+      %w[date set].each do |library|
+        write("lib/needs.rb", "#{format(needs, library)}\n") if needs
+        write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\n#{format(line, library)}\n"))
+        library == "date" ? assert_code(0, /The check passed/) : assert_code(1, missing)
+      rescue Minitest::Assertion => e
+        raise e, "#{way} of #{library}: #{e.message}"
+      end
+    end
+
+    # Where the code runs, too, and through a wrapper in a gem's file, as Zeitwerk wraps both: with an alias, and a method of
+    # the same name, which has a name of its own to load. Once, pnk's `require` went around it, or it around pnk's.
+    write("app.rb", app)
+    change(USE, "Date.new", "Kernel.require(\"date\").then { Date }.new")
+    assert_code(0, /The check passed/)
+    wrapper = Dir.mktmpdir("gem")
+    write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\nrequire #{"#{wrapper}/wrapper".inspect}\nrequire \"wrapped\"\n"))
+    File.write("#{wrapper}/wrapper.rb", <<~RUBY)
+      module Kernel
+        module_function
+
+        alias_method :wrapped_require, :require
+        class << self
+          alias_method :wrapped_require, :require
+        end
+
+        def require(path) = path == "wrapped" || wrapped_require(path)
+      end
+    RUBY
+    assert_code(0, /The check passed/)
+    change(USE, "Kernel.require(\"date\")", "Kernel.require(\"set\")")
+    assert_code(1, missing)
+  ensure
+    FileUtils.remove_entry(wrapper) if wrapper
+  end
+
   # A constant of the app's own, with the name of one that pnk loads, is no problem; `::Date` is.
   def test_only_a_constant_of_the_library_fails_the_check
     FileUtils.mkdir_p(File.join(@folder, "lib"))
@@ -536,15 +587,17 @@ class CheckTest < Minitest::Test
   end
 
   def test_nothing_the_app_does_decides_the_exit_code
-    { "exit 0" => "exit 0", "exit 1" => "exit 1", "abort" => "abort" }.each do |name, ending|
+    # Those that Ruby can't catch are refused, and named: they once gave exit code 0 and no report (#319).
+    { "exit 0" => nil, "exit 1" => nil, "abort" => nil, "exit!(0)" => "exit!", "exec('true')" => "exec",
+      "Process.daemon" => "Process.daemon", "fork { }" => "fork" }.each do |ending, called|
       app, use = read("app.rb"), read(USE)
       # The thread ends the program while the search runs this guard.
       write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; #{ending} }\n")
       change(USE, GUARD, "$go << 1; sleep 0.001\n      #{GUARD}")
       out, err, code = check
 
-      assert_equal [2, ""], [code, out], name
-      assert_match(/The program was ended while pnk was running\.\nNext: /, err)
+      assert_equal [2, ""], [code, out], ending
+      assert_match(/\AThe program was ended while pnk was running#{": the app called #{Regexp.escape(called)}" if called}\.\nNext: /, err, ending)
       write("app.rb", app)
       write(USE, use)
     end
@@ -556,14 +609,108 @@ class CheckTest < Minitest::Test
     assert_code(1, /The check failed/)
   end
 
-  # A guard that ends the program is the app's bug, and the search shows the run.
+  # After the proofs, while pnk writes its files, the app's threads may still run. Here one ends the program while pnk makes its
+  # verdict: no check ends with exit code 0 and no report then either (#319).
+  def test_a_thread_that_ends_the_program_after_the_proofs_leaves_no_answer
+    app = read("app.rb")
+    after = "Pinky::Internal::CLI::Check::Verdict.prepend(Module.new { def initialize(...) = (super; $go << 1; sleep 1) })"
+    { "Process.daemon" => "Process.daemon", "exit!(0)" => "exit!" }.each do |ending, called|
+      write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; #{ending} }\n#{after}\n")
+      out, err, code = check
+
+      assert_equal [2, ""], [code, out], ending
+      assert_match(/\AThe program was ended while pnk was running: the app called #{Regexp.escape(called)}\.\nNext: /, err)
+    end
+    # Once the verdict is made, before the report or the document is written: they once gave exit code 0 and no output (#415).
+    { [] => "Report.prepend(Module.new { def to_s", ["--json"] => "Facts.prepend(Module.new { def to_h" }.each do |json, hook|
+      write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; exit!(0) }\nPinky::Internal::CLI::Check::#{hook} = ($go << 1; sleep 1; super) })\n")
+      out, err, code = check(*json)
+
+      assert_equal 2, code, json
+      json.empty? ? assert_empty(out) : assert_equal(2, JSON.parse(out)["exit_code"])
+      assert_match(/^The program was ended while pnk was running: the app called exit!\.\nNext: /, err)
+    end
+    # The same thread, which waits for nothing that comes.
+    write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; exit!(0) }\n")
+    assert_code(0, /The check passed/)
+  end
+
+  # Once the report is out, the app's at_exit and trap(:EXIT) still run. One that ends the program with exit! once gave exit
+  # code 0 to a check that failed, and the report could be lost in a buffer (#415).
+  def test_nothing_after_the_report_changes_the_exit_code
+    app = read("app.rb")
+    change(USE, GUARD, "#{GUARD} + 1")
+    # On Ruby 4, a SystemExit raised in trap(:EXIT) ends the program after pnk's own at_exit, and gives no answer.
+    trapped = RUBY_VERSION >= "4" ? 2 : 1
+    { "at_exit { exit!(0) }" => 1, "trap(:EXIT) { exit!(0) }" => trapped, "at_exit { Process.daemon }" => 1,
+      "at_exit { $stdout.reopen(File::NULL) }" => 1 }.each do |ending, expected|
+      write("app.rb", "#{app}\n#{ending}\n")
+      assert_code(expected, /^The check failed/)
+      out, _, code = check("--json")
+
+      assert_equal [expected, 1], [code, JSON.parse(out)["exit_code"]], ending
+    end
+    # The same app, whose check passes.
+    change(USE, "#{GUARD} + 1", GUARD)
+    assert_code(0, /^The check passed/)
+  end
+
+  # pnk check refuses them while the app loads too: they once gave exit code 0 and no report (#415).
+  def test_an_app_that_ends_the_program_while_it_loads_has_no_answer
+    app = read("app.rb")
+    { "exit!(0)" => "exit!", "exec('true')" => "exec", "Process.daemon" => "Process.daemon", "fork { }" => "fork" }.each do |ending, called|
+      write("app.rb", "#{app}\n#{ending}\n")
+      said = assert_code(2, /^The app doesn't load: it calls #{Regexp.escape(called)} \(SystemExit, at app\.rb:\d+\)\nNext: take #{Regexp.escape(called)} out of app\.rb/)
+      refute_match(/The check/, said)
+    end
+    write("app.rb", "#{app}\nexit 0\n")
+    assert_code(2, /^The app doesn't load: it ends the program with exit code 0 .*\nNext: take exit and abort out of app\.rb/)
+  end
+
+  # The report goes to a copy of standard output made before the app loads. A guard that changed $stdout or its file
+  # descriptor once hid it, and the check still gave its exit code (#415).
+  def test_what_the_app_does_to_its_outputs_hides_no_report
+    use, app = read(USE), read("app.rb")
+    ["$stdout.reopen(File::NULL)", "STDOUT.reopen(File::NULL)", "($stdout = File.open(File::NULL, 'w'))",
+     "IO.for_fd(1, autoclose: false).reopen(File::NULL)", "$stderr.reopen(File::NULL)"].each do |change|
+      [[GUARD, 0, "passed"], ["#{GUARD} + 1", 1, "failed"]].each do |guard, code, verdict|
+        write(USE, use.sub(GUARD) { "#{change}\n      #{guard}" })
+        assert_code(code, /^The check #{verdict}/)
+        write(USE, use)
+        write("app.rb", "#{app}\n#{change}\n")
+        change(USE, GUARD, guard)
+        assert_code(code, /^The check #{verdict}/)
+        write(USE, use)
+        write("app.rb", app)
+      end
+    end
+    # What the app printed comes before the report, as it did when both went through $stdout. Here it prints after the last
+    # proof, since Ruby writes out what $stdout holds whenever pnk starts Z3.
+    write("app.rb", "#{app}\nPinky::Internal::CLI::Check::Verdict.prepend(Module.new { def initialize(...) = (super; print(\"late\\n\")) })\n")
+    assert_match(/^late\n(?:.*\n)*Passes: 1 rule, 1 proved$/, check.first)
+    write("app.rb", app)
+    # What says that a check has no answer is on standard error, also once the app sent $stderr elsewhere.
+    write(USE, use)
+    loads_during_the_proof("$stderr.reopen(File::NULL)")
+    _, err, code = check
+    assert_equal 2, code
+    assert_match(%r{^Next: require lib/lazy\.rb where the app loads its code}, err)
+  end
+
+  # A guard that ends the program, or splits it in two, is the app's bug, and the search shows the run. Process.daemon once
+  # ended the check with exit code 0 and no report, and went on in the background (#319).
   def test_code_that_ends_the_program_is_a_finding
-    ["exit 0", "exit!(0)", "abort"].each do |ending|
+    { "exit 0" => "exit", "exit!(0)" => "exit!", "abort" => "exit", "exec('true')" => "exec", "Process.daemon" => "Process.daemon",
+      "Process.daemon(true, true)" => "Process.daemon", "fork { }" => "fork", "fork || exit!(0)" => "fork",
+      "IO.popen('-') { }" => "fork" }.each do |ending, said|
       whole = read(USE)
-      change(USE, GUARD, "#{ending} if input.rides == 2\n      #{GUARD}")
-      assert_code(1, /The code fails: Passes::UseRides/)
+      change(USE, GUARD, "(#{ending}) if input.rides == 2\n      #{GUARD}")
+      out = assert_code(1, /The code fails: Passes::UseRides/)
+      assert_match(/^  Passes::UseRides raised SystemExit: #{Regexp.escape(said)}\.$/, out, ending)
       write(USE, whole)
     end
+    # Nothing of it stays behind for the guard as it was.
+    assert_code(0, /The check passed/)
   end
 
   def test_a_search_that_stops_says_so_and_passes

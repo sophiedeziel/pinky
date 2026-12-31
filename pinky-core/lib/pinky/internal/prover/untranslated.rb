@@ -7,7 +7,8 @@ module Pinky
       # overrides those that have an exact translation. So a method nobody thought of, or one that a later Ruby adds, is
       # never a guess.
       module Untranslated
-        # Ruby's own version of these is right for an unknown value too. `between?` and `clamp` only compare.
+        # Ruby's own version of these is right for an unknown value too. `between?` and `clamp` only compare. StandIn has its
+        # own `send` and `__send__`, which go on to Ruby's.
         SAFE = %i[
           ! != !~ nil? itself then yield_self tap freeze frozen? between? clamp
           send __send__ public_send
@@ -45,9 +46,6 @@ module Pinky
           stops = symbolic.ancestors.fetch(1)
           known = symbolic.public_instance_methods(false) + stops.public_instance_methods(false) + SAFE
           (type.public_instance_methods - known).each { |name| stopping(stops, name) }
-          # `send` reaches the private ones too. Those that the type has for itself aren't the ones that a stand-in finds.
-          own = type.private_instance_methods - symbolic.private_instance_methods(false) - stops.instance_methods(false)
-          own.each { |name| stopping(stops, name) unless symbolic <= type.instance_method(name).owner || name.start_with?("initialize") }
         end
       end
     end

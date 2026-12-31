@@ -16,6 +16,18 @@ module Pinky
         end
       end
 
+      # What pnk says when the app's code ended the program while a command ran, and what to do. A call that the check refuses
+      # (Proof::Ending) is named, since its SystemExit says which one it was. `more` follows the next step for any other.
+      def self.ended(error, more = "")
+        called = refused(error)
+        return "The program was ended while pnk was running.\nNext: take exit and abort out of the app and its threads.#{more}" unless called
+
+        "The program was ended while pnk was running: the app called #{called}.\nNext: take #{called} out of the app and its threads."
+      end
+
+      # The call that a check refused, which raised this SystemExit, or nil.
+      def self.refused(error) = (error.message if defined?(Proof::Ending) && Proof::Ending::CALLS.include?(error.message))
+
       # Runs the command that `arguments` name, and returns its exit code.
       def self.run(arguments)
         name, *rest = arguments

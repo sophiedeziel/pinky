@@ -36,8 +36,7 @@ module Pinky
           text.strip.empty? ? -number : number
         end
 
-        # What match? asks, below. On the class, so that what stands for a text has no method that a String lacks: `send`
-        # reaches the private ones too.
+        # What match? asks, below. On the class, so that what stands for a text has no method that a String lacks.
         def self.spaces?(pattern)
           # Nothing is called on the pattern, since String#match? calls nothing on it: whatever a subclass or the object itself
           # defines would run here and not there. Ruby's own ==, which has no file, is asked of Spaces::ONLY instead. It reads
@@ -168,7 +167,7 @@ module Pinky
         end
 
         def equal(integer, number) = Term.apply(:"=", term(integer), Term::Constant.new(number))
-        def term(integer) = integer.__send__(:term)
+        def term(integer) = integer.pinky_term
 
         # `equal?` has no translation, since Ruby may or may not use one object for two equal texts.
         define_method(:itself?, BasicObject.instance_method(:equal?))

@@ -2,8 +2,15 @@ module Pinky
   module Internal
     class Proof
       module Ending
+        self.@refused: bool
+
+        def self.refuse: () -> void
         def self.refused: [T] () { () -> T } -> T
         def self.watched: [T] () { () -> T } -> T
+        def self.refused?: () -> bool
+        def self.refuse_call: (String call) -> bot
+
+        CALLS: Array[String]
 
         module Refused : Object
           # escape: takes the place of Ruby's own, so that ending the program can't end a check and look like a pass. It passes
@@ -18,12 +25,14 @@ module Pinky
           def _fork: () -> Integer
         end
 
-        module RefusedFork : _Forks
-          def _fork: () -> Integer
-        end
-
         module RefusedInside : Object
           include Refused
+        end
+
+        module Splits : singleton(Process), _Forks
+          # escape: as above, for a call that ends the program and goes on in another process.
+          def daemon: (*untyped) -> untyped
+          def _fork: () -> Integer
         end
       end
     end

@@ -37,7 +37,7 @@ class ExplorationTest < Minitest::Test
     assert_empty others
     assert_empty path.conditions
     assert_equal %i[a b], path.unknowns
-    assert_equal "(+ |unknown a| |unknown b|)", path.outcome.value.__send__(:term).to_smt
+    assert_equal "(+ |unknown a| |unknown b|)", StandIn.instance_method(:pinky_term).bind_call(path.outcome.value).to_smt
   end
 
   def test_the_same_question_is_asked_once
@@ -132,6 +132,25 @@ class ExplorationTest < Minitest::Test
     assert_no_translation { Process._fork }
     assert_no_translation { exit!(0) }
     assert_no_translation { |a| Ractor.new(a) { |b| 5.gcd(b) rescue 1 } }
+  end
+
+  # In a process of its own, as a check walks: Process.daemon once went through, and the walk went on in the background (#319).
+  # IO.popen("-") forks too.
+  def test_code_that_goes_on_in_another_process_has_no_translation
+    script = <<~RUBY
+      require "pinky/internal/proof"
+      include Pinky::Internal
+      $stdout.sync = true
+      started = Process.pid
+      [-> { Process.daemon(true, true) }, -> { Process.daemon }, -> { IO.popen("-") { nil } }, -> { Process.pid }].each do |call|
+        outcome = Proof::Ending.refused { Proof::Ending.watched { Prover::Exploration.paths(:a) { call.call }.first.outcome } }
+        puts outcome.respond_to?(:reason) ? outcome.reason : outcome.class.name[/\\w+$/]
+      end
+      puts Process.pid == started
+    RUBY
+    output, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", script)
+
+    assert_equal [*["it starts a thread or a process"] * 3, "Returned", "true"], output.lines(chomp: true)
   end
 
   def test_a_type_error_in_a_thread_that_was_already_running_is_noticed

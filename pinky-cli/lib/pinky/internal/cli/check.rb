@@ -55,14 +55,65 @@ module Pinky
 
         # Returns the exit code.
         def self.run(arguments)
-          asked = Document.asked(arguments)
-          return Document.print("check") { Facts.new(judge(asked)).to_h } if asked
+          stoppable do
+            asked = Document.asked(arguments)
+            next Document.print("check") { Facts.new(judge(asked)).to_h } if asked
 
-          verdict = judge(arguments)
-          puts short(Report.new(verdict).to_s)
-          warn short(verdict.no_answer.to_s) if verdict.code == NO_ANSWER
-          verdict.code
+            # Copies made before the app loads: whatever its code does to $stdout, $stderr or their file descriptors, the
+            # report still reaches where they went (#415).
+            outputs = [$stdout, $stderr]
+            out = $stdout.dup
+            err = $stderr.dup
+            begin
+              verdict = judge(arguments)
+              show(outputs, out, short(Report.new(verdict).to_s))
+              show(outputs, err, short(verdict.no_answer.to_s)) if verdict.code == NO_ANSWER
+              verdict.code
+            ensure
+              out.close
+              err.close
+            end
+          end
         end
+
+        # What the app printed before comes first. It may have closed an output: the copy is still open.
+        def self.show(outputs, copy, text)
+          outputs.each do |output|
+            output.flush
+          rescue IOError, SystemCallError
+            next
+          end
+          copy.puts text
+          copy.flush
+        end
+        private_class_method :show
+
+        # Ctrl-C stops the app's code as its time limit does, once it is out of Pinky's hooks (#312). Ruby's own Interrupt
+        # can land in one, and then Ruby ends with "exception reentered". pnk then ends as the signal ends any program, with a
+        # short message in place of Ruby's. Code that rescues every stop would keep it running, so a second Ctrl-C ends pnk
+        # at once.
+        def self.stoppable
+          before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
+          begin
+            yield
+          rescue Interrupt
+            raise unless Prover::TimeLimit.interrupted?
+
+            warn "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end."
+            $stderr.flush
+            $stdout.flush
+            interrupted
+          ensure
+            trap("INT", before || "DEFAULT")
+          end
+        end
+
+        def self.interrupted
+          trap("INT", "SYSTEM_DEFAULT")
+          Process.kill("INT", Process.pid)
+          sleep
+        end
+        private_class_method :stoppable, :interrupted
 
         # Checks the app, and writes what a check that passes writes.
         def self.judge(arguments)
@@ -71,7 +122,17 @@ module Pinky
             raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
           end
 
+          # From before the app loads until the program ends, also in the app's threads and its at_exit: none may end or split
+          # the program, before the report is out or after it, and so decide the exit code (#319, #415). pnk check owns its
+          # process.
+          require "pinky/internal/proof/ending"
+          Proof::Ending.refuse
           load_app
+          judged(name)
+        end
+        private_class_method :judge
+
+        def self.judged(name)
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
@@ -90,13 +151,16 @@ module Pinky
             results(planned)
           end
 
+          # The app's code may have rescued the stop, and gone on to an answer.
+          raise Interrupt if Prover::TimeLimit.interrupted?
+
           # After the search, since it is then that pnk has loaded all that it loads.
           verdict = Verdict.new(checks, unloaded, Libraries.unrequired)
           signatures&.update(verdict)
           contracts&.update(verdict)
           verdict
         end
-        private_class_method :judge
+        private_class_method :judged
 
         # The app's own files by their paths from its folder, as when it doesn't load.
         def self.short(text) = App.text(text).gsub("#{App.folder}/", "")
@@ -187,6 +251,7 @@ module Pinky
   end
 end
 
+require "pinky/internal/prover/time_limit"
 require_relative "check/progress"
 require_relative "check/calls"
 require_relative "check/verdict"

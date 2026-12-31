@@ -5,13 +5,13 @@ require "pinky-cli"
 
 # The app never decides the exit code, in any thread, while it loads or later (RFC 0008, "Exit codes"). This is
 # registered before the app loads, so it runs after any at_exit of the app. A signal still ends pnk as it ends any
-# program. `exit!` and `exec` can't be caught.
+# program. `exit!`, `exec`, `fork` and `Process.daemon` can't be caught: a check refuses them (Proof::Ending).
 code = nil
 at_exit do
   next if $!.is_a?(SignalException)
 
   if code.nil? && $!.is_a?(SystemExit)
-    warn "The program was ended while pnk was running.\nNext: take exit and abort out of the app and its threads. To leave the console, type exit."
+    warn Pinky::Internal::CLI.ended($!, " To leave the console, type exit.")
   end
   exit(code || Pinky::Internal::CLI::NO_ANSWER)
 end
