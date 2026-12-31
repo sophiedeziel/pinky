@@ -307,6 +307,11 @@ class TimeLimitTest < Minitest::Test
     TimeLimit.const_set(:AGAIN, usual)
   end
 
+  # Long enough for a cleanup of a few seconds, which a second stop would cut short.
+  def test_the_second_stop_comes_10_seconds_after_the_first
+    assert_in_delta 10.0, TimeLimit.const_get(:AGAIN)
+  end
+
   def test_code_that_goes_on_after_a_stop_is_stopped_again
     rescued = 0
     with_stops_every(0.05) do

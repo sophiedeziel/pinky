@@ -11,6 +11,9 @@ require "tmpdir"
 class CheckStoppedCodeTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
+  # A second stop after half a second, and not after 10 (support/stops_sooner.rb).
+  SOONER = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "-r#{__dir__}/support/stops_sooner",
+            "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
   # In seconds. Only a check that hangs comes near it.
   LONGEST = 180
   STOPPED = {
@@ -97,11 +100,11 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
-  # The second stop comes in the middle of the cleanup. The module after it breaks its rule, unless `$off` was never put back.
+  # With a second stop after half a second, it comes in the middle of the cleanup. The module after it breaks its rule, unless `$off` was never put back.
   CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
   CUT = {
-    "a global that is put back after 12 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 12; $off = false",
-    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.4 }; " \
+    "a global that is put back after 3 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 3; $off = false",
+    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.1 }; " \
                                "File.write('marker', ''); $off = false"
   }.freeze
   AFTER = <<~'RUBY'
@@ -135,7 +138,7 @@ class CheckStoppedCodeTest < Minitest::Test
   RUBY
 
   def test_a_check_whose_cleanup_was_cut_short_has_no_answer
-    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER) }] }.each do |kind, running|
+    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER, pnk: SOONER) }] }.each do |kind, running|
       out, status, contracts = running.value
 
       assert_equal 2, status&.exitstatus, "#{kind}: #{out}"
@@ -145,7 +148,7 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
-  # Also one of a few seconds: only one that takes longer than Pinky waits before a second stop leaves no answer.
+  # Only one that takes longer than the 10 seconds that Pinky waits before a second stop leaves no answer.
   def test_a_short_cleanup_is_left_to_finish
     { "at once" => "$off = false", "after 4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 4; $off = false" }.each do |kind, code|
       out, status, = check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER)
@@ -156,11 +159,11 @@ class CheckStoppedCodeTest < Minitest::Test
   end
 
   # What it wrote and how it ended, or nil when it had to be stopped.
-  def check(code, after = "")
+  def check(code, after = "", pnk: PNK)
     Dir.mktmpdir("pnk-stopped") do |folder|
       File.write("#{folder}/app.rb", format(APP, code) + after)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
-      Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
+      Open3.popen2e({ "HOME" => folder }, *pnk, chdir: folder) do |input, output, running|
         input.close
         text = Thread.new { output.read }
         ended = running.join(LONGEST)
