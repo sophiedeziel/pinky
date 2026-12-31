@@ -74,15 +74,49 @@ module Pinky
             inner.form == :call ? inner.value.to_s : "the branch at line #{branch.line} of #{@spec.name}.tla"
           end
 
-          # The action that TLC means: by its place, where it names a definition that has branches, or else by its name. In another module,
-          # it is the name that this spec gives it, such as Passes!Renew.
+          # The action that TLC means: by its place, where it names a definition that has branches, or else by what the branches call,
+          # directly or not. A definition that several actions call says nothing of which one ran, so it gives none.
           def named(definition, unit, line)
             if unit == @spec.name && BRANCHED.include?(definition)
               branch = @branches.find { |one| one.line == line } || (@branches.one? && @branches.first)
               return branch && action(branch)
             end
 
-            actions.find { |name| name == definition && unit == @spec.name } || actions.find { |name| name.split("!").last == definition }
+            names = @branches.select { |branch| reached(branch).include?([unit, definition]) }.map { |branch| action(branch) }.uniq
+            names.first if names.one?
+          end
+
+          # Every definition that a branch calls, directly or not, as its module and its name.
+          def reached(branch)
+            (@reached ||= {}.compare_by_identity)[branch] ||= begin
+              found = []
+              look = [[branch, @spec.root]]
+              until look.empty?
+                expression, unit = look.pop
+                if expression.form == :call && (called = find(unit, expression.value.to_s)) && !found.include?([called.last.name, called.first.name])
+                  found << [called.last.name, called.first.name]
+                  look << [called.first.body, called.last]
+                end
+                look.concat(expression.parts.map { |part| [part, unit] })
+                look.concat(expression.definitions.map { |one| [one.body, unit] })
+              end
+              found
+            end
+          end
+
+          # The definition that a name means in a module, with the module that has it: through a named INSTANCE, or in what it EXTENDS
+          # or uses without a name.
+          def find(unit, name)
+            first, rest = name.split("!", 2)
+            if rest
+              instance = unit.instances.find { |one| one.name == first } or return
+              other = @spec.modules[instance.of] or return
+              return find(other, rest.to_s)
+            end
+
+            own = unit.definitions.find { |one| one.name == name } and return [own, unit]
+
+            [*unit.extends, *unit.instances.reject(&:name).map(&:of)].lazy.filter_map { |other| @spec.modules[other]&.then { |one| find(one, name) } }.first
           end
 
           def step(lines, before)
