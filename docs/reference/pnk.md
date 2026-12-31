@@ -304,7 +304,7 @@ proof there brings proved back.
 
 - **Listings.** They change nothing, so no rule is checked against them. A `where` that raises shows only when it is
   called.
-- **`exit!`,** when the app calls it in another thread, or later than its operations: see [Exit codes](#exit-codes).
+- **`exit!`,** when the app calls it in `app.rb` or in its `at_exit`: see [Exit codes](#exit-codes).
 
 **For a program:** [`--json`](#--json).
 
@@ -484,7 +484,8 @@ on one line, and nothing else on standard output. The exit code is the same as w
 - **A command that can't answer prints a document too,** also for a wrong argument or an app that doesn't load. It then has
   only the five fields above, unless the check ran and has more to say. The words are on standard error as well.
 - **What the app prints goes to standard error,** also from a process that it starts.
-- **Read the exit code too.** When the app calls `exit!` or `exec`, there may be no document: see [Exit codes](#exit-codes).
+- **Read the exit code too.** When the app calls `exit!` or `exec` while it loads, there may be no document: see
+  [Exit codes](#exit-codes).
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0012](../../rfc/0012-search-bounds.md)
 
@@ -640,9 +641,12 @@ Next: correct it, then run this again.
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
   release. The exit codes and the line itself are public.
 - **The app doesn't decide the code.** An `exit 0` in `app.rb` still gives 2. The exceptions are `exit!` and `exec`,
-  which end or replace the process before `pnk` can act. `pnk check` stops them only in the code
-  that it tries, such as a guard. With `exit!(0)` at the end of `app.rb`, in its `at_exit`, or in a thread that it
-  started, the check prints nothing and gives 0.
+  which end or replace the process before `pnk` can act. Once the app is loaded, `pnk check` refuses them, and also
+  `fork` and `Process.daemon`, which split the process or go on in another one. In code that the check tries, such as
+  a guard, the call is a problem, with the run that reaches it. In a thread, the check gives 2 and names the call:
+  `The program was ended while pnk was running: the app called Process.daemon.` With `exit!(0)` at the end of
+  `app.rb`, or in its `at_exit`, the check still prints nothing and gives 0.
+- **A signal ends `pnk`** as it ends any program, also one that the app sends to itself. The shell then sees no 0.
 - **Leaving the console gives 0,** even with `exit 3`.
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)
