@@ -1,0 +1,40 @@
+module Pinky
+  module Internal
+    module TLA
+      class Connection
+        class Copies
+          LISTS: Array[String]
+          LIMIT: Regexp
+          DIFFERENT: String
+
+          @spec: Spec
+          @links: Links
+          @homes: Array[String]
+          @units: Hash[String, Spec::Unit]
+          @expansion: Expansion
+          @configs: ^(String name) -> Export::Settings?
+
+          def self.homes: (Hash[String, Spec::Unit] units, Array[String] homes) -> Array[String]
+
+          def initialize: (Spec spec, Links links, Array[String] homes, Hash[String, Spec] apart, ^(String name) -> Export::Settings? configs) -> void
+          def problems: () -> Array[problem]
+
+          private
+
+          def places: () -> Array[Expansion::Place]
+          def compare: (Expansion::Place place, Spec::Definition copy, Spec::Unit theirs, String name) -> Array[problem]
+          def as_used: (Spec::Unit unit, Spec::Unit theirs) -> Spec::Instance
+          def union: (Array[String] sets) -> Spec::Expression
+          def constant: (Spec::Unit unit, Spec::Unit theirs, String name) -> String
+          def word: (Symbol form, String name, Spec::Unit unit) -> Spec::Expression
+          def limits: (Spec::Unit unit, Spec::Definition copy, Spec::Unit theirs, Spec::Definition original) -> Array[problem]
+          def given: (String home, String name) -> [String?, String]
+          def reached: (Spec::Unit unit, Spec::Definition definition) -> Array[String]
+          def calls: (Spec::Expression expression) -> Array[String]
+          def actions: (Spec::Unit unit, String list) -> Array[String]
+          def branches: (Spec::Expression body, Spec::Unit unit) -> Array[String]
+        end
+      end
+    end
+  end
+end

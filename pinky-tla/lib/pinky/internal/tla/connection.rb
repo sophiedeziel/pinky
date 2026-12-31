@@ -57,7 +57,9 @@ module Pinky
             return apart.map { |home| [@spec.name, 1, "it has records or parts of #{home}, and doesn't use #{home}.tla, so its own copy of those has nothing to compare it with here. #{Calls::LATER}"] }
           end
 
-          specs = reader ? apart.to_h { |home| [home, reader.read(File.join(folder, "#{home}.tla"))] } : {}
+          # escape: Steep has to be told what an empty hash is for.
+          specs = {} #: Hash[String, Spec]
+          apart.each { |home| specs[home] = reader.read(File.join(folder, "#{home}.tla")) } if reader
           configs = @configs || ->(name) { File.join(folder, "#{name}.cfg").then { |path| Export::Settings.new(path, File.read(path, encoding: "UTF-8")) if File.file?(path) } }
           copies = Copies.new(@spec, @links, @homes, specs, configs).problems
           # What those have copied from this one is compared too: either one can have changed since.

@@ -33,15 +33,18 @@ module Pinky
 
           # What is wrong, each with the module and the line.
           def problems
-            places.flat_map do |place|
+            # escape: Steep has to be told what an empty list is for.
+            found = [] #: Array[problem]
+            places.each do |place|
               calls = LISTS.flat_map { |list| actions(place.unit, list) }
-              place.unit.definitions.flat_map do |one|
+              place.unit.definitions.each do |one|
                 home = @homes.find { |name| name != place.unit.name && one.name.start_with?("#{name}_") }
-                next [] if home.nil? || !@units.key?(home) || calls.include?(one.name)
+                next if home.nil? || !@units.key?(home) || calls.include?(one.name)
 
-                compare(place, one, @units.fetch(home), one.name.delete_prefix("#{home}_"))
+                found.concat(compare(place, one, @units.fetch(home), one.name.delete_prefix("#{home}_")))
               end
             end
+            found
           end
 
           private
