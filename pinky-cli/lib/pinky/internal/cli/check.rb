@@ -68,23 +68,30 @@ module Pinky
 
         # Ctrl-C stops the app's code as its time limit does, once it is out of Pinky's hooks (#312). Ruby's own Interrupt
         # can land in one, and then Ruby ends with "exception reentered". pnk then ends as the signal ends any program, with a
-        # short message in place of Ruby's.
+        # short message in place of Ruby's. Code that rescues every stop would keep it running, so a second Ctrl-C ends pnk
+        # at once.
         def self.stoppable
-          before = trap("INT") { Prover::TimeLimit.interrupt }
-          yield
-        rescue Interrupt
-          raise unless Prover::TimeLimit.interrupted?
+          before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
+          begin
+            yield
+          rescue Interrupt
+            raise unless Prover::TimeLimit.interrupted?
 
-          warn "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end."
-          $stderr.flush
-          $stdout.flush
+            warn "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end."
+            $stderr.flush
+            $stdout.flush
+            interrupted
+          ensure
+            trap("INT", before || "DEFAULT")
+          end
+        end
+
+        def self.interrupted
           trap("INT", "SYSTEM_DEFAULT")
           Process.kill("INT", Process.pid)
           sleep
-        ensure
-          trap("INT", before || "DEFAULT")
         end
-        private_class_method :stoppable
+        private_class_method :stoppable, :interrupted
 
         # Checks the app, and writes what a check that passes writes.
         def self.judge(arguments)

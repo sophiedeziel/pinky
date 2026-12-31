@@ -129,19 +129,21 @@ module Pinky
 
         def hearing(hooks)
           outer = TimeLimit.listening
-          LOCK.synchronize do
-            raise Interrupted if TimeLimit.interrupted?
-            # The time ran out while they went on, so the timer left them on. The walk mustn't start.
-            raise OutOfTime if @late
+          begin
+            LOCK.synchronize do
+              raise Interrupted if TimeLimit.interrupted?
+              # The time ran out while they went on, so the timer left them on. The walk mustn't start.
+              raise OutOfTime if @late
 
-            @hooks = hooks
-            TimeLimit.listening = self
-          end
-          yield
-        ensure
-          LOCK.synchronize do
-            @hooks = []
-            TimeLimit.listening = outer
+              @hooks = hooks
+              TimeLimit.listening = self
+            end
+            yield
+          ensure
+            LOCK.synchronize do
+              @hooks = []
+              TimeLimit.listening = outer
+            end
           end
         end
 
