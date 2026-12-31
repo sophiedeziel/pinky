@@ -122,7 +122,7 @@ module Pinky
             name = "#{named.home}_#{named.name}"
             found = @modules.flat_map { |mod| Connection.classes(mod) }.find { |one| one < Pinky::Flow && @code.called(one) == name } or raise ArgumentError, "no flow #{named}"
             away = found.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
-            named = [away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")
+            named = [away[0...-1].map(&:name).join(", "), away.last&.name.to_s].reject(&:empty?).join(" and ")
             left = "only half of it is here, so it stays open, also when each part here is done: what #{named} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, and a part here can look broken where the whole flow would refuse first" if away.any?
             whole(name, found, parts, left)
           end
