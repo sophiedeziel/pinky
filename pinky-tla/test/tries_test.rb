@@ -154,6 +154,17 @@ class TriesTest < Minitest::Test
     found
   end
 
+  # Call gives Tries its id of another kind, and the code has to refuse it. Here it takes it, so only that call shows a difference.
+  def test_a_call_is_tried_with_an_id_of_another_kind
+    input = boarding.input
+    judged = input.method(:fit?)
+    operation = boarding
+    operation.input.define_singleton_method(:fit?) { |values, *asked| (values.key?(:boat_id) && values[:boat_id].kind != BOAT) || judged.call(values, *asked) }
+    found = compare(operation)
+    assert_equal :open, found.status
+    assert_match(/\Athe code takes an id of another kind/, found.reasons.first)
+  end
+
   # The record itself, one that isn't there, and an id of another kind.
   def test_every_kind_of_id_is_tried
     assert_equal [1, 2, 3], calls_of(boarding).map(&:first).uniq.sort
