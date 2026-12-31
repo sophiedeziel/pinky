@@ -57,7 +57,7 @@ module Pinky
           def called: (singleton(Operation) operation, Tries::Try try, Hash[String, [String, Run?]] found) -> Aggregate?
           def real: (Check check, Hash[String, [String, Run?]] found, String what, Step step, Aggregate? before, Hash[Symbol, field_value] values, Run? run) -> void
           def example: (Aggregate? before, Hash[Symbol, field_value] values) -> String
-          def shown: (untyped value) -> String
+          def shown: (Object value) -> String
 
           def creates?: (singleton(Operation) operation) -> bool
           def all: (kind kind) -> Array[Symbol?]
