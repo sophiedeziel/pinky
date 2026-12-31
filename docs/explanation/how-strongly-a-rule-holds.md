@@ -155,6 +155,10 @@ end
 something sets it, a call uses 5 rides of a pass that has 1, and it raises `Pinky::Violation`. The clock, a random number, a
 file or an environment variable do the same. Pass such a value as an input instead: the search and the proof then try it.
 
+**Code that starts another program is never proved.** `system`, `spawn`, backticks, `IO.popen`, `Open3` and `PTY` give an
+answer from outside the app. So the proof stops there, and says `it starts another program`. The search still runs the
+code, as production would. In Ruby 3, `open` and `IO.read` start one for a name that begins with `|`, and count too.
+
 **The search can miss code that changes its answer.** It usually plays the same input on an aggregate in the same state only
 once, and keeps what it gave. A guard that refuses such a call the first time and accepts it the second looks right to it. In
 production the guard lets the second call through, and the rule raises `Pinky::Violation`.
