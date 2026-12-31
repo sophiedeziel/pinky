@@ -12,7 +12,7 @@ module Pinky
         class Verdict
           # Something to correct. `where` are the names of the modules it is in, `about` its first line, `run` the calls that
           # lead to it, or nil, and `message` what goes wrong, which ends with a next step. `kind` is that of a finding, or
-          # :below_level, :not_loaded or :signatures, and `rules` are those that it is about.
+          # :below_level, :not_loaded, :not_required or :signatures, and `rules` are those that it is about.
           Problem = Data.define(:kind, :where, :about, :run, :message, :rules) do
             # @implements Problem
 
@@ -38,9 +38,9 @@ module Pinky
           # What the check wrote in contracts/, or nil when it didn't pass.
           attr_reader :contracts
 
-          def initialize(checks, unloaded)
+          def initialize(checks, unloaded, unrequired = [])
             @checks = checks
-            @problems = unloaded.map { |path| forgotten(path) } + runs + checks.flat_map { |check| below(check) }.uniq { |problem| [problem.about, problem.message] }
+            @problems = unloaded.map { |path| forgotten(path) } + unrequired.map { |constant, place, library| not_required(constant, place, library) } + runs + checks.flat_map { |check| below(check) }.uniq { |problem| [problem.about, problem.message] }
           end
 
           # A file that was out of date fails a check that passes otherwise (RFC 0010).
@@ -137,6 +137,13 @@ module Pinky
           def forgotten(path)
             Problem.new(kind: :not_loaded, where: [], about: "#{path} wasn't required, so what is in it may not have been checked", run: nil,
                         message: "Next: require the file from app.rb, or remove it.")
+          end
+
+          # A constant that the app has only because pnk loaded its library for itself (#363).
+          def not_required(constant, place, library)
+            Problem.new(kind: :not_required, where: [], about: "#{place} uses #{constant}, and the app never requires #{library}", run: nil,
+                        message: "It works here only because pnk loads #{library} for itself. Without pnk, the code raises NameError.\n" \
+                                 "Next: add require #{library.inspect} to app.rb.")
           end
 
           # What the search found, also when every rule passes: a guard that refuses for no rule is part of no rule's level.

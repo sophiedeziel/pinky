@@ -3,7 +3,7 @@ module Pinky
     module CLI
       module Check
         class Verdict
-          type problem_kind = :violation | :error | :unjustified_refusal | :counterexample | :unconfirmed | :fault | :below_level | :not_loaded | :signatures
+          type problem_kind = :violation | :error | :unjustified_refusal | :counterexample | :unconfirmed | :fault | :below_level | :not_loaded | :not_required | :signatures
 
           class Problem < Data
             attr_reader kind: problem_kind
@@ -34,7 +34,7 @@ module Pinky
           attr_reader contracts: ModuleFiles::Written?
           attr_reader unwritten: String?
 
-          def initialize: (Array[Checked] checks, Array[String] unloaded) -> void
+          def initialize: (Array[Checked] checks, Array[String] unloaded, ?Array[Libraries::unrequired] unrequired) -> void
           def wrote: (ModuleFiles::Written signatures) -> void
           def recorded: (ModuleFiles::Written contracts) -> void
           def not_written: (String reason) -> void
@@ -50,6 +50,7 @@ module Pinky
           def outdated: (ModuleFiles::Written signatures) -> Problem
           def unseen: (Array[String] created) -> String?
           def forgotten: (String path) -> Problem
+          def not_required: (Symbol constant, String place, String library) -> Problem
           def found: (Checked check) -> Array[Problem]
           def declared: (Checked check, (Rule | Machine)? rule) -> Array[Levels::Guarantee]
           def named: (Rule | Machine rule) -> String

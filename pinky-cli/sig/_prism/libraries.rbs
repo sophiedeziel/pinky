@@ -1,0 +1,14 @@
+# Prism's types, for the reason in written_out.rbs.
+module Pinky
+  module Internal
+    module CLI
+      module Libraries
+        class Named
+          private
+
+          def walk: (Prism::Node node, String path) -> void
+        end
+      end
+    end
+  end
+end

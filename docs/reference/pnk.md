@@ -113,6 +113,7 @@ number of calls from one state, which can take very long. Ctrl-C stops it.
 | A guard that refuses a call for no rule, also when every rule passes | 1 |
 | A rule below the level that is expected, or that the app accepts. With `MODULE`, only that module's rules are judged by their level, and not those of the modules linked to it. | 1 |
 | A Ruby file under `app/` that wasn't required. A file that `app.rb` reads with `load` is reported too. | 1 |
+| A constant that the app's code uses, such as `Date`, of a standard library that the app never requires. The app has it only because `pnk` loads that library for itself: without `pnk`, the code raises `NameError`. | 1 |
 | [Signatures](#the-signatures-it-writes) in `sig/pinky/` that didn't match the code, when nothing else is wrong. It has brought them up to date, so the next run passes. | 1 |
 | A level that may be another one on the next run, since time ran out or another thread got in the way | 2, or 1 when there is a problem too. The report then says both. |
 | A [file read while the check runs](#a-file-read-while-the-check-runs) | 2, or 1 when there is a problem too. No rule passes. |

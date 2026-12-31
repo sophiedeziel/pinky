@@ -90,7 +90,8 @@ module Pinky
             results(planned)
           end
 
-          verdict = Verdict.new(checks, unloaded)
+          # After the search, since it is then that pnk has loaded all that it loads.
+          verdict = Verdict.new(checks, unloaded, Libraries.unrequired)
           signatures&.update(verdict)
           contracts&.update(verdict)
           verdict
