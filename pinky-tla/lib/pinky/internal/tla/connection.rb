@@ -15,8 +15,7 @@ module Pinky
       #
       #   TLA::Connection.new(TLA::Reader.new(java).read("spec/Sales.tla"), modules).check("spec")
       #
-      # What it can't work out is refused too. For now that is half of a flow, whose other half changes records that this spec doesn't
-      # have, and two specs that would need each other.
+      # What it can't work out is refused too. For now that is two specs that would need each other.
       class Connection
         # How many problems one message names.
         MOST = 10
@@ -24,7 +23,11 @@ module Pinky
 
         # `modules` are those of the app's code: any of them may have a call that changes the records of the spec. It says nothing of
         # a module that isn't built yet and has no spec. `listed` are the rules that the .cfg of a spec lists, by its name, where that is known.
-        def initialize(spec, modules, listed = {})
+        # `reader` is the Reader that read the spec. Without one, a call that the spec writes from its parts is refused.
+        def initialize(spec, modules, listed = {}, reader: nil)
+          @spec = spec
+          @modules = modules
+          @reader = reader
           homes = modules.map { |mod| Connection.written(mod) }
           @links = Links.new(spec, homes, Connection.kinds(modules))
           @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules), listed)
@@ -43,7 +46,10 @@ module Pinky
         # What is wrong, each with its module and its line.
         def problems(folder)
           problems = @links.problems + @links.unused(folder)
-          problems.empty? ? @calls.problems : problems # The calls are read through the links.
+          return problems if problems.any?
+
+          reader = @reader
+          @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder)) # The calls are read through the links.
         end
 
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.

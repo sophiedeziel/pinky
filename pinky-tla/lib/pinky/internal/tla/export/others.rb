@@ -10,6 +10,7 @@ module Pinky
           # `modules` has to be every module of the app.
           def initialize(slice, modules)
             @slice = slice
+            @modules = modules
             @home = Others.home(slice.aggregate)
             @flows = modules.flat_map do |mod|
               # escape: only a private method of the module knows its private constants.
@@ -27,6 +28,16 @@ module Pinky
             homes = [@home]
             homes.each { |home| homes.concat((used(home) & there) - homes) }
             homes.lazy.filter_map { |home| in_the_way(home, used(home) & there) }.first
+          end
+
+          # The slice for a spec that uses those of `there`: with its own flows, and each other flow that changes its records and that no spec
+          # which it uses has whole. Such a flow is written here, from its parts (RFC 0016, "Flows").
+          def connected(there)
+            kinds = @slice.outside.select(&:held).map(&:aggregate).select { |kind| there.include?(Others.home(kind)) }
+            found = (@slice.flows + kinds.flat_map { |kind| Slice.of(kind, @modules).flows }).uniq(&:flow).reject { |one| Others.home(one.flow) == @home }
+            changing = found.select { |one| one.callable && changes?(one.flow, @home, there) }
+            here = changing.reject { |one| there.include?(Others.home(one.flow)) && whole?(@home, one.flow) }
+            @slice.with(flows: @slice.flows.select(&:own) + here.map { |one| one.with(own: false) })
           end
 
           # The flows of this module that touch nothing of its own. No spec has one whole.
@@ -51,21 +62,16 @@ module Pinky
             return "#{circle.join(" uses ")}, and two specs can't use each other" if circle
 
             spec = home == @home ? "this spec" : "the spec of #{home}"
-            changing = @flows.select do |flow|
-              flow.parts.map(&:operation).any? { |one| one.verb != :reads && holds?(home, one.aggregate) && [home, *specs].include?(Others.home(one.aggregate)) }
-            end
-            half, *more = changing.reject { |flow| Others.touched(flow).all? { |kind| holds?(home, kind) } }
-            if half
-              absent = Others.touched(half).reject { |kind| holds?(home, kind) }
-              return "#{half} changes records that #{spec} has, and also uses #{absent.join(" and ")}, which it doesn't have#{". So do #{more.join(", ")}, each with records of its own" if more.any?}"
-            end
-
-            far = changing.find { |flow| ![home, *specs].include?(Others.home(flow)) }
-            return "#{far} changes records that #{spec} has, and #{Others.home(far)} has no spec that it uses" if far
-
-            away = changing.find { |flow| Others.away?(flow) }
+            away = @flows.find { |flow| Others.home(flow) == home && Others.away?(flow) && changes?(flow, home, specs) }
             "#{away} changes records that #{spec} has, and touches nothing of its own module, so no spec has it whole" if away
           end
+
+          # Whether a flow changes records that the spec of a module has, of its own or of one of these specs.
+          def changes?(flow, home, specs)
+            flow.parts.map(&:operation).any? { |one| one.verb != :reads && holds?(home, one.aggregate) && [home, *specs].include?(Others.home(one.aggregate)) }
+          end
+
+          def whole?(home, flow) = Others.touched(flow).all? { |kind| holds?(home, kind) }
 
           # Whether the spec of a module has these records: its own, and those that its own flows touch.
           def holds?(home, kind)

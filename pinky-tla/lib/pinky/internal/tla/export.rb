@@ -33,9 +33,9 @@ module Pinky
           there = others.names.select { |name| beside.file(Export::Others.written(name)) }
           obstacle = others.obstacle(modules.map { |mod| mod.name.to_s }.select { |name| beside.file(Export::Others.written(name)) }) if there.any?
           notes = Export.notes(others, there, obstacle, beside)
-          write = lambda do |used|
+          write = lambda do |used, more = []|
             Export.followed(aggregate) do
-              Prover::Solver.open(**solver) { |z3| Export::Writer.new(slice, modules, Export::Code.new(z3, folder), bounds, used, notes).export }
+              Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, more + notes).export }
             end
           end
           there.empty? || obstacle ? write.call([]) : Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
@@ -88,3 +88,4 @@ require_relative "export/settings"
 require_relative "export/used"
 require_relative "export/connecting"
 require_relative "export/writer"
+require_relative "export/halves"

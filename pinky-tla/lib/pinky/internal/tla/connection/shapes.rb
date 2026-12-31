@@ -56,6 +56,16 @@ module Pinky
             "from a set that Pinky can't work out: an input comes from a constant with its ASSUME, such as #{branch.named.name}_#{name} \\subseteq Int for a number or \\subseteq STRING for a text, and an id of any kind from AnyId_given"
           end
 
+          # Whether a half can take a value from this set: a constant for an input, what nobody could follow, or every id that a caller can
+          # give, also with those that the flow has just made.
+          def open?(set)
+            return true if @whole.operator?(set, OPEN) || value?(set) || @whole.node(set).value == Links::OTHERS
+
+            made = @whole.operator?(set, "\\cup") ? @whole.node(set).parts.reject { |part| @whole.node(part).form == :set } : [set]
+            all = @whole.union(made)
+            all == any_id || @root.variables.each_key.any? { |variable| given(variable) == all }
+          end
+
           # `Neighbours_change`, for these variables: any of their records change at once, or one at a time, each to any record of a set
           # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it. Gives what is wrong, or nil, and
           # what the report has to name although it isn't wrong.

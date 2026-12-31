@@ -32,6 +32,8 @@ module Pinky
             @left_out = []
             @fewer = []
             @tried = {}
+            @few = {}
+            take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
             trim
           end
 
@@ -77,7 +79,7 @@ module Pinky
               large.unshift("Of the values in the .cfg of other modules, not every one is tried here. Left out are:")
               large << "A call that needs one of these never runs here, so TLC says nothing about it, also when it finds no error."
             end
-            few + never + large + many
+            few + never + large + few_texts + many
           end
 
           # The calls of each action from one state, by its name.
@@ -92,6 +94,33 @@ module Pinky
           def own(borrowed, chooser)
             borrowed.fields.flat_map { |aggregate, field| chooser.of(Scope::Constant.new(name: borrowed.name, field:, hints: @records.hints(aggregate, field), within: true)) }
           end
+
+          # With half of a flow, every value is tried with every other. So a text of another module gets two, the shortest and the longest, or as
+          # many as there are ids of a kind, and each one that a spec writes out. What this module's own flows leave open keeps all of its values.
+          def take_few_texts(borrowed)
+            halves = @scope.slice.flows.reject(&:own).map { |found| "#{@scope.called(found.flow)}_" }
+            names = borrowed.select { |one| one.type == "STRING" && !one.own }.to_h { |one| [one.name, one.fields.any?] }
+            names.merge!(@scope.constants.select { |one| one.field.type == String && one.name.start_with?(*halves) }.to_h { |one| [one.name, false] }) if halves.any?
+            written = @scope.definitions.flat_map { |one| one.gsub(/\|-> "[^"]*"/, "").scan(/"([^"]*)"/) }.flatten | @scope.used.each_value.flat_map(&:texts)
+            names.each do |name, open|
+              all = @values.fetch(name)
+              texts = all.map { |one| one.value.to_s }.sort_by { |text| [text.length, text] }
+              # What a part leaves open can be empty as well as any other text.
+              full = open || texts.all?(&:empty?) ? texts : texts.reject(&:empty?)
+              kept = (texts & written) | [full.first, full.max_by(&:length)].compact
+              kept |= ([*full, *("a".."z")].uniq - kept).first([[2, @bounds.per_kind].max - kept.size, 0].max.to_i)
+              @values[name] = kept.map { |text| all.find { |one| one.value == text } || Values::Value.new(value: text, rank: 0) }
+              @few[name] = all - @values.fetch(name)
+            end
+          end
+
+          def few_texts
+            left = @few.select { |_, values| values.any? }.map { |name, values| "  #{name}: #{shown(values)}" }
+            left.unshift("Only half of a flow is here, so fewer texts of other modules are tried than their own .cfg has. Left out are:") if left.any?
+            left
+          end
+
+          def shown(values) = values.map { |one| one.value.to_s.inspect }.join(", ")
 
           # The guards about one input that no value in the .cfg puts to the test. One that is dead looks the same.
           def never_refuse

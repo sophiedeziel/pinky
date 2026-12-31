@@ -8,8 +8,9 @@ module Pinky
         # goes by its name there, such as Passes!UseRides_after, and nothing of it is written again (RFC 0016, "Flows").
         class Used
           # A constant of that spec whose values this one has to give: its name here, the set of its type, and the values to try. `ranges` has
-          # the numbers of that spec's own .cfg, and `fields` those, each with its aggregate, that a flow of this spec leaves open with it.
-          Borrowed = Data.define(:name, :type, :values, :ranges, :fields) do
+          # the numbers of that spec's own .cfg, and `fields` those, each with its aggregate, that a flow of this spec leaves open with it. `own` is
+          # whether one of this module's own flows does, and not only half of another one.
+          Borrowed = Data.define(:name, :type, :values, :ranges, :fields, :own) do
             # @implements Borrowed
 
             # The numbers there that aren't among these values, such as "3 to 5".
@@ -32,8 +33,8 @@ module Pinky
           SMALL = 2
           # The longest range of which every value is tried for this module's own flows.
           LONGEST = 100
-          # Where a spec says what other modules do.
-          ENVIRONMENT = %w[Environment Next].freeze
+          # What only puts the calls together. Their values are looked at one call at a time.
+          LISTS = %w[Operations Environment Next Spec].freeze
           # What an ASSUME may say of a value: its type, and nothing narrower.
           TYPES = %w[Int STRING AnyId].freeze
           # The forms that name something which a module declares.
@@ -41,7 +42,7 @@ module Pinky
           # What every spec has by these names. A .cfg lists none of them as a rule.
           WRITTEN = %w[Init Next Within_steps AnyId AnyId_given Outside].freeze
           LIMIT = /\ALimit_(minus_)?(\d+)(?:__\d+)?\z/
-          private_constant :SMALL, :LONGEST, :ENVIRONMENT, :TYPES, :ASKED, :WRITTEN, :LIMIT
+          private_constant :SMALL, :LONGEST, :LISTS, :TYPES, :ASKED, :WRITTEN, :LIMIT
 
           attr_reader :name, :file
 
@@ -59,6 +60,8 @@ module Pinky
             @home = home
             @homes = homes.sort_by { |one| [-one.size, one] }
             @opened = {}
+            @written = []
+            @by_own = []
             @reads = {}
             @numbers = {}
             @definitions = seen(unit).flat_map(&:definitions).reverse.to_h { |one| [one.name, one] }
@@ -88,6 +91,25 @@ module Pinky
             Operations::Parts.new(operation:, allowed:, after: word(after.name), opens: opens(after, called, given, operation.aggregate) { |set, name| whole?(set, name, operation.aggregate) }, keeps:, answers: found)
           end
 
+          # Takes the calls of that module which this spec writes itself, from their parts, since it has only half of their records. They are
+          # known before anything else is asked: neither they nor their values are taken from there.
+          def written_here(names)
+            @written = names
+          end
+
+          # Whether this is a constant whose values this spec has to give. What the halves leave open isn't known yet when this is asked.
+          def takes?(constant) = needed.any? { |name| here(name) == constant }
+
+          # Each text that it and the specs which it uses write out, but for one that is only stored in a field.
+          def texts
+            parts = @units.values.flat_map(&:definitions).flat_map { |one| to_enum(:each_part, one.body).to_a }
+            stored = parts.select { |part| part.form == :record }.flat_map(&:parts)
+            parts.select { |part| part.form == :text && stored.none? { |one| one.equal?(part) } }.map { |part| part.value.to_s }.uniq
+          end
+
+          # What was left open until now, a flow of the module that is written leaves open.
+          def own_flows_are_written = @by_own = @opened.keys
+
           # Each call of that module's own that changes one of these variables: the name of its action there, and the set of each value that
           # it takes, as this spec writes it.
           def calls(variables)
@@ -99,7 +121,7 @@ module Pinky
                 body = body.parts.fetch(1)
               end
               unknown(body, "a branch that is more than one action") unless body.form == :call && body.parts.map(&:value) - takes.keys == []
-              next if reached([body.value.to_s]).fetch(:primed, []).none? { |name| variables.include?(here(name)) }
+              next if @written.include?(body.value.to_s) || reached([body.value.to_s]).fetch(:primed, []).none? { |name| variables.include?(here(name)) }
 
               [body.value.to_s, body.parts.map { |part| [part.value.to_s, written(takes.fetch(part.value.to_s))] }]
             end
@@ -111,7 +133,7 @@ module Pinky
           def borrowed = @borrowed ||= needed.map do |name|
             ours = @opened.select { |set, _| reached([set]).fetch(:constant, []).include?(name) }
             values, ranges = tried(name, every: ours.any?)
-            Borrowed.new(name: here(name), type: type(name), values:, ranges:, fields: ours.values.compact.uniq)
+            Borrowed.new(name: here(name), type: type(name), values:, ranges:, fields: ours.values.compact.uniq, own: ours.keys.intersect?(@by_own))
           end
 
           # `Passes == INSTANCE Passes WITH …`, for a spec with these variables and these sets of ids.
@@ -423,15 +445,21 @@ module Pinky
             end
           end
 
+          # The name of the action in a branch.
+          def action(body)
+            body = body.parts.fetch(1) while body.form == :exists
+            body.value.to_s
+          end
+
           # The constants that something else than the environment asks for.
           def needed
             @needed ||= begin
-              theirs = branches(@definitions["Environment"]&.body || lacks("Environment")).map do |body|
-                body = body.parts.fetch(1) while body.form == :exists
-                body.value.to_s
-              end
-              asked = reached(@definitions.keys.reject { |name| ENVIRONMENT.include?(name) || theirs.include?(name) || theirs.any? { |one| name == "#{one}_ensures" } })
-              @unit.constants.keys.select { |name| asked.fetch(:constant, []).include?(name) && !ids?(name) && name != Connection::Links::OTHERS }
+              theirs = branches(@definitions["Environment"]&.body || lacks("Environment")).map { |body| action(body) } + @written
+              asked = reached(@definitions.keys.reject { |name| LISTS.include?(name) || theirs.include?(name) || theirs.any? { |one| name == "#{one}_ensures" } })
+              # A call that this spec writes itself has values of its own here.
+              taken = branches(@definitions["Operations"]&.body || lacks("Operations")).reject { |body| @written.include?(action(body)) }
+              values = asked.fetch(:constant, []) + taken.flat_map { |body| to_enum(:each_part, body).select { |part| part.form == :constant }.map { |part| part.value.to_s } }
+              @unit.constants.keys.select { |name| values.include?(name) && !ids?(name) && name != Connection::Links::OTHERS }
             end
           end
 

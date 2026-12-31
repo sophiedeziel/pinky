@@ -11,6 +11,7 @@ module Pinky
           PLAIN: Regexp
 
           @scope: Scope
+          @few: Hash[String, Array[Values::Value]]
           @records: Records
           @chooser: Values
           @branches: Array[Actions::Branch]
@@ -34,6 +35,9 @@ module Pinky
           private
 
           def own: (Used::Borrowed borrowed, Values chooser) -> Array[Values::Value]
+          def take_few_texts: (Array[Used::Borrowed] borrowed) -> void
+          def few_texts: () -> Array[String]
+          def shown: (Array[Values::Value] values) -> String
           def never_refuse: () -> Array[String]
           def per_kind: (Scope::Kind kind) -> Integer
           def at_once: (Scope::Kind kind) -> Integer

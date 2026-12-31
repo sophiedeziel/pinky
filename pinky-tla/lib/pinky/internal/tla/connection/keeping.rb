@@ -55,9 +55,24 @@ module Pinky
             end
             return "asks for something that isn't a rule of its module#{" in the .cfg" if @listed}" unless @rules.include?(rule)
 
+            return if settled?(rule)
+
             reads = read(rule) or return "asks for more than the fields of the record"
             closed = reads.reject { |field| open?(field, sure) || (@changes && !@fields.key?(field)) }
             "limits #{closed.join(" and ")}, which its part doesn't leave open" if closed.any?
+          end
+
+          # Whether a rule such as kind # "inbox" \/ … always holds, by a text that the part writes there. Then it takes no call away.
+          def settled?(rule)
+            return false unless @whole.operator?(rule, "\\/")
+
+            @whole.node(rule).parts.map { |part| @whole.node(part) }.any? do |one|
+              field, text = one.parts.map { |part| @whole.node(part) }
+              next false unless one.form == :operator && %w[= # /=].include?(one.value) && field && text && field.form == :field && field.parts == [@record] && text.form == :text
+
+              made = @fields[field.value.to_s]&.then { |number| @whole.node(number) }
+              made && made.form == :text ? (made.value == text.value) == (one.value == "=") : false
+            end
           end
 
           # Whether the part leaves this field open: always, or in every case but the one in which `sure` holds.

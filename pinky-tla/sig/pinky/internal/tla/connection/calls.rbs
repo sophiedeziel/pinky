@@ -16,8 +16,9 @@ module Pinky
             attr_reader takes: Hash[String, Integer]
             attr_reader body: Integer
             attr_reader kept: Integer
+            attr_reader written: Spec::Expression
 
-            def self.new: (named: Named, line: Integer, takes: Hash[String, Integer], body: Integer, kept: Integer) -> instance
+            def self.new: (named: Named, line: Integer, takes: Hash[String, Integer], body: Integer, kept: Integer, written: Spec::Expression) -> instance
             def with: (line: Integer) -> Branch
           end
 
@@ -55,7 +56,7 @@ module Pinky
           @used: Hash[Spec::Unit, Expansion::Place]
 
           def initialize: (Spec spec, Links links, Array[String] homes, Hash[Named, Array[Links::Owned]] changed, Hash[Named, Array[Links::Owned]] touched, Hash[Links::Owned, [String, Array[String]]] statuses, Hash[String, Array[String]] listed) -> void
-          def problems: () -> Array[problem]
+          def problems: (?Export::Halves? halves) -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
           def asked: () -> Array[Asked]
@@ -86,6 +87,9 @@ module Pinky
           def written: (Expansion expansion, Array[[String, Spec::Expression]] binds, Hash[String, String] names, Spec::Expression action, Expansion::Place place) -> [Hash[String, Integer], Integer]
           def compare_lists: (Hash[String, Array[Branch]] read) -> void
           def look: (Branch branch) -> void
+          def by_parts?: (Named named) -> bool
+          def open_sets: (Branch branch) -> Array[Integer]
+          def here?: (Links::Owned owned) -> bool
           def can_run?: (Branch branch) -> bool
           def ids: (Integer number) -> Array[String]
           def not_made: (String name) -> String
@@ -110,6 +114,7 @@ module Pinky
           def keeps?: (Expansion::Node node) -> boolish
           def every?: (Integer number, Expansion::Node node) -> bool
           def from_part?: (Expansion::Node set, Expansion::Node node) -> bool
+          def compare_own_keeps: (Branch branch) -> void
           def compare_kept: (Expansion::Node node) -> void
           def one_id?: (Integer number) -> bool
           def named_by?: (Expansion::Node record, Expansion::Node::value field) -> bool

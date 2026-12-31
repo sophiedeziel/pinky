@@ -4,6 +4,7 @@ module Pinky
       class Export < Data
         class Others
           @slice: Slice
+          @modules: Array[::Module & Pinky::Module]
           @home: String
           @flows: Array[flow]
 
@@ -15,11 +16,14 @@ module Pinky
           def initialize: (Slice slice, Array[::Module & Pinky::Module] modules) -> void
           def names: () -> Array[String]
           def obstacle: (Array[String] there) -> String?
+          def connected: (Array[String] there) -> Slice
           def nowhere: () -> Array[flow]
 
           private
 
           def in_the_way: (String home, Array[String] specs) -> String?
+          def changes?: (flow flow, String home, Array[String] specs) -> bool
+          def whole?: (String home, flow flow) -> bool
           def holds?: (String home, kind kind) -> bool
           def used: (String home) -> Array[String]
           def circle: (String start) -> Array[String]?

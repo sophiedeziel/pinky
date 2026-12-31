@@ -204,14 +204,17 @@ module Pinky
 
           # `Board_any_aboard == NotFollowed("app/…:12", …)`: any value that the field may have.
           def opening(operation, inside, name, called, tree)
+            gap = Tree.leaves(tree).grep(Unfollowed).fetch(0)
+            Open.new(parameter: inside.names.take("any_#{called}"), set: write_any(operation, name, called, gap.where))
+          end
+
+          def write_any(operation, name, called, where)
             machine = operation.aggregate.machine
             values = if called != name.name && (answer = Operations.answer(operation, name)) then any_answer(operation, name, answer)
                      elsif (field = operation.aggregate.fields.find { |one| one.name == name }) then @records.values(operation.aggregate, field)
                      else Records.statuses(machine || raise(ArgumentError, "#{operation} has no #{name}"))
                      end
-            gap = Tree.leaves(tree).grep(Unfollowed).fetch(0)
-            set = @scope.define(@scope.names.take("#{@scope.called(operation)}_any_#{called}"), [], "#{Formula.not_followed(gap.where)}, #{values})")
-            Open.new(parameter: inside.names.take("any_#{called}"), set:)
+            @scope.define(@scope.names.take("#{@scope.called(operation)}_any_#{called}"), [], "#{Formula.not_followed(where)}, #{values})")
           end
 
           # Any value that an answer may have: of its type, as its declaration has no limits that a call looks at.

@@ -9,8 +9,9 @@ module Pinky
             attr_reader values: Array[Values::Value]
             attr_reader ranges: Array[Range[Integer]]
             attr_reader fields: Array[[kind, Field]]
+            attr_reader own: bool
 
-            def self.new: (name: String, type: String, values: Array[Values::Value], ranges: Array[Range[Integer]], fields: Array[[kind, Field]]) -> instance
+            def self.new: (name: String, type: String, values: Array[Values::Value], ranges: Array[Range[Integer]], fields: Array[[kind, Field]], own: bool) -> instance
             def left: (Array[Values::Value] values) -> Array[String]
           end
 
@@ -24,7 +25,7 @@ module Pinky
 
           SMALL: Integer
           LONGEST: Integer
-          ENVIRONMENT: Array[String]
+          LISTS: Array[String]
           TYPES: Array[String]
           ASKED: Array[Symbol]
           WRITTEN: Array[String]
@@ -33,6 +34,8 @@ module Pinky
           LIMIT: Regexp
 
           @settings: Settings
+          @written: Array[String]
+          @by_own: Array[String]
           @opened: Hash[String, [kind, Field]?]
           @files: Hash[String, String]
           @units: Hash[String, Spec::Unit]
@@ -54,6 +57,10 @@ module Pinky
           def initialize: (String name, Hash[String, String] files, Hash[String, Spec::Unit] units, Settings settings, home: String, homes: Array[String], ?unused: Array[String]) -> void
           def kind: (Scope::Kind kind, String short) -> Scope::Kind
           def parts: (operation operation, String called, Array[Symbol] answers) -> Operations::Parts
+          def written_here: (Array[String] names) -> void
+          def takes?: (String constant) -> bool
+          def texts: () -> Array[String]
+          def own_flows_are_written: () -> void
           def calls: (Array[String] variables) -> Array[[String, Array[[String, String]]]]
           def borrowed: () -> Array[Borrowed]
           def instance: (Array[String] variables, Array[String] sets) -> String
@@ -104,6 +111,7 @@ module Pinky
           def within?: (Spec::Expression set, Integer number) -> bool
           def branches: (Spec::Expression body) -> Array[Spec::Expression]
           def written: (Spec::Expression set) -> String
+          def action: (Spec::Expression body) -> String
           def needed: () -> Array[String]
           def reached: (Array[String] names) -> Hash[Symbol, Array[String]]
           def each_part: (Spec::Expression expression) { (Spec::Expression part) -> void } -> void

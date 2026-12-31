@@ -19,6 +19,7 @@ module Pinky
           def effects: (Integer number) -> String?
           def says?: (Integer number) -> bool
           def take: (String name, Calls::Branch branch) -> String?
+          def open?: (Integer set) -> bool
           def neighbours: (Integer number, Array[String] variables) -> [String?, Array[String]]
 
           private

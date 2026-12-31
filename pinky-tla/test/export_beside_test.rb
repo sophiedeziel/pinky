@@ -70,30 +70,39 @@ class ExportBesideTest < Minitest::Test
     TLA::Export::Others.new(Pinky::Internal::Slice.of(Object.const_get(home).const_get(short, false), modules), modules)
   end
 
-  def test_what_keeps_a_spec_from_connecting
+  def flows(others, there) = others.connected(there).flows.map { |one| [one.flow.name, one.own] }
+
+  def test_which_flows_a_connected_spec_writes_itself
     desk = others(APP, "Desk::Till")
 
     assert_equal ["Passes"], desk.names
     assert_nil desk.obstacle(["Passes"])
     assert_empty others(APP, "Passes::Pass").names
-
+    assert_equal [["Desk::Sell", true]], flows(desk, ["Passes"])
+    # Desk has half of what Shop does to a pass, and doesn't use Shop.
     half = others(APP + SHOP, "Desk::Till")
 
-    assert_equal "Shop::Gift changes records that this spec has, and also uses Shop::Receipt, which it doesn't have", half.obstacle(["Passes"])
-    assert_nil half.obstacle([]), "with no spec there, there is nothing to connect to"
+    assert_nil half.obstacle(["Passes"])
+    assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(half, ["Passes"])
   end
 
-  def test_every_flow_that_is_only_half_there_is_named
-    shop = SHOP.sub("exposes :gift", "exposes :gift, :give").sub(/^end$/) { "  class Give < Pinky::Flow\n    part MakeReceipt\n    part Passes::SellPass\n  end\nend" }
+  # Passes sells two passes at once by itself. Its own spec has all of that flow, so Desk takes it from there and doesn't write it again.
+  def test_a_flow_that_a_used_spec_has_whole_is_not_written_here
+    pair = { "exposes :sell_pass, to: :flows" => "exposes :sell_pass, to: :flows\n  exposes :sell_pair", /^end\nmodule Desk$/ => "  class SellPair < Pinky::Flow\n    part SellPass\n  end\nend\nmodule Desk" }
+    source = pair.reduce(APP) { |text, (right, wrong)| text.sub(right) { wrong }.tap { |changed| refute_equal text, changed, right.to_s } }
 
-    assert_equal "Shop::Gift changes records that this spec has, and also uses Shop::Receipt, which it doesn't have. So do Shop::Give, each with records of its own", others(APP + shop, "Desk::Till").obstacle(["Passes"])
+    assert_equal [["Desk::Sell", true]], flows(others(source, "Desk::Till"), ["Passes"])
+    # With half of a Shop's flow beside it, only that half is written.
+    assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(others(source + SHOP, "Desk::Till"), ["Passes"])
   end
 
-  # Kiosk sells passes and has nothing else. Desk has all of its flow, and no spec to compare it with.
+  # Kiosk sells passes and has nothing else. Desk has all of its flow, and doesn't use Kiosk.
   def test_a_flow_of_a_module_that_the_spec_does_not_use
     kiosk = "module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
+    desk = others(APP + kiosk, "Desk::Till")
 
-    assert_equal "Kiosk::Both changes records that this spec has, and Kiosk has no spec that it uses", others(APP + kiosk, "Desk::Till").obstacle(["Passes"])
+    assert_nil desk.obstacle(["Passes"])
+    assert_equal [["Desk::Sell", true], ["Kiosk::Both", false]], flows(desk, ["Passes"])
   end
 
   # Desk also uses Crew, which is the only one with a spec. What Shop does to a pass is in Neighbours_change then.
@@ -102,8 +111,8 @@ class ExportBesideTest < Minitest::Test
            "  class CheckMember < Pinky::Operation\n    reads Member\n    answers :name\n  end\nend\n"
     source = crew + APP.sub("    part OpenTill\n", "    part OpenTill\n    part Crew::CheckMember\n") + SHOP
 
-    assert_nil others(source, "Desk::Till").obstacle(["Crew"])
-    refute_nil others(source, "Desk::Till").obstacle(%w[Crew Passes])
+    assert_equal [["Desk::Sell", true]], flows(others(source, "Desk::Till"), ["Crew"])
+    assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(others(source, "Desk::Till"), %w[Crew Passes])
   end
 
   # Passes is opened again after Desk, since each of the two has a flow with a part of the other.

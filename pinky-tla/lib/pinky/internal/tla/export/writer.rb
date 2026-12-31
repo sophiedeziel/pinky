@@ -20,8 +20,41 @@ module Pinky
             raise NoAnswer.new("The spec of #{@name} would be #{@name}.tla, and #{taken} comes with TLC or Pinky.", "give the module another name.")
           end
 
+          # No two sets share an id.
+          def self.assumptions(sets)
+            sets.each_with_index.filter_map do |set, at|
+              others = sets.drop(at + 1)
+              next if others.empty?
+
+              "ASSUME #{set} \\cap #{others.size == 1 ? others.first : "(#{others.join(" \\cup ")})"} = {}"
+            end
+          end
+
+          # Every set of ids.
+          def self.sets(scope) = scope.kinds.values.flat_map { |kind| [kind.ids, kind.elsewhere] } + (scope.plain? ? ["OtherKinds"] : [])
+
+          # The ids that a caller can give, of each kind and of any.
+          def self.given(scope)
+            kinds = scope.kinds.values
+            own = kinds.reject { |kind| scope.used_for(kind.aggregate) }.map { |kind| "#{kind.given} == DOMAIN #{kind.variable} \\cup #{kind.elsewhere}" }
+            scope.plain? ? [*own, "AnyId_given == #{[*kinds.map(&:given), "OtherKinds"].join(" \\cup ")}"] : own
+          end
+
+          # A branch of Operations or Environment.
+          def self.branch(branch)
+            call = "#{branch.action}#{"(#{branch.takes.map(&:parameter).join(", ")})" if branch.takes.any?}"
+            return call if branch.takes.empty?
+
+            # A new id can be taken from what another one leaves, so each set comes after the names in it.
+            free, bound = branch.takes.partition { |take| branch.takes.none? { |other| take.set.match?(/[{ ]#{other.parameter}[,}]/) } }
+            groups = [free, *bound.map { |take| [take] }].reject(&:empty?)
+            line = [*groups.map { |takes| "\\E #{takes.map { |take| "#{take.parameter} \\in #{take.set}" }.join(", ")} :" }, call].join(" ")
+            line.size > 110 ? line.gsub(/ : (?=\\E|\w+[(]|\w+\z)/, " :\n  ").gsub(/, (?=\w+ \\in )/, ",\n   ") : line
+          end
+
           def export
             check_names
+            @slice.flows.reject(&:own).group_by { |found| @scope.used_for(found.flow) }.each { |used, all| used&.written_here(all.map { |found| Names.short(found.flow) }) }
             variables = @scope.kinds.values.map(&:variable)
             @notes += @scope.used.each_value.flat_map { |used| used.unchecked(variables) }
             elsewhere = @scope.used.each_value.flat_map(&:environment)
@@ -29,7 +62,8 @@ module Pinky
             @records.write_sets
             write_operations
             own = branches(@slice.flows.select(&:own), @slice.operations)
-            others = @scope.used.any? ? calls_of_others : branches(@slice.flows.reject(&:own), [])
+            @scope.used.each_value(&:own_flows_are_written)
+            others = calls_of_others + branches(@slice.flows.reject(&:own), [])
             outside = @scope.neighbours
             remark_on_what_isnt_whole(outside)
             any = outside.any? ? @records.write_neighbours(levels(outside)) : Hash.new
@@ -79,7 +113,7 @@ module Pinky
           def size(set)
             kind = @scope.kinds.values.find { |one| set == one.given || set.start_with?("#{one.ids} \\ ") }
             return kind.aggregate if kind
-            return set if @scope.used.each_value.any? { |used| used.borrowed.any? { |one| one.name == set } }
+            return set if @scope.used.each_value.any? { |used| used.takes?(set) }
 
             @scope.plain! if set == "AnyId_given"
             nil
@@ -91,24 +125,13 @@ module Pinky
           end
 
           def write_next(own, others, neighbours)
-            @scope.define("Operations", [], any(own.map { |branch| branch(branch) }))
-            @scope.define("Environment", [], any(others.map { |branch| branch(branch) } + (neighbours ? ["Neighbours_change"] : [])))
+            @scope.define("Operations", [], any(own.map { |branch| Writer.branch(branch) }))
+            @scope.define("Environment", [], any(others.map { |branch| Writer.branch(branch) } + (neighbours ? ["Neighbours_change"] : [])))
             @scope.define("Next", [], "Operations \\/ Environment")
             @scope.define("Within_steps", [], "TLCGet(\"level\") <= #{@bounds.steps}")
           end
 
           def any(branches) = branches.empty? ? "FALSE" : Formula.lines("\\/", branches)
-
-          def branch(branch)
-            call = "#{branch.action}#{"(#{branch.takes.map(&:parameter).join(", ")})" if branch.takes.any?}"
-            return call if branch.takes.empty?
-
-            # A new id can be taken from what another one leaves, so each set comes after the names in it.
-            free, bound = branch.takes.partition { |take| branch.takes.none? { |other| take.set.match?(/[{ ]#{other.parameter}[,}]/) } }
-            groups = [free, *bound.map { |take| [take] }].reject(&:empty?)
-            line = [*groups.map { |takes| "\\E #{takes.map { |take| "#{take.parameter} \\in #{take.set}" }.join(", ")} :" }, call].join(" ")
-            line.size > 110 ? line.gsub(/ : (?=\\E|\w+[(]|\w+\z)/, " :\n  ").gsub(/, (?=\w+ \\in )/, ",\n   ") : line
-          end
 
           # What else can make a run of this spec differ from the app's.
           def remark_on_what_isnt_whole(outside)
@@ -132,16 +155,15 @@ module Pinky
 
           def text(tried)
             ids = @scope.kinds.values
-            sets = ids.flat_map { |kind| [kind.ids, kind.elsewhere] } + (@scope.plain? ? ["OtherKinds"] : [])
+            sets = Writer.sets(@scope)
             variables = ids.map(&:variable)
             [
               "---- MODULE #{@name} ----", *header, "EXTENDS #{uses.join(", ")}",
-              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name) + borrowed.map(&:name)).join(",\n  ")}", *assumptions(sets),
+              "CONSTANTS\n  #{(sets + @scope.constants.map(&:name) + borrowed.map(&:name)).join(",\n  ")}", *Writer.assumptions(sets),
               *of_type(String, "STRING"), *of_type(Integer, "Int"),
               *borrowed.reject { |one| one.type == "AnyId" }.map { |one| "ASSUME #{one.name} \\subseteq #{one.type}" },
               "VARIABLES #{variables.join(", ")}", "", *@scope.used.each_value.flat_map { |used| [*used.instance(variables, sets).split("\n"), ""] },
-              *@scope.numbers.definitions, *tried, *any_id(sets), *ids.reject { |kind| @scope.used_for(kind.aggregate) }.map { |kind| "#{kind.given} == DOMAIN #{kind.variable} \\cup #{kind.elsewhere}" },
-              *("AnyId_given == #{[*ids.map(&:given), "OtherKinds"].join(" \\cup ")}" if @scope.plain?), "",
+              *@scope.numbers.definitions, *tried, *any_id(sets), *Writer.given(@scope), "",
               "Init ==", *variables.map { |name| "  /\\ #{name} = <<>>" }, "",
               @scope.definitions.join("\n\n"), "===="
             ].join("\n").concat("\n")
@@ -154,16 +176,6 @@ module Pinky
           end
 
           def borrowed = @scope.used.each_value.flat_map(&:borrowed)
-
-          # No two sets share an id.
-          def assumptions(sets)
-            sets.each_with_index.filter_map do |set, at|
-              others = sets.drop(at + 1)
-              next if others.empty?
-
-              "ASSUME #{set} \\cap #{others.size == 1 ? others.first : "(#{others.join(" \\cup ")})"} = {}"
-            end
-          end
 
           def any_id(sets)
             return [] unless @scope.plain?
