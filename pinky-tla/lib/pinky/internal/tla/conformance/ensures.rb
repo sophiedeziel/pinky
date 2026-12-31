@@ -41,7 +41,7 @@ module Pinky
           private
 
           def row(item, status, reasons, nothing: :untold, rests_on: [], paths: 0)
-            note = NOTES.fetch(nothing) if status == :done && nothing
+            note = NOTES.fetch(nothing) if %i[done searched].include?(status) && nothing
             Rules::Row.new(name: item.name, unit: item.unit, status:, reasons:, notes: [note].compact, checks_nothing: nothing, rests_on:, line: item.line, paths:)
           end
 
@@ -74,10 +74,14 @@ module Pinky
             rests_on = @steps.rests_on(operation.aggregate, created:)
             reasons = check.tally.reasons.uniq
             reasons << "no call got through, so nothing was compared" if reasons.empty? && !check.tally.seen?
-            return row(item, :open, reasons, rests_on:, paths: @steps.paths(operation)) if reasons.any?
+            nothing = -> { @steps.checks_nothing(operation.aggregate, check, inputs: operation.input.fields, created:) }
+            open = row(item, :open, reasons, rests_on:, paths: @steps.paths(operation))
+            # Real calls, when it is open only because nobody can tell.
+            found = @steps.search(operation.aggregate, [operation], check) if check.tally.untold?
+            return Rules::Row.searched(open, found) { nothing.call.then { |why| [row(item, :searched, [], nothing: why).notes, why] } } if found
+            return open if reasons.any?
 
-            nothing = @steps.checks_nothing(operation.aggregate, check, inputs: operation.input.fields, created:)
-            row(item, :done, [], nothing:, rests_on:, paths: @steps.paths(operation))
+            row(item, :done, [], nothing: nothing.call, rests_on:, paths: @steps.paths(operation))
           end
 
           # The names say what each one is, as for an action. Read by their places, before and after could be the other way round.

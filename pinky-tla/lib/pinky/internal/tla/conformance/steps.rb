@@ -2,6 +2,7 @@
 
 require_relative "stored"
 require_relative "tally"
+require_relative "tries"
 require_relative "watching"
 
 module Pinky
@@ -19,14 +20,27 @@ module Pinky
           Step = Data.define(:before, :after, :id, :values)
           # `holds` says whether a Step keeps it, by an evaluator, and `tally` gets what is found.
           Check = Data.define(:tally, :holds)
+          # What real calls show of a check: how far they went (Tries::Bound), what breaks it, a run that leads to the first of those, and how
+          # many accepted calls were compared.
+          Searched = Data.define(:searched, :reasons, :run, :compared) do
+            # @implements Searched
+
+            # Both together, from the states of the same search.
+            def +(other)
+              searched = Tries::Bound.new(tried: self.searched.tried + other.searched.tried, calls: self.searched.calls + other.searched.calls, search: self.searched.search)
+              Searched.new(searched:, reasons: (reasons + other.reasons).uniq, run: run || other.run, compared: compared + other.compared)
+            end
+          end
 
           # Each guarantee of the app is asked by itself, so one of them that is broken doesn't hide a call.
           NONE = Rule.new(sentence: "no rule", condition: ->(*) { true })
           private_constant :NONE
 
-          def initialize(spec, solver)
+          # With `tries`, `search` can compare what the prover can't follow by real calls.
+          def initialize(spec, solver, tries: nil)
             @evaluator = Watching.new(spec)
             @solver = solver
+            @tries = tries
             @assumed = {}
             @asked = {}
             @paths = {}
@@ -76,7 +90,80 @@ module Pinky
             end)
           end
 
+          # A check compared by real calls of these operations, which change records of this kind, from the states that a search reached. A rule
+          # about a step (`leave`) is also asked of each of those records left as it is. Nil without real calls, or when Pinky can't evaluate the
+          # spec for real values either: then nothing was compared.
+          def search(kind, operations, check, leave: false)
+            tries = @tries or return
+            own = Internal.id(kind, "own")
+            # escape: an empty hash doesn't say what it will hold.
+            found = {} #: Hash[String, [String, Run?]]
+            compared = 0
+            bounds = Proof::Ending.refused do
+              tries.states(kind, own).each { |state| real(check, found, "a step that leaves this #{Export::Names.short(kind)} as it is breaks it", step(kind, state, state, {}), state, {}, nil) } if leave
+              operations.map do |operation|
+                tries.each(operation, own:, elsewhere: nil, other: nil, past: []) do |try|
+                  after = called(operation, try, found) or next
+                  compared += 1
+                  real(check, found, "an accepted call of #{operation} breaks it", step(kind, try.state, after, try.values), try.state, try.values, try.run)
+                end
+              end
+            end
+            first = bounds.first or return
+            searched = Tries::Bound.new(tried: bounds.sum(&:tried), calls: bounds.sum(&:calls), search: first.search)
+            Searched.new(searched:, reasons: found.values.map(&:first), run: found.values.filter_map(&:last).first, compared:)
+          rescue Evaluator::Unfollowed
+            nil
+          end
+
           private
+
+          # The state after a real call that is accepted, as the walk judges it. Nil for one that is refused. What the code raises is kept in `found`.
+          def called(operation, try, found)
+            values = try.values
+            return unless Attempt.new(operation).fits?(creates?(operation) ? values : { operation.id_name => try.id, **values })
+
+            done = Current.judging { Transition.new(operation).judge(try.state, operation.input.new(**values), only: NONE) }
+            return if done.is_a?(Refusal)
+            raise Violation, done.message(operation) if done.is_a?(Transition::Broken)
+
+            done.after
+          rescue Evaluator::Unfollowed
+            raise
+          rescue Violation, Run::Failure => e
+            found[Said.outcome(Prover::Raised.new(e, nil))] ||= [Said.outcome(Prover::Raised.new(e, nil)), try.run]
+            nil
+          end
+
+          # What a check says of one real step. `what` says what breaks it, and the values that break it follow.
+          def real(check, found, what, step, before, values, run)
+            holds, asked, met = Current.judging { said(check, step) }
+            check.tally.heard(asked, met)
+            found[what] ||= ["#{what}, #{example(before, values)}", run] unless holds
+          rescue Evaluator::Unfollowed
+            raise
+          rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
+            reason = Said.outcome(Prover::Raised.new(e, nil))
+            found[reason] ||= ["#{reason}, #{example(before, values)}", run]
+          end
+
+          # The values of a real step, as a walk names them.
+          def example(before, values)
+            machine = before&.class&.machine
+            fields = before&.then { |state| Said.record(state).pairs.filter_map { |name, value| "state #{name} #{shown(value)}" unless name == machine&.name&.name } }
+            said = [*fields.to_a, *values.map { |name, value| "input #{name} #{shown(value)}" }]
+            status = machine.status_of(before) if before && machine
+            [said.empty? ? "for any call" : "for example with #{said.join(", ")}", *("in the status #{status}" if status)].join(", ")
+          end
+
+          # A text in quotes, and an id by what it is.
+          def shown(value)
+            case value
+            when String then value.inspect
+            when Id then "an id"
+            else value.to_s
+            end
+          end
 
           def creates?(operation) = operation.verb == :creates
           def all(kind) = kind.machine&.statuses || [nil]

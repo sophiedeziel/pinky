@@ -18,7 +18,23 @@ module Pinky
           # better than the lowest of them. `checks_nothing` is nil only when something shows that the rule checks something. Otherwise the rule is never
           # proved (#172): :never_false when no record at all breaks it, :premise_never_true when the A of an A => B never holds, and
           # :untold when Pinky can't tell.
-          Row = Data.define(:name, :unit, :status, :reasons, :notes, :checks_nothing, :rests_on, :line, :paths)
+          #
+          # It is :searched, and never :done, when the prover can't follow it and real calls show nothing that breaks it: `searched` then says how
+          # many (Tries::Bound). When they show something, it is :open, and `run` leads to the first one.
+          Row = Data.define(:name, :unit, :status, :reasons, :notes, :checks_nothing, :rests_on, :line, :paths, :searched, :run) do
+            # @implements Row
+
+            def initialize(name:, unit:, status:, reasons:, notes:, checks_nothing:, rests_on:, line:, paths:, searched: nil, run: nil) = super
+
+            # What real calls showed. `checks_nothing` is asked only when nothing broke it.
+            def self.searched(row, found)
+              return row.with(status: :open, reasons: found.reasons, searched: found.searched, run: found.run) if found.reasons.any?
+              return row.with(status: :open, reasons: ["none of the calls tried got through, so nothing was compared"], searched: found.searched) if found.compared.zero?
+
+              notes, checks_nothing = yield
+              row.with(status: :searched, reasons: [], notes:, checks_nothing:, searched: found.searched)
+            end
+          end
 
           NOTES = {
             never_false: "no record at all breaks it, so it checks nothing",
@@ -140,11 +156,29 @@ module Pinky
               [idle, *check.tally.reasons, *together].compact
             end.uniq
             rests_on = checks.flat_map { |kind, _| @steps.rests_on(kind) }.uniq
-            return row(item, :open, reasons, rests_on:, paths:) if reasons.any?
+            if reasons.empty?
+              notes, nothing = checks_nothing(checks)
+              return row(item, :done, [], notes:, checks_nothing: nothing, rests_on:, paths:)
+            end
 
+            open = row(item, :open, reasons, rests_on:, paths:)
+            found = search(checks) or return open
+            Row.searched(open, found) { checks_nothing(checks) }
+          end
+
+          # The notes and why it checks nothing, or nil.
+          def checks_nothing(checks)
             empty = checks.map { |kind, check| @steps.checks_nothing(kind, check) }
             nothing = STEP_NOTES.keys.find { |why| empty.include?(why) }
-            row(item, :done, [], notes: nothing ? [STEP_NOTES.fetch(nothing)] : [], checks_nothing: nothing, rests_on:, paths:)
+            [nothing ? [STEP_NOTES.fetch(nothing)] : [], nothing]
+          end
+
+          # Real calls, when each check that is open is so only because nobody can tell, and no flow changes the record in two parts. Nil otherwise.
+          def search(checks)
+            return unless checks.all? { |kind, check| @code.twice(kind).empty? && ((check.tally.reasons.empty? && check.tally.seen?) || check.tally.untold?) }
+
+            found = checks.reject { |_, check| check.tally.reasons.empty? }.map { |kind, check| @steps.search(kind, @code.changing(kind), check, leave: true) || return }
+            found.reduce(:+)
           end
 
           # Why one \A of a rule checks nothing, or nil. What breaks it goes to the reasons.

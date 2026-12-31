@@ -56,6 +56,7 @@ module Pinky
         def open: [T] () { () -> T } -> T
         def over: [T] (Walk walk) { () -> T } -> T
 
+        def self.hearing?: (Thread thread) -> bool
         def hooked: () -> NoTranslation?
         def self.others_hook?: () -> bool
         private def self.hooks_on: () -> Array[TracePoint]

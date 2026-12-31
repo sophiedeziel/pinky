@@ -11,10 +11,10 @@ module Pinky
         #   Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec, modules, folder: "spec", solver:) } # a Rules::Row for each
         module Promises
           # Each operation is followed once for everything that is asked of it. Raises NoAnswer for a spec that connects in another way than
-          # Pinky works out.
-          def self.of(spec, modules, folder:, solver:)
+          # Pinky works out. With `tries` (Tries), what the prover can't follow is compared by real calls. Without them, it is open.
+          def self.of(spec, modules, folder:, solver:, tries: nil)
             Connection.new(spec, modules).asked(folder)
-            steps = Steps.new(spec, solver)
+            steps = Steps.new(spec, solver, tries:)
             asked = [Rules, Ensures].flat_map { |one| one.new(spec, modules, solver, steps).asked }
             steps.follow
             asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }

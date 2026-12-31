@@ -12,11 +12,76 @@ module Pinky
       #
       # Without `fork`, as on Windows and JRuby, the code runs in this process, and a stop could leave anything behind. So the
       # check ends at once when the time of one call runs out, with no answer.
+      #
+      # Ctrl-C stops a walk in this process from another thread (#312). An error from another thread that lands in a hook can
+      # end Ruby with "exception reentered (fatal)", which nothing can rescue (#220). So the stop turns the walk's hooks off,
+      # waits until the code is out of the one it may be in, and only then raises. It turns them on again as it arrives,
+      # before any more of the code runs: the code may rescue it, and then wait for ever, start a thread or end the program,
+      # and Watch has to see that.
       class TimeLimit
+        # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
+        class Interrupted < Interrupt
+          def initialize = super("interrupted")
+
+          # Ruby asks for it as it raises the error in the stopped thread, before any `rescue` or `ensure` there. The stop may
+          # still be turning the hooks on, so this waits for it. Nothing in here may raise.
+          def backtrace
+            LOCK.synchronize { nil } if LOCK.locked? && !LOCK.owned?
+            super
+          end
+        end
+
+        # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
+        FIRST_PAUSE = 0.001
+        LONGEST_PAUSE = 1.0
+        # Held while the hooks are off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
+        LOCK = Mutex.new
         # The exit code of a check with no answer.
         NO_ANSWER = 2
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
-        private_constant :NO_ANSWER, :PINKY
+        private_constant :Interrupted, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
+
+        @interrupted = false
+        # The one whose walk has its hooks on, or nil.
+        @hearing = nil
+
+        # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
+        def self.held = Thread.handle_interrupt(Interrupted => :never) { yield }
+
+        # Whether the person stopped the check, with Ctrl-C. Then it has no answer, even when the code rescued the stop.
+        def self.interrupted? = @interrupted
+
+        # For the handler of SIGINT, which takes no lock: stops the walk from another thread. Outside a walk, `held` keeps the
+        # stop until the hooks are off. A call with a time limit waits for its child process here, and ends it.
+        def self.interrupt
+          @interrupted = true
+          Thread.new do
+            limit = LOCK.synchronize { @hearing }
+            limit ? limit.__send__(:stop) : Thread.main.raise(Interrupted.new)
+          end
+        end
+
+        def self.listening = @hearing
+        def self.listening=(limit)
+          @hearing = limit
+        end
+
+        # Walks, with these hooks on, so that Ctrl-C can stop them.
+        def self.hearing(hooks, &) = new(Float::INFINITY).hearing(hooks, &)
+
+        # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before that
+        # happens, so this waits until its hooks are on.
+        def self.with_hooks_on
+          locked = false
+          LOCK.synchronize do
+            locked = true
+            yield
+          end
+        rescue ThreadError
+          raise if locked
+
+          yield # Ruby takes no lock in a signal's handler. The signal is from the person, not from the code.
+        end
 
         # For Pinky's own `fork` and end, which Proof::Ending lets through.
         def self.own
@@ -30,6 +95,8 @@ module Pinky
 
         def initialize(deadline)
           @deadline = deadline
+          @code = Thread.current
+          @hooks = []
         end
 
         # What the block gives, or nil when the deadline passes first, or the child ends without an answer: a `return`, `break`
@@ -38,6 +105,24 @@ module Pinky
           return if @deadline <= now
 
           Process.respond_to?(:fork) ? apart(&) : here(&)
+        end
+
+        def hearing(hooks)
+          outer = TimeLimit.listening
+          begin
+            LOCK.synchronize do
+              raise Interrupted if TimeLimit.interrupted?
+
+              @hooks = hooks
+              TimeLimit.listening = self
+            end
+            yield
+          ensure
+            LOCK.synchronize do
+              @hooks = []
+              TimeLimit.listening = outer
+            end
+          end
         end
 
         private
@@ -139,6 +224,27 @@ module Pinky
                        "such as CRuby on Linux or macOS."
           $stderr.flush
           TimeLimit.own { Process.exit!(NO_ANSWER) }
+        end
+
+        # The stop is never sent while the code is in a hook: one that lands there can end Ruby (#220). The hooks go on again at
+        # once, before it has arrived, because the code may hold it back with a handle_interrupt that nobody can see from here.
+        # With them off, a wait or a new thread would then keep the check from ever ending. So a stop that arrives late can
+        # still land in a hook.
+        def stop
+          LOCK.synchronize do
+            @hooks.each(&:disable)
+            wait { !Watch.hearing?(@code) }
+            @code.raise(Interrupted.new)
+            @hooks.each(&:on)
+          end
+        end
+
+        def wait
+          pause = FIRST_PAUSE
+          until yield
+            sleep pause
+            pause = [pause * 2, LONGEST_PAUSE].min
+          end
         end
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)

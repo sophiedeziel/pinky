@@ -174,7 +174,16 @@ module Pinky
 
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
-          with(listening, &walks)
+          hooks = listening
+          TimeLimit.held { with(hooks) { TimeLimit.hearing(hooks, &walks) } }
+        end
+
+        # Whether this thread is in one of the hooks of `listening`, from the first moment to the last. An error from another
+        # thread that lands there ends Ruby (#220). It looks for the hook's own block and not for the methods that it calls:
+        # the thread is in the hook before and after those too, and most stops that end Ruby land there. `listening` itself
+        # has returned before any walk, so a frame with its name is one of its blocks.
+        def self.hearing?(thread)
+          thread.backtrace_locations.to_a.any? { |frame| frame.base_label == "listening" && frame.path == __FILE__ }
         end
 
         # A NoTranslation when a hook that isn't Pinky's is on, or nil. Asked while this one watches, so that none can be turned
@@ -231,7 +240,7 @@ module Pinky
 
         private
 
-        # Every hook of a walk, in the order in which they go on.
+        # Every hook of a walk, in the order in which they go on. `hearing?` finds their blocks by the name of this method.
         def listening
           errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
           # A TracePoint watches one method, so there is one for each.
