@@ -660,8 +660,9 @@ Next: correct it, then run this again.
   ends, and also `fork` and `Process.daemon`, which split the process or go on in another one. In `app.rb`, the app
   doesn't load: `The app doesn't load: it calls exit!`. In code that the check tries, such as a guard, the call is a
   problem, with the run that reaches it. In a thread, the check gives 2 and names the call:
-  `The program was ended while pnk was running: the app called Process.daemon.` In the app's `at_exit` or
-  `trap(:EXIT)`, after the report, the check keeps its code. Other commands refuse none of them.
+  `The program was ended while pnk was running: the app called Process.daemon.` In the app's `at_exit`, after the
+  report, the check keeps its code. In `trap(:EXIT)` it does too, except on Ruby 4, where the code is then 2. Other
+  commands refuse none of them.
 - **The report of `pnk check` reaches the terminal** whatever the app does to `$stdout`, `$stderr` or their file
   descriptors: it goes to copies made before the app loads. What the app prints still goes where the app sends it.
 - **A signal ends `pnk`** as it ends any program, also one that the app sends to itself. The shell then sees no 0.

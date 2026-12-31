@@ -38,12 +38,16 @@ module Pinky
 
         def self.refused? = @refused && !Fiber[:pinky_walking]
 
+        # Its status is 2, no answer (RFC 0008), should it end the program: on Ruby 4, one raised in trap(:EXIT) does, after the
+        # report (#415).
+        def self.refuse_call(call) = raise(SystemExit.new(2, call))
+
         # What SystemExit says for each, and what the program says when one ended it from a thread.
         CALLS = %w[exit! exec Process.daemon fork].freeze
 
         module Refused
-          def exit!(...) = Ending.refused? ? raise(SystemExit, "exit!") : Prover::TimeLimit.with_hooks_on { super }
-          def exec(...) = Ending.refused? ? raise(SystemExit, "exec") : Prover::TimeLimit.with_hooks_on { super }
+          def exit!(...) = Ending.refused? ? Ending.refuse_call("exit!") : Prover::TimeLimit.with_hooks_on { super }
+          def exec(...) = Ending.refused? ? Ending.refuse_call("exec") : Prover::TimeLimit.with_hooks_on { super }
         end
 
         module RefusedInside
@@ -55,8 +59,8 @@ module Pinky
         # Ruby calls `_fork` for Kernel#fork, Process.fork and IO.popen("-"), and not for Process.daemon. The child would go on
         # with the check.
         module Splits
-          def daemon(...) = Ending.refused? ? raise(SystemExit, "Process.daemon") : Prover::TimeLimit.with_hooks_on { super }
-          def _fork = Ending.refused? ? raise(SystemExit, "fork") : Prover::TimeLimit.with_hooks_on { super }
+          def daemon(...) = Ending.refused? ? Ending.refuse_call("Process.daemon") : Prover::TimeLimit.with_hooks_on { super }
+          def _fork = Ending.refused? ? Ending.refuse_call("fork") : Prover::TimeLimit.with_hooks_on { super }
         end
 
         [Kernel.singleton_class, Process.singleton_class].each { |home| home.prepend(Refused) }
