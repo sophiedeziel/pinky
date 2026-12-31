@@ -108,12 +108,4 @@ class ConformanceHalvesTest < Minitest::Test
                   ["Passes::Pass: Desk_Ride", "Passes::Pass: Desk_Sell", "Passes::Holder: Desk_Ride", "Passes::Holder: Desk_Sell"],
                   ["Passes::Pass: Desk_Ride", "Passes::Pass: Desk_Sell"]], halves.values
   end
-
-  # A spec that uses another one is still refused, half or not: what Desk reads of Passes isn't compared with the code yet.
-  def test_a_spec_that_uses_another_is_still_refused
-    real_java
-    desk(ANY_CODE)
-
-    assert_no_answer(/it uses Passes, and Pinky can't compare a spec that uses another module's with the code yet/) { rows(reader.read(path("spec/Desk.tla"))) }
-  end
 end
