@@ -95,6 +95,23 @@ class ExportConnectedTest < Minitest::Test
     assert_match(/^  Passes_Pass_about_id = \{id_of_another_kind\}$/, only.cfg)
   end
 
+  # A flow of Passes rides on the pass that a pass is about, so with two ids of each kind, its .cfg tries both pass ids there. Desk takes both
+  # of them, and with one id of each kind, only the one that it declares (#404).
+  def test_the_second_id_that_the_other_spec_tries
+    real_java
+    about = { "exposes :top_up, :welcome\n" => "exposes :top_up, :welcome, :ride_on_about\n",
+              "  class Welcome < Pinky::Flow" => "  class FindAbout < Pinky::Operation\n    reads Pass\n    answers :about_id\n  end\n" \
+                                                 "  class RideOnAbout < Pinky::Flow\n    part FindAbout\n    part UseRide, pass_id: :about_id\n  end\n  class Welcome < Pinky::Flow" }
+    changes = { **RICH, "name: input.name.strip, about_id: input.about_id" => "name: input.name.strip, #{LOST}", **about }
+    { 1 => %w[passes_pass_id_1], 2 => %w[passes_pass_id_1 passes_pass_id_2] }.each do |per_kind, passes|
+      desk = exports("Passes::Holder", "Desk::Till", changes:, per_kind:)
+
+      assert_equal passes, tried(desk, "Passes_PassIds"), per_kind
+      assert_equal ["till_id_1", *passes, "id_of_another_kind"], tried(desk, "Passes_Pass_about_id"), per_kind
+      assert_nil check(desk, steps: 2), per_kind
+    end
+  end
+
   # A till is what the pass is about, so nothing that Desk does itself takes an id of any kind.
   def test_ids_of_any_kind_that_only_the_other_spec_asks_for
     real_java
