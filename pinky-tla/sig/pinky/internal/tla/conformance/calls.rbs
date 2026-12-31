@@ -18,7 +18,7 @@ module Pinky
             def self.of: (String name, Integer line, Call::Result found) -> instance
           end
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?) -> Array[Row]
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Row]
         end
       end
     end
