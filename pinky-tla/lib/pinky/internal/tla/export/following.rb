@@ -103,13 +103,14 @@ module Pinky
           MAX_PATHS = 20_000
           MAX_STATUSES = 1_000
           WHICH = :"which statuses"
+          MACHINE = "/pinky/internal/machine.rb"
           OUTSIDE = Object.new.freeze
           TRUE = Prover::Term.apply(:"=", Prover::Term::Constant.new(0), Prover::Term::Constant.new(0))
           FALSE = Prover::Term.apply(:not, TRUE)
           # No value gets here. It is written as any other place that wasn't followed, and listed: a rule that contradicts another
           # one can lead to it.
           IMPOSSIBLE = Unfollowed.new(where: "the app", reason: "no state and no input that the rules allow get here")
-          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :OUTSIDE, :TRUE
+          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :MACHINE, :OUTSIDE, :TRUE
 
           # What was followed: a tree for each combination of the subjects' statuses.
           Result = Data.define(:owners, :trees) do
@@ -247,9 +248,9 @@ module Pinky
           # unknown number says which combination a walk is about, and its first questions settle it.
           #
           # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
-          # the app's code reads its status: one of an earlier walk stops the walk, and all of them, as a kept number does. And a
-          # path on which the app's code reads no status does the same in every combination, when the code is pure. Pinky's
-          # machine reads the status on every path of an effect, so its reads don't count (#439): a status that decide or evolve
+          # its status is read for the app's code: one of an earlier walk stops the walk, and all of them, as a kept number does.
+          # And a path on which no status is read so does the same in every combination, when the code is pure. Pinky's machine
+          # reads the status on every path of an effect, so its own reads don't count (#439): a status that decide or evolve
           # copied would answer for all of them.
           def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
@@ -264,7 +265,7 @@ module Pinky
               next OUTSIDE if limited && !subjects.each_with_index.all? { |subject, at| subject.within?(values.fetch(at)) }
 
               seen = lambda do
-                next unless exploring && app_reads?(caller_locations(2).to_a)
+                next unless exploring && for_the_app?(caller_locations(2).to_a)
 
                 read[walk] = true
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
@@ -285,10 +286,14 @@ module Pinky
             end
           end
 
-          # Whether the app's code read the status, from these frames of the walk. The frames before the walk was started don't
+          # Whether the status was read for the app's code, from these frames of the walk: not by Pinky's machine alone, which
+          # reaches it through Machine#status_of. What the app's own code reads through it counts, as does what Pinky reads to
+          # show the app, such as what a flow's rule sees of another module. The frames before the walk was started don't
           # count: `pnk` may be run from the app's folder.
-          def app_reads?(frames)
-            frames.take_while { |frame| frame.path != __FILE__ }.any? { |frame| Layout.utf8(frame.absolute_path || frame.path.to_s).start_with?("#{@folder}/") }
+          def for_the_app?(frames)
+            walk = frames.take_while { |frame| frame.path != __FILE__ }
+            walk.any? { |frame| Layout.utf8(frame.absolute_path || frame.path.to_s).start_with?("#{@folder}/") } ||
+              walk.none? { |frame| frame.base_label == "status_of" && frame.path.to_s.end_with?(MACHINE) }
           end
 
           # A path that ends them all when the code isn't pure, or nil: a path that read no status isn't the same in every
