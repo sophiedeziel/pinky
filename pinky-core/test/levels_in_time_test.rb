@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "open3"
+require "timeout"
 require "pinky/internal/proof"
 require_relative "support/levels"
 
@@ -179,8 +180,9 @@ class LevelsInTimeTest < Minitest::Test
         retry
       end
     end
+    # Only where it waits: a rule that always starts a thread is never tried at all, since the prover refuses it (#202).
     threaded = proc do |n|
-      Thread.new { slow.call(n) }.join
+      Thread.new { slow.call(n) }.join if n.revision.to_s != "1"
       true
     rescue Interrupt
       false
@@ -249,6 +251,23 @@ class LevelsInTimeTest < Minitest::Test
     end).rules.first
     p [rule.level, rule.pass?, rule.reason]
   RUBY
+
+  # A time limit of the caller's own around the check (#202). It lands in the parent, while a sample waits in its child
+  # process, so the rule never sees it, and the caller gets its error. Without it, the rule reads searched: it is true in
+  # every state, and says false only when it is stopped.
+  def test_a_time_limit_around_the_check_raises_for_the_caller_and_proves_no_rule
+    some = Class.new(StandardError)
+    rule = proc do |n|
+      n.revision.to_s == "1" || Thread.new { sleep(1) }.value || true
+    rescue Exception # rubocop:disable Lint/RescueException
+      false
+    end
+
+    [Timeout::Error, some].each do |error|
+      assert_raises(error) { Timeout.timeout(1.5, error) { levels(notes(&rule)) } }
+    end
+    assert_equal [:searched, false], levels(notes(&rule)).rules.first.then { |found| [found.level, found.pass?] }
+  end
 
   # Rules that keep what they answer between calls (#194). Each holds in every state that can be. Stopped in the middle, it
   # would keep a wrong answer for revision 0, and a later try would read it. A stopped try runs in a child process of its
