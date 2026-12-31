@@ -95,7 +95,7 @@ module Translations
   def results_in(value, known)
     case value
     when Array then value.map { |item| results_in(item, known) }
-    when SymbolicInteger then result(with_values(value.__send__(:term), known))
+    when SymbolicInteger then result(with_values(StandIn.instance_method(:pinky_term).bind_call(value), known))
     else value
     end
   end

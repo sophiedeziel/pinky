@@ -62,7 +62,7 @@ module UnknownArguments
   # A result to compare: an unknown integer worked out for `value`, and anything that has no value of its own by its class.
   def simple(result, value = nil)
     case result
-    when SymbolicInteger then worked_out(result.__send__(:term), value)
+    when SymbolicInteger then worked_out(StandIn.instance_method(:pinky_term).bind_call(result), value)
     when Integer, Float, Rational, Complex, String, Symbol, true, false, nil then result
     when Array, Set then result.to_a.map { |item| simple(item, value) }
     when Hash then result.to_a.map { |pair| simple(pair, value) }
