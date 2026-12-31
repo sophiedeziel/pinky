@@ -30,6 +30,10 @@ module Pinky
           loaded
         end
 
+        # The file that called `require`: not this one, nor a library such as Zeitwerk or bootsnap, which wraps `require` in a
+        # method of the same name.
+        def self.asker = caller_locations(1)&.find { |place| place.path != __FILE__ && place.base_label != "require" }&.path
+
         # Loads the app with the block. Whatever it requires is the app's, and so is all that it adds.
         def self.loading_app(folder)
           @folder = "#{folder}/"
@@ -112,10 +116,18 @@ module Pinky
           private
 
           def require(name)
-            Libraries.required(String(name), caller_locations(1, 1)&.first&.path) { super }
+            Libraries.required(String(name), Libraries.asker) { super }
           end
         end
         Kernel.prepend(Noted)
+
+        # `Kernel.require` too, Kernel's own copy of the method (#410). It is replaced, not prepended to: Zeitwerk aliases it,
+        # and its alias of a prepended method would call itself forever. `require_relative` needs nothing: the file that it
+        # loads is the app's own, or a library's that a noted `require` loads.
+        original = Kernel.method(:require)
+        Kernel.define_singleton_method(:require) do |name|
+          Libraries.required(String(name), Libraries.asker) { original.call(name) }
+        end
       end
     end
   end

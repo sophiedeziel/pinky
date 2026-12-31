@@ -15,6 +15,7 @@ module Pinky
         self.@gems: Array[String]
 
         def self.required: [T] (String name, String? from) { () -> T } -> T
+        def self.asker: () -> String?
         def self.loading_app: (String folder) { () -> void } -> void
         def self.unrequired: () -> Array[unrequired]
         private def self.sources: () -> Array[String]
