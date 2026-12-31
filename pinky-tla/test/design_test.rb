@@ -136,6 +136,12 @@ class DesignTest < Minitest::Test
       "PROPERTY Within_steps" => /Within_steps isn't a rule of Ferry\.tla or of FerryRequirements\.tla/ }.each do |line, words|
       assert_no_answer(words) { check(ferry(with: "#{line}\n")) }
     end
+    # A limit may be smaller, and nothing else that isn't a constant may be given a value.
+    assert_no_answer(/Within_steps is a definition, and the \.cfg may put only a smaller number in the place of a limit/) { check(ferry(with: "CONSTANTS\n  Within_steps = 3\n")) }
+    assert_equal 0, check(ferry(with: "CONSTANTS\n  Most = 2\n", more: "Most == 4 * 125\n")).exit_code
+    # TLC would start from another state, or play other steps.
+    assert_no_answer(/Ferry\.cfg doesn't say INIT Init and NEXT Next, or SPECIFICATION Spec, and nothing else/) { check(ferry(config: CONFIG.sub("NEXT Next", "NEXT Operations"))) }
+    assert_no_answer(/doesn't say INIT Init and NEXT Next, or SPECIFICATION Spec/) { check(ferry(config: CONFIG.sub("INIT Init\n", ""))) }
     assert_no_answer(/SailingIds <- Board isn't a definition of Ferry\.tla without parameters/) { check(ferry(config: CONFIG.sub("SailingIds = {s1}", "SailingIds <- Board"))) }
     assert_equal 0, check(ferry(config: CONFIG.sub("SailingIds = {s1}", "SailingIds <- Two"), more: "Two == {\"s1\", \"s2\"}\n")).exit_code
   end
