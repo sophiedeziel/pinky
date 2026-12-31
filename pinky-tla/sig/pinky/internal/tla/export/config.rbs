@@ -42,6 +42,7 @@ module Pinky
           def never_refuse: () -> Array[String]
           def per_kind: (Scope::Kind kind) -> Integer
           def at_once: (Scope::Kind kind) -> Integer
+          def fewer: (Array[Used::Borrowed] borrowed) -> void
           def declared: (Array[Values::Value] values) -> Array[Values::Value]
           def tried: (String name) -> String
           def plain?: (Values::value value) -> bool

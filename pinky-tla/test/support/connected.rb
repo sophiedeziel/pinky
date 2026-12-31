@@ -135,8 +135,8 @@ module Connected
   }.freeze
 
   # Each spec after those that it uses, in spec/. `edits` change a file by hand once it is there.
-  def exports(*names, changes: {}, edits: {}, per_kind: 1)
-    modules = app(APP, changes)
+  def exports(*names, source: APP, changes: {}, edits: {}, per_kind: 1)
+    modules = app(source, changes)
     names.map do |name|
       home, short = name.split("::")
       export = TLA::Export.of(Object.const_get(home).const_get(short), modules, folder: @folder, specs: ["spec"], bounds: Pinky::Internal::Search::BOUNDS.with(per_kind:))

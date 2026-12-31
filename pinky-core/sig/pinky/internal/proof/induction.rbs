@@ -37,6 +37,7 @@ module Pinky
         def counterexample: (Prover::Path path) -> (Finding | gap | nil)
         def from_nothing: (Prover::Path path) -> (Finding | gap | nil)
         def through_a_flow: (Prover::Path path) -> Finding?
+        def again: (Prover::Path path, Array[Prover::term] others) { (values found) -> Array[Prover::term] } -> Finding?
         def flow_finding: (values found) -> Finding?
         def flow_runs: (values found) -> Enumerator::Lazy[[Part, Run]]
         def play_flow: (Part part, Run run, values found) -> [Finding, bool]?

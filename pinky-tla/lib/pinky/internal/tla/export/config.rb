@@ -37,8 +37,7 @@ module Pinky
             @few = {}
             take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
             trim
-            # So no value names an id that the .cfg doesn't declare.
-            @values.transform_values! { |values| declared(values) } if @fewer.any?
+            fewer(borrowed) if @fewer.any?
           end
 
           # Definitions for the values that a .cfg can't hold: a number below 0, and a text with other characters.
@@ -153,6 +152,14 @@ module Pinky
                   .map { |part, at| part.takes[part.operation.id_name] || at }.uniq.size
             end
             [most.max.to_i, 1].max.clamp(1, @bounds.per_kind)
+          end
+
+          # Only the ids that the .cfg declares, now that some kinds have fewer. What that takes from the values of another module's .cfg
+          # is left out too.
+          def fewer(borrowed)
+            all = @values
+            @values = all.transform_values { |values| declared(values) }
+            borrowed.each { |one| @elsewhere[one.name] |= (all.fetch(one.name) - @values.fetch(one.name)).flat_map(&:missed) }
           end
 
           # Without the ids of what this spec has no records of, or fewer of.

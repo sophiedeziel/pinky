@@ -68,7 +68,8 @@ module Pinky
         # by 3 (SymbolicText.number). Z3 doesn't know which numbers real texts have, so it may answer with one that none has:
         # a blank text of one character that is neither a space nor the NUL (#173).
         # Only a text that the code compared with no other one is looked at, and only a kind that is empty, or small enough
-        # to try whole: so a text that would answer is never left out.
+        # to try whole: so a text that would answer is never left out. The model's other integers stay as they are: a condition
+        # about the characters of a text comes from SymbolicText, which names only its length and its number in it (#418).
         def unreal(model, conditions)
           @characters.each_value do |characters|
             length = model.fetch(length_of(characters))
@@ -94,8 +95,8 @@ module Pinky
         # Whether the unknowns of the model are those of `state`.
         def in?(model, state, ids) = integers(state, ids).all? { |name, integer| model[name] == integer }
 
-        # Conditions that leave out each text of these values, one by one: by its length and its characters, or by its
-        # length alone when it is empty, since the number of an empty text says nothing.
+        # For the name of each text of these values, a condition that leaves it out: by its length and its characters, or
+        # by its length alone when it is empty, since the number of an empty text says nothing.
         def other_texts(values)
           @characters.filter_map do |field, characters|
             text = values.fetch(field.name)
@@ -106,8 +107,8 @@ module Pinky
               number = Prover::Term.apply(:"=", Prover::Term::Unknown.new(characters), Prover::Term::Constant.new(Prover::SymbolicText.number(text)))
               same = Prover::Term.apply(:and, same, number)
             end
-            Prover::Term.apply(:not, same)
-          end
+            [field.name, Prover::Term.apply(:not, same)]
+          end.to_h
         end
 
         # Says that every text is short enough to be made.
