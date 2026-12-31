@@ -173,6 +173,46 @@ class ContractTest < Minitest::Test
 
   From50To30, From50To20, From10To30, From10To20, From50To30And40 = [[50, 30], [50, 20], [10, 30], [10, 20], [50, 30, 40]].map { |limits| inner(*limits) }
 
+  # A flow of `Look`, which answers a quote's price and other number, then `parts`, each with what it asks of them (#328).
+  # No rule, so no level to save.
+  def self.nearing(parts)
+    Module.new do
+      offered = const_set(:Offered, Class.new(Pinky::Event) { field :price, Integer; field :other, Integer })
+      built = const_set(:Built, Class.new(Pinky::Event))
+      quote = const_set(:Quote, Class.new(Pinky::Aggregate) {
+        field :price, Integer
+        field :other, Integer
+        evolve { creates(offered) { |event| new(price: event.price, other: event.other) } }
+      })
+      const_set(:Offer, Class.new(Pinky::Operation) {
+        creates quote
+        emits offered
+        input { field :price, Integer; field :other, Integer }
+        define_method(:decide) { |input| [offered.new(price: input.price, other: input.other)] }
+      })
+      look = const_set(:Look, Class.new(Pinky::Operation) { reads quote; answers :price, :other })
+      all = parts.map do |name, asked|
+        kind = const_set("#{name}Note", Class.new(Pinky::Aggregate) { evolve { creates(built) { |_| new } } })
+        const_set(name, Class.new(Pinky::Operation) {
+          creates kind
+          emits built
+          input { asked.each { |value, limits| field value, Integer, **limits } }
+          define_method(:decide) { |_input| [built.new] }
+        })
+      end
+      const_set(:Checkout, Class.new(Pinky::Flow) { [look, *all].each { |one| part one } })
+      extend Pinky::Module
+      exposes :offer, :checkout
+    end
+  end
+
+  PLACE30 = [:Place, { price: { max: 30 }, other: { max: 30 } }].freeze
+  Placed30 = nearing([PLACE30])
+  Near5Placed, Near30Placed, Near50Placed = [5, 30, 50].map { |most| nearing([[:Near, { price: { max: most } }], PLACE30]) }
+  PlacedNear5, PlacedNear50 = [5, 50].map { |most| nearing([PLACE30, [:Near, { price: { max: most } }]]) }
+  # Two values: the price only fits a looser limit, and the other number a tighter one.
+  NearOther5Placed, NearMin5Placed = nearing([[:Near, { price: { max: 50 }, other: { max: 5 } }], PLACE30]), nearing([[:Near, { price: { min: 5 } }], PLACE30])
+
   # The flows of RFC 0019. `Checkout` runs `parts`, each with its renames. A quote's rate is 7. `Lookup` answers `lookup`
   # of the quote, and takes a rate too when it `asks`. `Raise` creates a note and answers the rate 107, and `Late` one of
   # 207. `Place` keeps the rate and the units it is given in an order.
@@ -969,6 +1009,30 @@ class ContractTest < Minitest::Test
     # No answer goes past 10.
     assert_equal [nil, nil], codes(From10To30, From10To20, &at[10])
     assert_empty kinds[From10To30, From10To20]
+  end
+
+  # A new part asks more of an earlier part's answer than the flow did, wherever it is, so a call that went through is
+  # refused (chirp, #328). Its twins ask as much, or less.
+  def test_a_new_part_that_asks_more_of_an_answer_breaks
+    priced = ->(price, other = 0) { ->(mod) { mod.checkout(quote_id: mod.offer(price:, other:).value[:quote_id]) } }
+    said = ->(after) { breaking(Placed30, after).grep(/its new part .*Near takes /) }
+
+    { Near5Placed => "price", PlacedNear5 => "price", NearOther5Placed => "other" }.each do |after, value|
+      assert_equal [nil, :invalid_input], codes(Placed30, after, &priced[7, 7]), after.name
+      assert_equal 1, said[after].size, after.name
+      assert_includes said[after].first, "takes #{value} from what ContractTest::Placed30::Look answers as #{value}, and refuses one past max: 5, where the flow refused one past max: 30"
+    end
+    assert_equal [nil, :invalid_input], codes(Placed30, NearMin5Placed, &priced[3])
+    assert_includes said[NearMin5Placed].first, "refuses one past min: 5, which no part refused before"
+
+    # The same limit, or a looser one: no call that went through is refused.
+    [Near30Placed, Near50Placed, PlacedNear50].each do |after|
+      assert_equal [nil, nil], codes(Placed30, after, &priced[7, 7]), after.name
+      assert_equal [:invalid_input, :invalid_input], codes(Placed30, after, &priced[40]), after.name
+      assert_empty said[after], after.name
+    end
+    # Where the new part is the one that asks less, nothing is said of it.
+    assert_empty breaking(Near5Placed, Placed30).grep(/its new part/)
   end
 
   def test_what_a_part_asks_of_an_answer_is_recorded_only_when_it_could_fail

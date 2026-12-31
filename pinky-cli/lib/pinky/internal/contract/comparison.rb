@@ -523,8 +523,9 @@ module Pinky
           if parts_turned?(was.parts, now.parts)
             add(:breaking, now.name, "two of its parts that refuse with different codes changed places, so a call that both refuse gets another code")
           end
-          gone, _, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
+          gone, new_parts, both = match(numbered(was.parts), numbered(now.parts)) { |part, nth| [part.operation, nth] }
           gone_parts(was, now, gone.map(&:first))
+          new_parts.each { |part, _| compare_new_part(now.name, was.parts, now.parts, part) }
           both.each do |(before, _), (after, _)|
             # When the flow's list changed, its own line says so.
             if was.refusals == now.refusals && before.refusals != after.refusals
@@ -642,6 +643,30 @@ module Pinky
           compare_limit(before.min, after.min, 1) { |kind| add(kind, name, "#{asked}, and #{refuses(:min, before.min, after.min)}") }
           compare_limit(before.max, after.max, -1) { |kind| add(kind, name, "#{asked}, and #{refuses(:max, before.max, after.max)}") }
         end
+
+        # A new part may ask more of an earlier part's answer than any part of the flow did. Then a call that went through
+        # is refused, wherever the new part is (#328). What the parts asked before is what that value had to fit.
+        def compare_new_part(name, before, after, part)
+          part.takes.each do |taken|
+            next unless taken.part
+
+            place = source(taken, after)
+            asked = before.flat_map(&:takes).select { |one| one.part && source(one, before) == place }
+            fitted = Taken.new(name: taken.name, from: taken.from, type: (taken.type if asked.any? { |one| one.type == taken.type }),
+                               of: (taken.of if asked.any? { |one| one.of == taken.of }), min: asked.filter_map(&:min).max, max: asked.filter_map(&:max).min)
+            said = "its new part #{part.operation} takes #{taken.name} from #{sourced(taken, after)}"
+            compare_new_type(name, said, fitted, taken)
+            compare_limit(fitted.min, taken.min, 1) { |kind| add(kind, name, "#{said}, and refuses one past #{new_limit(:min, fitted.min, taken.min)}") if kind == :breaking }
+            compare_limit(fitted.max, taken.max, -1) { |kind| add(kind, name, "#{said}, and refuses one past #{new_limit(:max, fitted.max, taken.max)}") if kind == :breaking }
+          end
+        end
+
+        def compare_new_type(name, said, fitted, taken)
+          wanted = taken.of ? "an id of #{taken.of}" : taken.type
+          add(:breaking, name, "#{said}, and refuses one that isn't #{wanted}, which no part refused before") if wanted && [fitted.type, fitted.of] != [taken.type, taken.of]
+        end
+
+        def new_limit(limit, was, now) = "#{limit}: #{now}, #{was ? "where the flow refused one past #{limit}: #{was}" : "which no part refused before"}"
 
         def compare_asked_type(name, asked, before, after)
           return if [before.type, before.of] == [after.type, after.of]
