@@ -7,7 +7,8 @@ require "tmpdir"
 
 # Ctrl-C while `pnk check` walks code that never ends (#312). Ruby's own Interrupt could land in one of the walk's hooks and
 # end Ruby with "exception reentered", and code that rescued it let the check pass. Also while the app's code loads a file,
-# where Pinky's hook for read files is on, and while the check writes its contracts (#420). The signal is real, and sent to
+# where Pinky's hook for read files is on, while the check writes its signatures and contracts (#420), and while it prints
+# its report (#452). The signal is real, and sent to
 # pnk in a process of its own. Where it lands is a race, so each case runs several times.
 class CheckInterruptedTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
@@ -118,7 +119,11 @@ class CheckInterruptedTest < Minitest::Test
   RUBY
   # Before pnk, so that it waits once it has put its first contract in place (support/slow_writes.rb).
   SLOW = ["-r#{__dir__}/support/slow_writes"].freeze
-  STOPPED = "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\n" \
+  # The same, for the report (support/slow_report.rb).
+  SLOW_REPORT = ["-r#{__dir__}/support/slow_report"].freeze
+  # A file of Pinky's that doesn't match the code.
+  OLD_SIGNATURES = "# Written by Pinky\nmodule Bank\nend\n"
+  STOPPED = "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract and no signatures.\n" \
             "Next: run pnk check again, and let it end.\n"
 
   # All at once, since they mostly wait. Each run waits a little longer after the code started.
@@ -167,10 +172,62 @@ class CheckInterruptedTest < Minitest::Test
 
       refute_nil status, "#{run}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
       assert_equal "INT", Signal.signame(status.termsig.to_i), "#{run}: #{status.inspect}\n#{out}"
-      assert_equal "The check was stopped with Ctrl-C after it ended, so it shows no report. It passed, and its contracts are up to date.\n" \
+      assert_equal "The check was stopped with Ctrl-C after it ended, so it shows no report. It passed, and its signatures and contracts are up to date.\n" \
                    "Next: run pnk check again to see the report.\n", out, run
       assert_equal ["bank.json", "shop.json"], contracts.sort, run
     end
+  end
+
+  # A check whose signatures were out of date writes them, and fails, so it writes no contract.
+  def test_ctrl_c_while_old_signatures_are_written_says_so
+    runs = Array.new(RUNS) do |run|
+      ["run #{run + 1}", Thread.new { check(nil, app: TWO, before: SLOW, env: { "SLOW_FOLDER" => "pinky" }, signatures: OLD_SIGNATURES, after: 0.3 * run, started: "writing") }]
+    end
+
+    runs.each do |run, running|
+      out, status, contracts, signatures = running.value
+
+      refute_nil status, "#{run}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      assert_equal "INT", Signal.signame(status.termsig.to_i), "#{run}: #{status.inspect}\n#{out}"
+      assert_equal "The check was stopped with Ctrl-C after it ended, so it shows no report. Its signatures didn't match the app's code, " \
+                   "so it brought them up to date. It wrote no contract.\nNext: run pnk check again to see the report.\n", out, run
+      assert_empty contracts, run
+      refute_equal OLD_SIGNATURES, signatures, run
+    end
+  end
+
+  def test_a_check_with_old_signatures_that_nobody_stops_writes_them_and_fails
+    out, status, contracts, signatures = check(nil, app: TWO, before: SLOW, env: { "SLOW_FOLDER" => "pinky" }, signatures: OLD_SIGNATURES)
+
+    assert_equal 1, status&.exitstatus, out
+    assert_includes out, "The signatures didn't match the app's code"
+    assert_empty contracts
+    refute_equal OLD_SIGNATURES, signatures
+  end
+
+  # The first line of the report is out by then.
+  def test_ctrl_c_while_the_report_prints_says_it_may_be_cut_short
+    first = check(nil, app: TWO, before: SLOW_REPORT).first.lines.first
+    runs = Array.new(RUNS) { |run| ["run #{run + 1}", Thread.new { check(nil, app: TWO, before: SLOW_REPORT, after: 0.3 * run, started: "printing") }] }
+
+    runs.each do |run, running|
+      out, status, contracts = running.value
+
+      refute_nil status, "#{run}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      assert_equal "INT", Signal.signame(status.termsig.to_i), "#{run}: #{status.inspect}\n#{out}"
+      assert_equal "#{first}The check was stopped with Ctrl-C while it showed the report, so the report may be cut short. " \
+                   "It passed, and its signatures and contracts are up to date.\nNext: run pnk check again to see the whole report.\n", out, run
+      assert_equal ["bank.json", "shop.json"], contracts.sort, run
+    end
+  end
+
+  def test_a_report_that_prints_slowly_and_nobody_stops_is_whole
+    out, status, contracts = check(nil, app: TWO, before: SLOW_REPORT)
+
+    assert_equal 0, status&.exitstatus, out
+    assert_operator out.lines.size, :>, 1, out
+    assert_includes out, "The check passed"
+    assert_equal ["bank.json", "shop.json"], contracts.sort
   end
 
   def test_a_check_that_writes_slowly_and_nobody_stops_passes
@@ -199,22 +256,28 @@ class CheckInterruptedTest < Minitest::Test
     assert_equal ["bank.json"], contracts
   end
 
-  # What it wrote, how it ended, or nil when it had to be killed, and its contract files. With `after`, a SIGINT that many
-  # seconds after the file `started` is there, and with `again` another one that many seconds later. `before` goes to Ruby
-  # before pnk.
-  def check(code, app: format(APP, code), before: [], after: nil, again: nil, started: "started")
+  # What it wrote, how it ended, or nil when it had to be killed, its contract files, and the text of sig/pinky/bank.rbs.
+  # With `after`, a SIGINT that many seconds after the file `started` is there, and with `again` another one that many
+  # seconds later. `before` goes to Ruby before pnk, and `signatures` is the first text of sig/pinky/bank.rbs.
+  def check(code, app: format(APP, code), before: [], env: {}, signatures: nil, after: nil, again: nil, started: "started")
     Dir.mktmpdir("pnk-interrupted") do |folder|
       File.write("#{folder}/app.rb", app)
+      if signatures
+        Dir.mkdir("#{folder}/sig")
+        Dir.mkdir("#{folder}/sig/pinky")
+        File.write("#{folder}/sig/pinky/bank.rbs", signatures)
+      end
       File.write("#{folder}/part.rb", "PART = 1 unless defined?(PART)\n")
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
-      Open3.popen2e({ "HOME" => folder }, PNK.first, *before, *PNK.drop(1), chdir: folder) do |input, output, running|
+      Open3.popen2e({ "HOME" => folder, **env }, PNK.first, *before, *PNK.drop(1), chdir: folder) do |input, output, running|
         input.close
         text = Thread.new { output.read }
         interrupt(running, "#{folder}/#{started}", after) if after
         interrupt(running, "#{folder}/#{started}", again) if again
         ended = running.join(LONGEST)
         Process.kill(:KILL, running.pid) unless ended
-        [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : []]
+        signed = File.read("#{folder}/sig/pinky/bank.rbs") if File.exist?("#{folder}/sig/pinky/bank.rbs")
+        [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : [], signed]
       end
     end
   end
