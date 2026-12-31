@@ -53,7 +53,7 @@ module Pinky
           raise NoAnswer.new("#{config} isn't named as a .cfg file.", "give it a name that ends in .cfg.") unless config.end_with?(".cfg")
           raise NoAnswer.new("There is no #{config}, with the values to try.", "write that file.") unless File.file?(config)
 
-          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, *(COVERAGE if coverage), "-metadir", scratch, "-config", File.expand_path(config)] }
+          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, *(coverage ? COVERAGE : []), "-metadir", scratch, "-config", File.expand_path(config)] }
           raise Messages::Unreadable unless done.out.valid_encoding?
 
           messages = Messages.new(done.out)

@@ -22,6 +22,7 @@ module Pinky
 
           def initialize(spec)
             @spec = spec
+            @reached = Hash.new.compare_by_identity
             @branches = BRANCHED.flat_map { |name| definition(name)&.then { |one| branches(one.body) } || [] }
           end
 
@@ -33,7 +34,7 @@ module Pinky
             last = messages.all.rindex { |message| message.code == COVERAGE_STARTS }
             raise NoAnswer.new("TLC didn't say how often each action ran.", "run this again. If it happens again, tell Pinky's maintainers.") unless last
 
-            ran = Hash.new(0)
+            ran = Hash.new(0) #: Hash[String, Integer] # escape: Steep has to be told what the counts are of.
             messages.all.drop(last).select { |message| message.code == COVERAGE_OF_NEXT }.each do |message|
               found = message.text.match(COVERED) or next
               name = named(found[1].to_s, found[3].to_s, (found[4] || found[2]).to_i)
@@ -44,7 +45,7 @@ module Pinky
 
           # The run that breaks a rule, as lines: each step with its action, and the variables that it changed.
           def run(messages)
-            before = {}
+            before = {} #: Hash[String, String] # escape: the same.
             messages.all.filter_map do |message|
               case message.code
               when STATE then step(message.lines.map(&:strip).reject(&:empty?), before)
@@ -78,7 +79,7 @@ module Pinky
           # directly or not. A definition that several actions call says nothing of which one ran, so it gives none.
           def named(definition, unit, line)
             if unit == @spec.name && BRANCHED.include?(definition)
-              branch = @branches.find { |one| one.line == line } || (@branches.one? && @branches.first)
+              branch = @branches.find { |one| one.line == line } || (@branches.first if @branches.one?)
               return branch && action(branch)
             end
 
@@ -88,11 +89,11 @@ module Pinky
 
           # Every definition that a branch calls, directly or not, as its module and its name.
           def reached(branch)
-            (@reached ||= {}.compare_by_identity)[branch] ||= begin
-              found = []
-              look = [[branch, @spec.root]]
+            @reached[branch] ||= begin
+              found = [] #: Array[[String, String]] # escape: Steep has to be told what an empty list is for.
+              look = [[branch, @spec.root]] #: Array[[Spec::Expression, Spec::Unit]] # escape: the same.
               until look.empty?
-                expression, unit = look.pop
+                expression, unit = look.pop || break
                 if expression.form == :call && (called = find(unit, expression.value.to_s)) && !found.include?([called.last.name, called.first.name])
                   found << [called.last.name, called.first.name]
                   look << [called.first.body, called.last]

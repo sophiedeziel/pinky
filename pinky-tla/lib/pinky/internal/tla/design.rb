@@ -29,6 +29,9 @@ module Pinky
         # What pnk spec found: exit code 0 or 1, what it says, and the text to save beside the spec.
         Result = Data.define(:exit_code, :lines, :next_step, :saved)
 
+        # What a saved result says besides its verdict.
+        Facts = Data.define(:steps, :states, :files, :revision)
+
         # `modules` are those of the app's code, which a spec connects to (TLA::Connection).
         def initialize(java, modules, timeout: TIMEOUT, revision: Build.revision)
           tools = Tools.new(java, library: LIBRARY)
@@ -62,10 +65,10 @@ module Pinky
           steps = allowed.bound
           within = steps ? ", within #{Search::Result.counted(steps, "step")}" : ""
           # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles.
-          eventually = steps ? allowed.eventually : []
+          eventually = steps ? allowed.eventually : Array.new
           bounded = run(config, eventually.any? ? allowed.without(eventually) : nil) { |file| @tlc.check(spec, config: file, timeout: @timeout, coverage: true) }
           states = TLC.states(bounded.messages)
-          saved = { steps:, states:, files:, revision: @revision }
+          saved = Facts.new(steps:, states:, files:, revision: @revision)
           return broken(spec, bounded, runs, within, saved) unless bounded.pass?
 
           never = runs.never_ran(bounded.messages)
@@ -78,7 +81,7 @@ module Pinky
 
           seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any?}."
           lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *uncounted]
-          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], **saved))
+          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved))
         end
 
         # TLC runs with the .cfg, or with this text in its place.
@@ -103,7 +106,7 @@ module Pinky
           rule = eventually.one? ? eventually.first.to_s : "one of #{eventually.join(", ")}"
           lines = ["#{spec}: #{rule} is broken, with every state: this run never gets there.", *runs.run(result.messages)]
           Result.new(exit_code: 1, lines:, next_step: "say in Spec which actions have to happen, with fairness, or change the design so that every run gets there, or change #{rule}. Then run pnk spec again.",
-                     saved: save(spec, 1, eventually, [], **saved))
+                     saved: save(spec, 1, eventually, [], saved))
         end
 
         def broken(spec, result, runs, within, saved)
@@ -112,7 +115,7 @@ module Pinky
           lines = ["#{spec}: #{said}", *runs.run(result.messages)]
           last = lines.reverse.lazy.filter_map { |line| line[/\A  \d+\. (\S+)\z/, 1] }.first
           change = last && last != "Init" ? "change #{last} so that it refuses this, or change #{rule}" : "correct Init or #{rule}"
-          Result.new(exit_code: 1, lines:, next_step: "#{change}. Then run pnk spec again.", saved: save(spec, 1, [rule], [], **saved))
+          Result.new(exit_code: 1, lines:, next_step: "#{change}. Then run pnk spec again.", saved: save(spec, 1, [rule], [], saved))
         end
 
         def never_ran(spec, config, never, within, saved)
@@ -120,7 +123,7 @@ module Pinky
           lines = ["#{spec}: no rule is broken#{within}, but #{names} never ran. Either the design never allows #{never.one? ? "it" : "them"}, " \
                    "or the values in #{config} never let #{never.one? ? "it" : "them"} run, or #{never.one? ? "it needs" : "they need"} more steps."]
           Result.new(exit_code: 1, lines:, next_step: "give #{names} values in #{config} with which #{never.one? ? "it" : "each"} can run, or more steps. If #{never.one? ? "it" : "one"} still never runs, correct the design.",
-                     saved: save(spec, 1, [], never, **saved))
+                     saved: save(spec, 1, [], never, saved))
         end
 
         # Which rule TLC found broken, by its own words.
@@ -138,8 +141,8 @@ module Pinky
                              "give TLC fewer values to try in #{config}, so that it can see every state.")
         end
 
-        def save(spec, exit_code, broken, never_ran, steps:, states:, files:, revision:)
-          Saved.text(spec, exit_code:, broken:, never_ran:, steps:, states:, files:, revision:)
+        def save(spec, exit_code, broken, never_ran, facts)
+          Saved.text(spec, exit_code:, broken:, never_ran:, steps: facts.steps, states: facts.states, files: facts.files, revision: facts.revision)
         end
 
         # The rules that the .cfg of each spec lists, for those that this one uses.

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 
 module Pinky
@@ -38,11 +39,13 @@ module Pinky
         def self.write(spec, text)
           file = file(spec)
           fresh = "#{file}.#{Process.pid}.new"
-          File.write(fresh, text)
-          File.rename(fresh, file)
+          begin
+            File.write(fresh, text)
+            File.rename(fresh, file)
+          ensure
+            FileUtils.rm_f(fresh)
+          end
           file
-        ensure
-          File.delete(fresh) if fresh && File.exist?(fresh)
         end
 
         # The state of what is saved for `spec`, for the Pinky with this revision.
@@ -57,7 +60,10 @@ module Pinky
           return without_revision(file, code, saved["pinky"]) unless revision && saved["pinky"]
           return state(:stale, code, "#{file} was checked with another build of Pinky (#{saved["pinky"]}).", "run pnk spec #{saved["spec"]} again.") if saved["pinky"] != revision
 
-          state(:current, code, *(not_passed(file, saved) unless code == 0))
+          return state(:current, code) if code == 0
+
+          problem, next_step = not_passed(file, saved)
+          state(:current, code, problem, next_step)
         end
 
         def self.state(state, exit_code, problem = nil, next_step = nil) = State.new(state:, exit_code:, problem:, next_step:)

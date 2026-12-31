@@ -29,6 +29,7 @@ module Pinky
 
         def initialize: (Java java, ?tools: Tools) -> void
         def check: (String spec, config: String, timeout: Integer | Float, ?coverage: bool) -> Result
+        def self.states: (Messages messages) -> Integer?
 
         private
 

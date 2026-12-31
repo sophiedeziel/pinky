@@ -68,7 +68,7 @@ module Pinky
               return if name == "FALSE"
 
               refuse(line, "CHECK_DEADLOCK #{name} would count an app that can stop as a mistake.", "write CHECK_DEADLOCK FALSE, as pnk export tla does.")
-            when *PROPERTIES then check_rule(name, line)
+            when "PROPERTY", "PROPERTIES" then check_rule(name, line)
             else
               refuse(line, "#{[keyword, name].join(" ").strip} would change what TLC checks, and only how much it tries may be said here. Such a line can hide a broken rule.",
                      "take it out of #{file}.")
@@ -119,7 +119,8 @@ module Pinky
           def number_given?(given)
             return given.value.is_a?(Integer) unless given.arrow
 
-            given.value.is_a?(Export::Values::Named) && @spec.root.definitions.find { |one| one.name == given.value.name }&.then { |one| one.parameters.empty? && number?(one.body, @spec.name) }
+            named = given.value.is_a?(Export::Values::Named) && @spec.root.definitions.find { |one| one.name == given.value.name }
+            named ? named.parameters.empty? && number?(named.body, @spec.name) : false
           end
 
           def value?(name) = @spec.root.definitions.any? { |one| one.name == name && one.parameters.empty? }
@@ -144,7 +145,10 @@ module Pinky
 
           def listed = @settings.rules.keys + @settings.said.filter_map { |keyword, name, _| name if PROPERTIES.include?(keyword) }
           def uses(name) = @items.find { |item| item.name == name }&.uses || []
-          def constraint = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") }&.at(1)
+          def constraint
+            found = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") } or return
+            found[1]
+          end
 
           def config(bound:, invariants:, properties:)
             kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) }
