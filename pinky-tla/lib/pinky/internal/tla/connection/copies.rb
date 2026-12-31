@@ -6,8 +6,9 @@ module Pinky
       class Connection
         # A definition of a module that has a spec, written out in another one, such as Passes_UseRides_allowed in Desk. A spec has that
         # when the other one had no spec yet when it was exported, or when the two use each other: TLA+ lets no two files do that. Each copy
-        # has to say what the original says in its own file, and with the same limits in the .cfg (RFC 0016, "Flows"). The calls of the two
-        # lists are another module's, and aren't copies.
+        # has to say what the original says in its own file, and with the same limits in the .cfg (RFC 0016, "Flows"). An action, such as a
+        # call of the two lists or half of a flow, isn't a copy: Calls and Halves judge it. Neither is a definition of a spec that uses the
+        # other one: it takes what that one says from there, and what a person writes beside it is the spec's own.
         class Copies
           LISTS = %w[Operations Environment].freeze
           LIMIT = /\ALimit_/
@@ -41,7 +42,8 @@ module Pinky
               calls = LISTS.flat_map { |list| actions(place.unit, list) }
               place.unit.definitions.each do |one|
                 home = @homes.find { |name| name != place.unit.name && one.name.start_with?("#{name}_") }
-                next if home.nil? || !@units.key?(home) || calls.include?(one.name) || one.name.end_with?(TRIED)
+                next if home.nil? || !@units.key?(home) || place.unit.instances.any? { |instance| instance.of == home }
+                next if calls.include?(one.name) || action?(one.body) || one.name.end_with?(TRIED)
 
                 found.concat(compare(place, one, @units.fetch(home), one.name.delete_prefix("#{home}_")))
               end
@@ -151,6 +153,11 @@ module Pinky
           def calls(expression)
             inner = (expression.parts + expression.definitions.map(&:body)).flat_map { |part| calls(part) }
             (expression.form == :call ? [expression.value.to_s, *inner] : inner).uniq
+          end
+
+          # Whether it says what happens to a variable, as an action does. What it calls is another definition.
+          def action?(expression)
+            %i[primed unchanged].include?(expression.form) || (expression.parts + expression.definitions.map(&:body)).any? { |part| action?(part) }
           end
 
           # The names of the actions that a list calls, also through a definition that only groups some of them.

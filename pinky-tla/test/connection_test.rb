@@ -91,8 +91,6 @@ class ConnectionTest < Minitest::Test
   OPEN_PART = "a part that wasn't followed"
   RIGHT = {
     HALF_THERE => [],
-    # A copy says what the spec of its module says, also when its layout and the names that it takes are other ones.
-    "a copy of a part, as its spec says it" => [["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, id) ==\n  /\\ not_found:: id \\in DOMAIN before\n  /\\ no_rides:: before[id].rides > 0\nSchedule(sailing_id) =="]],
     "a part that is given the id that a record of its own names" => [
       ["\nOperations ==", "Hold_named(sailing_id) ==\n  /\\ not_found:: sailing_id \\in DOMAIN sailing\n#{ASKS_AND_USES.gsub("pass_id", "sailing[sailing_id].pass_id")}  /\\ UNCHANGED <<sailing, passes_holder, crew_member>>\n\nOperations =="],
       ["\nEnvironment ==", "\n  \\/ \\E sailing_id \\in SailingIds_given : Hold_named(sailing_id)\nEnvironment =="]
@@ -291,8 +289,9 @@ class ConnectionTest < Minitest::Test
     "neighbours that leave their records alone" => [[["crew_member' = new_crew_member @@ crew_member", "crew_member' = crew_member"]], /Neighbours_change leaves out crew_member/],
     "neighbours that change what has a spec" => [[["      /\\ UNCHANGED <<sailing, passes_pass, passes_holder>>", "      /\\ passes_pass' = <<>>\n      /\\ UNCHANGED <<sailing, passes_holder>>"]], /Neighbours_change changes passes_pass, whose own spec says/],
     "neighbours that are silent about a variable" => [[["UNCHANGED <<sailing, passes_pass, passes_holder>>", "UNCHANGED <<sailing, passes_pass>>"]], /Neighbours_change doesn't say what happens to passes_holder/],
-    "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="]],
-                           /Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla/],
+    # A spec that uses Passes takes its parts from there. One of its own by that name is no copy, and Board may not use it.
+    "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="], ["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ Passes_UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'"]],
+                           /Board uses Passes!UseRide_after without its _allowed/],
     MORE_ABOUT_HOLDERS => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder/, ABOUT_HOLDERS],
     "a call that needs records given as empty" => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder.*which this spec doesn't have/],
     "a rule about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders == Passes!Holder_1\n====\n"]], /Holders reads Passes!holder, which this spec doesn't have, so it can't check it/]
