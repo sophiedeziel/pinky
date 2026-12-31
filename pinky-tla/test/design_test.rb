@@ -182,6 +182,50 @@ class DesignTest < Minitest::Test
     assert_match(/, and every state for Departs\.\z/, fair.lines.join)
   end
 
+  # A payment waits at most five times, and then nothing can settle it. With a bound of five steps, TLC finds no run that is stuck, since
+  # it never sees the end of the wait (RFC 0016). Without the bound, it does. Its twin can settle after any wait.
+  PAYMENTS = <<~'TLA'
+    ---- MODULE Payments ----
+    EXTENDS Integers, TLC
+    CONSTANTS PaymentIds, PaymentIds_elsewhere
+    ASSUME PaymentIds \cap PaymentIds_elsewhere = {}
+    VARIABLES payment
+    INSTANCE PaymentsRequirements
+    PaymentIds_given == DOMAIN payment \cup PaymentIds_elsewhere
+    Init == payment = <<>>
+    Authorize(payment_id) == payment' = payment @@ (payment_id :> [waited |-> 0, status |-> "pending"])
+    Wait(payment_id) ==
+      /\ not_found:: payment_id \in DOMAIN payment
+      /\ not_pending:: payment[payment_id].status = "pending"
+      /\ too_late:: payment[payment_id].waited < 5
+      /\ payment' = [payment EXCEPT ![payment_id].waited = @ + 1]
+    Settle(payment_id) ==
+      /\ not_found:: payment_id \in DOMAIN payment
+      /\ not_pending:: payment[payment_id].status = "pending"
+    LATE  /\ payment' = [payment EXCEPT ![payment_id].status = "settled"]
+    Operations ==
+      \/ \E payment_id \in PaymentIds \ DOMAIN payment : Authorize(payment_id)
+      \/ \E payment_id \in PaymentIds_given : Wait(payment_id)
+      \/ \E payment_id \in PaymentIds_given : Settle(payment_id)
+    Environment == FALSE
+    Next == Operations \/ Environment
+    Spec == Init /\ [][Next]_payment /\ WF_payment(Next)
+    Within_steps == TLCGet("level") <= 5
+    ====
+  TLA
+
+  def test_a_payment_that_is_stuck_after_five_steps_is_found
+    write("spec/PaymentsRequirements.tla", "---- MODULE PaymentsRequirements ----\nVARIABLES payment\n" \
+                                           "Settles == <>(\\E id \\in DOMAIN payment : payment[id].status = \"settled\")\n====\n")
+    write("spec/Payments.cfg", "SPECIFICATION Spec\nCONSTRAINT Within_steps\nCHECK_DEADLOCK FALSE\nPROPERTIES\n  Settles\nCONSTANTS\n  PaymentIds = {p1}\n  PaymentIds_elsewhere = {p0}\n")
+    spec = write("spec/Payments.tla", PAYMENTS.sub("LATE", "  /\\ too_late:: payment[payment_id].waited < 5\n"))
+    stuck = check(spec)
+
+    assert_equal 1, stuck.exit_code
+    assert_match(/: Settles is broken, with every state: this run never gets there\.\n  1\. Init\n.*  2\. Authorize\n.*  7\. Wait\n/m, stuck.lines.join("\n"))
+    assert_equal 0, check(write("spec/Payments.tla", PAYMENTS.sub("LATE", ""))).exit_code
+  end
+
   def test_a_text_that_tlc_counts_in_another_way_is_no_answer
     assert_no_answer(/Ferry\.tla:\d+: a text has U\+1F6A2\. TLC counts such a character in another way than Ruby.*A comment with quotes in it can cause this too\./) do
       check(ferry(more: "Ship == \"\u{1F6A2}\"\n"))
