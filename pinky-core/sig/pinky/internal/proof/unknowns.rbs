@@ -22,6 +22,7 @@ module Pinky
         def same_as: (Aggregate state, Array[Id] ids) -> Prover::Term::Application
         def in?: (Hash[Symbol, Integer] model, Aggregate state, Array[Id] ids) -> bool
         def unmade?: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> bool
+        def other_texts: (values values) -> Array[Prover::Term::Application]
         def short: (?Integer longest) -> Array[Prover::term]
         def unreal: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> Prover::Term::Application?
 
@@ -35,6 +36,9 @@ module Pinky
         def exact: (Integer number, Integer length) -> String?
         def other_text: (Integer number, Integer length, Array[Symbol] names, Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> String?
         def kinds: (Integer length, Integer number) -> Array[Enumerator::Lazy[String, void]]
+        def whole: (Integer length, Integer number) -> Array[Enumerator::Lazy[String, void]]
+        def blank: (Integer length, Integer left) -> Enumerator::Lazy[String, void]
+        def wide: (Integer length) -> Enumerator::Lazy[String, void]
         def about?: (Prover::term term, Symbol name) -> bool
         # escape: a term is a number or a truth, and which one its function says, which Steep doesn't follow.
         def value: (Prover::term term, Hash[Symbol, Integer] values) -> untyped
