@@ -113,6 +113,7 @@ class ExportCirclesTest < Minitest::Test
     # Which values each spec tries is its own.
     tried = File.read(path("spec/Desk.tla"))
     write("spec/Desk.tla", tried.sub(/^(Passes_Pass_rides_tried == )\{.*\}$/, '\1{7}').tap { |changed| refute_equal tried, changed })
+    write("spec/Passes.tla", File.read(path("spec/Passes.tla")).sub(/^Init ==/, "Pass_rides_tried == {0, 1}\n\nInit =="))
 
     assert_nil connection("Desk", RICH).check(path("spec"))
     # Desk's copy runs with the small number of its own .cfg, and Passes with its own.
