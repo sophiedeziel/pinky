@@ -91,7 +91,8 @@ module Pinky
       end
 
       # What the block gives, then the first file that was read while it ran the app's code, or nil, and whether what a check
-      # stands on changed. Whoever follows the app's code has no answer in either case, and `disturbed` says why.
+      # stands on changed, or may have: code that was stopped twice can leave anything behind (TimeLimit). Whoever follows the
+      # app's code has no answer in either case, and `disturbed` says why.
       def self.noting_changes
         read = none_read
         # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
@@ -108,11 +109,13 @@ module Pinky
         end
         # A compiled extension is read without being compiled here.
         read.merge($LOADED_FEATURES - loaded)
-        [result, read.first&.then { |file| Layout.utf8(file) }, changed]
+        [result, read.first&.then { |file| Layout.utf8(file) }, changed || Prover::TimeLimit.stopped_again?]
       end
 
-      # Why there is no answer after `file` was read, or with nil after Integer or String changed.
+      # Why there is no answer after `file` was read, or with nil after code was stopped twice, or Integer or String changed.
       def self.disturbed(file)
+        return cut_short if file.nil? && Prover::TimeLimit.stopped_again?
+
         reason = if file
                    "it read #{file} while it ran, so part of it was made without that file"
                  else
@@ -125,6 +128,13 @@ module Pinky
                       "make that change where the app loads its code, so that production has it too"
                     end
         Levels::Unsteady.new(reason:, next_step:)
+      end
+
+      def self.cut_short
+        Levels::Unsteady.new(reason: "code that ran out of time had to be stopped more than once, so its cleanup may have been cut " \
+                                     "short, and what that left behind can change any answer",
+                             next_step: "make decide, evolve, guards and rules end for every value, also one that a guard keeps out, " \
+                                        "with no long cleanup and without rescuing Interrupt")
       end
 
       # The files that the check read. A method, so that the variable it starts has its type.
@@ -162,7 +172,7 @@ module Pinky
         end
         [Prover::Exploration.refusal, *types]
       end
-      private_class_method :attempt, :none_read, :stood_on
+      private_class_method :attempt, :none_read, :stood_on, :cut_short
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.

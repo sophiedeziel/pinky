@@ -256,6 +256,20 @@ search:
 A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
 bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
 
+### Code that had to be stopped more than once
+
+Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that is still
+running 10 seconds after its stop, such as a long cleanup, is stopped again. That may cut the cleanup short, and what is
+left behind, such as a global that wasn't put back, can change every answer after it. So the check then gives no answer:
+exit code 2, or 1 when a run broke a rule, and no contract is written.
+
+**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out. Keep
+cleanup short, and don't rescue `Interrupt`.
+
+**What this doesn't see:** code that is stopped only once can leave something behind too, for example when the stop comes
+in the middle of its cleanup. The check still answers then, and can pass an app that breaks a rule
+([#398](https://github.com/sophiedeziel/pinky/issues/398)).
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
