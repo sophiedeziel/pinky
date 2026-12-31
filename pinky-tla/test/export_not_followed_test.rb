@@ -121,6 +121,30 @@ class ExportNotFollowedTest < Minitest::Test
     assert_gap(/it is about states that can be in 6561 combinations of statuses, and at most 1000 are followed\z/, too_many)
   end
 
+  # A status is no unknown, and each combination of them is walked apart. A rule that keeps one between calls answered for
+  # all the others, with no gap (#356). Each case has a twin that keeps something too, but whose answer doesn't depend on it.
+  def test_a_rule_that_keeps_a_status_between_calls_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
+    flows = lambda do |rule|
+      flow = "KEPT = []\n    class WeighTwo < Pinky::Flow; part Weigh, box_id: :a_id; part Weigh, box_id: :b_id; " \
+             "ensures('it holds') { |_, after, _| #{rule} }; end\n    exposes :pack, :weigh, :weigh_two"
+      boxes({ "    evolve do" => "#{machine}    evolve do", "exposes :pack, :weigh" => flow })
+    end
+    kept_box, its_twin = flows.call("(KEPT << after.a)[0].status == :old"), flows.call("KEPT << after.a; after.a.status == :old")
+    first_call, its_twin_too = flows.call("(KEPT << 1).size == 1 ? after.a.status == :new : true"), flows.call("KEPT << 1; after.a.status == :new")
+
+    assert_gap(/it keeps an unknown value after its path has ended\z/, kept_box)
+    # Not even for the statuses of the first call: those answered for the later calls too.
+    assert_match(/\A[^\n]*\n\s*\/\\ NotFollowed\("app\/boxes\.rb:\d+", TRUE\)\z/, definition(kept_box, "WeighTwo_ensures"))
+    assert_gap(/it doesn't do the same thing each time it runs\z/, first_call)
+    assert_match(/NotFollowed\("app/, definition(first_call, "WeighTwo_ensures"))
+    assert_empty its_twin.gaps
+    assert_match(/box_after\[a_id\]\.status = "old"$/, definition(its_twin, "WeighTwo_ensures"))
+    assert_empty its_twin_too.gaps
+    assert_match(/box_after\[a_id\]\.status = "new"$/, definition(its_twin_too, "WeighTwo_ensures"))
+    assert_checked kept_box, first_call, its_twin, its_twin_too
+  end
+
   # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   def test_an_effect_is_any_value_that_keeps_the_rules
     wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })

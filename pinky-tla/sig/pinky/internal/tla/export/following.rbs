@@ -55,7 +55,8 @@ module Pinky
           def aggregate: () -> kind?
           # escape: what stands for a value has the methods of an Integer, a String or an Id, as the app's code expects.
           def within?: (Hash[Symbol, untyped] values) -> bool
-          def make: (Hash[Symbol, top] values, Symbol? status) -> Value
+          def make: (Hash[Symbol, top] values, Symbol? status, ?(^() -> void)? seen) -> Value
+          def self.noting: (kind aggregate, Value state, (^() -> void)? seen) -> Value
         end
 
         module Tree
@@ -109,7 +110,9 @@ module Pinky
           def too_many: (Array[Subject] subjects, String place) -> Prover::NoTranslation?
           def combine: (Array[statuses] lists) -> Array[statuses]
           # escape: as for follow.
-          def explore: (Array[Subject] subjects, Array[Proof::Limited] unknowns, Array[statuses] combinations, bool limited) { (*untyped) -> top } -> Array[Array[Prover::Path]]
+          def explore: (Array[Subject] subjects, Array[Proof::Limited] unknowns, Array[statuses] combinations, bool limited, String place, ^(untyped) -> tree result) { (*untyped) -> top } -> Array[Array[Prover::Path]]
+          # escape: as for follow.
+          def changing: (Array[Prover::Path] paths, Array[bool] read, Integer count, String place, ^(untyped) -> tree result) -> Prover::Path?
           # escape: as for follow.
           def grow: (Array[Prover::Path] paths, Integer depth, String place, ^(untyped) -> tree result) -> tree
                   # escape: as for follow.

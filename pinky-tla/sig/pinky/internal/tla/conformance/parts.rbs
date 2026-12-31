@@ -3,7 +3,6 @@ module Pinky
     module TLA
       module Conformance
         class Parts
-          FLOW: String
           NAMED: Regexp
 
           @spec: Spec
@@ -35,6 +34,7 @@ module Pinky
           def links: () -> Hash[singleton(Operation), Slice::Link]
           def flow: (Connection::Calls::Asked branch, Hash[String, Calls::Row] parts) -> Calls::Row?
           def half: (Connection::Calls::Named named, Hash[String, Calls::Row] parts) -> Calls::Row
+          def whole: (String name, singleton(Pinky::Flow) flow, Hash[String, Calls::Row] parts, ?String? left) -> Calls::Row
         end
       end
     end
