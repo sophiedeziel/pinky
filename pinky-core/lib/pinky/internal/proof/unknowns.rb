@@ -200,13 +200,13 @@ module Pinky
         # number says blank, of spaces that `strip` leaves after a NUL, which it takes, or of one blank character and then
         # another, without a NUL or with one. Those after a NUL come first when the number leaves 1, which asks for them.
         # The texts of one kind answer alike to all but which known ones they are. Those come first, as the ones a person
-        # is likely to meet. Then, for each kind but the letters, every text of it (#196): a code that lists every text of
-        # the first ones still gets one of these.
+        # is likely to meet. Of one character, they are every text of each kind but the letters. Of more, every text of each
+        # kind but the letters comes after them (#196): a code that lists every text of the first ones still gets another.
         def kinds(length, number)
           blank = [SPACE, [NUL]]
           other = [LETTERS, WIDE_SPACE]
           made = (number.negative? ? blank + other : other + blank).map { |characters| characters.lazy.map { |character| character * length } }
-          return made + whole(length, number) if length < 2
+          return made if length < 2
 
           between = WIDE_SPACE.lazy.map { |character| NUL + character * (length - 1) }
           mixed = [SPACE.permutation(2).to_a, SPACE.product([NUL]) + [NUL].product(SPACE)].map do |pairs|
