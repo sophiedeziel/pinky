@@ -33,7 +33,7 @@ module Pinky
             def list(_kind) = raise(ArgumentError, "a flow goes over no records")
 
             def append(id, events)
-              @states[id] = id.kind.evolve.fold(events, from: @states[id])
+              @states[id] = id.kind.evolve.fold(events, from: @states[id]) || raise(ArgumentError, "#{id} has no state")
               @written |= [id]
             end
 
@@ -41,7 +41,7 @@ module Pinky
           end
 
           # `kinds` has the aggregate of each variable of the spec, and `starts` the aggregates that the module's start states have records of.
-          def initialize(spec, kinds, flow, definition, tries, starts: kinds.values.uniq)
+          def initialize(spec, kinds, flow, definition, tries, starts: kinds.values.compact.uniq)
             @root = spec.root
             @kinds = kinds
             @flow = flow
@@ -122,7 +122,7 @@ module Pinky
               plain = name.sub(/__\d+\z/, "").to_sym
               [name, played.values.fetch(plain) { fresh.fetch(plain) { raise NoAnswer.new("#{@root.name}.tla:#{@definition.line}: #{@definition.name} takes #{name}, which no call of #{@flow} gives.", "take only the flow's input, and the ids that its parts create.") } }]
             end
-            absent = [*played.values.values, *fresh.values].grep(Id).reject { |id| system.key?(id) }.uniq
+            absent = [*played.values.values.filter_map { |value| value if value.is_a?(Id) }, *fresh.values].reject { |id| system.key?(id) }.uniq
             was = @text.modules.flat_map { |unit| unit.variables.keys }.uniq.to_h { |name| [name, store(@kinds[name], system, absent)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused
@@ -139,7 +139,7 @@ module Pinky
 
           # Every record of the kind, and nothing for the ids that the call gives and no record has.
           def store(kind, system, absent)
-            records = kind ? system.select { |id, _| id.kind == kind }.transform_values { |state| Said.record(state) } : {}
+            records = system.select { |id, _| kind && id.kind == kind }.transform_values { |state| Said.record(state) }
             Evaluator::Store.new(records, missing: kind ? absent : [])
           end
 

@@ -49,6 +49,8 @@ module Pinky
             @reached = reached
             @search = search
             @most = most
+            # escape: an empty hash doesn't say what it will hold.
+            @starts = {} #: Hash[Array[kind], Array[Start]]
           end
 
           # Gives the block each Try, and returns the Bound. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
@@ -82,7 +84,8 @@ module Pinky
               start = starts.fetch(at)
               place -= ends.fetch(at - 1) unless at.zero?
               # The last field varies fastest.
-              values = fields.zip(given.fetch(at)).reverse.map { |field, list| place, chosen = place.divmod(list.size); [field.name, list.fetch(chosen)] }.reverse.to_h
+              lists = given.fetch(at)
+              values = fields.each_index.reverse_each.map { |one| lists.fetch(one).then { |list| place, chosen = place.divmod(list.size); [fields.fetch(one).name, list.fetch(chosen)] } }.reverse.to_h
               steps = start.steps
               yield Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)]))
             end
@@ -92,7 +95,7 @@ module Pinky
 
           # Where whole flows start, one set for each module: every state of the store that the search reached, then states made from the
           # rules, with one record of each of `kinds`. Only the code's own rules limit those: a requirement of the spec never does (RFC 0016).
-          def starts_of(kinds) = (@starts ||= {})[kinds] ||= [*@reached.systems.map { |steps, system| Start.new(system:, steps:) }, *made(kinds)].freeze
+          def starts_of(kinds) = @starts[kinds] ||= [*@reached.systems.map { |steps, system| Start.new(system:, steps:) }, *made(kinds)].freeze
 
           # Each record of this kind that the search reached, with `own` wherever it holds its own id.
           def states(kind, own) = starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
@@ -111,13 +114,15 @@ module Pinky
           # machine. Each has its own id, and an id field gets one of them or an id that is in no record. Those that break a rule of their aggregate are left out.
           def made(kinds)
             ids = kinds.each_with_index.to_h { |kind, at| [kind, Run.made(kind, at + 1)] }
-            lists = kinds.map { |kind| [*kind.fields.map { |field| field.type == Id ? [*ids.values, Run.missing(Aggregate)] : @search.bounds.tries(field) }, kind.machine&.statuses || [nil]] }
-            total = lists.flatten(1).reduce(1) { |all, values| all * values.size }
+            lists = kinds.map { |kind| kind.fields.map { |field| field.type == Id ? [*ids.values, Run.missing(Aggregate)] : @search.bounds.tries(field) } }
+            statuses = kinds.map { |kind| kind.machine&.statuses || [nil] }
+            total = [*lists.flat_map { |fields| fields.map(&:size) }, *statuses.map(&:size)].reduce(1) { |all, size| all * size }
             places = total > MADE ? Search::Inputs.places(total, MADE) : (0...total)
             places.filter_map do |place|
               system = kinds.each_with_index.to_h do |kind, at|
-                values = lists.fetch(at).reverse.map { |list| place, chosen = place.divmod(list.size); list.fetch(chosen) }.reverse
-                [ids.fetch(kind), Proof.state(kind, kind.fields.map(&:name).zip(values).to_h, values.last)]
+                place, chosen = place.divmod(statuses.fetch(at).size)
+                values = lists.fetch(at).map { |list| place, one = place.divmod(list.size); list.fetch(one) }
+                [ids.fetch(kind), Proof.state(kind, kind.fields.map(&:name).zip(values).to_h, statuses.fetch(at).fetch(chosen))]
               end
               system if system.all? { |_, state| Proof::Assumed.new(rules: state.class.invariants, left_out: {}).really_allow?(state) }
             end.uniq.map { |system| Start.new(system: system.freeze, steps: nil) }
