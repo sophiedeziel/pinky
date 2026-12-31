@@ -23,6 +23,7 @@ module Pinky
             @branches = branches
             @any = any
             @bounds = bounds
+            @fewer = []
             # At most two ids of each kind. A kind that `trim` gives fewer ids loses the others from the values after it.
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, (1..[bounds.per_kind, 2].min).map { |number| Config.id(kind, number) }] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
@@ -31,7 +32,6 @@ module Pinky
             @elsewhere = borrowed.to_h { |one| [one.name, one.left(@values.fetch(one.name)) + (one.values - @values.fetch(one.name)).select { |value| one.type == "AnyId" && value }.flat_map(&:missed)] }
             @chooser = chooser
             @left_out = []
-            @fewer = []
             @tried = {}
             @few = {}
             take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
