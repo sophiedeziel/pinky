@@ -196,6 +196,22 @@ class ExportNotFollowedTest < Minitest::Test
     Object.__send__(:remove_const, :MOST_WEIGHT) if Object.const_defined?(:MOST_WEIGHT)
   end
 
+  # What the stopped code left behind can change what the spec says. An export stops no code itself, so this is a check before
+  # it in the same process.
+  def test_there_is_no_export_after_code_had_to_be_stopped_twice
+    limit = Pinky::Internal::Prover::TimeLimit
+    limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.05).run do
+      loop { nil }
+    rescue Interrupt
+      loop { nil }
+    end
+
+    assert_predicate limit, :stopped_again?
+    assert_no_answer(/no export of Boxes::Box: code that ran out of time had to be stopped more than once.*\nNext: make decide/m) { boxes }
+  ensure
+    limit.instance_variable_set(:@stopped_again, false)
+  end
+
   def test_an_aggregate_with_its_own_way_of_making_one_is_not_followed
     own = boxes({ "    evolve do" => "    def initialize(**) = super\n    evolve do" })
 

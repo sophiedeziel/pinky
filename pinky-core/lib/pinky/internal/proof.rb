@@ -91,7 +91,8 @@ module Pinky
       end
 
       # What the block gives, then the first file that was read while it ran the app's code, or nil, and whether what a check
-      # stands on changed, or may have: code that was stopped twice can leave anything behind (TimeLimit). Whoever follows the app's code has no answer in either case, and `disturbed` says why.
+      # stands on changed, or may have: code that was stopped twice can leave anything behind (TimeLimit). Whoever follows the
+      # app's code has no answer in either case, and `disturbed` says why.
       def self.noting_changes
         read = none_read
         # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
