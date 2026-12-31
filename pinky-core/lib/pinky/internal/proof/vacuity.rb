@@ -370,13 +370,12 @@ module Pinky
         # The statuses before and after that a step of the operation can have (#195). It starts only in a status where one
         # of its events may happen, and each event that decide gives moves the status by the machine's line: a pair that
         # no step makes can't break a postcondition. A step that changes may decide no event, and one that creates at
-        # least one. An operation that reads, or that no status lets in, keeps every pair, as do statuses without a machine.
+        # least one. An operation that emits nothing, as one that reads, keeps every pair, as does an aggregate without a machine.
         def pairs(operation)
           aggregate = operation.aggregate
           creates = operation.verb == :creates
           every = (creates ? [nil] : statuses(aggregate)).product(statuses(aggregate))
-          machine = aggregate.machine
-          return every if operation.verb == :reads || machine.nil? || machine.statuses.empty?
+          machine = aggregate.machine or return every
 
           events = operation.emits
           made = (creates ? [nil] : machine.statuses_for(events)).flat_map do |from|
