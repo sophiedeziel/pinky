@@ -73,7 +73,9 @@ module Pinky
 
             there = @expansion.inside(as_used(place.unit, theirs), place)
             taken = ->(definition) { definition.parameters.each_with_index.to_h { |parameter, at| [parameter, @expansion.number(:taken, at)] } }
-            same = @expansion.of(copy.body, place.with(names: taken.call(copy))) == @expansion.of(original.body, there.with(names: taken.call(original)))
+            ours = @expansion.of(copy.body, place.with(names: taken.call(copy)))
+            its = @expansion.of(original.body, there.with(names: taken.call(original)))
+            same = ours == its
             return [[unit, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{name}, and says something else than #{theirs.name}.tla: make the two the same"]] unless same
 
             limits(place.unit, copy, theirs, original)

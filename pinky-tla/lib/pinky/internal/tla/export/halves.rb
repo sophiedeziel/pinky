@@ -273,7 +273,6 @@ module Pinky
             written = texts.flat_map { |action, branch| [action, "Branch_#{action[/^Half_(\w+)/, 1]} ==\n  #{branch.gsub("\n", "\n  ")}"] }
             sets = [*scope.any, *Writer.given(scope), *scope.numbers.definitions].map { |one| "Half_#{one}" }
             text = "---- MODULE #{NAME} ----\nEXTENDS #{@root.name}\n\n#{[*scope.assumptions, *written, *sets, *scope.definitions].join("\n\n")}\n====\n"
-            File.write("/tmp/pinky-186b-halves.tla", text) if ENV["DUMP"]
             beside.read([NAME], { NAME => text }) { |path| @reader.read(path) }.fetch(NAME).root.then do |unit|
               @assumptions = unit.assumptions
               unit.definitions.to_h { |one| [one.name, one] }.tap { |read| @named = read.transform_keys { |name| name.delete_prefix("Half_") } }

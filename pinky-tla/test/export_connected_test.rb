@@ -7,18 +7,19 @@ require_relative "support/connected"
 class ExportConnectedTest < Minitest::Test
   include Connected
 
-  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Nothing would compare the two in Mall.
+  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Mall compares the two.
   def test_a_used_spec_that_was_exported_too_early
     real_java
     mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit")
 
-    assert_empty mall.uses
-    assert_match(%r{\ANOT CONNECTED to spec/Desk\.tla, spec/Passes\.tla: spec/Desk\.tla has its own copy of what it needs from Passes, and doesn't use spec/Passes\.tla\.}, mall.notes.first)
-    assert_match(/To connect them, export Desk again/, mall.notes.first)
-    refute_match(/INSTANCE/, mall.tla)
+    assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
     assert_nil check(mall, steps: 3)
-    # What the note says to do connects them.
-    assert_equal %w[spec/Desk.tla spec/Passes.tla], exports("Passes::Pass", "Desk::Till", "Mall::Visit").uses
+    # The same, with Desk's copy changed by hand.
+    edits = { "Desk.tla" => { "before[pass_id].rides > 0" => "before[pass_id].rides >= 0" } }
+    FileUtils.rm_rf(path("spec"))
+    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", "Passes::Pass", "Mall::Visit", edits:) }
+
+    assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
   end
 
   def test_a_spec_that_uses_one_which_uses_a_third
