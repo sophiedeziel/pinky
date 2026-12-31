@@ -62,19 +62,19 @@ You now have `pnk`, Pinky's command. Create an app named `todo`:
 bundle exec pnk new todo
 ```
 
+It also installs the app's gems, from the app's own `Gemfile`:
+
 ```text
 Created todo, with one module: todo/app/passes.rb.
-Next: cd todo, then bundle install, then bundle exec rake test.
+Installing its gems, with bundle install.
+Installed the gems of todo.
+Next: cd todo, then bundle exec rake test.
 ```
 
-Do what `Next:` says. The app has a `Gemfile` of its own, so it needs its own `bundle install`:
+Do what `Next:` says:
 
 ```sh
 cd todo
-```
-
-```sh
-bundle install
 ```
 
 ```sh

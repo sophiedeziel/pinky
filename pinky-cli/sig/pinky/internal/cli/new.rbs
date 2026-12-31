@@ -7,6 +7,8 @@ module Pinky
 
         def self.run: (Array[String] arguments) -> void
         private def self.create: (String name) -> void
+        private def self.install: (String name) -> void
+        private def self.outside_bundler: [T] () { () -> T } -> T
         private def self.gemfile: () -> String
       end
     end

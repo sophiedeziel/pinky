@@ -1,0 +1,5 @@
+# The one method of Bundler that pnk new calls, when bundle exec has loaded it. RBS has no signatures for Bundler, and an app's
+# type checker doesn't load a folder of a gem that starts with _, so an app that has its own never meets this one.
+module Bundler
+  def self.with_original_env: [T] () { () -> T } -> T
+end

@@ -155,9 +155,9 @@ end
 something sets it, a call uses 5 rides of a pass that has 1, and it raises `Pinky::Violation`. The clock, a random number, a
 file or an environment variable do the same. Pass such a value as an input instead: the search and the proof then try it.
 
-**The search can miss code that changes its answer.** It usually makes the same call on the same aggregate only once, and
-keeps what it gave. A guard that says no the first time and yes the second looks right to it, and lets the call through in
-production.
+**The search can miss code that changes its answer.** It usually plays the same input on an aggregate in the same state only
+once, and keeps what it gave. A guard that refuses such a call the first time and accepts it the second looks right to it. In
+production the guard lets the second call through, and the rule raises `Pinky::Violation`.
 
 ## Read more
 
