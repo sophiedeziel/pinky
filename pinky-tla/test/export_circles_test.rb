@@ -96,7 +96,7 @@ class ExportCirclesTest < Minitest::Test
     cfg = File.read(path("spec/Passes.cfg"))
     write("spec/Passes.cfg", cfg.sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4").tap { |changed| refute_equal cfg, changed })
 
-    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and spec/Desk\.cfg puts 3 in the place of Limit_80 for it, where spec/Passes\.cfg puts 4 for Passes}) do
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and \S*spec/Desk\.cfg puts 3 in the place of Limit_80 for it, where \S*spec/Passes\.cfg puts 4 for Passes}) do
       connection("Desk", RICH).check(path("spec"))
     end
     write("spec/Desk.cfg", File.read(path("spec/Desk.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
