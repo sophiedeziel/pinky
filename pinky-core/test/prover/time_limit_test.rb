@@ -21,7 +21,17 @@ class TimeLimitTest < Minitest::Test
     assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
   end
 
-  def ruby(code) = Open3.capture3(RbConfig.ruby, "-W0", "-I", LIB, "-e", code)
+  # What a Ruby of its own wrote and how it ended, with nil for one that was still running after `longest` seconds, and was
+  # killed: a time limit that never ends the code must fail a test, and not hang the tests.
+  def ruby(code, longest: 60)
+    Open3.popen3(RbConfig.ruby, "-W0", "-I", LIB, "-e", code, pgroup: true) do |input, out, err, running|
+      input.close
+      said = [Thread.new { out.read }, Thread.new { err.read }]
+      ended = running.join(longest)
+      Process.kill(:KILL, -running.pid) unless ended
+      [*said.map(&:value), (running.value if ended)]
+    end
+  end
 
   def test_an_answer_in_time_is_given_and_leaves_no_hook_on
     assert_equal [:some], limit(600).run { Exploration.paths(:a) { :some } }.map { |path| path.outcome.value }
@@ -41,21 +51,31 @@ class TimeLimitTest < Minitest::Test
     $changed = nil
   end
 
+  # In a Ruby of its own: a limit that didn't end the code would hang the tests, or end them.
   def test_code_that_doesnt_end_in_time_gives_no_answer_and_leaves_no_child
-    { "a loop" => -> { nil while true },
-      "a sleep" => -> { sleep },
-      "a loop that rescues every error" => -> { loop { begin; nil while true; rescue Exception; nil; end } },
-      "the stop held back" => -> { Thread.handle_interrupt(Object => :never) { nil while true } },
-      "a long cleanup" => -> { begin; nil while true; ensure; sleep 30; end },
-      "a walk" => -> { Exploration.paths(:a) { nil while true } },
-      "a walk that raises and rescues" => -> { Exploration.paths(:a) { loop { raise ArgumentError rescue nil } } } }.each do |kind, code|
-      from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    kinds = {
+      "a loop" => "nil while true",
+      "a sleep" => "sleep",
+      "a loop that rescues every error" => "loop { begin; nil while true; rescue Exception; nil; end }",
+      "the stop held back" => "Thread.handle_interrupt(Object => :never) { nil while true }",
+      "a long cleanup" => "begin; nil while true; ensure; sleep 30; end",
+      "a walk" => "Exploration.paths(:a) { nil while true }",
+      "a walk that raises and rescues" => "Exploration.paths(:a) { loop { raise ArgumentError rescue nil } }"
+    }
+    out, err, status = ruby(<<~RUBY)
+      require "pinky/internal/proof"
+      include Pinky::Internal::Prover
+      { #{kinds.map { |kind, code| "#{kind.inspect} => -> { #{code} }" }.join(", ")} }.each do |kind, code|
+        from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        answer = TimeLimit.new(from + 0.2).run(&code)
+        took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - from
+        child = begin; Process.wait(-1, Process::WNOHANG); "a child"; rescue Errno::ECHILD; "no child"; end
+        puts "\#{kind}: \#{answer.inspect}, \#{took < 5 ? "in time" : "late"}, \#{child}, \#{ObjectSpace.each_object(TracePoint).count(&:enabled?)} hooks"
+      end
+    RUBY
 
-      assert_nil limit(0.2).run(&code), kind
-      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - from, :<, 5, kind
-      assert_no_child
-      assert_equal 0, hooks_on, kind
-    end
+    assert status&.success?, err
+    assert_equal kinds.keys.map { |kind| "#{kind}: nil, in time, no child, 0 hooks" }, out.lines(chomp: true)
   end
 
   def test_an_error_of_the_code_is_raised_here
@@ -98,7 +118,7 @@ class TimeLimitTest < Minitest::Test
       }
     RUBY
 
-    assert status.success?, err
+    assert status&.success?, err
     assert out.b.end_with?("fake:real\n"), out.inspect
   end
 
@@ -145,7 +165,7 @@ class TimeLimitTest < Minitest::Test
       Process.kill(:KILL, child) unless gone
     RUBY
 
-    assert status.success?, err
+    assert status&.success?, err
     assert_equal "gone\n", out
   end
 
@@ -166,7 +186,7 @@ class TimeLimitTest < Minitest::Test
       puts limit.interrupted?
     RUBY
 
-    assert status.success?, err
+    assert status&.success?, err
     assert_equal "interrupted\nno child is left\ntrue\n", out
   end
 
@@ -185,14 +205,14 @@ class TimeLimitTest < Minitest::Test
       puts "went on"
     RUBY
 
-    assert_equal 2, status.exitstatus, err
+    assert_equal 2, status&.exitstatus, err
     assert_equal ":quick\n", out
     assert_match(/\ANo answer: the app's code at -e:\d+:in .* ran out of time, and this Ruby has no fork.*\nNext: /m, err)
   end
 
   # A busy machine may let the time run out before the timer starts: it still ends the check, and doesn't wait for ever.
   def test_without_fork_a_time_that_ran_out_before_the_timer_started_still_ends_the_check
-    _, err, status = Timeout.timeout(60) { ruby(<<~RUBY) }
+    _, err, status = ruby(<<~RUBY)
       Process.singleton_class.send(:undef_method, :fork)
       require "pinky/internal/proof"
       limit = Pinky::Internal::Prover::TimeLimit
@@ -200,7 +220,7 @@ class TimeLimitTest < Minitest::Test
       limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01).run { nil while true }
     RUBY
 
-    assert_equal 2, status.exitstatus, err
+    assert_equal 2, status&.exitstatus, err
   end
 
   # Ctrl-C stops a walk in this process from another thread, as `interrupt` does, once its code is reached. What the code says
@@ -265,7 +285,7 @@ class TimeLimitTest < Minitest::Test
       sleep
     RUBY
 
-    assert_equal 7, status.exitstatus, err
+    assert_equal 7, status&.exitstatus, err
   end
 
   def test_a_thread_error_of_the_block_doesnt_run_it_again
