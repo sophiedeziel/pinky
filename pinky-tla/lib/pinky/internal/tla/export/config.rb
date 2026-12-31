@@ -23,7 +23,7 @@ module Pinky
             @branches = branches
             @any = any
             @bounds = bounds
-            # At most two ids of each kind, and never one that the .cfg doesn't declare.
+            # At most two ids of each kind. A kind that `trim` gives fewer ids loses the others from the values after it.
             chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, (1..[bounds.per_kind, 2].min).map { |number| Config.id(kind, number) }] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
             borrowed = scope.used.each_value.flat_map(&:borrowed)
@@ -36,6 +36,8 @@ module Pinky
             @few = {}
             take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
             trim
+            # So no value names an id that the .cfg doesn't declare.
+            @values.transform_values! { |values| declared(values) } if @fewer.any?
           end
 
           # Definitions for the values that a .cfg can't hold: a number below 0, and a text with other characters.
@@ -148,7 +150,7 @@ module Pinky
 
           # Without the ids of what this spec has no records of, or fewer of.
           def declared(values)
-            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..@bounds.per_kind).map { |number| Config.id(kind, number) }] }]
+            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..per_kind(kind)).map { |number| Config.id(kind, number) }] }]
             kept = values.reject { |one| one.value.is_a?(Values::Named) && !known.include?(one.value.name) }
             kept.empty? ? [Values::Value.new(value: Values::Named.new(name: Values::OTHER), rank: 0)] : kept
           end
