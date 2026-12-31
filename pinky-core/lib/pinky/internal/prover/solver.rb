@@ -60,6 +60,9 @@ module Pinky
           @about = nil
         end
 
+        # The first failure that another run may not have, from a walk in a child process (TimeLimit).
+        def noting(unsteady) = @unsteady ||= unsteady
+
         # A walk that stopped, or one that was never started. What comes after wasn't followed (#236).
         def stopped(path) = (@stops << [@about, path] unless @unnoted)
 
@@ -157,7 +160,10 @@ module Pinky
           raise SolverFault, "it stopped"
         end
 
+        # A child process (TimeLimit) has a Z3 of its own: one that writes to the parent's would mix up its answers.
         def z3
+          @z3 = nil unless @pid == Process.pid
+          @pid = Process.pid
           @z3 ||= IO.popen([@command, "-in", "-smt2"], "r+", err: %i[child out]).tap { |io| io.sync = true }
         rescue Errno::ENOENT
           raise SolverMissing, @command

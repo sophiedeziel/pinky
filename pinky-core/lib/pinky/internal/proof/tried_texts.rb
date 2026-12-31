@@ -56,9 +56,11 @@ module Pinky
           return @fields[[operation, guard]] if @fields.key?([operation, guard])
 
           # An earlier guard may have kept a text from this one, which may then loop for ever on it.
-          @fields[[operation, guard]] = @vacuity.in_guard_time do
-            operation.input.fields.find { |field| field.type == String && @texts.all? { |text| refuses?(operation, guard, field, text) } }
+          fields = operation.input.fields
+          found = @vacuity.in_guard_time do
+            fields.find_index { |field| field.type == String && @texts.all? { |text| refuses?(operation, guard, field, text) } }
           end
+          @fields[[operation, guard]] = found && fields[found]
         end
 
         # Whether the guard says no to this text, having read it and nothing else.
