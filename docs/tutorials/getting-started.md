@@ -367,7 +367,7 @@ What anyone can call:
 
 What must stay true, and how strongly that is known:
 
-  Proved: no call can break these, whatever the state and the input.
+  Proved: no call can break these, whatever the state and the input. This trusts that the app's code reads nothing from outside, such as the clock.
     a list never has more tasks than its limit (List)
 ```
 
