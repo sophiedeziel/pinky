@@ -150,6 +150,28 @@ class ContractComparisonTest < Minitest::Test
     end
   end
 
+  # #112: "searched" says the bounds of the search on that side, in the words of pnk check. Its twin: the other levels have none.
+  def test_searched_says_its_bounds
+    words = ->(before, after) { changes(before, after).map(&:message) }
+    proved, searched = %w[proved searched].map { |level| orders(rules: [rule("a", level)]) }
+    bounds = "searched up to 5 steps, with 2 of each kind and a few sample values per field"
+
+    assert_equal ["the invariant \"a\" was proved, and is now #{bounds}"], words.(proved, searched)
+    assert_equal ["the invariant \"a\" was #{bounds}, and is now proved"], words.(searched, proved)
+    assert_equal ["the invariant \"a\" was #{bounds}, and is now runtime"], words.(searched, orders(rules: [rule("a", "runtime")]))
+    assert_equal ["the invariant \"a\" is new, and #{bounds}", "the invariant \"b\" is new, and proved"],
+                 words.(orders, orders(rules: [rule("a", "searched"), rule("b")]))
+
+    stopped = orders(rules: [rule("a", "searched")], search: SEARCH.with(states: 10_000, exhausted: false, steps_covered: 3, values: "field_limits"))
+    assert_includes words.(proved, stopped), "the invariant \"a\" was proved, and is now searched, stopped early: at 10,000 states, every run of up to 3 steps of 5, " \
+                                             "with 2 of each kind and each input with two limits tried at those limits only"
+    in_part = orders(calls: [place(in_part: true)], rules: [rule("a", "searched")], search: SEARCH.with(exhausted: false))
+    assert_includes words.(proved, in_part), "the invariant \"a\" was proved, and is now searched in part, up to 5 steps, " \
+                                             "with 2 of each kind and a few sample values per field, and 10,000 of the inputs of Orders.place"
+    # A choice of values that this version doesn't know isn't put into words it doesn't have.
+    assert_includes words.(proved, orders(rules: [rule("a", "searched")], search: SEARCH.with(values: "some later choice"))), "the invariant \"a\" was proved, and is now searched"
+  end
+
   # #161: the same sentence on two aggregates is two rules.
   def test_a_rule_is_known_by_what_declares_it_too
     both = orders(rules: [rule("never negative", on: "Balance"), rule("never negative", on: "Gift")])

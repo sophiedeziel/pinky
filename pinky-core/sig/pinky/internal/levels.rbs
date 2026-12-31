@@ -31,10 +31,10 @@ module Pinky
         attr_reader covered: Integer
         attr_reader values: Internal::Search::values
         attr_reader inputs: Integer
-        attr_reader left_out: Hash[Internal::Search::called, Integer]
+        attr_reader left_out: Hash[Internal::Search::called | String, Integer?]
 
         def self.new: (steps: Integer, per_kind: Integer, states: Integer, exhausted: bool, covered: Integer, values: Internal::Search::values,
-                       inputs: Integer, left_out: Hash[Internal::Search::called, Integer]) -> instance
+                       inputs: Integer, left_out: Hash[Internal::Search::called | String, Integer?]) -> instance
         def self.of: (Internal::Search::Result search) -> instance
         def words: () -> String
 

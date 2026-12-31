@@ -488,7 +488,8 @@ class CheckTest < Minitest::Test
     assert_match(/^Next: correct Problem 1, then run pnk check again\. What was never seen may come from the same mistake, so look at it after\.\n\z/, said)
 
     File.delete(File.join(@folder, "pinky.yml"))
-    said = assert_code(0, /^Searched, and not proved:\n  - Ride uses rides \(Passes::Ride\)\n  - Walk uses rides/)
+    # The bounds are beside "searched" there too (#112).
+    said = assert_code(0, /^Searched up to 5 steps, with 2 of each kind and a few sample values per field, and not proved:\n  - Ride uses rides \(Passes::Ride\)\n  - Walk uses rides/)
     assert_match(/Pinky can't prove the postcondition of a flow yet\./, said)
   end
 
@@ -716,6 +717,9 @@ class CheckTest < Minitest::Test
   def test_a_search_that_stops_says_so_and_passes
     write("pinky.yml", "search:\n  states: 3\n")
     said = assert_code(0, /^stopped early: at 3 states, before the search was finished$/)
+    # What the levels rest on says it stopped, beside "searched" (#112). No rule reads searched here, so none says it again.
+    assert_match(/^  Searched, stopped early: at 3 states, every run of up to 1 step of 5, with 2 of each kind and a few sample values per field\.$/, said)
+    refute_match(/not proved/, said)
 
     assert_match(/^  Next: to look further, raise states: in pinky\.yml\.$/, said)
     # The same on every Ruby, since the calls are made in the order of exposes (#238).

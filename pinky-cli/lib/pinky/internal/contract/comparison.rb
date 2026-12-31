@@ -706,7 +706,7 @@ module Pinky
         def compare_rules
           gone, added, both = match(@before.rules, @after.rules) { |rule| identity(rule) }
           gone.each { |rule| add(:weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is gone") }
-          added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level)}") }
+          added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level, @after)}") }
           both.each { |was, now| compare_rule(was, now) }
           before, after = [@before, @after].map { |contract| contract.rules.map { |rule| "#{rule.sentence.inspect} of #{rule.on} (#{rule.kind})" } }
           compare_order(nil, "its rules", before || [], after || [])
@@ -716,10 +716,10 @@ module Pinky
         def compare_rule(was, now)
           about = "the #{now.kind} #{now.sentence.inspect}"
           if !known?(now.level) || !known?(was.level)
-            add(:weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}, so nothing shows that it isn't weaker")
+            add(:weakening, now.on, "#{about} was #{leveled(was.level, @before)}, and is now #{leveled(now.level, @after)}, so nothing shows that it isn't weaker")
           elsif was.level != now.level
             stronger = Levels.at_least?(now.level.to_sym, was.level.to_sym)
-            add(stronger ? :compatible : :weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}")
+            add(stronger ? :compatible : :weakening, now.on, "#{about} was #{leveled(was.level, @before)}, and is now #{leveled(now.level, @after)}")
           end
           unless was.refusal == now.refusal
             add(:shown, now.on, "#{about} named #{was.refusal ? ":#{was.refusal}" : "no code"}, and now names #{now.refusal ? ":#{now.refusal}" : "no code"}")
@@ -730,7 +730,20 @@ module Pinky
         end
 
         def known?(level) = Levels::KNOWN.any? { |known| known.name == level }
-        def leveled(level) = known?(level) ? level : "#{level.inspect}, a level this version of Pinky doesn't know"
+
+        # A level in words. "searched" has the bounds of the search in `contract` beside it, as everywhere (RFC 0015, row 14; #112).
+        def leveled(level, contract)
+          return "#{level.inspect}, a level this version of Pinky doesn't know" unless known?(level)
+          return level unless level == "searched"
+
+          search = contract.search
+          values = { "field_limits" => :field_limits, "field_limits_and_samples" => :field_limits_and_samples }[search.values] or return level
+          # A contract records which calls were tried in part, and not how many inputs each one had.
+          left_out = [*contract.calls.select(&:in_part).map { |call| "#{contract.module}.#{call.name}" }, *linked(contract).keys].to_h { |name| [name, nil] }
+          Levels::Search.new(steps: search.steps, per_kind: search.per_kind, states: search.states, exhausted: search.exhausted, covered: search.steps_covered,
+                             values:, inputs: search.inputs.to_i, left_out:).words
+        end
+
         def accepted(rule) = rule.accept ? "accepts #{rule.accept}, because: #{rule.because}" : "accepts no lower level"
 
         # RFC 0012, "In the contract", RFC 0017, "In `pnk diff`", and RFC 0023.
