@@ -184,6 +184,48 @@ class ExportNotFollowedTest < Minitest::Test
     assert_checked kept, read
   end
 
+  # Another module's status reaches a flow's rule through an exposed read, which Pinky calls. That read is the rule's, and
+  # counts: only the machine's own reads don't (#439).
+  def test_a_status_that_a_flow_sees_through_a_read_is_followed
+    desks = <<~'RUBY'
+      module Desks
+        extend Pinky::Module
+        class Opened < Pinky::Event; end
+        class Closed < Pinky::Event; end
+        class Desk < Pinky::Aggregate
+          machine(:status, refusal: :gone) { on Opened, to: :open; on Closed, from: :open, to: :closed }
+          evolve { creates(Opened) { |_| new }; on(Closed) }
+        end
+        class OpenDesk < Pinky::Operation
+          creates Desk
+          emits Opened
+          def decide(_) = [Opened.new]
+        end
+        class CloseDesk < Pinky::Operation
+          changes Desk
+          emits Closed
+          def decide(_, _) = [Closed.new]
+        end
+        class CheckDesk < Pinky::Operation
+          reads Desk
+          answers :status
+        end
+        class DeskStatus < Pinky::Operation
+          reads Desk
+          answers :status
+        end
+        exposes :open_desk, :close_desk, :desk_status
+        exposes :check_desk, to: :flows
+      end
+    RUBY
+    flow = "class WeighAtDesk < Pinky::Flow; part Desks::CheckDesk; part Weigh; " \
+           "ensures('the desk is open') { |_, after, _| after.desk.status == :open }; end\n    exposes :pack, :weigh, :weigh_at_desk"
+    seen = export("Boxes::Box", desks + BOXES, { "exposes :pack, :weigh" => flow })
+
+    assert_empty seen.gaps
+    assert_match(/desk_after\[desk_id\]\.status = "open"$/, definition(seen, "WeighAtDesk_ensures"))
+  end
+
   # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   def test_an_effect_is_any_value_that_keeps_the_rules
     wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })
