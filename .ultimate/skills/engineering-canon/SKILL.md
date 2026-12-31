@@ -192,6 +192,13 @@ reader already has), **reference** (facts to look up, shaped like the code) and 
 it before planning any doc page: decide which of the four it is first. *Docs for Developers* is how to work on docs;
 Diátaxis is what shape each page takes. The `writing-docs` skill applies both to Pinky.
 
+**ISO 24495-1:2023, *Plain language, Part 1: Governing principles and guidelines*.** The international
+standard for plain language. A text passes when its readers get what they need (**relevant**), find it quickly
+(**findable**), understand it on the first read (**understandable**) and can act on it (**usable**). It asks you to
+name the readers and their purpose before writing, and to test the text with them after. Sophie made it the rule for
+every agent (`~/.ultimate/AGENTS.md`). For Pinky it is the test of each doc page and each message `pnk` prints. The
+standard's text is paid for: summarise it, never quote it.
+
 ## How to use this list
 
 1. **Design an RFC:** read the sections above that apply and fill the RFC's **Grounding** section.

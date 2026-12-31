@@ -9,7 +9,9 @@ Pinky's docs are judged by one reader: someone who knows Ruby, has never seen Pi
 alone. tickoff is that reader: it reviews every guide, and what it can't follow is a bug in the docs.
 
 This skill applies two books from the engineering canon (`.ultimate/skills/engineering-canon/SKILL.md`):
-**Diátaxis** for the shape of each page, and **Docs for Developers** for how to write and test it.
+**Diátaxis** for the shape of each page, and **Docs for Developers** for how to write and test it. The plain-language
+standard **ISO 24495-1:2023** is the test for each page and each `pnk` message: its readers find what they need,
+understand it on the first read, and can act on it. Sections 2 and 3 are how to pass that test.
 
 ## 1. Decide what kind of page it is, before writing a word
 
