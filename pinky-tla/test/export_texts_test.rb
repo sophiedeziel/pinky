@@ -28,13 +28,19 @@ class ExportTextsTest < Minitest::Test
     "ASSUME" => "Do@(id) == v@' = 1\nASSUME \"b\" \\in S@",
     "a rule about steps" => "Do@(id) == \\E t@ \\in S@ : v@' = t@\nStep@ == [][v@' = v@]_v@"
   }.freeze
-  FORMS = { "stored" => STORED, **ASKING }.freeze
+  # These only store it, too.
+  STORING = {
+    "stored" => STORED,
+    "stored through a LET with a parameter" => "Do@(id) == \\E t@ \\in S@ : LET Keep@(p@) == p@ IN v@' = v@ @@ (id :> [f@ |-> Keep@(t@)])",
+    "stored from a set of records" => "Do@(id) == \\E r@ \\in [f@ : S@] : v@' = v@ @@ (id :> r@)"
+  }.freeze
+  FORMS = { **STORING, **ASKING }.freeze
 
   def test_which_forms_ask_nothing
     spec = read("Forms", "EXTENDS Integers, Sequences, TLC\nCONSTANTS #{each("S")}\nVARIABLES #{each("v")}\n" + FORMS.values.each_with_index.map { |form, at| form.gsub("@(", "#{at}(").gsub(/(?<=[A-Za-z])@/, at.to_s) }.join("\n"))
     one = FORMS.keys.each_with_index.select { |_, at| TLA::Export::Texts.new(alone(spec, at), []).unread?("S#{at}") }.map(&:first)
 
-    assert_equal ["stored"], one
+    assert_equal STORING.keys, one
   end
 
   # Only the WITH says that the two variables are one.
