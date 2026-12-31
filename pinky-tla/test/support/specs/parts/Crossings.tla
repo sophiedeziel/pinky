@@ -7,12 +7,16 @@ CONSTANTS
   Passes_PassIds,
   Passes_PassIds_elsewhere,
   Schedule_capacity,
+  BoardTwice_first,
+  BoardTwice_second,
   BoardWithPass_passengers,
   Passes_Pass_rides
 ASSUME SailingIds \cap (SailingIds_elsewhere \cup Passes_PassIds \cup Passes_PassIds_elsewhere) = {}
 ASSUME SailingIds_elsewhere \cap (Passes_PassIds \cup Passes_PassIds_elsewhere) = {}
 ASSUME Passes_PassIds \cap Passes_PassIds_elsewhere = {}
 ASSUME Schedule_capacity \subseteq Int
+ASSUME BoardTwice_first \subseteq Int
+ASSUME BoardTwice_second \subseteq Int
 ASSUME BoardWithPass_passengers \subseteq Int
 ASSUME Passes_Pass_rides \subseteq Int
 VARIABLES sailing, passes_pass
@@ -53,6 +57,16 @@ Schedule(sailing_id, capacity) ==
   /\ sailing' = sailing @@ (sailing_id :> [capacity |-> capacity, aboard |-> 0])
   /\ UNCHANGED passes_pass
 
+BoardTwice(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+
 BoardWithPass(pass_id, passengers, sailing_id) ==
   LET passes_pass_1 == Passes_UseRides_after(passes_pass, pass_id, passengers)
       sailing_1 == Board_after(sailing, sailing_id, passengers)
@@ -84,6 +98,10 @@ Neighbours_change ==
 
 Operations ==
   \/ \E sailing_id \in SailingIds \ DOMAIN sailing, capacity \in Schedule_capacity : Schedule(sailing_id, capacity)
+  \/ \E sailing_id \in SailingIds_given,
+        first \in BoardTwice_first,
+        second \in BoardTwice_second :
+       BoardTwice(sailing_id, first, second)
   \/ \E pass_id \in Passes_PassIds_given,
         passengers \in BoardWithPass_passengers,
         sailing_id \in SailingIds_given :
@@ -218,4 +236,88 @@ Fill__ghost(pass_id, sailing_id) ==
      /\ sailing' = sailing_1
      /\ UNCHANGED passes_pass
 Depart_after__new(before, sailing_id) == before
+\* #181's trial, and a flow that changes two passes at once: the second part starts from the state before the first.
+BoardTwice__stale(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+BoardTwice__stale_after(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+\* storefront's price and tax rate, swapped.
+BoardTwice__swapped(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, second)
+      sailing_2 == Board_after(sailing_1, sailing_id, first)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, second)
+     /\ Board_allowed(sailing_1, sailing_id, first)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+\* The rate replaced by 0, in what the part stores alone.
+BoardTwice__zero(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, 0)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+\* The same flow without its LETs: it says the same.
+BoardTwice__nested(sailing_id, first, second) ==
+  /\ invalid_input:: first \in 1..20
+  /\ invalid_input__2:: second \in 1..20
+  /\ Board_allowed(sailing, sailing_id, first)
+  /\ Board_allowed(Board_after(sailing, sailing_id, first), sailing_id, second)
+  /\ sailing' = Board_after(Board_after(sailing, sailing_id, first), sailing_id, second)
+  /\ UNCHANGED passes_pass
+\* storefront's Pay where the caller names the order: the caller gives what an earlier part answers.
+Fill__caller(pass_id, sailing_id) ==
+  \E passengers \in 1..20 :
+    LET sailing_1 == Board_after(sailing, sailing_id, passengers)
+    IN /\ Passes_SeePass_allowed(passes_pass, pass_id)
+       /\ Board_allowed(sailing, sailing_id, passengers)
+       /\ sailing' = sailing_1
+       /\ UNCHANGED passes_pass
+\* storefront's Return that refunds the quantity as cents: another input of the flow, of the same type.
+BoardTwice__other_input(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, first)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+BoardTwice__inline(sailing_id, first, second) ==
+  LET sailing_1 == [sailing EXCEPT ![sailing_id].aboard = @ + first]
+      sailing_2 == [sailing_1 EXCEPT ![sailing_id].aboard = @ + second]
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+BoardTwice__any(sailing_id, first, second) ==
+  /\ invalid_input:: first \in 1..20
+  /\ invalid_input__2:: second \in 1..20
+  /\ \E any_aboard \in Nat, any_aboard__2 \in Nat :
+       LET sailing_1 == Board_after__any(sailing, sailing_id, first, any_aboard)
+           sailing_2 == Board_after__any(sailing_1, sailing_id, second, any_aboard__2)
+       IN /\ Board_allowed(sailing, sailing_id, first)
+          /\ Board_allowed(sailing_1, sailing_id, second)
+          /\ sailing' = sailing_2
+          /\ UNCHANGED passes_pass
 ====

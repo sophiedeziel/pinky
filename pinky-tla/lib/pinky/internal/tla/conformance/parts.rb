@@ -2,6 +2,7 @@
 
 require "pinky/internal/slice"
 require_relative "calls"
+require_relative "arguments"
 
 module Pinky
   module Internal
@@ -12,9 +13,8 @@ module Pinky
         #
         #   Prover::Solver.open { |solver| TLA::Conformance::Parts.of(spec, modules, folder: "spec", solver:) } # Calls::Row, parts before flows
         class Parts
-          FLOW = "Pinky can't compare a whole flow yet (#182): parts that are all done don't prove it, since what each one is given isn't compared"
           NAMED = /\A(.+)_(?:allowed|after)\z/
-          private_constant :FLOW, :NAMED
+          private_constant :NAMED
 
           # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186). Half of another module's flow is compared only with
           # `reader`, the Reader that read the spec: without one, it is refused.
@@ -108,15 +108,11 @@ module Pinky
           # Which inputs and answers pass from one part to another, in any flow of the app.
           def links = @links ||= Slice.of(@code.held.fetch(0), @modules).links
 
-          # It never reads better than its worst part, and it is never done.
           def flow(branch, parts)
             found = @code.own[branch.name] || @code.own[plain(branch.name)]
             return unless found && found < Pinky::Flow
 
-            action = find(branch.name) or raise ArgumentError, "no definition of #{branch.name}"
-            used = @text.nodes(action).select { |one| one.form == :call }.filter_map { |one| parts[one.value.to_s[NAMED, 1]] }.uniq
-            status = used.any? { |one| one.status == :not_built } ? :not_built : :open
-            Calls::Row.new(name: branch.name, status:, reasons: [FLOW, *used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }], notes: [], line: action.line, paths: 0)
+            whole(branch.name, found, parts)
           end
 
           # Another module's flow, of which the spec writes the parts that it has the records of. What the others answer or refuse is left open,
@@ -124,12 +120,30 @@ module Pinky
           def half(named, parts)
             name = "#{named.home}_#{named.name}"
             found = @modules.flat_map { |mod| Connection.classes(mod) }.find { |one| one < Pinky::Flow && @code.called(one) == name } or raise ArgumentError, "no flow #{named}"
-            action = find(name) or raise ArgumentError, "no definition of #{name}"
-            here, away = found.parts.map(&:operation).partition { |one| @code.held.include?(one.aggregate) }
-            used = here.filter_map { |one| parts[@code.called(one)] }.uniq
+            away = found.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
             left = "only half of it is here: what #{[away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
-            status = used.any? { |one| one.status == :not_built } ? :not_built : :open
-            Calls::Row.new(name:, status:, reasons: [FLOW, *left, *used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }], notes: [], line: action.line, paths: 0)
+            whole(name, found, parts, left)
+          end
+
+          # A flow reads searched at best, as RFC 0016 says, and never better than its worst part. Each part has to get what the code gives it.
+          def whole(name, flow, parts, left = nil)
+            action = find(name) or raise ArgumentError, "no definition of #{name}"
+            sliced = Slice.of(@code.written(flow).fetch(0), @modules).flows.find { |one| one.flow == flow } or raise ArgumentError, "no slice has #{flow}"
+            given = Arguments.new(@text, @root, @code).differences(action, sliced)
+            names = sliced.parts.map(&:operation).select { |one| @code.held.include?(one.aggregate) }.map { |one| @code.called(one) }.uniq
+            missing = names.reject { |one| parts.key?(one) }.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" }
+            used = names.filter_map { |one| parts[one] }
+            levels = used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }
+            status = if used.any? { |one| one.status == :not_built } then :not_built
+                     elsif given.any? || missing.any? || left || used.any? { |one| !%i[done searched].include?(one.status) } then :open
+                     else :searched
+                     end
+            same = "each part#{" here" if left} gets what the code gives it" if given.empty?
+            return Calls::Row.new(name:, status:, reasons: [*given, *same, *left, *missing, *levels], notes: [], line: action.line, paths: 0) unless status == :searched
+
+            rules = flow.postconditions.size
+            searched = rules.zero? ? "a flow reads searched, as RFC 0016 says, also when each part is done" : "its #{rules == 1 ? "rule" : "#{rules} rules"} in Ruby (ensures) #{rules == 1 ? "is" : "are"} only checked by the app's own search"
+            Calls::Row.new(name:, status:, reasons: [], notes: [same, *levels, searched].compact, line: action.line, paths: 0)
           end
         end
       end
