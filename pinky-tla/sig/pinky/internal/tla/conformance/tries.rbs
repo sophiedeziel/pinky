@@ -48,6 +48,7 @@ module Pinky
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]
           def try: (singleton(Operation) operation, From from, Hash[Symbol, field_value] values) -> Try
+          def named: (Aggregate state, From from) -> Aggregate
         end
       end
     end

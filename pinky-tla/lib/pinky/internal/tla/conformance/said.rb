@@ -19,7 +19,7 @@ module Pinky
 
             return "the spec has no value there: #{error.message}" if error.is_a?(Evaluator::Values::Unclear)
 
-            "the code raises #{error.class}: #{error&.message.to_s.lines.first.to_s.strip}"
+            "the code raises #{error.class}: #{Run.text(error&.message).lines.first.to_s.strip}"
           end
 
           # The module's rules that weren't taken as true, which can be why something breaks.

@@ -87,7 +87,18 @@ module Pinky
             id = from.real
             real = id ? { operation.id_name => id, **values } : values
             run = Run.new(steps: [*from.steps, Run::Step.new(kind: :call, operation:, values: real)])
-            Try.new(id: from.id, state: from.state, values: values.transform_values { |value| from.state && value == from.real ? from.id : value }, run:)
+            Try.new(id: from.id, state: from.state&.then { |state| named(state, from) }, values: values.transform_values { |value| from.state && value == from.real ? from.id : value }, run:)
+          end
+
+          # The state with the comparison's id wherever it holds its own, as the values have it: else a call that gives what the record holds
+          # would never be compared as one.
+          def named(state, from)
+            kind = state.class
+            # escape: what a field holds, whatever the app's own reader says.
+            fields = kind.fields.to_h { |field| [field.name, state.instance_variable_get(:"@#{field.name}")] }
+            return state unless fields.value?(from.real)
+
+            Proof.state(kind, fields.transform_values { |value| value == from.real ? from.id : value }, kind.machine&.status_of(state))
           end
         end
       end

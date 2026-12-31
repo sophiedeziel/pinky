@@ -201,6 +201,33 @@ class TriesTest < Minitest::Test
     assert(all.any? { |id, state, values| id == 1 && state && values.fetch(:other) == 1 })
   end
 
+  # A state that holds its own id in a field has the comparison's id there, as the values do. Else no call would give what it holds.
+  def test_a_state_that_holds_its_own_id_is_named_as_the_values_are
+    made = Internal::Run.made(BOAT, 1)
+    reached = Internal::Proof::Reached.new
+    reached.add({ made => Internal::Proof.state(BOAT, { aboard: 0, capacity: 5, name: "a", captain: made }, :boarding) }, [])
+    keeper = Class.new(Pinky::Operation) do
+      define_singleton_method(:name) { "Boats::Keep" }
+      changes BOAT
+      emits Boats.const_get(:Boarded)
+      input { field :other, Pinky::Id }
+      define_method(:decide) { |_, _| [] }
+    end
+    found = []
+    Conformance::Tries.new(reached, searched.last).each(keeper, own: 1, elsewhere: 2, other: nil, past: []) { |try| found << try }
+    own = found.select(&:state)
+    assert_equal [1], own.map { |try| try.state.captain }.uniq
+    assert(own.any? { |try| try.values.fetch(:other) == 1 })
+    assert_equal made, own.first.run.steps.last.values.fetch(:boat_id)
+  end
+
+  # A message that isn't text is still a difference, and doesn't stop the comparison.
+  def test_what_the_code_raises_in_bytes_is_open
+    found = compare(boarding { |_, number| AGAIN.call(number) == 2 ? raise("no \xFF") : AGAIN.call(number) })
+    assert_equal :open, found.status
+    assert_includes found.reasons, "the code raises RuntimeError: no \uFFFD"
+  end
+
   def test_a_search_that_stopped_says_so
     found = compare(boarding, tries: Conformance::Tries.new(*searched(states: 6)))
     assert_equal :searched, found.status
