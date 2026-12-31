@@ -420,6 +420,72 @@ class ExportValuesTest < Minitest::Test
     end
   end
 
+  # A flow of Lists takes its list from what an entry answers, so a field of an entry has list ids (#282).
+  ENTRIES = <<~'RUBY'
+    module Entries
+      extend Pinky::Module
+      class Made < Pinky::Event
+        field :list_id, Pinky::Id
+      end
+      class Entry < Pinky::Aggregate
+        field :list_id, Pinky::Id
+        evolve { creates(Made) { |event| new(list_id: event.list_id) } }
+      end
+      class MakeEntry < Pinky::Operation
+        creates Entry
+        emits Made
+        input { field :list_id, Pinky::Id }
+        def decide(input) = [Made.new(list_id: input.list_id)]
+      end
+      class FindEntry < Pinky::Operation
+        reads Entry
+        answers :list_id
+      end
+      exposes :make_entry
+      exposes :find_entry, to: :flows
+    end
+    module Lists
+      extend Pinky::Module
+      class Started < Pinky::Event
+      end
+      class Checked < Pinky::Event
+      end
+      class List < Pinky::Aggregate
+        field :checks, Integer
+        evolve do
+          creates(Started) { |_| new(checks: 0) }
+          on(Checked) { |list, _| list.with(checks: list.checks + 1) }
+        end
+      end
+      class Start < Pinky::Operation
+        creates List
+        emits Started
+        def decide(_) = [Started.new]
+      end
+      class CheckList < Pinky::Operation
+        changes List
+        emits Checked
+        def decide(_, _) = [Checked.new]
+      end
+      class UseListOfEntry < Pinky::Flow
+        part Entries::FindEntry
+        part CheckList
+      end
+      exposes :start, :use_list_of_entry
+    end
+  RUBY
+
+  def test_every_id_that_is_tried_is_declared
+    java = real_java
+    { 1 => %w[list_id_1], 2 => %w[list_id_1 list_id_2] }.each do |per_kind, lists|
+      exported = export("Lists::List", ENTRIES, bounds: Pinky::Internal::Search::BOUNDS.with(per_kind:))
+
+      assert_equal lists, tried(exported, "ListIds"), per_kind
+      assert_equal [*lists, "entries_entry_id_1", "id_of_another_kind"], tried(exported, "Entries_Entry_list_id"), per_kind
+      assert_nil broken(java, exported), per_kind
+    end
+  end
+
   def test_the_same_app_gives_the_same_text
     first = ferry
 

@@ -23,7 +23,8 @@ module Pinky
             @branches = branches
             @any = any
             @bounds = bounds
-            chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
+            # At most two ids of each kind, and never one that the .cfg doesn't declare.
+            chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, (1..[bounds.per_kind, 2].min).map { |number| Config.id(kind, number) }] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
             borrowed = scope.used.each_value.flat_map(&:borrowed)
             borrowed.each { |one| @values[one.name] = declared((one.values + own(one, chooser)).uniq(&:value)) }
