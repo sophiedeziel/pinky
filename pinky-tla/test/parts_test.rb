@@ -189,6 +189,16 @@ class PartsTest < Minitest::Test
     assert_match(/\Athe state after isn't the spec's \(line \d+\), from a state made from the rules that no run of the search reaches: Sailing capacity \d+, aboard [12]; Pass rides \d+, with /, row.reasons.first)
   end
 
+  # The page's row for a flow whose limits differ from the spec's by one: the real calls try one value past each limit. Its twin is
+  # BoardWithPass itself, searched above.
+  def test_a_flow_whose_limit_differs_by_one_is_found_by_a_real_call
+    row = compare("BoardWithPass__limit", changes: hidden, search: { steps: 1 }).fetch("BoardWithPass")
+
+    assert_equal :open, row.status
+    assert_equal "the code refuses with :invalid_input, and the spec refuses with :not_found", row.reasons.first
+    assert_equal 21, row.run.steps.last.values.fetch(:passengers)
+  end
+
   # tickoff's question on #435: a spec without a part's _keeps leaves what the part stores open. That part has a value that the export
   # couldn't follow, so it is open, and so is every flow that has it: no flow reads searched, nor is played by real calls.
   def test_a_part_that_leaves_a_value_open_keeps_its_flows_open
