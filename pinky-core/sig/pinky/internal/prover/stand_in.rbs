@@ -3,12 +3,20 @@ module Pinky
     module Prover
       module StandIn
         @walk: Walk
+        @term: term
 
+        def self.sent: (Walk walk, StandIn stand_in, Object name) -> Symbol
         def self.stop: (Walk walk, String `type`, Symbol name, Hash[Symbol, String] instead, String otherwise) -> bot
         def self.write: (Walk walk, String `type`, Symbol name, String otherwise) -> String
 
-        # Protected in Ruby, as are `term`, `number` and `no_translation`. RBS has no word for that.
+        # escape: they pass anything on to the method that they call, and give back what it gives, as Ruby's own do.
+        def send: (interned name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+        # escape: as for send.
+        def __send__: (interned name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+
+        # Protected in Ruby, as are `number` and `no_translation`. RBS has no word for that.
         def pinky_walk: () -> Walk
+        def pinky_term: () -> term
       end
     end
   end

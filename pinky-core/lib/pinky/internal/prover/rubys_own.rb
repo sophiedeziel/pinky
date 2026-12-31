@@ -26,7 +26,7 @@ module Pinky
           def ===(other) = super || ((SymbolicInteger === other || SymbolicText === other) && other.is_a?(self))
         end
         # What a stand-in has beside the methods of its type.
-        PINKYS = %i[pinky_walk pinky_characters].freeze
+        PINKYS = %i[pinky_walk pinky_term pinky_characters].freeze
         # Where a method is that a refinement changes. Ruby can take a refinement away, and never a method that the app redefined.
         REFINEMENT = "a refinement"
         private_constant :PINKYS, :STANDS_FOR, :ASKED, :SILENT, :WORDS, :OURS, :ALIASES

@@ -99,8 +99,6 @@ module Pinky
 
         protected
 
-        attr_reader :term
-
         def no_translation(name) = StandIn.stop(@walk, "Integer", name, NOT_YET, CANNOT)
 
         private
@@ -123,7 +121,7 @@ module Pinky
           case other
           when SymbolicInteger
             @walk.kept unless @walk.equal?(other.pinky_walk)
-            other.term
+            other.pinky_term
           when Integer then Term::Constant.new(other)
           else @walk.stop("Integer##{operator} can't be translated for an unknown value and a #{other.class}",
                           next_step: "use whole numbers only")
