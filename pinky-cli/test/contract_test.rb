@@ -654,6 +654,11 @@ class ContractTest < Minitest::Test
         assert_match(words, assert_raises(Contract::Unreadable) { Contract.read(broken, contract.module) }.message)
       end
     end
+    # storefront (#361): as many values as the limits allow is no hand edit. A field from 0 to 9 has ten.
+    { depot => ->(held) { held["search"]["linked_in_part"] }, street => ->(held) { held["calls"] } }.each do |contract, calls|
+      every = edited(contract.to_s) { |held| calls.(held)[0]["inputs"][0]["given"] = 10 }
+      assert_equal [10], Contract.read(every, contract.module).then { |read| (read.search.linked_in_part || read.calls).first.inputs.first(1).map(&:given) }
+    end
   end
 
   # A search that stops inside a call has noted what it leaves out of it, and nothing that it tried. So Pinky writes this,
