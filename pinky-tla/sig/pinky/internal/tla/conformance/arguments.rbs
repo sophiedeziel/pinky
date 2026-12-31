@@ -1,0 +1,51 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Arguments
+          class Value
+            attr_reader form: Symbol
+            attr_reader name: String
+            attr_reader parts: Array[Value]
+            attr_reader labels: Array[String]
+            attr_reader line: Integer?
+
+            def self.new: (form: Symbol, ?name: String, ?parts: Array[Value], ?labels: Array[String], ?line: Integer?) -> instance
+            def initialize: (form: Symbol, ?name: String, ?parts: Array[Value], ?labels: Array[String], ?line: Integer?) -> void
+            def with: (?form: Symbol, ?name: String, ?parts: Array[Value], ?labels: Array[String], ?line: Integer?) -> Value
+            def same?: (Value other) -> bool
+          end
+
+          @text: Contents::Text
+          @root: Spec::Unit
+          @code: Code
+          @lets: Hash[String, Spec::Expression]
+          @bound: Array[String]
+          @parameters: Array[String]
+          @said: Hash[String, String]
+
+          def initialize: (Contents::Text text, Spec::Unit root, Code code) -> void
+          def differences: (Spec::Definition action, Slice::Flow found) -> Array[String]
+
+          private
+
+          def called: (Slice::Flow found, Integer at) -> String
+          def listed: (Array[String] names) -> String
+          def plain: (String name) -> String
+          def flat: (Spec::Expression body) -> Array[Spec::Expression]
+          def read: (Spec::Expression expression, ?Array[String] seen) -> Value
+          def made: (Slice::Flow found) -> Hash[Integer, Array[Value]]
+          def variable: (singleton(Aggregate) kind) -> String
+          def value: (Slice::Flow found, Hash[Integer, Array[Value]] given, Slice::Given | Slice::Answered source) -> Value
+          def after: (Slice::Flow found, Integer at, Array[Value] arguments) -> Value
+          def allowed: (Slice::Flow found, Integer at, Array[Value] arguments) -> Value
+          def call: (Slice::Flow found, Integer at, String name, Array[Value] arguments, ?String? said) -> Value
+          def differ: (Value theirs, Value ours, String where) -> Array[String]
+          def said: (Value value) -> String
+          def keeps: (Slice::Flow found, Array[Spec::Expression] conjuncts, Hash[Integer, Array[Value]] expected) -> Array[String]
+          def ends: (Slice::Flow found, Array[Spec::Expression] conjuncts, Hash[Integer, Array[Value]] expected) -> Array[String]
+        end
+      end
+    end
+  end
+end

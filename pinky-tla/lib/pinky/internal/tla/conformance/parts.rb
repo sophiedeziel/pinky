@@ -139,7 +139,7 @@ module Pinky
                      else :searched
                      end
             same = "each part#{" here" if left} gets what the code gives it" if given.empty?
-            return Calls::Row.new(name:, status:, reasons: [*given, *same, *left, *missing, *levels], notes: [], line: action.line, paths: 0) unless status == :searched
+            return Calls::Row.new(name:, status:, reasons: [*given, same, left, *missing, *levels].compact, notes: [], line: action.line, paths: 0) unless status == :searched
 
             rules = flow.postconditions.size
             searched = rules.zero? ? "a flow reads searched, as RFC 0016 says, also when each part is done" : "its #{rules == 1 ? "rule" : "#{rules} rules"} in Ruby (ensures) #{rules == 1 ? "is" : "are"} only checked by the app's own search"

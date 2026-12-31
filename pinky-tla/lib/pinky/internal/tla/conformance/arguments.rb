@@ -22,7 +22,7 @@ module Pinky
             def initialize(form:, name: "", parts: [], labels: [], line: nil) = super
 
             # The same value, wherever it is written.
-            def same?(other) = form == other.form && name == other.name && parts.size == other.parts.size && parts.zip(other.parts).all? { |one, theirs| one.same?(theirs) }
+            def same?(other) = form == other.form && name == other.name && parts.size == other.parts.size && parts.each_with_index.all? { |one, at| one.same?(other.parts.fetch(at)) }
           end
 
           def initialize(text, root, code)
@@ -34,10 +34,10 @@ module Pinky
           # Each difference, in words. `found` is the flow's Slice::Flow, and `action` its definition in the spec. Only the parts whose
           # records the spec has are compared: what the others answer is any value.
           def differences(action, found)
-            @lets = {} #: Hash[String, Spec::Expression]
-            @bound = [] #: Array[String]
+            @lets = {}
+            @bound = []
             @parameters = action.parameters
-            @said = {} #: Hash[String, String]
+            @said = {}
             conjuncts = flat(action.body)
             expected = made(found)
             asked = conjuncts.select { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
@@ -45,7 +45,7 @@ module Pinky
             ours = expected.keys.map { |at| called(found, at) }
             return ["the code runs #{listed(ours)}, and the spec asks #{listed(names)}"] if names != ours
 
-            given = expected.keys.zip(asked).flat_map { |at, call| differ(read(call), allowed(found, at, expected.fetch(at)), "#{called(found, at)}_allowed") }
+            given = expected.keys.each_with_index.flat_map { |at, place| differ(read(asked.fetch(place)), allowed(found, at, expected.fetch(at)), "#{called(found, at)}_allowed") }
             (given + keeps(found, conjuncts, expected) + ends(found, conjuncts, expected)).uniq
           end
 
@@ -90,7 +90,9 @@ module Pinky
 
           # What the code gives each part whose records the spec has, by its place in the flow: its state, its id and its inputs.
           def made(found)
+            # escape: an empty hash doesn't say what it will hold.
             states = {} #: Hash[singleton(Aggregate), Value]
+            # escape: an empty hash doesn't say what it will hold.
             given = {} #: Hash[Integer, Array[Value]]
             found.parts.each_with_index do |part, at|
               operation = part.operation
@@ -133,7 +135,7 @@ module Pinky
           def differ(theirs, ours, where)
             return [] if theirs.same?(ours)
             if theirs.form == :call && ours.form == :call && theirs.name == ours.name && theirs.parts.size == ours.parts.size
-              return theirs.parts.zip(ours.parts, ours.labels).flat_map { |one, mine, label| differ(one, mine, "#{ours.name} gets for #{label}") }
+              return theirs.parts.each_with_index.flat_map { |one, at| differ(one, ours.parts.fetch(at), "#{ours.name} gets for #{ours.labels.fetch(at)}") }
             end
 
             at = "#{@root.name}.tla:#{theirs.line}"
