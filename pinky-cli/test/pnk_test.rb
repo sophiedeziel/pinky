@@ -6,6 +6,7 @@ require "rbconfig"
 require "tmpdir"
 require "pinky"
 require_relative "../../pinky-core/test/support/plain_ruby"
+require_relative "support/fake_bundle"
 
 # Runs pnk as a person does, in a folder of its own.
 class PnkTest < Minitest::Test
@@ -17,7 +18,7 @@ class PnkTest < Minitest::Test
 
   def pnk(*arguments, inside: ".", typed: "", env: {})
     # HOME, so that the settings of whoever runs the tests don't reach irb.
-    Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
+    Open3.capture3({ **PlainRuby::ENVIRONMENT, **FakeBundle::ENVIRONMENT, "HOME" => @folder, **env }, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", *arguments, chdir: File.join(@folder, inside), stdin_data: typed)
          .then { |out, err, status| [out, err, status.exitstatus] }
   end
 
@@ -35,11 +36,18 @@ class PnkTest < Minitest::Test
     err
   end
 
-  # Through Bundler: the gemspec has to give pnk, and what it needs.
+  # Through Bundler: the gemspec has to give pnk, and what it needs. The install still takes the new app's Gemfile.
   def test_a_new_app_passes_its_tests
-    out, err, status = PlainRuby.through_bundler("pnk", "new", "ferry", chdir: @folder)
+    out, err, status = PlainRuby.through_bundler("pnk", "new", "ferry", env: FakeBundle::ENVIRONMENT, chdir: @folder)
+    app = File.join(File.realpath(@folder), "ferry")
     assert_equal [0, ""], [status.exitstatus, err]
-    assert_match(/Created ferry.*^Next: cd ferry/m, out)
+    assert_equal <<~TEXT, out
+      Created ferry, with one module: ferry/app/passes.rb.
+      Installing its gems, with bundle install.
+      fake bundle install --quiet in #{app}, with BUNDLE_GEMFILE=#{app}/Gemfile RUBYOPT=
+      Installed the gems of ferry.
+      Next: cd ferry, then bundle exec rake test.
+    TEXT
 
     out, _, status = PlainRuby.through_bundler("ruby", "test/passes_test.rb", chdir: File.join(@folder, "ferry"))
     assert_predicate status, :success?, out
@@ -56,6 +64,30 @@ class PnkTest < Minitest::Test
         gem "pinky-cli", group: :development, require: false
       end
     RUBY
+  end
+
+  # Exit code 2, as for any command that couldn't do all it was asked: a script that goes on would run the tests without gems.
+  def test_a_failed_install_leaves_the_app_and_says_how_to_go_on
+    env = { "FAKE_BUNDLE_EXIT" => "7", "FAKE_BUNDLE_SAYS" => "Could not reach rubygems.org." }
+    out, err, code = pnk("new", "ferry", env:)
+
+    assert_equal 2, code
+    assert_match(/\ACreated ferry.*\nInstalling its gems, with bundle install\.\nfake bundle install --quiet in /, out)
+    assert_equal <<~TEXT, err
+      Could not reach rubygems.org.
+      bundle install ended with exit code 7, so ferry has no gems yet. The app is there.
+      Next: correct what bundle install said, then cd ferry, then bundle install, then bundle exec rake test.
+    TEXT
+    assert_path_exists File.join(@folder, "ferry/app/passes.rb")
+  end
+
+  def test_without_bundler_the_app_stays_and_next_says_how_to_install_it
+    _, err, code = pnk("new", "ferry", env: { "PATH" => @folder })
+
+    assert_equal 2, code
+    assert_match(/\Abundle install can't start: No such file or directory - bundle\. ferry has no gems yet\. The app is there\.\n/, err)
+    assert_match(/\nNext: install Bundler with gem install bundler, then cd ferry, then bundle install, then bundle exec rake test\.\n\z/, err)
+    assert_path_exists File.join(@folder, "ferry/app/passes.rb")
   end
 
   def test_new_never_writes_over_what_is_there

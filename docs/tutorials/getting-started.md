@@ -62,19 +62,19 @@ You now have `pnk`, Pinky's command. Create an app named `todo`:
 bundle exec pnk new todo
 ```
 
+It also installs the app's gems, from the app's own `Gemfile`:
+
 ```text
 Created todo, with one module: todo/app/passes.rb.
-Next: cd todo, then bundle install, then bundle exec rake test.
+Installing its gems, with bundle install.
+Installed the gems of todo.
+Next: cd todo, then bundle exec rake test.
 ```
 
-Do what `Next:` says. The app has a `Gemfile` of its own, so it needs its own `bundle install`:
+Do what `Next:` says:
 
 ```sh
 cd todo
-```
-
-```sh
-bundle install
 ```
 
 ```sh
@@ -367,7 +367,7 @@ What anyone can call:
 
 What must stay true, and how strongly that is known:
 
-  Proved: no call can break these, whatever the state and the input.
+  Proved: no call can break these, whatever the state and the input. This trusts that the app's code reads nothing from outside, such as the clock.
     a list never has more tasks than its limit (List)
 ```
 

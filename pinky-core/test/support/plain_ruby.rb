@@ -14,8 +14,8 @@ module PlainRuby
   end.freeze
 
   # Starts a program through Bundler, with this repository's Gemfile, as an app starts it with its own. Nothing comes from -I.
-  def self.through_bundler(*command, **options)
-    Open3.capture3({ **ENVIRONMENT, "BUNDLE_GEMFILE" => File.expand_path("../../../Gemfile", __dir__) }, "bundle", "exec", *command, **options)
+  def self.through_bundler(*command, env: {}, **options)
+    Open3.capture3({ **ENVIRONMENT, "BUNDLE_GEMFILE" => File.expand_path("../../../Gemfile", __dir__), **env }, "bundle", "exec", *command, **options)
   end
 
   # Bundler can come back without a word, and then only the time shows it.

@@ -19,8 +19,9 @@ module Pinky
           end
 
           create(name)
-          puts "Created #{name}, with one module: #{name}/app/passes.rb.",
-               "Next: cd #{name}, then bundle install, then bundle exec rake test."
+          puts "Created #{name}, with one module: #{name}/app/passes.rb.", "Installing its gems, with bundle install."
+          install(name)
+          puts "Installed the gems of #{name}.", "Next: cd #{name}, then bundle exec rake test."
         end
 
         def self.create(name)
@@ -33,6 +34,29 @@ module Pinky
           raise Failure.new("#{name} can't be created: #{e.message}.", "correct that, remove #{name} if it is there, and try again.")
         end
         private_class_method :create
+
+        # With the app's own Gemfile. Under bundle exec, Bundler's variables name the Gemfile of whoever started pnk, so the
+        # install gets the environment from before Bundler, and the Gemfile by its full path. A failed install leaves the app.
+        def self.install(name)
+          env = { "BUNDLE_GEMFILE" => File.expand_path("#{name}/Gemfile") }
+          $stdout.flush
+          pid = outside_bundler { Kernel.spawn(env, "bundle", "install", "--quiet", chdir: name) }
+          status = Process.wait2(pid).last
+          return if status.success?
+
+          ended = status.exitstatus ? "with exit code #{status.exitstatus}" : "by a signal"
+          raise Failure.new("bundle install ended #{ended}, so #{name} has no gems yet. The app is there.",
+                            "correct what bundle install said, then cd #{name}, then bundle install, then bundle exec rake test.")
+        rescue SystemCallError => e
+          raise Failure.new("bundle install can't start: #{e.message}. #{name} has no gems yet. The app is there.",
+                            "install Bundler with gem install bundler, then cd #{name}, then bundle install, then bundle exec rake test.")
+        end
+        private_class_method :install
+
+        def self.outside_bundler(&)
+          defined?(Bundler) ? Bundler.with_original_env(&) : yield
+        end
+        private_class_method :outside_bundler
 
         # RFC 0005's block, at the version of this pnk. A version that isn't released has no tag, so it follows main.
         def self.gemfile

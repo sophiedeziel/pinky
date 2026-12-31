@@ -6,6 +6,7 @@ require "psych"
 require "rbconfig"
 require "tmpdir"
 require "pinky-cli"
+require_relative "support/fake_bundle"
 
 # RFC 0012's settings file, pinky.yml: the bounds an app sets for its search, and every mistake in it.
 class SettingsTest < Minitest::Test
@@ -283,7 +284,7 @@ class SettingsTest < Minitest::Test
   # turns into exit code 2.
   def test_a_command_reads_the_settings_of_the_loaded_app_and_a_mistake_is_exit_code_2
     Dir.mktmpdir do |folder|
-      _, err, status = Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      _, err, status = Open3.capture3(FakeBundle::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
       assert_predicate status, :success?, err
       script = <<~'RUBY'
         require "pinky-cli"
@@ -313,7 +314,7 @@ class SettingsTest < Minitest::Test
   # Date is there either way (#363).
   def test_psych_is_loaded_only_for_a_file_with_something_in_it
     Dir.mktmpdir do |folder|
-      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      Open3.capture3(FakeBundle::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
       script = 'require "pinky-cli"; at_exit { puts "psych: #{$LOADED_FEATURES.any? { |file| File.basename(file) == "psych.rb" }}, #{defined?(Date)}" }; exit Pinky::Internal::CLI.run(ARGV)'
       [[nil, false, "check"], ["", false, "check"], ["search:\n  steps: 3\n", true, "check"], ["search:\n  steps: 3\n", true, "explain"]].each do |text, loaded, command|
         File.write(File.join(folder, "ferry/pinky.yml"), text) if text
@@ -329,7 +330,7 @@ class SettingsTest < Minitest::Test
   # reads its encodings only once it parses.
   def test_an_app_without_settings_has_all_that_psych_loads_but_psych
     Dir.mktmpdir do |folder|
-      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      Open3.capture3(FakeBundle::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
       script = <<~'RUBY'
         require "pinky-cli"
         Pinky::Internal::CLI::Check.load_app
@@ -347,7 +348,7 @@ class SettingsTest < Minitest::Test
   # storefront, on #367: the check read Ruby's file for the encoding while it ran, and had no answer.
   def test_an_app_without_settings_may_name_an_encoding_that_psych_loads
     Dir.mktmpdir do |folder|
-      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      Open3.capture3(FakeBundle::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
       file = File.join(folder, "ferry/app/passes/operations/issue.rb")
       text = File.read(file)
       %w[UTF-16LE UTF-16BE].each do |name|
@@ -362,7 +363,7 @@ class SettingsTest < Minitest::Test
 
   def test_pnk_new_does_not_create_the_file
     Dir.mktmpdir do |folder|
-      Open3.capture3(*RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
+      Open3.capture3(FakeBundle::ENVIRONMENT, *RUBY, "#{ROOT}/pinky-cli/exe/pnk", "new", "ferry", chdir: folder)
 
       assert_path_exists File.join(folder, "ferry/app.rb")
       refute_path_exists File.join(folder, "ferry/pinky.yml")

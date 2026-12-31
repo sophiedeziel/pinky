@@ -17,7 +17,7 @@ it through Bundler: `bundle exec pnk`.
 
 ## `pnk new NAME`
 
-Creates an app in a new folder, `NAME`, inside the current one.
+Creates an app in a new folder, `NAME`, inside the current one, then installs its gems with `bundle install`.
 
 **Argument:** `NAME`, required. It starts with a letter, and holds only letters, digits, `-` and `_`.
 
@@ -29,8 +29,12 @@ bundle exec pnk new ferry
 
 ```text
 Created ferry, with one module: ferry/app/passes.rb.
-Next: cd ferry, then bundle install, then bundle exec rake test.
+Installing its gems, with bundle install.
+Installed the gems of ferry.
+Next: cd ferry, then bundle exec rake test.
 ```
+
+The install uses the new app's `Gemfile`, also when `pnk` itself runs with `bundle exec`. It shows only what goes wrong.
 
 **What it creates:**
 
@@ -60,6 +64,14 @@ Next: cd ferry, then bundle install, then bundle exec rake test.
   ```
 
 - a folder that can't be created, for example without permission.
+
+**When the install fails,** for example without network, the exit code is 2 too. The app stays, and `bundle install` says
+what went wrong, above:
+
+```text
+bundle install ended with exit code 11, so ferry has no gems yet. The app is there.
+Next: correct what bundle install said, then cd ferry, then bundle install, then bundle exec rake test.
+```
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md),
 [RFC 0013](../../rfc/0013-how-an-apps-files-are-laid-out.md)
