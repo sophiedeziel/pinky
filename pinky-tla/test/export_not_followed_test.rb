@@ -145,6 +145,45 @@ class ExportNotFollowedTest < Minitest::Test
     assert_checked kept_box, first_call, its_twin, its_twin_too
   end
 
+  # Pinky's machine reads the status on every path of an effect, so only the app's own reads count. A status that decide or
+  # evolve copied for its next call answered for all the others, with no gap (#439). Each has a twin that reads the status
+  # itself, and one that copies it anew on each call.
+  def test_a_decide_or_evolve_that_keeps_a_copied_status_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
+    weigh = ->(code, status) { boxes({ "    evolve do" => "#{machine}    evolve do", "  class Box" => "  KEPT = []\n  class Box", **code.call(status) }) }
+    evolving = ->(status) { { "box.with(weight: event.weight)" => "box.with(weight: #{status} == :new ? 1 : 2)" } }
+    deciding = ->(status) { { "def decide(_, input) = [Weighed.new(weight: input.weight)]" => "def decide(box, input) = [Weighed.new(weight: #{status} == :new ? 1 : 2)]" } }
+
+    [evolving, deciding].each do |code|
+      kept, read, copied = ["(KEPT[0] ||= box.status)", "box.status", "(KEPT[0] = box.status)"].map { |status| weigh.call(code, status) }
+
+      assert_gap(/what Boxes::Weigh does to label, weight, status, at app\/boxes\.rb:\d+: it doesn't do the same thing each time it runs\z/, kept)
+      refute_match(/weight = 1/, definition(kept, "Weigh"))
+      [read, copied].each do |twin|
+        assert_empty twin.gaps
+        assert_match(/!\[box_id\]\.weight = IF box\[box_id\]\.status = "new" THEN 1 ELSE 2,$/, definition(twin, "Weigh"))
+      end
+      assert_checked kept, read, copied
+    end
+  end
+
+  # A rule reads the status itself, so one that it copies was noticed already. One that it reads around the reader is too.
+  def test_a_rule_that_keeps_a_status_read_around_its_reader_is_not_followed
+    machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
+    flows = lambda do |status|
+      flow = "KEPT = []\n    class WeighTwo < Pinky::Flow; part Weigh, box_id: :a_id; part Weigh, box_id: :b_id; " \
+             "ensures('it holds') { |_, after, _| #{status} == :old }; end\n    exposes :pack, :weigh, :weigh_two"
+      boxes({ "    evolve do" => "#{machine}    evolve do", "exposes :pack, :weigh" => flow })
+    end
+    kept, read = flows.call("(KEPT[0] ||= after.a.instance_variable_get(:@status))"), flows.call("after.a.instance_variable_get(:@status)")
+
+    assert_gap(/it doesn't do the same thing each time it runs\z/, kept)
+    assert_match(/NotFollowed\("app/, definition(kept, "WeighTwo_ensures"))
+    assert_empty read.gaps
+    assert_match(/box_after\[a_id\]\.status = "old"$/, definition(read, "WeighTwo_ensures"))
+    assert_checked kept, read
+  end
+
   # Any value within the field's limits that keeps the rules: 41 is within them, and breaks "a box can be lifted".
   def test_an_effect_is_any_value_that_keeps_the_rules
     wrong = boxes({ "[Weighed.new(weight: input.weight)]" => "[Weighed.new(weight: input.weight.to_s.size)]" })
