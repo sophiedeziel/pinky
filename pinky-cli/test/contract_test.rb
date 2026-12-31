@@ -223,6 +223,45 @@ class ContractTest < Minitest::Test
     nearing(near ? [mid, *near, place] : [[:Near, { price: { min: 1, max: 8 } }], mid, place])
   end
 
+  # A flow `banning` of `parts`, each with its renames, for the kind of an id that an earlier part answers (#408). `Open`
+  # creates an account and `Write` a note, and each answers its own id. `AddBan` keeps the caller's blockee_id, a plain
+  # id, and answers it. `Relay` keeps the caller's other_id and answers it as blockee_id. `CheckAccount` takes an id of an
+  # account, and refuses one of another kind.
+  # No rule, so no level to save.
+  def self.banned(parts)
+    Module.new do
+      opened = const_set(:Opened, Class.new(Pinky::Event))
+      noted = const_set(:Noted, Class.new(Pinky::Event))
+      banned = const_set(:Banned, Class.new(Pinky::Event) { field :blockee_id, Pinky::Id })
+      account = const_set(:Account, Class.new(Pinky::Aggregate) { field :handle, String; evolve { creates(opened) { |_| new(handle: "a") } } })
+      note = const_set(:Note, Class.new(Pinky::Aggregate) { evolve { creates(noted) { |_| new } } })
+      ban = const_set(:Ban, Class.new(Pinky::Aggregate) { field :blockee_id, Pinky::Id; evolve { creates(banned) { |event| new(blockee_id: event.blockee_id) } } })
+      const_set(:Open, Class.new(Pinky::Operation) { creates account; emits opened; define_method(:decide) { |_input| [opened.new] } })
+      const_set(:Write, Class.new(Pinky::Operation) { creates note; emits noted; define_method(:decide) { |_input| [noted.new] } })
+      { AddBan: :blockee_id, Relay: :other_id }.each do |name, given|
+        const_set(name, Class.new(Pinky::Operation) {
+          creates ban
+          emits banned
+          input { field given, Pinky::Id }
+          answers :blockee_id
+          define_method(:decide) { |input| [banned.new(blockee_id: input.public_send(given))] }
+        })
+      end
+      const_set(:CheckAccount, Class.new(Pinky::Operation) { reads account; answers :handle })
+      all = parts.map { |name, renames| [const_get(name), renames || {}] }
+      const_set(:Banning, Class.new(Pinky::Flow) { all.each { |one, renames| part one, **renames } })
+      extend Pinky::Module
+      exposes :open, :write, :banning
+    end
+  end
+
+  BLOCKEE = [:CheckAccount, { account_id: :blockee_id }].freeze
+  BanOnly, BanChecked = banned([:AddBan]), banned([:AddBan, BLOCKEE])
+  OpenOnly, OpenChecked = banned([:Open]), banned(%i[Open CheckAccount])
+  WriteOnly, WriteChecked = banned([:Write]), banned([:Write, [:CheckAccount, { account_id: :note_id }]])
+  # `Relay`, between the two, answers a plain id as account_id in the place of what `Open` answered.
+  RelayOnly, RelayChecked = banned([:Open, [:Relay, { blockee_id: :account_id }]]), banned([:Open, [:Relay, { blockee_id: :account_id }], :CheckAccount])
+
   # The flows of RFC 0019. `Checkout` runs `parts`, each with its renames. A quote's rate is 7. `Lookup` answers `lookup`
   # of the quote, and takes a rate too when it `asks`. `Raise` creates a note and answers the rate 107, and `Late` one of
   # 207. `Place` keeps the rate and the units it is given in an order.
@@ -1055,6 +1094,34 @@ class ContractTest < Minitest::Test
     end
     # The other way, a part is gone, and none is new.
     assert_empty breaking(Near5Placed, Placed30).grep(/its new part/)
+  end
+
+  # A new part that takes an id of a kind, from an earlier part's answer (#408). The line is there only when a call can
+  # bring an id of another kind, and a real call shows it: the earlier part answers a plain id, or an id of another kind,
+  # or a part between them answers a plain id in its place. When the earlier part answers an id of that kind, its contract
+  # records no kind on what the new part takes, so no line is made.
+  def test_a_new_part_that_takes_an_id_of_a_kind_breaks_only_when_another_kind_can_come
+    note = ->(mod) { mod.write.value[:note_id] }
+    kind = ->(before, after) { compared(before, after).select { |change| change.message.include?("isn't an id of") }.map { |change| "#{change.kind} #{change.message}" } }
+    line = ->(from, answer) { "breaking its new part #{BanOnly.name}::CheckAccount takes account_id from what #{BanOnly.name}::#{from} answers as #{answer}, " \
+                              "and refuses one that isn't an id of #{BanOnly.name}::Account, which no part refused before" }
+    renamed = ->(changes, before) { changes.map { |one| one.gsub("#{before.name}::", "#{BanOnly.name}::") } }
+
+    # A plain id from the caller: a note's id went through, and is now refused. An account's id still goes through.
+    assert_equal [nil, :invalid_input], codes(BanOnly, BanChecked) { |mod| mod.banning(blockee_id: note[mod]) }
+    assert_equal [nil, nil], codes(BanOnly, BanChecked) { |mod| mod.banning(blockee_id: mod.open.value[:account_id]) }
+    assert_equal [line["AddBan", "blockee_id"]], kind[BanOnly, BanChecked]
+    # An id of another kind: every call is refused now.
+    assert_equal [nil, :invalid_input], codes(WriteOnly, WriteChecked, &:banning)
+    assert_equal [line["Write", "note_id"]], renamed[kind[WriteOnly, WriteChecked], WriteOnly]
+    # A part between them answers a plain id in the place of the account's.
+    assert_equal [nil, :invalid_input], codes(RelayOnly, RelayChecked) { |mod| mod.banning(other_id: note[mod]) }
+    assert_equal [line["Relay", "blockee_id"]], renamed[kind[RelayOnly, RelayChecked], RelayOnly]
+
+    # The twin: the earlier part answers an id of an account. No call can bring another kind, and no line says so.
+    assert_equal [nil, nil], codes(OpenOnly, OpenChecked, &:banning)
+    assert_nil call(declared(OpenChecked), "banning").parts.last.takes.first.of
+    assert_empty kind[OpenOnly, OpenChecked]
   end
 
   def test_what_a_part_asks_of_an_answer_is_recorded_only_when_it_could_fail

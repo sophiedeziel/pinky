@@ -41,7 +41,6 @@ module Pinky
           end
 
           class Comparison
-            FLOW: String
             READ: Array[Symbol]
 
             @asked: Array[Connection::Calls::Asked]
