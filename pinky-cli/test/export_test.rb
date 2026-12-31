@@ -571,6 +571,25 @@ class PnkExportTest < Minitest::Test
     assert_checked
   end
 
+  # The same app with all its modules in app.rb, without load_app, as pnk check takes it (#360). Its spec is the one of the
+  # app laid out under app/.
+  def test_an_app_in_one_app_rb_exports_as_one_under_app
+    assert_equal 0, pnk("export", "tla", "Crossings::Sailing", "--to", "under_app").last
+    order = %w[passes passes/events passes/aggregates/pass passes/operations/issue passes/operations/show_pass passes/operations/use_rides
+               crossings crossings/events crossings/aggregates/sailing crossings/operations/board crossings/operations/depart
+               crossings/operations/schedule crossings/operations/show_sailing crossings/listings/sailings
+               crossings/listings/sailings_with_room crossings/flows/board_with_pass crossings/flows/open_with_pass]
+    one = order.map { |file| File.read(path("app/#{file}.rb")).sub("# frozen_string_literal: true\n", "") }
+    FileUtils.rm_r(path("app"))
+    File.write(path("app.rb"), "require \"pinky\"\n#{one.join}")
+    out, err, code = pnk("export", "tla", "Crossings::Sailing")
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{\ACreated spec/Crossings\.tla and spec/Crossings\.cfg\.}, out)
+    %w[tla cfg].each { |type| assert_equal File.read(path("under_app/Crossings.#{type}")), File.read(path("spec/Crossings.#{type}")) }
+    assert_checked
+  end
+
   # A run that was killed between the two files.
   def test_a_spec_without_its_values_says_so
     FileUtils.mkdir_p(path("spec"))

@@ -51,8 +51,9 @@ module Pinky
                             'add gem "pinky-tla", group: :development, require: false to the Gemfile, in the git block that has pinky-cli, then run bundle install.')
         end
 
+        # The same modules as pnk check: an app.rb may define them itself, without load_app (#360).
         # escape: Steep doesn't know that what extends Pinky::Module is a Ruby module.
-        def self.modules = (_ = Layout.modules)
+        def self.modules = (_ = App.modules)
 
         def self.find(name)
           all = modules.flat_map do |mod|
