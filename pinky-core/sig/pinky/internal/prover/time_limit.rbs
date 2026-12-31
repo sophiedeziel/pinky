@@ -2,39 +2,26 @@ module Pinky
   module Internal
     module Prover
       class TimeLimit
-        class OutOfTime < Interrupt
-          def initialize: () -> void
-          def backtrace: () -> Array[String]?
-        end
-
-        FIRST_PAUSE: Float
-        LONGEST_PAUSE: Float
-        AGAIN: Float
-        LOCK: Mutex
+        NO_ANSWER: Integer
+        PINKY: String
 
         @deadline: Float
-        @code: Thread
-        @hooks: Array[Watch::Hook]
-        @late: bool
 
-        self.@stopped_again: bool
-
-        def self.stopped_again?: () -> bool
-        def self.stopping_again: () -> bool
-        def self.here: () -> TimeLimit?
-        def self.held: [T] () { () -> T } -> T
-        def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
-        def self.with_hooks_on: [T] () { () -> T } -> T
+        def self.own: [T] () { () -> T } -> T
+        def self.own?: () -> bool
 
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
-        def hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
 
         private
 
-        def stop: () -> void
-        def stop_again: () -> bot
-        def wait: () { () -> boolish } -> void
+        def apart: [T] () { () -> T } -> T?
+        def child: (IO answers, IO written, IO parent, IO alive) { () -> untyped } -> bot
+        def dumped: ([Symbol, untyped] answer) -> String
+        def answer_from: (IO answers) -> untyped
+        def ended: (Integer pid) -> void
+        def here: [T] () { () -> T } -> T
+        def out_of_time: (Thread code) -> bot
         def now: () -> Float
       end
     end

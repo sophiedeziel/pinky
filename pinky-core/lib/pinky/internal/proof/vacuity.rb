@@ -221,13 +221,12 @@ module Pinky
         def sampled(lists, small:)
           deadline = now + GUARD_SECONDS
           in_time(deadline) do
+            found = :not_found
             Samples.each(*lists, small:) do |*values|
-              shown = yield(*values)
-              # Before the answer is looked at: a rule that rescues the Interrupt may give any, after its time ran out.
-              return :out_of_time if now >= deadline
-              return :shown if shown
+              found = :shown if yield(*values)
+              break if found == :shown
             end
-            :not_found
+            found
           end || :out_of_time
         end
 
@@ -278,20 +277,25 @@ module Pinky
         # as plain Ruby. A path that the prover couldn't follow to its end is left, and shows nothing.
         def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input, deadline)
           creates = operation.verb == :creates
-          found = in_time(deadline) do
-            paths([state, input]) do |fields, values|
+          # Only what the solver is asked comes back from the child, and a walk's stop isn't noted (Solver#unnoted).
+          found, unsteady = in_time(deadline) do
+            walked = paths([state, input]) do |fields, values|
               before = Proof.state(operation.aggregate, fields, status) unless creates
               next false if before && !assumed.allow?(before)
 
               wrong_without?(operation, guard, rule, before, operation.input.new(**values))
             end
+            wrong = walked.reject do |path|
+              outcome = path.outcome
+              outcome.is_a?(Prover::NoTranslation) || (outcome.is_a?(Prover::Returned) && false.equal?(outcome.value))
+            end
+            [wrong.map { |path| path.with(outcome: nil) }, @solver.unsteady]
           end
+          @solver.noting(unsteady) if unsteady
           return false unless found
 
           limits = state.limits + input.limits + state.short + input.short
           found.any? do |path|
-            outcome = path.outcome
-            next false if outcome.is_a?(Prover::NoTranslation) || (outcome.is_a?(Prover::Returned) && false.equal?(outcome.value))
             # Out of time, so no values can show anything any more: the solver isn't asked for them.
             next false if now >= deadline
 
@@ -339,9 +343,9 @@ module Pinky
           false
         end
 
-        # What the block gives, or nil when the deadline passes first. Only the app's code is run inside: the solver must
-        # never be stopped in the middle of a question.
-        def in_time(deadline, &) = Prover::TimeLimit.new(deadline).run(&)
+        # What the block gives, or nil when the deadline passes first. It runs in a child process (Proof.in_time), so it gives
+        # back a small answer, and asks the solver nothing.
+        def in_time(deadline, &) = Proof.in_time(deadline, &)
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
