@@ -76,6 +76,7 @@ class ConformanceHalvesTest < Minitest::Test
     [
       -> { Pinky::Internal::Prover::Solver.open { |solver| Conformance::Parts.of(spec, modules, folder: path("spec"), solver:) } },
       -> { Pinky::Internal::Prover::Solver.open { |solver| Conformance::Promises.of(spec, modules, folder: path("spec"), solver:) } },
+      -> { Pinky::Internal::Prover::Solver.open { |solver| Conformance::Calls.of(spec, modules, folder: path("spec"), solver:) } },
       -> { Conformance::Declared.of(spec, modules, folder: path("spec")) }
     ].each { |compare| assert_no_answer(/Mall!Leave has nothing to compare it with here/) { compare.call } }
   end
@@ -97,7 +98,7 @@ class ConformanceHalvesTest < Minitest::Test
         named = connection.halves.map { |one| "#{one.home}_#{one.name}" }
         all = rows(spec)
         named.each { |name| assert_equal :open, all.fetch(name).status, name }
-        Pinky::Internal::Prover::Solver.open { |solver| Conformance::Promises.of(spec, modules, folder: path("spec"), solver:, reader:) }
+        Pinky::Internal::Prover::Solver.open { |solver| [Conformance::Promises, Conformance::Calls].each { |one| one.of(spec, modules, folder: path("spec"), solver:, reader:) } }
         Conformance::Declared.of(spec, modules, folder: path("spec"), reader:)
         found.concat(named.map { |name| "#{kind.name}: #{name}" })
       end
