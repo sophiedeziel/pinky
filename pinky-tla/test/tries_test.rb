@@ -146,6 +146,46 @@ class TriesTest < Minitest::Test
     assert_equal all.map { |_, _, values| values }.uniq.size, some.map { |_, _, values| values }.uniq.size
   end
 
+  # Each call of an operation: the id, the state before and the values.
+  def calls_of(operation, most: 100_000)
+    reached, search = searched
+    found = []
+    Conformance::Tries.new(reached, search, most:).each(operation, own: 1, elsewhere: 2, other: 3, past: []) { |try| found << [try.id, try.state, try.values] }
+    found
+  end
+
+  # The record itself, one that isn't there, and an id of another kind.
+  def test_every_kind_of_id_is_tried
+    assert_equal [1, 2, 3], calls_of(boarding).map(&:first).uniq.sort
+  end
+
+  # The cap takes the calls that RFC 0023's shuffle picks, and not the first ones.
+  def test_the_capped_calls_are_the_ones_the_search_would_pick
+    all = calls_of(boarding)
+    assert_equal all.values_at(*Pinky::Internal::Search::Inputs.places(all.size, 60)), calls_of(boarding, most: 60)
+  end
+
+  # Every combination of the values of several fields, once each.
+  def test_several_fields_are_combined
+    sail = Boats.const_get(:Sail)
+    all = calls_of(sail)
+    sizes = %i[capacity name captain].map { |name| all.map { |_, _, values| values.fetch(name) }.uniq.size }
+    assert_equal [sizes.reduce(:*), all.size], [all.size, all.uniq.size]
+  end
+
+  # An id field that holds the record's own id is given the comparison's id for it, as the spec names the record.
+  def test_a_record_is_given_its_own_id
+    keeper = Class.new(Pinky::Operation) do
+      define_singleton_method(:name) { "Boats::Keep" }
+      changes BOAT
+      emits Boats.const_get(:Boarded)
+      input { field :other, Pinky::Id }
+      define_method(:decide) { |_, _| [] }
+    end
+    all = calls_of(keeper)
+    assert(all.any? { |id, state, values| id == 1 && state && values.fetch(:other) == 1 })
+  end
+
   def test_a_search_that_stopped_says_so
     found = compare(boarding, tries: Conformance::Tries.new(*searched(states: 6)))
     assert_equal :searched, found.status
