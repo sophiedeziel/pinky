@@ -45,7 +45,7 @@ class PartsTest < Minitest::Test
     end
     module Crossings
       extend Pinky::Module
-      exposes :schedule, :board_with_pass, :fill
+      exposes :schedule, :board_with_pass, :fill, :board_twice
       class Scheduled < Pinky::Event; field :capacity, Integer; end
       class Boarded < Pinky::Event; field :passengers, Integer; end
       class Sailing < Pinky::Aggregate
@@ -72,6 +72,10 @@ class PartsTest < Minitest::Test
       class BoardWithPass < Pinky::Flow
         part Passes::UseRides, rides: :passengers
         part Board
+      end
+      class BoardTwice < Pinky::Flow
+        part Board, passengers: :first
+        part Board, passengers: :second
       end
       class Fill < Pinky::Flow
         part Passes::SeePass, rides: :passengers
@@ -111,7 +115,8 @@ class PartsTest < Minitest::Test
   end
 
   PARTS = %w[Board Passes_UseRides Passes_SeePass].freeze
-  WHOLE = "Pinky can't compare a whole flow yet (#182): parts that are all done don't prove it, since what each one is given isn't compared"
+  # What a flow's row says when each part is done and gets what the code gives it.
+  def searched(*parts) = ["each part gets what the code gives it", *parts.map { |one| "its part #{one} is done" }, "a flow reads searched, as RFC 0016 says, also when each part is done"]
 
   # Only this part is open, for this reason, and the flows that use it say so.
   def assert_open(name, words, *cases, status: :open, **)
@@ -126,7 +131,7 @@ class PartsTest < Minitest::Test
     found = compare
 
     assert_equal PARTS.to_h { |name| [name, [:done, [], []]] }, found.slice(*PARTS).transform_values { |row| [row.status, row.reasons, row.notes] }
-    assert_equal PARTS + %w[BoardWithPass Fill], found.keys
+    assert_equal PARTS + %w[BoardTwice BoardWithPass Fill], found.keys
   end
 
   # The prover can't follow this decide, so real calls are compared, from what the search of the app reached.
@@ -137,23 +142,82 @@ class PartsTest < Minitest::Test
     found = compare(changes: hidden.call(""), search: true)
     assert_equal [:searched, [], :done], [found.fetch("Board").status, found.fetch("Board").reasons, found.fetch("Passes_UseRides").status]
     assert_match(/calls tried, from the states of a search/, found.fetch("Board").searched.words)
-    assert_includes found.fetch("BoardWithPass").reasons, "its part Board is searched"
+    assert_equal [:searched, []], [found.fetch("BoardWithPass").status, found.fetch("BoardWithPass").reasons]
+    assert_includes found.fetch("BoardWithPass").notes, "its part Board is searched"
 
     wrong = compare(changes: hidden.call(" + 1"), search: true).fetch("Board")
     assert_equal [:open, "Crossings::Board"], [wrong.status, wrong.run.steps.last.operation.to_s]
   end
 
-  # A flow is never done, and names each of its parts.
-  def test_parts_that_are_done_do_not_prove_a_flow
+  # RFC 0016, "Flows": a flow has no code between its parts. When each part is done and gets what the code gives it, the flow reads
+  # searched, never done, and names each part.
+  def test_a_flow_whose_parts_get_what_the_code_gives_them_is_searched
     found = compare
 
-    assert_equal [:open, [WHOLE, "its part Passes_UseRides is done", "its part Board is done"].sort], found.fetch("BoardWithPass").then { |row| [row.status, row.reasons.sort] }
-    assert_equal [:open, [WHOLE, "its part Passes_SeePass is done", "its part Board is done"].sort], found.fetch("Fill").then { |row| [row.status, row.reasons.sort] }
-    assert_includes compare("Board_after__effect").fetch("Fill").reasons, "its part Board is open"
-    # Nor does it read better than a part that isn't built.
-    unbuilt = compare("Ghost_allowed__new", "Fill__ghost").fetch("Fill")
-    assert_equal :not_built, unbuilt.status
-    assert_includes unbuilt.reasons, "its part Ghost is not built"
+    assert_equal [:searched, [], searched("Passes_UseRides", "Board")], found.fetch("BoardWithPass").then { |row| [row.status, row.reasons, row.notes] }
+    assert_equal [:searched, [], searched("Passes_SeePass", "Board")], found.fetch("Fill").then { |row| [row.status, row.reasons, row.notes] }
+    assert_equal [:searched, [], searched("Board")], found.fetch("BoardTwice").then { |row| [row.status, row.reasons, row.notes] }
+    # Without its LETs, it says the same.
+    assert_equal [:searched, []], compare("BoardTwice__nested").fetch("BoardTwice").then { |row| [row.status, row.reasons] }
+    # It never reads better than its worst part.
+    assert_equal [:open, ["each part gets what the code gives it", "its part Passes_SeePass is done", "its part Board is open"]], compare("Board_after__effect").fetch("Fill").then { |row| [row.status, row.reasons] }
+    # A part that only the spec has: its own row isn't built, and the flow is open.
+    found = compare("Ghost_allowed__new", "Fill__ghost")
+    assert_equal [:not_built, :open], [found.fetch("Ghost").status, found.fetch("Fill").status]
+    assert_includes found.fetch("Fill").reasons, "the code runs Passes_SeePass, Board, and the spec asks Passes_SeePass, Ghost, Board"
+  end
+
+  # The regression tests of #182: each flow below has parts that are all done, and one of them is given something else than in the code.
+  def test_a_part_given_something_else_than_in_the_code_is_open
+    given = lambda do |name, *cases|
+      row = compare(*cases).fetch(name)
+      assert_equal :open, row.status, cases.inspect
+      row.reasons.reject { |one| one.start_with?("its part ") }.tap { |all| refute_includes all, "each part gets what the code gives it" }.map { |one| one.sub(/\(Crossings\.tla:\d+\)/, "(line)") }
+    end
+    leaves = "and the code gives it the sailing that Board leaves"
+    # #181's trial, and a flow that changes two records at once: the second part starts from the state before the first.
+    assert_equal ["Board_allowed gets sailing for its state (line), #{leaves}"], given.call("BoardTwice", "BoardTwice__stale")
+    assert_equal ["Board_after gets sailing for its state (line), #{leaves}"], given.call("BoardTwice", "BoardTwice__stale_after")
+    # storefront's price and tax rate swapped, and the rate replaced by 0.
+    swapped = given.call("BoardTwice", "BoardTwice__swapped")
+    assert_includes swapped, "Board_allowed gets the flow's input second for passengers (line), and the code gives it the flow's input first"
+    assert_includes swapped, "Board_allowed gets the flow's input first for passengers (line), and the code gives it the flow's input second"
+    assert_equal ["Board_after gets 0 for passengers (line), and the code gives it the flow's input first"], given.call("BoardTwice", "BoardTwice__zero")
+    # storefront's Return that refunds the quantity as cents: another input of the same type.
+    assert_equal ["Board_allowed gets the flow's input first for passengers (line), and the code gives it the flow's input second"], given.call("BoardTwice", "BoardTwice__other_input")
+    # storefront's Pay where the caller names the order: what the spec leaves open is what an earlier part answers in the code.
+    assert_equal ["Board_allowed gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides",
+                  "Board_after gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides"], given.call("Fill", "Fill__caller")
+  end
+
+  # storefront's list from #297: a flow without a part, with its parts in another order, or that takes fewer ids than a caller can give.
+  def test_a_flow_with_other_parts_is_open
+    assert_equal ["the code runs Board, Board, and the spec asks Board"], compare("BoardTwice__missing").fetch("BoardTwice").reasons.first(1)
+    assert_equal ["the code runs Passes_UseRides, Board, and the spec asks Board, Passes_UseRides"], compare("BoardWithPass__order").fetch("BoardWithPass").reasons.first(1)
+    %w[BoardTwice__missing BoardWithPass__order].each { |one| assert_equal :open, compare(one).fetch(one[/\A[^_]+/]).status }
+    assert_no_answer(/BoardTwice takes sailing_id from/) { compare("Operations__narrow") }
+  end
+
+  # Decision 4a of #182: a flow written in another form than the export's is open, with the line, and the others are still compared.
+  def test_a_flow_in_another_form_is_open_with_its_line
+    found = compare("Fill__no_answer", without: %w[Passes_SeePass_rides])
+
+    assert_equal :open, found.fetch("Fill").status
+    assert_includes found.fetch("Fill").reasons, "Pinky can't read what Board_allowed gets for passengers (Crossings.tla:#{found.fetch("Fill").line + 1}): write it as the export does, with a LET for each state and answer"
+    assert_equal :searched, found.fetch("BoardWithPass").status
+  end
+
+  # #431's review: a part with no row of its own is named, and the flow stays open.
+  def test_a_part_without_a_row_is_named
+    modules = app(APP)
+    spec = spec()
+    asked = TLA::Connection.new(spec, modules).asked(SPECS)
+    row = Pinky::Internal::Prover::Solver.open do |solver|
+      parts = TLA::Conformance::Parts.new(spec, modules, asked, solver, nil)
+      parts.__send__(:flow, asked.find { |one| one.name == "Fill" }, parts.__send__(:part, "Board").then { |board| { "Board" => board } })
+    end
+
+    assert_equal [:open, ["each part gets what the code gives it", "its part Passes_SeePass has no Passes_SeePass_allowed in the spec, so nothing was compared", "its part Board is done"]], [row.status, row.reasons]
   end
 
   def test_a_part_that_differs_is_open
@@ -204,13 +268,13 @@ class PartsTest < Minitest::Test
     assert_open("Ghost", /\Ano operation Ghost in the app\z/, "Ghost_allowed__new", status: :not_built)
     assert_open("Depart", /\Athe spec has Depart_after, and no Depart_allowed says when it is refused\z/, "Depart_after__new",
                 changes: { "  class Board < Pinky::Operation" => "  class Depart < Pinky::Operation\n    changes Sailing\n    emits Boarded\n    def decide(_sailing, _input) = [Boarded.new(passengers: 1)]\n  end\n  class Board < Pinky::Operation" })
-    assert_open("Board", /\Athe code changes a record, and the spec has no Board_after\z/, "Fill__inline", "BoardWithPass__inline", without: %w[Board_after])
+    assert_open("Board", /\Athe code changes a record, and the spec has no Board_after\z/, "Fill__inline", "BoardWithPass__inline", "BoardTwice__inline", without: %w[Board_after])
     assert_open("Passes_SeePass", /\Aa later part takes what it answers as rides, and the spec has no Passes_SeePass_rides\z/, "Fill__no_answer", without: %w[Passes_SeePass_rides])
   end
 
   # What the export couldn't follow is open. A condition without a label is no answer (RFC 0016).
   def test_what_is_not_written_is_open_and_never_done
-    assert_open("Board", /\ABoard_after takes any_aboard, and Board_allowed doesn't, so nothing was compared\z/, "Board_after__any", "Fill__any", "BoardWithPass__any")
+    assert_open("Board", /\ABoard_after takes any_aboard, and Board_allowed doesn't, so nothing was compared\z/, "Board_after__any", "Fill__any", "BoardWithPass__any", "BoardTwice__any")
     assert_open("Board", /\Aa person still has to write what the export couldn't follow: app\/crossings\.rb:12 /, "Board_allowed__unwritten")
     assert_open("Passes_SeePass", /\Aa person still has to write what the export couldn't follow: app\/passes\.rb:9 /, "Passes_SeePass_rides__unwritten")
     error = assert_raises(TLA::NoAnswer) { compare("Board_allowed__unlabelled") }

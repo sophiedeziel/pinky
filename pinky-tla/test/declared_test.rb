@@ -10,7 +10,6 @@ class DeclaredTest < Minitest::Test
   include Exported
 
   SPEC = File.join(__dir__, "support/specs/declared/Crossings.tla")
-  SAME = "its parts are the same, in the same order. Pinky can't compare a whole flow yet (#182), nor what each part is given"
   FLOWS = %w[BoardNext BoardTwice MoveOver].freeze
   APP = <<~RUBY
     module Ferries
@@ -188,7 +187,7 @@ class DeclaredTest < Minitest::Test
   def test_what_agrees_has_no_row_and_is_named
     found = declared
 
-    assert_equal FLOWS.map { |name| [:action, name, :open, SAME] }.sort, rows(found).sort
+    assert_empty rows(found)
     assert_equal %w[Board BoardNext BoardTwice Depart MoveOver Schedule], named(found, :exposed)
     assert_equal %w[Board BoardNext BoardTwice Depart MoveOver Schedule], named(found, :inputs)
     assert_equal %w[Board BoardNext BoardTwice Depart MoveOver Schedule], named(found, :codes)
@@ -205,7 +204,7 @@ class DeclaredTest < Minitest::Test
     specs = variants(SPECS.transform_values(&:first))
 
     wrong = SPECS.filter_map do |name, (_, (group, called, status, words))|
-      rows = compare(specs.fetch(name)).rows.reject { |row| row.reason.start_with?(SAME) }
+      rows = compare(specs.fetch(name)).rows
       right = rows.map { |row| [row.group, row.name, row.status] }.uniq == [[group, called, status]] && rows.first.reason.match?(words)
       "#{name}: #{rows.map(&:to_h)}" unless right && (rows.first.line || (called == "Board" && status == :outside))
     end
@@ -214,13 +213,13 @@ class DeclaredTest < Minitest::Test
   end
 
   def test_the_same_said_in_another_way_has_no_row
-    variants(TWINS).each { |name, spec| assert_equal FLOWS.map { |flow| [:action, flow, :open, SAME] }.sort, rows(compare(spec)).sort, name }
+    variants(TWINS).each { |name, spec| assert_empty rows(compare(spec)), name }
   end
 
   def test_each_difference_in_the_app_has_its_row
     spec = right
     APPS.each do |name, (changes, expected)|
-      found = rows(compare(spec, app(APP, changes))).reject { |row| row.last == SAME }
+      found = rows(compare(spec, app(APP, changes)))
       assert_equal expected.map { |row| row.first(3) }.sort, found.map { |row| row.first(3) }.sort, name
       expected.each { |row| assert found.any? { |one| one.first(3) == row.first(3) && one.last.match?(row.last) }, [name, found].inspect }
     end
@@ -237,7 +236,7 @@ class DeclaredTest < Minitest::Test
     assert_no_answer(/\ACrossings\.tla:\d+: Board takes passengers, which is Int in the code, and its ASSUME says STRING\.$/) { compare(specs.fetch("a number")) }
     assert_no_answer(/\ACrossings\.tla:\d+: Schedule takes name, which is STRING in the code, and its ASSUME says Int\.$/) { compare(specs.fetch("a text")) }
     assert_no_answer(/\ACrossings\.tla:\d+: BoardTwice takes first, which is Int in the code, and its ASSUME says STRING\.$/) { compare(specs.fetch("a flow")) }
-    assert_equal FLOWS, compare(specs.fetch("the right ones, joined")).rows.map(&:name).sort
+    assert_empty compare(specs.fetch("the right ones, joined")).rows
     changed = [["field :name, String\n      field :ferry_id, Pinky::Id\n    end\n    def", "field :name, Pinky::Id\n      field :ferry_id, Pinky::Id\n    end\n    def"]]
     assert_no_answer(/Schedule takes name, which is an id in the code, and its ASSUME says STRING/) { compare(right, app(APP, changed)) }
     number = [["field :ferry_id, Pinky::Id\n    end\n    def", "field :ferry_id, Integer\n    end\n    def"]]
@@ -338,7 +337,7 @@ class DeclaredTest < Minitest::Test
 
     assert_equal ["NotCompared: counted elsewhere"], found.uncompared.select { |one| one.name == "Sailing.aboard" }.map(&:reason)
     refute_includes named(found, :limits), "Sailing.aboard"
-    assert_equal FLOWS, found.rows.map(&:name).sort
+    assert_empty found.rows
   end
 
   private
