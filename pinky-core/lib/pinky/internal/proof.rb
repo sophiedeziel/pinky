@@ -122,9 +122,10 @@ module Pinky
         end
       end
 
-      # What the block gives, run in a child process for a limited time (Prover::TimeLimit), or nil. A file that it read, and a
-      # change to Integer or String, stay in the child with all the rest. Its answer was made with them, so they are noted here
-      # too.
+      # What the block gives, run in a child process for a limited time (Prover::TimeLimit), or nil. A file that it read, a change
+      # to Integer or String, and one that keeps any code from being followed (Exploration.refusal) stay in the child with all the
+      # rest. Its answer was made with them, so they are noted here too. The child looks for the last one only once, after the
+      # block: it goes through the objects that Ruby holds, which takes long in a large app.
       def self.in_time(deadline)
         read = @read
         # escape: what comes back from the child is the triple that the block gives, or nil.
@@ -133,13 +134,13 @@ module Pinky
           loaded = $LOADED_FEATURES.dup
           types = types_stood_on
           value = yield
-          [value, read.to_a - files + ($LOADED_FEATURES - loaded), types_stood_on != types]
+          [value, read.to_a - files + ($LOADED_FEATURES - loaded), types_stood_on != types, Prover::Exploration.refusal]
         end
         return unless answer
 
-        value, files, changed = answer
+        value, files, changed, refused = answer
         read&.merge(files)
-        @changed_apart ||= changed
+        @changed_apart ||= changed || (!refused.nil? && refused != Prover::Exploration.refusal)
         value
       end
 

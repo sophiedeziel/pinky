@@ -342,12 +342,14 @@ class LoadedDuringCheckTest < Minitest::Test
     end
   end
 
-  # A call with a time limit runs in a child process (#398): a file that only such a call reads, or a method that only it adds
-  # to Integer, is still told. Only Pinky's tries without the guard reach this code. Its twin reads nothing.
+  # A call with a time limit runs in a child process (#398): a file that only such a call reads, a method that only it adds
+  # to Integer, or a change that keeps any code from being followed, is still told. Only Pinky's tries without the guard reach this code. Its twin reads nothing.
   def test_a_file_read_or_a_change_made_where_only_a_call_with_a_time_limit_goes_leaves_no_answer
     {
       "a file" => ["(require %<path>s; 0)", /it read .*lazy\.rb while it ran/],
       "a method on Integer" => ["(Integer.class_eval { def lazy_score = 0 }; 0)", /Integer or String changed while it ran/],
+      # Exploration.refusal: a method_added on Integer that hides a change, which changes no method of Integer itself.
+      "a method_added that hides a change" => ["(Integer.define_singleton_method(:method_added, &:itself); 0)", /Integer or String changed while it ran/],
       "nothing" => ["0", nil]
     }.each do |kind, (work, reason)|
       Dir.mktmpdir do |folder|
