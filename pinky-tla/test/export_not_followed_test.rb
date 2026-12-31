@@ -167,7 +167,8 @@ class ExportNotFollowedTest < Minitest::Test
     end
   end
 
-  # A rule reads the status itself, so one that it copies was noticed already. One that it reads around the reader is too.
+  # A rule reads the status itself, so one that it copies was noticed already. One that it reads around the reader, or from a
+  # copy made with `with`, is too.
   def test_a_rule_that_keeps_a_status_read_around_its_reader_is_not_followed
     machine = "    machine(:status, refusal: :gone) { on Packed, to: :new; on Weighed, from: :new, to: :old; on Weighed, from: :old, to: :gone }\n"
     flows = lambda do |status|
@@ -176,12 +177,17 @@ class ExportNotFollowedTest < Minitest::Test
       boxes({ "    evolve do" => "#{machine}    evolve do", "exposes :pack, :weigh" => flow })
     end
     kept, read = flows.call("(KEPT[0] ||= after.a.instance_variable_get(:@status))"), flows.call("after.a.instance_variable_get(:@status)")
+    kept_copy, read_copy = flows.call("(KEPT[0] ||= after.a.with(weight: 0).status)"), flows.call("after.a.with(weight: 0).status")
 
-    assert_gap(/it doesn't do the same thing each time it runs\z/, kept)
-    assert_match(/NotFollowed\("app/, definition(kept, "WeighTwo_ensures"))
-    assert_empty read.gaps
-    assert_match(/box_after\[a_id\]\.status = "old"$/, definition(read, "WeighTwo_ensures"))
-    assert_checked kept, read
+    [kept, kept_copy].each do |export|
+      assert_gap(/it doesn't do the same thing each time it runs\z/, export)
+      assert_match(/NotFollowed\("app/, definition(export, "WeighTwo_ensures"))
+    end
+    [read, read_copy].each do |export|
+      assert_empty export.gaps
+      assert_match(/box_after\[a_id\]\.status = "old"$/, definition(export, "WeighTwo_ensures"))
+    end
+    assert_checked kept, read, kept_copy, read_copy
   end
 
   # Another module's status reaches a flow's rule through an exposed read, which Pinky calls. That read is the rule's, and

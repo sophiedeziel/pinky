@@ -60,10 +60,9 @@ module Pinky
             name = aggregate.machine&.name
             return state unless seen && name
 
-            copying = false
             copy = state.dup
             copy.define_singleton_method(name) do
-              seen.call unless copying
+              seen.call
               # escape: the aggregate's own reader, which Steep doesn't see from a block. Watch stops a walk that binds a method.
               super() # steep:ignore UnexpectedSuper
             end
@@ -71,12 +70,10 @@ module Pinky
               seen.call if variable.to_s == "@#{name}"
               super(variable)
             end
+            # Its own read is the machine's: it reaches the status through Machine#status_of, from here.
             copy.define_singleton_method(:with) do |**changes|
-              copying = true
               # escape: as for the reader.
               Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper
-            ensure
-              copying = false
             end
             copy.freeze
           end
