@@ -126,4 +126,23 @@ class ConformanceOtherSpecsTest < Minitest::Test
     assert_includes File.read(path("spec/Desk.tla")), "rides == Passes!CheckPass_rides(passes_pass, pass_id)"
     assert_includes declared.compared.map(&:to_h), { what: :parts, name: "Ride", line: 43 }
   end
+
+  # What a flow gives the parts of another spec is compared too, and that spec compares the parts themselves.
+  def test_what_a_flow_gives_the_parts_of_another_spec_is_compared
+    real_java
+    parts = lambda do |edits|
+      FileUtils.rm_rf(path("spec"))
+      exports("Passes::Pass", "Desk::Till", changes: ANSWERED, edits:)
+      Pinky::Internal::Prover::Solver.open { |solver| Conformance::Parts.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), solver:, reader:) }.find { |row| row.name == "Ride" }
+    end
+    right = parts.call({})
+
+    assert_equal :open, right.status
+    assert_equal ["each part gets what the code gives it", "its part Passes!CheckPass is another spec's, which compares it",
+                  "its part Passes!TopUp is another spec's, which compares it", "its part CloseTill is done"], right.reasons
+    wrong = parts.call({ "Desk.tla" => { "rides == Passes!CheckPass_rides(passes_pass, pass_id)" => "rides == 1" } })
+
+    assert_equal :open, wrong.status
+    assert_match(/\APasses!TopUp_allowed gets 1 for rides \(Desk\.tla:\d+\), and the code gives it what Passes!CheckPass answers as rides\z/, wrong.reasons.first)
+  end
 end

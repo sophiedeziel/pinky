@@ -51,6 +51,19 @@ module Pinky
             home == @root.name ? Export::Names.short(named) : "#{home}_#{Export::Names.short(named)}"
           end
 
+          # A name that the spec writes, in the code's words: a part of another spec, Passes!UseRide_allowed, is Passes_UseRide_allowed.
+          def from_spec(called)
+            first, rest = called.split("!", 2)
+            instance = @root.instances.find { |one| one.name == first } if rest
+            instance ? "#{instance.of}_#{rest}" : called
+          end
+
+          # The other way: Passes_UseRide_allowed is Passes!UseRide_allowed in a spec that uses Passes.tla. Any other name stays as it is.
+          def in_spec(name)
+            instance = @root.instances.find { |one| one.name && name.start_with?("#{one.of}_") }
+            instance ? "#{instance.name}!#{name.delete_prefix("#{instance.of}_")}" : name
+          end
+
           # The aggregates that a call changes.
           def written(call)
             return [] if call < Pinky::Listing

@@ -252,7 +252,7 @@ module Pinky
             def parts(name, action, found)
               ours = here(found).map(&:operation)
               asks, others = asks(action.body).partition { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
-              asks = asks.map { |one| part_name(one.value.to_s).delete_suffix("_allowed") }
+              asks = asks.map { |one| @code.from_spec(one.value.to_s).delete_suffix("_allowed") }
               beside = others.find { |one| !invalid?(one) && !effect?(one) && !(one.form == :call && one.value.to_s.end_with?("_keeps")) }
               does = stored(action)
               changing = ours.reject { |one| one.verb == :reads }.map { |one| @code.called(one) }
@@ -276,7 +276,7 @@ module Pinky
               # escape: an empty list doesn't say what it will hold.
               found = [] #: Array[String]
               while (one = left.pop)
-                name = one.form == :call ? part_name(one.value.to_s) : ""
+                name = one.form == :call ? @code.from_spec(one.value.to_s) : ""
                 part = name.end_with?("_after") && !named.key?(name)
                 found << name.delete_suffix("_after") if part
                 left.concat(part ? one.parts.first(1) : one.parts)
@@ -289,13 +289,6 @@ module Pinky
 
             # Whether a definition of another spec is about one of its operations, as its parts and their answers are: CheckSession_account_id.
             def part?(definition) = @code.operations.key?("#{@text.unit(definition).name}_#{definition.name}".sub(/_[a-z]\w*\z/, ""))
-
-            # A part of another spec under the name that the code gives it: Passes!UseRide_after is Passes_UseRide_after.
-            def part_name(called)
-              first, rest = called.split("!", 2)
-              instance = @root.instances.find { |one| one.name == first } if rest
-              instance ? "#{instance.of}_#{rest}" : called
-            end
 
             def effect?(expression) = every(expression).any? { |one| %i[primed unchanged].include?(one.form) }
 

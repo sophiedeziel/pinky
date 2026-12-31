@@ -131,7 +131,9 @@ module Pinky
             sliced = Slice.of(@code.written(flow).fetch(0), @modules).flows.find { |one| one.flow == flow } or raise ArgumentError, "no slice has #{flow}"
             given = Arguments.new(@text, @root, @code).differences(action, sliced)
             names = sliced.parts.map(&:operation).select { |one| @code.held.include?(one.aggregate) }.map { |one| @code.called(one) }.uniq
-            missing = names.reject { |one| parts.key?(one) }.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" }
+            elsewhere, absent = names.reject { |one| parts.key?(one) }.partition { |one| @code.in_spec(one) != one }
+            missing = absent.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" } +
+                      elsewhere.map { |one| "its part #{@code.in_spec(one)} is another spec's, which compares it" }
             used = names.filter_map { |one| parts[one] }
             levels = used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }
             status = if used.any? { |one| one.status == :not_built } then :not_built
