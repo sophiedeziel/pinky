@@ -116,7 +116,8 @@ class ExportConnectedTest < Minitest::Test
 
   # Entries and Tags have records with a few statuses, and other modules change them. The prover can't follow the entry of a list, so the
   # .cfg of Lists tries values for it: two entry ids. Boards uses the spec of Lists, and moves entries and tags too. Other modules could
-  # change too many of them at once there, so Boards has one entry id, and the second one that Lists tries is named as left out (#430).
+  # change too many of them at once there, so Boards has one entry id, and the second one that Lists tries is named as left out (#430),
+  # beside the note ids: Lists moves notes too, and Boards has no records of them.
   BOARDS = <<~'RUBY'
     module Entries
       extend Pinky::Module
@@ -161,6 +162,27 @@ class ExportConnectedTest < Minitest::Test
       exposes :make_tag
       exposes :move, to: :flows
     end
+    module Notes
+      extend Pinky::Module
+      class Made < Pinky::Event; end
+      class Moved < Pinky::Event; end
+      class Note < Pinky::Aggregate
+        machine(:status, refusal: :done) { on Made, to: :new; on Moved, from: :new, to: :new }
+        evolve { creates(Made) { |_| new }; on Moved }
+      end
+      class MakeNote < Pinky::Operation
+        creates Note
+        emits Made
+        def decide(_) = [Made.new]
+      end
+      class Move < Pinky::Operation
+        changes Note
+        emits Moved
+        def decide(_, _) = [Moved.new]
+      end
+      exposes :make_note
+      exposes :move, to: :flows
+    end
     module Lists
       extend Pinky::Module
       class Started < Pinky::Event
@@ -168,7 +190,8 @@ class ExportConnectedTest < Minitest::Test
       end
       class List < Pinky::Aggregate
         field :entry_id, Pinky::Id
-        evolve { creates(Started) { |event| new(entry_id: event.entry_id) } }
+        field :note_id, Pinky::Id
+        evolve { creates(Started) { |event| new(entry_id: event.entry_id, note_id: event.entry_id) } }
       end
       class Start < Pinky::Operation
         creates List
@@ -187,7 +210,15 @@ class ExportConnectedTest < Minitest::Test
       class StartList < Pinky::Flow
         part Start
       end
-      exposes :start_list, :move_of_list
+      class FindNote < Pinky::Operation
+        reads List
+        answers :note_id
+      end
+      class MoveOfNote < Pinky::Flow
+        part FindNote
+        part Notes::Move
+      end
+      exposes :start_list, :move_of_list, :move_of_note
       exposes :start, :find_list, to: :flows
     end
     module Boards
@@ -241,17 +272,20 @@ class ExportConnectedTest < Minitest::Test
 
     assert_includes boards.untried, "  Entries_EntryIds: 1"
     assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
-    assert_match(/^\\\* Of the values in the \.cfg of other modules, not every one is tried here\. Left out are:\n\\\*   Lists_List_entry_id: entries_entry_id_2\n/, boards.cfg)
+    left = ["Of the values in the .cfg of other modules, not every one is tried here. Left out are:",
+            "  Lists_List_entry_id: notes_note_id_1, entries_entry_id_2", "  Lists_List_note_id: notes_note_id_1, notes_note_id_2"]
+    assert_includes boards.cfg, left.map { |line| "\\* #{line}\n" }.join
     assert_nil check(boards, steps: 2)
   end
 
-  # With one id of each kind, Lists tries one entry id too, and Boards tries every value that Lists tries.
-  def test_no_borrowed_id_left_out_with_one_id_of_each_kind
+  # With one id of each kind, Lists tries one entry id too, and Boards tries it, so only the note ids are left out.
+  def test_one_id_of_each_kind_leaves_out_only_the_note_ids
     real_java
     boards = exports("Lists::List", "Boards::Board", source: BOARDS)
 
-    refute_match(/Fewer ids|Left out are/, boards.cfg)
+    refute_match(/Fewer ids/, boards.cfg)
     assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    assert_includes boards.cfg, "\\*   Lists_List_entry_id: notes_note_id_1\n\\*   Lists_List_note_id: notes_note_id_1\n"
     assert_nil check(boards, steps: 2)
   end
 
