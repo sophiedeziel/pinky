@@ -133,6 +133,8 @@ Board_ensures__let(before, after, sailing_id, passengers) ==
   LET was == before[sailing_id] IN after[sailing_id].aboard - was.aboard = passengers
 Board_ensures__premise(before, after, sailing_id, passengers) ==
   passengers > 5 => after[sailing_id].aboard > 5
+Board_ensures__divides_by_boarded(before, after, sailing_id, passengers) ==
+  100 \div (after[sailing_id].aboard - before[sailing_id].aboard) >= 0
 Schedule_ensures__right(before, after, sailing_id, capacity, name) ==
   after[sailing_id].capacity = capacity /\ after[sailing_id].status = "boarding"
 Depart_ensures__right(before, after, sailing_id) ==
@@ -219,6 +221,8 @@ Step__mixed == [][\A id \in DOMAIN sailing : sailing'[id].name = 3]_sailing
 Step__divides == [][\A id \in DOMAIN sailing : 100 \div sailing[id].crew >= 0]_sailing
 Step__no_arm == [][\A id \in DOMAIN sailing : CASE sailing[id].crew < 5 -> TRUE]_sailing
 Step__sets == [][\A id \in DOMAIN sailing : {sailing'[id].aboard, sailing[id].capacity} = {sailing[id].capacity, sailing'[id].aboard}]_sailing
+\* At most twenty board in one step: the most that an input allows.
+Step__at_most == [][\A id \in DOMAIN sailing : sailing'[id].aboard <= sailing[id].aboard + 20]_sailing
 \* The same in a postcondition.
 Board_ensures__bad_number(before, after, sailing_id, passengers) ==
   IF passengers > 0 THEN after[sailing_id].aboard ELSE after[sailing_id].aboard
