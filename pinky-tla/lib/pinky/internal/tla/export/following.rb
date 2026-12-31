@@ -68,12 +68,13 @@ module Pinky
             end
             copy.define_singleton_method(:instance_variable_get) do |variable|
               seen.call if variable.to_s == "@#{name}"
-              super(variable)
+              # escape: as for the reader.
+              super(variable) # steep:ignore UnexpectedSuper
             end
             # Its own read is the machine's: it reaches the status through Machine#status_of, from here.
             copy.define_singleton_method(:with) do |**changes|
-              # escape: as for the reader.
-              Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper
+              # escape: as for the reader, and its copy is a state too.
+              Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper, FallbackAny
             end
             copy.freeze
           end
