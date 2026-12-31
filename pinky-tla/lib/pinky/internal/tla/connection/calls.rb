@@ -55,7 +55,6 @@ module Pinky
             @remarks = []
             @halves = []
             refuse_own_words
-            refuse_copies
             read = lists(@whole.root)
             theirs = used.to_h { |unit, place| [unit.name, lists(place)] }
             return @problems.uniq if @problems.any? # What can't be read has no other answer.
@@ -177,22 +176,6 @@ module Pinky
 
             inner = (expression.parts + expression.definitions.map(&:body)).flat_map { |part| calls_in(part) }
             (expression.form == :call ? [expression.value.to_s, *inner] : inner).uniq
-          end
-
-          # A part of a module that has a spec, written out in another one. Two specs that need each other do that, since TLA+ lets
-          # no two files use each other, and nothing compares it yet.
-          def refuse_copies
-            specs = [@root, *used.keys]
-            specs.each do |unit|
-              copied = unit.definitions.select do |one|
-                one.name.end_with?("_allowed", "_after") && named(unit, one.name).then { |found| found.home != unit.name && specs.any? { |other| other.name == found.home } }
-              end
-              next if copied.empty?
-
-              names = copied.map(&:name)
-              @problems << [unit.name, copied.fetch(0).line, "#{names.first(3).join(", ")}#{" and #{names.size - 3} more" if names.size > 3} #{names.one? ? "is a copy of a part" : "are copies of parts"} " \
-                                                             "that another spec has: use that one. When the two specs need each other, #{LATER}"]
-            end
           end
 
           # An empty system keeps every rule, so none of this spec's may read what it doesn't have.

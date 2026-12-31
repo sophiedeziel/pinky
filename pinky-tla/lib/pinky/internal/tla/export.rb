@@ -30,15 +30,18 @@ module Pinky
           slice = Slice.of(aggregate, modules)
           others = Export::Others.new(slice, modules)
           beside = Export::Beside.new(specs, app: folder)
-          there = others.names.select { |name| beside.file(Export::Others.written(name)) }
+          specs = others.names.select { |name| beside.file(Export::Others.written(name)) }
+          there = specs - others.partners
           obstacle = others.obstacle(modules.map { |mod| mod.name.to_s }.select { |name| beside.file(Export::Others.written(name)) }) if there.any?
-          notes = Export.notes(others, there, obstacle, beside)
+          notes = Export.notes(others, there, obstacle, beside) + Export.partners(Export::Others.home(aggregate), specs - there, beside)
           write = lambda do |used, read, more = []|
             Export.followed(aggregate) do
               Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, more + notes, read).export }
             end
           end
-          there.empty? || obstacle ? write.call([], nil) : Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
+          return write.call([], nil) if obstacle || specs.empty?
+
+          Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
         end
 
         # What the block writes, unless the app's code changed meanwhile: it could say something else than the code does.
@@ -49,6 +52,15 @@ module Pinky
 
             why = Proof.disturbed(file)
             raise NoAnswer.new("There is no export of #{aggregate}: #{why.reason}.", "#{why.next_step}.")
+          end
+        end
+
+        # The specs of modules that use this one, and that it uses: it has its own copy of what it needs from them.
+        def self.partners(home, names, beside)
+          names.map do |name|
+            file = beside.file(Export::Others.written(name))
+            "#{home} and #{name} use each other, and TLA+ lets no two files use each other. So this file doesn't use #{file}: it has its own copy of what it " \
+              "needs from there, and Pinky compares each copy with #{file}."
           end
         end
 

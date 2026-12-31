@@ -5,6 +5,7 @@ require_relative "connection/expansion"
 require_relative "connection/shapes"
 require_relative "connection/keeping"
 require_relative "connection/calls"
+require_relative "connection/copies"
 
 module Pinky
   module Internal
@@ -24,11 +25,13 @@ module Pinky
         # `modules` are those of the app's code: any of them may have a call that changes the records of the spec. It says nothing of
         # a module that isn't built yet and has no spec. `listed` are the rules that the .cfg of a spec lists, by its name, where that is known.
         # `reader` is the Reader that read the spec. Without one, a call that the spec writes from its parts is refused.
-        def initialize(spec, modules, listed = {}, reader: nil)
+        def initialize(spec, modules, listed = {}, reader: nil, configs: nil)
           @spec = spec
           @modules = modules
           @reader = reader
+          @configs = configs
           homes = modules.map { |mod| Connection.written(mod) }
+          @homes = (homes | spec.modules.keys).sort_by { |home| [-home.size, home] }
           @links = Links.new(spec, homes, Connection.kinds(modules))
           @calls = Calls.new(spec, @links, homes, Connection.changed(modules), Connection.touched(modules), Connection.statuses(modules), listed)
         end
@@ -45,11 +48,22 @@ module Pinky
 
         # What is wrong, each with its module and its line.
         def problems(folder)
-          problems = @links.problems + @links.unused(folder)
+          problems = @links.problems
           return problems if problems.any?
 
           reader = @reader
-          @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder)) # The calls are read through the links.
+          apart = (@links.unused(folder) | Copies.homes(@spec.modules, @homes)).select { |home| File.file?(File.join(folder, "#{home}.tla")) }
+          if apart.any? && !reader
+            return apart.map { |home| [@spec.name, 1, "it has records or parts of #{home}, and doesn't use #{home}.tla, so its own copy of those has nothing to compare it with here. #{Calls::LATER}"] }
+          end
+
+          specs = reader ? apart.to_h { |home| [home, reader.read(File.join(folder, "#{home}.tla"))] } : {}
+          configs = @configs || ->(name) { File.join(folder, "#{name}.cfg").then { |path| Export::Settings.new(path, File.read(path, encoding: "UTF-8")) if File.file?(path) } }
+          copies = Copies.new(@spec, @links, @homes, specs, configs).problems
+          # What those have copied from this one is compared too: either one can have changed since.
+          copies += specs.values.flat_map { |one| Copies.new(one, Links.new(one, @homes, Connection.kinds(@modules)), @homes, { @spec.name => @spec }, configs).problems }
+          # The calls are read through the links.
+          copies + @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder))
         end
 
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.
