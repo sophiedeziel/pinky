@@ -131,7 +131,7 @@ module Pinky
           old = Limited.new("before", creates ? [] : aggregate.fields)
           new = Limited.new("after", aggregate.fields)
           input = Limited.new("input", operation.input.fields)
-          pairs = (creates ? [nil] : statuses(aggregate)).product(statuses(aggregate))
+          pairs = pairs(operation)
           rules = operation.postconditions.select do |rule|
             pairs.all? do |from, to|
               always?(true, old, new, input) do |was, is, values|
@@ -140,7 +140,11 @@ module Pinky
               end
             end
           end
-          rules.map { |rule| true_of(operation, rule, "whatever the state before, the state after and the input") }
+          whatever = "whatever the state before, the state after and the input"
+          # Fewer pairs than every one: the machine rules out the others, and the reader must know that it was assumed.
+          moves = pairs.size < (creates ? 1 : statuses(aggregate).size) * statuses(aggregate).size
+          whatever += ", in each move that its machine allows" if moves
+          rules.map { |rule| true_of(operation, rule, whatever, said: moves ? "the fields' limits or the machine" : "the fields' limits") }
         end
 
         # Whether something shows that the rule can be false: plain Ruby gives false with sample values, or else with ones
@@ -195,7 +199,7 @@ module Pinky
           aggregate = operation.aggregate
           creates = operation.verb == :creates
           before = creates ? aggregate.fields.take(0) : aggregate.fields
-          pairs = (creates ? [nil] : statuses(aggregate)).product(statuses(aggregate))
+          pairs = pairs(operation)
           holds = proc do |from, to, was, is, values|
             old = Proof.state(aggregate, was, from) unless creates
             rule.holds?(*[old, Proof.state(aggregate, is, to), operation.input.new(**values)].compact)
@@ -363,15 +367,47 @@ module Pinky
 
         def assumed(aggregate, status) = @assumed[[aggregate, status]] ||= Assumed.of(aggregate, status, @solver)
 
+        # The statuses before and after that a step of the operation can have (#195). It starts only in a status where one
+        # of its events may happen, and each event that decide gives moves the status by the machine's line: a pair that
+        # no step makes can't break a postcondition. A step that changes may decide no event, and one that creates at
+        # least one. An operation that emits nothing, as one that reads, keeps every pair, as does an aggregate without a machine.
+        def pairs(operation)
+          aggregate = operation.aggregate
+          creates = operation.verb == :creates
+          every = (creates ? [nil] : statuses(aggregate)).product(statuses(aggregate))
+          machine = aggregate.machine or return every
+
+          events = operation.emits
+          made = (creates ? [nil] : machine.statuses_for(events)).flat_map do |from|
+            # escape: an empty list doesn't say what it will hold.
+            reached = creates ? [] : [from] #: Array[Symbol?]
+            moving = [from]
+            until moving.empty?
+              status = moving.shift
+              machine.moves.each do |move|
+                next unless move.from == status && events.include?(move.event)
+
+                to = move.to || status
+                next if reached.include?(to)
+
+                reached << to
+                moving << to
+              end
+            end
+            reached.map { |to| [from, to] }
+          end
+          made.empty? ? every : made
+        end
+
         # The states of an aggregate with its own way of making one aren't known, so nothing is shown about them. The
         # proof says which those are, and needs nothing of its own to do so.
         def own_making?(aggregate) = Proof.own_making(aggregate) ? true : false
 
-        def true_of(on, rule, whatever)
+        def true_of(on, rule, whatever, said: "the fields' limits")
           # It leads with what is wrong: "shown impossible" first reads as good news, that the rule can't break (tickoff).
           Vacuous.new(what: :always_true, on:, subject: rule, evidence: :shown_impossible,
                       message: "protects nothing: the rule #{rule.sentence.inspect} of #{on} is true #{whatever}.\n" \
-                               "Next: remove it if the fields' limits already say so, or correct it.")
+                               "Next: remove it if #{said} already say so, or correct it.")
         end
 
         def sentences(declared) = declared.map { |one| one.sentence.inspect }.join(" and ")
