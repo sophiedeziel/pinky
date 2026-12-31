@@ -39,11 +39,13 @@ module Pinky
           @strangers: Array[Id]
 
           def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
-          def each: (singleton(Operation) operation, own: Id, elsewhere: Id, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+
+          def states: (kind kind, Id own) -> Array[Aggregate]
 
           private
 
-          def starts: (kind kind, Id own, Id elsewhere, Id? other) -> Array[From]
+          def starts: (kind kind, Id own, Id? elsewhere, Id? other) -> Array[From]
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]

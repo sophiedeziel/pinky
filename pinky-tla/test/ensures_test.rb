@@ -95,9 +95,11 @@ class EnsuresTest < Minitest::Test
     EnsuresTest.recorded.with(modules: { "Crossings" => EnsuresTest.recorded.root.with(definitions:) })
   end
 
-  def compare(*cases, changes: {})
+  # With `tries`, real calls from the states of a search of the app, with these bounds.
+  def compare(*cases, changes: {}, tries: nil)
     modules = app(APP, changes)
-    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:) }
+    given = tries ? { tries: TLA::Conformance::Tries.new(*searched(modules, **tries)) } : {}
+    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:, **given) }
     rows.select { |row| row.name.end_with?("_ensures") || row.name == "Step" }.to_h { |row| [row.name, row] }
   end
 
@@ -323,6 +325,126 @@ class EnsuresTest < Minitest::Test
   def test_every_check_hears_what_stops_the_operation
     all, = follow(->(_) { true }, ->(_) { true }, changes: { "aboard: sailing.aboard + event.passengers" => "aboard: (sailing.aboard + 600) / event.passengers" })
     all.each { |tally| assert_match(/it stores a number computed with div/, tally.reasons.join) }
+  end
+
+  # What a search of the app reached, and how it went.
+  def searched(modules, **bounds)
+    reached = Pinky::Internal::Proof::Reached.new
+    [reached, Pinky::Internal::Search.run(*modules, bounds: Pinky::Internal::Search::BOUNDS.with(steps: 3, per_kind: 1, **bounds)) { |system, steps| reached.add(system, steps) }]
+  end
+
+  # The number of passengers again, in a way that the prover can't follow.
+  AGAIN = "input.passengers.digits.each_with_index.sum { |digit, place| digit * (10**place) }"
+  def again(said = AGAIN) = { BOARDED => "[Boarded.new(passengers: #{said})]" }
+  REAL = /\A[\d,]+ of [\d,]+ calls tried, from the states of a search: searched up to 3 steps, with 1 of each kind/
+
+  def test_what_the_prover_can_not_follow_is_compared_by_real_calls
+    names = %w[Board_ensures__right Step__right]
+    alone = compare(*names, changes: again)
+    alone.each_value { |row| assert_equal :open, row.status, row.name }
+    assert_match(/\APinky can't follow it: /, alone.fetch("Board_ensures").reasons.first)
+    found = compare(*names, changes: again, tries: {})
+    assert_equal %w[Board_ensures Step], found.keys.sort
+    found.each_value do |row|
+      assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], row.name
+      assert_match(REAL, row.searched.words, row.name)
+      assert_equal alone.fetch(row.name).rests_on.map(&:sentence), row.rests_on.map(&:sentence), row.name
+    end
+    assert_operator found.fetch("Board_ensures").searched.tried, :>, 0
+    assert_equal :searched, compare("Step__at_most", changes: again, tries: {}).fetch("Step").status
+  end
+
+  # #152, with code that the prover can't follow.
+  def test_a_postcondition_broken_by_one_is_caught_by_real_calls
+    row = compare("Board_ensures__right", changes: again("#{AGAIN} + 1"), tries: {}).fetch("Board_ensures")
+    assert_equal :open, row.status
+    assert_match(/\Aan accepted call of Crossings::Board breaks it, for example with state capacity \d+, state aboard \d+, .*input passengers \d+, in the status boarding\z/, row.reasons.first)
+    assert_equal %w[Crossings::Schedule Crossings::Board], row.run.steps.map { |step| step.operation.to_s }.values_at(0, -1)
+    assert_match(REAL, row.searched.words)
+  end
+
+  # Only 20, the most that the input allows, takes one more passenger: more than twenty board in one step.
+  def test_a_rule_about_a_step_broken_only_past_a_limit_is_caught_by_real_calls
+    row = compare("Step__at_most", changes: again("#{AGAIN} == 20 ? 21 : #{AGAIN}"), tries: {}).fetch("Step")
+    assert_equal :open, row.status
+    assert_match(/\Aan accepted call of Crossings::Board breaks it, for example with .*input passengers 20, in the status boarding\z/, row.reasons.first)
+    assert_equal "Crossings::Board", row.run.steps.last.operation.to_s
+    assert_equal 20, row.run.steps.last.values.fetch(:passengers)
+  end
+
+  # A rule that the prover can't follow, of code that it can.
+  def test_a_rule_that_the_prover_can_not_follow_is_searched
+    row = compare("Step__sets", tries: {}).fetch("Step")
+    assert_equal [:searched, []], [row.status, row.reasons]
+    assert_match(/\APinky can't follow it/, compare("Step__sets").fetch("Step").reasons.first)
+  end
+
+  # What the proof settles, done or open, stays as it is, and makes no call.
+  def test_a_row_that_the_proof_settles_makes_no_call
+    [%w[Board_ensures__right Step__right], %w[Board_ensures__off_by_one Step__broken], %w[Board_ensures__variable Step__divides]].each do |names|
+      alone = compare(*names)
+      found = compare(*names, tries: {})
+      assert_equal alone.transform_values { |row| whole(row) }, found.transform_values { |row| whole(row) }, names.join(" and ")
+      found.each_value { |row| assert_nil row.searched, row.name }
+    end
+  end
+
+  # Pinky follows the code up to 10 passengers, where it boards one too many, and not past 10.
+  def test_what_the_proof_finds_stays_beside_what_it_can_not_follow
+    row = compare("Board_ensures__right", changes: again("input.passengers > 10 ? #{AGAIN} : input.passengers + 1"), tries: {}).fetch("Board_ensures")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/No run is known to reach it/, row.reasons.join)
+    # The rule has no value for a crew of 5 or more, which the module's rules allow, though no real call reaches one.
+    row = compare("Step__no_arm", changes: again, tries: {}).fetch("Step")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/a CASE of which no arm holds/, row.reasons.join)
+  end
+
+  # Boarding is right, and departing doesn't board. Only a sailing that a step leaves as it is breaks it.
+  def test_a_rule_about_a_step_is_asked_of_the_records_that_a_step_leaves
+    row = compare("Step__grows", tries: {}).fetch("Step")
+    assert_equal :open, row.status
+    assert_equal ["a step that leaves this Sailing as it is breaks it, for example with state capacity 10, state aboard 0, state crew 2, state name \"\", in the status boarding"], row.reasons.first(1)
+    assert_nil row.run
+    assert_match(/\APinky can't follow it/, compare("Step__grows").fetch("Step").reasons.first)
+  end
+
+  # Nothing compares two right steps of one flow together yet (#182), real calls neither.
+  def test_a_flow_that_changes_a_record_in_two_parts_stays_open
+    twice = { "  class BoardWithPass < Pinky::Flow" => "  class BoardTwice < Pinky::Flow\n    part Board\n    part Board, passengers: :others\n  end\n  class BoardWithPass < Pinky::Flow" }
+    row = compare("Step__sets", changes: twice, tries: {}).fetch("Step")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/BoardTwice changes a Sailing in two parts/, row.reasons.join)
+  end
+
+  def test_no_call_that_gets_through_is_open
+    found = compare("Board_ensures__right", "Step__right", changes: again, tries: { steps: 0 })
+    found.each_value do |row|
+      assert_equal [:open, ["none of the calls tried got through, so nothing was compared"]], [row.status, row.reasons], row.name
+      assert_equal 0, row.searched.tried, row.name
+    end
+  end
+
+  # A \div by 0 for a real call: two passengers board none. The search tries 1, 2, 19 and 20.
+  def test_a_divisor_of_zero_for_a_real_call_is_open_with_the_values
+    found = compare("Board_ensures__divides_by_boarded", changes: again("#{AGAIN} == 2 ? 0 : #{AGAIN}"), tries: {}).fetch("Board_ensures")
+    assert_equal :open, found.status
+    assert_match(/\Athe spec has no value there: .*\\div.*, for example with .*input passengers 2, in the status boarding\z/, found.reasons.first)
+    assert_equal :searched, compare("Board_ensures__divides_by_boarded", changes: again, tries: {}).fetch("Board_ensures").status
+  end
+
+  def test_what_the_code_raises_in_a_real_call_is_open
+    row = compare("Board_ensures__right", changes: again("#{AGAIN} == 19 ? raise('no') : #{AGAIN}"), tries: {}).fetch("Board_ensures")
+    assert_equal [:open, ["the code raises RuntimeError: no"]], [row.status, row.reasons]
+    assert_equal 19, row.run.steps.last.values.fetch(:passengers)
+  end
+
+  # A count that the code keeps between calls makes it wrong from the third one. Each call is compared by itself, and the row says no more.
+  def test_code_that_keeps_a_value_between_calls_is_open
+    kept = { "class Board < Pinky::Operation\n" => "class Board < Pinky::Operation\n    CALLS = [0]\n" }
+    row = compare("Board_ensures__right", changes: kept.merge(again("(CALLS[0] += 1) > 2 ? #{AGAIN} + 1 : #{AGAIN}")), tries: {}).fetch("Board_ensures")
+    assert_equal :open, row.status
+    assert_match(/\Aan accepted call of Crossings::Board breaks it/, row.reasons.first)
   end
 
   # With `unsettled`, Z3 has no answer to a question that has this in it.

@@ -174,6 +174,17 @@ class TriesTest < Minitest::Test
     assert_equal [1, 2, 3], calls_of(boarding).map(&:first).uniq.sort
   end
 
+  # A postcondition asks only for calls that start from a record that the search reached.
+  def test_calls_can_start_only_from_reached_records
+    reached, search = searched
+    all = []
+    tries = Conformance::Tries.new(reached, search)
+    tries.each(boarding, own: 1, elsewhere: nil, other: nil, past: []) { |try| all << try }
+    assert_equal [1], all.map(&:id).uniq
+    assert(all.all?(&:state))
+    assert_equal all.map(&:state).uniq.size, tries.states(BOAT, 1).size
+  end
+
   # The cap takes the calls that RFC 0023's shuffle picks, and not the first ones.
   def test_the_capped_calls_are_the_ones_the_search_would_pick
     all = calls_of(boarding)

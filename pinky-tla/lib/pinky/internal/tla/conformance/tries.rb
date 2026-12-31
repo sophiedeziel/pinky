@@ -36,7 +36,7 @@ module Pinky
           end
 
           # Gives the block each Try, and returns the Bound. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
-          # store, and of another kind, or nil when that one isn't asked. `past` are the fields that are also given what is past their limits.
+          # store, and of another kind. `elsewhere` and `other` are nil when they aren't asked. `past` are the fields that are also given what is past their limits.
           def each(operation, own:, elsewhere:, other:, past:)
             fields = operation.input.fields
             starts = operation.verb == :creates ? [From.new(id: own, real: nil, state: nil, ids: strangers, steps: [])] : starts(operation.aggregate, own, elsewhere, other)
@@ -52,12 +52,15 @@ module Pinky
             Bound.new(tried: [total, @most].min, calls: total, search: @search)
           end
 
+          # Each record of this kind that the search reached, with `own` wherever it holds its own id.
+          def states(kind, own) = starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
+
           private
 
           def starts(kind, own, elsewhere, other)
             reached = (kind.machine&.statuses || [nil]).flat_map { |status| @reached.of(kind, status) }.uniq(&:state)
             all = reached.map { |place| From.new(id: own, real: place.id, state: place.state, ids: [*place.ids, *strangers], steps: place.steps) }
-            all << From.new(id: elsewhere, real: Run.missing(kind), state: nil, ids: strangers, steps: [])
+            all << From.new(id: elsewhere, real: Run.missing(kind), state: nil, ids: strangers, steps: []) if elsewhere
             all << From.new(id: other, real: Run.missing(Aggregate), state: nil, ids: strangers, steps: []) if other
             all
           end
