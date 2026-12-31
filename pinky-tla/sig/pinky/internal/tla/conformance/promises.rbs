@@ -3,7 +3,7 @@ module Pinky
     module TLA
       module Conformance
         module Promises
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?) -> Array[Rules::Row]
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Rules::Row]
         end
       end
     end

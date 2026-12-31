@@ -53,6 +53,7 @@ module Pinky
           def problems(halves = nil)
             @problems = []
             @remarks = []
+            @halves = []
             refuse_own_words
             refuse_copies
             read = lists(@whole.root)
@@ -65,6 +66,7 @@ module Pinky
             all = all.uniq(&:named)
             compare_lists(read)
             written = all.select { |branch| branch.named.home != @root.name && by_parts?(branch.named) }
+            @halves = written.map(&:named)
             wrong_halves = halves && written.any? ? halves.problems(written) : written.to_h { |one| [one.named, [one.line, "has nothing to compare it with here. #{LATER}"]] }
             wrong_halves.each { |named, (line, problem)| wrong(line, "#{shown(named)} #{problem}") }
             all.each { |branch| look(branch) unless wrong_halves.key?(branch.named) }
@@ -85,6 +87,9 @@ module Pinky
           def unchecked
             used.values.flat_map { |place| resting(place).map { |unit, one, _| "#{unit.name}!#{one.name}" } }.uniq
           end
+
+          # The flows of other modules that this spec has only some parts of, and writes itself. For a spec without problems.
+          def halves = @halves
 
           # What isn't wrong, and isn't checked either. The report names it.
           def remarks

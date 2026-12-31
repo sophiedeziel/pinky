@@ -16,14 +16,17 @@ module Pinky
           NAMED = /\A(.+)_(?:allowed|after)\z/
           private_constant :FLOW, :NAMED
 
-          # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186).
-          def self.of(spec, modules, folder:, solver:, tries: nil)
-            asked = Connection.new(spec, modules).asked(folder)
+          # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186). Half of another module's flow is compared only with
+          # `reader`, the Reader that read the spec: without one, it is refused.
+          def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
+            connection = Connection.new(spec, modules, reader:)
+            asked = connection.asked(folder)
             Contents.of(spec)
-            new(spec, modules, asked, solver, tries).rows
+            new(spec, modules, asked, solver, tries, connection.halves).rows
           end
 
-          def initialize(spec, modules, asked, solver, tries)
+          def initialize(spec, modules, asked, solver, tries, halves = [])
+            @halves = halves
             @tries = tries
             @spec = spec
             @root = spec.root
@@ -36,7 +39,7 @@ module Pinky
 
           def rows
             parts = @text.definitions.select { |one| @text.own?(@text.unit(one)) }.filter_map { |one| one.name[NAMED, 1] }.uniq.to_h { |name| [name, part(name)] }
-            parts.values + @asked.filter_map { |branch| flow(branch, parts) }
+            parts.values + @asked.filter_map { |branch| flow(branch, parts) } + @halves.map { |named| half(named, parts) }
           end
 
           private
@@ -114,6 +117,19 @@ module Pinky
             used = @text.nodes(action).select { |one| one.form == :call }.filter_map { |one| parts[one.value.to_s[NAMED, 1]] }.uniq
             status = used.any? { |one| one.status == :not_built } ? :not_built : :open
             Calls::Row.new(name: branch.name, status:, reasons: [FLOW, *used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }], notes: [], line: action.line, paths: 0)
+          end
+
+          # Another module's flow, of which the spec writes the parts that it has the records of. What the others answer or refuse is left open,
+          # so it is never done either.
+          def half(named, parts)
+            name = "#{named.home}_#{named.name}"
+            found = @modules.flat_map { |mod| Connection.classes(mod) }.find { |one| one < Pinky::Flow && @code.called(one) == name } or raise ArgumentError, "no flow #{named}"
+            action = find(name) or raise ArgumentError, "no definition of #{name}"
+            here, away = found.parts.map(&:operation).partition { |one| @code.held.include?(one.aggregate) }
+            used = here.filter_map { |one| parts[@code.called(one)] }.uniq
+            left = "only half of it is here: what #{[away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
+            status = used.any? { |one| one.status == :not_built } ? :not_built : :open
+            Calls::Row.new(name:, status:, reasons: [FLOW, *left, *used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }], notes: [], line: action.line, paths: 0)
           end
         end
       end

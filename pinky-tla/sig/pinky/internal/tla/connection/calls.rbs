@@ -51,6 +51,7 @@ module Pinky
           @root: Spec::Unit
           @shapes: Shapes
           @remarks: Array[String]
+          @halves: Array[Named]
           @problems: Array[problem]
           @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
@@ -59,6 +60,7 @@ module Pinky
           def problems: (?Export::Halves? halves) -> Array[problem]
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
+          def halves: () -> Array[Named]
           def asked: () -> Array[Asked]
 
           private

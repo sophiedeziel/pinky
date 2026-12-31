@@ -21,8 +21,9 @@ module Pinky
           # @implements Declared
 
           # `modules` are all those of the app, and `folder` is where its specs are. Raises NoAnswer for a spec that connects in another way
-          # than Pinky works out, one that uses another module's (#186), and an input whose ASSUME gives another type than the code.
-          def self.of(spec, modules, folder:) = Declared::Comparison.new(spec, modules, folder).declared
+          # than Pinky works out, one that uses another module's (#186), and an input whose ASSUME gives another type than the code. Without `reader`,
+          # the Reader that read the spec, half of another module's flow is refused too.
+          def self.of(spec, modules, folder:, reader: nil) = Declared::Comparison.new(spec, modules, folder, reader).declared
         end
 
         class Declared
@@ -44,8 +45,8 @@ module Pinky
             READ = %i[start records operations].freeze
             private_constant :FLOW, :READ
 
-            def initialize(spec, modules, folder)
-              @asked = Connection.new(spec, modules).asked(folder) # First: nothing here says anything of a filter in Next.
+            def initialize(spec, modules, folder, reader = nil)
+              @asked = Connection.new(spec, modules, reader:).asked(folder) # First: nothing here says anything of a filter in Next.
               @contents = Contents.of(spec)
               @text = Contents::Text.new(spec)
               @root = spec.root

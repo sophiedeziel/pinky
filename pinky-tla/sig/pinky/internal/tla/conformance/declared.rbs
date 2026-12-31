@@ -8,7 +8,7 @@ module Pinky
           attr_reader uncompared: Array[Left]
 
           def self.new: (rows: Array[Row], compared: Array[Agrees], uncompared: Array[Left]) -> instance
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String) -> Declared
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, ?reader: Reader?) -> Declared
 
           type group = :action | :record | :start | :outside
           type status = :open | :not_built | :outside
@@ -55,7 +55,7 @@ module Pinky
             @compared: Array[Agrees]
             @uncompared: Array[Left]
 
-            def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, String folder) -> void
+            def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, String folder, ?Reader? reader) -> void
             def declared: () -> Declared
 
             private
