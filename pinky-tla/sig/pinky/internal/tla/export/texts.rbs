@@ -11,6 +11,7 @@ module Pinky
           @called: Hash[String, Array[Spec::Definition]]
           @goes: Hash[String, Array[String]]
           @sure: bool
+          @read: Array[String]
 
           def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
           def unread?: (String name) -> bool

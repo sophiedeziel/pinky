@@ -122,6 +122,16 @@ class ExportFewTextsTest < Minitest::Test
     assert_equal [%w[a b], %w[a b]], [values(unsure, HOLDER), values(unsure, SALT)]
   end
 
+  # The guard reads a field that has the name of a variable, so the spec calls its parameter pass__2.
+  def test_a_field_whose_parameter_has_another_name
+    real_java
+    named = { EMITS => "    input { field :holder, String; field :salt, String; field :pass, String }\n    requires(\"it is right\", refusal: :wrong, next: \"Ask.\") { |input|\n      Passes.fine?(input.pass)\n    }\n" }
+    export = desk(named)
+
+    assert_match(/^IssuePass\(pass_id, holder, salt, pass__2\) ==$/, File.read(path("spec/Passes.tla")))
+    assert_equal %w[a b], values(export, "Passes_IssuePass_pass")
+  end
+
   # A person writes the guard that wasn't followed, and it asks about the salt.
   def test_a_guard_that_is_written_later
     real_java

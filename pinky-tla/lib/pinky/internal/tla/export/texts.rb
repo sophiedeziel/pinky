@@ -21,6 +21,8 @@ module Pinky
             @definitions = units.flat_map(&:definitions)
             @called = @definitions.flat_map { |one| [one, *to_enum(:each_part, one.body).flat_map(&:definitions)] }.group_by(&:name)
             @goes = Hash.new { |all, name| all[name] = [] }
+            # The fields that the code of a guard or a rule reads. A parameter for one of them can be called name__2 in the spec.
+            @read = []
             # Requirements that are there and that the spec doesn't use yet can ask about anything.
             @sure = spec.left_out.empty?
             units.flat_map(&:instances).each { |one| one.with.each { |name, value| connect(name, value) } }
@@ -30,7 +32,7 @@ module Pinky
           end
 
           # Whether nothing in the spec or in the code of a guard asks anything of this constant's texts.
-          def unread?(name) = @sure && !reached(name).intersect?(ASKED)
+          def unread?(name) = @sure && reached(name).none? { |one| ASKED.include?(one) || @read.include?(one.sub(/__\d+\z/, "")) }
 
           private
 
@@ -175,7 +177,7 @@ module Pinky
           end
 
           def note(fields)
-            fields ? fields.flatten.each { |field| goes(field, ASKED) } : @sure = false
+            fields ? @read |= fields.flatten.map(&:to_s) : @sure = false
           end
         end
       end
