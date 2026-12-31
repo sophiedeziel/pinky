@@ -36,6 +36,8 @@ class CheckTest < Minitest::Test
     test_nothing_the_app_does_decides_the_exit_code: "threads, at_exit, and how the program ends",
     test_code_that_ends_the_program_is_a_finding: "how the program ends, and a backtrace",
     test_a_thread_that_ends_the_program_after_the_proofs_leaves_no_answer: "threads, and how the program ends",
+    test_nothing_after_the_report_changes_the_exit_code: "at_exit, trap, and how the program ends",
+    test_an_app_that_ends_the_program_while_it_loads_has_no_answer: "how the program ends",
     test_a_write_that_fails_changes_nothing_or_names_what_it_changed: "an environment of its own",
     test_there_is_no_answer_without_something_to_check: "an environment of its own",
     test_an_app_that_changes_folder_is_checked_all_the_same: "which files are loaded",
@@ -571,9 +573,66 @@ class CheckTest < Minitest::Test
       assert_equal [2, ""], [code, out], ending
       assert_match(/\AThe program was ended while pnk was running: the app called #{Regexp.escape(called)}\.\nNext: /, err)
     end
+    # Once the verdict is made, before the report or the document is written: they once gave exit code 0 and no output (#415).
+    { [] => "Report.prepend(Module.new { def to_s", ["--json"] => "Facts.prepend(Module.new { def to_h" }.each do |json, hook|
+      write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; exit!(0) }\nPinky::Internal::CLI::Check::#{hook} = ($go << 1; sleep 1; super) })\n")
+      out, err, code = check(*json)
+
+      assert_equal 2, code, json
+      json.empty? ? assert_empty(out) : assert_equal(2, JSON.parse(out)["exit_code"])
+      assert_match(/^The program was ended while pnk was running: the app called exit!\.\nNext: /, err)
+    end
     # The same thread, which waits for nothing that comes.
     write("app.rb", "#{app}\n$go = Queue.new\nThread.new { $go.pop; exit!(0) }\n")
     assert_code(0, /The check passed/)
+  end
+
+  # Once the report is out, the app's at_exit and trap(:EXIT) still run. One that ends the program with exit! once gave exit
+  # code 0 to a check that failed, and the report could be lost in a buffer (#415).
+  def test_nothing_after_the_report_changes_the_exit_code
+    app = read("app.rb")
+    change(USE, GUARD, "#{GUARD} + 1")
+    ["at_exit { exit!(0) }", "trap(:EXIT) { exit!(0) }", "at_exit { Process.daemon }", "at_exit { $stdout.reopen(File::NULL) }"].each do |ending|
+      write("app.rb", "#{app}\n#{ending}\n")
+      assert_code(1, /^The check failed/)
+      out, _, code = check("--json")
+
+      assert_equal [1, 1], [code, JSON.parse(out)["exit_code"]], ending
+    end
+    # The same app, whose check passes.
+    change(USE, "#{GUARD} + 1", GUARD)
+    assert_code(0, /^The check passed/)
+  end
+
+  # pnk check refuses them while the app loads too: they once gave exit code 0 and no report (#415).
+  def test_an_app_that_ends_the_program_while_it_loads_has_no_answer
+    app = read("app.rb")
+    { "exit!(0)" => "exit!", "exec('true')" => "exec", "Process.daemon" => "Process.daemon", "fork { }" => "fork" }.each do |ending, called|
+      write("app.rb", "#{app}\n#{ending}\n")
+      said = assert_code(2, /^The app doesn't load: it calls #{Regexp.escape(called)} \(SystemExit, at app\.rb:\d+\)\nNext: take #{Regexp.escape(called)} out of app\.rb/)
+      refute_match(/The check/, said)
+    end
+    write("app.rb", "#{app}\nexit 0\n")
+    assert_code(2, /^The app doesn't load: it ends the program with exit code 0 .*\nNext: take exit and abort out of app\.rb/)
+  end
+
+  # The report goes to a copy of standard output made before the app loads. A guard that changed $stdout or its file
+  # descriptor once hid it, and the check still gave its exit code (#415).
+  def test_what_the_app_does_to_its_outputs_hides_no_report
+    use, app = read(USE), read("app.rb")
+    ["$stdout.reopen(File::NULL)", "STDOUT.reopen(File::NULL)", "($stdout = File.open(File::NULL, 'w'))",
+     "IO.for_fd(1, autoclose: false).reopen(File::NULL)", "$stderr.reopen(File::NULL)"].each do |change|
+      [[GUARD, 0, "passed"], ["#{GUARD} + 1", 1, "failed"]].each do |guard, code, verdict|
+        write(USE, use.sub(GUARD) { "#{change}\n      #{guard}" })
+        assert_code(code, /^The check #{verdict}/)
+        write(USE, use)
+        write("app.rb", "#{app}\n#{change}\n")
+        change(USE, GUARD, guard)
+        assert_code(code, /^The check #{verdict}/)
+        write(USE, use)
+        write("app.rb", app)
+      end
+    end
   end
 
   # A guard that ends the program, or splits it in two, is the app's bug, and the search shows the run. Process.daemon once

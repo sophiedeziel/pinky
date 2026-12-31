@@ -6,7 +6,7 @@ module Pinky
       # `exit!` and `exec` end the process at once, and nothing can rescue them. `Process.daemon` ends it too, and goes on in
       # another one, and `fork` splits it in two (#319). A check would stop without a word, and look like a pass. While Pinky
       # tries the app's code, each raises SystemExit, as `exit` does, in every thread: one that the app started while it loaded
-      # too. Only a check loads this.
+      # too. Only a check loads this. pnk check refuses them from before the app loads until the program ends (#415).
       module Ending
         @refused = false
 
