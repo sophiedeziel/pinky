@@ -42,7 +42,8 @@ None of them reads "proved". So this is a missed counterexample, never a false p
 ## Options
 
 **A. More texts per path.** Each list in `kinds` stays first, so that the texts a person meets come first and the apps'
-findings stay the same. After them come whole lists, one for each kind of text that Z3's numbers tell apart: the
+findings stay the same. For one character, those lists already hold every text of each kind but the letters. For two
+characters or more, whole lists come after them, one for each kind of text that Z3's numbers tell apart: the
 length, whether `strip` leaves nothing, and whether the text, or what `strip` leaves of it, is only spaces. Each is
 lazy (`repeated_permutation`), so a long text costs only the texts that are tried.
 Then "one more text than the questions" is true for every kind. A kind with fewer texts than the questions is tried
@@ -50,9 +51,10 @@ whole. Cost: only on a path where Z3 leaves a text open and the short lists run 
 (to be measured below).
 
 **B. Ask Z3 for a second model.** For a flow: when no run of the flow goes wrong with the input that was made, ask Z3
-again without that input (its length and characters, and every other field but ids), make the input again with that
-condition too, and play again. At most `AGAIN = 3` inputs. Cost: one question and the flow's runs for each new input,
-only on a creation that only a flow calls, and only when nothing went wrong. Integers gain the same.
+again without each text of that input (its length and characters, or only its length when it is empty), make the input
+again with those conditions too, and play again. At most `AGAIN = 3` inputs. Integers are kept: the issue is about
+texts, and leaving out an integer that the path fixes would end the search early. Cost: one question and the flow's runs
+for each new input, only on a creation that only a flow calls, and only when nothing went wrong.
 
 **C. Lower the level.** Not needed: the rule already reads "searched" in every case above, and the message names the
 limit. It stays the fallback when A and B find nothing.
@@ -70,12 +72,18 @@ prove the true twins below, which read "searched" today. It proves more, so it g
 - **A text's length**: Z3 fixes it. Every text of A's lists has exactly that length.
 - **A text passed to another field** (an earlier part that answers a field, a flow that renames it): B excludes only what
   Z3 found for the operation. An earlier part's answer still wins, as in `play_flow`.
+- **Two texts in one input**: B leaves out each one by itself, so a run that needs one of them kept as it was isn't tried.
+  The finding then stays "unconfirmed", as on main.
 - **The true twins** (every real text listed): A tries the whole kind and finds none, so the rule reads "searched" with
   "there may be none", as on main. Never "proved".
 - **An empty text**: its number says nothing, so B excludes it by its length alone.
 
-## Checks
+## What was checked
 
-- Tests: the three cases and their true twins, and `texts.first(1)` (the issue's last comment).
-- Planted faults: `first(1)`, no whole lists, `AGAIN = 1`.
-- `compare-apps.sh --short-searches HEAD` for levels, `--runs 1 HEAD` for CPU.
+- `pinky-core/test/proof_of_many_texts_test.rb`: the three cases, an empty text refused by a flow, and
+  `texts.first(1)` (the issue's last comment), with their true twins. 4 of its 8 tests fail on main; the twins pass on
+  both, and never read "proved".
+- Planted faults: 7 caught out of 7.
+- Levels of the four apps, short searches: the same as main. CPU with each app's own settings: chirp 85.8 s to 82.8 s,
+  tickoff 67.2 s to 65.5 s, storefront 229.8 s to 228.2 s, printfarm 4.0 s to 4.0 s, all within noise. No app's path
+  reaches the new lists or the new inputs.
