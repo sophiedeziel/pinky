@@ -23,6 +23,8 @@ class Tests
     load_app pnk loaded_during_check unknown_argument unknown_argument_in_a_collection text_translation
     proof_of_texts signatures reader_names exploration translation_with_a_known_value translation
   ].freeze
+  # What each test file loads first, from tasks/.
+  LOADED = %w[whole_file unbundled].freeze
   SKIPPED = /^ +\d+\) Skipped:\n\S+#\S+ \[.*\]:\n(.*)/
   # So that the end of the output fits in the last 25 lines, which is all that some see of it.
   LISTED = 8
@@ -140,7 +142,7 @@ class Tests
     Result.new(library:, file:, command: command(library, file), output: output.scrub, status:, seconds: now - start)
   end
 
-  def arguments(library, file) = ["-w", "-I#{library}/lib", "-I#{library}/test", "-r./tasks/whole_file", file, "--seed", @seed.to_s, "--show-skips"]
+  def arguments(library, file) = ["-w", "-I#{library}/lib", "-I#{library}/test", *LOADED.map { |one| "-r./tasks/#{one}" }, file, "--seed", @seed.to_s, "--show-skips"]
   def command(library, file) = "bundle exec ruby #{arguments(library, file).shelljoin}"
 
   # Ruby's warnings are shown for a file that passes too.
