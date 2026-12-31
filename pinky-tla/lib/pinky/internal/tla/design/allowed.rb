@@ -94,7 +94,8 @@ module Pinky
                    "list only rules there.")
           end
 
-          # A constant is given a value, or a definition that is one. A definition is given a number only when it is a limit, such as MaxKey.
+          # A constant is given a value, or a definition that is one. A definition is given a number only when it is a limit, such as MaxKey,
+          # and only a smaller one: between 0 and the spec's own. A larger one would let a rule such as aboard <= Cap hold that the spec breaks.
           def check_given(given)
             unit = given.of ? @spec.modules[given.of] : @spec.root
             refuse(given.line, "#{given.of} isn't a spec that #{@spec.name}.tla uses.", "correct the name, or take the line out.") unless unit
@@ -102,11 +103,14 @@ module Pinky
 
             definition = unit.definitions.find { |one| one.name == given.name }
             refuse(given.line, "#{given.name} is no constant of #{unit.name}.tla, so TLC would put something else in its place.", "take the line out.") unless definition
-            return if definition.parameters.empty? && number?(definition.body, unit.name) && number_given?(given)
+            own = number(definition.body, unit.name) if definition.parameters.empty?
+            smaller = number_given(given)
+            return if own && smaller && smaller.abs <= own.abs && (smaller.zero? || (smaller.positive? == own.positive?))
 
-            refuse(given.line, "#{given.name} is a definition, and the .cfg may put only a smaller number in the place of a limit, such as MaxKey. " \
+            larger = " #{smaller} isn't between 0 and its own #{own}." if own && smaller
+            refuse(given.line, "#{given.name} is a definition, and the .cfg may put only a smaller number in the place of a limit, such as MaxKey.#{larger} " \
                                "Anything else would check another rule or another action than the spec has.",
-                   "take the line out of #{file}.")
+                   "take the line out of #{file}, or give #{given.name} a number between 0 and the one in the spec.")
           end
 
           def check_constant(given)
@@ -116,20 +120,22 @@ module Pinky
             refuse(given.line, "#{given.name} <- #{given.value} isn't a definition of #{@spec.name}.tla without parameters.", "give it a value, or such a definition.")
           end
 
-          def number_given?(given)
-            return given.value.is_a?(Integer) unless given.arrow
+          # The number that the .cfg gives, itself or through a definition of the spec, or nil.
+          def number_given(given)
+            return (given.value if given.value.is_a?(Integer)) unless given.arrow
 
             named = given.value.is_a?(Export::Values::Named) && @spec.root.definitions.find { |one| one.name == given.value.name }
-            named ? named.parameters.empty? && number?(named.body, @spec.name) : false
+            named && named.parameters.empty? ? number(named.body, @spec.name) : nil
           end
 
           def value?(name) = @spec.root.definitions.any? { |one| one.name == name && one.parameters.empty? }
 
-          # A whole number, with no constant and no variable in it.
-          def number?(body, unit)
-            Evaluator.new(@spec).evaluate(body, unit:).is_a?(Integer)
+          # A whole number, with no constant and no variable in it, or nil.
+          def number(body, unit)
+            found = Evaluator.new(@spec).evaluate(body, unit:)
+            found if found.is_a?(Integer)
           rescue Evaluator::Unevaluated, Evaluator::Values::Unclear, Evaluator::Unfollowed, ArgumentError, KeyError
-            false
+            nil
           end
 
           # Every rule of the spec and of its requirements, but one that another rule uses: that one is checked with it.

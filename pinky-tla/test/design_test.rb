@@ -139,6 +139,16 @@ class DesignTest < Minitest::Test
     # A limit may be smaller, and nothing else that isn't a constant may be given a value.
     assert_no_answer(/Within_steps is a definition, and the \.cfg may put only a smaller number in the place of a limit/) { check(ferry(with: "CONSTANTS\n  Within_steps = 3\n")) }
     assert_equal 0, check(ferry(with: "CONSTANTS\n  Most = 2\n", more: "Most == 4 * 125\n")).exit_code
+    # printfarm's case on #454: with Cap = 9, aboard <= Cap holds where the spec's own Cap == 2 breaks it. Its twin: a smaller one.
+    room = ->(line) { check(ferry(full: "  /\\ full:: sailing[sailing_id].aboard + passengers <= 3\n", more: "Cap == 2\nUnder == \\A id \\in DOMAIN sailing : sailing[id].aboard <= Cap\n",
+                                  config: CONFIG.sub("  Named\n", "  Named\n  Under\n").sub("CONSTANTS\n", "CONSTANTS\n#{line}")).tap { |spec| File.write(spec, File.read(spec).sub("capacity |-> 2", "capacity |-> 3")) }) }
+    assert_equal ["Under"], saved(room.call("")).fetch("broken")
+    assert_no_answer(/Cap is a definition, and the \.cfg may put only a smaller number in the place of a limit, such as MaxKey\. 9 isn't between 0 and its own 2\./) { room.call("  Cap = 9\n") }
+    assert_equal ["Under"], saved(room.call("  Cap = 1\n")).fetch("broken")
+    # A limit below 0 is given one closer to 0, through a definition, as pnk export tla writes it.
+    low = "Low == -500\nLow_tried == -3\nLow_wrong == 3\n"
+    assert_equal 0, check(ferry(with: "CONSTANTS\n  Low <- Low_tried\n", more: low)).exit_code
+    assert_no_answer(/3 isn't between 0 and its own -500/) { check(ferry(with: "CONSTANTS\n  Low <- Low_wrong\n", more: low)) }
     # TLC would start from another state, or play other steps.
     assert_no_answer(/Ferry\.cfg doesn't say INIT Init and NEXT Next, or SPECIFICATION Spec, and nothing else/) { check(ferry(config: CONFIG.sub("NEXT Next", "NEXT Operations"))) }
     assert_no_answer(/doesn't say INIT Init and NEXT Next, or SPECIFICATION Spec/) { check(ferry(config: CONFIG.sub("INIT Init\n", ""))) }

@@ -666,7 +666,7 @@ spec.
   another way than Pinky works out;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
 - in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
-  number for a limit, one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
+  number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
 - a machine without Java, and a run of TLC that was stopped or has no answer.

@@ -29,9 +29,9 @@ module Pinky
           def check_rule: (String name, Integer line) -> void
           def check_given: (Export::Settings::Given given) -> void
           def check_constant: (Export::Settings::Given given) -> void
-          def number_given?: (Export::Settings::Given given) -> bool
+          def number_given: (Export::Settings::Given given) -> Integer?
           def value?: (String name) -> bool
-          def number?: (Spec::Expression body, String unit) -> bool
+          def number: (Spec::Expression body, String unit) -> Integer?
           def check_listed: () -> void
           def listed: () -> Array[String]
           def uses: (String name) -> Array[Symbol]
