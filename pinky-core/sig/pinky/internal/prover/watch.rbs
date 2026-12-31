@@ -31,6 +31,8 @@ module Pinky
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
         STARTS: Hash[Symbol, Array[::Module]]
+        PROGRAMS: Hash[Symbol, Array[::Module]]
+        IN_PTY: Array[Symbol]
         RAISES: Array[Symbol]
         KERNEL: Array[::Module]
         EXCEPTION: Array[::Module]
@@ -75,6 +77,8 @@ module Pinky
         def called_elsewhere: (Walk walk, TracePoint event, Symbol? name) -> void
         def hands_over?: (Symbol? name, ::Module? owner) -> bool
         def answers_without_asking: (Symbol? name, ::Module? owner, top object, Symbol? called) -> [String, String]?
+        def own_program?: (Symbol? name, ::Module? owner, TracePoint event) -> bool
+        def program?: (Symbol? name, ::Module? owner) -> bool
         def changes?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
         def silent?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
         def weak?: (Symbol? name, ::Module? owner, top object) -> bool
@@ -82,6 +86,27 @@ module Pinky
         def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void
         def depth: () -> Integer
+      end
+
+      module Pipe
+        ON: bool
+        SEEN: Array[UnboundMethod]
+
+        def self.pinky_pipe: () -> nil
+        # escape: what the app gives Ruby's own `open` or `IO.read`, which may be a text, a path or anything else.
+        def self.command?: (untyped name) -> bool
+
+        module Opens
+          # escape: passes on whatever Ruby's own `open` is given and gives.
+          def open: (untyped name, *untyped, **untyped) ?{ (*untyped) -> untyped } -> untyped
+        end
+
+        module OpensInside
+          include Opens
+        end
+
+        module Reads
+        end
       end
 
       module WatchedDig : Hash[top, top]

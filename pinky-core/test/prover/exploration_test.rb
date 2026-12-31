@@ -135,7 +135,7 @@ class ExplorationTest < Minitest::Test
   end
 
   # In a process of its own, as a check walks: Process.daemon once went through, and the walk went on in the background (#319).
-  # IO.popen("-") forks too.
+  # IO.popen("-") forks too, and stops the walk before that, as any IO.popen does (#416).
   def test_code_that_goes_on_in_another_process_has_no_translation
     script = <<~RUBY
       require "pinky/internal/proof"
@@ -150,7 +150,8 @@ class ExplorationTest < Minitest::Test
     RUBY
     output, = Open3.capture2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", script)
 
-    assert_equal [*["it starts a thread or a process"] * 3, "Returned", "true"], output.lines(chomp: true)
+    assert_equal [*["it starts a thread or a process"] * 2, "it starts another program, whose answer comes from outside the app", "Returned", "true"],
+                 output.lines(chomp: true)
   end
 
   def test_a_type_error_in_a_thread_that_was_already_running_is_noticed
@@ -661,7 +662,8 @@ class ExplorationTest < Minitest::Test
   # `matters?` writes the names out, for speed. One that is missing there would be a call that the watch never sees.
   def test_every_name_that_the_watch_asks_about_gets_through
     watch = Pinky::Internal::Prover::Watch
-    names = %i[HOOK_NAMES ENDS BINDS RAISES WAITS].flat_map { |list| watch.const_get(list) } + watch.const_get(:STARTS).keys
+    names = %i[HOOK_NAMES ENDS BINDS RAISES WAITS IN_PTY].flat_map { |list| watch.const_get(list) } + %i[STARTS PROGRAMS].flat_map { |list| watch.const_get(list).keys }
+    names << :pinky_pipe
     walk = Pinky::Internal::Prover::Walk.new([], max_questions: 1)
 
     assert_equal [], names.reject { |name| watch.new.send(:matters?, walk, name, Object, nil) }

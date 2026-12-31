@@ -14,7 +14,8 @@ module Pinky
       #   might find the value, and asks nothing. So using one stops the walk.
       # - A method taken from Kernel and bound to a value sees what stands for it, so that stops the walk too.
       # - What runs in another process or Ractor is out of the walk's sight, so starting one, or handing it a value, stops the
-      #   walk.
+      #   walk. So does starting another program (#416): what it answers comes from outside the app (RFC 0007). Pinky's own,
+      #   such as Z3, don't count.
       # - A thread that was already running can be handed a value too, through a Queue or any object that both know. So the
       #   answers above are looked for in every thread. Waiting for another thread stops the walk as well: what it answers
       #   depends on more than the values.
@@ -43,6 +44,7 @@ module Pinky
           def on = enable(target: watched)
         end
 
+        KERNEL = [Kernel, Kernel.singleton_class].freeze
         STARTS = {
           new: [Thread.singleton_class],
           start: [Thread.singleton_class],
@@ -51,6 +53,10 @@ module Pinky
           # It goes on in another process, and Ruby doesn't call `_fork` for it (#319).
           daemon: [Process.singleton_class]
         }.freeze
+        # What starts another program, and waits for it or not. Ruby 3 also starts one for a name that begins with "|", given
+        # to `open` or to IO's `read` and the like, which Pipe looks for.
+        PROGRAMS = { system: KERNEL, spawn: [*KERNEL, Process.singleton_class], "`": KERNEL, popen: [IO.singleton_class] }.freeze
+        IN_PTY = %i[spawn getpty].freeze
         # What the walking thread uses to hand something to another one, or to wait for it: any method when there is no list.
         HANDS_OVER = {
           Queue => nil, SizedQueue => nil, ConditionVariable => nil, Ractor => nil, Ractor.singleton_class => nil,
@@ -90,13 +96,12 @@ module Pinky
         ENDS = %i[exit! exec].freeze
         BINDS = %i[bind bind_call super_method].freeze
         RAISES = %i[raise fail].freeze
-        KERNEL = [Kernel, Kernel.singleton_class].freeze
         EXCEPTION = [Exception, Exception.singleton_class].freeze
         HOOKED = "it turns on a TracePoint or set_trace_func, and what that does can't be seen"
         OFF = "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler"
         PURE = "take it out: decide, evolve, guards and rules are pure"
         LOAD_IT = "make that change where the app loads its code"
-        private_constant :SILENT_IN, :ADDED, :ADDED_HASH, :REFINE_HASH, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :PROGRAMS, :IN_PTY, :SILENT_IN, :ADDED, :ADDED_HASH, :REFINE_HASH, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -244,7 +249,7 @@ module Pinky
         def listening
           errors = Hook.new(:raise) { |event| raised(event.raised_exception) }
           # A TracePoint watches one method, so there is one for each.
-          in_ruby = (IN_RUBY + Watch.own_hooks).map do |method|
+          in_ruby = (IN_RUBY + Watch.own_hooks + Pipe::SEEN).map do |method|
             # A hook that is an alias of another method says its own name only as the one it was called by.
             hook = OneMethod.new(:call) { |event| called(event, ADDED.include?(event.callee_id) ? event.callee_id : event.method_id) }
             hook.tap { hook.watched = method }
@@ -269,7 +274,7 @@ module Pinky
 
           too_long(walk) if WAITS.include?(name)
           tell(walk, name) if walk.ended_elsewhere? && !Fiber.equal?(event.self) # Pinky's own `ensure` puts back what it changed there.
-          reason, next_step = answers_without_asking(name, owner, event.self, event.callee_id)
+          reason, next_step = answers_without_asking(name, owner, event.self, event.callee_id) unless own_program?(name, owner, event)
           reason, next_step = "it hands something to another thread, or waits for one", PURE if hands_over?(name, owner)
           walk.stop(reason, next_step:) if reason && next_step
 
@@ -293,6 +298,7 @@ module Pinky
           case name
           when :enable, :trace, :set_trace_func, :add_trace_func, # HOOK_NAMES
                :new, :start, :fork, :_fork, :daemon, # STARTS
+               :system, :spawn, :`, :popen, :getpty, :pinky_pipe, # PROGRAMS, IN_PTY, Pipe
                :exit!, :exec, :bind, :bind_call, :super_method, :raise, :fail, :pass, :sleep, # ENDS, BINDS, RAISES, WAITS
                :throw, :compatible?, :size, :refine, :each_object,
                :method_added, :method_removed, :method_undefined, # CHANGES
@@ -345,6 +351,7 @@ module Pinky
           # Another proof, which looks in its own thread for methods that the app changed (RubysOwn), and for objects that the
           # app kept. Nothing else of Pinky's is let through: its `dig` makes lookups for the app.
           return if %i[super_method each_object].include?(name) && event.path.start_with?(PINKY)
+          return if own_program?(name, owner, event)
 
           walk.note("while the code runs, another thread does what it can't be trusted with: #{reason}",
                     next_step: "don't run that thread during the check, or #{next_step}")
@@ -363,6 +370,7 @@ module Pinky
         def answers_without_asking(name, owner, object, called)
           if hook?(name, owner, object) then [HOOKED, PURE]
           elsif STARTS[name]&.include?(owner) then ["it starts a thread or a process", PURE]
+          elsif program?(name, owner) then ["it starts another program, whose answer comes from outside the app", PURE]
           elsif ENDS.include?(name) && [*KERNEL, Process.singleton_class].include?(owner) then ["it ends the program", PURE]
           elsif name == :throw && KERNEL.include?(owner)
             ["it uses throw, which looks for the object itself", "use return or break"]
@@ -382,6 +390,16 @@ module Pinky
           elsif by_identity?(object)
             ["it looks something up by identity", "use a Hash without compare_by_identity"]
           end
+        end
+
+        # Pinky starts Z3 while it walks, and the call that Pipe makes is Pinky's own too.
+        def own_program?(name, owner, event) = name != :pinky_pipe && program?(name, owner) && event.path.start_with?(PINKY)
+
+        def program?(name, owner)
+          return true if PROGRAMS[name]&.include?(owner) || (name == :pinky_pipe && owner == Pipe.singleton_class)
+
+          # escape: PTY is only there once the app requires it, and its signatures with it.
+          IN_PTY.include?(name) && Object.const_defined?(:PTY) && owner == ::PTY.singleton_class # steep:ignore UnknownConstant
         end
 
         # Whether this changes the methods of what a value may be. A refinement says nothing of what it refines when it is made.
@@ -467,6 +485,40 @@ module Pinky
       end
 
       Hash.prepend(WatchedDig)
+
+      # Ruby 3 starts a program for a name that begins with "|", given to `open`, or to IO's own `read` and the like, and not
+      # File's. Ruby doesn't show what a method of its own is given, so these look, and call `pinky_pipe` for Watch to see.
+      module Pipe
+        def self.pinky_pipe = nil
+
+        ON = RUBY_VERSION < "4"
+        SEEN = [singleton_class.instance_method(:pinky_pipe)].select { ON }.freeze
+
+        def self.command?(name) = ::String.try_convert(name.respond_to?(:to_path) ? name.to_path : name)&.start_with?("|") || false
+
+        # Kernel's `open` asks `to_open` first.
+        module Opens
+          def open(name, ...) = (Pipe.pinky_pipe if !name.respond_to?(:to_open) && Pipe.command?(name)) || super
+        end
+
+        module OpensInside
+          include Opens
+
+          private :open
+        end
+
+        module Reads
+          %i[read readlines foreach write binread binwrite].each do |reads|
+            module_eval("def #{reads}(name, ...) = (Pipe.pinky_pipe if equal?(::IO) && Pipe.command?(name)) || super", __FILE__, __LINE__)
+          end
+        end
+
+        if ON
+          Kernel.singleton_class.prepend(Opens)
+          Kernel.prepend(OpensInside)
+          IO.singleton_class.prepend(Reads)
+        end
+      end
     end
   end
 end
