@@ -37,7 +37,7 @@ class ExplorationTest < Minitest::Test
     assert_empty others
     assert_empty path.conditions
     assert_equal %i[a b], path.unknowns
-    assert_equal "(+ |unknown a| |unknown b|)", path.outcome.StandIn.instance_method(:pinky_term).bind_call(value).to_smt
+    assert_equal "(+ |unknown a| |unknown b|)", StandIn.instance_method(:pinky_term).bind_call(path.outcome.value).to_smt
   end
 
   def test_the_same_question_is_asked_once
