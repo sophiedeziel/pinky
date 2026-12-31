@@ -23,18 +23,21 @@ module Pinky
             @branches = branches
             @any = any
             @bounds = bounds
-            chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, Config.id(kind, 1), Config.id(kind, 2)] })
+            @fewer = []
+            # At most two ids of each kind, and never one that the .cfg doesn't declare.
+            chooser = Values.new(scope.numbers, scope.kinds.values.map { |kind| [kind.aggregate, (1..[bounds.per_kind, 2].min).map { |number| Config.id(kind, number) }] })
             @values = scope.constants.to_h { |constant| [constant.name, chooser.of(constant)] }
             borrowed = scope.used.each_value.flat_map(&:borrowed)
             borrowed.each { |one| @values[one.name] = declared((one.values + own(one, chooser)).uniq(&:value)) }
             @elsewhere = borrowed.to_h { |one| [one.name, one.left(@values.fetch(one.name)) + (one.values - @values.fetch(one.name)).select { |value| one.type == "AnyId" && value }.flat_map(&:missed)] }
             @chooser = chooser
             @left_out = []
-            @fewer = []
             @tried = {}
             @few = {}
             take_few_texts(borrowed) if scope.used.any? && scope.slice.flows.any? { |flow| flow.callable && !scope.slice.whole?(flow) }
             trim
+            # A kind with fewer ids than the others has fewer in the .cfg too.
+            @values.transform_values! { |values| declared(values) } if @fewer.any?
           end
 
           # Definitions for the values that a .cfg can't hold: a number below 0, and a text with other characters.
@@ -145,9 +148,9 @@ module Pinky
             [most.max.to_i, 1].max.clamp(1, @bounds.per_kind)
           end
 
-          # Without the ids of what this spec has no records of, or fewer of.
+          # Without the ids that the .cfg doesn't declare: of what this spec has no records of, or fewer of.
           def declared(values)
-            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..@bounds.per_kind).map { |number| Config.id(kind, number) }] }]
+            known = [Values::OTHER, *@scope.kinds.values.flat_map { |kind| ["#{kind.variable}_id_elsewhere", *(1..per_kind(kind)).map { |number| Config.id(kind, number) }] }]
             kept = values.reject { |one| one.value.is_a?(Values::Named) && !known.include?(one.value.name) }
             kept.empty? ? [Values::Value.new(value: Values::Named.new(name: Values::OTHER), rank: 0)] : kept
           end

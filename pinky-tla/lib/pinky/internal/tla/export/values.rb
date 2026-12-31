@@ -106,7 +106,7 @@ module Pinky
           end
           private_class_method :only?, :alone, :about_alone
 
-          # `ids` has two ids of each kind of the spec, after the kind.
+          # `ids` has the ids of each kind of the spec that are tried, one or two, after the kind.
           def initialize(numbers, ids)
             @numbers = numbers
             @ids = ids
@@ -186,11 +186,11 @@ module Pinky
 
           # Ids for a field that takes any kind: two of each kind that the flows find there, then one that a caller can always give.
           def ids(constant)
-            likely, others = @ids.partition { |kind, *| constant.hints.examples.include?(kind) }
-            likely.map { |_, one, _| Value.new(value: Named.new(name: one), rank: 0) } +
-              likely.map { |_, _, two| Value.new(value: Named.new(name: two), rank: 2) } +
+            likely, others = @ids.partition { |kind, _| constant.hints.examples.include?(kind) }
+            likely.map { |_, (one, _)| Value.new(value: Named.new(name: one), rank: 0) } +
+              likely.filter_map { |_, (_, two)| Value.new(value: Named.new(name: two), rank: 2) if two } +
               [Value.new(value: Named.new(name: OTHER), rank: likely.empty? ? 0 : 3)] +
-              others.map { |_, one, _| Value.new(value: Named.new(name: one), rank: 4) }
+              others.map { |_, (one, _)| Value.new(value: Named.new(name: one), rank: 4) }
           end
 
           def integers(constant)

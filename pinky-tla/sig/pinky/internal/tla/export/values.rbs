@@ -53,7 +53,7 @@ module Pinky
           NONE: Hints
 
           @numbers: Numbers
-          @ids: Array[[kind, String, String]]
+          @ids: Array[[kind, Array[String]]]
 
           def self.about: (Array[tree] trees, String owner, Field field) -> Array[Prover::Term::Application]
           # escape: as for Hints#examples.
@@ -65,7 +65,7 @@ module Pinky
           private def self.alone: (Prover::Term::Application term, Symbol name) -> Prover::Term::Application
           def self.rewritten: (Prover::Term::Application term) { (Prover::Term::Unknown | Prover::Term::Constant leaf) -> Prover::term } -> Prover::Term::Application
 
-          def initialize: (Numbers numbers, Array[[kind, String, String]] ids) -> void
+          def initialize: (Numbers numbers, Array[[kind, Array[String]]] ids) -> void
           def of: (Scope::Constant constant) -> Array[Value]
           def no_other: (Scope::Constant constant, Array[Value] values) -> Array[String]
           def never_refuse: (Scope::Constant constant, Array[Value] values) -> Array[String]
