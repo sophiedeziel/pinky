@@ -10,7 +10,7 @@ require "tmpdir"
 # the whole time that Pinky gives a rule.
 class CheckStoppedCodeTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
-  PNK = [RbConfig.ruby, "-W0", "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
+  PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
   # In seconds. Only a check that hangs comes near it.
   LONGEST = 180
   STOPPED = {
@@ -97,17 +97,72 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
+  # The second stop comes in the middle of the cleanup. The module after it breaks its rule, unless `$off` was never put back.
+  CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
+  CUT = {
+    "a global that is put back after 2 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 2; $off = false",
+    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.1 }; " \
+                               "File.write('marker', ''); $off = false"
+  }.freeze
+  AFTER = <<~'RUBY'
+    $off = false
+    module Zed
+      extend Pinky::Module
+      exposes :open, :move
+      class Opened < Pinky::Event; end
+      class Moved < Pinky::Event
+        field :amount, Integer
+      end
+      class Account < Pinky::Aggregate
+        field :balance, Integer
+        invariant("the balance stays positive") { |account| account.balance >= 0 }
+        evolve do
+          creates(Opened) { |_| new(balance: 0) }
+          on(Moved) { |account, event| account.with(balance: account.balance + event.amount) }
+        end
+      end
+      class Open < Pinky::Operation
+        creates Account
+        emits Opened
+        def decide(_input) = [Opened.new]
+      end
+      class Move < Pinky::Operation
+        changes Account
+        emits Moved
+        def decide(_account, _input) = [Moved.new(amount: $off ? 0 : -1)]
+      end
+    end
+  RUBY
+
+  def test_a_check_whose_cleanup_was_cut_short_has_no_answer
+    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER) }] }.each do |kind, running|
+      out, status, contracts = running.value
+
+      assert_equal 2, status&.exitstatus, "#{kind}: #{out}"
+      assert_includes out, "had to be stopped more than once", kind
+      refute_includes out, "The check passed", kind
+      assert_empty contracts, kind
+    end
+  end
+
+  def test_a_short_cleanup_is_left_to_finish
+    out, status, = check("$off = true; begin; nil while true; ensure; $off = false; end", AFTER)
+
+    assert_equal 1, status&.exitstatus, out
+    refute_includes out, "had to be stopped more than once"
+  end
+
   # What it wrote and how it ended, or nil when it had to be stopped.
-  def check(code)
+  def check(code, after = "")
     Dir.mktmpdir("pnk-stopped") do |folder|
-      File.write("#{folder}/app.rb", format(APP, code))
+      File.write("#{folder}/app.rb", format(APP, code) + after)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
       Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
         input.close
         text = Thread.new { output.read }
         ended = running.join(LONGEST)
         Process.kill(:KILL, running.pid) unless ended
-        [text.value, (running.value if ended)]
+        [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : []]
       end
     end
   end

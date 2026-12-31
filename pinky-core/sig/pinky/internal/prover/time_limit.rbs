@@ -17,6 +17,10 @@ module Pinky
         @hooks: Array[Watch::Hook]
         @late: bool
 
+        self.@stopped_again: bool
+
+        def self.stopped_again?: () -> bool
+        def self.stopping_again: () -> bool
         def self.here: () -> TimeLimit?
         def self.held: [T] () { () -> T } -> T
         def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T

@@ -33,6 +33,13 @@ module Pinky
         LOCK = Mutex.new
         private_constant :OutOfTime, :FIRST_PAUSE, :LONGEST_PAUSE, :AGAIN, :LOCK
 
+        @stopped_again = false
+
+        # Whether any code in this process was stopped more than once. The second stop may have cut its cleanup short, so what
+        # it leaves behind, such as a global that it didn't put back, can change every answer from then on.
+        def self.stopped_again? = @stopped_again
+        def self.stopping_again = @stopped_again = true
+
         # The one that this code runs in, or nil.
         def self.here = Fiber[:pinky_time_limit]
 
@@ -122,7 +129,10 @@ module Pinky
         def stop_again
           loop do
             sleep AGAIN
-            stop unless @code.pending_interrupt?
+            next if @code.pending_interrupt?
+
+            TimeLimit.stopping_again
+            stop
           end
         end
 
