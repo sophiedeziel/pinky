@@ -524,6 +524,54 @@ class CheckTest < Minitest::Test
     assert_code(0, /The check passed/)
   end
 
+  # #410: `Kernel.require` is a method of its own, which went around the one that notes `require`. Each way passes where the
+  # app requires date, and fails where it requires another library in the same way.
+  def test_every_way_of_require_counts
+    # pnk's own `require` is private, as Ruby's is, and `Kernel.require` public.
+    refute_respond_to Object.new, :require
+    assert_respond_to Kernel, :require
+    FileUtils.mkdir_p(File.join(@folder, "lib"))
+    app = read("app.rb")
+    change(USE, "def decide(_pass, input) = ", "def decide(_pass, input) = Date.new(2026, 1, 1) && ")
+    missing = /use_rides\.rb:14 uses Date, and the app never requires date/
+    { "Kernel.require" => ['Kernel.require "%s"'], "Kernel.send" => ['Kernel.send(:require, "%s")'],
+      "require_relative" => ['require_relative "lib/needs"', 'Kernel.require "%s"'],
+      "load" => ['load File.join(__dir__, "lib/needs.rb")', 'require "%s"'] }.each do |way, (line, needs)|
+      %w[date set].each do |library|
+        write("lib/needs.rb", "#{format(needs, library)}\n") if needs
+        write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\n#{format(line, library)}\n"))
+        library == "date" ? assert_code(0, /The check passed/) : assert_code(1, missing)
+      rescue Minitest::Assertion => e
+        raise e, "#{way} of #{library}: #{e.message}"
+      end
+    end
+
+    # Where the code runs, too, and through a wrapper in a gem's file, as Zeitwerk wraps both: with an alias, and a method of
+    # the same name, which has a name of its own to load. Once, pnk's `require` went around it, or it around pnk's.
+    write("app.rb", app)
+    change(USE, "Date.new", "Kernel.require(\"date\").then { Date }.new")
+    assert_code(0, /The check passed/)
+    wrapper = Dir.mktmpdir("gem")
+    write("app.rb", app.sub("require \"pinky\"\n", "require \"pinky\"\nrequire #{"#{wrapper}/wrapper".inspect}\nrequire \"wrapped\"\n"))
+    File.write("#{wrapper}/wrapper.rb", <<~RUBY)
+      module Kernel
+        module_function
+
+        alias_method :wrapped_require, :require
+        class << self
+          alias_method :wrapped_require, :require
+        end
+
+        def require(path) = path == "wrapped" || wrapped_require(path)
+      end
+    RUBY
+    assert_code(0, /The check passed/)
+    change(USE, "Kernel.require(\"date\")", "Kernel.require(\"set\")")
+    assert_code(1, missing)
+  ensure
+    FileUtils.remove_entry(wrapper) if wrapper
+  end
+
   # A constant of the app's own, with the name of one that pnk loads, is no problem; `::Date` is.
   def test_only_a_constant_of_the_library_fails_the_check
     FileUtils.mkdir_p(File.join(@folder, "lib"))
