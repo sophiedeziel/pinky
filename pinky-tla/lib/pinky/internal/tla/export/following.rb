@@ -45,13 +45,27 @@ module Pinky
 
           # Made without its own `new`, which would ask whether each value is within its limits. A guard that asks the same
           # again would then look as if it asked nothing.
-          def make(values, status)
+          # `seen` is called each time the code reads the status.
+          def make(values, status, seen = nil)
             aggregate = self.aggregate
-            return Proof.state(aggregate, values, status) if aggregate
+            return Subject.noting(Proof.state(aggregate, values, status), seen) if aggregate
 
             input = kind.allocate
             values.each { |name, value| input.instance_variable_set(:"@#{name}", value) }
             input.freeze
+          end
+
+          # A copy of the state whose status, once read, calls `seen`.
+          def self.noting(state, seen)
+            name = state.class.machine&.name
+            return state unless seen && name
+
+            copy = state.dup
+            copy.define_singleton_method(name) do
+              seen.call
+              super()
+            end
+            copy.freeze
           end
         end
 
@@ -166,7 +180,7 @@ module Pinky
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
             unknowns = subjects.map { |subject| Proof::Limited.new(subject.owner, subject.fields) }
-            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, &watched) }
+            found = gap ? combinations.map { [] } : with_memory(place, code) { |watched| explore(subjects, unknowns, combinations, limited, place, result, &watched) }
             limits = unknowns.flat_map(&:limits)
             trees = combinations.zip(found).to_h do |statuses, paths|
               tree = gap ? unfollowed(gap, place) : grow(paths.to_a, 0, place, result)
@@ -215,24 +229,58 @@ module Pinky
 
           # The paths for each combination of statuses, from one exploration: starting one takes longer than most walks. An
           # unknown number says which combination a walk is about, and its first questions settle it.
-          def explore(subjects, unknowns, combinations, limited)
+          #
+          # A status is no unknown, so the code that keeps one between walks is caught in two ways (#356). Each state notes when
+          # its status is read: one of an earlier walk stops the walk, as a kept number does. And a path that reads no status
+          # does the same in every combination, when the code is pure.
+          def explore(subjects, unknowns, combinations, limited, place, result)
+            # escape: an empty list doesn't say what it will hold.
+            read = [] #: Array[bool]
+            exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
-              statuses = combinations.fetch(Following.settle(which, 0...combinations.size))
+              read << false
+              walk = read.size - 1
+              range = 0...combinations.size
+              statuses = combinations.fetch(Following.settle(which, range))
               values = unknowns.map { |unknown| unknown.symbolic(integers.shift(unknown.names.size)) || raise(ArgumentError, "limits were asked for") }
               next OUTSIDE if limited && !subjects.each_with_index.all? { |subject, at| subject.within?(values.fetch(at)) }
 
-              given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at)) }
+              seen = lambda do
+                next unless exploring
+
+                read[walk] = true
+                Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
+              end
+              given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), seen) }
               Proof::Ending.watched { Current.judging { yield(*given) } }
             end
+            exploring = false
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
             stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
             stopped ||= paths.last if paths.size > MAX_PATHS
+            stopped ||= changing(paths, read, combinations.size, place, result)
             return combinations.map { [stopped.with(conditions: [])] } if stopped
 
             settled = paths.group_by { |path| Following.settled(path.conditions, 0...combinations.size) }
             combinations.each_index.map do |at|
               settled.fetch(at).map { |path| path.with(conditions: path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }) }
             end
+          end
+
+          # A path whose code read no status, and that another combination doesn't have, as the end of the code's own path; or
+          # nil. A path that read a status from an earlier walk was stopped there, and ends them all.
+          def changing(paths, read, count, place, result)
+            kept = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.outcome.reason == Prover::Walk::KEPT }
+            return kept if kept
+
+            blind = paths.zip(read).group_by { |path, _| Following.settled(path.conditions, 0...count) }.transform_values do |found|
+              found.reject { |_, seen| seen }.map do |path, _|
+                [path.conditions.reject { |condition| Formula.unknowns(condition) == [WHICH] }, outcome(path.outcome, place, result)]
+              end.sort_by(&:inspect)
+            end
+            return if blind.values.uniq.size < 2 && blind.size == count
+
+            paths.first&.with(outcome: Prover::NoTranslation.new(reason: Prover::Walk::CHANGING, next_step: Prover::Walk::PURE, location: place))
           end
 
           # The place in `range` that a walk is about, asked by halves.
