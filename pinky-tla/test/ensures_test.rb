@@ -389,6 +389,34 @@ class EnsuresTest < Minitest::Test
     end
   end
 
+  # Pinky follows the code up to 10 passengers, where it boards one too many, and not past 10.
+  def test_what_the_proof_finds_stays_beside_what_it_can_not_follow
+    row = compare("Board_ensures__right", changes: again("input.passengers > 10 ? #{AGAIN} : input.passengers + 1"), tries: {}).fetch("Board_ensures")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/No run is known to reach it/, row.reasons.join)
+    # The rule has no value for a crew of 5 or more, which the module's rules allow, though no real call reaches one.
+    row = compare("Step__no_arm", changes: again, tries: {}).fetch("Step")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/a CASE of which no arm holds/, row.reasons.join)
+  end
+
+  # Boarding is right, and departing doesn't board. Only a sailing that a step leaves as it is breaks it.
+  def test_a_rule_about_a_step_is_asked_of_the_records_that_a_step_leaves
+    row = compare("Step__grows", tries: {}).fetch("Step")
+    assert_equal :open, row.status
+    assert_equal ["a step that leaves this Sailing as it is breaks it, for example with state capacity 10, state aboard 0, state crew 2, state name \"\", in the status boarding"], row.reasons.first(1)
+    assert_nil row.run
+    assert_match(/\APinky can't follow it/, compare("Step__grows").fetch("Step").reasons.first)
+  end
+
+  # Nothing compares two right steps of one flow together yet (#182), real calls neither.
+  def test_a_flow_that_changes_a_record_in_two_parts_stays_open
+    twice = { "  class BoardWithPass < Pinky::Flow" => "  class BoardTwice < Pinky::Flow\n    part Board\n    part Board, passengers: :others\n  end\n  class BoardWithPass < Pinky::Flow" }
+    row = compare("Step__sets", changes: twice, tries: {}).fetch("Step")
+    assert_equal [:open, nil], [row.status, row.searched]
+    assert_match(/BoardTwice changes a Sailing in two parts/, row.reasons.join)
+  end
+
   def test_no_call_that_gets_through_is_open
     found = compare("Board_ensures__right", "Step__right", changes: again, tries: { steps: 0 })
     found.each_value do |row|

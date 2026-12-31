@@ -223,6 +223,8 @@ Step__no_arm == [][\A id \in DOMAIN sailing : CASE sailing[id].crew < 5 -> TRUE]
 Step__sets == [][\A id \in DOMAIN sailing : {sailing'[id].aboard, sailing[id].capacity} = {sailing[id].capacity, sailing'[id].aboard}]_sailing
 \* At most twenty board in one step: the most that an input allows.
 Step__at_most == [][\A id \in DOMAIN sailing : sailing'[id].aboard <= sailing[id].aboard + 20]_sailing
+\* While it boards, it only grows, in a way that the prover can't follow. A step that leaves it as it is breaks it.
+Step__grows == [][\A id \in DOMAIN sailing : sailing'[id].status = "boarding" => {sailing'[id].aboard, sailing[id].capacity} = {sailing[id].capacity, sailing'[id].aboard} /\ sailing'[id].aboard > sailing[id].aboard]_sailing
 \* The same in a postcondition.
 Board_ensures__bad_number(before, after, sailing_id, passengers) ==
   IF passengers > 0 THEN after[sailing_id].aboard ELSE after[sailing_id].aboard
