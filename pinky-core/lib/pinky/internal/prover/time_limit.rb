@@ -132,8 +132,9 @@ module Pinky
           answers, written = IO.pipe
           parent, alive = IO.pipe
           Thread.handle_interrupt(Object => :never) do
-            pid = TimeLimit.own { Process.fork }
-            child(answers, written, parent, alive, &) unless pid
+            pid = TimeLimit.own { fork }
+            next child(answers, written, parent, alive, &) unless pid
+
             begin
               written.close
               parent.close
@@ -141,9 +142,9 @@ module Pinky
             ensure
               ended(pid)
             end
+          ensure
+            [answers, written, parent, alive].each { |io| io.close unless io.closed? }
           end
-        ensure
-          [answers, written, parent, alive].each { |io| io.close unless io.closed? }
         end
 
         # It never returns, and waits for the parent to end it: nothing of the parent's runs here, no `ensure`, no at_exit and
@@ -162,6 +163,7 @@ module Pinky
             [:raised, e]
           end
           written.write(dumped(answer))
+          nil
         ensure
           written.close
           sleep
@@ -178,7 +180,8 @@ module Pinky
           read = +""
           loop do
             left = @deadline - now
-            return if left <= 0 || !IO.select([answers], nil, nil, left)
+            return if left <= 0
+            return unless answers.wait_readable(left)
 
             part = answers.read_nonblock(1 << 16, exception: false)
             break if part.nil?
@@ -223,7 +226,7 @@ module Pinky
                        "Next: make that code end for every value, also one that a guard keeps out, or check on a Ruby with fork, " \
                        "such as CRuby on Linux or macOS."
           $stderr.flush
-          TimeLimit.own { Process.exit!(NO_ANSWER) }
+          TimeLimit.own { exit!(NO_ANSWER) }
         end
 
         # The stop is never sent while the code is in a hook: one that lands there can end Ruby (#220). The hooks go on again at

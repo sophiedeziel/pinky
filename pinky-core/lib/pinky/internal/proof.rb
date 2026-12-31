@@ -94,26 +94,32 @@ module Pinky
       # stands on changed. Whoever follows the app's code has no answer in either case, and `disturbed` says why.
       def self.noting_changes
         read = none_read
-        outer = [@read, @changed_apart]
+        outer_read = @read
+        outer_changed = @changed_apart
         @read = read
         @changed_apart = false
-        # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
-        hook = Prover::Watch::Hook.new(:script_compiled) do |event|
-          read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+        begin
+          # One of Pinky's own hooks, so that the walks don't take it for the app's. It hears `load` too.
+          hook = Prover::Watch::Hook.new(:script_compiled) do |event|
+            read << event.instruction_sequence.then { |code| code.absolute_path || code.path } unless event.eval_script
+          end
+          loaded = $LOADED_FEATURES.dup
+          # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
+          # an autoload that Pinky follows.
+          result, changed = hook.enable(target_thread: nil) do
+            before = stood_on
+            made = yield
+            [made, stood_on != before]
+          end
+          # A compiled extension is read without being compiled here.
+          read.merge($LOADED_FEATURES - loaded)
+          # escape: Steep takes the array for a list, not a triple, in a block with an ensure.
+          noted = [result, read.first&.then { |file| Layout.utf8(file) }, changed || @changed_apart] #: [untyped, String?, bool]
+          noted
+        ensure
+          @read = outer_read
+          @changed_apart = outer_changed
         end
-        loaded = $LOADED_FEATURES.dup
-        # The hook is on before any of the app's code can run: a look at what the check stands on can run it, and so can
-        # an autoload that Pinky follows.
-        result, changed = hook.enable(target_thread: nil) do
-          before = stood_on
-          made = yield
-          [made, stood_on != before]
-        end
-        # A compiled extension is read without being compiled here.
-        read.merge($LOADED_FEATURES - loaded)
-        [result, read.first&.then { |file| Layout.utf8(file) }, changed || @changed_apart]
-      ensure
-        @read, @changed_apart = outer
       end
 
       # What the block gives, run in a child process for a limited time (Prover::TimeLimit), or nil. A file that it read, and a
@@ -121,7 +127,8 @@ module Pinky
       # too.
       def self.in_time(deadline)
         read = @read
-        answer = Prover::TimeLimit.new(deadline).run do
+        # escape: what comes back from the child is the triple that the block gives, or nil.
+        answer = _ = Prover::TimeLimit.new(deadline).run do
           files = read.to_a
           loaded = $LOADED_FEATURES.dup
           types = types_stood_on

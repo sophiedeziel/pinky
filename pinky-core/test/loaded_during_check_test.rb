@@ -342,6 +342,33 @@ class LoadedDuringCheckTest < Minitest::Test
     end
   end
 
+  # A call with a time limit runs in a child process (#398): a file that only such a call reads, or a method that only it adds
+  # to Integer, is still told. Only Pinky's tries without the guard reach this code. Its twin reads nothing.
+  def test_a_file_read_or_a_change_made_where_only_a_call_with_a_time_limit_goes_leaves_no_answer
+    {
+      "a file" => ["(require %<path>s; 0)", /it read .*lazy\.rb while it ran/],
+      "a method on Integer" => ["(Integer.class_eval { def lazy_score = 0 }; 0)", /Integer or String changed while it ran/],
+      "nothing" => ["0", nil]
+    }.each do |kind, (work, reason)|
+      Dir.mktmpdir do |folder|
+        path = File.join(folder, "lazy.rb")
+        File.write(path, "module Lazy\nend\n")
+        app = format(APP, type: "Integer", given: "1", score: "0", load: "")
+        guarded = "requires('given is at most 9', refusal: :big, next: 'Ask for less.') { |input| input.given <= 9 }\n" \
+                  "        def decide(input) = [Opened.new(score: input.given > 9 ? #{format(work, path: path.inspect)} : 0)]"
+        app = app.sub("def decide(input) = [Opened.new(score: Shop.score(input.given))]", guarded)
+        level, said, = run_in(folder, app)
+
+        if reason
+          assert_equal "runtime", level, kind
+          assert_match reason, said, kind
+        else
+          assert_equal "proved", level, kind
+        end
+      end
+    end
+  end
+
   private
 
   # A module that autoloads `file`, or nothing, and a rule that the app breaks until that file repairs its table.

@@ -221,12 +221,9 @@ module Pinky
         def sampled(lists, small:)
           deadline = now + GUARD_SECONDS
           in_time(deadline) do
-            found = :not_found
-            Samples.each(*lists, small:) do |*values|
-              found = :shown if yield(*values)
-              break if found == :shown
-            end
-            found
+            shown = false
+            Samples.each(*lists, small:) { |*values| break if (shown = yield(*values)) }
+            shown ? :shown : :not_found
           end || :out_of_time
         end
 
@@ -278,7 +275,8 @@ module Pinky
         def refuses_a_wrong_step?(operation, guard, rule, status, assumed, state, input, deadline)
           creates = operation.verb == :creates
           # Only what the solver is asked comes back from the child, and a walk's stop isn't noted (Solver#unnoted).
-          found, unsteady = in_time(deadline) do
+          # escape: what comes back from the child is the pair that the block gives, or nil.
+          found, unsteady = _ = in_time(deadline) do
             walked = paths([state, input]) do |fields, values|
               before = Proof.state(operation.aggregate, fields, status) unless creates
               next false if before && !assumed.allow?(before)

@@ -260,19 +260,21 @@ search:
 A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
 bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
 
-### Code that had to be stopped more than once
+### Code that runs out of time
 
-Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that is still
-running 10 seconds after its stop, such as a long cleanup, is stopped again. That may cut the cleanup short, and what is
-left behind, such as a global that wasn't put back, can change every answer after it. So the check then gives no answer:
-exit code 2, or 1 when a run broke a rule, and no contract is written.
+Pinky tries some calls without one of their guards. Each such call gets 5 seconds, and runs in a child process of its own.
+When the time runs out, Pinky ends that process. Whatever the code changed in memory, such as a global or a constant's
+contents, goes with it, so it can't change what the check finds after it
+([#398](https://github.com/sophiedeziel/pinky/issues/398)). The call then counts as out of time.
 
-**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out. Keep
-cleanup short, and don't rescue `Interrupt`.
+**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out.
 
-**What this doesn't see:** code that is stopped only once can leave something behind too, for example when the stop comes
-in the middle of its cleanup. The check still answers then, and can pass an app that breaks a rule
-([#398](https://github.com/sophiedeziel/pinky/issues/398)).
+**What this doesn't see:** what the code does outside Ruby's memory, such as a file it writes, a database or a process it
+starts. A file that such a call reads, or a change it makes to `Integer` or `String`, still leaves the check with no
+answer, as below.
+
+**On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
+out, the check ends at once with exit code 2 and no answer, and names the code that was running.
 
 ### A file read while the check runs
 

@@ -52,9 +52,8 @@ class LevelsInTimeTest < Minitest::Test
   end
 
   # An error from another thread that lands in a hook on :raise ends Ruby with "exception reentered (fatal)", and a walk has
-  # one on (#220). In a process of its own, since nothing can rescue that. The code is held in the hook, outside the method
-  # that the hook calls, until the timer has looked for it twice: a timer that doesn't look, or that takes it to be out of
-  # the hook, stops it right there. The check is made again when a busy machine didn't let the code get that far in time.
+  # one on (#220). The walk now runs in a child process, which is ended at its deadline, so no error is sent at all. In a
+  # process of its own, since nothing could rescue that.
   def test_code_that_is_in_a_hook_when_its_time_runs_out_doesnt_crash_ruby
     out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", IN_A_HOOK)
 
@@ -69,16 +68,6 @@ class LevelsInTimeTest < Minitest::Test
     vacuity = Pinky::Internal::Proof::Vacuity
     vacuity.send(:remove_const, :GUARD_SECONDS)
     vacuity.const_set(:GUARD_SECONDS, 0.2)
-    watch = Pinky::Internal::Prover::Watch
-    $looks = 0
-    $endless = false
-    watch.singleton_class.prepend(Module.new { def hearing?(...) = super.tap { $looks += 1 } })
-    watch::Hook.prepend(Module.new do
-      def raised_exception
-        sleep 0.001 until $looks >= 2 if $endless
-        super
-      end
-    end)
     mod = bank(exposes: %i[open deposit withdraw spread])
     account = mod.const_get(:Account)
     moved = mod.const_get(:Moved)
@@ -89,7 +78,6 @@ class LevelsInTimeTest < Minitest::Test
       requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
       define_method(:decide) do |_account, input|
         while input.size > 1000
-          $endless = true
           begin
             raise ArgumentError
           rescue ArgumentError
@@ -99,7 +87,7 @@ class LevelsInTimeTest < Minitest::Test
         [moved.new(amount: 0)]
       end
     })
-    found = levels(mod).vacuous.map(&:what) until $endless
+    found = levels(mod).vacuous.map(&:what)
     hooks = ObjectSpace.each_object(TracePoint).count(&:enabled?)
     puts "#{found.uniq.join(" ")}, #{hooks} hooks on"
   RUBY
