@@ -21,6 +21,9 @@ module Pinky
         # 1,000 take about 0.3 s, and one error is looked for again for each of 20 rules. All 200,000 took 76 s for one rule.
         FURTHER = 1_000
 
+        # How many inputs a flow's runs are played with, when an earlier part refuses the first ones (#196).
+        AGAIN = 3
+
         def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
@@ -145,13 +148,31 @@ module Pinky
         # Another part, or a rule of the flow, may raise the same error in the operation's place (#169). Then a run in which the
         # operation raises it is looked for further, in at most FURTHER runs. Without one, the first run stays the finding,
         # since it does go wrong, and says where, and whether a run was left untried.
+        #
+        # A part before the operation may refuse what was made for it, where another text would get through (#196). So
+        # when no run goes wrong, Z3 is asked again without each text of the input, AGAIN times at most.
         def through_a_flow(path)
           return if calling_flows.empty?
 
-          answer = ask(path, *short)
-          return unless answer.is_a?(Prover::Satisfiable)
+          others = [] #: Array[Prover::term]
+          AGAIN.times do
+            answer = ask(path, *short, *others)
+            return unless answer.is_a?(Prover::Satisfiable)
 
-          found = @input.plain(answer.model, [], path.conditions)
+            found = @input.plain(answer.model, [], path.conditions + others)
+            finding = flow_finding(found)
+            return finding if finding
+
+            more = @input.other_texts(found)
+            return if more.empty?
+
+            others += more
+          end
+          nil
+        end
+
+        # What the runs of the flows show with this input for the operation, or nil when none of them goes wrong.
+        def flow_finding(found)
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
           first = nil #: Finding?
           flow_runs(found).take(@bounds.states).each do |part, run|
