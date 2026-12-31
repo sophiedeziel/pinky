@@ -92,6 +92,8 @@ module Pinky
             with = theirs.variables.keys.to_h { |name| [name, word(:variable, @links.called(unit, @links.owner(theirs, name)), unit)] }
             with.merge!(theirs.constants.keys.to_h { |name| [name, word(:constant, constant(unit, theirs, name), unit)] })
             named = theirs.constants.keys.grep(Links::IDS).map { |name| constant(unit, theirs, name) }
+            # Ids that this module has no name for are among its OtherKinds, as an INSTANCE would give them.
+            theirs.constants.keys.grep(Links::IDS).reject { |name| unit.constants.key?(constant(unit, theirs, name)) }.each { |name| with[name] = union([]) }
             rest = unit.constants.keys.grep(Links::IDS) - named + [Links::OTHERS].select { |name| unit.constants.key?(name) }
             with[Links::OTHERS] = union(rest) if theirs.constants.key?(Links::OTHERS)
             Spec::Instance.new(name: theirs.name, of: theirs.name, with:, line: 0)
