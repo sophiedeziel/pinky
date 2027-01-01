@@ -109,11 +109,11 @@ class LoadAppTest < Minitest::Test
     assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:, bundler: true)
   end
 
-  def test_a_flow_runs_across_modules_and_two_modules_use_each_other
+  # Crossings's flow uses an operation of Passes, which is loaded after it: kinds load across modules. Passes using Crossings back would be
+  # refused (RFC 0036, CircleTest).
+  def test_a_flow_runs_across_modules
     ferry
-    # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
     module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  exposes :count_boarding, to: :flows\n"
-    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  exposes :use_rides, to: :flows\n"
     open_module "app/crossings/events.rb", "Crossings", <<~RUBY
       class SailingOpened < Pinky::Event
       end
@@ -141,21 +141,15 @@ class LoadAppTest < Minitest::Test
         part CountBoarding
       end
     RUBY
-    open_module "app/passes/flows/ride_free.rb", "Passes", <<~RUBY
-      class RideFree < Pinky::Flow
-        part Crossings::CountBoarding
-      end
-    RUBY
-
     out = run_app(<<~'RUBY')
       pass = Passes.issue(rides: 3).value[:pass_id]
       sailing = Crossings.open_sailing.value[:sailing_id]
       Crossings.board_with_pass(pass_id: pass, rides: 2, sailing_id: sailing)
-      Passes.ride_free(sailing_id: sailing)
+      Crossings.board_with_pass(pass_id: pass, rides: 1, sailing_id: sailing)
       p Passes.show_pass(pass_id: pass).value[:rides_left], Crossings.show_sailing(sailing_id: sailing).value[:aboard]
     RUBY
 
-    assert_equal "1\n2\n", out
+    assert_equal "0\n2\n", out
   end
 
   def test_kinds_load_in_order_across_modules_and_paths_byte_by_byte
