@@ -39,7 +39,7 @@ module Pinky
             require "pinky/internal/tla/conformance/progress"
             java = TLA::Java.find
             # As pnk spec reads it: with Pinky's own module.
-            TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: TLA::Tools.new(java, library: TLA::Design::LIBRARY)))
+            TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: TLA::Tools.new(java, library: TLA::Tools::LIBRARY)))
           rescue LoadError => e
             raise unless e.path == "pinky-tla"
 
