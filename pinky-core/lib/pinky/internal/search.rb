@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "unwatched"
+require_relative "call_clock"
 require_relative "search/coverage"
 require_relative "search/inputs"
 
@@ -78,8 +79,6 @@ module Pinky
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
       BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000,
                           inputs: 10_000, values: :field_limits_and_samples)
-      # In seconds, for one call of the app's code (#475). The longest in the four apps took 0.12 s.
-      CALL_SECONDS = 10
 
       # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
       # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
@@ -267,15 +266,12 @@ module Pinky
       # The bound on states holds as each one is reached, not once a level is built: a level can be far larger than the
       # one before it.
       #
-      # A clock in another thread ends the check, with no answer, when one call of the app's code runs for more than
-      # CALL_SECONDS (#475). What that code changed stays in this process, so nothing after it could be trusted.
+      # Each call of the app's code is on a clock (CallClock, #475).
       def run
         @found = {}
         @accepted = Set[]
-        @calling = nil
-        code = Thread.current
-        clock = Thread.new { stop_late(code) }
-        begin
+        CallClock.open("in the search") do |clock|
+          @clock = clock
           level = start
           seen = Set[level.first&.first]
           @bounds.steps.times do |covered|
@@ -293,8 +289,6 @@ module Pinky
           end
           @record.deeper unless level.empty?
           result(seen.size, @bounds.steps)
-        ensure
-          clock.kill.join
         end
       end
 
@@ -324,32 +318,8 @@ module Pinky
 
       def coverage = @record.coverage
 
-      # Runs one call of the app's code, in the run `steps`, on the clock of `stop_late`.
-      def timed(steps)
-        @calling = [Unwatched.now + CALL_SECONDS, steps]
-        yield
-      ensure
-        @calling = nil
-      end
-
-      def stop_late(code)
-        loop do
-          calling = @calling
-          next sleep(1) unless calling
-
-          left = calling.first - Unwatched.now
-          next sleep(left) if left.positive?
-
-          out_of_time(code, calling.last) if @calling.equal?(calling)
-        end
-      end
-
-      def out_of_time(code, steps)
-        run = steps.map { |step| "#{step.operation.name}(#{step.values.map { |name, value| "#{name}: #{value.inspect}" }.join(", ")})" }
-        Prover::TimeLimit.no_answer(code, "ran for more than #{CALL_SECONDS} seconds in the search, in this run: " \
-                                          "#{run.empty? ? "the empty system" : run.join(", then ")}. #{Prover::TimeLimit::BUSY}",
-                                    "make that code end for every value that reaches it")
-      end
+      # Runs one call of the app's code, in the run `steps`, on the clock. No timed call runs inside another (CallClock#timed).
+      def timed(steps, &) = @clock.timed(steps, &)
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its event streams and its run, as soon as it is reached. Every flow step from

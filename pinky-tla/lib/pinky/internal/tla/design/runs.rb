@@ -29,6 +29,12 @@ module Pinky
           # The actions that the spec has, by name, in the order of Operations and Environment.
           def actions = @branches.filter_map { |branch| action(branch) }.uniq
 
+          # The actions of Environment: the calls of other modules.
+          def environment
+            found = definition("Environment") or return []
+            branches(found.body).filter_map { |branch| action(branch) }.uniq
+          end
+
           # Those of `actions` that never ran in this run of TLC, by what its last coverage says. Raises NoAnswer without one.
           def never_ran(messages)
             last = messages.all.rindex { |message| message.code == COVERAGE_STARTS }
