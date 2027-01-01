@@ -3,6 +3,7 @@
 require "pinky/internal/slice"
 require_relative "calls"
 require_relative "arguments"
+require_relative "whole"
 
 module Pinky
   module Internal
@@ -121,7 +122,8 @@ module Pinky
             name = "#{named.home}_#{named.name}"
             found = @modules.flat_map { |mod| Connection.classes(mod) }.find { |one| one < Pinky::Flow && @code.called(one) == name } or raise ArgumentError, "no flow #{named}"
             away = found.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
-            left = "only half of it is here: what #{[away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
+            named = [away[0...-1].map(&:name).join(", "), away.last&.name.to_s].reject(&:empty?).join(" and ")
+            left = "only half of it is here, so it stays open, also when each part here is done: what #{named} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, and a part here can look broken where the whole flow would refuse first" if away.any?
             whole(name, found, parts, left)
           end
 
@@ -143,7 +145,24 @@ module Pinky
 
             rules = flow.postconditions.size
             searched = rules.zero? ? "a flow reads searched, as RFC 0016 says, also when each part is done" : "its #{rules == 1 ? "rule" : "#{rules} rules"} in Ruby (ensures) #{rules == 1 ? "is" : "are"} only checked by the app's own search"
-            Calls::Row.new(name:, status:, reasons: [], notes: [same, *levels, searched].compact, line: action.line, paths: 0)
+            notes = [same, *levels, searched].compact
+            row = Calls::Row.new(name:, status:, reasons: [], notes:, line: action.line, paths: 0)
+            return row unless (tries = @tries) && used.any? { |one| one.status == :searched }
+
+            played(row, flow, action, tries, [same, *levels].compact)
+          end
+
+          # Where a part isn't proved, the whole flow is played too, by real calls from the states of the module, and compared with its action.
+          def played(row, flow, action, tries, said)
+            found = Whole.new(@spec, @code.kinds, flow, action, tries, starts: starts).result
+            return row.with(status: :open, reasons: [*found.reasons, *said], notes: [], run: found.run, searched: found.searched) unless found.status == :searched
+
+            row.with(notes: [*row.notes, "a part isn't proved, so the whole flow was compared by real calls: #{found.searched&.words}"], searched: found.searched)
+          end
+
+          # The aggregates that the start states of this module have records of: those of the spec, and those that its flows touch.
+          def starts
+            @starts ||= [*@code.held, *@code.own.values.select { |one| one < Pinky::Flow }.flat_map { |one| one.parts.map { |part| part.operation.aggregate } }].uniq
           end
         end
       end
