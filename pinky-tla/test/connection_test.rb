@@ -552,7 +552,7 @@ class ConnectionTest < Minitest::Test
     # A spec with plain ids needs its OtherKinds line too, also in a spec that has none of its own. The line named is the one
     # that the connection takes, and its twin with another set is named there. A spec that declares OtherKinds gives it by its name.
     write("Passes.tla", "---- MODULE Passes ----\nCONSTANTS PassIds, OtherKinds\nVARIABLE pass\n====\n")
-    { "CONSTANT Passes_PassIds" => "{}", "CONSTANTS SailingIds, (* Passes_HolderIds, *) Passes_PassIds,\n  SailingIds_elsewhere" => "SailingIds \\cup SailingIds_elsewhere" }.each do |constants, others|
+    { "CONSTANT Passes_PassIds" => "{}", "CONSTANTS SailingIds, (* Passes_HolderIds, *) Passes_PassIds, Load_cars,\n  SailingIds_elsewhere" => "SailingIds \\cup SailingIds_elsewhere" }.each do |constants, others|
       connected = "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
       write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\n#{connected}\n====\n")
       message = assert_no_answer(/An INSTANCE doesn't say what to take for OtherKinds of Passes\./) { TLA::Reader.new(java).read(spec) }
