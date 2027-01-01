@@ -54,6 +54,7 @@ module Pinky
             @problems = []
             @remarks = []
             @halves = []
+            @narrower = []
             refuse_own_words
             read = lists(@whole.root)
             theirs = used.to_h { |unit, place| [unit.name, lists(place)] }
@@ -89,6 +90,9 @@ module Pinky
 
           # The flows of other modules that this spec has only some parts of, and writes itself. For a spec without problems.
           def halves = @halves
+
+          # Where Neighbours_change is narrower than what the export writes. For a spec without problems.
+          def narrower = @narrower
 
           # What isn't wrong, and isn't checked either. The report names it.
           def remarks
@@ -692,9 +696,13 @@ module Pinky
             wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
             return if left.any? || more.any?
 
-            strange, said = @shapes.neighbours(found.fetch(0).body, without)
-            wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{FORM}") if strange
-            @remarks.concat(said.map { |one| "#{NEIGHBOURS} #{one}" })
+            strange, said, narrower = @shapes.neighbours(found.fetch(0).body, without)
+            return wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{FORM}") if strange
+
+            definition = @root.definitions.find { |one| one.name == NEIGHBOURS }
+            lines = definition ? @shapes.beyond(definition) : Array.new
+            @narrower = [*narrower, *lines.map { |line| "says more of the new records than the rules of their aggregates, at line #{line}, and other modules may not keep it" }]
+            @remarks.concat([*said, *@narrower].map { |one| "#{NEIGHBOURS} #{one}" })
           end
 
           # What says what happens in a step.

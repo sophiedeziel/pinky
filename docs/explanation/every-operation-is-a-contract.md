@@ -74,12 +74,19 @@ the same code can run in three ways:
 **The proof covers one step at a time.** It shows that a new sailing keeps the rule, and that any one call on a sailing
 that keeps the rules leaves one that still does. So the rule holds after any number of calls. This is **induction**.
 
-**There is no second description to keep up to date.** Some tools ask you to write a model of your app, and check the
-model. They can prove the model right while the app does something else. Pinky checks the functions that your app calls
-in production, so the rules and the code can't drift apart.
+**The checks run the code itself.** Some tools ask you to write a model of your app, and check the model. They can
+prove the model right while the app does something else. Pinky checks the functions that your app calls in production,
+so what a check finds is about the code.
 
 This has a price. Only code without side effects can be checked this way, so what the outside world knows, such as the
 time, has to come in as input.
+
+**Whoever writes the code also writes its rules.** A guard and its rule, loosened together, pass every check. So
+an app can also have a **spec**: a second description on purpose, in TLA+, that a person writes before the code. The
+two then have to be kept the same. Pinky compares the code with its spec, and that comparison is called
+**conformance**. Its report in `pnk check` isn't built yet
+([#183](https://github.com/sophiedeziel/pinky/issues/183)). [Work from a spec](../how-to/work-from-a-spec.md) shows the
+whole way.
 
 ## What each check gives you
 
@@ -127,6 +134,7 @@ takes the NUL, which isn't a space. `!name.strip.empty?` is followed too, but a 
 ## Read more
 
 - [How strongly a rule holds](how-strongly-a-rule-holds.md): what "proved" and "searched" tell you, and what lowers a level
+- [Work from a spec](../how-to/work-from-a-spec.md): a spec in TLA+, written before the code, and checked with it
 - [The keywords of an app](../reference/keywords.md): each one's arguments, and what it refuses
 - [RFC 0004](../../rfc/0004-domain-model.md): aggregates, operations, guards and rules
 - [RFC 0007](../../rfc/0007-verification.md): the search and the proof
