@@ -6,8 +6,9 @@ module Pinky
           class Branch < Data
             attr_reader action: String
             attr_reader takes: Array[Take]
+            attr_reader opens: Array[Take]
 
-            def self.new: (action: String, takes: Array[Take]) -> instance
+            def self.new: (action: String, takes: Array[Take], opens: Array[Take]) -> instance
           end
 
           class Take < Data
@@ -57,6 +58,7 @@ module Pinky
           @names: Names
           @lets: Array[String]
           @opens: Array[String]
+          @inner: Array[Actions::Take]
           @conditions: Array[String]
           @answers: Hash[Slice::Answered, String]
           @played: Hash[Integer, Played]
@@ -79,6 +81,7 @@ module Pinky
           def operation: (Integer at) -> operation
           def play: (Integer at) -> void
           def open: (Operations::Open open) -> String
+          def opened: (String name, String set, Config::size size) -> void
           def value: (Internal::Part part, Symbol name, Slice::source source) -> String
           def answer: (Slice::Answered source, Field wanted) -> String
           def answered: (String called, Played played, Slice::Answered source, Field wanted) -> String

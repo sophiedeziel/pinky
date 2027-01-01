@@ -6,8 +6,9 @@ module Pinky
           class Open < Data
             attr_reader parameter: String
             attr_reader set: String
+            attr_reader size: Config::size
 
-            def self.new: (parameter: String, set: String) -> instance
+            def self.new: (parameter: String, set: String, size: Config::size) -> instance
           end
 
           class Answer < Data
@@ -76,7 +77,7 @@ module Pinky
           def write_parts: (operation operation) -> Parts
           def answered: (operation operation, Inside inside) -> Array[Condition]
           def opening: (operation operation, Inside inside, Symbol name, String called, tree tree) -> Open
-          def write_any: (operation operation, Symbol name, String called, String where) -> String
+          def write_any: (operation operation, Symbol name, String called, String where) -> [String, Config::size]
           def any_answer: (operation operation, Symbol name, Field field) -> String
           def write_keeps: (operation operation, Inside inside, Hash[Symbol, Open] opens) -> String?
         end
