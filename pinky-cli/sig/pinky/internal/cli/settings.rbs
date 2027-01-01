@@ -44,6 +44,7 @@ module Pinky
         private
 
         def no_bounds: () -> set
+        def nothing_kept: () -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
         def kept: (Pinky::Module mod) -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
         def parse: (String text) -> Psych::Nodes::Node?
         def read_top: (Psych::Nodes::Node document) -> void

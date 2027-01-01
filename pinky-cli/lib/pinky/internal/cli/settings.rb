@@ -118,13 +118,14 @@ module Pinky
         private
 
         def no_bounds = {}
+        def nothing_kept = {}
 
         # The numbers that `keep:` has the search go on giving each call of `mod`, by the call and the field (RFC 0016). It
         # names a call that anyone may call, and a whole-number input of it, as pnk diff prints them.
         def kept(mod)
           # escape: a module says what a name stands for in a private method, as its calls do.
           home = _ = mod
-          found = {} #: Hash[Search::called, Hash[Symbol, Array[Integer]]]
+          found = nothing_kept
           @ratchet.of(mod.name.to_s).keep.each do |entry|
             name = mod.exposes.find { |one| one.name == entry.call }
             called = home.__send__(:_operation, name) if name
