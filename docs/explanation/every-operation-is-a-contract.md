@@ -78,15 +78,15 @@ that keeps the rules leaves one that still does. So the rule holds after any num
 prove the model right while the app does something else. Pinky checks the functions that your app calls in production,
 so what a check finds is about the code.
 
-**But the rules are written by whoever writes the code.** A guard and its rule, loosened together, pass every check. So
+This has a price. Only code without side effects can be checked this way, so what the outside world knows, such as the
+time, has to come in as input.
+
+**Whoever writes the code also writes its rules.** A guard and its rule, loosened together, pass every check. So
 an app can also have a **spec**: a second description on purpose, in TLA+, that a person writes before the code. The
 two then have to be kept the same. Pinky compares the code with its spec, and that comparison is called
 **conformance**. Its report in `pnk check` isn't built yet
 ([#183](https://github.com/sophiedeziel/pinky/issues/183)). [Work from a spec](../how-to/work-from-a-spec.md) shows the
 whole way.
-
-This has a price. Only code without side effects can be checked this way, so what the outside world knows, such as the
-time, has to come in as input.
 
 ## What each check gives you
 
