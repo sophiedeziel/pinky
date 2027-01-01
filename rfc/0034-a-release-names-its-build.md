@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#501
 - **Amends:** RFC 0016 ("Checking a spec": which build of Pinky a saved result of `pnk spec` belongs to)
 - **History:** draft 2027-01-01 · discussion 2027-01-01
 
