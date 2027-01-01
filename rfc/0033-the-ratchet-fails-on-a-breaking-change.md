@@ -6,7 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#485
 - **Amends:** RFC 0016 ("The ratchet", "Loosening it", and the exit codes of `pnk diff BASE --ratchet`), RFC 0019
   ("`--ratchet` doesn't fail on a moved value")
-- **History:** draft 2027-01-01 · discussion 2027-01-01
+- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review)
 
 ## Summary
 
@@ -122,8 +122,10 @@ sequenceDiagram
 - **Which entries count** stays as RFC 0016 says: in an implementing change, those of the base commit; in a defining
   change, also its own, for what it changes itself. A new version of Pinky in the `Gemfile` is such a change.
 - **It works once.** It has done its work once a commit of the base made that change. To see it, Pinky compares each
-  commit since the one that added the entry with the commit before it, along the base's first parents. So a limit that
-  goes from 1 to 2, back to 1, and to 2 again can't use one entry twice. After that, a change that prints the same
+  commit with the commit before it, along the base's first parents, from the commit that added the entry, that one
+  included. So an entry that lands with its break, in one defining change, has done its work there. And a limit that
+  goes from 1 to 2, back to 1, and to 2 again can't use one entry twice. The lines are those that the Pinky that runs
+  now prints for each pair of commits, from their contract files. After that, a change that prints the same
   line again fails, and `Next:` says to delete the entry first. An entry whose work is done is listed as `done`, with
   the others (RFC 0016, "Loosening it").
 - **`--json`** gives a breaking change the same `backwards`, `allowed_by` and `ratchet_next` as a weakening.
@@ -132,7 +134,7 @@ sequenceDiagram
 |---|---|
 | A breaking line, and no entry | 1, and `Next:` gives the entry |
 | A breaking line, and an entry in the base commit that quotes it | 0 |
-| An entry with a typo, or with the module in front | the break fails as if there were no entry, and `Next:` gives the exact text |
+| An entry with a typo, with the module in front, or with words that a new version of Pinky changed | the break fails as if there were no entry, and `Next:` gives the exact text |
 | An entry that quotes a weakening | the weakening fails as before: it needs its own entry (RFC 0016) |
 | The same line again, after the entry was used | 1, and `Next:` says to delete the entry |
 | The same line again, after the limit went back and forth | 1: an earlier commit used the entry |
@@ -145,11 +147,16 @@ sequenceDiagram
   who calls the module has to be thought of. An app that doesn't want this doesn't use `--ratchet`.
 - **An entry can't be checked when it is written,** since the break comes in a later change. A typo shows only then, as
   a failure whose `Next:` gives the right text. An entry that never matches stays until someone deletes it.
+- **A new version of Pinky can reword a line,** since the words of `pnk diff` may change in any release. Then an entry
+  that quotes the old words allows nothing, and the break fails, as for a typo. `Next:` gives the new text. An old entry
+  that was used can then read as not used, but it still allows only a line with its exact words.
 - **A break that `pnk diff` doesn't see still passes,** such as a stricter guard under the same sentence. `pnk diff`
   lists those, and only a review finds them.
-- **"It works once" reads the history.** It reads the contract files of each commit since the entry was added, once
-  for each entry. If that history was rewritten and the commit that added the entry is gone, the entry counts as not
-  used yet.
+- **"It works once" reads the history,** so it isn't a guarantee. It reads the contract files of each commit since the
+  entry was added, once for each entry. If the base's history was rewritten, by a force push or by squashing a
+  long-lived branch, the commits that used the entry can be gone. Then an entry that was used can allow the same break
+  a second time. A squash merge of each pull request into `main` is fine: the entry's change and the code's change are
+  each one commit on the first-parent line.
 
 ## Contract changes
 
@@ -199,4 +206,12 @@ None that block acceptance.
 
 ## Discussion
 
-None yet.
+### First round
+
+- **A print farm's lead** approves, with three points that don't block. Each is taken:
+  - **Whether the commit that adds the entry counts.** It does. So an entry that lands with its break, in one defining
+    change, has done its work there.
+  - **A rewritten history.** What it costs now says that a used entry can then allow the same break a second time, and
+    that a squash merge of each pull request is fine.
+  - **A reworded line.** What it costs now says that a new version of Pinky fails closed, as a typo does. "It works
+    once" says that it uses the words of the Pinky that runs now, for each pair of commits.
