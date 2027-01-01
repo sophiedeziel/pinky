@@ -166,6 +166,34 @@ class ExportCirclesTest < Minitest::Test
     assert_nil connection("Desk", RICH).check(path("spec"))
   end
 
+  # Desk's copy of the rules of a pass says which records its Neighbours_change may make. A copy stricter than Passes.tla hides records
+  # that the app has, and a rule of Desk passes that the app breaks.
+  def test_a_copy_of_the_rules_of_a_record
+    java = real_java
+    exports("Desk::Till", "Passes::Pass", changes: RICH)
+    desk = File.read(path("spec/Desk.tla"))
+    checked = ->(tla) { Data.define(:name, :tla, :cfg).new(name: "Desk", tla:, cfg: File.read(path("spec/Desk.cfg"))) }
+    # Passes allows a pass with 2 rides, which only Neighbours_change makes here.
+    some = { more: "Few_rides == \\A id \\in DOMAIN passes_pass : passes_pass[id].rides /= 2\n", rules: ["Few_rides"], steps: 3 }
+
+    assert_equal :invariant, broken(java, checked.call(desk), **some)
+    assert_nil connection("Desk", RICH).check(path("spec"))
+    # Desk's copy says that a pass has at most one ride, which Passes.tla doesn't say. So TLC doesn't find the pass with 2.
+    strict = desk.sub("  /\\ record.rides >= 0", "  /\\ record.rides \\in 0..1").tap { |changed| refute_equal desk, changed }
+
+    assert_nil broken(java, checked.call(strict), **some)
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass \(Pass_1, Pass_2\), and says something else: make the two the same}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # Passes.tla loosens its own rule instead, and Desk's copies stay as they were.
+    write("spec/Desk.tla", desk)
+    passes = File.read(path("spec/Passes.tla"))
+    write("spec/Passes.tla", passes.sub("pass[pass_id].rides >= 0", "pass[pass_id].rides >= -1").tap { |changed| refute_equal passes, changed })
+
+    message = assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
+    assert_match(/Passes_Pass_2 is a copy of Passes!Pass_2/, message)
+  end
+
   # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
   def test_a_limit_in_a_circle
     real_java

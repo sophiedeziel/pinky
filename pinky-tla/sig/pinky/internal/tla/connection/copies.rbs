@@ -5,6 +5,7 @@ module Pinky
         class Copies
           LIMIT: Regexp
           TRIED: String
+          RULES: String
           DIFFERENT: String
 
           @spec: Spec
@@ -23,13 +24,15 @@ module Pinky
 
           def places: () -> Array[Expansion::Place]
           def compare: (Expansion::Place place, Spec::Definition copy, Spec::Unit theirs, String name) -> Array[problem]
+          def rules: (Expansion::Place place, Spec::Definition copy, Spec::Unit theirs, String kind) -> Array[problem]
+          def record: (Array[Expansion::Node] every, Expansion::Place there) -> Integer
           def as_used: (Spec::Unit unit, Spec::Unit theirs) -> Spec::Instance
           def union: (Array[String] sets) -> Spec::Expression
           def constant: (Spec::Unit unit, Spec::Unit theirs, String name) -> String
           def word: (Symbol form, String name, Spec::Unit unit) -> Spec::Expression
-          def limits: (Spec::Unit unit, Spec::Definition copy, Spec::Unit theirs, Spec::Definition original) -> Array[problem]
-          def given: (String home, String name) -> [String?, String]
-          def reached: (Spec::Unit unit, Spec::Definition definition) -> Array[String]
+          def limits: (Expansion::Place place, Spec::Definition copy, Expansion::Place there, Spec::Definition original) -> Array[problem]
+          def given: (String view, String home, String name) -> [String?, String]
+          def reached: (Expansion::Place place, Spec::Definition definition) -> Hash[String, Array[String]]
           def calls: (Spec::Expression expression) -> Array[String]
           def action?: (Spec::Expression expression) -> bool
         end

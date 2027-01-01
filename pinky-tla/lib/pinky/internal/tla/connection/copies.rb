@@ -13,9 +13,11 @@ module Pinky
           LIMIT = /\ALimit_/
           # The values that a spec tries are its own, as those of its .cfg are.
           TRIED = "_tried"
+          # What says whether one record of another module keeps all its rules, such as Passes_Pass_rules(record).
+          RULES = "_rules"
           # What each problem with a copy says.
           DIFFERENT = "is a copy of"
-          private_constant :LIMIT, :TRIED
+          private_constant :LIMIT, :TRIED, :RULES
 
           # `apart` has the specs that are read by themselves, since this one doesn't use them, by name. `configs` gives what the .cfg of a spec
           # says, as Export::Settings, or nil when there is none.
@@ -69,6 +71,7 @@ module Pinky
           def compare(place, copy, theirs, name)
             original = theirs.definitions.find { |one| one.name == name }
             unit = place.unit.name
+            return rules(place, copy, theirs, name.delete_suffix(RULES)) if !original && name.end_with?(RULES) && copy.parameters.size == 1
             unless original && original.parameters.size == copy.parameters.size
               return [] unless original || copy.name.end_with?("_allowed", "_after") # What says what a part does has to be there. The rest may be its own.
 
@@ -84,6 +87,35 @@ module Pinky
             return [[unit, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{name}, and says something else than #{theirs.name}.tla: make the two the same"]] unless same
 
             limits(place, copy, there, original)
+          end
+
+          # The other spec has no such definition: each of its rules of the records, such as Pass_1, says it of every record instead, as
+          # \A pass_id \in DOMAIN pass : …. The copy has to say what all of those say, in their order, of the record that it is given, with
+          # the same limits. A spec without these records has nothing to compare it with.
+          def rules(place, copy, theirs, kind)
+            return [] unless theirs.definitions.any? { |one| one.name == kind }
+
+            there = @expansion.inside(as_used(place.unit, theirs), place)
+            originals = theirs.definitions.select { |one| one.name.match?(/\A#{kind}_\d+\z/) }.sort_by { |one| one.name.delete_prefix("#{kind}_").to_i }
+            said = originals.map { |one| @expansion.of(one.body, there) }
+            every = said.map { |one| @expansion.node(one) }.select { |one| one.form == :all }
+            sets = every.map { |one| one.parts.fetch(0) }.uniq
+            its = @expansion.all_of(said.map { |one| @expansion.node(one).form == :all ? @expansion.node(one).parts.fetch(1) : one })
+            ours = @expansion.of(copy.body, place.with(names: { copy.parameters.fetch(0) => record(every, there) }, depth: place.depth + 1))
+            if originals.empty? || sets.size > 1 || ours != its
+              names = originals.empty? ? "none" : originals.map(&:name).join(", ")
+              return [[place.unit.name, copy.line, "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind} (#{names}), and says something else: make the two the same"]]
+            end
+
+            originals.flat_map { |one| limits(place, copy, there, one) }.uniq
+          end
+
+          # What the rules read as the record of the id that they are about, as pass[pass_id]. Rules that read no record stand for it with nothing.
+          def record(every, there)
+            bound = every.first&.then { |one| @expansion.number(:bound, there.depth, [one.parts.fetch(0)]) }
+            found = every.flat_map { |one| @expansion.all(one.parts.fetch(1)) }
+                         .find { |node| node.parts.size == 2 && node.parts.last == bound && %i[variable missing].include?(@expansion.node(node.parts.fetch(0)).form) }
+            found ? @expansion.number(found.form, found.value, found.parts) : @expansion.number(:absent, "record")
           end
 
           # The other spec as if this module used it: each name of it has the one that this module has for it, or none. Its OtherKinds are the
@@ -127,11 +159,14 @@ module Pinky
             theirs = there.unit.name
             view = @spec.modules.key?(theirs) ? @spec.name : theirs
             (ours.keys | its.keys).filter_map do |name|
-              pairs = ours.fetch(name, [place.unit.name]).product(its.fetch(name, [theirs]))
-              found = pairs.lazy.map { |(one, other)| [given(@spec.name, one, name), given(view, other, name)] }.find { |(one, other)| one.first != other.first }
+              numbers = ours.fetch(name, [place.unit.name]).map { |home| given(@spec.name, home, name) }
+              their_numbers = its.fetch(name, [theirs]).map { |home| given(view, home, name) }
+              number, file = numbers.find { |(one, _)| their_numbers.any? { |(other, _)| other != one } } || numbers.fetch(0)
+              found = their_numbers.find { |(one, _)| one != number }
               next unless found
 
-              (number, file), (their_number, other) = found
+              their_number, other = found
+
               [place.unit.name, copy.line, "#{copy.name} is a copy of #{theirs}!#{original.name}, and #{file} puts #{number || "nothing"} in the place of #{name} for it, where " \
                                            "#{other} puts #{their_number || "nothing"} for #{theirs}: give both the same"]
             end
@@ -149,14 +184,17 @@ module Pinky
           # The limits that a definition uses, directly or through others, in any module, each with the modules where it is written.
           def reached(place, definition)
             found = Hash.new { |all, name| all[name] = [] }
+            # escape: Steep has to be told what the empty list and the pairs are.
             seen = [] #: Array[[String, String]]
+            # escape: as above.
             todo = [[definition, place]] #: Array[[Spec::Definition, Expansion::Place]]
             todo.each do |(one, at)|
               calls(one.body).each do |name|
                 next unless (inner = @expansion.definition(name, at))
 
                 other, home = inner
-                key = [home.unit.name, other.name]
+                # escape: Steep takes a pair for an Array of either.
+                key = [home.unit.name, other.name] #: [String, String]
                 next if seen.include?(key)
 
                 seen << key
