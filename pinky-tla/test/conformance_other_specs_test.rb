@@ -130,6 +130,74 @@ class ConformanceOtherSpecsTest < Minitest::Test
     assert_includes declared.compared.map(&:to_h), { what: :parts, name: "Ride", line: 43 }
   end
 
+  # Only the definitions that the export writes for a part are another spec's parts: its answer CheckPass_rides is, and a helper named like one,
+  # CheckPass_count, isn't (#494). There the helper can say anything.
+  def test_a_flow_that_calls_a_helper_of_another_spec_is_refused
+    real_java
+    helper = { "Passes.tla" => { "\nSellPass_allowed" => "\nCheckPass_count(before, pass_id) == before[pass_id].rides\n\nSellPass_allowed" } }
+    calls = { **helper, "Desk.tla" => { "Passes!CheckPass_rides(passes_pass, pass_id)" => "Passes!CheckPass_count(passes_pass, pass_id)" } }
+    declared = lambda do |edits|
+      FileUtils.rm_rf(path("spec"))
+      exports("Passes::Pass", "Desk::Till", changes: ANSWERED, edits:)
+      Conformance::Declared.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), reader:)
+    end
+
+    assert_includes declared.call(helper).compared.map(&:to_h), { what: :parts, name: "Ride", line: 43 }, "the twin, with the real answer"
+    assert_no_answer(/Pinky can't compare Ride with the code: it uses CheckPass_count of Passes through INSTANCE/) { declared.call(calls) }
+  end
+
+  # What another spec's part leaves open is any value of its set, SellPass_any_name, which the export writes for the field. A set of the same form
+  # that the export doesn't write is a helper (#494).
+  def test_a_flow_that_takes_a_set_of_another_spec_that_no_part_leaves_open_is_refused
+    real_java
+    total = { "Passes.tla" => { "\nSellPass_after" => "\nSellPass_any_total == Pass_name\n\nSellPass_after" } }
+    takes = { **total, "Desk.tla" => { "\\E any_name \\in Passes!SellPass_any_name :" => "\\E any_name \\in Passes!SellPass_any_total :" } }
+
+    assert_includes Conformance::Declared.of(spec(COUNTED, "Desk", total), modules, folder: path("spec"), reader:).compared.map { |one| one.to_h.values_at(:what, :name) },
+                    [:parts, "Sell"], "the twin, with the set that the export writes"
+    assert_no_answer(/Pinky can't compare Sell with the code: it uses SellPass_any_total of Passes through INSTANCE/) { Conformance::Declared.of(spec(COUNTED, "Desk", takes), modules, folder: path("spec"), reader:) }
+  end
+
+  # An answer of another spec's part that the prover can't follow is any value of the set that the export writes for it, UseRide_any_answer_note:
+  # a part too (#494).
+  def test_a_flow_that_takes_any_value_of_an_answer_of_another_spec_is_compared
+    real_java
+    changes = {
+      "class RideUsed < Pinky::Event; end" => "class RideUsed < Pinky::Event; field :note, String; end",
+      "def decide(_pass, _input) = [RideUsed.new]" => "answers :note\n    def decide(pass, _input) = [RideUsed.new(note: pass.rides.to_s)]",
+      "class TillClosed < Pinky::Event; end" => "class TillClosed < Pinky::Event; field :note, String; end",
+      "    changes Till\n    emits TillClosed\n    def decide(_till, _input) = [TillClosed.new]" =>
+        "    changes Till\n    emits TillClosed\n    input { field :note, String }\n    def decide(_till, input) = [TillClosed.new(note: input.note)]",
+      "  class Till < Pinky::Aggregate\n    evolve do\n      creates(TillOpened) { |_event| new }\n      on TillClosed\n" =>
+        "  class Till < Pinky::Aggregate\n    field :note, String\n    evolve do\n      creates(TillOpened) { |_event| new(note: \"\") }\n      on(TillClosed) { |till, event| till.with(note: event.note) }\n",
+      "    part CloseTill\n    part Passes::UseRide" => "    part Passes::UseRide\n    part CloseTill"
+    }
+    FileUtils.rm_rf(path("spec"))
+    exports("Passes::Pass", "Desk::Till", changes:)
+    declared = Conformance::Declared.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), reader:)
+
+    assert_includes File.read(path("spec/Desk.tla")), "any_answer_note \\in Passes!UseRide_any_answer_note :"
+    assert_includes declared.compared.map { |one| one.to_h.values_at(:what, :name) }, [:parts, "Ride"]
+  end
+
+  # The whole action of another spec's operation isn't one of its parts either (#494): the flow calls its parts, as the export writes it. Connection
+  # refuses it first, by its name.
+  def test_a_flow_that_calls_the_whole_action_of_another_spec_is_refused
+    real_java
+    action = { "Passes.tla" => { "\nTopUp_allowed" => "\nSellPass(pass_id) == SellPass_allowed(pass, pass_id) /\\ pass' = SellPass_after(pass, pass_id)\n\nTopUp_allowed" } }
+    calls = { **action, "Desk.tla" => { "      passes_pass_1 == Passes!SellPass_after(passes_pass, pass_id)\n" => "",
+                                        "     /\\ Passes!SellPass_allowed(passes_pass, pass_id)\n     /\\ till' = till_1\n     /\\ passes_pass' = passes_pass_1\n" =>
+                                          "     /\\ Passes!SellPass(pass_id)\n     /\\ till' = till_1\n" } }
+    declared = lambda do |edits|
+      FileUtils.rm_rf(path("spec"))
+      exports("Passes::Pass", "Desk::Till", changes: ANSWERED, edits:)
+      Conformance::Declared.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), reader:)
+    end
+
+    assert_includes declared.call(action).compared.map(&:to_h).map { |one| one.values_at(:what, :name) }, [:parts, "Sell"], "the twin, with its parts"
+    assert_no_answer(/Sell uses Passes!SellPass without its _allowed, given the same/) { declared.call(calls) }
+  end
+
   # What a flow gives the parts of another spec is compared too, and that spec compares the parts themselves.
   def test_what_a_flow_gives_the_parts_of_another_spec_is_compared
     real_java
