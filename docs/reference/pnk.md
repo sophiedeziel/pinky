@@ -310,6 +310,16 @@ No answer: the app's code at app/count.rb:9:in 'block in <class:Count>' ran for 
 Next: make that code end for every value that reaches it.
 ```
 
+**The proof's replays get 10 seconds too.** When Z3 finds values that break a rule, the proof plays them again in
+Ruby, with the whole run that leads there ([#492](https://github.com/sophiedeziel/pinky/issues/492)). Such a replay runs
+every rule, not only the one that was walked, so it can reach code that no walk and no call of the search reached. It is
+stopped in the same way, with the same exit code 2 and no contract:
+
+```text
+No answer: the app's code at app/set.rb:7:in 'Integer#>' ran for more than 10 seconds when the proof played again values that Z3 found, in this run: Counter::Open(), then Counter::Set(count_id: #<Pinky::Id Counter::Count 1>, n: 101). A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value that reaches it.
+```
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
@@ -490,16 +500,22 @@ and 10:
 weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
   This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
-  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, keep: [9, 10], because: "…" }]. If this is meant, the same with lose: [9, 10] in place of keep: lets them go. Else change the code back.
 ```
 
-With that entry merged first, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0.
+With the `keep:` entry merged first, `pnk check` tries 9 and 10 again, the line is gone, and the exit code is 0. With
+the `lose:` entry, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0 too. When the call is
+[searched in part](#a-call-searched-in-part) and no chosen input has a kept value, the `Next:` line says to raise
+`inputs:`.
 
 **It also fails,** with a line under "The ratchet" and its own `Next:`, when:
 
 - **a change touches both sides:** what is checked (`pinky.yml`, `spec/`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`,
   `.github/`, and the paths under [`defining:`](settings.md#defining)) and the code (every other file). `contracts/`,
-  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`;
+  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`. The change
+  is every file of the repository that differs from `BASE`, and the new ones that Git doesn't ignore. A file outside the
+  app's folder, such as `../../.github/workflows/check.yml` or `../../lib/fares.rb`, is on the side that its path from
+  the top of the repository gives;
 - **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
 - **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
   tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
@@ -518,10 +534,10 @@ delete it, in a change of its own.
 |---|---|
 | 0 | Nothing goes backwards without an entry, and none of the cases above |
 | 1 | Something does, or one of the cases above |
-| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, or a `BASE` with commits that yours doesn't have. Merge it first |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores, or is told to take as unchanged), or a `BASE` with commits that yours doesn't have. Merge it first |
 
 **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
-`accept:`, `keep:` under `tried_values:`, and `pnk check` saying that an entry's work is done.
+`accept:`, and `pnk check` saying that an entry's work is done.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
@@ -755,25 +771,58 @@ Saved in spec/Crossings.result.json.
 Next: commit spec/Crossings.result.json with the spec.
 ```
 
+**What it checks besides the rules:** from every state that TLC reaches, every call of `Operations` and `Environment`.
+As soon as a part of a flow is allowed, its `…_ensures` holds of the state after it, and so do the rules of the spec's
+own file that read that state. Then the `…_ensures` of the operation or the flow itself holds, for every call that it
+accepts, also one that changes nothing. This is so for another module's operation too, such as `Passes!Cancel` in
+`Passes_Cancel`. TLC alone checks only the steps: a part that breaks a rule before a later part refuses, and a deposit
+that changes nothing, pass there. With a bound on steps, a call is tried only where one more step is within the bound.
+
 **What it reports:**
 
 - **A rule that is broken,** with the shortest run that breaks it: each step with its action, and the variables that it
   changed. Exit code 1.
-- **An action that never ran.** TLC says "no error" then, and either the design never allows the action, or the values
-  in the `.cfg` never let it run, or it needs more steps. Exit code 1.
+- **A call that breaks an `…_ensures`, or a rule after a part of a flow,** with the shortest run to the state where that
+  call is made:
+
+  ```text
+  spec/Payments.tla: a call of Sales_Pay breaks Capture_ensures after its part Capture, within 3 steps. The shortest run to the state where that call is made:
+  ```
+
+  Exit code 1.
+- **An action that never ran.** TLC says "no error" then. With a bound on steps, TLC runs again without it for up to 60
+  seconds. An action that runs then needs more steps. One that still doesn't, when TLC saw every state, never runs with
+  these values: either the design never allows it, or the values in the `.cfg` never let it run. For a call of another
+  module, the report adds that it may run in that module's own spec, which tries other values. Exit code 1.
+- **Each condition that never refused a call,** with its place. Either the design never lets it refuse, or the values in
+  the `.cfg` never go past it. The values have to go past each limit for this to help, as the export's do. It isn't a
+  failure. A label around a part, or a condition inside a part, changes nothing of this. A condition with a label inside
+  `\/` or `IF` gets no probe, and the report says that Pinky can't tell whether it refused.
+- **Each limit that was never tried,** because the `.cfg` gives it a smaller number, such as `Most was checked as 2,
+  never as 500, its value in the spec`. It isn't a failure.
+- **What the design doesn't check:** `Neighbours_change`, which stands for calls that the spec doesn't describe, the
+  rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
 - **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
   gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
 
 **The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
-on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's Git
+on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's
 revision. `pnk check` reads it, and never runs TLC on a design itself. It is stale when one of those files changed, or
-with another build of Pinky. Pinky establishes its revision from its own files, in a Git checkout with no change: a gem
-from RubyGems and a checkout with a local change have none, and their result never counts. Commit the file with the
+with another build of Pinky. Pinky establishes its revision from its own files: in a Git checkout with no change, it is
+the commit. A release installed from RubyGems, such as `0.1.0`, has its version instead, since RubyGems never lets a
+version be used twice. A checkout with a local change and a `.dev` gem have neither, and their result never counts. The
+result also lists the conditions that never refused and the limits that were never tried. Commit the file with the
 spec.
 
 **What it refuses,** each with exit code 2, and nothing saved:
 
 - what SANY can't read, a form of TLA+ that Pinky doesn't read, and an `AXIOM`, which TLC never checks;
+- a part of a flow in a form that `pnk spec` doesn't check as one. It checks `X_allowed(before, …)` only as a condition
+  of its own in the action's `/\` list, with or without a label, and `X_after(before, …)` only as a `LET` without
+  parameters or as the next value of a variable, as `pnk export tla` writes them. Inside another definition, a `LET`,
+  an `IF` or any other form, a part would not be checked, so it is refused with its line;
+- a false `ASSUME` in a spec that this one uses, with the values of this `.cfg`. TLC checks only the `ASSUME`s of the
+  spec that it runs. With the same id in `Passes_PassIds` and `Passes_PassIds_elsewhere`, no id would be unknown;
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
   another way than Pinky works out;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
@@ -782,10 +831,6 @@ spec.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
 - a machine without Java, and a run of TLC that was stopped or has no answer.
-
-**Not checked yet** ([#180](https://github.com/sophiedeziel/pinky/issues/180)): each call part by part, with its
-`_ensures`; the conditions that never refused; the limits that were never tried; and the `ASSUME`s of the specs that
-this one uses.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 

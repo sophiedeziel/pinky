@@ -41,7 +41,9 @@ ratchet:
 - **Every entry needs `because:`.** A mistake is exit code 2, in `pnk check` and in `pnk diff`. A new entry must fit
   exactly one rule or input of the base commit's contract.
 - **PR 1 refuses with exit code 2 what it can't judge yet:** `retire:` of an `action:`, `field:`, `status:` or `code:`,
-  `accept:`, and `keep:`. Each says which later pull request brings it. None reads as if it worked.
+  `accept:`, and `keep:`. Each says which later pull request brings it. None reads as if it worked. PR 2 brings `keep:`:
+  it names a call that anyone may call and a whole-number input of it, needs `because:` as every entry does, and is
+  never done.
 
 **Which entries count.** `pinky.yml` is on the defining side. In an implementing change it is the base commit's, so a
 change can't allow itself anything. A defining change may use its own new entries, for what it changes itself, such as
@@ -61,8 +63,9 @@ defining:
   protected: ["script/land"]
 ```
 
-- **The change** is every file of the app's folder that differs between `BASE` and the folder, committed or not, and the
-  new files that Git doesn't ignore.
+- **The change** is every file of the repository that differs between `BASE` and the folder, committed or not, and the
+  new files that Git doesn't ignore (#486). A `pinky.yml` that Git doesn't see, because it ignores it or is told to take
+  it as unchanged, is refused with exit code 2: its entries would count on one machine only.
 - **Defining:** `spec/`, `pinky.yml`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`, `.github/`, and the paths under
   `protected:`. **Either side:** `contracts/`, `sig/pinky/`, and Markdown files. **Implementing:** everything else.
 - **`approvers:` and `protected:` are read from the base commit,** so a change can't take itself off the list.
@@ -98,7 +101,7 @@ From the getting-started app, with `max: 10` raised to `max: 20` (run on this br
 weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
   This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
-  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, keep: [9, 10], because: "…" }]. If this is meant, the same with lose: [9, 10] in place of keep: lets them go. Else change the code back.
 …
 The ratchet fails: 1 weakening that no entry in pinky.yml lets go, listed above. …
 Next: do what the Next: line of each one says, from the first.
@@ -147,7 +150,8 @@ PR 4 (retired operations and new names, the `Gemfile`, the saved result without 
 
 - **A person can still make two changes in a row,** one defining and one implementing (RFC 0016's gap for v0.1.0). The
   app's own process has to hold the first.
-- **An app at the root of its repository and one in a folder** read the change from the app's folder only. A change
-  outside it, such as a shared `lib/` above, isn't on either side.
+- **An app in a folder of its repository** reads the change from the whole repository (#486). A file outside the app's
+  folder is on the side that its path from the top gives: `.github/` there is defining, and a shared `lib/` is code. So
+  a change to another app's `pinky.yml` counts as code here, and a change to both apps is refused until it is split.
 - **`of:` and `input:` use the contract's names,** so a renamed operation needs a new entry. That is right: a new name
   is a rule gone and a new one.

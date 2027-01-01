@@ -19,13 +19,14 @@ module Pinky
           def lost(name) = of(name).lose.to_h { |lose| [[lose.call, lose.input], lose.values] }
         end
 
-        # What one module may lose. `search` is nil when it has no `search:`.
-        Allowed = Data.define(:retire, :lower, :search, :lose) do
+        # What one module may lose, and the values that its search keeps trying (`keep`). `search` is nil when it has no
+        # `search:`.
+        Allowed = Data.define(:retire, :lower, :search, :lose, :keep) do
           # @implements Allowed
 
-          def self.none = new(retire: [], lower: [], search: nil, lose: [])
+          def self.none = new(retire: [], lower: [], search: nil, lose: [], keep: [])
 
-          def entries = [*retire, *lower, search, *lose].compact
+          def entries = [*retire, *lower, search, *lose, *keep].compact
         end
 
         # A rule that may go (`to` is nil), or whose level may go down to `to`. `of` is what declares it, as the contract
@@ -48,6 +49,14 @@ module Pinky
           # @implements Lose
 
           def to_s = "tried_values: lose: #{values.join(", ")} for the input #{call}.#{input}"
+        end
+
+        # Values that the search of a call goes on trying, though its limits no longer give them (RFC 0016). It is no
+        # permission: it makes the search larger, and stays.
+        Keep = Data.define(:call, :input, :values, :because, :line) do
+          # @implements Keep
+
+          def to_s = "tried_values: keep: #{values.join(", ")} for the input #{call}.#{input}"
         end
       end
     end

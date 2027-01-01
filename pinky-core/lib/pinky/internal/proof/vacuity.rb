@@ -105,8 +105,10 @@ module Pinky
               next false unless outcome.is_a?(Prover::Returned) && false.equal?(outcome.value)
 
               answer = @solver.ask(state.limits(declared: false) + state.short + path.conditions, path.unknowns)
-              answer.is_a?(Prover::Satisfiable) &&
-                really_false? { rule.holds?(Proof.state(aggregate, state.plain(answer.model, [], path.conditions), status)) }
+              next false unless answer.is_a?(Prover::Satisfiable)
+
+              fields = state.plain(answer.model, [], path.conditions)
+              timed([fields]) { really_false? { rule.holds?(Proof.state(aggregate, fields, status)) } }
             end
           end
         end
@@ -244,7 +246,7 @@ module Pinky
               next false unless answer.is_a?(Prover::Satisfiable)
 
               values = unknowns.map { |one| one.plain(answer.model, [], path.conditions) }
-              really_false? { yield(*values) }
+              timed(values) { really_false? { yield(*values) } }
             end
           end
         end
@@ -308,6 +310,11 @@ module Pinky
             values = input.plain(answer.model, [], path.conditions)
             in_time(deadline) { really_wrong?(operation, guard, rule, before, values) }
           end
+        end
+
+        # The app's code given `values`, what Z3 found, on a clock of its own (CallClock, #492). Only once the walks are over.
+        def timed(values, &)
+          CallClock.open(Induction::PLAYING) { |clock| clock.timed("with #{values.map { |one| Words.new(nil, one).input }.join(" and ")}", &) }
         end
 
         def really_false?
