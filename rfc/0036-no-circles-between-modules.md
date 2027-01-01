@@ -3,7 +3,7 @@
 - **Status:** draft
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PR
+- **Pull request:** sophiedeziel/pinky#523
 - **Amends:** RFC 0016 ("Flows": two specs that use each other; "At the boundary": a spec that doesn't use the other
   module's spec), RFC 0035 (rule 5: modules that use each other)
 - **History:** draft 2027-01-01
