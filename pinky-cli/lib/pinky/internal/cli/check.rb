@@ -93,13 +93,17 @@ module Pinky
         # can land in one, and then Ruby ends with "exception reentered". pnk then ends as the signal ends any program, with a
         # short message in place of Ruby's. Code that rescues every stop would keep it running, so a second Ctrl-C ends pnk
         # at once.
+        #
+        # Ctrl-C reaches Z3 too, which ends at once. Pinky may ask it again before its own stop arrives, and then fails with
+        # a message about Z3 (#461). A failure after Ctrl-C comes from the stop, so it gets the same message. The stop may
+        # still be on its way, and waits until that message is out.
         def self.stoppable
           @ended = nil
           @showing = false
           before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
-          begin
-            yield
-          rescue Interrupt
+          Thread.handle_interrupt(Interrupt => :never) do
+            Thread.handle_interrupt(Interrupt => :immediate) { yield }
+          rescue Interrupt, Failure
             raise unless Prover::TimeLimit.interrupted?
 
             warn stopped(@ended, @showing)
