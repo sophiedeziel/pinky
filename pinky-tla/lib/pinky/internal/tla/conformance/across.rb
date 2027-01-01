@@ -283,7 +283,7 @@ module Pinky
             rested = "it rests on #{rests.join(", ")}, which #{rests.one? ? "was" : "were"} taken as true of each state made from the rules" if rests.any?
             # The rules of the code that each state made from the rules keeps.
             rules = made.positive? ? @code.starts.flat_map(&:invariants).uniq : open.rests_on
-            open.with(status: :searched, notes: [said(bound, calls.intersect?(@capped)), *rested, UNTOLD], rests_on: rules, searched: bound)
+            open.with(status: :searched, notes: [said(bound, calls.intersect?(@capped), whose(asked.flow)), *rested, UNTOLD], rests_on: rules, searched: bound)
           end
 
           # The other rules that left out a state made from the rules for this one.
@@ -293,13 +293,22 @@ module Pinky
           end
 
           # How far it went. "Every run" only when the search found all its states, and every call from each of them was tried (#182, 3a).
-          def said(bound, capped)
+          def said(bound, capped, whose)
             search = @tries.search
             kinds = "#{search.bounds.per_kind} of each kind and #{search.bounds.values == :field_limits ? Internal::Search::FIELD_LIMITS : "a few sample values per field"}"
-            return "every run within these limits: #{kinds}. The search found all its #{Levels.grouped(search.states)} states, and every call from each one was tried" if bound.made&.zero? && @tries.every_state? && !capped
+            return "every run within these limits: #{kinds}. The search found all its #{Levels.grouped(search.states)} states, and from each one every call #{whose} was tried" if bound.made&.zero? && @tries.every_state? && !capped
 
-            "one step from #{Levels.grouped((bound.reached || 0) + (bound.made || 0))} states, #{Levels.grouped(bound.tried)} calls: #{Levels.grouped(bound.reached || 0)} states that a run of the search reaches, " \
+            "one step from #{Levels.grouped((bound.reached || 0) + (bound.made || 0))} states, #{Levels.grouped(bound.tried)} calls #{whose}: #{Levels.grouped(bound.reached || 0)} states that a run of the search reaches, " \
               "and #{Levels.grouped(bound.made || 0)} made from the rules. It doesn't cover every run: #{Levels::Search.of(search).words}"
+          end
+
+          # Which calls a row covers: those of one flow, or every call that writes a record of the spec, of this module and of the others. What
+          # the spec's Environment says of anything else, such as what is in Outside, isn't among them.
+          def whose(flow)
+            return "of #{Export::Names.short(flow)}" if flow
+
+            others = @code.writers.reject { |one| @code.own.value?(one) }
+            others.empty? ? "of this module" : "of this module and of other modules (#{Levels.grouped(others.size)} #{others.one? ? "call" : "calls"} of theirs that write a record of this spec)"
           end
         end
       end

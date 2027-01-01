@@ -9,6 +9,9 @@ module Pinky
         MISNAMED: String
         BOUNDS: Array[String]
         KEYS: Array[String]
+        RATCHET: Array[String]
+        LATER: Hash[String, String]
+        NAMED_LATER: Array[String]
 
         class Planned < Data
           attr_reader modules: Array[Pinky::Module]
@@ -19,15 +22,22 @@ module Pinky
         end
 
         @modules: Array[Pinky::Module]
+        @names: Array[String]
+        @search: bool
+        @ratchet: Ratchet::Written
         @app: set
         @single: Hash[String, set]
 
         def self.read: (String folder, Array[Pinky::Module] modules) -> Settings
+        def self.ratchet_of: (String text, Array[String] names) -> Ratchet::Written
+        def self.ratchet_in: (String folder, Array[String] names) -> Ratchet::Written
+        private def self.refuse_misnamed: (String folder) -> void
         def self.warm_up: (String folder) -> void
         private def self.text: (String folder) -> String
         def self.parsed: (String text) -> Array[Psych::Nodes::Node]
 
-        def initialize: (String text, Array[Pinky::Module] modules) -> void
+        def initialize: (String text, Array[Pinky::Module] modules, ?names: Array[String], ?search: bool) -> void
+        attr_reader ratchet: Ratchet::Written
         def bounds: (Pinky::Module mod) -> Search::Bounds
         def searches: () -> Array[Planned]
 
@@ -38,6 +48,20 @@ module Pinky
         def read_top: (Psych::Nodes::Node document) -> void
         def read_search: (Psych::Nodes::Node search) -> void
         def read_modules: (Psych::Nodes::Node modules) -> void
+        def module_name: (Psych::Nodes::Scalar key) -> String
+        def read_ratchet: (Psych::Nodes::Node ratchet) -> void
+        def read_allowed: (String name, Psych::Nodes::Node node) -> Ratchet::Allowed
+        def later: (Psych::Nodes::Scalar key, String place) -> void
+        def listed: [T] (Psych::Nodes::Node node, String place) { (Psych::Nodes::Node) -> T } -> Array[T]
+        def keyed: (Psych::Nodes::Node node, String place, Array[String] known) -> Hash[String, Psych::Nodes::Node]
+        def rule: (Psych::Nodes::Node node, String place, lower: bool) -> Ratchet::Rule
+        def level: (Psych::Nodes::Node node) -> String
+        def narrowed: (Psych::Nodes::Node node) -> Ratchet::Bounds
+        def lose: (Psych::Nodes::Node node) -> Ratchet::Lose
+        def numbers: (Psych::Nodes::Node node) -> Array[Integer]
+        def text: (Psych::Nodes::Node node, String key) -> String
+        def name: (Psych::Nodes::Node node, String key) -> String
+        def read_defining: (Psych::Nodes::Node node) -> void
         def entries: (Psych::Nodes::Node node, String place, String holds) -> Array[[Psych::Nodes::Scalar, Psych::Nodes::Node]]
         def set: (set bounds, Psych::Nodes::Scalar key, Psych::Nodes::Node node) -> void
         def plain: (Psych::Nodes::Node node) -> String?

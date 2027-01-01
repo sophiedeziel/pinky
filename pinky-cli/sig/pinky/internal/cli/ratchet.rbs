@@ -1,0 +1,68 @@
+module Pinky
+  module Internal
+    module CLI
+      module Ratchet
+        type entry = Rule | Bounds | Lose
+
+        class Written < Data
+          attr_reader modules: Hash[String, Allowed]
+          attr_reader approvers: Array[String]
+          attr_reader protected: Array[String]
+
+          def self.new: (modules: Hash[String, Allowed], approvers: Array[String], protected: Array[String]) -> instance
+          def self.none: () -> Written
+          def with: (?modules: Hash[String, Allowed], ?approvers: Array[String], ?protected: Array[String]) -> instance
+          def of: (String name) -> Allowed
+          def lost: (String name) -> Contract::lost
+        end
+
+        class Allowed < Data
+          attr_reader retire: Array[Rule]
+          attr_reader lower: Array[Rule]
+          attr_reader search: Bounds?
+          attr_reader lose: Array[Lose]
+
+          def self.new: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose]) -> instance
+          def self.none: () -> Allowed
+          def with: (?retire: Array[Rule], ?lower: Array[Rule], ?search: Bounds?, ?lose: Array[Lose]) -> instance
+          def entries: () -> Array[entry]
+        end
+
+        class Rule < Data
+          attr_reader sentence: String
+          attr_reader of: String
+          attr_reader to: String?
+          attr_reader because: String
+          attr_reader line: Integer
+
+          def self.new: (sentence: String, of: String, to: String?, because: String, line: Integer) -> instance
+          def with: (?line: Integer) -> instance
+          def to_s: () -> String
+        end
+
+        class Bounds < Data
+          attr_reader bounds: Hash[Symbol, Integer]
+          attr_reader values: Search::values?
+          attr_reader because: String
+          attr_reader line: Integer
+
+          def self.new: (bounds: Hash[Symbol, Integer], values: Search::values?, because: String, line: Integer) -> instance
+          def with: (?line: Integer) -> instance
+          def to_s: () -> String
+        end
+
+        class Lose < Data
+          attr_reader call: String
+          attr_reader input: String
+          attr_reader values: Array[Integer]
+          attr_reader because: String
+          attr_reader line: Integer
+
+          def self.new: (call: String, input: String, values: Array[Integer], because: String, line: Integer) -> instance
+          def with: (?line: Integer) -> instance
+          def to_s: () -> String
+        end
+      end
+    end
+  end
+end
