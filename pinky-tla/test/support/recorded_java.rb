@@ -105,7 +105,7 @@ module RecordedJava
   # machine and its Java in the line that starts with Running.
   DATE = /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/n
   CALM = {
-    /^((?:Starting\.\.\.|Finished|Progress\(\d+\)|Checking temporal properties) [^"\n]*?)#{DATE}/n => '\12000-01-01 00:00:00',
+    /^((?:Starting\.\.\.|Finished|Progress\(\d+\)|Checking temporal properties|The coverage statistics) [^"\n]*?)#{DATE}/n => '\12000-01-01 00:00:00',
     /^(Progress\(\d+\) at [^"\n]*?)\([\d,]+ s\/min\)([^"\n]*?)\([\d,]+ ds\/min\)/n => '\1(0 s/min)\2(0 ds/min)',
     /^(Finished (?:checking temporal properties )?in )(?:\d+d )?(?:\d+h )?(?:\d+min )?\d+m?s(?= at )/n => '\10s',
     /^(Running [^"\n]*? with \d+ workers?) on .*$/n => '\1 on a machine.', /^(Parsing file \{SCRATCH\}\/tlc-)\d+/n => '\11'

@@ -119,6 +119,7 @@ class RecordedJavaTest < Minitest::Test
       Checking temporal properties for the complete state space with 4 total distinct states at (#{date})
       Finished checking temporal properties in #{took} at #{date}
       Finished in #{took} at (#{date})
+      The coverage statistics at #{date} (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
     TEXT
 
     assert_equal calm.(said.("2026-12-30 04:11:13", "117ms", "3,763", 163, "10 cores")), calm.(said.("2027-01-02 05:00:00", "01min 02s", "9", 7, "2 cores"))
