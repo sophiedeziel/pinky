@@ -61,8 +61,9 @@ defining:
   protected: ["script/land"]
 ```
 
-- **The change** is every file of the app's folder that differs between `BASE` and the folder, committed or not, and the
-  new files that Git doesn't ignore.
+- **The change** is every file of the repository that differs between `BASE` and the folder, committed or not, and the
+  new files that Git doesn't ignore (#486). A `pinky.yml` that Git doesn't see, because it ignores it or is told to take
+  it as unchanged, is refused with exit code 2: its entries would count on one machine only.
 - **Defining:** `spec/`, `pinky.yml`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`, `.github/`, and the paths under
   `protected:`. **Either side:** `contracts/`, `sig/pinky/`, and Markdown files. **Implementing:** everything else.
 - **`approvers:` and `protected:` are read from the base commit,** so a change can't take itself off the list.
@@ -147,7 +148,8 @@ PR 4 (retired operations and new names, the `Gemfile`, the saved result without 
 
 - **A person can still make two changes in a row,** one defining and one implementing (RFC 0016's gap for v0.1.0). The
   app's own process has to hold the first.
-- **An app at the root of its repository and one in a folder** read the change from the app's folder only. A change
-  outside it, such as a shared `lib/` above, isn't on either side.
+- **An app in a folder of its repository** reads the change from the whole repository (#486). A file outside the app's
+  folder is on the side that its path from the top gives: `.github/` there is defining, and a shared `lib/` is code. So
+  a change to another app's `pinky.yml` counts as code here, and a change to both apps is refused until it is split.
 - **`of:` and `input:` use the contract's names,** so a renamed operation needs a new entry. That is right: a new name
   is a rule gone and a new one.
