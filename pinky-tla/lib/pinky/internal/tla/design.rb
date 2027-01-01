@@ -16,8 +16,6 @@ module Pinky
       #
       #   TLA::Design.new(java, modules).check("spec/Crossings.tla") # => a Design::Result, or raises NoAnswer
       class Design
-        # Pinky's own module, with Blank, Sum, Count, NotCompared and NotFollowed.
-        LIBRARY = File.expand_path("../../../../libexec/pinky", __dir__.to_s)
         # In seconds, for each run of TLC. The run that tells whether an action needs more steps gets less: without the bound, its states may
         # never end.
         TIMEOUT = 600
@@ -26,8 +24,10 @@ module Pinky
         WIDE = /[^\u0000-\uFFFF]/
         UNHELD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
         TEXT = /"(?:[^"\\]|\\.)*"/
+        # What stands for the calls of other modules that the spec doesn't describe. There is nothing to check in it.
+        NEIGHBOURS = "Neighbours_change"
         INSTALL = "install a release of Pinky from RubyGems, or Pinky from Git, unchanged, as Bundler does with a git: source. Then run pnk spec again."
-        private_constant :WIDE, :UNHELD, :TEXT, :INSTALL
+        private_constant :WIDE, :UNHELD, :TEXT, :NEIGHBOURS, :INSTALL
 
         # What pnk spec found: exit code 0 or 1, what it says, and the text to save beside the spec.
         Result = Data.define(:exit_code, :lines, :next_step, :saved)
@@ -37,7 +37,7 @@ module Pinky
 
         # `modules` are those of the app's code, which a spec connects to (TLA::Connection).
         def initialize(java, modules, timeout: TIMEOUT, more_steps_timeout: MORE_STEPS_TIMEOUT, revision: Build.revision)
-          tools = Tools.new(java, library: LIBRARY)
+          tools = Tools.new(java, library: Tools::LIBRARY)
           @reader = Reader.new(java, sany: SANY.new(java, tools:))
           @tlc = TLC.new(java, tools:)
           @modules = modules
@@ -58,13 +58,14 @@ module Pinky
           settings = Export::Settings.new(config, File.read(config, encoding: "UTF-8"))
           allowed = Allowed.new(read, Contents.of(read, connected: true), settings)
           allowed.check
-          Connection.new(read, @modules, listed(read, folder), reader: @reader).check(folder)
-          judge(spec, config, read, allowed, files)
+          connection = Connection.new(read, @modules, listed(read, folder), reader: @reader)
+          connection.check(folder)
+          judge(spec, config, read, allowed, files, apart(read, connection))
         end
 
         private
 
-        def judge(spec, config, read, allowed, files)
+        def judge(spec, config, read, allowed, files, apart)
           runs = Runs.new(read)
           steps = allowed.bound
           within = steps ? ", within #{Search::Result.counted(steps, "step")}" : ""
@@ -81,7 +82,7 @@ module Pinky
 
           notes = [*checks.never_refused(bounded.messages), *allowed.untried]
           never = runs.never_ran(bounded.messages)
-          return never_ran(spec, config, read, allowed, never, within, notes, saved) if never.any?
+          return never_ran(spec, config, read, allowed, never, within, [*noted(config, notes), *apart], saved, notes) if never.any?
 
           if eventually.any?
             unbounded = without_bound(spec, config, allowed, eventually)
@@ -89,7 +90,7 @@ module Pinky
           end
 
           seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any? && steps}."
-          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *noted(config, notes), *uncounted]
+          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *noted(config, notes), *apart, *uncounted]
           Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved, notes))
         end
 
@@ -105,7 +106,10 @@ module Pinky
             begin
               yield module_file, config_file
             rescue NoAnswer => e
-              raise assumed(spec, config, checks, e) || NoAnswer.new(*e.message.gsub(module_file, spec).gsub("#{scratch}/", "#{File.dirname(spec)}/").split("\nNext: ", 2))
+              found = assumed(spec, config, checks, e) and raise found
+              problem, next_step = e.message.gsub(module_file, spec).gsub("#{scratch}/", "#{File.dirname(spec)}/").split("\nNext: ", 2)
+              ours = " #{checks.name} is the module that Pinky writes with its checks, so tell Pinky's maintainers, with the spec." if problem.to_s.include?("module #{checks.name}")
+              raise NoAnswer.new("#{problem}#{ours}", next_step.to_s.delete_suffix("."))
             end
           end
         end
@@ -128,6 +132,16 @@ module Pinky
           [*(["No call was ever refused by these conditions. Either the design never lets them refuse, or the values in #{config} never go past them:",
               *conditions.map { |one| "  #{File.join(folder, one.to_s)}" }] if conditions.any?),
            *(["These limits were never tried, since #{config} gives them smaller numbers:", *limits.map { |one| "  #{one}." }] if limits.any?)]
+        end
+
+        # What the spec rests on that isn't wrong and isn't checked on the design either (TLA::Connection), and Neighbours_change, which stands
+        # for calls that the spec doesn't describe (RFC 0016, "A call and a step").
+        def apart(read, connection)
+          neighbours = Runs.new(read).environment.include?(NEIGHBOURS)
+          unchecked = connection.unchecked
+          [*("#{NEIGHBOURS} stands for calls of other modules that this spec doesn't describe, so those calls aren't checked on the design." if neighbours),
+           *(["These rules of the specs that this one uses are about records that it doesn't have, so it can't check them: #{unchecked.join(", ")}."] if unchecked.any?),
+           *connection.remarks.map { |remark| "Not checked on the design: #{remark}." }]
         end
 
         # TLC runs with the .cfg, or with this text in its place.
@@ -177,7 +191,7 @@ module Pinky
 
         # With a bound, TLC runs again without it, for a short time: an action that runs then needs more steps. One that doesn't, when TLC
         # saw every state, never runs with these values.
-        def never_ran(spec, config, read, allowed, never, within, notes, saved)
+        def never_ran(spec, config, read, allowed, never, within, said, saved, notes)
           more, none = allowed.bound ? more_steps(spec, config, read, allowed, never) : [[], never]
           others = Runs.new(read).environment & never
           lines = ["#{spec}: no rule is broken#{within}, but #{never.join(", ")} never ran."]
@@ -194,14 +208,16 @@ module Pinky
             lines << "#{others.join(", ")} #{others.one? ? "is a call" : "are calls"} of another module. This spec tries only a few values for those, " \
                      "so #{others.one? ? "it" : "they"} may run in that module's own spec."
           end
-          Result.new(exit_code: 1, lines: [*lines, *noted(config, notes)], next_step: never_ran_next(config, allowed, never, more, none), saved: save(spec, 1, [], never, saved, notes))
+          Result.new(exit_code: 1, lines: [*lines, *said], next_step: never_ran_next(config, allowed, never, more, none), saved: save(spec, 1, [], never, saved, notes))
         end
 
         def never_ran_next(config, allowed, never, more, none)
-          return "raise the bound in #{allowed.constraint}, so that #{more.join(", ")} can run. Then run pnk spec again." if more && none&.empty?
+          raised = "raise the bound in #{allowed.constraint}, so that #{more.join(", ")} can run" if more&.any?
+          return "#{raised}. Then run pnk spec again." if raised && none&.empty?
 
-          names = (none || never).join(", ")
-          "give #{names} values in #{config} with which #{(none || never).one? ? "it" : "each"} can run#{", or more steps" unless none}. If #{(none || never).one? ? "it" : "one"} still never runs, correct the design."
+          left = none || never
+          given = "give #{left.join(", ")} values in #{config} with which #{left.one? ? "it" : "each"} can run#{", or more steps" unless none}"
+          "#{[raised, given].compact.join(", and ")}. If #{left.one? ? "it" : "one"} still never runs, correct the design."
         end
 
         # Those that ran without the bound, and those that didn't. Nil for both when TLC had no answer in time.

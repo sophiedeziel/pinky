@@ -18,7 +18,7 @@ module Pinky
           # another one has: nothing compares the two.
           def export
             java = Java.find
-            reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::ONLY_TO_READ)))
+            reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::LIBRARY)))
             homes = @modules.map { |mod| Connection.written(mod) }
             units = Hash.new # A spec is read with those that it uses, so one that came with another isn't read again.
             # escape: Steep has to be told what an empty list is for.

@@ -2,7 +2,6 @@ module Pinky
   module Internal
     module TLA
       class Design
-        LIBRARY: String
         TIMEOUT: Integer
         WIDE: Regexp
         UNHELD: Regexp

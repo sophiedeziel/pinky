@@ -27,7 +27,7 @@ class PinkyModuleTest < Minitest::Test
     TLA
     config = write("Words.cfg", "INIT Init\nNEXT Next\nINVARIANT Same\n")
     java = real_java
-    TLA::TLC.new(java, tools: TLA::Tools.new(java, library: TLA::Design::LIBRARY)).check(spec, config:, timeout: 120)
+    TLA::TLC.new(java, tools: TLA::Tools.new(java, library: TLA::Tools::LIBRARY)).check(spec, config:, timeout: 120)
   end
 
   def test_blank_is_the_meaning_of_ruby

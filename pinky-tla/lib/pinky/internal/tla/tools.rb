@@ -15,11 +15,10 @@ module Pinky
           _CBORTrace _DotTrace _JsonTrace _Possible _TLAPlusCounterExample _TLCActionTrace _TLCTESpec _TLCTrace _TLCTracePlain
         ].freeze
 
-        # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed. #180 writes it.
+        # The module that comes with Pinky, with Blank, Sum, Count, NotCompared and NotFollowed, and its folder. SANY and TLC read a spec
+        # with it (RFC 0016, "The part of TLA+ that Pinky reads").
         PINKYS = "Pinky"
-        # A folder with a module of that name that only has the names, for a spec that is read and not checked. TLC stops at each one.
-        # Whoever reads gives it to Tools: it is nobody's default. #180 takes it out.
-        ONLY_TO_READ = File.expand_path("../../../../libexec/only_to_read", __dir__.to_s)
+        LIBRARY = File.expand_path("../../../../libexec/pinky", __dir__.to_s)
 
         # TLC's own Java classes, beside those of the modules above. A module with such a name would get their definitions.
         CLASSES = %w[AnySet BuiltInModuleHelper Strings TLCBuiltInOverrides TLCEval TLCGetSet TransitiveClosure].freeze
