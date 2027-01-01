@@ -77,19 +77,31 @@ module Pinky
           return if missing.empty?
 
           root = File.basename(spec, ".tla")
-          lines = missing.group_by { |_, of, _| of }.map do |of, all|
-            given = all.map { |name, _, _| "#{name} <- #{name == Connection::Links::OTHERS ? others(spec, of.to_s, root) : SANY.given(name.to_s, of.to_s, root)}" }
+          lines = missing.group_by { |_, of, _| of.to_s }.map do |of, all|
+            names = all.map { |name, _, _| name.to_s }
+            # SANY gives a declared OtherKinds by its name, which leaves out the ids of this spec.
+            names << Connection::Links::OTHERS if !names.include?(Connection::Links::OTHERS) && others(spec, of, root) != Connection::Links::OTHERS && unsaid?(spec, of)
+            given = names.map { |name| "#{name} <- #{name == Connection::Links::OTHERS ? others(spec, of, root) : SANY.given(name, of, root)}" }
             "  #{of} == INSTANCE #{of} WITH #{given.join(", ")}"
           end
           NoAnswer.new("#{spec} isn't connected to every spec that it uses. An INSTANCE doesn't say what to take for #{missing.map { |name, of, _| "#{name} of #{of}" }.join(", ")}. By the names, that is:\n#{lines.join("\n")}",
                        "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.")
         end
 
+        # Whether `of` has an OtherKinds, and the INSTANCE of it in this spec says nothing of it. Only a definition has ==.
+        def unsaid?(spec, of)
+          return false unless declared(File.join(File.dirname(spec), "#{of}.tla")).include?(Connection::Links::OTHERS)
+
+          with = Reader.code(File.read(spec, encoding: "UTF-8").scrub)[/\bINSTANCE\s+#{of}\b(.*?)(?=\w+(?:\([^)]*\))?\s*==|\z)/m, 1].to_s
+          !with.match?(/\b#{Connection::Links::OTHERS}\s*<-/)
+        end
+
         # What OtherKinds of `of` takes, as Connection::Links works it out: the sets of ids of this spec that `of` has no name
-        # for. A spec that declares OtherKinds itself gives it by that name, so SANY misses it only in one that doesn't.
+        # for, and its own OtherKinds.
         def others(spec, of, root)
+          mine = declared(spec)
           theirs = declared(File.join(File.dirname(spec), "#{of}.tla")).grep(Connection::Links::IDS).map { |name| SANY.given(name, of, root) }
-          rest = declared(spec).grep(Connection::Links::IDS) - theirs
+          rest = (mine.grep(Connection::Links::IDS) - theirs) + mine.grep(Connection::Links::OTHERS)
           rest.empty? ? "{}" : rest.join(" \\cup ")
         end
 

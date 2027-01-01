@@ -15,6 +15,7 @@ module Pinky
 
         # Each ASSUME, ASSUMPTION and AXIOM, with its line.
         def self.assumptions: (String text) -> Array[[Integer, String]]
+        def self.code: (String text) -> String
         def self.constants: (String text) -> Array[String]
 
         def initialize: (Java java, ?sany: SANY) -> void

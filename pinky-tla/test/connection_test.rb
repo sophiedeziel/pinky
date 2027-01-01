@@ -550,7 +550,7 @@ class ConnectionTest < Minitest::Test
 
     assert_includes message, "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
     # A spec with plain ids needs its OtherKinds line too, also in a spec that has none of its own. The line named is the one
-    # that the connection takes, and its twin with another set is named there. A spec that declares OtherKinds gives it by its name.
+    # that the connection takes, and its twin with another set is named there.
     write("Passes.tla", "---- MODULE Passes ----\nCONSTANTS PassIds, OtherKinds\nVARIABLE pass\n====\n")
     { "CONSTANT Passes_PassIds" => "{}", "CONSTANTS SailingIds, (* Passes_HolderIds, *) Passes_PassIds, Load_cars,\n  SailingIds_elsewhere" => "SailingIds \\cup SailingIds_elsewhere" }.each do |constants, others|
       connected = "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
@@ -565,6 +565,24 @@ class ConnectionTest < Minitest::Test
         assert_equal problems, TLA::Connection::Links.new(read, [], []).problems.map(&:last), given
       end
     end
+    # A spec that declares OtherKinds gives it by its name, which leaves out its sailings. SANY doesn't miss it, and the line that is
+    # named has it too. Its twin is the line that SANY misses, alone.
+    constants = "CONSTANTS SailingIds, Passes_PassIds, OtherKinds"
+    write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds\n====\n")
+    message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
+
+    assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass, OtherKinds <- SailingIds \\cup OtherKinds\n"
+    { ", OtherKinds <- SailingIds \\cup OtherKinds" => [], "" => ["Passes is given OtherKinds for OtherKinds, and the ids that it has no name for are SailingIds \\cup OtherKinds"] }.each do |given, problems|
+      write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass#{given}\n====\n")
+      read = TLA::Reader.new(java).read(spec)
+
+      assert_equal problems, TLA::Connection::Links.new(read, [], []).problems.map(&:last), given
+    end
+    # With its OtherKinds line there, the line that is named leaves it out.
+    write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds,\n  OtherKinds <- SailingIds \\cup OtherKinds\nAnyId == OtherKinds\n====\n")
+    message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
+
+    assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass\n"
   end
 
   private

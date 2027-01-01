@@ -61,10 +61,12 @@ module Pinky
           code.lines.each_with_index.flat_map { |line, i| line.scan(/\b(?:ASSUME|ASSUMPTION|AXIOM)\b/).map { |word| [before + i + 1, word.to_s] } }
         end
 
-        # The constants that a module declares, by its text, for when SANY can't read it. A constant with parameters is named too.
+        # The text of a module without its comments and texts, for when SANY can't read it.
+        def self.code(text) = text[/-{4,} *MODULE.*/m].to_s.gsub(APART, " ")[/\A.*?={4,}/m].to_s
+
+        # The constants that a module declares, by its text. A constant with parameters is named too.
         def self.constants(text)
-          code = text[/-{4,} *MODULE.*/m].to_s.gsub(APART, " ")[/\A.*?={4,}/m].to_s
-          code.scan(/\bCONSTANTS?\b\s*((?:\w+\s*(?:\([_\s,]*\))?\s*,\s*)*\w+)/).flat_map { |(list)| list.to_s.scan(/(\w+)\s*(?:\([_\s,]*\))?\s*(?:,|\z)/).flatten }
+          code(text).scan(/\bCONSTANTS?\b\s*((?:\w+\s*(?:\([_\s,]*\))?\s*,\s*)*\w+)/).flat_map { |(list)| list.to_s.scan(/(\w+)\s*(?:\([_\s,]*\))?\s*(?:,|\z)/).flatten }
         end
 
         def refuse(files)
