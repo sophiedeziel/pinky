@@ -57,8 +57,10 @@ module Pinky
           # The methods of the aggregate that read the status past Pinky's reader, by their names, each with what it does: it is
           # another name of the reader, or it reads `@status` itself.
           def self.past_readers(aggregate)
-            name = aggregate.machine&.name or return {}
-            (aggregate.instance_methods + aggregate.private_instance_methods).each_with_object({}) do |known, found|
+            # escape: an empty hash doesn't say what it will hold.
+            found = {} #: Hash[Symbol, String]
+            name = aggregate.machine&.name or return found
+            (aggregate.instance_methods + aggregate.private_instance_methods).each do |known|
               method = aggregate.instance_method(known)
               if known != name && method.original_name == name
                 found[known] = "is another name of #{name}"
@@ -66,6 +68,7 @@ module Pinky
                 found[known] = "reads @#{name} itself"
               end
             end
+            found
           end
 
           # Whether this code reads the instance variable of the status by its name, as `@status`, in its own instructions or in
@@ -149,11 +152,11 @@ module Pinky
             end
             # Last, so that one of the methods above that the app wrote again is noted too. Each call goes through the copy: Watch
             # stops a walk that binds a method to it.
-            readers[aggregate].each do |method, how|
+            (readers[aggregate] ||= Subject.past_readers(aggregate)).each do |method, how|
               copy.define_singleton_method(method) do |*arguments, **keywords, &block|
                 past.call("it calls #{aggregate}##{method}, which #{how}, past the reader that Pinky follows")
                 # escape: as for the reader.
-                super(*arguments, **keywords, &block) # steep:ignore UnexpectedSuper
+                super(*arguments, **keywords, &block) # steep:ignore UnexpectedSuper, FallbackAny
               end
               # A protected one stays public: on the copy alone, another state couldn't call it. Each call ends the walk's answer.
               copy.singleton_class.__send__(:private, method) if aggregate.private_method_defined?(method)
@@ -349,11 +352,12 @@ module Pinky
             read = [] #: Array[bool]
             # escape: as for read, why code ran past the reader, once some did.
             passed = nil #: String?
-            # Found before the walks for the subjects. Another module's state that a walk meets is looked at there.
-            readers = Hash.new { |known, aggregate| known[aggregate] = Subject.past_readers(aggregate) }
+            # escape: as for read. The methods that read the status past its reader, found before the walks for the subjects.
+            # Another module's state that a walk meets is looked at there.
+            readers = {} #: Hash[kind, Hash[Symbol, String]]
             subjects.filter_map(&:aggregate).each do |aggregate|
               Subject.noting_events(aggregate)
-              readers[aggregate]
+              readers[aggregate] = Subject.past_readers(aggregate)
             end
             exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
