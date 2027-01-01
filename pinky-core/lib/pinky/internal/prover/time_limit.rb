@@ -51,6 +51,8 @@ module Pinky
         LOCK = Mutex.new
         # The exit code of a check with no answer.
         NO_ANSWER = 2
+        # What a message about code that ran too long says of the machine (#475).
+        BUSY = "A very busy machine can also cause this. If so, run the check again when the machine is less busy."
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
         private_constant :AfterTheHooks, :Interrupted, :LateStop, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
 
@@ -117,6 +119,15 @@ module Pinky
         end
 
         def self.own? = Thread.current[:pinky_own] ? true : false
+
+        # Ends the check. It names the app's code that `code`, a thread, was running then. `what` may end with sentences of its
+        # own.
+        def self.no_answer(code, what, next_step)
+          where = code.backtrace_locations.to_a.find { |frame| !frame.path.to_s.start_with?(PINKY, "<internal:") }
+          $stderr.puts "No answer: the app's code at #{where || "an unknown place"} #{what}#{"." unless what.end_with?(".")}\nNext: #{next_step}."
+          $stderr.flush
+          TimeLimit.own { exit!(NO_ANSWER) }
+        end
 
         def initialize(deadline)
           @deadline = deadline
@@ -273,13 +284,7 @@ module Pinky
                     "CRuby on Linux or macOS", code)
         end
 
-        # Ends the check. It names the app's code that was running then.
-        def no_answer(what, next_step, code = @code)
-          where = code.backtrace_locations.to_a.find { |frame| !frame.path.to_s.start_with?(PINKY, "<internal:") }
-          $stderr.puts "No answer: the app's code at #{where || "an unknown place"} #{what}.\nNext: #{next_step}."
-          $stderr.flush
-          TimeLimit.own { exit!(NO_ANSWER) }
-        end
+        def no_answer(what, next_step, code = @code) = TimeLimit.no_answer(code, what, next_step)
 
         # The stop is never sent while the code is in a hook: one that lands there can end Ruby (#220). The hooks go on again at
         # once, before it has arrived, because the code may hold it back with a handle_interrupt that nobody can see from here.
