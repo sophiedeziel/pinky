@@ -36,3 +36,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0030](0030-fairness-a-spec-may-assume.md) | Fairness is only about a step that `Next` has | discussion |
 | [0031](0031-pinky-on-rubygems.md) | Releases are published on RubyGems | draft |
 | [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | discussion |
+| [0035](0035-export-every-module.md) | Export the spec of every module at once | discussion |
