@@ -3,6 +3,7 @@
 require "pinky/internal/slice"
 require_relative "calls"
 require_relative "arguments"
+require_relative "whole"
 
 module Pinky
   module Internal
@@ -16,7 +17,7 @@ module Pinky
           NAMED = /\A(.+)_(?:allowed|after)\z/
           private_constant :NAMED
 
-          # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186). Half of another module's flow is compared only with
+          # Raises NoAnswer as Calls does, and for requirements that use another module's spec. Half of another module's flow is compared only with
           # `reader`, the Reader that read the spec: without one, it is refused.
           def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
             connection = Connection.new(spec, modules, reader:)
@@ -112,16 +113,23 @@ module Pinky
             found = @code.own[branch.name] || @code.own[plain(branch.name)]
             return unless found && found < Pinky::Flow
 
-            whole(branch.name, found, parts)
+            # A part of a flow of this module can write a record that the spec has no variable for: the export leaves it out (#459).
+            away = away(found)
+            left = "#{said(away)} #{away.one? ? "writes a record" : "write records"} that this spec has no variable for, so it stays open: what #{away.one? ? "it writes, answers or refuses" : "they write, answer or refuse"} isn't compared" if away.any?
+            whole(branch.name, found, parts, left)
           end
+
+          # The parts of a flow whose records the spec doesn't have.
+          def away(flow) = flow.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
+          def said(operations) = [operations.take(operations.size - 1).map(&:name).join(", "), operations.last&.name.to_s].reject(&:empty?).join(" and ")
 
           # Another module's flow, of which the spec writes the parts that it has the records of. What the others answer or refuse is left open,
           # so it is never done either.
           def half(named, parts)
             name = "#{named.home}_#{named.name}"
             found = @modules.flat_map { |mod| Connection.classes(mod) }.find { |one| one < Pinky::Flow && @code.called(one) == name } or raise ArgumentError, "no flow #{named}"
-            away = found.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
-            left = "only half of it is here: what #{[away[0...-1].map(&:name).join(", "), away.last&.name].reject(&:empty?).join(" and ")} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, so a part here can look broken where the whole flow would refuse first" if away.any?
+            away = away(found)
+            left = "only half of it is here, so it stays open, also when each part here is done: what #{said(away)} #{away.one? ? "answers or refuses" : "answer or refuse"} is left open, and a part here can look broken where the whole flow would refuse first" if away.any?
             whole(name, found, parts, left)
           end
 
@@ -131,7 +139,9 @@ module Pinky
             sliced = Slice.of(@code.written(flow).fetch(0), @modules).flows.find { |one| one.flow == flow } or raise ArgumentError, "no slice has #{flow}"
             given = Arguments.new(@text, @root, @code).differences(action, sliced)
             names = sliced.parts.map(&:operation).select { |one| @code.held.include?(one.aggregate) }.map { |one| @code.called(one) }.uniq
-            missing = names.reject { |one| parts.key?(one) }.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" }
+            elsewhere, absent = names.reject { |one| parts.key?(one) }.partition { |one| @code.in_spec(one) != one }
+            missing = absent.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" } +
+                      elsewhere.map { |one| "its part #{@code.in_spec(one)} is another spec's, which compares it" }
             used = names.filter_map { |one| parts[one] }
             levels = used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }
             status = if used.any? { |one| one.status == :not_built } then :not_built
@@ -143,7 +153,19 @@ module Pinky
 
             rules = flow.postconditions.size
             searched = rules.zero? ? "a flow reads searched, as RFC 0016 says, also when each part is done" : "its #{rules == 1 ? "rule" : "#{rules} rules"} in Ruby (ensures) #{rules == 1 ? "is" : "are"} only checked by the app's own search"
-            Calls::Row.new(name:, status:, reasons: [], notes: [same, *levels, searched].compact, line: action.line, paths: 0)
+            notes = [same, *levels, searched].compact
+            row = Calls::Row.new(name:, status:, reasons: [], notes:, line: action.line, paths: 0)
+            return row unless (tries = @tries) && used.any? { |one| one.status == :searched }
+
+            played(row, flow, action, tries, [same, *levels].compact)
+          end
+
+          # Where a part isn't proved, the whole flow is played too, by real calls from the states of the module, and compared with its action.
+          def played(row, flow, action, tries, said)
+            found = Whole.new(@spec, @code.kinds, flow, action, tries, starts: @code.starts).result
+            return row.with(status: :open, reasons: [*found.reasons, *said], notes: [], run: found.run, searched: found.searched) unless found.status == :searched
+
+            row.with(notes: [*row.notes, "a part isn't proved, so the whole flow was compared by real calls: #{found.searched&.words}"], searched: found.searched)
           end
         end
       end

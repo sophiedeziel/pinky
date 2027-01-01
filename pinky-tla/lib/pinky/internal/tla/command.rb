@@ -15,8 +15,17 @@ module Pinky
           def ending = status.signaled? ? "killed by signal #{status.termsig}" : "exit code #{status.exitstatus}"
         end
 
-        # It was still running when its time was up, and was stopped.
-        class TookTooLong < StandardError; end
+        # It was still running when its time was up, and was stopped. `out` is what it wrote until then, and `processor` how many
+        # seconds of processor time it got: on a busy machine, much less than its time.
+        class TookTooLong < StandardError
+          attr_reader :out, :processor
+
+          def initialize(out = "", processor = 0.0)
+            super("It was still running when its time was up.")
+            @out = out
+            @processor = processor
+          end
+        end
 
         # Java adds the options in these to the ones it is given, so they could change what TLC does. In another language
         # than UTF-8, Java on Linux can't open a path with an accent.
@@ -25,21 +34,28 @@ module Pinky
         private_constant :ENVIRONMENT
 
         # Raises a SystemCallError when the program can't be started. Whatever happens, nothing is left running. With at
-        # least one argument, Ruby starts the program itself, and no shell reads the words.
-        def self.run(program, argument, *arguments, timeout:, folder: Dir.pwd)
+        # least one argument, Ruby starts the program itself, and no shell reads the words. `environment` adds to what is set or unset.
+        def self.run(program, argument, *arguments, timeout:, folder: Dir.pwd, environment: {})
           Dir.mktmpdir("pinky-tla") do |written|
             out = File.join(written, "out")
             err = File.join(written, "err")
-            pid = Kernel.spawn(ENVIRONMENT, program, argument, *arguments, in: File::NULL, out:, err:, chdir: folder, pgroup: true)
+            pid = Kernel.spawn(ENVIRONMENT.merge(environment), program, argument, *arguments, in: File::NULL, out:, err:, chdir: folder, pgroup: true)
             ended = Process.detach(pid)
-            begin
-              raise TookTooLong unless ended.join(timeout)
+            before = children
+            finished = begin
+              ended.join(timeout)
             ensure
               stop(ended)
             end
+            raise TookTooLong.new(File.read(out, encoding: "UTF-8"), children - before) unless finished
+
             Done.new(out: File.read(out, encoding: "UTF-8"), err: File.read(err, encoding: "UTF-8"), status: ended.value)
           end
         end
+
+        # The processor time of the programs that have ended, in seconds. One that another thread waits for meanwhile counts too.
+        def self.children = Process.times.then { |times| times.cutime + times.cstime }
+        private_class_method :children
 
         # With all that it started: it is the first of its own process group.
         def self.stop(running)

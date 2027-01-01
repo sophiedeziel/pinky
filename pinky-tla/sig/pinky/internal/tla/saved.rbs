@@ -1,0 +1,39 @@
+module Pinky
+  module Internal
+    module TLA
+      class Saved
+        FORMAT: Integer
+
+        class State < Data
+          attr_reader state: Symbol
+          attr_reader exit_code: Integer?
+          attr_reader problem: String?
+          attr_reader next_step: String?
+
+          def self.new: (state: Symbol, exit_code: Integer?, problem: String?, next_step: String?) -> instance
+          def pass?: () -> bool
+        end
+
+        # escape: what JSON gives for the file, whose parts are checked one by one.
+        type read = Hash[String, untyped]
+
+        def self.file: (String spec) -> String
+        def self.text: (String spec, exit_code: Integer, broken: Array[String], never_ran: Array[String], steps: Integer?, states: Integer?, files: Array[String], revision: String?, ?never_refused: Array[String], ?untried: Array[String]) -> String
+        def self.write: (String spec, String text) -> String
+        def self.of: (String spec, ?revision: String?) -> State
+
+        private
+
+        def self.state: (Symbol state, Integer? exit_code, ?String? problem, ?String? next_step) -> State
+        def self.missing: (String spec) -> State
+        def self.unreadable: (String file) -> State
+        def self.without_revision: (String file, Integer? code, String? saved) -> State
+        def self.not_passed: (String file, read saved) -> [String, String]
+        def self.changed: (String folder, Hash[String, String] files) -> String?
+        def self.read: (String file) -> read?
+        # escape: what JSON gave for a name, which is checked here.
+        def self.plain?: (untyped name) -> bool
+      end
+    end
+  end
+end

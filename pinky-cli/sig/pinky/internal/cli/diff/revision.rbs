@@ -10,18 +10,24 @@ module Pinky
           @folder: String
           @base: String
           @environment: Hash[String, String?]
+          @inside: String?
 
           attr_reader commit: String
 
           def initialize: (String folder, String base) -> void
           def to_s: () -> String
           def texts: (String inside) -> Hash[String, String?]
+          def text: (String path) -> String?
+          def changed: () -> Array[String]
+          def unseen: (String path) -> [String, String]?
+          def uncommitted: (String inside) -> Array[String]
           def links: (String inside) -> Array[String]
           def left_out: (String inside) -> Array[String]
           def shared: () -> (String | false | nil)
 
           private
 
+          def from_app: (String path) -> String
           def found_from_the_folder: () -> Hash[String, String?]
           def listed: (String inside) -> Array[[String, String, String]]
           def check_repository: () -> void

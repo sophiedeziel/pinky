@@ -54,8 +54,8 @@ module Pinky
             @problems = []
             @remarks = []
             @halves = []
+            @narrower = []
             refuse_own_words
-            refuse_copies
             read = lists(@whole.root)
             theirs = used.to_h { |unit, place| [unit.name, lists(place)] }
             return @problems.uniq if @problems.any? # What can't be read has no other answer.
@@ -90,6 +90,9 @@ module Pinky
 
           # The flows of other modules that this spec has only some parts of, and writes itself. For a spec without problems.
           def halves = @halves
+
+          # Where Neighbours_change is narrower than what the export writes. For a spec without problems.
+          def narrower = @narrower
 
           # What isn't wrong, and isn't checked either. The report names it.
           def remarks
@@ -179,37 +182,29 @@ module Pinky
             (expression.form == :call ? [expression.value.to_s, *inner] : inner).uniq
           end
 
-          # A part of a module that has a spec, written out in another one. Two specs that need each other do that, since TLA+ lets
-          # no two files use each other, and nothing compares it yet.
-          def refuse_copies
-            specs = [@root, *used.keys]
-            specs.each do |unit|
-              copied = unit.definitions.select do |one|
-                one.name.end_with?("_allowed", "_after") && named(unit, one.name).then { |found| found.home != unit.name && specs.any? { |other| other.name == found.home } }
-              end
-              next if copied.empty?
-
-              names = copied.map(&:name)
-              @problems << [unit.name, copied.fetch(0).line, "#{names.first(3).join(", ")}#{" and #{names.size - 3} more" if names.size > 3} #{names.one? ? "is a copy of a part" : "are copies of parts"} " \
-                                                             "that another spec has: use that one. When the two specs need each other, #{LATER}"]
-            end
-          end
-
           # An empty system keeps every rule, so none of this spec's may read what it doesn't have.
           def compare_rules
             resting(@whole.root).each { |unit, one, missing| @problems << [unit.name, one.line, "#{one.name} reads #{missing.join(", ")}, which this spec doesn't have, so it can't check it: take it out"] }
           end
 
           # The records of another module start as its own spec says. What this module's own start as is for conformance to compare.
+          # Only those that reach it are compared: a spec between them may give it some as empty, since that one has none (#493). So
+          # a spec that is reached in more than one way is compared on each of them.
           def compare_starts
             here = starts(@whole.root)
-            used.each do |unit, place|
-              variables = unit.variables.keys.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
+            every_way.each do |unit, place|
+              given = unit.variables.keys.reject { |name| given_as_empty?(name, place) }
+              variables = given.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
               theirs = starts(place).reject { |one| @whole.missing(one).any? }
               next if theirs.sort == here.select { |one| @whole.all(one).any? { |node| node.form == :variable && variables.include?(node.value) } }.sort
 
               wrong(@root.definitions.find { |one| one.name == "Init" } || 1, "Init says something else of #{variables.join(", ")} than the Init of #{unit.name}")
             end
+          end
+
+          # Whether a variable of another spec is given as empty where it is read, by this spec or one between them.
+          def given_as_empty?(name, place)
+            @whole.node(@whole.of(Spec::Expression.new(form: :variable, value: name, parts: [], definitions: [], line: 0), place)).form == :missing
           end
 
           def starts(place)
@@ -272,6 +267,21 @@ module Pinky
               end
               found.to_h { |name, place| [@spec.modules.fetch(name), place] }
             end
+          end
+
+          # Every way to each spec that this one uses, directly or not. TLA+ has no circles, so there are few.
+          def every_way
+            # escape: Steep has to be told what an empty list is for.
+            found = [] #: Array[[Spec::Unit, Expansion::Place]]
+            places = [@whole.root]
+            places.each do |place|
+              place.unit.instances.reject { |instance| @links.requirements?(instance.of) }.each do |instance|
+                inner = @whole.inside(instance, place)
+                found << [@spec.modules.fetch(instance.of), inner]
+                places << inner
+              end
+            end
+            found
           end
 
           def named(unit, called)
@@ -709,9 +719,13 @@ module Pinky
             wrong(found.fetch(0), "#{NEIGHBOURS} changes #{more.join(", ")}, whose own spec says what can happen to them") if more.any?
             return if left.any? || more.any?
 
-            strange, said = @shapes.neighbours(found.fetch(0).body, without)
-            wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{FORM}") if strange
-            @remarks.concat(said.map { |one| "#{NEIGHBOURS} #{one}" })
+            strange, said, narrower = @shapes.neighbours(found.fetch(0).body, without)
+            return wrong(found.fetch(0), "#{NEIGHBOURS} #{strange}. #{FORM}") if strange
+
+            definition = @root.definitions.find { |one| one.name == NEIGHBOURS }
+            lines = definition ? @shapes.beyond(definition) : Array.new
+            @narrower = [*narrower, *lines.map { |line| "says more of the new records than the rules of their aggregates, at line #{line}, and other modules may not keep it" }]
+            @remarks.concat([*said, *@narrower].map { |one| "#{NEIGHBOURS} #{one}" })
           end
 
           # What says what happens in a step.

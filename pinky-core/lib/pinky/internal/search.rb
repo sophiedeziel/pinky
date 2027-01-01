@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "unwatched"
+require_relative "call_clock"
 require_relative "search/coverage"
 require_relative "search/inputs"
 
@@ -20,14 +21,23 @@ module Pinky
       # four in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
       # with both a `min:` and a `max:` is given (RFC 0017): `:field_limits_and_samples`, or `:field_limits` for those two
       # numbers only. `integers` are the small numbers that an Integer field is given, beside the ones at its own limits,
-      # and `strings` the texts: no app sets those.
-      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values) do
+      # and `strings` the texts: no app sets those. `kept` are the numbers that an Integer field of a call is given too, by
+      # the call and the field's name: `keep:` under `ratchet:` sets them (RFC 0016).
+      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values, :kept) do
         # @implements Bounds
+
+        def initialize(steps:, per_kind:, integers:, strings:, states:, inputs:, values:, kept: {}) = super
 
         def field_limits? = values == :field_limits
 
-        # The values that a field is given, in order. Not for an id: those depend on the state.
-        def tries(field) = field.type == Integer ? integers_of(field) : strings
+        # The values that a field of `called` is given, in order. Not for an id: those depend on the state. A kept number
+        # that the field's limits don't allow isn't given: the call would be refused before any guard runs.
+        def tries(field, called = nil)
+          return strings unless field.type == Integer
+
+          more = kept[called]&.fetch(field.name, nil).to_a.select { |number| field.wrong(number).nil? }
+          (integers_of(field) + more).uniq.sort
+        end
 
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
         # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
@@ -255,26 +265,31 @@ module Pinky
       #
       # The bound on states holds as each one is reached, not once a level is built: a level can be far larger than the
       # one before it.
+      #
+      # Each call of the app's code is on a clock (CallClock, #475).
       def run
         @found = {}
         @accepted = Set[]
-        level = start
-        seen = Set[level.first&.first]
-        @bounds.steps.times do |covered|
-          level = level.each_with_object(Array.new) do |(system, streams, steps), reached|
-            explore(system, streams, steps) do |(after, kept), run|
-              next if seen.include?(after)
-              return result(seen.size, covered) if seen.size >= @bounds.states
+        CallClock.open("in the search") do |clock|
+          @clock = clock
+          level = start
+          seen = Set[level.first&.first]
+          @bounds.steps.times do |covered|
+            level = level.each_with_object(Array.new) do |(system, streams, steps), reached|
+              explore(system, streams, steps) do |(after, kept), run|
+                next if seen.include?(after)
+                return result(seen.size, covered) if seen.size >= @bounds.states
 
-              seen << after
-              @watch.reached(seen.size, covered)
-              yield after, run if block_given?
-              reached << [after, kept, run]
+                seen << after
+                @watch.reached(seen.size, covered)
+                yield after, run if block_given?
+                reached << [after, kept, run]
+              end
             end
           end
+          @record.deeper unless level.empty?
+          result(seen.size, @bounds.steps)
         end
-        @record.deeper unless level.empty?
-        result(seen.size, @bounds.steps)
       end
 
       # Every input that the bounds give for one flow: its own input, which asks for the id of each aggregate its parts
@@ -302,6 +317,9 @@ module Pinky
       end
 
       def coverage = @record.coverage
+
+      # Runs one call of the app's code, in the run `steps`, on the clock. No timed call runs inside another (CallClock#timed).
+      def timed(steps, &) = @clock.timed(steps, &)
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its event streams and its run, as soon as it is reached. Every flow step from
@@ -334,7 +352,7 @@ module Pinky
           given = flow_calls(flow, system)
           given.each do |values|
             run = taken(steps, flow, values)
-            change = play_flow(flow, system, streams, values, run) { scratch ||= ScratchStore.new { |transaction| seed(transaction, streams) } }
+            change = play_flow(flow, system, streams, values, run) { scratch ||= ScratchStore.new { |transaction| timed(steps) { seed(transaction, streams) } } }
             next unless change
 
             @accepted << flow
@@ -363,7 +381,7 @@ module Pinky
       # The calls to make on each of `ids`, with the values that each field is given, and no more inputs of each than the
       # bounds allow. A call that isn't made from this state left nothing out.
       def inputs(called, fields, system, ids)
-        given = Inputs.new(fields.to_h { |field| [field.name, choices(field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
+        given = Inputs.new(fields.to_h { |field| [field.name, choices(called, field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
         @record.left_out(called, given.count) if given.left_out?
         @watch.trying(called, given.size, given.count)
         given
@@ -392,9 +410,9 @@ module Pinky
       # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
       # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
       # doesn't exist.
-      def choices(field, system)
+      def choices(called, field, system)
         kind = field.kind
-        if field.type != Id then @bounds.tries(field)
+        if field.type != Id then @bounds.tries(field, called)
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end
@@ -458,7 +476,7 @@ module Pinky
       # What the call does when it is accepted and isn't a read, or nil. What goes wrong is kept as a finding.
       def accepted(operation, before, given, steps)
         input = operation.input.new(**given)
-        outcome = Transition.new(operation).judge(before, input)
+        outcome = timed(steps) { Transition.new(operation).judge(before, input) }
         @record.refused(operation, outcome) if outcome.is_a?(Refusal)
         # A read changes no state, so no rule can make its refusal justified: its guards are played, and one that raises
         # or gives something other than true or false is still found, but its refusal isn't judged (#74).
@@ -527,24 +545,26 @@ module Pinky
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         change = no_change
         refused = unjudged
-        Current.transaction(scratch) do |transaction|
-          watched = reading.on(transaction)
-          outcome = flow_run(flow).run(watched, input)
-          if outcome.is_a?(FlowRun::Refused)
-            @record.refused(outcome.part, outcome.refusal)
-            refused = refusal(outcome, watched)
-            next Answer.new(refusal: outcome.refusal)
-          end
+        timed(steps) do
+          Current.transaction(scratch) do |transaction|
+            watched = reading.on(transaction)
+            outcome = flow_run(flow).run(watched, input)
+            if outcome.is_a?(FlowRun::Refused)
+              @record.refused(outcome.part, outcome.refusal)
+              refused = refusal(outcome, watched)
+              next Answer.new(refusal: outcome.refusal)
+            end
 
-          change = read_back(transaction, ids.invert, reading.appended, outcome.created)
-          Answer.new(value: outcome.value)
+            change = read_back(transaction, ids.invert, reading.appended, outcome.created)
+            Answer.new(value: outcome.value)
+          end
         end
         # A replay of a finding opens a call of its own, so a refusal is judged once the flow's call has ended. A read
         # part's refusal is judged too, unlike a read called on its own (`play`): the flow call changes state, so the
         # flow's own rules can make it justified (#74).
         if refused
           named, part, before, judged, at = refused
-          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, reading, values, at, named.code))
+          return judge(named, part, before, judged, steps, kept: kept(flow, scratch, reading, values, at, named.code, steps))
         end
 
         # A flow that changed something was accepted, and so was each of its parts (#26).
@@ -557,19 +577,21 @@ module Pinky
       # the state's scratch store, which keeps nothing of it, and `reading` notes what it loads too. If a part then refuses, the call is refused either way, so
       # the guard isn't too strict: `code` is kept and the refusal isn't judged, as `judge` doesn't judge an operation that
       # would be refused unguarded. If the flow raises, its rules justify nothing.
-      def kept(flow, scratch, reading, values, at, code)
+      def kept(flow, scratch, reading, values, at, code, steps)
         return no_codes unless flow.postconditions.any? { |rule| rule.refusal == code }
 
         ids = scratch.seeded
         input = flow.plan.input.new(**values.transform_values { |value| value.is_a?(Id) ? ids.fetch(value, value) : value })
         codes = no_codes
-        Current.transaction(scratch) do |transaction|
-          run = flow_run(flow)
-          outcome = run.play(reading.on(transaction), input, unguarded: at)
-          codes = run.broken_rules(outcome, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
-          codes = [code] if outcome.is_a?(FlowRun::Refused)
-          # The scratch store keeps nothing of it.
-          Answer.new(value: {})
+        timed(steps) do
+          Current.transaction(scratch) do |transaction|
+            run = flow_run(flow)
+            outcome = run.play(reading.on(transaction), input, unguarded: at)
+            codes = run.broken_rules(outcome, input).filter_map(&:refusal) if outcome.is_a?(FlowRun::Accepted)
+            codes = [code] if outcome.is_a?(FlowRun::Refused)
+            # The scratch store keeps nothing of it.
+            Answer.new(value: {})
+          end
         end
         codes
       rescue Violation, Run::Failure
@@ -654,7 +676,7 @@ module Pinky
         return if kept.include?(refusal.code)
 
         unguarded = begin
-          Transition.new(operation).unguarded(before, input)
+          timed(steps) { Transition.new(operation).unguarded(before, input) }
         rescue Violation, Run::Failure
           return
         end

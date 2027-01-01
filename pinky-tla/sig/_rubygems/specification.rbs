@@ -1,0 +1,11 @@
+# The methods of a gemspec that Build reads, to tell the stub that Bundler writes over one in a git checkout (#479). RBS has only part
+# of Gem::Specification, and an app's type checker doesn't load a folder of a gem that starts with _, so an app never meets these.
+module Gem
+  class Specification
+    def installed_by_version: () -> Gem::Version
+    def installed_by_version=: (Gem::Version | String version) -> void
+    def rubygems_version: () -> String
+    def rubygems_version=: (String version) -> void
+    def to_ruby: () -> String
+  end
+end

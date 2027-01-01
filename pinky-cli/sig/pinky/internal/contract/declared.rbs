@@ -19,8 +19,10 @@ module Pinky
         @check: Check
         @written_out: WrittenOut
         @remembered: Hash[String, Array[Field]]
+        @lose: lost
 
-        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before, ?folder: String) -> void
+        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before, ?folder: String, ?lose: lost?) -> void
+        private def nothing: () -> lost
         def contract: () -> Contract
 
         private

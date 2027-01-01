@@ -7,7 +7,7 @@ module Pinky
 
         attr_reader items: Array[Item]
 
-        def self.of: (Spec spec) -> Contents
+        def self.of: (Spec spec, ?connected: bool) -> Contents
         def self.new: (items: Array[Item]) -> instance
         def open: () -> Array[Item]
 

@@ -70,6 +70,18 @@ class ExplainTest < Minitest::Test
     assert_match(/^  Searched up to 5 steps, .* No run broke these\..*\n    every passenger who boards uses one ride \(BoardWithPass\)$/, out)
   end
 
+  # #112: a search that stopped says so beside "searched", and a proved rule says no bounds.
+  def test_a_search_that_stopped_says_so_beside_searched
+    app("test/support/ferry")
+    write("pinky.yml", "search:\n  states: 50\n")
+    out, _, code = explain("Crossings")
+
+    assert_equal 0, code
+    assert_match(/^  Searched, stopped early: at 50 states, every run of up to \d steps? of 5, with 2 of each kind and a few sample values per field\. No run broke these\./, out)
+    assert_match(/^  Proved: no call can break these, whatever the state and the input\. [^\n]*\n    nobody boards beyond the capacity \(Sailing\)$/, out)
+    refute_match(/^  Searched up to/, out)
+  end
+
   # Two reads answer `rides_left`, of two passes, and a call gives the second one.
   def test_of_two_parts_that_answer_one_name_the_later_one_gives_it
     app("template")

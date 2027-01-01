@@ -24,6 +24,9 @@ module Pinky
         # How many inputs a flow's runs are played with, when an earlier part refuses the first ones (#196).
         AGAIN = 3
 
+        # What the check does when the app's code runs too long in a call on the clock (CallClock).
+        PLAYING = "when the proof played again values that Z3 found"
+
         def initialize(operation, rule, status, assumed:, reached:, exposed:, flows:, solver:, search:, plays:)
           @operation = operation
           @rule = rule
@@ -47,7 +50,11 @@ module Pinky
           paths = @solver.paths(*@state.names, *@input.names) do |*integers|
             Ending.watched { Current.judging { step(integers) } }
           end
-          found = paths.filter_map { |path| conclude(path) }
+          # The walks are over, so the clock's thread runs during none of them. Each call with what Z3 found is on it (#492).
+          found = CallClock.open(PLAYING) do |clock|
+            @clock = clock
+            paths.filter_map { |path| conclude(path) }
+          end
           findings = found.filter_map { |one| one if one.is_a?(Finding) }
           gaps = found.filter_map { |one| one unless one.is_a?(Finding) }
           # One of each kind: one with a run, that this operation raised itself, comes first, and then the shortest run.
@@ -150,12 +157,33 @@ module Pinky
         # since it does go wrong, and says where, and whether a run was left untried.
         #
         # A part before the operation may refuse what was made for it, where another text would get through (#196). So
-        # when no run goes wrong, Z3 is asked again without each text of the input, AGAIN times at most.
+        # when no run goes wrong, Z3 is asked again without every text of that input at once, AGAIN times at most. A run
+        # may need one text kept and another one changed (#437). So then, for each text in turn, Z3 is asked again
+        # without that text alone, starting from the first input, AGAIN times at most too.
         def through_a_flow(path)
           return if calling_flows.empty?
 
-          # escape: an empty array doesn't say what it will hold.
-          others = [] #: Array[Prover::term]
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          first = nil #: values?
+          finding = again(path, []) do |found|
+            first ||= found
+            @input.other_texts(found).values
+          end
+          return finding if finding || first.nil?
+
+          texts = @input.other_texts(first)
+          return if texts.size < 2
+
+          texts.each do |name, without|
+            one = again(path, [without]) { |found| [@input.other_texts(found).fetch(name)] }
+            return one if one
+          end
+          nil
+        end
+
+        # A finding of the flows with an input that Z3 finds without `others`, or nil. When no run goes wrong, the block
+        # says what the next input leaves out too.
+        def again(path, others)
           AGAIN.times do
             answer = ask(path, *short, *others)
             return unless answer.is_a?(Prover::Satisfiable)
@@ -164,7 +192,7 @@ module Pinky
             finding = flow_finding(found)
             return finding if finding
 
-            more = @input.other_texts(found)
+            more = yield(found)
             return if more.empty?
 
             others += more
@@ -227,7 +255,7 @@ module Pinky
           else
             # What an earlier part answers isn't the flow's to give, so what Z3 found stands for it here.
             input = found.to_h { |name, value| [name, values.fetch(part.ours(name), value)] }
-            expected = Plain.raised(@operation, @rule, input)
+            expected = @clock.timed("when #{@operation} creates with #{Words.new(nil, input).input}") { Plain.raised(@operation, @rule, input) }
             if expected && Plain.same?(expected, raised)
               # escape: only a flow is played here, and a step may be an operation's too.
               where = raised_elsewhere(_ = last.operation, playing, input)
@@ -296,11 +324,11 @@ module Pinky
 
         def play(path, model, place)
           input = @input.plain(model, place.ids, path.conditions)
-          problem = Plain.problem(@operation, @rule, place.state, input)
-          return disagreement(path, model, place.state, input) unless problem
-
           values = place.id ? { @operation.id_name => place.id, **input } : input
           run = Run.new(steps: [*place.steps, Run::Step.new(kind: :call, operation: @operation, values:)])
+          problem = @clock.timed(run.steps) { Plain.problem(@operation, @rule, place.state, input) }
+          return disagreement(path, model, place.state, input) unless problem
+
           return fault(place.state, input, run) unless goes_wrong?(run)
 
           Finding.new(kind: :counterexample, state: place.state, input:, run:, message: problem)
@@ -309,7 +337,7 @@ module Pinky
         # Whether the whole run goes as it should until its last step, and then goes wrong, through the calls an app makes.
         # The block, if any, is given what was raised.
         def goes_wrong?(run, &raised)
-          outcomes = run.replay(&raised)
+          outcomes = @clock.timed(run.steps) { run.replay(&raised) }
           last = outcomes.fetch(-1)
           outcomes[...-1].to_a.all? { |outcome| outcome.verdict == :accepted } && %i[violation error].include?(last.verdict)
         end
@@ -322,11 +350,13 @@ module Pinky
 
           before = Proof.state(@operation.aggregate, @state.plain(answer.model, [], path.conditions), @status) unless creates?
           input = @input.plain(answer.model, [], path.conditions)
-          excluded = @assumed.excluded(before) if before
+          words = Words.new(before, input)
+          given = before ? "from #{words.state} with #{words.input}" : "with #{words.input}"
+          excluded = @clock.timed(given) { @assumed.excluded(before) } if before
           return excluded if excluded
-          return unmade(path, answer.model) || fault(before, input, nil) if before && !@assumed.really_allow?(before)
+          return unmade(path, answer.model) || fault(before, input, nil) if before && !@clock.timed(given) { @assumed.really_allow?(before) }
 
-          problem = Plain.problem(@operation, @rule, before, input) or return disagreement(path, answer.model, before, input)
+          problem = @clock.timed(given) { Plain.problem(@operation, @rule, before, input) } or return disagreement(path, answer.model, before, input)
           Finding.new(kind: :unconfirmed, state: before, input:, run: nil, message: unconfirmed_message(problem, before, input))
         end
 

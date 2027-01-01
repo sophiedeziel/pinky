@@ -1,0 +1,69 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Whole
+          class Agrees < Data
+            attr_reader refused: String?
+
+            def self.new: (refused: String?) -> instance
+          end
+
+          class Differs < Data
+            attr_reader what: String
+
+            def self.new: (String what) -> instance
+          end
+
+          class Kept
+            @states: Hash[Id, Aggregate]
+            @fresh: Array[Id]
+            @written: Array[Id]
+
+            attr_reader states: Hash[Id, Aggregate]
+            attr_reader written: Array[Id]
+
+            def initialize: (Hash[Id, Aggregate] system, Array[Id] fresh) -> void
+            # escape: as for Call::Kept.
+            def load: (Id id) -> untyped
+            def made?: (Id id) -> bool
+            def list: (kind kind) -> Hash[Id, Array[Event]]
+            def append: (Id id, Array[Event] events) -> void
+            def create: (kind kind, Array[Event] events) -> Id
+          end
+
+          type found = Agrees | Differs
+
+          @root: Spec::Unit
+          @kinds: Hash[String, kind?]
+          @flow: singleton(Pinky::Flow)
+          @definition: Spec::Definition
+          @tries: Tries
+          @starts: Array[kind]
+          @text: Contents::Text
+          @evaluator: Evaluator
+          @run: FlowRun
+          @action: Action
+
+          def self.constants: (Spec::Unit root, Hash[String, kind?] kinds) -> Evaluator::state
+          def self.only: () { (Evaluator::Values::value) -> bool } -> Evaluator::Values::Group
+
+          def initialize: (Spec spec, Hash[String, kind?] kinds, singleton(Pinky::Flow) flow, Spec::Definition definition, Tries tries, ?starts: Array[kind]) -> void
+          def result: () -> Call::Result
+
+          private
+
+          def open: (String reason) -> Call::Result
+          def tried: (Tries::Played played) -> found
+          def fresh: (Hash[Id, Aggregate] system) -> Hash[Symbol, Id]
+          def against: (Tries::Played played, Hash[Symbol, Id] fresh, Symbol? code, Kept kept) -> found
+          def store: (kind? kind, Hash[Id, Aggregate] system, Array[Id] absent) -> Evaluator::Store
+          def written: (Evaluator::Values::Function before, kind? kind, Kept kept) -> Evaluator::Values::Function
+          def word: (Symbol | String | nil code) -> String
+          def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
+          def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state
+        end
+      end
+    end
+  end
+end

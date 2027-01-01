@@ -1,0 +1,30 @@
+module Pinky
+  module Internal
+    module CLI
+      module Spec
+        FOLDER: String
+        USAGE: String
+
+        # What pinky-tla gives back. Its own types aren't named here, since an app may not have that library.
+        interface _Result
+          def exit_code: () -> Integer
+          def lines: () -> Array[String]
+          def next_step: () -> String
+          def saved: () -> String
+        end
+
+        interface _Design
+          def check: (String spec) -> _Result
+        end
+
+        def self.run: (Array[String] arguments) -> Integer
+
+        private
+
+        def self.read: (Array[String] arguments) -> [String?, bool]
+        def self.specs: (String? name) -> Array[String]
+        def self.check: (_Design design, String spec) -> Integer
+      end
+    end
+  end
+end

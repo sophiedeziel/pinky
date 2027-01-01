@@ -10,8 +10,26 @@ module Pinky
           def pass?: () -> bool
         end
 
+        class OutOfTime < NoAnswer
+          attr_reader messages: Messages
+          attr_reader processor: Float
+          attr_reader timeout: Integer | Float
+
+          def initialize: (String problem, String next_step, messages: Messages, processor: Float, timeout: Integer | Float) -> void
+          def progress: () -> Progress?
+        end
+
+        class Progress < Data
+          attr_reader step: Integer
+          attr_reader states: Integer
+          attr_reader left: Integer
+
+          def self.new: (step: Integer, states: Integer, left: Integer) -> instance
+        end
+
         PROGRAM: String
         OPTIONS: Array[String]
+        COVERAGE: Array[String]
         BROKEN: Hash[Integer, Symbol]
         NO_ERROR: Integer
         COUNTS: Integer
@@ -23,14 +41,20 @@ module Pinky
         PASSED: Integer
         COUNTED: Regexp
         FOUND: Hash[Integer, Symbol]
+        PROGRESS: Integer
+        PROGRESSED: Regexp
+        ENDED: Regexp
 
         @tools: Tools
 
         def initialize: (Java java, ?tools: Tools) -> void
-        def check: (String spec, config: String, timeout: Integer | Float) -> Result
+        def check: (String spec, config: String, timeout: Integer | Float, ?coverage: bool) -> Result
+        def self.states: (Messages messages) -> Integer?
+        def self.progress: (Messages messages) -> Progress?
 
         private
 
+        def out_of_time: (String spec, Tools::Stopped stopped) -> OutOfTime
         def judge: (Process::Status status, Messages messages) -> Result?
         def found: (Messages messages) -> Integer?
         def nothing_found?: (Messages messages) -> bool

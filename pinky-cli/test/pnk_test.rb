@@ -273,6 +273,7 @@ class PnkTest < Minitest::Test
         pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
         pnk console               Open a Ruby prompt with the app loaded, on an empty store.
         pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+        pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
         pnk help                  List the commands. Also -h and --help.
       TEXT
     end

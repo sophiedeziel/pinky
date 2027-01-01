@@ -7,18 +7,105 @@ require_relative "support/connected"
 class ExportConnectedTest < Minitest::Test
   include Connected
 
-  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Nothing would compare the two in Mall.
+  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Mall compares the two.
   def test_a_used_spec_that_was_exported_too_early
     real_java
     mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit")
 
-    assert_empty mall.uses
-    assert_match(%r{\ANOT CONNECTED to spec/Desk\.tla, spec/Passes\.tla: spec/Desk\.tla has its own copy of what it needs from Passes, and doesn't use spec/Passes\.tla\.}, mall.notes.first)
-    assert_match(/To connect them, export Desk again/, mall.notes.first)
-    refute_match(/INSTANCE/, mall.tla)
+    assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
     assert_nil check(mall, steps: 3)
-    # What the note says to do connects them.
-    assert_equal %w[spec/Desk.tla spec/Passes.tla], exports("Passes::Pass", "Desk::Till", "Mall::Visit").uses
+    # The same, with Desk's copy changed by hand.
+    edits = { "Desk.tla" => { "before[pass_id].rides > 0" => "before[pass_id].rides >= 0" } }
+    FileUtils.rm_rf(path("spec"))
+    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", "Passes::Pass", "Mall::Visit", edits:) }
+
+    assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
+  end
+
+  # Gate uses Mall, which uses Desk, which uses Passes. Mall has no passes, so it gives Desk's as empty (#493).
+  GATE = {
+    "    part Passes::CheckPass\n    part Desk::CheckTill" => "    part Desk::CheckTill",
+    "exposes :leave\n" => "exposes :leave\n  exposes :end_visit, to: :flows\n",
+    /\z/ => <<~RUBY
+      module Gate
+        extend Pinky::Module
+        exposes :enter
+        class Opened < Pinky::Event; end
+        class Turnstile < Pinky::Aggregate
+          evolve { creates(Opened) { |_event| new } }
+          machine(:status, refusal: :shut, next: "Pick another one.") { on Opened, to: :open }
+        end
+        class Open < Pinky::Operation
+          creates Turnstile
+          emits Opened
+          def decide(_input) = [Opened.new]
+        end
+        class Enter < Pinky::Flow
+          part Open
+          part Passes::UseRide
+          part Mall::EndVisit
+        end
+      end
+    RUBY
+  }.freeze
+
+  # Desk's passes start as Gate's do only where Mall gives them. A start that differs is refused by the spec that gives it.
+  def test_a_start_that_a_spec_between_them_gives_as_empty
+    java = real_java
+    { "Mall gives Desk no passes" => [GATE, "Passes"], "Mall gives Desk its passes" => [GATE.except("    part Passes::CheckPass\n    part Desk::CheckTill"), "Desk"] }.each do |said, (changes, refuses)|
+      FileUtils.rm_rf(path("spec"))
+      gate = exports("Passes::Pass", "Desk::Till", "Mall::Visit", "Gate::Turnstile", changes:)
+
+      assert_equal %w[spec/Mall.tla spec/Passes.tla], gate.uses, said
+      assert_equal refuses == "Passes", File.read(path("spec/Mall.tla")).include?("passes_pass <- <<>>"), said
+      write("spec/Gate.tla", gate.tla.sub("/\\ passes_pass = <<>>", "/\\ passes_pass = (1 :> [rides |-> 1])").tap { |changed| refute_equal gate.tla, changed, said })
+      message = assert_no_answer(/Init says something else of passes_pass than the Init of #{refuses}/) do
+        TLA::Connection.new(TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java))).read(path("spec/Gate.tla")), @apps.map { |name| Object.const_get(name) }).check("spec")
+      end
+      refute_match(/than the Init of Desk/, message, said) if refuses == "Passes"
+    end
+  end
+
+  # Gate reaches Desk two ways: through Mall, which gives it no passes, and through Shop, which gives it Gate's.
+  DIAMOND = GATE.merge(/\z/ => <<~RUBY + GATE.fetch(/\z/).sub("    part Mall::EndVisit\n", "    part Mall::EndVisit\n    part Shop::OpenStall\n"))
+    module Shop
+      extend Pinky::Module
+      exposes :buy
+      exposes :open_stall, to: :flows
+      class StallOpened < Pinky::Event; end
+      class Stall < Pinky::Aggregate
+        evolve { creates(StallOpened) { |_event| new } }
+        machine(:status, refusal: :shut, next: "Pick another one.") { on StallOpened, to: :open }
+      end
+      class OpenStall < Pinky::Operation
+        creates Stall
+        emits StallOpened
+        def decide(_input) = [StallOpened.new]
+      end
+      class Buy < Pinky::Flow
+        part OpenStall
+        part Desk::CloseTill
+        part Passes::UseRide
+      end
+    end
+  RUBY
+
+  # Desk's start of the passes is compared on the way through Shop, though Mall comes first and gives them as empty.
+  def test_a_start_that_one_of_two_ways_gives_as_empty
+    java = real_java
+    gate = exports("Passes::Pass", "Desk::Till", "Mall::Visit", "Shop::Stall", "Gate::Turnstile", changes: DIAMOND)
+
+    assert_equal %w[spec/Mall.tla spec/Passes.tla spec/Shop.tla], gate.uses
+    assert_match(/^Mall == INSTANCE Mall WITH desk_till <- <<>>,$/, gate.tla)
+    assert_match(/^  passes_pass <- <<>>,$/, File.read(path("spec/Mall.tla")))
+    assert_match(/^  passes_pass <- passes_pass,$/, File.read(path("spec/Shop.tla")))
+    reader = TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java)))
+    checked = -> { TLA::Connection.new(reader.read(path("spec/Gate.tla")), @apps.map { |name| Object.const_get(name) }, reader:).check(path("spec")) }
+
+    assert_nil checked.call
+    desk = File.read(path("spec/Desk.tla"))
+    write("spec/Desk.tla", desk.sub("/\\ passes_pass = <<>>", "/\\ passes_pass = (1 :> [rides |-> 1])").tap { |changed| refute_equal desk, changed })
+    assert_no_answer(/Gate\.tla:\d+: Init says something else of passes_pass than the Init of Desk\./) { checked.call }
   end
 
   def test_a_spec_that_uses_one_which_uses_a_third
@@ -37,6 +124,29 @@ class ExportConnectedTest < Minitest::Test
     assert_match(/^  Passes_TopUp_rides = \{0, 1, 2\}$/, export.cfg)
     assert_match(/^\\\*   Passes_TopUp_rides: 50000, 50001$/, export.cfg)
     assert_nil check(export)
+  end
+
+  # A pass is about an id of any kind, and Desk has none of its own: no flow of it sells a pass. Desk still has OtherKinds, so that
+  # Mall can give Passes its visits through it too.
+  def test_a_spec_in_between_without_plain_ids_passes_the_ids_on
+    real_java
+    changes = { **RICH, "exposes :top_up, :welcome\n" => "exposes :top_up, :welcome, :sell_pass\n", "exposes :sell_pass, :use_ride" => "exposes :use_ride",
+                "  class Sell < Pinky::Flow\n    part OpenTill\n    part Passes::SellPass\n  end\n" => "", "exposes :sell, :ride" => "exposes :ride" }
+    mall = exports("Passes::Pass", "Desk::Till", "Mall::Visit", changes:)
+    desk = File.read(path("spec/Desk.tla"))
+
+    refute_match(/^(?!Passes_)\w+\(.*about_id/, desk, "Desk has no call of its own with a plain id")
+    assert_match(/^  OtherKinds <- TillIds \\cup TillIds_elsewhere \\cup OtherKinds,$/, desk)
+    assert_match(/^Desk == INSTANCE Desk WITH .*?^  OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds,$/m, mall.tla)
+    assert_nil check(mall, steps: 3)
+    # The same, with Desk given only the OtherKinds of Mall, without the visits.
+    wrong = mall.tla.sub("OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds", "OtherKinds <- OtherKinds")
+    refute_equal mall.tla, wrong
+    read = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(write("spec/Mall.tla", wrong))
+
+    assert_no_answer(%r{spec/Mall\.tla:\d+: Desk is given OtherKinds for OtherKinds, and the ids that it has no name for are VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds}) do
+      TLA::Connection.new(read, app(APP, changes)).check(path("spec"))
+    end
   end
 
   # A mistake in the code of Passes, or made by hand in its spec, reaches the spec that uses it.

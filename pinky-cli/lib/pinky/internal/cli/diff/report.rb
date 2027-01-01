@@ -17,16 +17,18 @@ module Pinky
 
           def initialize(compared)
             @compared = compared
+            @ratchet = compared.ratchet
           end
 
-          def to_s = [heading, *moved_on, *sections, Contract::Comparison::GAP, verdict].join("\n\n")
+          def to_s = [heading, *moved_on, *sections, Contract::Comparison::GAP, *ratchet, verdict].join("\n\n")
 
           # For --json. The changes are in the order of the report, and each has all its rules and its own next step.
           def to_h
             {
               exit_code: @compared.code, error: nil, next: Document.told(verdict)[:next],
               base: @compared.base, commit: @compared.commit, moved_on: moved_on&.then { |said| { shared: @compared.shared || nil, **Document.told(said) } },
-              changes: sorted.flatten.map { |change| change(change) }, not_shown: Contract::Comparison::GAP, compares: WRITTEN
+              changes: sorted.flatten.map { |change| change(change) }, not_shown: Contract::Comparison::GAP, compares: WRITTEN,
+              ratchet: @ratchet&.then { |judged| { findings: judged.findings.map { |one| { kind: one.kind, where: one.where, message: one.message, next: one.next_step } } } }
             }
           end
 
@@ -36,8 +38,17 @@ module Pinky
             {
               kind: change.kind, module: change.module, where: change.where, message: change.message,
               related: change.related.map { |one| { module: one.module, on: "#{one.module}::#{one.rule.on}", kind: one.rule.kind, sentence: one.rule.sentence } },
-              next: change.next_step
+              next: change.next_step, **judged(change)
             }
+          end
+
+          # With --ratchet, whether a weakening goes backwards, or the entry that lets it.
+          def judged(change)
+            judged = @ratchet
+            return {} unless judged && change.kind == :weakening
+
+            entry = judged.allowed(change)
+            { backwards: entry.nil?, allowed_by: entry&.then { |one| { line: one.line, entry: one.to_s, because: one.because } }, ratchet_next: (judged.entry_for(change) unless entry) }
           end
 
           def heading = "Compared contracts/ with #{base}."
@@ -64,13 +75,33 @@ module Pinky
 
           # What several changes in a row have in common is said once, after the last of them.
           def lines(changes)
-            changes.chunk_while { |one, other| one.related == other.related && one.next_step == other.next_step }.flat_map do |same|
+            changes.chunk_while { |one, other| one.related == other.related && one.next_step == other.next_step && !(@ratchet && one.kind == :weakening) }.flat_map do |same|
               change = same.fetch(0)
               said = same.map { |one| "#{one.kind.name.tr("_", " ")}  #{one.where}: #{one.message.gsub("\n", "\n  ")}" }
               said << rules(change.related, same.size) if change.related.any?
               said << "  Next: #{change.next_step}" if change.next_step
-              said
+              said + ratcheted(change)
             end
+          end
+
+          # What the ratchet says of a weakening.
+          def ratcheted(change)
+            judged = @ratchet
+            return [] unless judged && change.kind == :weakening
+
+            entry = judged.allowed(change)
+            return ["  Allowed by pinky.yml, at line #{entry.line}: #{entry}, because: #{entry.because}"] if entry
+
+            ["  This goes backwards, and no entry under ratchet: in pinky.yml lets it.", "  Next: #{judged.entry_for(change)}"]
+          end
+
+          # What else the ratchet found, under its own heading.
+          def ratchet
+            judged = @ratchet
+            return if judged.nil? || judged.findings.empty?
+
+            said = judged.findings.map { |one| "#{one.kind}  #{one.where}: #{one.message}\n  Next: #{one.next_step}" }
+            ["The ratchet", *said].join("\n")
           end
 
           def rules(related, changes)
@@ -81,6 +112,9 @@ module Pinky
           end
 
           def verdict
+            judged = @ratchet
+            return ratchet_verdict(judged) if judged
+
             breaking = @compared.of(:breaking).size
             weakening = @compared.of(:weakening).size
             return "No contract differs from #{base}. #{WRITTEN}" if @compared.changes.empty?
@@ -90,6 +124,24 @@ module Pinky
             sure = [("that every caller can take what is breaking" if breaking.positive?), ("that each weakening is meant" if weakening.positive?)].compact
             "Found #{list(found)}, listed first. #{WRITTEN}\n" \
               "Next: make sure #{list(sure)}. Say why in the pull request, or change the code back."
+          end
+
+          # RFC 0016: what goes backwards decides, and what breaks a caller is only listed.
+          def ratchet_verdict(judged)
+            backwards = judged.backwards.size
+            refused = judged.refused.size
+            if judged.code == FOUND
+              found = [(Levels.counted(backwards, "weakening") + " that no entry in pinky.yml lets go" if backwards.positive?),
+                       ("#{Levels.counted(refused, "finding")} of the ratchet" if refused.positive?)].compact
+              return "The ratchet fails: #{list(found)}, listed above. #{WRITTEN}\nNext: do what the Next: line of each one says, from the first."
+            end
+
+            said = @compared.changes.empty? ? "No contract differs from #{base}." : "Nothing goes backwards, in #{Levels.counted(@compared.changes.size, "change")}, listed above."
+            breaking = @compared.of(:breaking).size
+            return "#{said} #{WRITTEN}" if breaking.zero?
+
+            "#{said} #{WRITTEN}\n#{Levels.counted(breaking, "breaking change")} #{breaking == 1 ? "is" : "are"} listed first: --ratchet doesn't judge what breaks a caller.\n" \
+              "Next: make sure that every caller can take #{breaking == 1 ? "it" : "them"}. Say why in the pull request, or change the code back."
           end
 
           def list(names)

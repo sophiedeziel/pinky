@@ -42,6 +42,10 @@ module Pinky
           def self.new: (value: String) -> instance
         end
 
+        PINKY_READER: String?
+        WALK: Symbol
+        MACHINE: String
+
         class Subject < Data
           attr_reader owner: String
           attr_reader kind: singleton(Value)
@@ -55,8 +59,13 @@ module Pinky
           def aggregate: () -> kind?
           # escape: what stands for a value has the methods of an Integer, a String or an Id, as the app's code expects.
           def within?: (Hash[Symbol, untyped] values) -> bool
-          def make: (Hash[Symbol, top] values, Symbol? status, ?(^() -> void)? seen) -> Value
-          def self.noting: (kind aggregate, Value state, (^() -> void)? seen) -> Value
+          def make: (Hash[Symbol, top] values, Symbol? status, ?(^(kind, Value) -> Value)? note) -> Value
+          def self.noting: (kind aggregate, Value state, ^() -> void seen, ^(String) -> void past, Hash[kind, Hash[Symbol, String]] readers) -> Value
+          def self.note: (kind aggregate, Value copy, ^() -> void seen, ^(String) -> void past, Hash[kind, Hash[Symbol, String]] readers) -> Value
+          def self.noting_events: (kind aggregate) -> void
+          def self.own_reader: (kind aggregate) -> Prover::NoTranslation?
+          def self.past_readers: (kind aggregate) -> Hash[Symbol, String]
+          def self.reads?: (Method | UnboundMethod | Proc code, Symbol name) -> bool
         end
 
         module Tree
@@ -100,7 +109,7 @@ module Pinky
 
           def initialize: (Prover::Solver solver, String folder) -> void
           # escape: the block is the app's code, and is given what stands for its values.
-          def follow: (Array[Subject] subjects, place: String, ?limited: bool, ?knowing: ^(statuses) -> Array[Prover::term], ?result: ^(untyped) -> tree) { (*untyped) -> top } -> Result
+          def follow: (Array[Subject] subjects, place: String, ?limited: bool, ?knowing: ^(statuses) -> Array[Prover::term], ?result: ^(untyped) -> tree, ?blind: ^(untyped) -> untyped) { (*untyped) -> top } -> Result
           def written: (String place) -> String
 
           private
@@ -110,9 +119,10 @@ module Pinky
           def too_many: (Array[Subject] subjects, String place) -> Prover::NoTranslation?
           def combine: (Array[statuses] lists) -> Array[statuses]
           # escape: as for follow.
-          def explore: (Array[Subject] subjects, Array[Proof::Limited] unknowns, Array[statuses] combinations, bool limited, String place, ^(untyped) -> tree result) { (*untyped) -> top } -> Array[Array[Prover::Path]]
+          def explore: (Array[Subject] subjects, Array[Proof::Limited] unknowns, Array[statuses] combinations, bool limited, String place, ^(untyped) -> untyped blind) { (*untyped) -> top } -> Array[Array[Prover::Path]]
           # escape: as for follow.
-          def changing: (Array[Prover::Path] paths, Array[bool] read, Integer count, String place, ^(untyped) -> tree result) -> Prover::Path?
+          def changing: (Array[Prover::Path] paths, Array[bool] read, Integer count, String place, ^(untyped) -> untyped ending) -> Prover::Path?
+          def for_the_app?: (Array[Thread::Backtrace::Location] frames) -> bool
           # escape: as for follow.
           def grow: (Array[Prover::Path] paths, Integer depth, String place, ^(untyped) -> tree result) -> tree
                   # escape: as for follow.

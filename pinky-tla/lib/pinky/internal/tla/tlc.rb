@@ -14,9 +14,30 @@ module Pinky
           def pass? = broken.nil?
         end
 
+        # TLC ran out of time. `messages` are those it wrote until then: the last progress and coverage are about a minute old at most.
+        # `processor` is how many seconds of processor time it got in its `timeout`.
+        class OutOfTime < NoAnswer
+          attr_reader :messages, :processor, :timeout
+
+          def initialize(problem, next_step, messages:, processor:, timeout:)
+            super(problem, next_step)
+            @messages = messages
+            @processor = processor
+            @timeout = timeout
+          end
+
+          # How far TLC got by its last progress message, or nil before the first one.
+          def progress = TLC.progress(messages)
+        end
+
+        # Where TLC was: `step` is the depth, as TLCGet("level") counts it, `states` those it found, and `left` those whose moves it hasn't tried.
+        Progress = Data.define(:step, :states, :left)
+
         PROGRAM = "tlc2.TLC"
         # One worker, so that the first run it finds is one of the shortest. Without -seed and -fp, two runs could differ.
         OPTIONS = %w[-tool -noGenerateSpecTE -workers 1 -seed 0 -fp 0].freeze
+        # How often each action ran, every minute and at the end.
+        COVERAGE = %w[-coverage 1].freeze
         # The numbers of its messages: tlc2.output.EC.
         BROKEN = { 2107 => :invariant, 2110 => :invariant, 2108 => :property, 2112 => :property, 2116 => :property, 2114 => :deadlock }.freeze
         NO_ERROR = 2193
@@ -38,20 +59,26 @@ module Pinky
         # Its counts, when no state is left to look at: how many it found.
         COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
-        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
+        # Every minute: Progress(5) at 2027-01-01 05:30:29: 5,126,711 states generated (477,335 s/min), 35,481 distinct states found (0 ds/min), 22,026 states left on queue.
+        PROGRESS = 2200
+        PROGRESSED = /\AProgress\((\d+)\) .*?: [\d,]+ states generated.*?, ([\d,]+) distinct states found.*?, ([\d,]+) states left on queue\./
+        # The end of the last message that TLC finished writing.
+        ENDED = /\A.*^@!@!@ENDMSG \d+ @!@!@$/m
+        private_constant :PROGRESS, :PROGRESSED, :ENDED
+        private_constant :PROGRAM, :OPTIONS, :COVERAGE, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
         end
 
         # Checks `spec` with the values of `config`, for at most `timeout` seconds. Raises NoAnswer unless TLC finished, and
-        # its exit code and its messages say the same.
-        def check(spec, config:, timeout:)
+        # its exit code and its messages say the same. With `coverage`, TLC also says how often each action ran.
+        def check(spec, config:, timeout:, coverage: false)
           # TLC would read S.txt.cfg for S.txt.
           raise NoAnswer.new("#{config} isn't named as a .cfg file.", "give it a name that ends in .cfg.") unless config.end_with?(".cfg")
           raise NoAnswer.new("There is no #{config}, with the values to try.", "write that file.") unless File.file?(config)
 
-          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, "-metadir", scratch, "-config", File.expand_path(config)] }
+          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, *(coverage ? COVERAGE : []), "-metadir", scratch, "-config", File.expand_path(config)] }
           raise Messages::Unreadable unless done.out.valid_encoding?
 
           messages = Messages.new(done.out)
@@ -59,9 +86,34 @@ module Pinky
                                                             next_step(messages))
         rescue Messages::Unreadable
           raise NoAnswer.new("TLC stopped in the middle of its answer about #{spec} (#{done&.ending}).", "run this again. If it happens again, tell Pinky's maintainers.")
+        rescue Tools::Stopped => e
+          raise out_of_time(spec, e)
         end
 
+        # How far TLC got, by its last progress message, or nil before the first one.
+        def self.progress(messages)
+          found = messages.with(PROGRESS).last&.text.to_s.match(PROGRESSED) or return
+          Progress.new(step: found[1].to_i, states: found[2].to_s.delete(",").to_i, left: found[3].to_s.delete(",").to_i)
+        end
+
+        # How many states TLC found, or nil when it left some, or its counts can't be read.
+        def self.states(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
+
         private
+
+        # What TLC said until it was stopped, in the middle of a message maybe, with where it had got to.
+        def out_of_time(spec, stopped)
+          messages = begin
+            Messages.new(stopped.out.scrub[ENDED] || "")
+          rescue Messages::Unreadable
+            Messages.new("")
+          end
+          got = "It got #{stopped.processor.round} s of processor time in those #{stopped.timeout} s."
+          progress = TLC.progress(messages)
+          reached = " At its last count, it had reached step #{progress.step}, with #{Search::Result.grouped(progress.states)} states found, and #{Search::Result.grouped(progress.left)} still to try." if progress
+          OutOfTime.new("TLC was stopped after #{stopped.timeout} s, before it had an answer about #{spec}. #{got}#{reached}",
+                        "give it fewer values to try in the .cfg, or fewer steps.", messages:, processor: stopped.processor, timeout: stopped.timeout)
+        end
 
         # A Result when TLC has an answer, or nil. It says what TLC found with this .cfg, and trusts the .cfg. `pnk spec`
         # has to see the rest (RFC 0016, "Checking a spec"; #180): it refuses a CONSTRAINT, which can cut out the state that
@@ -79,7 +131,7 @@ module Pinky
         # How many states TLC found, or nil when it left some, or its counts can't be read. It says "No error" in two cases
         # where it isn't one: with states that it never looked at, when a spec stops it with TLCSet("exit", TRUE), and with
         # no state at all, when none satisfies Init.
-        def found(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
+        def found(messages) = TLC.states(messages)
         def nothing_found?(messages) = messages.with(NO_ERROR).any? && found(messages) == 0
 
         def warnings(messages) = messages.warnings.reject { |message| HARMLESS.include?(message.code) }

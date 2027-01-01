@@ -6,9 +6,9 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
-| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
+| [`pnk check [MODULE] [--strict]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, compares each module with its spec, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
-| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
+| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. With [`--ratchet`](#pnk-diff-base---ratchet), fails when something goes backwards without a reason. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
@@ -86,6 +86,9 @@ proof's questions.
 A module is always searched together with those that flows link it to. Only those modules are walked, so it can pass
 while the check of the whole app gives no answer, since code of another module [reads a file](#a-file-read-while-the-check-runs).
 
+**Option:** `--strict`, optional. It also fails unless each module that has a spec does all that the spec asks for. See
+[The progress report](#the-progress-report-of-a-module-with-a-spec).
+
 **Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
 
 ```text
@@ -107,9 +110,11 @@ reached may come from the same mistake as a problem, so start with Problem 1.
 **On standard error,** a check of more than a few seconds shows how far it is. It also warns before it makes a very large
 number of calls from one state, which can take very long. Ctrl-C stops it.
 
-**After Ctrl-C,** the check has no answer and writes no contract, even when the app's code rescues `Interrupt`. It says so in
-two lines, and ends as the signal ends any program: a shell shows exit code 130. Code that rescues every stop keeps running,
-so a second Ctrl-C ends `pnk` at once.
+**After Ctrl-C,** the check has no answer and writes no contract and no signatures, even when the app's code rescues
+`Interrupt`. It says so in two lines, and ends as the signal ends any program: a shell shows exit code 130. Code that
+rescues every stop keeps running, so a second Ctrl-C ends `pnk` at once. A Ctrl-C after the check has its answer waits
+until its files are written, and then says whether it passed and wrote its signatures and contracts. A Ctrl-C while the
+report prints says that the report may be cut short.
 
 | What it finds | Exit code |
 |---|---|
@@ -124,6 +129,8 @@ so a second Ctrl-C ends `pnk` at once.
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
 | A call [searched in part](#a-call-searched-in-part) | 0, when nothing else is wrong. The last lines count these calls. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+| A module that doesn't do all that its spec asks for yet: a row that isn't done, something outside the spec, or a `pnk spec` result that isn't a pass | 0 when nothing else is wrong. With `--strict`, 1. |
+| A spec that can't be read or compared, a machine without Java, or a bundle without `pinky-tla`, for an app with a spec | 2, or 1 when there is a problem too |
 
 **A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
 `exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
@@ -135,6 +142,76 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 link in place of the folder `sig/`, `sig/pinky/` or `contracts/`, since what is behind it may be another app's, and two
 modules whose files would be the same, such as `PDFExport` and `PdfExport`. That is refused with `MODULE` too, whichever
 two they are.
+
+### The progress report of a module with a spec
+
+For each module that has a spec, `spec/Crossings.tla` for `Crossings`, the check compares the module with it, and says
+how far the module is built: one row for each thing that the spec asks for. An app without a spec prints nothing of it,
+and needs neither `pinky-tla` nor Java. With a spec, it needs both, as [`pnk spec`](#pnk-spec-module) does.
+
+**Example,** in the ferry's app, whose spec `pnk export tla Crossings::Sailing` wrote, after someone took out `Depart`:
+
+```text
+Conformance of Crossings to spec/Crossings.tla: 12 of 13 done
+
+Not built yet
+  action Depart (spec/Crossings.tla:131)
+    no operation or flow Depart in Crossings
+
+Done
+  flow BoardWithPass (spec/Crossings.tla:92)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
+  flow OpenWithPass (spec/Crossings.tla:101)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
+  environment Neighbours_change (spec/Crossings.tla:123)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
+  and 9 more, all proved (pnk check --json lists every row)
+
+Not compared by Pinky yet: Environment (line 147), Fields (line 153).
+Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
+```
+
+**Each row** starts with what it is: an `action` or a `flow` of `Operations`, a `part` of a flow (`Board_allowed` with
+`Board_after`), a `postcondition` (`Board_ensures`), an `invariant` of the spec, a `requirement` of
+`CrossingsRequirements.tla`, `environment` for what `Neighbours_change` says of the other modules, or a `record` or the
+`start` where the code's fields, statuses or `Init` differ. Then its status:
+
+| Status | What it means |
+|---|---|
+| **Open** | Something differs, with what and the run that shows it. Or a person still has to write a `NotFollowed`. Or Pinky can't compare it yet: then `Next:` says that the gap is Pinky's. |
+| **Not checked** | It needs real calls, and no search gave states to start them from. |
+| **Not built yet** | The module doesn't have the operation, the flow, the field or the refusal code that it names. |
+| **Done** | At a level: proved; searched, with the bounds and how many calls were compared; checked at runtime only, when it rests on a rule of the module that is; vacuous, when nothing shows that it checks anything; or design only, for what only TLC checks, while the `pnk spec` result passes. |
+
+- **The order is the order of the work:** open, then not checked, then not built, then done. An open action comes before
+  an open invariant, since correcting a call usually corrects the state. What only a later Pinky can close comes last.
+  `Next:` names the first row.
+- **What the module has and the spec doesn't** is in a group of its own, "Outside the spec". It isn't counted.
+- **It stays short:** the rows that are proved are one count, and at most 10 rows that aren't done are said in full.
+  The others are named on one line each. A searched row always keeps its line, with its bounds. `--json` has every row.
+- **"Not compared by Pinky yet"** names what the spec defines and no row compares. It isn't a row.
+- **The saved result of `pnk spec`,** `spec/Crossings.result.json`, is said on the second line when it isn't a pass:
+  missing, stale, unreadable, without a revision that Pinky can establish, or a design that doesn't hold.
+
+**Progress is no failure:** a module that is half built passes `pnk check`, so it can be merged. **`pnk check --strict`**
+is for the end, when someone says that the work is done, and before a release. It also fails, with exit code 1, unless
+every row is done, nothing is outside the spec, and the saved `pnk spec` result is current and passed on the spec as it
+is now. It then ends with:
+
+```text
+The check passed.
+The check fails with --strict: spec/Crossings.tla has 12 of 13 done. It is listed above.
+Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
+```
+
+A spec that can't be compared is no answer, exit code 2, with or without `--strict`. The module's own rules still have
+their answer, so the check writes its contracts and signatures when they pass.
+
+**Not there yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183), [#184](https://github.com/sophiedeziel/pinky/issues/184)):
+the rows in the contract file and the ratchet; how many states break a rule; one row for the rows that differ by the
+same definition.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), "The progress report"
 
 ### The contracts it writes
 
@@ -260,19 +337,63 @@ search:
 A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
 bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
 
-### Code that had to be stopped more than once
+### Code that runs out of time
 
-Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that is still
-running 10 seconds after its stop, such as a long cleanup, is stopped again. That may cut the cleanup short, and what is
-left behind, such as a global that wasn't put back, can change every answer after it. So the check then gives no answer:
-exit code 2, or 1 when a run broke a rule, and no contract is written.
+Pinky tries some calls without one of their guards. Each such call gets 5 seconds, and runs in a child process of its own.
+When the time runs out, Pinky ends that process. Whatever the code changed in memory, such as a global or a constant's
+contents, goes with it, so it can't change what the check finds after it
+([#398](https://github.com/sophiedeziel/pinky/issues/398)). The call then counts as out of time.
 
-**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out. Keep
-cleanup short, and don't rescue `Interrupt`.
+**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out.
 
-**What this doesn't see:** code that is stopped only once can leave something behind too, for example when the stop comes
-in the middle of its cleanup. The check still answers then, and can pass an app that breaks a rule
-([#398](https://github.com/sophiedeziel/pinky/issues/398)).
+**What this doesn't see:** what the code does outside Ruby's memory, such as a file it writes, a database or a process it
+starts. A file that such a call reads, or a change it makes to `Integer` or `String`, still leaves the check with no
+answer, as below.
+
+**On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
+out, the check ends at once with exit code 2 and no answer, and names the code that was running.
+
+**The prover's walks get 10 seconds each.** A walk runs the code with values that may be unknown, and no real state may
+have them, so code that ends in production can loop for ever there. A walk that runs for more than 10 seconds is stopped
+([#175](https://github.com/sophiedeziel/pinky/issues/175)). The walk runs in the check's own process, so what the code
+changed before the stop, such as a global, stays there, and the stop can cut the code's own `ensure` short. So the check
+then has no answer: it ends with exit code 2, writes no contract, and names the rule whose walk was stopped. A rule that
+a run broke is still listed.
+
+```text
+No level in this report can be trusted: the code of "the note is numbered" at app/note.rb:9 ran for more than 10 seconds in a walk, maybe only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check. A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value, also one that no real state has.
+```
+
+Code that rescues the stop, as with `rescue Exception`, and still runs 5 seconds later, ends the check at once, also with
+exit code 2 and no answer:
+
+```text
+No answer: the app's code at app/note.rb:9:in 'block in <class:Note>' ran for more than 5 seconds after Pinky stopped it, in a walk with a value that may be unknown.
+Next: make that code end for every value, also one that no real state has, and don't rescue Exception there.
+```
+
+**Each call of the search gets 10 seconds.** The search runs `decide`, `evolve`, guards and rules with real values, in the
+check's own process. A call that runs for more than 10 seconds ends the check at once
+([#475](https://github.com/sophiedeziel/pinky/issues/475)). The check has no answer: it ends with exit code 2 and writes no
+contract. The message names the code that was running and the run that leads to the call. This also counts for a call
+that the search makes with every guard saying yes, to see whether a refusal protects a rule: a guard around code that
+never ends gets no answer either.
+
+```text
+No answer: the app's code at app/count.rb:9:in 'block in <class:Count>' ran for more than 10 seconds in the search, in this run: Counter::Open(), then Counter::Set(count_id: #<Pinky::Id Counter::Count 1>, n: -1). A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value that reaches it.
+```
+
+**The proof's replays get 10 seconds too.** When Z3 finds values that break a rule, the proof plays them again in
+Ruby, with the whole run that leads there ([#492](https://github.com/sophiedeziel/pinky/issues/492)). Such a replay runs
+every rule, not only the one that was walked, so it can reach code that no walk and no call of the search reached. It is
+stopped in the same way, with the same exit code 2 and no contract:
+
+```text
+No answer: the app's code at app/set.rb:7:in 'Integer#>' ran for more than 10 seconds when the proof played again values that Z3 found, in this run: Counter::Open(), then Counter::Set(count_id: #<Pinky::Id Counter::Count 1>, n: 101). A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value that reaches it.
+```
 
 ### A file read while the check runs
 
@@ -411,6 +532,10 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
   command that compares with the last commit that both have.
 - **A module that is new or gone** is compared as all new or all gone.
 - **When a change can leave rules weaker,** the first three are named and the others counted.
+- **A rule that reads searched has the bounds beside it,** from the contract of that side, in the words of `pnk check`:
+  `the invariant "a pass never has fewer than zero rides left" was proved, and is now searched up to 5 steps, with 2 of each
+  kind and a few sample values per field`. A contract doesn't record how many inputs a call had, so a search in part names
+  only the call.
 
 **What it refuses,** each with exit code 2:
 
@@ -431,6 +556,65 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
 [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
+
+### `pnk diff BASE --ratchet`
+
+Fails when something goes backwards and `pinky.yml` doesn't allow it. Backwards is what `pnk diff` calls a weakening: a
+rule is gone or has a new sentence, a rule's level is lower, the search covers less, or it no longer tries a value that
+is still allowed. A person allows one with an entry under [`ratchet:`](settings.md#ratchet), with a reason, in a change
+of its own. Run it after `pnk check`, and before the change lands:
+
+```sh
+bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
+```
+
+**Example:** the limit of `use_rides` went from `max: 10` to `max: 20`, so the search tries 19 and 20, and no longer 9
+and 10:
+
+```text
+weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
+  This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, keep: [9, 10], because: "…" }]. If this is meant, the same with lose: [9, 10] in place of keep: lets them go. Else change the code back.
+```
+
+With the `keep:` entry merged first, `pnk check` tries 9 and 10 again, the line is gone, and the exit code is 0. With
+the `lose:` entry, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0 too. When the call is
+[searched in part](#a-call-searched-in-part) and no chosen input has a kept value, the `Next:` line says to raise
+`inputs:`.
+
+**It also fails,** with a line under "The ratchet" and its own `Next:`, when:
+
+- **a change touches both sides:** what is checked (`pinky.yml`, `spec/`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`,
+  `.github/`, and the paths under [`defining:`](settings.md#defining)) and the code (every other file). `contracts/`,
+  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`. The change
+  is every file of the repository that differs from `BASE`, and the new ones that Git doesn't ignore. A file outside the
+  app's folder, such as `../../.github/workflows/check.yml` or `../../lib/fares.rb`, is on the side that its path from
+  the top of the repository gives;
+- **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
+- **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
+  tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
+- **an entry is used a second time:** while it is in `pinky.yml`, a change that brings its rule back, raises the level or
+  the bound again, or tries a lost value again.
+
+**It doesn't judge a breaking change.** Breaking changes are listed first, and the verdict says how many there are. To
+have them fail too, run `pnk diff BASE` without `--ratchet`.
+
+**It says more, and fails nothing,** for a defining change, with who approves it, and for an entry whose work is done:
+delete it, in a change of its own.
+
+**A constant, a field, a move or an event** that changed is shown, and never judged.
+
+| Exit code | When |
+|---|---|
+| 0 | Nothing goes backwards without an entry, and none of the cases above |
+| 1 | Something does, or one of the cases above |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores, or is told to take as unchanged), or a `BASE` with commits that yours doesn't have. Merge it first |
+
+**Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
+`accept:`, and `pnk check` saying that an entry's work is done.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
 ## `--json`
 
@@ -488,6 +672,8 @@ on one line, and nothing else on standard output. The exit code is the same as w
 |---|---|---|
 | `check` | `problems` | Each with its kind, modules, title, details, rules, message and next step. `run` has the calls that break something, as text and as data |
 | | `searches` | One for each search: its modules, its bounds, how far it got, its rules with their levels, what checks nothing (`vacuous`), what the prover found and no run confirmed (`unconfirmed`), and how many calls and paths were tried (`work`) |
+| | `strict` | Whether `--strict` was given |
+| | `conformance` | One for each module that has a spec: `module`, `spec`, `done`, `total`, `complete` (what `--strict` needs), `saved` (the `pnk spec` result: `state`, `exit_code`, `pass`, `problem`, `next`), `items`, `outside`, `not_compared`, `error` and `next`. An item has `group`, `name`, `meaning`, `status` (`open`, `not_checked`, `not_built` or `done`), `level`, `broken` (always `null` for now), `tried`, `run`, `reason`, `notes`, `next`, `file` and `line` |
 | | `this_run` | What may differ between two runs of the same code: the seconds, and the files that this run wrote |
 | `explain` | `problems` | How many problems `pnk check` finds |
 | | `modules` | Each with its calls, its machines, its rules with their levels, and its search. These are facts, without the sentences that a person gets |
@@ -495,6 +681,7 @@ on one line, and nothing else on standard output. The exit code is the same as w
 | | `moved_on` | `null`, unless `BASE` has commits that yours doesn't have. It then has the last commit that both have (`shared`, or `null` for none), a message and a next step |
 | | `changes` | Each change, in the order of the report. `related` has every rule that it may leave weaker, and not only three |
 | | `not_shown`, `compares` | What a comparison can't see, and what it compares. Show both beside a verdict |
+| | `ratchet` | `null` without `--ratchet`. Else its `findings`, each with its `kind` (`refused`, `done` or `defining`), `where`, `message` and `next`. A weakening then also has `backwards`, `allowed_by` (the entry's `line`, `entry` and `because`, or `null`) and `ratchet_next` |
 
 - **`level` is `null` when the check has no answer.** How strongly a rule holds isn't known then, which
   isn't the same as checked at runtime only.
@@ -569,10 +756,24 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
-- **Code that keeps something between calls is `NotFollowed`.** A guard or a rule that keeps a state, a number or a
-  status for its next call, and answers from it, is marked so. Pinky can't notice it in `decide` or `evolve` when the
-  kept thing is a status that the code copied, such as `$last ||= box.status`. The spec then says what the first call
-  did, for every call. Keep nothing between calls there.
+- **Code that keeps something between calls is `NotFollowed`.** A guard, a rule, `decide` or `evolve` that keeps a
+  state, a number or a status for its next call, and answers from it, is marked so. This counts a status that the code
+  copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`, inside a fiber, or from a
+  copy made with `with`, `dup` or `clone`. It counts a state kept in a Hash, a Struct or any other object too. Keep
+  nothing between calls there.
+- **Code that reads the status past its reader is `NotFollowed`.** Pinky can't tell whether such code keeps the status,
+  so it is marked whether it keeps it or not:
+  - all the code about an aggregate with its own reader of the status. Use the reader that `machine` gives;
+  - code that calls another name for the reader (`alias`), or a method of the aggregate that reads `@status` itself. A
+    method that no rule, guard or effect calls, such as a helper for a view, changes nothing. In the code that calls
+    one, read the status with the reader that `machine` gives;
+  - a block that `instance_eval` or `instance_exec` runs with a state as `self`, and that reads `@status`. So is a text
+    that `instance_eval` runs;
+  - code that copies a state with `Marshal`, which can't copy the state that Pinky gives it.
+- **Pinky trusts the rest of the code to be pure** ([RFC 0007](../../rfc/0007-verification.md)). It doesn't notice a
+  status read through a `Binding`, such as `box.instance_exec { binding }.eval("@status")`, or through a method that the
+  code adds to the aggregate while it runs. Outside CRuby, it doesn't notice a method that reads `@status` either, since
+  only CRuby shows a method's instructions.
 - **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
   `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
   file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of
@@ -584,14 +785,17 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   refuse. The top of the file names each such flow. Fewer texts of other modules are tried in such a spec, and the top of
   the `.cfg` names those left out. A text that nothing asks about is tried with one value. Pinky doesn't see it when a
   method of the app reads that text from somewhere else than what it is given: add values to the `.cfg` then.
-- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
-  each other, or when a flow of `Crossings` has only parts of other modules. The command and the top of the file then say
-  `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by
-  itself. Export it again into another folder once Pinky can connect it. It also says so when a spec that it would use was
-  exported too early, and which one to export again.
+- **Two modules that use each other** each have their own copy of what they need from the other one, since TLA+ lets no
+  two files use each other. The command and the top of the file say so. The same goes for a spec that was exported before
+  the one that it needs. Pinky compares each copy with the spec that it was copied from, and with the number that each
+  `.cfg` puts in the place of a limit. When the two say something else, the export stops with exit code 2 and names both.
+  Make the spec and the code say the same, then export again: the export writes each copy from the code.
+- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when a flow of
+  `Crossings` has only parts of other modules. The command and the top of the file then say `NOT CONNECTED to
+  spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by itself. Export it
+  again into another folder once Pinky can connect it.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
-- **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
-  ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
+- **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 
 **What it refuses,** each with exit code 2:
 
@@ -616,6 +820,112 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 
+## `pnk spec [MODULE]`
+
+Checks a module's **spec** against its requirements with TLC, TLA+'s model checker, before or after the module's code
+exists. TLC plays every run of the actions with the values of the `.cfg`, the shortest first, and checks each rule on
+each state and each step.
+
+**Arguments:**
+
+| Argument | What it is |
+|---|---|
+| `MODULE` | Optional. The module whose spec to check, such as `Crossings`, or `Harbour::Crossings` for `spec/Harbour_Crossings.tla`. Without it, every spec in `spec/` but the `…Requirements.tla` files. |
+| `--fetch-java` | Optional. Fetches Pinky's pinned Java first, when the machine has none. |
+
+**What it needs:** the gem `pinky-tla`, Java 11 or later, and beside each `spec/Crossings.tla` its `spec/Crossings.cfg`.
+The requirements go in `spec/CrossingsRequirements.tla`, which the spec uses with `INSTANCE CrossingsRequirements`.
+
+**Example,** on the spec that `pnk export tla Crossings::Sailing` wrote:
+
+```sh
+bundle exec pnk spec Crossings
+```
+
+```text
+spec/Crossings.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 3,348 states.
+Saved in spec/Crossings.result.json.
+Next: commit spec/Crossings.result.json with the spec.
+```
+
+**What it checks besides the rules:** from every state that TLC reaches, every call of `Operations` and `Environment`.
+As soon as a part of a flow is allowed, its `…_ensures` holds of the state after it, and so do the rules of the spec's
+own file that read that state. Then the `…_ensures` of the operation or the flow itself holds, for every call that it
+accepts, also one that changes nothing. This is so for another module's operation too, such as `Passes!Cancel` in
+`Passes_Cancel`. TLC alone checks only the steps: a part that breaks a rule before a later part refuses, and a deposit
+that changes nothing, pass there. With a bound on steps, a call is tried only where one more step is within the bound.
+
+**What it reports:**
+
+- **A rule that is broken,** with the shortest run that breaks it: each step with its action, and the variables that it
+  changed. Exit code 1.
+- **A call that breaks an `…_ensures`, or a rule after a part of a flow,** with the shortest run to the state where that
+  call is made:
+
+  ```text
+  spec/Payments.tla: a call of Sales_Pay breaks Capture_ensures after its part Capture, within 3 steps. The shortest run to the state where that call is made:
+  ```
+
+  Exit code 1.
+- **An action that never ran.** TLC says "no error" then. With a bound on steps, TLC runs again without it for up to 60
+  seconds. An action that runs then needs more steps. One that still doesn't, when TLC saw every state, never runs with
+  these values: either the design never allows it, or the values in the `.cfg` never let it run. For a call of another
+  module, the report adds that it may run in that module's own spec, which tries other values. Exit code 1.
+- **Each condition that never refused a call,** with its place. Either the design never lets it refuse, or the values in
+  the `.cfg` never go past it. The values have to go past each limit for this to help, as the export's do. It isn't a
+  failure. A label around a part, or a condition inside a part, changes nothing of this. A condition with a label inside
+  `\/` or `IF` gets no probe, and the report says that Pinky can't tell whether it refused.
+- **Each limit that was never tried,** because the `.cfg` gives it a smaller number, such as `Most was checked as 2,
+  never as 500, its value in the spec`. It isn't a failure.
+- **What the design doesn't check:** `Neighbours_change`, which stands for calls that the spec doesn't describe, the
+  rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
+- **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
+  gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
+- **A run of TLC that ran out of time,** after 600 seconds. Exit code 2, and nothing saved. The report says how far TLC
+  got by its last count, which it makes every minute: the step, the states it found, and the states whose moves it hadn't
+  tried yet. It names the actions that made the most moves, and says how much processor time TLC got in those 600
+  seconds. On a busy machine, that can be a third of it, and then the report says that other programs had the rest.
+  The `Next:` line names the values to lower first, by their line in the `.cfg`, and then the bound on steps:
+
+  ```text
+  spec/Likes.tla: TLC was stopped after 600 s, before it had an answer. It got 335 s of processor time in those 600 s.
+  At its last count, it had reached step 5 of the 5 that Within_steps allows, with 35,481 states found, and 23,768 whose moves it hadn't tried yet.
+  The actions that made the most moves: Blocks_Block (37%), Blocks_Unblock (37%), Neighbours_change (22%).
+  Next: give fewer values to Accounts_BlockList_handle (spec/Likes.cfg:49), Accounts_BlockList_blocking (spec/Likes.cfg:50) or Accounts_BlockList_blocked_by (spec/Likes.cfg:51), or lower the bound on steps in Within_steps (spec/Likes.tla:357). Then run pnk spec again.
+  ```
+
+  The values come first because each `\E` of an action multiplies its moves by the number of values it takes. See
+  [Choosing bounds that finish](../how-to/work-from-a-spec.md#choosing-bounds-that-finish).
+
+**The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
+on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's
+revision. `pnk check` reads it, and never runs TLC on a design itself. It is stale when one of those files changed, or
+with another build of Pinky. Pinky establishes its revision from its own files: in a Git checkout with no change, it is
+the commit. A release installed from RubyGems, such as `0.1.0`, has its version instead, since RubyGems never lets a
+version be used twice. A checkout with a local change and a `.dev` gem have neither, and their result never counts. The
+result also lists the conditions that never refused and the limits that were never tried. Commit the file with the
+spec.
+
+**What it refuses,** each with exit code 2, and nothing saved:
+
+- what SANY can't read, a form of TLA+ that Pinky doesn't read, and an `AXIOM`, which TLC never checks;
+- a part of a flow in a form that `pnk spec` doesn't check as one. It checks `X_allowed(before, …)` only as a condition
+  of its own in the action's `/\` list, with or without a label, and `X_after(before, …)` only as a `LET` without
+  parameters or as the next value of a variable, as `pnk export tla` writes them. Inside another definition, a `LET`,
+  an `IF` or any other form, a part would not be checked, so it is refused with its line;
+- a false `ASSUME` in a spec that this one uses, with the values of this `.cfg`. TLC checks only the `ASSUME`s of the
+  spec that it runs. With the same id in `Passes_PassIds` and `Passes_PassIds_elsewhere`, no id would be unknown;
+- a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
+  another way than Pinky works out;
+- a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
+- in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
+  number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
+  A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
+- a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
+- a machine without Java, and a run of TLC that has no answer.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
 ## `pnk help`
 
 Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
@@ -627,6 +937,7 @@ pnk explain [MODULE]      Say what a module does, what it refuses, and how stron
 pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
 pnk console               Open a Ruby prompt with the app loaded, on an empty store.
 pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
 pnk help                  List the commands. Also -h and --help.
 ```
 
@@ -658,7 +969,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. With `--strict`, also a module that doesn't do all that its spec asks for. `pnk diff` found a change that is breaking or weaker, or with `--ratchet`, something that goes backwards. `pnk spec` found a broken rule, or an action that never ran. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any

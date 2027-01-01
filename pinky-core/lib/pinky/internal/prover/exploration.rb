@@ -90,8 +90,11 @@ module Pinky
         end
 
         # What another thread raises, such as a time limit around the check, waits for the end of the walk. In the middle of
-        # one, it would pass for an error of the code. A signal, such as Ctrl-C, doesn't wait.
-        def run(walk) = Thread.handle_interrupt(SignalException => :immediate, Object => :never) { outcome_of(walk) }
+        # one, it would pass for an error of the code. A signal, such as Ctrl-C, doesn't wait, nor does the walk's own clock
+        # (Watch, #175).
+        def run(walk)
+          Thread.handle_interrupt(SignalException => :immediate, Walk::Stopped => :immediate, Object => :never) { outcome_of(walk) }
+        end
 
         def outcome_of(walk)
           integers = @unknowns.map { |name| SymbolicInteger.new(Term::Unknown.new(name), walk) }

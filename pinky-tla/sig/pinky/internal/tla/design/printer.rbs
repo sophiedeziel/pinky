@@ -1,0 +1,49 @@
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        class Printer
+          class Scope < Data
+            attr_reader prefix: String
+            attr_reader with: Hash[String, Spec::Expression]?
+            attr_reader outer: Scope?
+
+            def self.new: (prefix: String, with: Hash[String, Spec::Expression]?, outer: Scope?) -> instance
+          end
+
+          ROOT: Scope
+          INFIX: Array[String]
+          NAMED: Array[String]
+          APPLIED: Array[String]
+          ESCAPED: Hash[String, String]
+
+          class Unwritten < StandardError
+          end
+
+          type locals = Hash[String, String]
+
+          @taken: Set[String]
+
+          def initialize: (Array[String] taken) -> void
+          def write: (Spec::Expression expression, ?Scope scope, ?locals locals) -> String
+          def bind: (String name, locals locals) -> [String, locals]
+          def declared: (String name, Scope scope) -> String
+
+          private
+
+          def one: (Array[Spec::Expression] parts) -> Spec::Expression
+          def all: (Array[Spec::Expression] parts, Scope scope, locals locals) -> Array[String]
+          def text: (String value) -> String
+          def call: (Spec::Expression expression, Scope scope, locals locals) -> String
+          def operator: (Spec::Expression expression, Scope scope, locals locals) -> String
+          def bound: (Spec::Expression expression, Scope scope, locals locals) -> String
+          def if_text: (Array[Spec::Expression] parts, Scope scope, locals locals) -> String
+          def case_text: (Array[Spec::Expression] parts, Scope scope, locals locals) -> String
+          def let: (Spec::Expression expression, Scope scope, locals locals) -> String
+          def fields: (Spec::Expression expression, Scope scope, locals locals, String between) -> String
+          def except: (Array[Spec::Expression] parts, Scope scope, locals locals) -> String
+        end
+      end
+    end
+  end
+end

@@ -14,7 +14,9 @@
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
-  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181)
+  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
+  amended 2026-12-31 by RFC 0030 (fairness is only about a step that `Next` has, and a rule assumes nothing) ·
+  amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change)
 
 ## Summary
 
@@ -437,7 +439,7 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 with a range or a listed set, records, `DOMAIN`, `\`, `SUBSET`, `\cup`, `\cap`, `\subseteq`, `\notin`, `@@` and `:>`,
 functions such as `[ids -> …]`, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`, `Len`, `Blank`, `Sum`, `Count`,
 `TRUE`, `FALSE` and `<<>>`, and definitions made of these. Around them: `EXTENDS`, `CONSTANTS`, `VARIABLES`, `ASSUME`,
-`INSTANCE … WITH`, and for rules, `[][…]_vars`, `<>` and fairness. A set of yes-or-no values, such as the materials that
+`INSTANCE … WITH`, and for rules, `[][…]_vars`, `<>`, `[]<>`, `<>[]`, `~>` and fairness (RFC 0030). A set of yes-or-no values, such as the materials that
 a printer takes, is written as a number, and read with `\div` and `%`.
 
 **`\div` and `%` need a divisor above 0.** With one below 0, Ruby answers and TLC stops: `5 % -2` is -1 in Ruby, and an
@@ -929,7 +931,12 @@ narrower one hides mistakes. Say that `Deposit` adds 1 or 2, and that a requirem
 `Init` and `Next`, TLC finds it broken. With a `Spec` made of `Next /\ balance' <= 1`, it finds nothing, and `Deposit`
 did run. Conformance wouldn't show it, since it reads `Next`. **In the same way, `Next` is exactly `Operations \/
 Environment`.** A filter beside them, `(Operations \/ Environment) /\ …`, hides the same mistake, and is exit code 2
-too.
+too. **The fairness is only about a step that `Next` has:** its action is `Next`, `Operations` or `Environment`, or a
+conjunction with one of them. Fairness stands in `Spec` only, and a rule assumes nothing: it is made of `<>P`, `[]<>P`,
+`<>[]P`, `P ~> Q` and `[][…]_v`, with `P` and `Q` each about one state, and only `/\` and `\A` around them. Anything else
+is exit code 2 (RFC 0030).
+Each result of a rule about a run names the fairness it holds under, and says that Pinky hasn't checked it against the
+app. A `P ~> Q` whose `P` no run reaches is exit code 1, as an action that never ran (RFC 0030).
 
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the
@@ -1158,7 +1165,7 @@ What is outside the spec is always **open**: take it out of the module, or have 
 |---|---|---|---|
 | **`pnk check`** | The module's own rules and guards pass, **however far the spec is built**. | A finding in the module itself, as today. | There is no answer: a spec that can't be read or compared, or no Java. |
 | **`pnk check --strict`** | Also, every row is done, nothing is outside, and `pnk spec` gave exit code 0 on the spec as it is now. | Also, one of those isn't so. | The same |
-| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. If it is a defining change, `pnk spec` gave exit code 0 on every spec as it is now. The contract files in the commit are those that `pnk check` wrote. | Something did, or it mixes them. Or a defining change has a `pnk spec` that didn't pass. Or a contract file isn't in the commit as `pnk check` wrote it. | There is no answer: no such commit, or a contract file that can't be read. |
+| **`pnk diff BASE --ratchet`** | Nothing went backwards, and the change doesn't mix the two sides. If it is a defining change, `pnk spec` gave exit code 0 on every spec as it is now. The contract files in the commit are those that `pnk check` wrote. | Something did, or it mixes them. Or a breaking change that no entry allows (RFC 0033). Or a defining change has a `pnk spec` that didn't pass. Or a contract file isn't in the commit as `pnk check` wrote it. | There is no answer: no such commit, or a contract file that can't be read. |
 
 - **Progress is not a failure.** An agent runs `pnk check` many times on the way, and a half-built module can be merged.
 - **`--strict` is for the end:** for an agent, when it says that it is done, and for an app, before it releases. Without
@@ -1201,6 +1208,7 @@ backwards when:
 | | |
 |---|---|
 | **in every module** | a rule is gone; a rule's level is lower; the search covers less (RFC 0012); **the search no longer tries a value that is still allowed** |
+| **in every module, since RFC 0033** | a breaking change that `pnk diff` shows, unless `breaking:` under `ratchet:` allows it |
 | **in a module with a spec, also** | a row that was done is open or not built; its level is lower, or its search covers less; something that was compared is now marked `NotCompared`; the module gains something outside the spec |
 
 **A search can lose values with no bound changed.** It tries the values at a field's limits, so they move with the
@@ -1289,6 +1297,7 @@ ratchet:
   follow needs it: without it, its row stays open. It doesn't let a level go down. So an operation that was proved, and
   no longer can be, needs both. A flow needs no `accept:`, since that gap is Pinky's.
 - **`search:`** lets the search cover less.
+- **`breaking:`** lets one breaking change through, quoted as `pnk diff` prints it (RFC 0033).
 - **`tried_values:`** says what happens to the values that a new limit would drop. **`keep:`** has the search go on
   trying them, and `Next:` offers it first. Each one makes the search larger. **`lose:`** lets them go.
 - **It takes effect once it is merged.** For a row of the spec, that is the change that drops it. The rest is in the

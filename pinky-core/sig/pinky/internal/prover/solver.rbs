@@ -24,6 +24,7 @@ module Pinky
         @max_work: Integer
         @timeout: Numeric
         @z3: IO?
+        @pid: Integer
 
         attr_reader stops: Array[[::Module?, Path]]
         @about: ::Module?
@@ -32,6 +33,7 @@ module Pinky
         def unnoted: [T] () { () -> T } -> T
         def stopped: (Path path) -> void
         attr_reader unsteady: Unsettled | NoTranslation | nil
+        def noting: (Unsettled | NoTranslation unsteady) -> (Unsettled | NoTranslation)
 
         def self.open: [T] (?command: String, ?max_work: Integer, ?timeout: Numeric) { (Solver) -> T } -> T
         def initialize: (?command: String, ?max_work: Integer, ?timeout: Numeric) -> void

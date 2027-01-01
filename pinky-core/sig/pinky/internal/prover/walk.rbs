@@ -42,6 +42,7 @@ module Pinky
         def note_stopped: (Stopped | StoppedElsewhere stopped) -> void
         def finish: () -> void
         def finished?: () -> bool
+        def out_of_time: (Integer seconds) -> NoTranslation
         def ended_elsewhere?: () -> bool
         def conditions: () -> Array[term]
 
@@ -50,7 +51,7 @@ module Pinky
         def here?: () -> bool
         def answer: (term condition) -> bool
         def repeat: (term condition, term expected, bool answer) -> bool
-        def app_location: () -> String
+        def app_location: (?Array[Thread::Backtrace::Location] frames) -> String
       end
     end
   end

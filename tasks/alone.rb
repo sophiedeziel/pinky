@@ -11,7 +11,7 @@
 # - a declared version that is too old for the code;
 # - a gem that Ruby installs by default, such as json. Ruby warns only of one that a coming version leaves out, so which
 #   ones are seen depends on the Ruby that runs this: irb, ostruct and logger are on 3.4, and not on 3.3;
-# - pinky-tla anywhere in the file of `pnk export`, which does without it.
+# - pinky-tla anywhere in the file of `pnk export`, and in that of pnk check's comparison with a spec, which do without it.
 require "bundler"
 
 library = ARGV.fetch(0)
@@ -23,8 +23,9 @@ end
 Bundler.setup(library.to_sym)
 bundled = Bundler.definition.specs_for([library.to_sym]).map(&:name)
 
-# A gem that a file does without: `pnk export` tells the app to add pinky-tla.
-OPTIONAL = { "pinky-cli/lib/pinky/internal/cli/export.rb" => ["pinky-tla"] }.freeze
+# A gem that a file does without: `pnk export` and `pnk check` of an app with a spec tell the app to add pinky-tla.
+OPTIONAL = { "pinky-cli/lib/pinky/internal/cli/export.rb" => ["pinky-tla"],
+             "pinky-cli/lib/pinky/internal/cli/check/conformance.rb" => ["pinky-tla", "pinky/internal/tla/conformance/progress"] }.freeze
 
 problems = []
 at = nil

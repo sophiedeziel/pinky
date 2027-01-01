@@ -38,6 +38,7 @@ module Pinky
         when "diff" then return Diff.run(rest)
         when "console" then Console.run(rest)
         when "export" then Export.run(rest)
+        when "spec" then return Spec.run(rest)
         when "help", "-h", "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
         end
@@ -54,6 +55,7 @@ module Pinky
         pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
         pnk console               Open a Ruby prompt with the app loaded, on an empty store.
         pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+        pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
         pnk help                  List the commands. Also -h and --help.
       TEXT
       private_constant :USAGE
@@ -63,10 +65,13 @@ end
 
 require_relative "cli/document"
 require_relative "cli/app"
+require_relative "cli/ratchet"
 require_relative "cli/settings"
+require_relative "cli/ratchet/judged"
 require_relative "cli/new"
 require_relative "cli/console"
 require_relative "cli/check"
 require_relative "cli/explain"
 require_relative "cli/diff"
 require_relative "cli/export"
+require_relative "cli/spec"

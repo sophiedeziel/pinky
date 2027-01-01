@@ -17,8 +17,8 @@ module Pinky
 
         def self.run: (Array[String] arguments) -> void
         private def self.read: (Array[String] arguments) -> [String, String]
-        private def self.require_tla: () -> void
-        private def self.modules: () -> Array[::Module & Pinky::Module]
+        def self.require_tla: () -> void
+        def self.modules: () -> Array[::Module & Pinky::Module]
         private def self.find: (String name) -> kind
         private def self.refuse_inside_app: (String folder, String name, String home) -> void
         private def self.inside_app?: (String folder) -> bool
@@ -31,7 +31,7 @@ module Pinky
         private def self.there?: (String file) -> bool
         private def self.gone?: (String file) -> bool
         private def self.full: (String path) -> String
-        private def self.written_by_pinky: () { () -> _Exported } -> _Exported
+        def self.written_by_pinky: [T] () { () -> T } -> T
         private def self.write: (String folder, Hash[String, String] files, String name) -> Array[String]
         private def self.create: (String file, String text, Array[String] made, Array[String] left) -> bool
         private def self.unremoved: (Array[String] left) -> String
