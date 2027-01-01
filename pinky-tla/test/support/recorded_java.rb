@@ -348,6 +348,13 @@ module RecordedJava
     end
   end)
 
+  # A replay needs no jar: nothing runs it. A test of the jar itself starts another program than the Java of a replay.
+  TLA::Tools.prepend(Module.new do
+    private
+
+    def check_jar = (super unless @java.program == PROGRAM)
+  end)
+
   TLA::Command.singleton_class.prepend(Module.new do
     def run(program, *arguments, folder: Dir.pwd, **)
       return super unless RecordedJava.asked?(program, arguments)
