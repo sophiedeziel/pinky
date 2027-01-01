@@ -28,6 +28,7 @@ module Pinky
         GRACE: Integer
         LOCK: Mutex
         NO_ANSWER: Integer
+        BUSY: String
         PINKY: String
 
         @deadline: Float
@@ -50,6 +51,7 @@ module Pinky
         def self.with_hooks_on: [T] () { () -> T } -> T
         def self.own: [T] () { () -> T } -> T
         def self.own?: () -> bool
+        def self.no_answer: (Thread code, String what, String next_step) -> bot
 
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
