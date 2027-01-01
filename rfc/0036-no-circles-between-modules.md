@@ -43,11 +43,12 @@ never holds a pass with 3 rides or more". The app breaks it: a pass is sold with
 | exported before `spec/Passes.tla`, with copies | "no rule is broken, and every action ran, within 5 steps. TLC saw 104 states." Exit code 0. |
 | exported again beside `spec/Passes.tla`, with `INSTANCE Passes` | "Under_three is broken, within 5 steps", by `Sell` then `Passes_TopUp` to 3 rides. Exit code 1. |
 
-**In the four apps, one has a circle.** The to-do app has three modules that use each other, through three flows. 13
-exports of that app said `NOT CONNECTED` before #462, in two orders of export, and 4 have copies in a circle since. RFC
-0032 (not merged) also counted 3 exports of the social network, but those weren't a circle: a spec of `Posts` exported
-before the spec of `Accounts` had a copy of it. RFC 0035 now exports the spec that others use first, and the rule of
-this RFC refuses such a copy.
+**In the four apps, one has a circle.** The to-do app has three modules that use each other, through three flows. Each
+aggregate of the four apps was exported in two orders, by name and the reverse, each beside the specs exported before
+it, on `main` at `a824306`: 68 exports. 4 of them have copies in a circle, all in the to-do app. None says `NOT
+CONNECTED`, and none is refused. Before #462, 13 exports of the to-do app said `NOT CONNECTED` because of this circle.
+RFC 0032 (not merged) also counted 3 exports of the social network, but those weren't a circle: a spec of `Posts`
+exported before the spec of `Accounts` had a copy of it.
 
 ## Scope
 
@@ -67,7 +68,7 @@ this RFC refuses such a copy.
   does when it changes records of a spec changes (rule 6).
 - **Moving a flow for the app.** Pinky names the flows and the module. It doesn't edit the app's code.
 
-**Follow up:** None. Building this is #ISSUE.
+**Follow up:** None. Building this is #522.
 
 ## Design
 
@@ -221,7 +222,7 @@ Motivation is checked against what `Passes` really does, and TLC finds it broken
 
 ### What the build removes
 
-The build is #ISSUE (label v0.1.0, implementation). It removes:
+The build is #522 (label v0.1.0, implementation). It removes:
 
 - **the copies in a circle:** `Export::Others#partners`, `Export.partners` and the note it writes ("… use each other,
   and TLA+ lets no two files use each other …"), and the path of `Export.of` that exports a spec in a circle
@@ -254,8 +255,14 @@ is refused.
 - **A module that another module naturally owns can end up in the wrong one.** `SignUp` reads as a flow of `People`.
   Rule 4 names the module that ends the circle with the fewest moves, not the one whose language fits. The person may
   pick another module, or a new one.
-- **A spec exported too early must be exported again.** Its copies no longer count. RFC 0035 exports the specs that
-  others use first, so this happens only when specs are exported one at a time, in another order.
+- **A spec exported too early must be exported again.** Its copies no longer count. In the 68 exports of Motivation,
+  taken one at a time in the order of their names, 17 module specs outside the circle had the records of a module
+  whose spec came later: 9 with the names in order, 8 in the reverse order. Rule 7 would refuse each of them once that
+  spec is there. RFC 0035 exports the specs that others use first, so `pnk export tla` without a name writes none of
+  these.
+- **A spec written by hand is refused the same way.** The social network's own `spec/Posts.tla` has the records of
+  `Accounts`, and no `INSTANCE`. It stays accepted while `Accounts` has no spec (rule 8). Once `spec/Accounts.tla` is
+  there, the person adds the `INSTANCE` to `spec/Posts.tla` by hand.
 - **A spec first, code later:** a person who writes two specs that have each other's records, before the code, gets the
   refusal of rule 7 on both. That is the same design problem, found earlier.
 
