@@ -25,14 +25,17 @@ module Pinky
         # The same for the files of another commit: their texts by path, with nil for what is no plain file.
         def read(texts) = texts.to_h { |path, text| known(path, text) }
 
+        # Where the contract of the module of this name is.
+        def path(name) = @files.path(name)
+
         def links = @files.links
         def closed = @files.closed
 
         # Writes the contracts of these checks. With `whole`, the modules are all that the app has, and the file of one that is
-        # gone is removed.
-        def update(checks, modules, whole:)
+        # gone is removed. `lose` is what Contract.write takes.
+        def update(checks, modules, whole:, lose: {})
           before = check(modules)
-          written = Contract.write(checks, before:, folder: @folder).to_h { |name, contract| [@files.path(name), readable(contract.to_s, name)] }
+          written = Contract.write(checks, before:, folder: @folder, lose:).to_h { |name, contract| [@files.path(name), readable(contract.to_s, name)] }
           gone = (before.keys - modules.map { |mod| mod.name.to_s }).map { |name| @files.path(name) } if whole
           # A module with another name can have the same file, as PdfExport has after PDFExport.
           @files.update(written, removed: gone.to_a - written.keys)
