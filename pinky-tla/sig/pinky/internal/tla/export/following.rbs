@@ -60,10 +60,11 @@ module Pinky
           # escape: what stands for a value has the methods of an Integer, a String or an Id, as the app's code expects.
           def within?: (Hash[Symbol, untyped] values) -> bool
           def make: (Hash[Symbol, top] values, Symbol? status, ?(^(kind, Value) -> Value)? note) -> Value
-          def self.noting: (kind aggregate, Value state, ^() -> void seen, ^(Symbol) -> void past) -> Value
-          def self.note: (kind aggregate, Value copy, ^() -> void seen, ^(Symbol) -> void past) -> Value
+          def self.noting: (kind aggregate, Value state, ^() -> void seen, ^(String) -> void past, Hash[kind, Hash[Symbol, String]] readers) -> Value
+          def self.note: (kind aggregate, Value copy, ^() -> void seen, ^(String) -> void past, Hash[kind, Hash[Symbol, String]] readers) -> Value
           def self.noting_events: (kind aggregate) -> void
           def self.own_reader: (kind aggregate) -> Prover::NoTranslation?
+          def self.past_readers: (kind aggregate) -> Hash[Symbol, String]
           def self.reads?: (Method | UnboundMethod | Proc code, Symbol name) -> bool
         end
 
