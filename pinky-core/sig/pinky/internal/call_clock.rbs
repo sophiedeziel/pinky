@@ -1,0 +1,21 @@
+module Pinky
+  module Internal
+    class CallClock
+      SECONDS: Integer
+
+      @doing: String
+      @code: Thread
+      @calling: [Float, Array[Run::Step] | String]?
+
+      def self.open: [T] (String doing) { (CallClock) -> T } -> T
+      def self.given: (Array[Run::Step] | String run) -> String
+      def initialize: (String doing, Thread code) -> void
+      def timed: [T] (Array[Run::Step] | String run) { () -> T } -> T
+      def stop_late: () -> bot
+
+      private
+
+      def out_of_time: (Array[Run::Step] | String run) -> bot
+    end
+  end
+end
