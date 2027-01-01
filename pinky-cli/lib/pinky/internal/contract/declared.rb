@@ -233,7 +233,7 @@ module Pinky
             # Only an Integer field has limits.
             kept = ([*known&.tried, *known&.not_allowed] - values - @lose.fetch([name, field.name.name.to_s], [])).select { |value| field.problem(value) }
             field(field).with(tried: values, not_allowed: (kept.grep(Integer).uniq.sort if kept.any?),
-                              given: (@check.search.bounds.tries(field).size if in_part(called)))
+                              given: (@check.search.bounds.tries(field, called).size if in_part(called)))
           end
         end
 
