@@ -184,6 +184,17 @@ class DesignCallsTest < Minitest::Test
     assert_equal 0, check(written.call(bank)).exit_code
   end
 
+  # storefront's case: an action without values, with a condition. Its checks take no values either, or TLC can't read them. Its twin
+  # never refuses, and is named for that.
+  def test_an_action_without_values_is_checked
+    spec = ->(condition) { bank.tap { |file| File.write(file, File.read(file).sub("Operations ==", "Tick ==\n  /\\ fresh:: #{condition}\n  /\\ UNCHANGED account\n\nOperations ==").sub("Operations ==\n", "Operations ==\n  \\/ Tick\n")) } }
+    result = check(spec.call("account = <<>>"))
+
+    assert_equal 0, result.exit_code, result.lines.join("\n")
+    refute(saved(result)["never_refused"].any? { |one| one.include?("fresh") })
+    assert_includes saved(check(spec.call("TRUE")))["never_refused"], "Bank.tla:37: fresh, in Tick"
+  end
+
   # printfarm's question on #472: a read has no X_after, and its X_ensures was never checked. It is, of the state that it leaves as it was.
   def test_the_ensures_of_a_read_is_checked
     read = "Look_allowed(before, account_id) == not_found:: account_id \\in DOMAIN before\nLook_ensures(before, after, account_id) == LOOKED\n"
