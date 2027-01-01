@@ -279,7 +279,7 @@ class RulesTest < Minitest::Test
     rows = compare("Step_", only: %w[Step_kept Step_two Step_pass], changes: twice)
     %w[kept two].each do |name|
       row = rows.fetch("Step_#{name}")
-      assert_equal [:open, ["BoardTwice changes a Sailing in two parts, and two right steps can break it together. Pinky can't compare that yet (#182)"]], [row.status, row.reasons], name
+      assert_equal [:open, ["BoardTwice changes a Sailing in two parts, and two right steps can break it together. Pinky compares that by real calls only, and none were given"]], [row.status, row.reasons], name
     end
     assert_equal :done, rows.fetch("Step_pass").status
   end

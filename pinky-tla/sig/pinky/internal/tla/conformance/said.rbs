@@ -7,6 +7,9 @@ module Pinky
           def self.outcome: (Prover::outcome outcome) -> String
           def self.left_out: (Proof::Assumed assumed) -> Array[String]
           def self.record: (Aggregate state) -> Evaluator::Values::Function
+          def self.system: (Hash[Id, Aggregate] system) -> String
+          def self.input: (Hash[Symbol, field_value] values, Hash[Id, Aggregate] system) -> String
+          def self.id: (Id value, Hash[Id, Aggregate] system) -> String
         end
       end
     end
