@@ -7,7 +7,8 @@ module Pinky
       # code starts from it (RFC 0016, "Conformance"), so that nothing in the spec is left out in silence.
       #
       #   contents = TLA::Contents.of(TLA::Reader.new(java).read("spec/Crossings.tla"))
-      #   contents.items # every definition of the spec, of what it EXTENDS and of its requirements file, and each ASSUME or INSTANCE with a mark
+      #   contents.items # every definition of the spec, of what it EXTENDS, of its requirements file and of the specs that it uses, and each ASSUME
+      #                  # or INSTANCE with a mark
       #   contents.open  # those that nothing compares with the code yet, or whose use Pinky can't tell, each with the reason
       #
       # A use comes from what a definition says and from what calls it. Its name counts only where RFC 0016 gives the name: Init,
@@ -21,9 +22,9 @@ module Pinky
       Contents = Data.define(:items) do
         # @implements Contents
 
-        # Raises NoAnswer for a spec that uses another module's (#186) or leaves out its requirements file, and for what RFC 0016 refuses in a definition.
-        # With `connected`, a spec may use another module's: pnk spec reads only the items of the spec and of its requirements then, since
-        # what the others are for is said in their own spec.
+        # Raises NoAnswer for requirements that use another module's spec, for a spec that leaves out its requirements file, and for what RFC 0016
+        # refuses in a definition. With `connected`, the requirements may use another module's spec too: pnk spec reads only the items of the
+        # spec and of its requirements then, since what the others are for is said in their own spec.
         def self.of(spec, connected: false) = new(items: Contents::Finder.new(spec, connected:).items)
 
         def open = items.select(&:reason)
@@ -43,6 +44,8 @@ module Pinky
         #   :assumption                an ASSUME that has a NotFollowed or a NotCompared. Its name is ASSUME when it has none.
         #   :given                     an INSTANCE with a NotFollowed or a NotCompared after WITH. Its name is the module's when it has none.
         #   :value                     any other value without parameters. It is neither true nor false, so it can't be a rule.
+        #   :other                     a definition of another module's spec that this one uses, or of what that one uses: it is compared
+        #                              with the code in its own spec. Its reason names what it reads that this spec gives as empty.
         #
         # With none of them, Pinky can't tell what it is for. `marks` are the NotFollowed and NotCompared in it and in all that it
         # uses, also where no evaluation gets to them. `reason` says why the item is open, or is nil.

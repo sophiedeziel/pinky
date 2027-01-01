@@ -64,7 +64,7 @@ module Pinky
             def leave: (String name, String reason, Integer? line) -> void
             def short: (Class named) -> String
             def plain: (String name) -> String
-            def find: (String name) -> Spec::Definition
+            def find: (String name, ?flow: bool) -> Spec::Definition
             def calls: () -> void
             def compare: (Connection::Calls::Asked asked, untyped call) -> void # escape: as for @own.
             def inputs: (singleton(Pinky::Operation) operation) -> [Array[Field], Array[String]]
@@ -88,6 +88,7 @@ module Pinky
             def parts: (String name, Spec::Definition action, Slice::Flow found) -> void
             def stored: (Spec::Definition action) -> Array[String]
             def listed: (Array[String] names) -> String
+            def part?: (Spec::Definition definition) -> bool
             def effect?: (Spec::Expression expression) -> bool
             def own_id: (String name, Spec::Definition definition, Array[Spec::Expression] conditions, Slice::Part part) -> void
             def answered: (Slice::Part part) -> void

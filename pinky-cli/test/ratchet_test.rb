@@ -358,6 +358,57 @@ class RatchetTest < Minitest::Test
     assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
   end
 
+  # #486: a new pinky.yml that Git ignores isn't in the change, and would give its permissions here only.
+  def test_a_pinky_yml_that_git_ignores_is_refused
+    File.write("#{@repository}/.gitignore", "pinky.yml\n")
+    land("pinky.yml stays on this machine")
+    allow(LOSE)
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a widened limit")
+    said = judged(2)
+    assert_match(%r{\Apinky\.yml is in this folder, and Git ignores it \(\.\./\.\./\.gitignore, line 1: pinky\.yml\)\. So Git doesn't show a change to it, yet its entries under ratchet: would count here\.\nNext: take it out of what Git ignores, and commit it in a change of its own}, said)
+
+    # The twin: once Git sees it, it is a defining change, which may use its own entry.
+    FileUtils.rm_f("#{@app}/pinky.yml")
+    save(contract)
+    File.write("#{@repository}/.gitignore", "")
+    land("Git sees pinky.yml")
+    allow(LOSE)
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a widened limit, and its loss")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
+
+    # Nor one that Git is told to take as unchanged.
+    land("the loss, approved")
+    allow(LOSE.sub("lose: [9, 10]", "lose: [9, 10, 11]"))
+    write("app/passes.rb", "# code\n")
+    git("update-index", "--assume-unchanged", "pinky.yml")
+    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged --no-skip-worktree pinky\.yml, then run this again\.\n\z/, judged(2))
+    git("update-index", "--no-assume-unchanged", "pinky.yml")
+    assert_match(/^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(app\/passes\.rb\)/, judged(1))
+  end
+
+  # #486: what the change is reaches outside the app's folder, where its CI and code that it loads can be.
+  def test_a_change_outside_the_folder_is_on_a_side_too
+    allow(LOSE)
+    FileUtils.mkdir_p("#{@repository}/lib")
+    File.write("#{@repository}/lib/fares.rb", "# loaded by the app\n")
+    said = judged(1)
+    assert_match(%r{^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(\.\./\.\./lib/fares\.rb\)}, said)
+
+    FileUtils.rm_rf("#{@repository}/lib")
+    FileUtils.mkdir_p("#{@repository}/.github/workflows")
+    File.write("#{@repository}/.github/workflows/check.yml", "# runs the checks\n")
+    write("app/passes.rb", "# code\n")
+    assert_match(%r{^refused  the change: it changes both what is checked \(\.\./\.\./\.github/workflows/check\.yml and pinky\.yml\) and the code \(app/passes\.rb\)}, judged(1))
+
+    # The twins: a Markdown file outside is on either side, and the same change inside the folder is seen as before.
+    FileUtils.rm_rf("#{@repository}/.github")
+    FileUtils.rm_f("#{@app}/app/passes.rb")
+    File.write("#{@repository}/NOTES.md", "# either side\n")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
+  end
+
   # What was added in BASE would read as gone.
   def test_a_base_with_commits_that_this_one_lacks
     git("switch", "-q", "main")

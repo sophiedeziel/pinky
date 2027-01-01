@@ -21,8 +21,9 @@ module Pinky
           # @implements Declared
 
           # `modules` are all those of the app, and `folder` is where its specs are. Raises NoAnswer for a spec that connects in another way
-          # than Pinky works out, one that uses another module's (#186), and an input whose ASSUME gives another type than the code. Without `reader`,
-          # the Reader that read the spec, half of another module's flow is refused too.
+          # than Pinky works out, requirements that use another module's spec, and an input whose ASSUME gives another type than the code. Without
+          # `reader`, the Reader that read the spec, half of another module's flow is refused too. What another spec has is compared there: `uncompared`
+          # names each of its rules and actions that read what this spec gives as empty.
           def self.of(spec, modules, folder:, reader: nil) = Declared::Comparison.new(spec, modules, folder, reader).declared
         end
 
@@ -61,7 +62,7 @@ module Pinky
               calls
               records
               start
-              @contents.open.each { |item| leave(item.name, item.reason.to_s, item.line) if item.marks.any? || !item.uses.intersect?(READ) }
+              @contents.open.each { |item| leave(item.uses == [:other] ? "#{item.unit}!#{item.name}" : item.name, item.reason.to_s, item.line) if item.marks.any? || !item.uses.intersect?(READ) }
               Declared.new(rows: @rows.uniq.freeze, compared: @compared.uniq.freeze, uncompared: @uncompared.uniq.freeze)
             end
 
@@ -73,9 +74,13 @@ module Pinky
             def short(named) = Export::Names.short(named)
             def plain(name) = name.sub(/__\d+\z/, "")
 
-            # Everything that is compared is read with the spec's own names.
-            def find(name)
+            # Everything that is compared is read with the spec's own names. A flow can call the parts that another spec has for an operation, such as
+            # Passes!UseRide_allowed or an answer of it: that spec compares them, and Connection has compared how they are used here.
+            def find(name, flow: false)
               found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
+              mine = @text.reach([found]).select { |one| @text.own?(@text.unit(one)) }
+              return found if flow && mine.flat_map { |one| @text.calls(one) }.reject { |one| @text.own?(@text.unit(one)) }.all? { |one| part?(one) }
+
               other = @text.foreign(found.body, @text.unit(found)) or return found
               raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there.",
                                  "write what it says in #{@root.name}.tla.")
@@ -92,7 +97,7 @@ module Pinky
             end
 
             def compare(asked, call)
-              action = find(asked.name)
+              action = find(asked.name, flow: call < Pinky::Flow)
               found = flow(call) if call < Pinky::Flow
               return row(:action, asked.name, :open, "it changes nothing that the spec has", asked.line) if (@code.written(call) & @code.held).empty?
 
@@ -247,7 +252,7 @@ module Pinky
             def parts(name, action, found)
               ours = here(found).map(&:operation)
               asks, others = asks(action.body).partition { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
-              asks = asks.map { |one| one.value.to_s.delete_suffix("_allowed") }
+              asks = asks.map { |one| @code.from_spec(one.value.to_s).delete_suffix("_allowed") }
               beside = others.find { |one| !invalid?(one) && !effect?(one) && !(one.form == :call && one.value.to_s.end_with?("_keeps")) }
               does = stored(action)
               changing = ours.reject { |one| one.verb == :reads }.map { |one| @code.called(one) }
@@ -257,7 +262,7 @@ module Pinky
               return row(:action, name, :open, missing, beside&.line || action.line) if missing
 
               agrees(:parts, name, action.line)
-              here(found).each { |part| answered(part) }
+              here(found).each { |part| answered(part) if @text.find(@root, "#{@code.called(part.operation)}_allowed") } # Another spec compares its own parts.
             end
 
             # The parts that the new value of a variable rests on, through the names of its LETs. One whose records are only read for what
@@ -271,7 +276,7 @@ module Pinky
               # escape: an empty list doesn't say what it will hold.
               found = [] #: Array[String]
               while (one = left.pop)
-                name = one.form == :call ? one.value.to_s : ""
+                name = one.form == :call ? @code.from_spec(one.value.to_s) : ""
                 part = name.end_with?("_after") && !named.key?(name)
                 found << name.delete_suffix("_after") if part
                 left.concat(part ? one.parts.first(1) : one.parts)
@@ -281,6 +286,9 @@ module Pinky
             end
 
             def listed(names) = names.empty? ? "nothing" : names.join(", ")
+
+            # Whether a definition of another spec is about one of its operations, as its parts and their answers are: CheckSession_account_id.
+            def part?(definition) = @code.operations.key?("#{@text.unit(definition).name}_#{definition.name}".sub(/_[a-z]\w*\z/, ""))
 
             def effect?(expression) = every(expression).any? { |one| %i[primed unchanged].include?(one.form) }
 
@@ -320,8 +328,12 @@ module Pinky
             # The records of each aggregate: its fields, what each can be, and its statuses.
             def records
               sets = @contents.items.select { |item| item.uses.include?(:records) }
+              others = @contents.items.select { |item| item.uses == [:other] }.map(&:unit)
               @code.kinds.each do |variable, kind|
                 next row(:record, variable, :not_built, "no aggregate for #{variable} in #{@root.name}", @root.variables.fetch(variable)) unless kind
+
+                home = Connection.owned(kind).home
+                next leave(@code.called(kind), "#{home}.tla says what these records hold, so Pinky compares them in that spec", @root.variables.fetch(variable)) if others.include?(home)
 
                 item = sets.find { |one| plain(one.name) == @code.called(kind) && @text.modules.any? { |unit| unit.name == one.unit && @text.own?(unit) } }
                 next row(:record, @code.called(kind), :open, "the spec has no set of its records: write #{@code.called(kind)} == [field: values, …]", @root.variables.fetch(variable)) unless item

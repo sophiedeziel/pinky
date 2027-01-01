@@ -114,6 +114,8 @@ ratchet:
 - **An entry works once.** While it is there, a change that brings back what it let go fails. Delete it when `pnk diff
   --ratchet` says that its work is done.
 - **`because:` is required,** and can't be empty.
+- **Commit `pinky.yml`.** `pnk diff BASE --ratchet` refuses one that Git ignores, or is told to take as unchanged: its
+  entries would count on your machine, and in no commit.
 - **`lose:` also lets `pnk check` forget a value** that it remembered because a limit no longer allowed it.
 - **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, `keep:` under
   `tried_values:`, and `retire:` of what a spec declares (`action:`, `field:`, `status:`, `code:`). Each stops the command
@@ -134,7 +136,8 @@ defining:
 - **`approvers:`** are named when `pnk diff BASE --ratchet` finds a defining change. Pinky doesn't check that they
   approved it: the app's own process does.
 - **`protected:`** are paths from the app's folder, files or folders, that count as `pinky.yml` does. `spec/`, the
-  `Gemfile` and its lock, the `Rakefile`, `bin/` and `.github/` always do.
+  `Gemfile` and its lock, the `Rakefile`, `bin/` and `.github/` always do, in the app's folder and at the top of the
+  repository. A path outside the app's folder starts with `../`, such as `../../script/land`.
 - **Both are read from `BASE`,** so a change can't take itself off the list.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
