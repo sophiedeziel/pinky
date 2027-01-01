@@ -60,8 +60,6 @@ module Pinky
             different = {} #: Hash[String, Tries::Played]
             # escape: the same for a list.
             agrees = [] #: Array[Agrees]
-            return Call::Result.new(status: :not_checked, reasons: [Tries::NOT_SEARCHED], notes: [], paths: 0) unless @tries.searched?
-
             bound = Proof::Ending.refused do
               @tries.each_call(@flow, @starts) do |played|
                 case found = tried(played)

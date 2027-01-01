@@ -186,6 +186,28 @@ class CheckConformanceTest < Minitest::Test
     assert_equal 0, verdict.new([], [], conformance: [none], strict: true).own_code, "the module's own rules have their answer, so its files are written"
   end
 
+  # A long report stays short: 10 rows that aren't done in full, the others named, and the proved ones counted. A searched one keeps its
+  # line, with its bounds.
+  def test_the_report_of_many_rows_stays_short
+    require "pinky-tla"
+    require "pinky/internal/tla/conformance/progress"
+    tla = Pinky::Internal::TLA
+    specs = "#{ROOT}/pinky-tla/test/support/specs"
+    spec = RecordedJava.spec("#{specs}/ensures/Crossings.tla", "#{specs}/ensures/Crossings.xml.gz", ["#{specs}/ensures/Crossings.tla", "#{specs}/pinky/Pinky.tla"], library: "#{specs}/pinky")
+    row = ->(name, status) { tla::Conformance::Calls::Row.new(name:, status:, reasons: ["it differs"], notes: [], line: 1, paths: 0) }
+    calls = [*(1..12).map { |at| row.call("Open#{at}", :open) }, *(1..5).map { |at| row.call("Done#{at}", :done) }, row.call("Real", :searched)]
+    saved = tla::Saved::State.new(state: :current, exit_code: 0, problem: nil, next_step: nil)
+    progress = tla::Conformance::Progress.new("spec/Crossings.tla", spec, tla::Conformance::Declared.new(rows: [], compared: [], uncompared: []), calls, [], [],
+                                              level_of: ->(_) { :proved }, searched: "searched up to 3 steps", saved:)
+    said = Pinky::Internal::CLI::Check::Conformance.new(Module.new.tap { |one| one.define_singleton_method(:name) { "Crossings" } }, "spec/Crossings.tla", progress).to_s
+
+    assert_match(/\AConformance of Crossings to spec\/Crossings\.tla: 6 of 18 done\n\nOpen\n/, said)
+    assert_equal 10, said.scan(/^  action Open\d+ \(spec/).size
+    assert_match(/^And 2 more:\n  action Open11 \(open\)\n  action Open12 \(open\)$/, said)
+    assert_match(/^Done\n  action Real \(spec\/Crossings\.tla:1\)\n    searched up to 3 steps\n  and 5 more, all proved/, said)
+    refute_match(/Done1/, said)
+  end
+
   # A spec can't be compared without pinky-tla, so there is no answer. The twin has it (the first test).
   def test_a_spec_without_pinky_tla_is_no_answer
     specified
@@ -194,7 +216,7 @@ class CheckConformanceTest < Minitest::Test
     code = status.exitstatus
     assert_equal 2, code, out
     assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: no answer, as said below\.$}, out)
-    assert_match(%r{\nThe check passed\. .*\nThe comparison with spec/Crossings\.tla has no answer: pnk check compares a module with its spec only with the gem pinky-tla, which isn't in this app's bundle\.\nNext: add gem "pinky-tla"}, out)
+    assert_match(%r{\nThe check passed\. .*Created contracts/crossings\.json and contracts/passes\.json\..*\nThe comparison with spec/Crossings\.tla has no answer: pnk check compares a module with its spec only with the gem pinky-tla, which isn't in this app's bundle\.\nNext: add gem "pinky-tla"}, out)
     assert_match(/has no answer: pnk check compares/, err)
   end
 end

@@ -163,6 +163,9 @@ class PartsTest < Minitest::Test
       assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
       assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, and [\d,]+ of them got through and were compared, from \d+ states that a search reached and 12 made from the rules: searched up to 1 step/, row.notes.last)
       assert_equal 12, row.searched.made
+      # A call that the flow refuses is tried, and not compared (#421).
+      assert_operator row.searched.compared, :<, row.searched.tried, name
+      assert_operator row.searched.compared, :>, 0, name
     end
     # Where each part is done, no flow is played.
     assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched
