@@ -46,6 +46,7 @@ module Pinky
           @rules: Array[String]
           @bound: Integer?
           @deadlock: bool
+          @folder: String
           @prefix: String
           @printer: Printer
           @lines: Array[String]
@@ -59,7 +60,7 @@ module Pinky
           @state_instance: String?
           @unprobed: Array[Condition]
 
-          def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool) -> void
+          def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool, ?folder: String) -> void
           def text: () -> String
           def invariants: () -> Array[String]
           def next_action: () -> String
@@ -89,6 +90,9 @@ module Pinky
           def all_of: (Array[String] texts) -> String
           def refusals: (Found found) -> Array[refusal]
           def bare: (Spec::Expression atom) -> Spec::Expression
+          def refuse_hidden: (Found found) -> void
+          def part?: (Spec::Expression expression, Found found, ?String? kind) -> bool
+          def hidden: (Spec::Expression expression, Found found, Set[Spec::Expression] read, String where, Set[[String, String, String]] seen) -> void
           def note_unprobed: (Spec::Expression atom, Found found) -> void
           def called: (Spec::Expression call, Found found) -> Found?
           def parts: (Spec::Expression branch, Spec::Expression inner, Found found) -> void

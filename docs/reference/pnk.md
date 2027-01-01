@@ -715,6 +715,10 @@ spec.
 **What it refuses,** each with exit code 2, and nothing saved:
 
 - what SANY can't read, a form of TLA+ that Pinky doesn't read, and an `AXIOM`, which TLC never checks;
+- a part of a flow in a form that `pnk spec` doesn't check as one. It checks `X_allowed(before, …)` only as a condition
+  of its own in the action's `/\` list, with or without a label, and `X_after(before, …)` only as a `LET` without
+  parameters or as the next value of a variable, as `pnk export tla` writes them. Inside another definition, a `LET`,
+  an `IF` or any other form, a part would not be checked, so it is refused with its line;
 - a false `ASSUME` in a spec that this one uses, with the values of this `.cfg`. TLC checks only the `ASSUME`s of the
   spec that it runs. With the same id in `Passes_PassIds` and `Passes_PassIds_elsewhere`, no id would be unknown;
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in

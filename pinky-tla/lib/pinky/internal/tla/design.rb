@@ -72,7 +72,7 @@ module Pinky
           # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles. It
           # is checked in a run of its own, with Spec, and no bound.
           eventually = allowed.eventually
-          checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?)
+          checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?, folder: File.dirname(spec))
           bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, next_action: checks.next_action)) do |file, settings|
             @tlc.check(file, config: settings, timeout: @timeout, coverage: true)
           end

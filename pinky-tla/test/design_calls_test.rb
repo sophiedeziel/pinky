@@ -126,6 +126,24 @@ class DesignCallsTest < Minitest::Test
     refute(saved(twin)["never_refused"].any? { |one| one.include?("credit_ok") })
   end
 
+  # printfarm's round 2 on #472: a part that Checks doesn't read as one passed in silence. Each such form is no answer now, with its line, and
+  # the twin of each is the plain part, which is checked.
+  def test_a_part_in_a_form_that_isnt_checked_is_no_answer
+    plain = "/\\ Credit_allowed(account, account_id, points)"
+    { "/\\ Credit_ok(account, account_id, points)" => /Credit_allowed is inside the definition Credit_ok, where pnk spec doesn't check it as a part of a flow/,
+      "/\\ LET p2 == points IN Credit_allowed(account, account_id, p2)" => /Credit_allowed is inside a LET, where pnk spec doesn't check it/,
+      "/\\ IF points > 0 THEN Credit_allowed(account, account_id, points) ELSE FALSE" => /Credit_allowed is inside IF, where pnk spec doesn't check it/,
+      "/\\ NotCompared(\"why\", Credit_allowed(account, account_id, points))" => /Credit_allowed is inside NotCompared, where pnk spec doesn't check it/ }.each do |line, words|
+      spec = bank(credit: "").tap do |file|
+        File.write(file, File.read(file).sub(plain, line).sub("Check_allowed(before", "Credit_ok(before, account_id, points) == Credit_allowed(before, account_id, points)\nCheck_allowed(before"))
+      end
+      message = assert_no_answer(words) { check(spec) }
+      assert_match(%r{spec/Bank\.tla:\d+: }, message)
+      assert_match(/\nNext: write it as \/\\ Credit_allowed\(before, …\) in the action itself, with a LET such as state_1 == Credit_after\(before, …\), as pnk export tla does\.\z/, message)
+    end
+    assert_equal 1, check(bank(credit: "")).exit_code
+  end
+
   # printfarm's question on #472: a read has no X_after, and its X_ensures was never checked. It is, of the state that it leaves as it was.
   def test_the_ensures_of_a_read_is_checked
     read = "Look_allowed(before, account_id) == not_found:: account_id \\in DOMAIN before\nLook_ensures(before, after, account_id) == LOOKED\n"

@@ -47,7 +47,9 @@ module Pinky
 
           # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil. With
           # `deadlock`, TLC reports a state from which no step can be taken, and a probe is only taken where Next can be too.
-          def initialize(spec, rules:, bound:, deadlock: false)
+          # `folder` is that of the spec, for the places that a refusal names.
+          def initialize(spec, rules:, bound:, deadlock: false, folder: ".")
+            @folder = folder
             @spec = spec
             @root = spec.root
             @rules = rules
@@ -151,6 +153,7 @@ module Pinky
             return unless inner.form == :call
 
             found = resolve(inner.value.to_s, @root, Printer::ROOT) or return
+            refuse_hidden(found)
             refusals(found).each do |helper, condition|
               name = fresh("refusal")
               add("#{name} == #{around(branch, :exists, {}) { |locals| "#{helper}(#{arguments(inner, Printer::ROOT, locals)})" }}")
@@ -235,12 +238,59 @@ module Pinky
             end
           end
 
-          # What a condition is, without a label or a mark around it: NotCompared and NotFollowed give their value.
+          # What a condition is, without a label around it.
           def bare(atom)
             atom = atom.parts.fetch(0) while atom.form == :label
-            return bare(atom.parts.last || atom) if atom.form == :operator && %w[NotCompared NotFollowed].include?(atom.value)
-
             atom
+          end
+
+          # The forms of a part that Checks reads, and no other (#472): X_allowed(…) as a condition of its own in the action's /\ list, with or
+          # without a label, and X_after(…) as a LET without parameters around that list, or as the next value of a variable in it. Any other use
+          # of a part, X_allowed, X_after or X_ensures, in the action or in what it calls, is no answer: Checks would leave it out, and pnk
+          # spec would pass.
+          def refuse_hidden(found)
+            lets, atoms = split(found.definition.body)
+            read = Set.new.compare_by_identity
+            atoms.each do |atom|
+              call = bare(atom)
+              read << call if part?(call, found, "_allowed")
+              value = atom.parts.last if atom.form == :operator && atom.value == "=" && atom.parts.first&.form == :primed
+              read << value if value && part?(value, found, "_after")
+            end
+            lets.flat_map(&:definitions).each { |one| read << one.body if one.parameters.empty? && part?(one.body, found, "_after") }
+            hidden(found.definition.body, found, read, "in #{found.definition.name}", Set.new)
+          end
+
+          # Whether an expression is a call of X_allowed, X_after or X_ensures, with `kind` one of those, of a part that the spec has.
+          def part?(expression, found, kind = nil)
+            return false unless expression.form == :call
+
+            name = expression.value.to_s
+            kinds = kind ? [kind] : %w[_allowed _after _ensures]
+            kinds.any? { |one| name.end_with?(one) } && !called(expression, found).nil?
+          end
+
+          def hidden(expression, found, read, where, seen)
+            if part?(expression, found) && !read.include?(expression)
+              raise NoAnswer.new("#{File.join(@folder, found.unit.name)}.tla:#{expression.line}: #{expression.value} is #{where}, where pnk spec doesn't check it as a part of a flow. " \
+                                 "It checks a part only as a condition of its own in the action's /\\ list, with its X_after in a LET or as the next value of a variable.",
+                                 "write it as /\\ #{expression.value}(before, …) in the action itself, with a LET such as state_1 == #{expression.value.to_s.sub(/_\w+\z/, "_after")}(before, …), " \
+                                 "as pnk export tla does.")
+            end
+            inside = case expression.form
+                     when :let then "inside a LET"
+                     when :if, :case then "inside #{expression.form.to_s.upcase}"
+                     when :exists, :all then "inside #{expression.form == :all ? "\\A" : "\\E"}"
+                     when :operator then %w[/\\ =].include?(expression.value) ? where : "inside #{expression.value}"
+                     else where
+                     end
+            [*expression.parts, *expression.definitions.map(&:body)].each { |one| hidden(one, found, read, inside, seen) }
+            return unless expression.form == :call
+
+            callee = called(expression, found) or return
+            return unless seen.add?([callee.unit.name, callee.definition.name, callee.scope.prefix])
+
+            hidden(callee.definition.body, callee, Set.new.compare_by_identity, "inside the definition #{callee.definition.name}", seen)
           end
 
           # A label that isn't a part of a /\ list, such as one inside \/ or IF, gets no probe. It is named, so that it never passes for one
