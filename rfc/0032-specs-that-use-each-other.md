@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#470
 - **Amends:** RFC 0016 (specs that use each other, and a spec that has another module's records without using its spec)
 - **History:** draft 2026-12-31 · discussion 2026-12-31
 
