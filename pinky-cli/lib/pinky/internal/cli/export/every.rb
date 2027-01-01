@@ -133,11 +133,12 @@ module Pinky
             return ["#{failures}, and no spec was written."] if created.zero? && failed.positive?
             return ["Every aggregate is in a spec. An export never writes over one."] if created.zero?
 
-            ["Created #{created} #{created == 1 ? "spec" : "specs"}#{", and #{failures}" if failed.positive?}. An export never writes over them, so from here they are yours."]
+            yours = created == 1 ? "it, so from here it is yours" : "them, so from here they are yours"
+            ["Created #{created} #{created == 1 ? "spec" : "specs"}#{", and #{failures}" if failed.positive?}. An export never writes over #{yours}."]
           end
 
           def self.next_step(done, created, failed, missing, folder)
-            return "do what the Next: line of each failure says, then run pnk export tla again." if failed.positive?
+            return "do what the Next: line of #{failed == 1 ? "the failure" : "each failure"} says, then run pnk export tla again." if failed.positive?
 
             if created.any?
               gaps = "write each NotFollowed by hand, then " if created.any? { |one| one.export&.gaps&.any? }
