@@ -67,7 +67,7 @@ module Pinky
           # The .cfg for the run with the checks (Checks): INIT Init and NEXT `next_action`, these invariants too, and no rule about "eventually". Those
           # are checked with Spec and its fairness, in a run of their own.
           def checked(invariants, next_action:)
-            start = [["INIT", "Init", 0], ["NEXT", next_action, 0]]
+            start = [["INIT", "Init", 0], ["NEXT", next_action, 0]] #: Array[[String, String, Integer]] # escape: Steep reads a list of lists, and not of three.
             config(bound: true, invariants: [*@settings.rules.keys, *invariants], properties: listed - @settings.rules.keys - eventually, start:)
           end
 

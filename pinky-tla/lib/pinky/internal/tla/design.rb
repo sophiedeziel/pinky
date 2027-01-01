@@ -73,7 +73,7 @@ module Pinky
           # is checked in a run of its own, with Spec, and no bound.
           eventually = allowed.eventually
           checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?)
-          bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, next_action: checks.next)) do |file, settings|
+          bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, next_action: checks.next_action)) do |file, settings|
             @tlc.check(file, config: settings, timeout: @timeout, coverage: true)
           end
           states = TLC.states(bounded.messages)
@@ -127,21 +127,22 @@ module Pinky
 
         # What isn't wrong and wasn't checked either: the conditions that never refused, and the limits that were never tried.
         def noted(config, notes)
-          conditions, limits = notes.partition { |note| note.is_a?(Checks::Condition) }
-          folder = File.dirname(config)
-          [*(["No call was ever refused by these conditions. Either the design never lets them refuse, or the values in #{config} never go past them:",
-              *conditions.map { |one| "  #{File.join(folder, one.to_s)}" }] if conditions.any?),
-           *(["These limits were never tried, since #{config} gives them smaller numbers:", *limits.map { |one| "  #{one}." }] if limits.any?)]
+          conditions = notes.filter_map { |note| "  #{File.join(File.dirname(config), note.to_s)}" if note.is_a?(Checks::Condition) }
+          limits = notes.filter_map { |note| "  #{note}." if note.is_a?(Allowed::Untried) }
+          lines = [] #: Array[String] # escape: Steep has to be told what an empty list is for.
+          lines += ["No call was ever refused by these conditions. Either the design never lets them refuse, or the values in #{config} never go past them:", *conditions] if conditions.any?
+          lines += ["These limits were never tried, since #{config} gives them smaller numbers:", *limits] if limits.any?
+          lines
         end
 
         # What the spec rests on that isn't wrong and isn't checked on the design either (TLA::Connection), and Neighbours_change, which stands
         # for calls that the spec doesn't describe (RFC 0016, "A call and a step").
         def apart(read, connection)
-          neighbours = Runs.new(read).environment.include?(NEIGHBOURS)
           unchecked = connection.unchecked
-          [*("#{NEIGHBOURS} stands for calls of other modules that this spec doesn't describe, so those calls aren't checked on the design." if neighbours),
-           *(["These rules of the specs that this one uses are about records that it doesn't have, so it can't check them: #{unchecked.join(", ")}."] if unchecked.any?),
-           *connection.remarks.map { |remark| "Not checked on the design: #{remark}." }]
+          lines = [] #: Array[String] # escape: Steep has to be told what an empty list is for.
+          lines << "#{NEIGHBOURS} stands for calls of other modules that this spec doesn't describe, so those calls aren't checked on the design." if Runs.new(read).environment.include?(NEIGHBOURS)
+          lines << "These rules of the specs that this one uses are about records that it doesn't have, so it can't check them: #{unchecked.join(", ")}." if unchecked.any?
+          lines + connection.remarks.map { |remark| "Not checked on the design: #{remark}." }
         end
 
         # TLC runs with the .cfg, or with this text in its place.
@@ -251,8 +252,9 @@ module Pinky
         end
 
         def save(spec, exit_code, broken, never_ran, facts, notes = [])
-          conditions, limits = notes.partition { |note| note.is_a?(Checks::Condition) }
-          Saved.text(spec, exit_code:, broken:, never_ran:, never_refused: conditions.map(&:to_s), untried: limits.map(&:name),
+          conditions = notes.filter_map { |note| note.to_s if note.is_a?(Checks::Condition) }
+          limits = notes.filter_map { |note| note.name if note.is_a?(Allowed::Untried) }
+          Saved.text(spec, exit_code:, broken:, never_ran:, never_refused: conditions, untried: limits,
                            steps: facts.steps, states: facts.states, files: facts.files, revision: facts.revision)
         end
 

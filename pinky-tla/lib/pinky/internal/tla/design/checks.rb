@@ -54,7 +54,7 @@ module Pinky
             @bound = bound
             @deadlock = deadlock
             taken = spec.modules.values.flat_map { |unit| [*unit.definitions.map(&:name), *unit.constants.keys, *unit.variables.keys, *unit.instances.filter_map(&:name)] }
-            @prefix = (0..).lazy.map { |n| n.zero? ? "Pinky_" : "Pinky#{n}_" }.find { |prefix| taken.none? { |one| one.start_with?(prefix) } && !spec.modules.key?("#{prefix}#{@root.name}") }
+            @prefix = free(taken)
             @name = "#{@prefix}#{@root.name}"
             @printer = Printer.new(taken + STANDARD)
             @lines = ["---- MODULE #{@name} ----", "\\* What pnk spec checks beside the rules of #{@root.name}. Pinky writes it for each run.", "EXTENDS #{@root.name}, TLC"]
@@ -74,7 +74,7 @@ module Pinky
           def invariants = @calls.keys
 
           # What TLC takes as Next: the spec's own, with the probes.
-          def next = @probes.any? ? "#{@prefix}next" : "Next"
+          def next_action = @probes.any? ? "#{@prefix}next" : "Next"
 
           # What the invariant `name` checks, or nil when it isn't one of these.
           def call(name) = @calls[name]
@@ -103,6 +103,13 @@ module Pinky
             refusals_line
           end
 
+          # Pinky_, or Pinky1_ and so on: no name of the spec starts with it, and no module has the name of the checks.
+          def free(taken)
+            number = 0
+            number += 1 while (taken + @spec.modules.keys.map { |name| "#{name}_" }).any? { |one| one.start_with?(number.zero? ? "Pinky_" : "Pinky#{number}_") }
+            number.zero? ? "Pinky_" : "Pinky#{number}_"
+          end
+
           def fresh(what) = "#{@prefix}#{what}_#{@count += 1}"
           def add(text) = @lines.concat(text.split("\n"))
           def guard = @bound ? "TLCGet(\"level\") < #{@bound} => " : ""
@@ -114,16 +121,16 @@ module Pinky
           end
 
           # The ASSUMEs of every module that the spec uses through INSTANCE, directly or not, as the spec sees them.
-          def assumptions
-            visit = lambda do |unit, scope, checked|
-              unit.assumptions.each { |assumption| assume(unit, scope, assumption) } unless checked
-              unit.extends.filter_map { |name| @spec.modules[name] }.each { |other| visit.(other, scope, checked) }
-              unit.instances.each do |instance|
-                other = @spec.modules[instance.of] or next
-                visit.(other, Printer::Scope.new(prefix: instance.name ? "#{scope.prefix}#{instance.name}!" : scope.prefix, with: instance.with, outer: scope), false)
-              end
+          def assumptions = visit(@root, Printer::ROOT, true)
+
+          # `checked` says that TLC checks its ASSUMEs itself: those of the spec and of what it EXTENDS.
+          def visit(unit, scope, checked)
+            unit.assumptions.each { |assumption| assume(unit, scope, assumption) } unless checked
+            unit.extends.filter_map { |name| @spec.modules[name] }.each { |other| visit(other, scope, checked) }
+            unit.instances.each do |instance|
+              other = @spec.modules[instance.of] or next
+              visit(other, Printer::Scope.new(prefix: instance.name ? "#{scope.prefix}#{instance.name}!" : scope.prefix, with: instance.with, outer: scope), false)
             end
-            visit.(@root, Printer::ROOT, true)
           end
 
           def assume(unit, scope, assumption)
@@ -178,7 +185,7 @@ module Pinky
 
           # A definition of this module with the parameters of `found`: its LETs, and the text of the block inside them.
           def helper(found, &inner)
-            locals = {}
+            locals = {} #: Printer::locals # escape: Steep has to be told what an empty hash is for.
             names = found.definition.parameters.map { |parameter| @printer.bind(parameter, locals).tap { |_, with| locals = with }.first }
             name = fresh("at")
             lets, = split(found.definition.body)
@@ -204,17 +211,18 @@ module Pinky
           def refusals(found)
             @refusals[[found.unit.name, found.definition.name, found.scope.prefix]] ||= begin
               _, atoms = split(found.definition.body)
-              atoms.each_with_index.flat_map do |atom, at|
+              all = [] #: Array[refusal] # escape: Steep has to be told what an empty list is for.
+              atoms.each_with_index do |atom, at|
                 if atom.form == :label
-                  [[helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
-                    Condition.new(label: atom.value.to_s, definition: found.definition.name, unit: found.unit.name, line: atom.line)]]
+                  all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
+                          Condition.new(label: atom.value.to_s, definition: found.definition.name, unit: found.unit.name, line: atom.line)]
                 elsif atom.form == :call && (callee = called(atom, found))
-                  refusals(callee).map do |inner, condition|
-                    [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(atom, found.scope, locals)})"]) }, condition]
+                  refusals(callee).each do |inner, condition|
+                    all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(atom, found.scope, locals)})"]) }, condition]
                   end
-                else []
                 end
               end
+              all
             end
           end
 
@@ -228,7 +236,7 @@ module Pinky
           # rules of the spec's own file that read that state.
           def parts(branch, inner, found)
             _, atoms = split(found.definition.body)
-            states = @root.variables.keys.to_h { |variable| [variable, nil] }
+            states = @root.variables.keys.to_h { |variable| [variable, nil] } #: Hash[String, Spec::Expression?] # escape: nil until a part changes it.
             atoms.each_with_index do |atom, at|
               next unless atom.form == :call && atom.value.to_s.end_with?("_allowed") && called(atom, found)
 
@@ -249,7 +257,7 @@ module Pinky
                 next unless read.include?(variable) && read.all? { |one| one == variable || states[one].nil? }
 
                 part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: rule, part: base)) do |locals|
-                  "#{state_instance}(#{states.map { |name, state| state ? write(state, found.scope, locals) : name }.join(", ")})!#{rule}"
+                  "#{state_instance}(#{states.map { |name, state| state.nil? ? name : write(state, found.scope, locals) }.join(", ")})!#{rule}"
                 end
               end
             end
@@ -297,15 +305,16 @@ module Pinky
           def ensures(branch, inner, found)
             action = inner.value.to_s
             _, atoms = split(found.definition.body)
-            whole = atoms.filter_map do |atom|
+            all = [] #: Array[[String, Found, Spec::Expression?, Found]] # escape: Steep has to be told what an empty list is for.
+            atoms.each do |atom|
               next unless atom.form == :call && (callee = called(atom, found)) && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
 
               name = "#{atom.value}_ensures"
-              resolve(name, found.unit, found.scope)&.then { |ensures| [name, ensures, atom, callee] }
+              resolve(name, found.unit, found.scope)&.then { |ensures| all << [name, ensures, atom, callee] }
             end
             own = own_ensures(action, found)
-            own = nil if own && whole.any? { |_, ensures, *| ensures.definition.equal?(own.last.definition) }
-            [*(own ? [[*own, nil, found]] : []), *whole].each do |label, ensures, atom, acting|
+            all.unshift([own.first, own.last, nil, found]) if own && all.none? { |one| one[1].definition.equal?(own.last.definition) }
+            all.each do |label, ensures, atom, acting|
               states = states(ensures, (atom || inner).parts.size, acting)
               at = helper(found) do |locals|
                 given = [*states, *(atom ? atom.parts.map { |part| write(part, found.scope, locals) } : found.definition.parameters.map { |name| locals.fetch(name) })]
@@ -320,12 +329,15 @@ module Pinky
           # Action_ensures beside the action, or X_ensures of the module M for an action M_X that the spec writes out, by the name that the spec
           # has for it.
           def own_ensures(action, found)
-            name = "#{action}_ensures"
-            resolve(name, found.unit, found.scope)&.then { |ensures| return [name, ensures] }
-            @root.instances.filter_map(&:name).select { |one| action.start_with?("#{one}_") }.lazy.filter_map do |instance|
-              name = "#{instance}!#{action.delete_prefix("#{instance}_")}_ensures"
-              resolve(name, @root, Printer::ROOT)&.then { |ensures| [name, ensures] }
-            end.first
+            names = [["#{action}_ensures", found.unit, found.scope]] #: Array[[String, Spec::Unit, Printer::Scope]] # escape: a list of three.
+            @root.instances.filter_map(&:name).select { |one| action.start_with?("#{one}_") }.each do |instance|
+              names << ["#{instance}!#{action.delete_prefix("#{instance}_")}_ensures", @root, Printer::ROOT]
+            end
+            names.each do |name, unit, scope|
+              ensures = resolve(name, unit, scope)
+              return [name, ensures] if ensures
+            end
+            nil
           end
 
           # A call of the definition with its own parameters.
@@ -337,7 +349,7 @@ module Pinky
             names = ensures.definition.parameters.first([ensures.definition.parameters.size - given, 0].max)
             pairs = names.each_slice(2).map { |pair| pair.map { |one| one[/\A(\w+)_(?:before|after)\z/, 1] } }
             if names.size.even? && names.any? && pairs.all? { |one, other| one && one == other && ensures.unit.variables.key?(one) } &&
-               names.each_slice(2).all? { |one, other| one.end_with?("_before") && other.to_s.end_with?("_after") }
+               names.each_slice(2).all? { |one, other| one.to_s.end_with?("_before") && other.to_s.end_with?("_after") }
               return pairs.flat_map { |variable, _| @printer.declared(variable.to_s, ensures.scope).then { |written| [written, "(#{written})'"] } }
             end
 

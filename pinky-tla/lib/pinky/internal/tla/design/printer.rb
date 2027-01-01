@@ -99,15 +99,14 @@ module Pinky
           def operator(expression, scope, locals)
             name = expression.value.to_s
             parts = all(expression.parts, scope, locals)
-            case name
-            when "/\\", "\\/" then "(#{parts.map { |part| "(#{part})" }.join(" #{name} ")})"
-            when "~" then "~(#{parts.fetch(0)})"
-            when "-" then parts.one? ? "(-(#{parts.fetch(0)}))" : "((#{parts.fetch(0)}) - (#{parts.fetch(1)}))"
-            when "SUBSET", "DOMAIN" then "(#{name} (#{parts.fetch(0)}))"
-            when *NAMED then name
-            when *APPLIED then "#{name}(#{parts.join(", ")})"
-            when *INFIX then parts.size == 2 ? "((#{parts.fetch(0)}) #{name} (#{parts.fetch(1)}))" : raise(Unwritten, "#{name} with #{parts.size} operands")
-            else raise Unwritten, "the operator #{name}"
+            if ["/\\", "\\/"].include?(name) then "(#{parts.map { |part| "(#{part})" }.join(" #{name} ")})"
+            elsif name == "~" then "~(#{parts.fetch(0)})"
+            elsif name == "-" then parts.one? ? "(-(#{parts.fetch(0)}))" : "((#{parts.fetch(0)}) - (#{parts.fetch(1)}))"
+            elsif %w[SUBSET DOMAIN].include?(name) then "(#{name} (#{parts.fetch(0)}))"
+            elsif NAMED.include?(name) then name
+            elsif APPLIED.include?(name) then "#{name}(#{parts.join(", ")})"
+            elsif INFIX.include?(name) && parts.size == 2 then "((#{parts.fetch(0)}) #{name} (#{parts.fetch(1)}))"
+            else raise Unwritten, "the operator #{name} with #{parts.size} operands"
             end
           end
 
@@ -146,12 +145,10 @@ module Pinky
 
           # A field in a path is a text: !["aboard"] says the same as !.aboard.
           def except(parts, scope, locals)
-            changed, *changes = parts
-            written = changes.map do |change|
-              value, *path = change.parts
-              "!#{path.map { |step| "[#{write(step, scope, locals)}]" }.join} = #{write(value, scope, locals)}"
+            written = parts.drop(1).map do |change|
+              "!#{change.parts.drop(1).map { |step| "[#{write(step, scope, locals)}]" }.join} = #{write(change.parts.fetch(0), scope, locals)}"
             end
-            "[#{write(changed, scope, locals)} EXCEPT #{written.join(", ")}]"
+            "[#{write(parts.fetch(0), scope, locals)} EXCEPT #{written.join(", ")}]"
           end
         end
       end

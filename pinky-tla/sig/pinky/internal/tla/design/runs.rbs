@@ -18,6 +18,7 @@ module Pinky
 
           def initialize: (Spec spec) -> void
           def actions: () -> Array[String]
+          def environment: () -> Array[String]
           def never_ran: (Messages messages) -> Array[String]
           def run: (Messages messages) -> Array[String]
 
