@@ -75,6 +75,20 @@ class PnkSpecTest < Minitest::Test
     refute_path_exists path("spec/Crossings.result.json")
   end
 
+  # A filter beside the two lists in Next could hide a call that never runs, so it is no answer. Its twin is the spec as exported.
+  def test_a_filter_in_next_is_exit_code_2
+    exported
+    spec = path("spec/Crossings.tla")
+    text = File.read(spec)
+    File.write(spec, text.sub("Next == Operations \\/ Environment", "Next == (Operations \\/ Environment) /\\ sailing = <<>>").tap { |filtered| refute_equal text, filtered })
+    out, err, code = pnk("spec")
+
+    assert_equal [2, ""], [code, out]
+    assert_match(%r{\A.*\n  spec/Crossings\.tla:\d+: Next has to be Operations \\/ Environment, and nothing else}m, err)
+    assert_match(/\nNext: .+\.\n\z/, err)
+    refute_path_exists path("spec/Crossings.result.json")
+  end
+
   def test_what_it_refuses_before_any_check
     { %w[spec Nowhere] => %r{\AThere is no spec/Nowhere\.tla, so the module Nowhere has no spec\.\nNext: .+\.\n\z},
       %w[spec] => %r{\AThere is no spec in spec/\.\nNext: .+\.\n\z},

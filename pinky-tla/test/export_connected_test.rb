@@ -40,6 +40,29 @@ class ExportConnectedTest < Minitest::Test
     assert_nil check(export)
   end
 
+  # A pass is about an id of any kind, and Desk has none of its own: no flow of it sells a pass. Desk still has OtherKinds, so that
+  # Mall can give Passes its visits through it too.
+  def test_a_spec_in_between_without_plain_ids_passes_the_ids_on
+    real_java
+    changes = { **RICH, "exposes :top_up, :welcome\n" => "exposes :top_up, :welcome, :sell_pass\n", "exposes :sell_pass, :use_ride" => "exposes :use_ride",
+                "  class Sell < Pinky::Flow\n    part OpenTill\n    part Passes::SellPass\n  end\n" => "", "exposes :sell, :ride" => "exposes :ride" }
+    mall = exports("Passes::Pass", "Desk::Till", "Mall::Visit", changes:)
+    desk = File.read(path("spec/Desk.tla"))
+
+    refute_match(/^(?!Passes_)\w+\(.*about_id/, desk, "Desk has no call of its own with a plain id")
+    assert_match(/^  OtherKinds <- TillIds \\cup TillIds_elsewhere \\cup OtherKinds,$/, desk)
+    assert_match(/^Desk == INSTANCE Desk WITH .*?^  OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds,$/m, mall.tla)
+    assert_nil check(mall, steps: 3)
+    # The same, with Desk given only the OtherKinds of Mall, without the visits.
+    wrong = mall.tla.sub("OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds", "OtherKinds <- OtherKinds")
+    refute_equal mall.tla, wrong
+    read = TLA::Reader.new(real_java, sany: TLA::SANY.new(real_java, tools: tools(real_java))).read(write("spec/Mall.tla", wrong))
+
+    assert_no_answer(%r{spec/Mall\.tla:\d+: Desk is given OtherKinds for OtherKinds, and the ids that it has no name for are VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds}) do
+      TLA::Connection.new(read, app(APP, changes)).check(path("spec"))
+    end
+  end
+
   # A mistake in the code of Passes, or made by hand in its spec, reaches the spec that uses it.
   def test_a_mistake_in_the_other_spec_is_found_here
     real_java
