@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# check-examples.rb CLONE WORK: runs Pinky's example apps (examples/) for check-pr.sh, as RFC 0005 and RFC 0009 ask.
-# CLONE is a clone where `main` is the current main and HEAD is the PR merged into it. WORK is an empty folder for the runs.
+# check-examples.rb CLONE BASE WORK: runs Pinky's example apps (examples/) for check-pr.sh, as RFC 0005 and RFC 0009 ask.
+# CLONE is a clone whose HEAD is the PR merged into main, and BASE is the commit of main. WORK is an empty folder for the runs.
 # Each example of main runs twice, as it is on main: with main's libraries, then with the PR's. The second run starts from
 # the contracts of the first, as an app does when it upgrades, and `pnk diff` compares the two. A breaking or weakening
 # change fails, unless an accepted RFC on main lists it under Contract changes or Rule changes: its line as pnk diff prints
@@ -13,8 +13,9 @@
 require "fileutils"
 require "json"
 
-CLONE, WORK = ARGV.map { |path| File.realpath(path) }
-abort "usage: check-examples.rb CLONE WORK" unless CLONE && WORK && ARGV.size == 2
+abort "usage: check-examples.rb CLONE BASE WORK" unless ARGV.size == 3
+CLONE, WORK = ARGV.values_at(0, 2).map { |path| File.realpath(path) }
+BASE = ARGV.fetch(1)
 LIMIT = Integer(ENV.fetch("EXAMPLE_LIMIT", "600"))
 $stdout.sync = true
 
@@ -30,12 +31,12 @@ def tree(name, ref, paths = [])
   dir
 end
 
-ours = examples("main")
+ours = examples(BASE)
 theirs = examples("HEAD") - ours
-main = tree("main", "main")
+main = tree("main", BASE)
 pr = tree("pr", "HEAD")
 FileUtils.rm_rf(File.join(pr, "examples"))
-tree("pr", "main", ["examples"]) if ours.any?
+tree("pr", BASE, ["examples"]) if ours.any?
 tree("pr", "HEAD", theirs.map { |name| "examples/#{name}" }) if theirs.any?
 
 HOOK = File.join(WORK, "loaded.rb")
@@ -81,21 +82,23 @@ end
 failed = []
 timings = []
 (ours + theirs).each do |name|
-  log = File.join(WORK, "#{name}.log")
+  log = ->(step) { File.join(WORK, "#{name}-#{step}.log") }
   said = ->(text) { puts "#{name}: #{text}" }
-  fail = lambda do |why|
+  # A failed pnk check also gives the titles of its problems, which say what to read in its log.
+  fail = lambda do |why, step|
     failed << name
-    said.("FAILED: #{why}. Log: #{log}")
+    said.("FAILED: #{why}. Log: #{log.(step)}")
+    File.foreach(log.(step)).grep(/^Problem \d+\. /).first(3).each { |line| said.("  #{line.chomp}") } if step.end_with?("check")
   end
   after = File.join(pr, "examples", name)
   if ours.include?(name)
     before = File.join(main, "examples", name)
-    code, = run(before, log, "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
-    next fail.("bundle install with main's libraries exited #{code}") unless code.zero?
+    code, = run(before, log.("main-install"), "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
+    next fail.("bundle install with main's libraries exited #{code}", "main-install") unless code.zero?
 
-    code, took = run(before, log, "bundle", "exec", "pnk", "check")
+    code, took = run(before, log.("main-check"), "bundle", "exec", "pnk", "check")
     timings << "#{name} #{took} s on main"
-    next fail.("pnk check with main's libraries exited #{code} after #{took} s, so there is nothing to compare with") unless code.zero?
+    next fail.("pnk check with main's libraries exited #{code} after #{took} s, so there is nothing to compare with", "main-check") unless code.zero?
 
     # The contracts of main, committed where pnk diff finds them.
     FileUtils.cp_r(File.join(before, "contracts"), after)
@@ -104,29 +107,29 @@ timings = []
     git.("add", "contracts")
     git.("commit", "-q", "-m", "main's contracts")
   end
-  code, = run(after, log, "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
-  next fail.("bundle install with the PR's libraries exited #{code}") unless code.zero?
+  code, = run(after, log.("install"), "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
+  next fail.("bundle install with the PR's libraries exited #{code}", "install") unless code.zero?
 
   checked = File.join(WORK, "#{name}-check.loaded")
-  code, took = run(after, log, "bundle", "exec", "pnk", "check", loaded: checked)
+  code, took = run(after, log.("check"), "bundle", "exec", "pnk", "check", loaded: checked)
   timings << "#{name} #{took} s with the PR"
-  next fail.("pnk check with the PR's libraries exited #{code} after #{took} s") unless code.zero?
-  next fail.("in pnk check, #{foreign(checked, pr)}") if foreign(checked, pr)
+  next fail.("pnk check with the PR's libraries exited #{code} after #{took} s", "check") unless code.zero?
+  next fail.("in pnk check, #{foreign(checked, pr)}", "check") if foreign(checked, pr)
 
   tested = File.join(WORK, "#{name}-test.loaded")
-  code, tests = run(after, log, "bundle", "exec", "rake", "test", loaded: tested)
-  next fail.("rake test with the PR's libraries exited #{code} after #{tests} s") unless code.zero?
-  next fail.("in rake test, #{foreign(tested, pr)}") if foreign(tested, pr)
+  code, tests = run(after, log.("test"), "bundle", "exec", "rake", "test", loaded: tested)
+  next fail.("rake test with the PR's libraries exited #{code} after #{tests} s", "test") unless code.zero?
+  next fail.("in rake test, #{foreign(tested, pr)}", "test") if foreign(tested, pr)
 
   unless ours.include?(name)
     said.("pnk check passed in #{took} s and rake test in #{tests} s, with the PR's libraries. It is new, so nothing is compared.")
     next
   end
+  code, = run(after, log.("diff"), "bundle", "exec", "pnk", "diff", "HEAD")
   diffed = File.join(WORK, "#{name}-diff.json")
-  code, = run(after, diffed, "bundle", "exec", "pnk", "diff", "HEAD", "--json")
-  File.write(log, File.read(diffed), mode: "a")
+  json, = run(after, diffed, "bundle", "exec", "pnk", "diff", "HEAD", "--json")
   document = JSON.parse(File.read(diffed).lines.last.to_s) rescue nil
-  next fail.("pnk diff exited #{code} and gave no document") unless document && [0, 1].include?(code)
+  next fail.("pnk diff exited #{code}, and #{json} with --json", "diff") unless document && [0, 1].include?(code) && code == json
 
   weaker = document.fetch("changes").select { |change| %w[breaking weakening].include?(change.fetch("kind")) }
   unlisted = weaker.reject { |change| listed(change) }
@@ -135,7 +138,7 @@ timings = []
   end
   others = document.fetch("changes").size - weaker.size
   summary = "#{weaker.size} breaking or weaker, #{others} other #{others == 1 ? "change" : "changes"}"
-  next fail.("pnk diff found #{unlisted.size} breaking or weaker #{unlisted.size == 1 ? "change" : "changes"} that no accepted RFC lists (#{summary})") if unlisted.any?
+  next fail.("pnk diff found #{unlisted.size} breaking or weaker #{unlisted.size == 1 ? "change" : "changes"} that no accepted RFC lists (#{summary})", "diff") if unlisted.any?
 
   said.("pnk check passed in #{took} s and rake test in #{tests} s, with the PR's libraries, which it loaded. pnk diff with main's contracts: #{summary}.")
 end
