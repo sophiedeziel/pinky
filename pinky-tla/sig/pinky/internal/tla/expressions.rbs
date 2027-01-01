@@ -50,6 +50,8 @@ module Pinky
         def field: (XML node) -> Spec::Expression
         def except: (XML node) -> Spec::Expression
         def always: (XML node) -> Spec::Expression
+        def eventually: (XML node) -> Spec::Expression
+        def operator?: (XML node, String name) -> bool
         def parameter: (XML node, XML place) -> String
       end
     end

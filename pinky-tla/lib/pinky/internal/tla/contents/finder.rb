@@ -208,6 +208,8 @@ module Pinky
 
           def claims?(expression, scope)
             parts = expression.parts
+            return parts.all? { |one| state?(one, scope) } if CLAIMS.include?(expression.form)
+
             case expression.form
             when :operator then and?(expression) && parts.all? { |one| claims?(one, scope) }
             when :all then state?(parts.fetch(0), scope) && claims?(parts.fetch(1), bound(expression, scope))
@@ -215,15 +217,15 @@ module Pinky
             when :call then followed(expression, scope) { |body, inner| claims?(body, inner) }
             when :parameter then scope.given[expression.value.to_s]&.then { |given| claims?(given.expression, given.scope) } || false
             when :always then true
-            when *CLAIMS then parts.all? { |one| state?(one, scope) }
             else false
             end
           end
 
           # About one state: no ', no UNCHANGED and no temporal operator, in it or in what it calls.
           def state?(expression, scope)
+            return false if NOT_STATE.include?(expression.form)
+
             case expression.form
-            when *NOT_STATE then false
             when :let then state?(expression.parts.fetch(0), inside_let(expression, scope))
             when :call then expression.parts.all? { |one| state?(one, scope) } && followed(expression, scope) { |body, inner| state?(body, inner) }
             when :parameter then scope.given[expression.value.to_s]&.then { |given| state?(given.expression, given.scope) } != false
@@ -240,7 +242,7 @@ module Pinky
             name = call.value.to_s
             local = scope.locals[name]
             definition = local || @text.find(scope.unit, name) or return false
-            given = definition.parameters.zip(call.parts).to_h { |parameter, argument| [parameter, Given.new(expression: argument, scope:)] }
+            given = definition.parameters.each_with_index.to_h { |parameter, at| [parameter, Given.new(expression: call.parts.fetch(at), scope:)] }
             yield definition.body, local ? scope.with(given: scope.given.merge(given)) : Scope.new(unit: @text.unit(definition), given:, locals: {})
           end
 
