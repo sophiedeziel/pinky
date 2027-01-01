@@ -310,6 +310,16 @@ No answer: the app's code at app/count.rb:9:in 'block in <class:Count>' ran for 
 Next: make that code end for every value that reaches it.
 ```
 
+**The proof's replays get 10 seconds too.** When Z3 finds values that break a rule, the proof plays them again in
+Ruby, with the whole run that leads there ([#492](https://github.com/sophiedeziel/pinky/issues/492)). Such a replay runs
+every rule, not only the one that was walked, so it can reach code that no walk and no call of the search reached. It is
+stopped in the same way, with the same exit code 2 and no contract:
+
+```text
+No answer: the app's code at app/set.rb:7:in 'Integer#>' ran for more than 10 seconds when the proof played again values that Z3 found, in this run: Counter::Open(), then Counter::Set(count_id: #<Pinky::Id Counter::Count 1>, n: 101). A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value that reaches it.
+```
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
