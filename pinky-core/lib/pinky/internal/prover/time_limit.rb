@@ -38,7 +38,7 @@ module Pinky
         end
 
         # Stops one walk that ran out of time (#175). It isn't an Interrupt, so the app's `rescue Interrupt` doesn't catch it.
-        class Late < Walk::Stopped
+        class LateStop < Walk::Stopped
           include AfterTheHooks
         end
 
@@ -52,11 +52,19 @@ module Pinky
         # The exit code of a check with no answer.
         NO_ANSWER = 2
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
-        private_constant :AfterTheHooks, :Interrupted, :Late, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
+        private_constant :AfterTheHooks, :Interrupted, :LateStop, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
+
+        # A walk that its clock stopped (`stop_walk`): its failure, and where the code was then, each frame a path and a line.
+        Late = Data.define(:failure, :frames)
 
         @interrupted = false
         # The one whose walk has its hooks on, or nil.
         @hearing = nil
+        @stopped = []
+
+        # Every walk that its clock stopped in this process, the first first. What that code changed stays here, so whoever
+        # follows the app's code has no answer after one (Proof.noting_changes). A walk in a child process leaves nothing here.
+        def self.stopped = @stopped
 
         # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
         def self.held = Thread.handle_interrupt(Interrupted => :never) { yield }
@@ -151,7 +159,8 @@ module Pinky
 
             @hooks.each(&:disable)
             wait(GRACE) { !Watch.hearing?(@code) } or held_off
-            @code.raise(Late.new(failure))
+            TimeLimit.stopped << Late.new(failure:, frames: @code.backtrace_locations.to_a.map { |frame| [frame.path.to_s, frame.lineno] })
+            @code.raise(LateStop.new(failure))
             @hooks.each(&:on)
             true
           end

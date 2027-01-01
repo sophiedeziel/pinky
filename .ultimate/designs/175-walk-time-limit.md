@@ -1,7 +1,8 @@
 # #175: a time limit for every walk
 
-**Pick: stop a walk that runs past 10 seconds from a timer thread in the same process. Code that holds the stop off for
-5 more seconds ends the check with "No answer". No fork.**
+**Pick: stop a walk that runs past 10 seconds from a timer thread in the same process. After such a stop the check has
+no answer (exit code 2, no contract), since what the stopped code changed stays in the process. Code that holds the stop
+off for 5 more seconds ends the check at once. No fork.**
 
 ## The fault
 
@@ -53,16 +54,24 @@ that the prover can't follow, so the rule isn't proved and the check goes on.
 
 ## Decisions
 
-1. **Steady or unsteady.** A walk stopped by the clock depends on how busy the machine is. But a real walk takes at most
-   0.17 s, and marking it unsteady would say "No level in this report can be trusted" for the whole app. So the stop is a
-   steady one, like "it branches more than 200 times". Its reason names the time.
+1. **No answer after a stop (round 2 of the review).** The stopped code may have changed a global or a table, and the
+   walks and searches after it start from that. In the review, a walk set `$off = true` and was stopped, and another
+   module's rule then read proved although the app breaks it (#398's shape, in walks). So once any walk in the check's
+   own process was stopped by its clock, the check has no answer: every rule reads as checked at runtime only, no
+   contract is written, and the report names the rule whose walk was stopped, with a `Next:` line. It works as a file read
+   during the check does (`Proof.noting_changes`). A break that the search found still stays.
+   - Why not a fork instead: a real walk takes at most 0.17 s, so a walk stopped at 10 s is code that never ends, not a busy
+     machine, and the person has to change that code anyway. A fork for each exploration costs about 19% on storefront, and
+     its paths don't pass through Marshal (option A). A fork for only the walk that gets stopped isn't possible: nobody
+     knows beforehand which one it is.
+   - A walk stopped in a child process (a call with a time limit, #441) leaves nothing behind, so it doesn't count.
 2. **The search.** A rule, guard or `decide` that loops for **real** values also hangs `pnk check`, in the search
    (`Transition#play`, seen on `main`). That is not a walk, so it is left out here: a new issue.
 
 ## What people see
 
-For the issue's rule, the rule is `searched`, not `proved`, and the report says where Pinky stopped following the code
-and why. The check takes about 10 s more for each walk that loops: 40 s in all for the issue's rule in a small app, where the
+For the issue's rule, the check ends with exit code 2 and no answer: "No level in this report can be trusted: the code
+of "the note is numbered" at app.rb:9 ran for more than 10 seconds in a walk, …", then a `Next:` line. The check takes about 10 s more for each walk that loops: 40 s in all for the issue's rule in a small app, where the
 twin that ends takes 0.2 s. With `rescue Exception` the check ends with "No answer" and exit code 2 after 15 s.
 
 ## Measured

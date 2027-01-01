@@ -12,8 +12,15 @@ module Pinky
           def initialize: () -> void
         end
 
-        class Late < Walk::Stopped
+        class LateStop < Walk::Stopped
           include AfterTheHooks
+        end
+
+        class Late < Data
+          attr_reader failure: NoTranslation
+          attr_reader frames: Array[[String, Integer]]
+
+          def self.new: (failure: NoTranslation, frames: Array[[String, Integer]]) -> instance
         end
 
         FIRST_PAUSE: Float
@@ -29,6 +36,9 @@ module Pinky
 
         self.@interrupted: bool
         self.@hearing: TimeLimit?
+        self.@stopped: Array[Late]
+
+        def self.stopped: () -> Array[Late]
 
         def self.held: [T] () { () -> T } -> T
         def self.held_while_stopping: () -> nil
