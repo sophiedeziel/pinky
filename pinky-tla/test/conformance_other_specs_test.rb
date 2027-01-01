@@ -77,6 +77,9 @@ class ConformanceOtherSpecsTest < Minitest::Test
     assert_equal %w[Ride Sell], found[:agrees].select { |one| one[:what] == :parts }.map { |one| one[:name] }.sort
     assert_empty found[:declared].reject { |one| one[:reason].start_with?("its parts are the same, in the same order.") }
     refute(found[:rows].any? { |row| row[:unit] == "Passes" }, "Passes compares its own rules")
+    sell = found[:rows].find { |row| row[:name] == "Sell" && !row.key?(:unit) }
+    assert_equal ["each part gets what the code gives it", "its part Passes!SellPass is another spec's, which compares it", "its part OpenTill is done"], sell[:reasons],
+                 "what SellPass_after leaves open, its name, is any value"
   end
 
   # A rule of Desk itself about holders would hold here for any app: it is refused, by name.
