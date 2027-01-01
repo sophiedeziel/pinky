@@ -40,6 +40,18 @@ module Pinky
             def create(kind, events) = (@fresh.shift || raise(ArgumentError, "no id left for #{kind}")).tap { |id| append(id, events) }
           end
 
+          # The sets of ids of each aggregate, which only say whether they have an id: any of its kind, and one in no record elsewhere.
+          def self.constants(root, kinds)
+            kinds.each_value.compact.uniq.flat_map do |kind|
+              name = "#{Connection.owned(kind).home == root.name ? "" : "#{Connection.owned(kind).home}_"}#{Export::Names.short(kind)}Ids"
+              missing = Run.missing(kind)
+              [[name, only { |id| id.is_a?(Id) && id.kind == kind && id != missing }], ["#{name}_elsewhere", only { |id| id == missing }]]
+            end.to_h
+          end
+
+          def self.only(&) = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }, &)
+          private_class_method :only
+
           # `kinds` has the aggregate of each variable of the spec, and `starts` the aggregates that the module's start states have records of.
           def initialize(spec, kinds, flow, definition, tries, starts: kinds.values.compact.uniq)
             @root = spec.root
@@ -49,7 +61,7 @@ module Pinky
             @tries = tries
             @starts = starts
             @text = Contents::Text.new(spec)
-            @evaluator = Evaluator.new(spec, constants: ids)
+            @evaluator = Evaluator.new(spec, constants: Whole.constants(@root, kinds))
             @run = FlowRun.new(flow)
           end
 
@@ -81,17 +93,6 @@ module Pinky
           private
 
           def open(reason) = Call::Result.new(status: :open, reasons: [reason], notes: [], paths: 0)
-
-          # The sets of ids of each aggregate, which only say whether they have an id: any of its kind, and one in no record elsewhere.
-          def ids
-            @kinds.each_value.compact.uniq.flat_map do |kind|
-              name = "#{Connection.owned(kind).home == @root.name ? "" : "#{Connection.owned(kind).home}_"}#{Export::Names.short(kind)}Ids"
-              missing = Run.missing(kind)
-              [[name, only { |id| id.is_a?(Id) && id.kind == kind && id != missing }], ["#{name}_elsewhere", only { |id| id == missing }]]
-            end.to_h
-          end
-
-          def only(&) = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }, &)
 
           # What one real call comes to. Whatever the code raises is a difference: production raises it too.
           def tried(played)

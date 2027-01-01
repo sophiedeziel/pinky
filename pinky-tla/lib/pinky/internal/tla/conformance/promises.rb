@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "ensures"
+require_relative "environment"
 
 module Pinky
   module Internal
@@ -14,11 +15,12 @@ module Pinky
           # Pinky works out. With `tries` (Tries), what the prover can't follow is compared by real calls. Without them, it is open. Without `reader`,
           # the Reader that read the spec, half of another module's flow is refused too.
           def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
-            Connection.new(spec, modules, reader:).asked(folder)
+            connection = Connection.new(spec, modules, reader:)
+            connection.asked(folder)
             steps = Steps.new(spec, solver, tries:)
             asked = [Rules, Ensures].flat_map { |one| one.new(spec, modules, solver, steps).asked }
             steps.follow
-            asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }
+            Environment.resting(spec, asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }, connection.narrower)
           end
         end
       end

@@ -1,0 +1,338 @@
+# frozen_string_literal: true
+
+require_relative "calls"
+require_relative "code"
+require_relative "said"
+require_relative "tries"
+require_relative "whole"
+
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        # What `Environment` says of the other modules of the app, compared with their code (RFC 0016, "Exporting a slice"). A call of
+        # another module that the spec writes out, or half of a flow, has the row of a flow (Parts). These are the others:
+        #
+        # - `Neighbours_change` as the export writes it, by reading: no call of another module that writes its records changes anything
+        #   else of the spec (Connection), and each record that they leave keeps the rules of its aggregate, at the level of that module's own
+        #   check. Its …_rules are held against the records that the code's rules allow, from the states of the module. No call is played.
+        # - A narrower one (Connection#narrower), by real calls of each of those, from the same states: each step that the code takes has to
+        #   be one that it allows.
+        # - The variables in `Outside`, which Pinky has no concept for: only TLC checks them.
+        #
+        #   TLA::Conformance::Environment.of(spec, modules, folder: "spec", tries:) # a Calls::Row for each
+        class Environment
+          NAME = "Neighbours_change"
+          UNCONFIRMED = "It is unconfirmed: the code may be wrong there, or a requirement is missing that says no run gets there."
+          private_constant :NAME, :UNCONFIRMED
+
+          # Raises NoAnswer as Connection does. Without `tries` (Tries), nothing is held against the code's records, so the row is open.
+          def self.of(spec, modules, folder:, tries: nil, reader: nil)
+            connection = Connection.new(spec, modules, reader:)
+            connection.asked(folder)
+            new(spec, modules, connection.halves.map { |named| "#{named.home}_#{named.name}" }, connection.narrower, tries).rows
+          end
+
+          # The rows of rules that only TLC checks, where they read what a narrower Neighbours_change changes: TLC's answer rests on it, so
+          # none of them is established by conformance (RFC 0016, "Exporting a slice"). Its own row says whether it was compared.
+          def self.resting(spec, rows, narrower)
+            text = Contents::Text.new(spec)
+            changed = text.find(spec.root, NAME)&.then { |one| text.nodes(one).filter_map { |node| node.value.to_s if node.form == :primed } } || []
+            return rows if narrower.empty? || changed.empty?
+
+            rows.map do |row|
+              definition = text.definitions.find { |one| one.name == row.name && text.unit(one).name == row.unit } if row.status == :design_only
+              read = definition ? text.reach([definition]).flat_map { |one| text.nodes(one) }.filter_map { |node| node.value.to_s if node.form == :variable } : []
+              next row unless read.intersect?(changed)
+
+              row.with(reasons: [*row.reasons, "it isn't established: TLC checks it with #{NAME}, which is narrower than what the export writes, and only the row of #{NAME} says whether the other modules' code keeps to it"])
+            end
+          end
+
+          # `halves` are the calls of other modules that the spec writes out by name, and `narrower` says where Neighbours_change is narrower
+          # than what the export writes.
+          def initialize(spec, modules, halves, narrower, tries)
+            @modules = modules
+            @halves = halves
+            @narrower = narrower
+            @tries = tries
+            @code = Code.new(spec, modules)
+            @opened = opened(spec)
+            @text = Contents::Text.new(@opened)
+            @root = @opened.root
+            @evaluator = Evaluator.new(@opened, constants: constants)
+          end
+
+          def rows = [neighbours, outside].compact
+
+          private
+
+          def row(status, reasons, notes, line, run: nil) = Calls::Row.new(name: NAME, status:, reasons:, notes:, line:, paths: 0, run:)
+
+          # NotFollowed("where", value) is its value: TLC reads it so, and a rule that nobody has written yet is TRUE.
+          def opened(spec)
+            spec.with(modules: spec.modules.transform_values { |unit| unit.with(definitions: unit.definitions.map { |one| one.with(body: open(one.body)) }) })
+          end
+
+          def open(expression)
+            return open(expression.parts.fetch(1)) if %i[operator call].include?(expression.form) && expression.value == "NotFollowed" && expression.parts.size == 2
+
+            expression.with(parts: expression.parts.map { |part| open(part) }, definitions: expression.definitions.map { |one| one.with(body: open(one.body)) })
+          end
+
+          def outside
+            names = @code.outside
+            return if names.empty?
+
+            line = @text.find(@root, "Outside")&.line || 1
+            reason = "#{names.join(", ")} #{names.one? ? "stands" : "stand"} for what is outside the app, and Pinky has no concept for it: only TLC checks what Environment says of #{names.one? ? "it" : "them"} (RFC 0016)"
+            Calls::Row.new(name: "Outside", status: :design_only, reasons: [reason], notes: [], line:, paths: 0)
+          end
+
+          def neighbours
+            definition = @text.find(@root, NAME) or return
+            @body = body(definition.body)
+            @bound = bound(definition.body)
+            @effects = effects
+            kinds = @effects.keys.filter_map { |variable| @code.kinds[variable] }
+            records = kinds.map { |kind| Export::Names.short(kind) }.join(" and ")
+            writers = writers(kinds)
+            return row(:done, [], ["no call of another module writes a #{records}, so the code does nothing that it leaves out"], definition.line) if writers.empty?
+
+            @starts = [*@code.held, *writers.flat_map { |one| one < Pinky::Flow ? one.parts.map { |part| part.operation.aggregate } : [one.aggregate] }].uniq
+            named = writers.map { |one| Export::Names.short(one) }
+            more = writers.filter_map { |one| (@code.written(one) & @code.held - kinds).then { |also| "#{Export::Names.short(one)} also changes #{also.map { |kind| Export::Names.short(kind) }.join(" and ")}, which Neighbours_change leaves as it is" if also.any? } }
+            return row(:open, more, [], definition.line) if more.any?
+
+            said = "the calls of other modules that write these records are #{[named[0...-1].join(", "), named.last].reject(&:empty?).join(" and ")}"
+            return narrower(definition, writers, said) if @narrower.any?
+
+            tries = @tries or return row(:open, ["its …_rules are held against the records that the code's rules allow, from the states of the app's search, and none were given"], [], definition.line)
+            differs, agrees = rules(tries)
+            return row(:open, differs, [], definition.line) if differs.any?
+
+            levels = kinds.flat_map(&:invariants).map { |rule| rule.sentence.inspect }
+            notes = ["by reading: #{said}, and none of them changes anything else that the spec has. No call was played",
+                     "each record that they leave keeps the rules of its aggregate, no better than the level that their own module's check gives them#{": #{levels.join(", ")}" if levels.any?}",
+                     *agrees]
+            row(:searched, [], notes, definition.line)
+          end
+
+          # The calls of other modules that anyone may make and that write these records, except those that the spec writes out.
+          def writers(kinds)
+            others = @modules.reject { |mod| Connection.written(mod) == @root.name }
+            # escape: a module says what a name stands for in a private method, as its calls do.
+            calls = others.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
+            calls.select { |one| (one < Pinky::Operation || one < Pinky::Flow) && @code.written(one).intersect?(kinds) && !@halves.include?(@code.called(one)) }
+          end
+
+          # Each …_rules of Neighbours_change, held against every record of its aggregate in the states of the module, which keep the
+          # code's rules: what differs, then how far each one that agrees was held.
+          def rules(tries)
+            all = tries.starts_of(@starts).flat_map { |start| start.system.to_a }.uniq
+            said = @body.filter_map do |condition|
+              inner = condition.form == :all ? condition.parts.fetch(1) : condition
+              record = inner.parts.first if inner.form == :call && inner.value.to_s.end_with?("_rules") && inner.parts.size == 1
+              new = record && (record.form == :apply ? record.parts.first : record)
+              variable = @effects.find { |_, (made, one)| new&.form == :parameter && [made, one].include?(new.value) }&.first or next
+              kind = @code.kinds[variable] or next
+              mine = all.select { |id, _| id.kind == kind }.map(&:last).uniq
+              next [false, "no record of #{Export::Names.short(kind)} was reached or made from the code's rules, so #{inner.value} wasn't compared with them"] if mine.empty?
+
+              broken = mine.find { |state| !truth(inner.with(parts: [made(:parameter, "record")]), { "record" => Said.record(state) }) }
+              next [false, "#{inner.value} refuses a #{Export::Names.short(kind)} that the rules of #{kind} allow: #{described(broken)}"] if broken
+
+              [true, "#{inner.value} allows each of the #{Levels.grouped(mine.size)} records of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
+            end
+            said.partition { |agrees, _| !agrees }.map { |found| found.map(&:last) }
+          rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
+            [[Said.outcome(Prover::Raised.new(e, nil))], []]
+          end
+
+          # Real calls of each writer from the states of the module: the state before and after each one that the code accepts.
+          def narrower(definition, writers, said)
+            narrower = "it is narrower than what the export writes: it #{@narrower.join("; it ")}"
+            tries = @tries or return row(:open, ["#{narrower}. Only real calls of the other modules can compare it, and none were given"], [], definition.line)
+
+            differs, = rules(tries)
+            # escape: an empty hash doesn't say what it will hold.
+            broken = {} #: Hash[String, Tries::Played]
+            accepted = 0
+            bounds = Proof::Ending.refused do
+              writers.map do |called|
+                tries.each_call(called, @starts) do |played|
+                  after = played(called, played) or next
+                  accepted += 1
+                  what = allows(played.start.system, after) or next
+                  what = "#{Export::Names.short(called)} #{what}"
+                  broken[what] = played if !broken.key?(what) || (played.run && !broken.fetch(what).run)
+                end
+              end
+            end
+            reasons = [*differs, *broken.map { |what, played| played.run ? what : "#{what}, from a state made from the rules that no known run reaches: #{Said.system(played.start.system)}, with #{Said.input(played.values, played.start.system)}. #{UNCONFIRMED}" }]
+            return row(:open, reasons, [narrower], definition.line, run: broken.values.filter_map(&:run).first) if reasons.any?
+            return row(:open, ["#{narrower}, and none of the calls of the other modules got through, so nothing was compared"], [], definition.line) if accepted.zero?
+
+            tried = bounds.sum(&:tried)
+            calls = bounds.sum(&:calls)
+            row(:searched, [], [narrower, "#{said}: #{Levels.grouped(tried)} of #{Levels.grouped(calls)} of their calls tried, and each step that the code took is one that it allows"], definition.line)
+          rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
+            row(:open, [Said.outcome(Prover::Raised.new(e, nil))], [narrower], definition.line)
+          rescue Evaluator::Unfollowed => e
+            row(:open, ["Pinky can't work out what Neighbours_change says of a real step: it asks for #{e.message}"], [narrower], definition.line)
+          end
+
+          # What the body says once each \E is taken away, one condition at a time.
+          def body(expression)
+            expression = expression.parts.fetch(1) while expression.form == :exists
+            expression.form == :operator && expression.value == "/\\" ? expression.parts : [expression]
+          end
+
+          # The sets that each name of an \E takes its value from.
+          def bound(expression)
+            # escape: an empty hash doesn't say what it will hold.
+            found = {} #: Hash[String, Spec::Expression]
+            while expression.form == :exists
+              found[expression.value.to_s] = expression.parts.fetch(0)
+              expression = expression.parts.fetch(1)
+            end
+            found
+          end
+
+          # For each variable that it changes, the names of what it is changed with: `x' = new @@ x`, with the ids that `new` is for, or
+          # `x' = (id :> record) @@ x`. Connection has refused any other form.
+          def effects
+            @body.filter_map do |one|
+              next unless one.form == :operator && one.value == "=" && one.parts.first&.form == :primed
+
+              variable = one.parts.fetch(0).value.to_s
+              new = one.parts.fetch(1).parts.fetch(0)
+              next [variable, [nil, new.value.to_s]] if new.form == :parameter
+
+              id, record = new.parts
+              [variable, [id&.value.to_s, record&.value.to_s]]
+            end.to_h
+          end
+
+          # Why the step from `before` to `after` is none that Neighbours_change allows, or nil when it is one.
+          def allows(before, after)
+            was = stores(before)
+            now = stores(after)
+            return if was.all? { |name, store| Evaluator::Values.same?(store, now.fetch(name)) }
+
+            given = {} #: Hash[String, Evaluator::Values::value]
+            @effects.each do |variable, (id, record)|
+              old = records(before, variable)
+              new = records(after, variable)
+              gone = old.keys - new.keys
+              return "removes a record of #{variable}, and Neighbours_change never does" if gone.any?
+
+              changed = new.reject { |key, state| old[key] == state }
+              if id
+                return "changes #{changed.size} records of #{variable} at once, and Neighbours_change changes one at a time" if changed.size > 1
+
+                key, state = changed.first || old.first || (return "changes no record of #{variable}, and Neighbours_change always changes one")
+                given[id] = key
+                given[record.to_s] = Said.record(state)
+              else
+                made = Evaluator::Values::Function.new(changed.transform_values { |state| Said.record(state) })
+                ids = @bound.fetch(record.to_s).then { |set| set.form == :functions ? set.parts.fetch(0) : nil }
+                given[ids.value.to_s] = Evaluator::Values::Group.of(changed.keys) if ids&.form == :parameter
+                given[record.to_s] = made
+              end
+            end
+            outside = @bound.filter_map { |name, set| member(set, given.fetch(name), records_of(name)) if given.key?(name) }.first
+            return outside if outside
+
+            broken = @body.find { |one| !effect?(one) && !truth(one, given, before: was, after: now) }
+            return unless broken
+
+            changed = was.keys.reject { |name| @effects.key?(name) || Evaluator::Values.same?(was.fetch(name), now.fetch(name)) }
+            return "changes #{changed.join(" and ")}, which Neighbours_change leaves as it is" if broken.form == :unchanged && changed.any?
+
+            "breaks what Neighbours_change says at line #{broken.line}"
+          end
+
+          # The variable whose new records a name of an \E stands for.
+          def records_of(name) = @effects.find { |_, names| names.include?(name) }&.first.to_s
+
+          def effect?(one) = one.form == :operator && one.value == "=" && one.parts.first&.form == :primed && @effects.key?(one.parts.fetch(0).value.to_s)
+
+          # Why a value of an \E isn't in its set, or nil. Only a set that is written out is asked: one from a constant has the values that TLC
+          # tries, and those never say what is allowed. Ids are of their kind, as the code makes them.
+          def member(set, value, variable)
+            records = set.form == :functions ? Evaluator::Values.function(value).values : [value]
+            set = set.parts.fetch(1) if set.form == :functions
+            set = @text.find(@root, set.value.to_s)&.body || break while set.form == :call && set.parts.empty?
+            return unless set.form == :record_set
+
+            fields = set.value.is_a?(Array) ? set.value : []
+            fields.zip(set.parts).each do |field, values|
+              next if values.nil? || written(values).any? { |one| one.form == :constant }
+
+              allowed = Evaluator::Values.group(@evaluator.evaluate(values))
+              wrong = records.find { |one| !allowed.has?(Evaluator::Values.function(one).at(field)) }
+              return "leaves a record of #{variable} whose #{field} is #{Evaluator::Values.function(wrong).at(field).inspect}, and Neighbours_change allows none such" if wrong
+            end
+            nil
+          end
+
+          def written(expression) = [expression, *expression.parts.flat_map { |part| written(part) }]
+
+          def truth(expression, given, before: {}, after: {}) = Evaluator::Values.truth(@evaluator.evaluate(expression, before:, after:, given:))
+
+          # Every variable of the spec, with every record of its aggregate: a start is the whole store.
+          def stores(system)
+            @root.variables.keys.to_h { |name| [name, Evaluator::Values::Function.new(records(system, name).transform_values { |state| Said.record(state) })] }
+          end
+
+          def records(system, variable)
+            kind = @code.kinds[variable]
+            kind ? system.select { |id, _| id.kind == kind } : {}
+          end
+
+          # What the code does from a start: the records after, or nil when it refuses or raises. A call that raises keeps nothing.
+          def played(called, played)
+            system = played.start.system
+            kept = Whole::Kept.new(system, fresh(called, system).values)
+            done = Current.judging { called < Pinky::Flow ? flow(called, kept, played.values) : operation(called, kept, played.values) }
+            kept.states if done
+          rescue Violation, Run::Failure
+            nil
+          end
+
+          def flow(called, kept, values)
+            flow = called #: singleton(Pinky::Flow)
+            input = flow.plan.input.judge(values)
+            !input.is_a?(Refusal) && FlowRun.new(flow).play(kept, input).is_a?(FlowRun::Accepted)
+          end
+
+          def operation(called, kept, values)
+            attempt = Attempt.new(called)
+            judged = attempt.judge(values)
+            return false if judged.is_a?(Refusal)
+
+            id, input = judged
+            !attempt.run(kept, id, input).is_a?(Refusal)
+          end
+
+          # The id that each part that creates makes, as a store would count them.
+          def fresh(called, system)
+            operations = called < Pinky::Flow ? called.parts.map { |part| [part.id_name, part.operation] } : [[called.id_name, called]]
+            operations.select { |_, one| one.verb == :creates }.each_with_index.to_h { |(name, one), at| [name, Run.made(one.aggregate, system.size + at + 1)] }
+          end
+
+          # The sets of ids of each aggregate, and the ids of every other kind.
+          def constants
+            kinds = @code.kinds.values.compact.uniq
+            others = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }) { |id| id.is_a?(Id) && !kinds.include?(id.kind) }
+            { **Whole.constants(@root, @code.kinds), Connection::Links::OTHERS => others }
+          end
+
+          def described(state) = state ? Said.record(state).pairs.map { |name, value| "#{name} #{value.inspect}" }.join(", ") : "no record"
+          def made(form, value) = Spec::Expression.new(form:, value:, parts: [], definitions: [], line: 0)
+        end
+      end
+    end
+  end
+end
