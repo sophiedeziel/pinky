@@ -1,6 +1,6 @@
 # #175: a time limit for every walk
 
-**Pick: stop a walk that runs past 5 seconds from a timer thread in the same process. Code that holds the stop off for
+**Pick: stop a walk that runs past 10 seconds from a timer thread in the same process. Code that holds the stop off for
 5 more seconds ends the check with "No answer". No fork.**
 
 ## The fault
@@ -23,7 +23,9 @@ four checks ran at the same time, so the times are high.
 | storefront | 905 | 37,003 | 0.167 s |
 | printfarm | 95 | 2,102 | 0.091 s |
 
-So a limit of 5 s for one walk is 30 times the longest real one.
+So a limit of 10 s for one walk is 60 times the longest real one. It is 10 s and not 5 s because the stop can land in
+the code's own `ensure`, and code that works for more than 5 s before it waits must keep its cleanup (`Watch::LONGEST_WAIT`,
+`test_a_cleanup_after_slow_code_is_not_cut`).
 
 ## Options
 
@@ -38,8 +40,8 @@ So a limit of 5 s for one walk is 30 times the longest real one.
 **B. A step count on walks.** It counts nothing in `loop { }` or `while true; end`: they make no call that a hook sees.
 A `:line` or `:b_call` hook on every walk would see the first, not the second, and would slow every walk.
 
-**C. A timer thread for each exploration (the pick).** It sleeps until the running walk is 5 s old. Then it notes the
-walk's failure, "it ran for more than 5 seconds", and raises `Walk::Stopped` in the walk's thread, in the same way that
+**C. A timer thread for each exploration (the pick).** It sleeps until the running walk is 10 s old. Then it notes the
+walk's failure, "it ran for more than 10 seconds", and raises `Walk::Stopped` in the walk's thread, in the same way that
 Ctrl-C stops a walk (hooks off, wait until the code is out of them, raise, hooks on: #220, #312). The walk ends like one
 that the prover can't follow, so the rule isn't proved and the check goes on.
 - `rescue Interrupt` doesn't catch it, since `Walk::Stopped` isn't an Interrupt. After the stop every question to an
@@ -60,4 +62,11 @@ that the prover can't follow, so the rule isn't proved and the check goes on.
 ## What people see
 
 For the issue's rule, the rule is `searched`, not `proved`, and the report says where Pinky stopped following the code
-and why. The check takes about 5 s more for each walk that loops.
+and why. The check takes about 10 s more for each walk that loops: 40 s in all for the issue's rule in a small app, where the
+twin that ends takes 0.2 s. With `rescue Exception` the check ends with "No answer" and exit code 2 after 15 s.
+
+## Risks
+
+- The stop can land in the code's `ensure`, and cut it short: a Mutex of the app may stay locked. Only code that ran for
+  10 s in one walk meets it, and it used to hang the check.
+- Ruby's own `Timeout` has the same limit. Only a child process avoids it (option A).

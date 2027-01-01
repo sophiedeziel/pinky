@@ -466,6 +466,25 @@ class ExplorationTest < Minitest::Test
     beside&.kill
   end
 
+  # A loop that calls nothing, and that rescues Interrupt, is stopped by the walk's clock (#175). The other path is still
+  # followed, and code that ends isn't stopped.
+  def test_a_walk_that_never_ends_is_stopped_and_the_others_go_on
+    paths = Exploration.paths(:a) do |a|
+      begin
+        nil while a > 0
+      rescue Interrupt
+        retry
+      end
+      :ended
+    end
+    stopped, ended = paths.partition { |path| path.outcome.is_a?(NoTranslation) }
+
+    assert_equal ["it ran for more than 10 seconds, maybe only for an unknown value"], stopped.map { |path| path.outcome.reason }
+    assert_match(/exploration_test\.rb:\d+/, stopped.first.outcome.location)
+    refute stopped.first.outcome.unsteady
+    assert_equal [Returned.new(:ended)], ended.map(&:outcome)
+  end
+
   # The worker is gone, and the code would wait for ever.
   def test_code_that_waits_for_a_thread_that_ended_is_stopped
     asked = nil

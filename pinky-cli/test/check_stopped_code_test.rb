@@ -193,10 +193,60 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
+  # The rule of #175. A walk gives the revision a value that no real note has, and the rule never ends for it. No call with a
+  # time limit runs it: the prover follows it into the loop (Assumed.gap), so it is the walk that is stopped.
+  NOTES = <<~'RUBY'
+    require "pinky"
+    module Notes
+      extend Pinky::Module
+      exposes :write
+      class Written < Pinky::Event; end
+      class Note < Pinky::Aggregate
+        field :revision, Integer
+        invariant("the note is numbered") do |n|
+          %s if n.revision.to_s != "1"
+          true
+        rescue %s
+          retry
+        end
+        evolve { creates(Written) { |_| new(revision: 1) } }
+      end
+      class Write < Pinky::Operation
+        creates Note
+        emits Written
+        def decide(_input) = [Written.new]
+      end
+    end
+  RUBY
+
+  # The twin ends, and so does the check of the rule that doesn't: the rule is searched, not proved.
+  def test_a_rule_that_never_ends_for_an_unknown_value_is_searched
+    runs = { "loops" => "loop { }", "twin" => "nil" }.transform_values { |code| Thread.new { check_app(format(NOTES, code, "Interrupt")) } }
+
+    runs.each do |kind, running|
+      out, status, = running.value
+
+      refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      assert_match(/^Notes: 1 rule, 1 searched$/, out, kind)
+      refute_predicate status, :signaled?, kind
+    end
+  end
+
+  # It rescues the stop too, and nothing else can end it in the same process: the check ends, with no answer.
+  def test_a_walk_that_rescues_its_stop_ends_the_check
+    out, status, = check_app(format(NOTES, "loop { }", "Exception"))
+
+    assert_equal 2, status&.exitstatus, out
+    assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 5 seconds after Pinky stopped it/, out)
+    assert_match(/^Next: make that code end for every value/, out)
+  end
+
   # What it wrote and how it ended, or nil when it had to be stopped.
-  def check(code, after = "")
+  def check(code, after = "") = check_app(format(APP, code) + after)
+
+  def check_app(app)
     Dir.mktmpdir("pnk-stopped") do |folder|
-      File.write("#{folder}/app.rb", format(APP, code) + after)
+      File.write("#{folder}/app.rb", app)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
       Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
         input.close

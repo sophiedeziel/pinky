@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "walk"
+
 module Pinky
   module Internal
     module Prover
@@ -140,12 +142,12 @@ module Pinky
           end
         end
 
-        # Stops the walk in the code's thread with this failure, while the block says that the walk still runs: false when it
-        # had ended. It waits until the code is out of the hooks, as Ctrl-C does. Code that stays in one for GRACE ends the
-        # check with no answer.
-        def stop_walk(failure)
+        # Stops the walk in the code's thread with the failure that the block notes, or gives false when the block gives nil,
+        # as for a walk that has ended. It waits until the code is out of the hooks, as Ctrl-C does. Code that stays in one for
+        # GRACE ends the check with no answer.
+        def stop_walk
           LOCK.synchronize do
-            next false unless yield
+            failure = yield or next false
 
             @hooks.each(&:disable)
             wait(GRACE) { !Watch.hearing?(@code) } or held_off

@@ -256,17 +256,21 @@ module Pinky
         # code does can end it, such as `loop { }`, which calls nothing. A walk that goes on for GRACE after that ends the check.
         def timed(limit)
           clock = Thread.new { stop_late(limit) }
-          yield
-        ensure
-          clock&.kill&.join
+          begin
+            yield
+          ensure
+            clock.kill.join
+          end
         end
 
         def stop_late(limit)
           loop do
             walk = @walk
-            left = walk ? @late_at - now : WALK_SECONDS
+            next sleep(WALK_SECONDS) unless walk
+
+            left = @late_at - now
             next sleep(left) if left.positive?
-            next unless limit.stop_walk(walk.out_of_time(WALK_SECONDS)) { @walk.equal?(walk) }
+            next unless limit.stop_walk { walk.out_of_time(WALK_SECONDS) if @walk.equal?(walk) }
 
             sleep TimeLimit::GRACE
             limit.held_off if @walk.equal?(walk)
