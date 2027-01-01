@@ -99,6 +99,8 @@ module Pinky
           def note_unprobed: (Spec::Expression atom, Found found) -> void
           def called: (Spec::Expression call, Found found) -> Found?
           def part_checks: (Found found) -> Array[[String, String, String]]
+          def after_of: (Found found, Array[Spec::Expression] atoms, String name, Spec::Expression before, Spec::Expression allowed) -> Spec::Expression
+          def plain: (Spec::Expression expression) -> Spec::Expression
           def part_check: (Found found, Array[Spec::Expression] atoms) { (locals) -> String } -> String
           def parts: (Spec::Expression branch, Spec::Expression inner, Found found) -> void
           def ensure_checks: (Found found) -> Array[[String, String]]

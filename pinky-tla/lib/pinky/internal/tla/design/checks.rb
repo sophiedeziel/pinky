@@ -369,14 +369,17 @@ module Pinky
                 end
 
                 base = atom.value.to_s.delete_suffix("_allowed")
+                # X_keeps(before, after, …) says what the values that the code makes, such as any_name, can be. It belongs to the part.
+                held = [*atoms.first(at + 1), *atoms.drop(at + 1).select { |one| bare(one).form == :call && bare(one).value == "#{base}_keeps" }]
                 after = resolve("#{base}_after", found.unit, found.scope)
                 before = atom.parts.first or next
                 variable = variable_of(before, found)
-                # A read has no X_after, and leaves the state as it was.
-                after_call = after ? made(:call, "#{base}_after", atom.parts, atom.line) : before
+                # A read has no X_after, and leaves the state as it was. Otherwise the state after is the X_after that the action itself writes from
+                # that state: it can take more, such as a value that the code makes, \E any_text \in S.
+                after_call = after ? after_of(found, atoms, "#{base}_after", before, atom) : before
                 if (ensures = resolve("#{base}_ensures", found.unit, found.scope))
                   check_ensures_arity(ensures, after, atom)
-                  all << [part_check(found, atoms.first(at + 1)) do |locals|
+                  all << [part_check(found, held) do |locals|
                     write(made(:call, "#{base}_ensures", [before, after_call, *atom.parts.drop(1)], atom.line), found.scope, locals)
                   end, "#{found.scope.prefix}#{base}_ensures", "#{found.scope.prefix}#{base}"]
                 end
@@ -386,7 +389,7 @@ module Pinky
                 @rules.each do |rule|
                   next unless reads(rule).include?(variable)
 
-                  all << [part_check(found, atoms.first(at + 1)) do |locals|
+                  all << [part_check(found, held) do |locals|
                     "#{state_instance}(#{states.map { |name, state| state.nil? ? name : write(state, found.scope, locals) }.join(", ")})!#{rule}"
                   end, rule, "#{found.scope.prefix}#{base}"]
                 end
@@ -394,6 +397,26 @@ module Pinky
               all
             end
           end
+
+          # The call of X_after from `before` in the action, in a LET or as the next value of a variable; or one with the values of X_allowed,
+          # when the two take the same.
+          def after_of(found, atoms, name, before, allowed)
+            lets, = split(found.definition.body)
+            values = atoms.filter_map { |atom| atom.parts.last if atom.form == :operator && atom.value == "=" && atom.parts.first&.form == :primed }
+            written = [*let_definitions(lets).select { |one| one.parameters.empty? }.map(&:body), *values]
+                      .select { |one| one.form == :call && one.value == name && plain(one.parts.first) == plain(before) }.uniq { |one| plain(one) }
+            return written.first if written.one?
+
+            callee = resolve(name, found.unit, found.scope)
+            return made(:call, name, allowed.parts, allowed.line) if written.empty? && callee && callee.definition.parameters.size == allowed.parts.size
+
+            raise NoAnswer.new("#{File.join(@folder, found.unit.name)}.tla:#{allowed.line}: Pinky can't tell which state #{name} leaves after #{allowed.value}: " \
+                               "#{written.empty? ? "the action never takes it from there, and it takes other values" : "the action takes it twice from there"}.",
+                               "write a LET such as state_1 == #{name}(before, …) in the action, as pnk export tla does.")
+          end
+
+          # An expression without its lines, to compare two.
+          def plain(expression) = expression.with(line: 0, parts: expression.parts.map { |part| plain(part) }, definitions: [])
 
           def part_check(found, atoms) = helper(found) { |locals| "(#{all_of(conditions(atoms, found, locals))}) => (#{yield locals})" }
 
@@ -406,7 +429,7 @@ module Pinky
           end
 
           def check_ensures_arity(ensures, after, atom)
-            return if ensures.definition.parameters.size == atom.parts.size + 1 && (after.nil? || after.definition.parameters.size == atom.parts.size)
+            return if ensures.definition.parameters.size == atom.parts.size + 1
 
             raise NoAnswer.new("#{ensures.unit.name}.tla:#{ensures.definition.line}: #{ensures.definition.name} doesn't take the state before, the state after and the values " \
                                "of #{atom.value}, so Pinky can't check it on each part of a flow.",
