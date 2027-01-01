@@ -568,7 +568,9 @@ class ConnectionTest < Minitest::Test
     # A spec that declares OtherKinds gives it by its name, which leaves out its sailings. SANY doesn't miss it, and the line that is
     # named has it too. Its twin is the line that SANY misses, alone.
     constants = "CONSTANTS SailingIds, Passes_PassIds, OtherKinds"
-    write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds\n====\n")
+    # The second INSTANCE is another one.
+    second = "Before == INSTANCE Passes WITH PassIds <- {}, pass <- <<>>, OtherKinds <- {}"
+    write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds\n#{second}\n====\n")
     message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
 
     assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass, OtherKinds <- SailingIds \\cup OtherKinds\n"
