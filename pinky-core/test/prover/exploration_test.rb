@@ -467,11 +467,13 @@ class ExplorationTest < Minitest::Test
   end
 
   # A loop that calls nothing, and that rescues Interrupt, is stopped by the walk's clock (#175). The other path is still
-  # followed, and code that ends isn't stopped. In a thread, so that a walk that is never stopped fails the test and doesn't
-  # hang it.
+  # followed, and code that ends isn't stopped. In a process of its own, which is ended if the walk never is: nothing else
+  # ends it, since a walk holds off every interrupt.
   def test_a_walk_that_never_ends_is_stopped_and_the_others_go_on
-    walking = Thread.new do
-      Exploration.paths(:a) do |a|
+    script = <<~'RUBY'
+      require "pinky/internal/prover"
+      include Pinky::Internal::Prover
+      paths = Exploration.paths(:a) do |a|
         begin
           nil while a > 0
         rescue Interrupt
@@ -479,16 +481,19 @@ class ExplorationTest < Minitest::Test
         end
         :ended
       end
+      paths.each { |path| p(path.outcome.is_a?(NoTranslation) ? path.outcome.to_h.slice(:reason, :location, :unsteady) : path.outcome) }
+    RUBY
+    output = Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", script) do |input, out, running|
+      input.close
+      text = Thread.new { out.read }
+      Process.kill(:KILL, running.pid) unless running.join(60)
+      text.value
     end
-    paths = walking.join(60)&.value
+    stopped, ended = output.lines(chomp: true).partition { |line| line.start_with?("{") }
 
-    refute_nil paths, "the walk was still running after 60 seconds"
-    stopped, ended = paths.partition { |path| path.outcome.is_a?(NoTranslation) }
-
-    assert_equal ["it ran for more than 10 seconds, maybe only for an unknown value"], stopped.map { |path| path.outcome.reason }
-    assert_match(/exploration_test\.rb:\d+/, stopped.first.outcome.location)
-    refute stopped.first.outcome.unsteady
-    assert_equal [Returned.new(:ended)], ended.map(&:outcome)
+    assert_equal 1, stopped.size, output
+    assert_match(/\A\{reason: "it ran for more than 10 seconds, maybe only for an unknown value", location: "-e:5", unsteady: false\}\z/, stopped.first.gsub(/:(\w+)=>/, '\1: '))
+    assert_equal ["#<data Pinky::Internal::Prover::Returned value=:ended>"], ended
   end
 
   # The worker is gone, and the code would wait for ever.
