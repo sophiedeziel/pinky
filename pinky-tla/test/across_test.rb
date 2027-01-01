@@ -122,7 +122,7 @@ class AcrossTest < Minitest::Test
     TLA::Conformance::Tries.new(reached, Pinky::Internal::Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) })
   end
 
-  ONE_STEP = /\Aone step from \d+ states, [\d,]+ calls: \d+ states that a run of the search reaches, and \d+ made from the rules\. It doesn't cover every run: /
+  ONE_STEP = /\Aone step from \d+ states, [\d,]+ calls of (?:this module|\w+): \d+ states that a run of the search reaches, and \d+ made from the rules\. It doesn't cover every run: /
   UNCONFIRMED = /, from a state made from the rules that no known run reaches: .*\. It is unconfirmed: the code may be wrong there, or a requirement is missing that says no run gets there\.\nNext: if a run can reach that state, correct the code\. If none can, a person writes the requirement that says so \(RFC 0016\)\.\z/
   # Board adds one more when three are aboard already: #153's bug at 3.
   AT_THREE = { "def decide(_sailing, input) = [Boarded.new(passengers: input.passengers)]" => "def decide(sailing, input) = [Boarded.new(passengers: input.passengers + (sailing.aboard == 3 ? 1 : 0))]" }.freeze
@@ -152,7 +152,7 @@ class AcrossTest < Minitest::Test
   def test_every_run_only_from_a_search_that_found_all_its_states
     row = compare(rules: %w[Tally], search: { per_kind: 1, steps: 4 }).fetch("Tally")
     assert_equal [:searched, []], [row.status, row.reasons]
-    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 16 states, and every call from each one was tried", row.notes.first
+    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 16 states, and from each one every call of this module was tried", row.notes.first
     # No state made from the rules is needed then.
     assert_equal [0, 16], [row.searched.made, row.searched.reached]
     # Only the calls that got through are compared (#421).

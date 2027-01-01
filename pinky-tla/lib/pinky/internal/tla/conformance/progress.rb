@@ -3,6 +3,7 @@
 require_relative "calls"
 require_relative "parts"
 require_relative "promises"
+require_relative "environment"
 require_relative "tries"
 
 module Pinky
@@ -15,7 +16,8 @@ module Pinky
         #
         #   Progress.of("spec/Crossings.tla", modules, reader:, solver:, tries:, level_of:, searched:, saved:)
         class Progress
-          # `group` is :action, :flow, :part, :requirement, :invariant, :postcondition, :record, :start or :outside. `status` is :open,
+          # `group` is :action, :flow, :part, :requirement, :invariant, :postcondition, :record, :start, :environment (what Environment says
+          # of the other modules) or :outside. `status` is :open,
           # :not_checked, :not_built or :done. A done one has a `level`: :proved, :searched, :runtime (it rests on a rule that is only checked
           # at runtime), :vacuous (nothing shows that it checks anything, #172) or :design_only (only TLC checks it, and pnk spec passed).
           # `tried` says how far real calls or the search went, for a searched one. `meaning` is the comment that the spec has for it, or nil.
@@ -32,7 +34,7 @@ module Pinky
           # Open first, then what isn't checked, then what isn't built, then what is done (RFC 0016).
           STATUSES = %i[open not_checked not_built done].freeze
           # An open action comes before an open invariant: correcting a call usually corrects the state.
-          GROUPS = %i[action flow part start record postcondition invariant requirement outside].freeze
+          GROUPS = %i[action flow part start record environment postcondition invariant requirement outside].freeze
           LEVELS = %i[proved searched vacuous design_only runtime].freeze
           # How Calls and Rules say that a NotFollowed is still there.
           NOT_FOLLOWED = "a person still has to write"
@@ -49,19 +51,22 @@ module Pinky
             calls = Calls.of(read, modules, folder:, solver:, tries:, reader:)
             parts = Parts.of(read, modules, folder:, solver:, tries:, reader:)
             promises = Promises.of(read, modules, folder:, solver:, tries:, reader:)
-            new(spec, read, declared, calls, parts, promises, level_of:, searched:, saved:)
+            environment = Environment.of(read, modules, folder:, tries: (tries if tries.searched?), reader:)
+            new(spec, read, declared, calls, parts, promises, environment, level_of:, searched:, saved:)
           end
 
-          def initialize(spec, read, declared, calls, parts, promises, level_of:, searched:, saved:)
+          def initialize(spec, read, declared, calls, parts, promises, environment = [], level_of:, searched:, saved:)
             @spec = spec
             @root = read.root
             @definitions = read.modules.values.flat_map(&:definitions).map(&:name)
             contents = Contents.of(read).items
-            @meanings = contents.to_h { |one| [[one.unit, one.name], (one.meaning unless one.meaning.to_s.strip.empty?)] }
+            # A comment of several lines is one sentence, or more, on one line.
+            @meanings = contents.to_h { |one| [[one.unit, one.name], one.meaning.to_s.split.join(" ").then { |said| said unless said.empty? }] }
             @level_of = level_of
             @searched = searched
             @saved = saved
-            found = [*calls.map { |row| call(:action, row) }, *parts.map { |row| call(part?(row.name) ? :part : :flow, row) }, *promises.map { |row| promise(row) }]
+            found = [*calls.map { |row| call(:action, row) }, *parts.map { |row| call(part?(row.name) ? :part : :flow, row) }, *promises.map { |row| promise(row) },
+                     *environment.map { |row| call(:environment, row) }]
             declared.rows.each { |row| found = add(found, row) }
             @outside = found.select { |item| item.group == :outside }.freeze
             @items = (found - @outside).sort_by.with_index { |item, at| [STATUSES.index(item.status) || 0, item.pinkys ? 1 : 0, GROUPS.index(item.group) || 0, at] }.freeze
@@ -122,6 +127,7 @@ module Pinky
             case row.status
             when :done then item(group, row.name, :done, [], line: row.line, level: :proved, notes: row.notes)
             when :searched then item(group, row.name, :done, [], line: row.line, level: :searched, tried: row.searched&.words || @searched, notes: row.notes, run: row.run)
+            when :design_only then design_only(group, row, row.reasons)
             else item(group, row.name, row.status, row.reasons, line: row.line, tried: row.searched&.words, run: row.run)
             end
           end
@@ -137,12 +143,16 @@ module Pinky
               level = row.checks_nothing ? :vacuous : lowest([base, *row.rests_on.map { |rule| @level_of.call(rule) }])
               tried = row.searched&.words || (@searched if level == :searched)
               item(group, row.name, :done, [], line: row.line, unit: row.unit, level:, tried:, notes: row.notes)
-            when :design_only
-              return item(group, row.name, :done, [], line: row.line, unit: row.unit, level: :design_only, notes: row.reasons) if @saved.pass?
-
-              item(group, row.name, :open, [@saved.problem.to_s], line: row.line, unit: row.unit, notes: row.reasons)
+            when :design_only then design_only(group, row, row.reasons, unit: row.unit)
             else item(group, row.name, row.status, row.reasons, line: row.line, unit: row.unit, tried: row.searched&.words, run: row.run)
             end
+          end
+
+          # What only TLC checks is done while pnk spec passes.
+          def design_only(group, row, reasons, unit: @root.name)
+            return item(group, row.name, :done, [], line: row.line, unit:, level: :design_only, notes: reasons) if @saved.pass?
+
+            item(group, row.name, :open, [@saved.problem.to_s], line: row.line, unit:, notes: reasons)
           end
 
           # The lowest of the levels, where :runtime is the lowest.

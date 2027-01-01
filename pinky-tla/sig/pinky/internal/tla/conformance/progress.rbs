@@ -3,7 +3,7 @@ module Pinky
     module TLA
       module Conformance
         class Progress
-          # group: :action, :flow, :part, :requirement, :invariant, :postcondition, :record, :start or :outside. level: :proved, :searched,
+          # group: :action, :flow, :part, :requirement, :invariant, :postcondition, :record, :start, :environment or :outside. level: :proved, :searched,
           # :runtime, :vacuous or :design_only.
           type group = Symbol
           type level = Symbol
@@ -53,7 +53,7 @@ module Pinky
           @searched: String
 
           def self.of: (String spec, Array[::Module & Pinky::Module] modules, reader: Reader, solver: Prover::Solver, tries: Tries, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> Progress
-          def initialize: (String spec, Spec read, Declared declared, Array[Calls::Row] calls, Array[Calls::Row] parts, Array[Rules::Row] promises, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> void
+          def initialize: (String spec, Spec read, Declared declared, Array[Calls::Row] calls, Array[Calls::Row] parts, Array[Rules::Row] promises, ?Array[Calls::Row] environment, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> void
           def done: () -> Integer
           def total: () -> Integer
           def complete?: () -> bool
@@ -67,6 +67,7 @@ module Pinky
           def item: (group group, String name, Symbol status, Array[String] reasons, line: Integer, ?unit: String, ?level: level?, ?tried: String?, ?run: Run?, ?notes: Array[String]) -> Item
           def call: (group group, Calls::Row row) -> Item
           def promise: (Rules::Row row) -> Item
+          def design_only: (group group, Calls::Row | Rules::Row row, Array[String] reasons, ?unit: String) -> Item
           def lowest: (Array[Symbol] levels) -> level
           def add: (Array[Item] found, Declared::Row row) -> Array[Item]
         end

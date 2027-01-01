@@ -78,12 +78,12 @@ class CheckConformanceTest < Minitest::Test
     code, out, document = checked("--strict")
 
     assert_equal 0, code, out
-    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 12 of 12 done\n\nDone\n  flow BoardWithPass \(spec/Crossings\.tla:\d+\)\n    searched up to 3 steps, with 1 of each kind}, out)
+    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 13 of 13 done\n\nDone\n  flow BoardWithPass \(spec/Crossings\.tla:\d+\)\n    searched up to 3 steps, with 1 of each kind}, out)
     assert_match(/^  and 10 more, all proved \(pnk check --json lists every row\)$/, out)
     assert_match(/^Next: nothing for spec\/Crossings\.tla: every row is done\.\n\nThe check passed\./, out)
     refute_match(/^Open|^Not built yet|^pnk spec:|fails with --strict/, out)
     said = document.fetch("conformance").fetch(0)
-    assert_equal [0, true, 12, 12, true, "current"], [document.fetch("exit_code"), document.fetch("strict"), *said.values_at("done", "total", "complete"), said.dig("saved", "state")]
+    assert_equal [0, true, 13, 13, true, "current"], [document.fetch("exit_code"), document.fetch("strict"), *said.values_at("done", "total", "complete"), said.dig("saved", "state")]
     # The twins of the rows that a NotFollowed keeps open.
     NOT_FOLLOWED.each_key { |row| assert_equal %w[done proved], rows(document).fetch(row).values_at("status", "level"), row.join(" ") }
   end
@@ -95,13 +95,13 @@ class CheckConformanceTest < Minitest::Test
 
     code, out, document = checked
     assert_equal 0, code, out
-    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 11 of 12 done\n\nNot built yet\n  action Depart \(spec/Crossings\.tla:\d+\)\n    no operation or flow Depart in Crossings\n}, out)
+    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 12 of 13 done\n\nNot built yet\n  action Depart \(spec/Crossings\.tla:\d+\)\n    no operation or flow Depart in Crossings\n}, out)
     assert_match(%r{^Next: build action Depart of spec/Crossings\.tla:\d+ \(no operation or flow Depart in Crossings\), then run pnk check again\.\n\nThe check passed\.}, out)
     assert_equal %w[not_built], [rows(document).fetch(%w[action Depart]).fetch("status")]
 
     code, out, = checked("--strict", json: false)
     assert_equal 1, code, out
-    assert_match(%r{\nThe check passed\.\nThe check fails with --strict: spec/Crossings\.tla has 11 of 12 done\. It is listed above\.\nNext: build action Depart of spec/Crossings\.tla:\d+ .*\n\z}, out)
+    assert_match(%r{\nThe check passed\.\nThe check fails with --strict: spec/Crossings\.tla has 12 of 13 done\. It is listed above\.\nNext: build action Depart of spec/Crossings\.tla:\d+ .*\n\z}, out)
   end
 
   # Each row that a NotFollowed is in stays open, and Next: says who writes it. The twins are done above.
@@ -133,7 +133,7 @@ class CheckConformanceTest < Minitest::Test
     # Missing.
     code, out, document = checked("--strict")
     assert_equal [1, "missing"], [code, document.dig("conformance", 0, "saved", "state")], out
-    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 12 of 12 done\npnk spec: spec/Crossings\.tla has no saved result of pnk spec}, out)
+    assert_match(%r{^Conformance of Crossings to spec/Crossings\.tla: 13 of 13 done\npnk spec: spec/Crossings\.tla has no saved result of pnk spec}, out)
     assert_match(/its pnk spec result isn't a pass \(missing\)\. It is listed above\.\nNext: run pnk spec Crossings\.\n\z/, out)
     assert_equal 0, pnk("check").last, "progress is not a failure"
 

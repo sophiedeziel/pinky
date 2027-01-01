@@ -8,7 +8,7 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk check [MODULE] [--strict]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, compares each module with its spec, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
-| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
+| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. With [`--ratchet`](#pnk-diff-base---ratchet), fails when something goes backwards without a reason. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
@@ -152,7 +152,7 @@ and needs neither `pinky-tla` nor Java. With a spec, it needs both, as [`pnk spe
 **Example,** in the ferry's app, whose spec `pnk export tla Crossings::Sailing` wrote, after someone took out `Depart`:
 
 ```text
-Conformance of Crossings to spec/Crossings.tla: 11 of 12 done
+Conformance of Crossings to spec/Crossings.tla: 12 of 13 done
 
 Not built yet
   action Depart (spec/Crossings.tla:131)
@@ -163,16 +163,18 @@ Done
     searched up to 5 steps, with 2 of each kind and a few sample values per field
   flow OpenWithPass (spec/Crossings.tla:101)
     searched up to 5 steps, with 2 of each kind and a few sample values per field
+  environment Neighbours_change (spec/Crossings.tla:123)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
   and 9 more, all proved (pnk check --json lists every row)
 
-Not compared by Pinky yet: Neighbours_change (line 123), Environment (line 147), Fields (line 153).
+Not compared by Pinky yet: Environment (line 147), Fields (line 153).
 Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
 ```
 
 **Each row** starts with what it is: an `action` or a `flow` of `Operations`, a `part` of a flow (`Board_allowed` with
 `Board_after`), a `postcondition` (`Board_ensures`), an `invariant` of the spec, a `requirement` of
-`CrossingsRequirements.tla`, or a `record` or the `start` where the code's fields, statuses or `Init` differ. Then its
-status:
+`CrossingsRequirements.tla`, `environment` for what `Neighbours_change` says of the other modules, or a `record` or the
+`start` where the code's fields, statuses or `Init` differ. Then its status:
 
 | Status | What it means |
 |---|---|
@@ -198,7 +200,7 @@ is now. It then ends with:
 
 ```text
 The check passed.
-The check fails with --strict: spec/Crossings.tla has 11 of 12 done. It is listed above.
+The check fails with --strict: spec/Crossings.tla has 12 of 13 done. It is listed above.
 Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
 ```
 
@@ -206,8 +208,8 @@ A spec that can't be compared is no answer, exit code 2, with or without `--stri
 their answer, so the check writes its contracts and signatures when they pass.
 
 **Not there yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183), [#184](https://github.com/sophiedeziel/pinky/issues/184)):
-the rows in the contract file and the ratchet; a row for `Environment`; how many states break a rule; one row for the
-rows that differ by the same definition.
+the rows in the contract file and the ratchet; how many states break a rule; one row for the rows that differ by the
+same definition.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), "The progress report"
 
@@ -533,6 +535,59 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
 [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
 
+### `pnk diff BASE --ratchet`
+
+Fails when something goes backwards and `pinky.yml` doesn't allow it. Backwards is what `pnk diff` calls a weakening: a
+rule is gone or has a new sentence, a rule's level is lower, the search covers less, or it no longer tries a value that
+is still allowed. A person allows one with an entry under [`ratchet:`](settings.md#ratchet), with a reason, in a change
+of its own. Run it after `pnk check`, and before the change lands:
+
+```sh
+bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
+```
+
+**Example:** the limit of `use_rides` went from `max: 10` to `max: 20`, so the search tries 19 and 20, and no longer 9
+and 10:
+
+```text
+weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
+  This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+```
+
+With that entry merged first, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0.
+
+**It also fails,** with a line under "The ratchet" and its own `Next:`, when:
+
+- **a change touches both sides:** what is checked (`pinky.yml`, `spec/`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`,
+  `.github/`, and the paths under [`defining:`](settings.md#defining)) and the code (every other file). `contracts/`,
+  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`;
+- **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
+- **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
+  tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
+- **an entry is used a second time:** while it is in `pinky.yml`, a change that brings its rule back, raises the level or
+  the bound again, or tries a lost value again.
+
+**It doesn't judge a breaking change.** Breaking changes are listed first, and the verdict says how many there are. To
+have them fail too, run `pnk diff BASE` without `--ratchet`.
+
+**It says more, and fails nothing,** for a defining change, with who approves it, and for an entry whose work is done:
+delete it, in a change of its own.
+
+**A constant, a field, a move or an event** that changed is shown, and never judged.
+
+| Exit code | When |
+|---|---|
+| 0 | Nothing goes backwards without an entry, and none of the cases above |
+| 1 | Something does, or one of the cases above |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, or a `BASE` with commits that yours doesn't have. Merge it first |
+
+**Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
+`accept:`, `keep:` under `tried_values:`, and `pnk check` saying that an entry's work is done.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
+
 ## `--json`
 
 `pnk check`, `pnk explain` and `pnk diff` take `--json`, before or after their argument. Each then prints one JSON document
@@ -598,6 +653,7 @@ on one line, and nothing else on standard output. The exit code is the same as w
 | | `moved_on` | `null`, unless `BASE` has commits that yours doesn't have. It then has the last commit that both have (`shared`, or `null` for none), a message and a next step |
 | | `changes` | Each change, in the order of the report. `related` has every rule that it may leave weaker, and not only three |
 | | `not_shown`, `compares` | What a comparison can't see, and what it compares. Show both beside a verdict |
+| | `ratchet` | `null` without `--ratchet`. Else its `findings`, each with its `kind` (`refused`, `done` or `defining`), `where`, `message` and `next`. A weakening then also has `backwards`, `allowed_by` (the entry's `line`, `entry` and `because`, or `null`) and `ratchet_next` |
 
 - **`level` is `null` when the check has no answer.** How strongly a rule holds isn't known then, which
   isn't the same as checked at runtime only.
@@ -841,7 +897,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. With `--strict`, also a module that doesn't do all that its spec asks for. `pnk diff` found a change that is breaking or weaker. `pnk spec` found a broken rule, or an action that never ran. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. With `--strict`, also a module that doesn't do all that its spec asks for. `pnk diff` found a change that is breaking or weaker, or with `--ratchet`, something that goes backwards. `pnk spec` found a broken rule, or an action that never ran. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any

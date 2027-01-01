@@ -2,6 +2,7 @@
 
 require_relative "ensures"
 require_relative "across"
+require_relative "environment"
 
 module Pinky
   module Internal
@@ -16,12 +17,13 @@ module Pinky
           # the Reader that read the spec, half of another module's flow is refused too. The rules about several aggregates and the postconditions
           # of flows are compared one step at a time by real calls (Across), so without `tries` they are open.
           def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
-            Connection.new(spec, modules, reader:).asked(folder)
+            connection = Connection.new(spec, modules, reader:)
+            connection.asked(folder)
             steps = Steps.new(spec, solver, tries:)
             across = Across.new(spec, modules, tries) if tries&.searched?
             asked = [Rules, Ensures].flat_map { |one| one.new(spec, modules, solver, steps, across:).asked }
             steps.follow
-            asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }
+            Environment.resting(spec, asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }, connection.narrower)
           end
         end
       end

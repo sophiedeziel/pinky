@@ -25,6 +25,7 @@ One row for each thing that the spec asks for. The first word says what it is:
 | `invariant` | a rule of the spec itself, about a state or a step | `Promises` |
 | `postcondition` | an `X_ensures` | `Promises` |
 | `record`, `start` | fields, statuses, or `Init`, where the code differs | `Declared` |
+| `environment` | what `Neighbours_change` says of the other modules (#478) | `Environment` |
 | `outside` | what the module has and the spec doesn't | `Declared` |
 
 A row has one **status** (RFC 0016's three, and one of RFC 0029):
@@ -102,5 +103,5 @@ the same keys, in `outside`, and isn't counted. The format stays provisional (RF
 
 - The contract file keeps each row's status and the saved result: that is the ratchet's (#184).
 - "One cause is one row": rows that differ by the same definition are still one each.
-- A row for `Environment` with its level, and the count of states that break a rule (both need the search to compare them).
+- The count of states that break a rule.
 - `--all`: proved rows are listed by `--json` only.

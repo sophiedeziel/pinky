@@ -450,7 +450,7 @@ class EnsuresTest < Minitest::Test
     row = compare("Step__sets", changes: twice, tries: {}).fetch("Step")
     assert_equal [:searched, []], [row.status, row.reasons]
     # This search found all its states.
-    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 17 states, and every call from each one was tried", row.notes.first
+    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 17 states, and from each one every call of this module was tried", row.notes.first
     row = compare("Step__sets", changes: twice).fetch("Step")
     assert_equal [:open, nil], [row.status, row.searched]
     assert_match(/BoardTwice changes a Sailing in two parts, and two right steps can break it together\. Pinky compares that by real calls only, and none were given/, row.reasons.join)

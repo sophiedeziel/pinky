@@ -79,7 +79,8 @@ module Pinky
           def breaks: (Integer at, Array[Integer] compared) -> Array[Broke]
           def row: (Integer at, Array[Integer] compared) -> Rules::Row
           def rests_on: (Integer at, Array[Integer] compared) -> Array[String]
-          def said: (Tries::Bound bound, bool capped) -> String
+          def said: (Tries::Bound bound, bool capped, String whose) -> String
+          def whose: (untyped flow) -> String # escape: as for Step#called.
         end
       end
     end

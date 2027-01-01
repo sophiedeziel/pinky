@@ -151,7 +151,8 @@ module Pinky
           end
 
           def row(item)
-            details = [*item.meaning, *(item.done? ? [level(item)] : item.reasons)]
+            # What a row means helps to do it. A done row has its level alone: --json has the rest.
+            details = item.done? ? [level(item)] : [*item.meaning, *item.reasons]
             details << "tried: #{item.tried}" if item.tried && !item.done?
             run = item.run&.then { |one| Calls.of(one).map { |line| "      #{line}" } } || []
             ["  #{item.group} #{item.name} (#{item.file}:#{item.line})", *details.map { |one| "    #{one}" }, *run].join("\n")
