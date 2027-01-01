@@ -142,7 +142,7 @@ class PartsTest < Minitest::Test
 
     found = compare(changes: hidden.call(""), search: true)
     assert_equal [:searched, [], :done], [found.fetch("Board").status, found.fetch("Board").reasons, found.fetch("Passes_UseRides").status]
-    assert_match(/calls tried, from the states of a search/, found.fetch("Board").searched.words)
+    assert_match(/calls tried, and [\d,]+ of them got through and were compared, from the states of a search/, found.fetch("Board").searched.words)
     assert_equal [:searched, []], [found.fetch("BoardWithPass").status, found.fetch("BoardWithPass").reasons]
     assert_includes found.fetch("BoardWithPass").notes, "its part Board is searched"
 
@@ -161,9 +161,12 @@ class PartsTest < Minitest::Test
     %w[BoardTwice BoardWithPass Fill].each do |name|
       row = found.fetch(name)
       assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
-      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
+      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, and [\d,]+ of them got through and were compared, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
       # Every pairing of 12 sailings and 3 passes.
       assert_equal 36, row.searched.made
+      # A call that the flow refuses is tried, and not compared (#421).
+      assert_operator row.searched.compared, :<, row.searched.tried, name
+      assert_operator row.searched.compared, :>, 0, name
     end
     # Where each part is done, no flow is played.
     assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched

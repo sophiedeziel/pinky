@@ -20,15 +20,17 @@ module Pinky
           Step = Data.define(:before, :after, :id, :values)
           # `holds` says whether a Step keeps it, by an evaluator, and `tally` gets what is found.
           Check = Data.define(:tally, :holds)
-          # What real calls show of a check: how far they went (Tries::Bound), what breaks it, a run that leads to the first of those, and how
-          # many accepted calls were compared.
-          Searched = Data.define(:searched, :reasons, :run, :compared) do
+          # What real calls show of a check: how far they went (Tries::Bound), what breaks it, and a run that leads to the first of those. With no
+          # Bound, no search reached a state, so no call was made.
+          Searched = Data.define(:searched, :reasons, :run) do
             # @implements Searched
 
             # Both together, from the states of the same search.
             def +(other)
-              searched = Tries::Bound.new(tried: self.searched.tried + other.searched.tried, calls: self.searched.calls + other.searched.calls, search: self.searched.search)
-              Searched.new(searched:, reasons: (reasons + other.reasons).uniq, run: run || other.run, compared: compared + other.compared)
+              mine = searched or return self
+              theirs = other.searched or return other
+              searched = Tries::Bound.new(tried: mine.tried + theirs.tried, calls: mine.calls + theirs.calls, compared: mine.compared + theirs.compared, search: mine.search)
+              Searched.new(searched:, reasons: (reasons + other.reasons).uniq, run: run || other.run)
             end
           end
 
@@ -92,26 +94,27 @@ module Pinky
 
           # A check compared by real calls of these operations, which change records of this kind, from the states that a search reached. A rule
           # about a step (`leave`) is also asked of each of those records left as it is. Nil without real calls, or when Pinky can't evaluate the
-          # spec for real values either: then nothing was compared.
+          # spec for real values either: then nothing was compared. Without a search, a Searched with no Bound.
           def search(kind, operations, check, leave: false)
             tries = @tries or return
+            return Searched.new(searched: nil, reasons: [], run: nil) unless tries.searched?
+
             own = Internal.id(kind, "own")
             # escape: an empty hash doesn't say what it will hold.
             found = {} #: Hash[String, [String, Run?]]
-            compared = 0
             bounds = Proof::Ending.refused do
               tries.states(kind, own).each { |state| real(check, found, "a step that leaves this #{Export::Names.short(kind)} as it is breaks it", step(kind, state, state, {}), state, {}, nil) } if leave
               operations.map do |operation|
                 tries.each(operation, own:, elsewhere: nil, other: nil, past: []) do |try|
-                  after = called(operation, try, found) or next
-                  compared += 1
+                  after = called(operation, try, found) or next false
                   real(check, found, "an accepted call of #{operation} breaks it", step(kind, try.state, after, try.values), try.state, try.values, try.run)
+                  true
                 end
               end
             end
             first = bounds.first or return
-            searched = Tries::Bound.new(tried: bounds.sum(&:tried), calls: bounds.sum(&:calls), search: first.search)
-            Searched.new(searched:, reasons: found.values.map(&:first), run: found.values.filter_map(&:last).first, compared:)
+            searched = Tries::Bound.new(tried: bounds.sum(&:tried), calls: bounds.sum(&:calls), compared: bounds.sum(&:compared), search: first.search)
+            Searched.new(searched:, reasons: found.values.map(&:first), run: found.values.filter_map(&:last).first)
           rescue Evaluator::Unfollowed
             nil
           end

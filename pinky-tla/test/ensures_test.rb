@@ -96,9 +96,11 @@ class EnsuresTest < Minitest::Test
   end
 
   # With `tries`, real calls from the states of a search of the app, with these bounds.
+  # `tries: false` gives Tries with no search, as a check without one has (RFC 0029).
   def compare(*cases, changes: {}, tries: nil)
     modules = app(APP, changes)
     given = tries ? { tries: TLA::Conformance::Tries.new(*searched(modules, **tries)) } : {}
+    given = { tries: TLA::Conformance::Tries.new(Pinky::Internal::Proof::Reached.new, nil) } if tries == false
     rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Promises.of(spec(*cases), modules, folder: SPECS, solver:, **given) }
     rows.select { |row| row.name.end_with?("_ensures") || row.name == "Step" }.to_h { |row| [row.name, row] }
   end
@@ -336,7 +338,7 @@ class EnsuresTest < Minitest::Test
   # The number of passengers again, in a way that the prover can't follow.
   AGAIN = "input.passengers.digits.each_with_index.sum { |digit, place| digit * (10**place) }"
   def again(said = AGAIN) = { BOARDED => "[Boarded.new(passengers: #{said})]" }
-  REAL = /\A[\d,]+ of [\d,]+ calls tried, from the states of a search: searched up to 3 steps, with 1 of each kind/
+  REAL = /\A[\d,]+ of [\d,]+ calls tried, and [\d,]+ of them got through and were compared, from the states of a search: searched up to 3 steps, with 1 of each kind/
 
   def test_what_the_prover_can_not_follow_is_compared_by_real_calls
     names = %w[Board_ensures__right Step__right]
@@ -351,7 +353,39 @@ class EnsuresTest < Minitest::Test
       assert_equal alone.fetch(row.name).rests_on.map(&:sentence), row.rests_on.map(&:sentence), row.name
     end
     assert_operator found.fetch("Board_ensures").searched.tried, :>, 0
+    # A call that a guard refuses is tried, and isn't counted as compared (#421).
+    found.each_value do |row|
+      assert_operator row.searched.compared, :<, row.searched.tried, row.name
+      assert_operator row.searched.compared, :>, 0, row.name
+      assert_includes row.searched.words, ", and #{row.searched.compared} of them got through", row.name
+    end
     assert_equal :searched, compare("Step__at_most", changes: again, tries: {}).fetch("Step").status
+  end
+
+  # The rows of a rule about the steps of two kinds add up what each compared.
+  def test_what_two_kinds_compared_is_added_up
+    search = searched(app(APP, {}), steps: 1).last
+    one = TLA::Conformance::Steps::Searched.new(searched: TLA::Conformance::Tries::Bound.new(tried: 5, calls: 9, compared: 2, search:), reasons: [], run: nil)
+    other = one.with(searched: one.searched.with(tried: 4, calls: 4, compared: 3), reasons: ["it breaks"])
+    both = one + other
+    assert_equal [9, 13, 5, ["it breaks"]], [both.searched.tried, both.searched.calls, both.searched.compared, both.reasons]
+    none = one.with(searched: nil)
+    assert_nil (none + one).searched
+    assert_nil (one + none).searched
+  end
+
+  # Without a search, no real call is made: a row that needs them isn't checked, and says why. Its twin, that the prover can follow, is done
+  # all the same.
+  def test_without_a_search_what_the_prover_can_not_follow_is_not_checked
+    [again, again("#{AGAIN} + 1")].each do |changes|
+      found = compare("Board_ensures__right", "Step__right", changes:, tries: false)
+      found.each_value do |row|
+        assert_equal [:not_checked, nil, nil], [row.status, row.searched, row.run], row.name
+        assert_match(/\APinky can't follow it: /, row.reasons.first, row.name)
+        assert_equal TLA::Conformance::Tries::NOT_SEARCHED, row.reasons.last, row.name
+      end
+    end
+    compare("Board_ensures__right", "Step__right", tries: false).each_value { |row| assert_equal :done, row.status, row.name }
   end
 
   # #152, with code that the prover can't follow.
