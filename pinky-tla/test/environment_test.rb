@@ -163,6 +163,7 @@ class EnvironmentTest < Minitest::Test
 
     assert_equal :open, row.status
     assert_includes row.reasons, "Join leaves a record of crew_member whose name is \"a\", and Neighbours_change allows none such"
+    assert_includes row.reasons, "Rename leaves a record of crew_member whose name is \"a\", and Neighbours_change allows none such"
   end
 
   # Its twin: narrower than the export, and still every name that the code gives.
