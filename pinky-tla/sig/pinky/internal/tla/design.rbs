@@ -49,6 +49,7 @@ module Pinky
         def assumed: (String spec, String config, Checks checks, NoAnswer error) -> NoAnswer?
         def noted: (String config, Array[note] notes) -> Array[String]
         def apart: (Spec read, Connection connection) -> Array[String]
+        def unprobed: (String config, Array[Checks::Condition] conditions) -> Array[String]
         def run: (String config, String? text) { (String file) -> TLC::Result } -> TLC::Result
         def uncounted: () -> Array[String]
         def stuck: (String spec, TLC::Result result, Runs runs, Array[String] eventually, saved saved) -> Result

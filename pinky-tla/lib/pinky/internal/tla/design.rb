@@ -81,6 +81,7 @@ module Pinky
           return broken(spec, bounded, runs, checks, within, saved) unless bounded.pass?
 
           notes = [*checks.never_refused(bounded.messages), *allowed.untried]
+          apart = [*unprobed(config, checks.unprobed), *apart]
           never = runs.never_ran(bounded.messages)
           return never_ran(spec, config, read, allowed, never, within, [*noted(config, notes), *apart], saved, notes) if never.any?
 
@@ -133,6 +134,13 @@ module Pinky
           lines += ["No call was ever refused by these conditions. Either the design never lets them refuse, or the values in #{config} never go past them:", *conditions] if conditions.any?
           lines += ["These limits were never tried, since #{config} gives them smaller numbers:", *limits] if limits.any?
           lines
+        end
+
+        def unprobed(config, conditions)
+          return [] if conditions.empty?
+
+          ["Pinky can't tell whether these conditions ever refused a call, since each is inside another condition, such as \\/ or IF, and not in a list of /\\:",
+           *conditions.map { |one| "  #{File.join(File.dirname(config), one.to_s)}" }]
         end
 
         # What the spec rests on that isn't wrong and isn't checked on the design either (TLA::Connection), and Neighbours_change, which stands

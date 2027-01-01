@@ -197,6 +197,10 @@ what Pinky read, with parentheses around every operator, and with another module
   changes something. With `CHECK_DEADLOCK`, it needs `ENABLED Next`. The coverage of an expression inside an invariant
   was tried first, and TLC leaves out the parts of some expressions, so it can't be read.
 - **"Eventually"** is now always checked in a run of its own, with `Spec`: the run with the checks has no fairness.
+- **A label or a mark around a part** (`credit_ok:: Credit_allowed(…)`, `NotCompared(…, …)`) is looked through, for the
+  parts, the probes and the `_ensures` (printfarm's blocker on #472). A read, `X_allowed` without `X_after`, has its
+  `X_ensures` checked of the state that it leaves as it was. A rule that reads several variables is checked after each
+  part that changes one of them. A label that isn't in a `/\` list is named as one that Pinky can't tell about.
 - **Limits never tried:** each definition that the `.cfg` gives a smaller number, on either side of 0.
 - **ASSUMEs** of every module reached through `INSTANCE`, with or without a name, written as the spec sees them. TLC
   checks those of the spec and of what it `EXTENDS` only (tried with the real Java). A false one is exit code 2, with

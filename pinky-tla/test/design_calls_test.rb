@@ -111,6 +111,92 @@ class DesignCallsTest < Minitest::Test
     assert_equal ["Deposit_ensures"], saved(result)["broken"]
   end
 
+  # printfarm's case on #472: a label around a part hid it, and pnk spec passed. A label changes nothing of what the part is, so the part is
+  # checked all the same, and the conditions inside it are still named. Its twin is the guard on credits.
+  def test_a_part_with_a_label_is_checked_all_the_same
+    labelled = ->(spec) { spec.tap { |file| File.write(file, File.read(file).sub("/\\ Credit_allowed(account", "/\\ credit_ok:: Credit_allowed(account")) } }
+    result = check(labelled.call(bank(credit: "")))
+
+    assert_equal 1, result.exit_code
+    assert_match(/: a call of Bonus breaks Account_1 after its part Credit, within 3 steps\./, result.lines.first)
+
+    twin = check(labelled.call(bank(config: BANK_CFG.sub("Deposit_amount = {0, 1, 501}", "Deposit_amount = {1, 2}").sub("Bonus_points = {0, 1, 3, 4}", "Bonus_points = {1, 2}"))))
+    assert_equal 0, twin.exit_code
+    assert_includes saved(twin)["never_refused"], "Bank.tla:24: over, in Credit_allowed"
+    refute(saved(twin)["never_refused"].any? { |one| one.include?("credit_ok") })
+  end
+
+  # printfarm's question on #472: a read has no X_after, and its X_ensures was never checked. It is, of the state that it leaves as it was.
+  def test_the_ensures_of_a_read_is_checked
+    read = "Look_allowed(before, account_id) == not_found:: account_id \\in DOMAIN before\nLook_ensures(before, after, account_id) == LOOKED\n"
+    spec = ->(looked) { bank.tap { |file| File.write(file, File.read(file).sub("Check_allowed(before", "#{read.sub("LOOKED", looked)}Check_allowed(before").sub("/\\ Check_allowed(account_1, account_id)", "/\\ Look_allowed(account_1, account_id)\n     /\\ Check_allowed(account_1, account_id)")) } }
+    result = check(spec.call("after[account_id].points = 0"))
+
+    assert_equal 1, result.exit_code
+    assert_match(/: a call of Bonus breaks Look_ensures after its part Look, within 3 steps\./, result.lines.first)
+    assert_equal 0, check(spec.call("after = before")).exit_code
+  end
+
+  # A condition with a label inside \/ gets no probe: Pinky can't tell whether it refused, and says so. Its twin has none.
+  def test_a_condition_that_no_probe_is_about_is_named
+    spec = bank.tap { |file| File.write(file, File.read(file).sub("/\\ not_found:: account_id \\in DOMAIN account\n", "/\\ not_found:: account_id \\in DOMAIN account\n  /\\ (small:: amount < 100) \\/ (large:: amount > 400)\n")) }
+    said = check(spec).lines.join("\n")
+
+    assert_match(%r{Pinky can't tell whether these conditions ever refused a call, since each is inside another condition, such as \\/ or IF, and not in a list of /\\:\n  .*spec/Bank\.tla:18: small, in Deposit\n  .*spec/Bank\.tla:18: large, in Deposit}, said)
+    refute_match(/can't tell whether these conditions/, check(bank).lines.join("\n"))
+  end
+
+  # printfarm's question on #472: a rule of the spec that reads two variables was checked after the first part that changes one of them,
+  # and never after a later one. A sale takes stock, then places the order, which stores 3 units for 2, and a check refuses it.
+  STORE = <<~'TLA'
+    ---- MODULE Shop ----
+    EXTENDS Integers, TLC, Pinky
+    CONSTANTS OrderIds, OrderIds_elsewhere, ItemIds, ItemIds_elsewhere, Sell_units
+    ASSUME OrderIds \cap OrderIds_elsewhere = {}
+    ASSUME ItemIds \cap ItemIds_elsewhere = {}
+    ASSUME Sell_units \subseteq Int
+    VARIABLES order, item
+    ItemIds_given == DOMAIN item \cup ItemIds_elsewhere
+    Init == order = <<>> /\ item = <<>>
+    Stock(item_id) == item' = item @@ (item_id :> [left |-> 5]) /\ UNCHANGED order
+    Take_allowed(before, item_id, units) ==
+      /\ not_found:: item_id \in DOMAIN before
+      /\ too_few:: before[item_id].left >= units
+    Take_after(before, item_id, units) == [before EXCEPT ![item_id].left = @ - units]
+    Place_allowed(before, order_id, units) == TRUE
+    Place_after(before, order_id, units) == before @@ (order_id :> [units |-> PLACED])
+    Check_allowed(before, order_id) == too_many:: before[order_id].units <= 2
+    Sell(order_id, item_id, units) ==
+      LET item_1 == Take_after(item, item_id, units)
+          order_1 == Place_after(order, order_id, units)
+      IN /\ invalid_input:: units \in 1..2
+         /\ Take_allowed(item, item_id, units)
+         /\ Place_allowed(order, order_id, units)
+         /\ Check_allowed(order_1, order_id)
+         /\ item' = item_1
+         /\ order' = order_1
+    Operations ==
+      \/ \E item_id \in ItemIds \ DOMAIN item : Stock(item_id)
+      \/ \E order_id \in OrderIds \ DOMAIN order, item_id \in ItemIds_given, units \in Sell_units : Sell(order_id, item_id, units)
+    Environment == FALSE
+    Next == Operations \/ Environment
+    Within_steps == TLCGet("level") <= 3
+    \* No order has more than 2 units, and no item less than none left.
+    Fields == /\ \A order_id \in DOMAIN order : order[order_id].units <= 2
+              /\ \A item_id \in DOMAIN item : item[item_id].left >= 0
+    ====
+  TLA
+
+  def test_a_rule_that_reads_two_variables_is_checked_after_each_part
+    write("spec/Shop.cfg", "INIT Init\nNEXT Next\nCONSTRAINT Within_steps\nCHECK_DEADLOCK FALSE\nINVARIANTS\n  Fields\n" \
+                           "CONSTANTS\n  OrderIds = {o1}\n  OrderIds_elsewhere = {o0}\n  ItemIds = {i1}\n  ItemIds_elsewhere = {i0}\n  Sell_units = {0, 1, 2, 3}\n")
+    result = check(write("spec/Shop.tla", STORE.sub("PLACED", "IF units = 2 THEN 3 ELSE units")))
+
+    assert_equal 1, result.exit_code
+    assert_match(/: a call of Sell breaks Fields after its part Place, within 3 steps\./, result.lines.first)
+    assert_equal 0, check(write("spec/Shop.tla", STORE.sub("PLACED", "units"))).exit_code
+  end
+
   # 0 and 501 are refused as :invalid_input. With only 1 and 2 to try, no call is, and the report names both conditions.
   def test_a_condition_that_never_refused_is_named
     result = check(bank(config: BANK_CFG.sub("Deposit_amount = {0, 1, 501}", "Deposit_amount = {1, 2}").sub("Bonus_points = {0, 1, 3, 4}", "Bonus_points = {1, 2}")))

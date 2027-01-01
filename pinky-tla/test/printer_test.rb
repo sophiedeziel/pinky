@@ -36,6 +36,11 @@ class PrinterTest < Minitest::Test
     Marked(n) == /\ full:: n > 0 /\ Blank("") /\ Sum(<<>>) = Count({}) /\ NotCompared("why", n) = NotFollowed("app.rb:1", n)
     Step == /\ sailing' = sailing /\ UNCHANGED pass /\ UNCHANGED <<sailing, pass>>
     Level == TLCGet("level") <= 5
+    \* What binds in another way without parentheses.
+    Mixed(n, s) == /\ 1 - (n - 2) = -(n - 3) /\ 1 - -n = 1 + n /\ ~ n \in s /\ SUBSET (s \cup s) = (SUBSET s) \cup {}
+                   /\ 1 + (IF n > 0 THEN 1 ELSE 2) = (CASE n = 1 -> 2 [] n = 2 -> 3) /\ Records.name = "a\tb"
+                   /\ \A id \in s : LET it == sailing[id] IN it.aboard >= 0 => it.aboard + 1 > 0
+    Deep(id) == [sailing EXCEPT ![id].aboard = @ + 1, ![id] = [@ EXCEPT !.name = "b"]][id].aboard
     Init == sailing = <<>> /\ pass = <<>>
     Next == Step
     ====

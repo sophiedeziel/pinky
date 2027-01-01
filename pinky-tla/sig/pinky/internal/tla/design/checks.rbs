@@ -39,6 +39,7 @@ module Pinky
           type refusal = [String, Condition]
 
           attr_reader name: String
+          attr_reader unprobed: Array[Condition]
 
           @spec: Spec
           @root: Spec::Unit
@@ -56,6 +57,7 @@ module Pinky
           @refusals: Hash[[String, String, String], Array[refusal]]
           @reads: Hash[String, Array[String]]
           @state_instance: String?
+          @unprobed: Array[Condition]
 
           def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool) -> void
           def text: () -> String
@@ -86,10 +88,12 @@ module Pinky
           def conditions: (Array[Spec::Expression] atoms, Found found, locals locals) -> Array[String]
           def all_of: (Array[String] texts) -> String
           def refusals: (Found found) -> Array[refusal]
+          def bare: (Spec::Expression atom) -> Spec::Expression
+          def note_unprobed: (Spec::Expression atom, Found found) -> void
           def called: (Spec::Expression call, Found found) -> Found?
           def parts: (Spec::Expression branch, Spec::Expression inner, Found found) -> void
           def part_check: (Spec::Expression branch, Spec::Expression inner, Found found, Array[Spec::Expression] atoms, Call call) { (locals) -> String } -> void
-          def check_ensures_arity: (Found ensures, Found after, Spec::Expression atom) -> void
+          def check_ensures_arity: (Found ensures, Found? after, Spec::Expression atom) -> void
           def variable_of: (Spec::Expression before, Found found) -> String
           def state_instance: () -> String
           def ensures: (Spec::Expression branch, Spec::Expression inner, Found found) -> void

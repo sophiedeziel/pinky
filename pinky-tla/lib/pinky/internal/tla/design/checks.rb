@@ -64,6 +64,7 @@ module Pinky
             @assumed = {} # The line of each ASSUME here, with the module and the line where it is written.
             @refusals = {}
             @reads = {}
+            @unprobed = [] #: Array[Condition] # escape: Steep has to be told what an empty list is for.
             build
           end
 
@@ -87,6 +88,9 @@ module Pinky
             refused = @probes.select { |_, probe| taken.include?(probe) }.map(&:first).to_set
             @probes.map(&:first).uniq.reject { |condition| refused.include?(condition) }
           end
+
+          # Each condition with a label that no probe is about, since it isn't a part of a /\ list.
+          attr_reader :unprobed
 
           # The module and the line of the ASSUME that TLC found false here, or nil.
           def false_assumption(said)
@@ -213,16 +217,37 @@ module Pinky
               _, atoms = split(found.definition.body)
               all = [] #: Array[refusal] # escape: Steep has to be told what an empty list is for.
               atoms.each_with_index do |atom, at|
-                if atom.form == :label
+                # A label around a call, credit_ok:: Credit_allowed(…), refuses where a condition inside it does: those are named.
+                call = bare(atom)
+                callee = called(call, found) if call.form == :call
+                inside = callee ? refusals(callee) : [] #: Array[refusal] # escape: Steep has to be told what an empty list is for.
+                if inside.any?
+                  inside.each do |inner, condition|
+                    all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(call, found.scope, locals)})"]) }, condition]
+                  end
+                elsif atom.form == :label
                   all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
                           Condition.new(label: atom.value.to_s, definition: found.definition.name, unit: found.unit.name, line: atom.line)]
-                elsif atom.form == :call && (callee = called(atom, found))
-                  refusals(callee).each do |inner, condition|
-                    all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(atom, found.scope, locals)})"]) }, condition]
-                  end
                 end
+                note_unprobed(atom, found) if inside.empty?
               end
               all
+            end
+          end
+
+          # What a condition is, without a label or a mark around it: NotCompared and NotFollowed give their value.
+          def bare(atom)
+            atom = atom.parts.fetch(0) while atom.form == :label
+            return bare(atom.parts.last || atom) if atom.form == :operator && %w[NotCompared NotFollowed].include?(atom.value)
+
+            atom
+          end
+
+          # A label that isn't a part of a /\ list, such as one inside \/ or IF, gets no probe. It is named, so that it never passes for one
+          # that refused.
+          def note_unprobed(atom, found)
+            nodes(atom).drop(atom.form == :label ? 1 : 0).select { |node| node.form == :label }.each do |node|
+              @unprobed |= [Condition.new(label: node.value.to_s, definition: found.definition.name, unit: found.unit.name, line: node.line)]
             end
           end
 
@@ -237,24 +262,27 @@ module Pinky
           def parts(branch, inner, found)
             _, atoms = split(found.definition.body)
             states = @root.variables.keys.to_h { |variable| [variable, nil] } #: Hash[String, Spec::Expression?] # escape: nil until a part changes it.
-            atoms.each_with_index do |atom, at|
+            atoms.each_with_index do |wrapped, at|
+              atom = bare(wrapped)
               next unless atom.form == :call && atom.value.to_s.end_with?("_allowed") && called(atom, found)
 
               base = atom.value.to_s.delete_suffix("_allowed")
-              after = resolve("#{base}_after", found.unit, found.scope) or next
+              after = resolve("#{base}_after", found.unit, found.scope)
               before = atom.parts.first or next
               variable = variable_of(before, found)
-              after_call = made(:call, "#{base}_after", atom.parts, atom.line)
+              # A read has no X_after, and leaves the state as it was.
+              after_call = after ? made(:call, "#{base}_after", atom.parts, atom.line) : before
               if (ensures = resolve("#{base}_ensures", found.unit, found.scope))
                 check_ensures_arity(ensures, after, atom)
                 part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: "#{base}_ensures", part: base)) do |locals|
                   write(made(:call, "#{base}_ensures", [before, after_call, *atom.parts.drop(1)], atom.line), found.scope, locals)
                 end
               end
+              next unless after
+
               states[variable] = after_call
               @rules.each do |rule|
-                read = reads(rule)
-                next unless read.include?(variable) && read.all? { |one| one == variable || states[one].nil? }
+                next unless reads(rule).include?(variable)
 
                 part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: rule, part: base)) do |locals|
                   "#{state_instance}(#{states.map { |name, state| state.nil? ? name : write(state, found.scope, locals) }.join(", ")})!#{rule}"
@@ -271,7 +299,7 @@ module Pinky
           end
 
           def check_ensures_arity(ensures, after, atom)
-            return if ensures.definition.parameters.size == atom.parts.size + 1 && after.definition.parameters.size == atom.parts.size
+            return if ensures.definition.parameters.size == atom.parts.size + 1 && (after.nil? || after.definition.parameters.size == atom.parts.size)
 
             raise NoAnswer.new("#{ensures.unit.name}.tla:#{ensures.definition.line}: #{ensures.definition.name} doesn't take the state before, the state after and the values " \
                                "of #{atom.value}, so Pinky can't check it on each part of a flow.",
@@ -286,7 +314,10 @@ module Pinky
             elsif before.form == :call
               lets, = split(found.definition.body)
               let = lets.flat_map(&:definitions).find { |one| one.name == before.value && one.parameters.empty? }
-              return variable_of(let.body.parts.first || let.body, found) if let && let.body.form == :call
+              if let
+                body = bare(let.body)
+                return variable_of(body.parts.first || body, found) if body.form == :call
+              end
             end
             raise NoAnswer.new("#{found.unit.name}.tla:#{before.line}: Pinky can't tell which variable the part that starts from here changes.",
                                "give it a variable, or a LET that is the state after an earlier part, as pnk export tla writes it.")
@@ -306,7 +337,8 @@ module Pinky
             action = inner.value.to_s
             _, atoms = split(found.definition.body)
             all = [] #: Array[[String, Found, Spec::Expression?, Found]] # escape: Steep has to be told what an empty list is for.
-            atoms.each do |atom|
+            atoms.each do |wrapped|
+              atom = bare(wrapped)
               next unless atom.form == :call && (callee = called(atom, found)) && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
 
               name = "#{atom.value}_ensures"

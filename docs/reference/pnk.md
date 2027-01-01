@@ -692,7 +692,8 @@ that changes nothing, pass there. With a bound on steps, a call is tried only wh
   module, the report adds that it may run in that module's own spec, which tries other values. Exit code 1.
 - **Each condition that never refused a call,** with its place. Either the design never lets it refuse, or the values in
   the `.cfg` never go past it. The values have to go past each limit for this to help, as the export's do. It isn't a
-  failure.
+  failure. A label around a part, or a condition inside a part, changes nothing of this. A condition with a label inside
+  `\/` or `IF` gets no probe, and the report says that Pinky can't tell whether it refused.
 - **Each limit that was never tried,** because the `.cfg` gives it a smaller number, such as `Most was checked as 2,
   never as 500, its value in the spec`. It isn't a failure.
 - **What the design doesn't check:** `Neighbours_change`, which stands for calls that the spec doesn't describe, the
