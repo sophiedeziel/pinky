@@ -280,13 +280,16 @@ module Pinky
           # aggregate of each new record, and which ids an id field of one may hold.
           def exported?(condition)
             return true if condition.form == :unchanged || (condition.form == :operator && condition.value == "=" && condition.parts.first&.form == :primed)
-            return true if %i[operator call].include?(condition.form) && condition.value == OPEN && condition.parts.last&.then { |one| one.form == :operator && one.value == "TRUE" }
+            last = condition.parts.last
+            return true if %i[operator call].include?(condition.form) && condition.value == OPEN && last && last.form == :operator && last.value == "TRUE"
 
             inner = condition.form == :all ? condition.parts.fetch(1) : condition
             return true if inner.form == :call && inner.value.to_s.end_with?("_rules") && inner.parts.size == 1
 
             field, set = inner.parts
-            inner.form == :operator && inner.value == "\\in" && field&.form == :field && set && all_of(set).any? { |one| one.form == :call && one.value == "AnyId_given" }
+            return false unless field && set && field.form == :field
+
+            inner.form == :operator && inner.value == "\\in" && all_of(set).any? { |one| one.form == :call && one.value == "AnyId_given" }
           end
 
           def all_of(expression) = [expression, *expression.parts.flat_map { |part| all_of(part) }]

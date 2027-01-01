@@ -45,14 +45,15 @@ module Pinky
           @run: FlowRun
           @action: Action
 
+          def self.constants: (Spec::Unit root, Hash[String, kind?] kinds) -> Evaluator::state
+          def self.only: () { (Evaluator::Values::value) -> bool } -> Evaluator::Values::Group
+
           def initialize: (Spec spec, Hash[String, kind?] kinds, singleton(Pinky::Flow) flow, Spec::Definition definition, Tries tries, ?starts: Array[kind]) -> void
           def result: () -> Call::Result
 
           private
 
           def open: (String reason) -> Call::Result
-          def ids: () -> Evaluator::state
-          def only: () { (Evaluator::Values::value) -> bool } -> Evaluator::Values::Group
           def tried: (Tries::Played played) -> found
           def fresh: (Hash[Id, Aggregate] system) -> Hash[Symbol, Id]
           def against: (Tries::Played played, Hash[Symbol, Id] fresh, Symbol? code, Kept kept) -> found

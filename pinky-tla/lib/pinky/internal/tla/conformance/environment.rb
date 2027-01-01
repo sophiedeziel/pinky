@@ -42,7 +42,7 @@ module Pinky
 
             rows.map do |row|
               definition = text.definitions.find { |one| one.name == row.name && text.unit(one).name == row.unit } if row.status == :design_only
-              read = definition ? text.reach([definition]).flat_map { |one| text.nodes(one) }.filter_map { |node| node.value.to_s if node.form == :variable } : []
+              read = text.reach([definition].compact).flat_map { |one| text.nodes(one) }.filter_map { |node| node.value.to_s if node.form == :variable }
               next row unless read.intersect?(changed)
 
               row.with(reasons: [*row.reasons, "it isn't established: TLC checks it with #{NAME}, which is narrower than what the export writes, and only the row of #{NAME} says whether the other modules' code keeps to it"])
@@ -100,11 +100,11 @@ module Pinky
             return row(:done, [], ["no call of another module writes a #{records}, so the code does nothing that it leaves out"], definition.line) if writers.empty?
 
             @starts = [*@code.held, *writers.flat_map { |one| one < Pinky::Flow ? one.parts.map { |part| part.operation.aggregate } : [one.aggregate] }].uniq
-            named = writers.map { |one| Export::Names.short(one) }
+            named = writers.map { |one| Export::Names.short(one) }.then { |all| all.size > 1 ? "#{all.take(all.size - 1).join(", ")} and #{all.last}" : all.join }
             more = writers.filter_map { |one| (@code.written(one) & @code.held - kinds).then { |also| "#{Export::Names.short(one)} also changes #{also.map { |kind| Export::Names.short(kind) }.join(" and ")}, which Neighbours_change leaves as it is" if also.any? } }
             return row(:open, more, [], definition.line) if more.any?
 
-            said = "the calls of other modules that write these records are #{[named[0...-1].join(", "), named.last].reject(&:empty?).join(" and ")}"
+            said = "the calls of other modules that write these records are #{named}"
             return narrower(definition, writers, said) if @narrower.any?
 
             tries = @tries or return row(:open, ["its …_rules are held against the records that the code's rules allow, from the states of the app's search, and none were given"], [], definition.line)
@@ -130,11 +130,13 @@ module Pinky
           # code's rules: what differs, then how far each one that agrees was held.
           def rules(tries)
             all = tries.starts_of(@starts).flat_map { |start| start.system.to_a }.uniq
+            # escape: Steep reads each pair as a list.
             said = @body.filter_map do |condition|
               inner = condition.form == :all ? condition.parts.fetch(1) : condition
               record = inner.parts.first if inner.form == :call && inner.value.to_s.end_with?("_rules") && inner.parts.size == 1
               new = record && (record.form == :apply ? record.parts.first : record)
-              variable = @effects.find { |_, (made, one)| new&.form == :parameter && [made, one].include?(new.value) }&.first or next
+              name = new.value.to_s if new && new.form == :parameter
+              variable = @effects.find { |_, names| name && names.include?(name) }&.first or next
               kind = @code.kinds[variable] or next
               mine = all.select { |id, _| id.kind == kind }.map(&:last).uniq
               next [false, "no record of #{Export::Names.short(kind)} was reached or made from the code's rules, so #{inner.value} wasn't compared with them"] if mine.empty?
@@ -143,15 +145,15 @@ module Pinky
               next [false, "#{inner.value} refuses a #{Export::Names.short(kind)} that the rules of #{kind} allow: #{described(broken)}"] if broken
 
               [true, "#{inner.value} allows each of the #{Levels.grouped(mine.size)} records of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
-            end
-            said.partition { |agrees, _| !agrees }.map { |found| found.map(&:last) }
+            end #: Array[[bool, String]]
+            [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)]
           rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
             [[Said.outcome(Prover::Raised.new(e, nil))], []]
           end
 
           # Real calls of each writer from the states of the module: the state before and after each one that the code accepts.
           def narrower(definition, writers, said)
-            narrower = "it is narrower than what the export writes: it #{@narrower.join("; it ")}"
+            narrower = narrowed
             tries = @tries or return row(:open, ["#{narrower}. Only real calls of the other modules can compare it, and none were given"], [], definition.line)
 
             differs, = rules(tries)
@@ -177,10 +179,12 @@ module Pinky
             calls = bounds.sum(&:calls)
             row(:searched, [], [narrower, "#{said}: #{Levels.grouped(tried)} of #{Levels.grouped(calls)} of their calls tried, and each step that the code took is one that it allows"], definition.line)
           rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
-            row(:open, [Said.outcome(Prover::Raised.new(e, nil))], [narrower], definition.line)
+            row(:open, [Said.outcome(Prover::Raised.new(e, nil))], [narrowed], definition.line)
           rescue Evaluator::Unfollowed => e
-            row(:open, ["Pinky can't work out what Neighbours_change says of a real step: it asks for #{e.message}"], [narrower], definition.line)
+            row(:open, ["Pinky can't work out what Neighbours_change says of a real step: it asks for #{e.message}"], [narrowed], definition.line)
           end
+
+          def narrowed = "it is narrower than what the export writes: it #{@narrower.join("; it ")}"
 
           # What the body says once each \E is taken away, one condition at a time.
           def body(expression)
@@ -236,8 +240,9 @@ module Pinky
                 given[record.to_s] = Said.record(state)
               else
                 made = Evaluator::Values::Function.new(changed.transform_values { |state| Said.record(state) })
-                ids = @bound.fetch(record.to_s).then { |set| set.form == :functions ? set.parts.fetch(0) : nil }
-                given[ids.value.to_s] = Evaluator::Values::Group.of(changed.keys) if ids&.form == :parameter
+                set = @bound.fetch(record.to_s)
+                ids = set.parts.fetch(0) if set.form == :functions
+                given[ids.value.to_s] = Evaluator::Values::Group.of(changed.keys) if ids && ids.form == :parameter
                 given[record.to_s] = made
               end
             end
@@ -266,7 +271,9 @@ module Pinky
             set = @text.find(@root, set.value.to_s)&.body || break while set.form == :call && set.parts.empty?
             return unless set.form == :record_set
 
-            fields = set.value.is_a?(Array) ? set.value : []
+            fields = set.value
+            return unless fields.is_a?(Array)
+
             fields.zip(set.parts).each do |field, values|
               next if values.nil? || written(values).any? { |one| one.form == :constant }
 

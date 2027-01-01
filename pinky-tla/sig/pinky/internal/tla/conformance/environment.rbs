@@ -1,0 +1,62 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Environment
+          NAME: String
+          UNCONFIRMED: String
+
+          @modules: Array[::Module & Pinky::Module]
+          @halves: Array[String]
+          @narrower: Array[String]
+          @tries: Tries?
+          @code: Code
+          @opened: Spec
+          @text: Contents::Text
+          @root: Spec::Unit
+          @evaluator: Evaluator
+          @body: Array[Spec::Expression]
+          @bound: Hash[String, Spec::Expression]
+          @effects: Hash[String, [String?, String]]
+          @starts: Array[kind]
+
+          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
+          def self.resting: (Spec spec, Array[Rules::Row] rows, Array[String] narrower) -> Array[Rules::Row]
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[String] halves, Array[String] narrower, Tries? tries) -> void
+          def rows: () -> Array[Calls::Row]
+
+          private
+
+          def row: (Symbol status, Array[String] reasons, Array[String] notes, Integer line, ?run: Run?) -> Calls::Row
+          def opened: (Spec spec) -> Spec
+          def open: (Spec::Expression expression) -> Spec::Expression
+          def outside: () -> Calls::Row?
+          def neighbours: () -> Calls::Row?
+          def writers: (Array[kind] kinds) -> Array[untyped] # escape: operations and flows, which share no type.
+          def rules: (Tries tries) -> [Array[String], Array[String]]
+          def narrower: (Spec::Definition definition, Array[untyped] writers, String said) -> Calls::Row # escape: as for writers.
+          def narrowed: () -> String
+          def body: (Spec::Expression expression) -> Array[Spec::Expression]
+          def bound: (Spec::Expression expression) -> Hash[String, Spec::Expression]
+          def effects: () -> Hash[String, [String?, String]]
+          def allows: (Hash[Id, Aggregate] before, Hash[Id, Aggregate] after) -> String?
+          def records_of: (String name) -> String
+          def effect?: (Spec::Expression one) -> bool
+          def member: (Spec::Expression set, Evaluator::Values::value value, String variable) -> String?
+          def written: (Spec::Expression expression) -> Array[Spec::Expression]
+          def truth: (Spec::Expression expression, Evaluator::state given, ?before: Evaluator::state, ?after: Evaluator::state) -> bool
+          def stores: (Hash[Id, Aggregate] system) -> Hash[String, Evaluator::Values::Function]
+          def records: (Hash[Id, Aggregate] system, String variable) -> Hash[Id, Aggregate]
+          def played: (untyped called, Tries::Played played) -> Hash[Id, Aggregate]? # escape: as for writers.
+          def flow: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for writers.
+          def operation: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for writers.
+          def fresh: (untyped called, Hash[Id, Aggregate] system) -> Hash[Symbol, Id] # escape: as for writers.
+          def constants: () -> Evaluator::state
+          def described: (Aggregate? state) -> String
+          def made: (Symbol form, String value) -> Spec::Expression
+        end
+      end
+    end
+  end
+end
