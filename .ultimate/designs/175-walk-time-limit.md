@@ -65,6 +65,13 @@ For the issue's rule, the rule is `searched`, not `proved`, and the report says 
 and why. The check takes about 10 s more for each walk that loops: 40 s in all for the issue's rule in a small app, where the
 twin that ends takes 0.2 s. With `rescue Exception` the check ends with "No answer" and exit code 2 after 15 s.
 
+## Measured
+
+`compare-apps.sh --runs 1` at `542f6a33` against `main` at `81cbd69e`: RESULT SAME, the same levels and reasons in all
+four apps. CPU: chirp 97.6 s to 95.6 s (-2%), tickoff 64.7 s both (+0%), storefront 247.2 s to 231.5 s (-6%), printfarm
+4.3 s to 4.5 s (+5%). The machine was loaded (load 38 to 95), so these are noise: the change adds one sleeping thread per
+exploration.
+
 ## Risks
 
 - The stop can land in the code's `ensure`, and cut it short: a Mutex of the app may stay locked. Only code that ran for
