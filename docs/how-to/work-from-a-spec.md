@@ -592,7 +592,7 @@ The check passed. Updated contracts/lists.json. Review what changed there, and c
 
 **`pnk check` compares the code with the spec too,** in its progress report: one row for each thing that the spec asks
 for. Before the rule, the requirement `NoneBelowZero` was open, since the module's rules allowed a list with fewer than zero
-tasks. Now every row is done, and `pnk check --strict` passes too.
+tasks. Now every row is done.
 
 It is an implementing change:
 
