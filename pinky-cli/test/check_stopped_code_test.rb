@@ -324,7 +324,7 @@ class CheckStoppedCodeTest < Minitest::Test
       class Step < Pinky::Flow; part Set; end
     end
   RUBY
-  # In seconds. Each twin's loop costs the prover about 40 seconds on its own, and ten checks run at once.
+  # In seconds. Each twin's loop costs the prover about 37 seconds on its own, and ten checks run at once.
   SEARCHED = 360
   ENDLESS = "n -= 1 until n == 0"
   ENDS = "n -= 1 until n <= 0"
