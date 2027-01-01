@@ -217,6 +217,21 @@ class ExportCirclesTest < Minitest::Test
     refute_match(/Passes_Pass_rules is a copy of the rules/, message)
   end
 
+  # A copy of the rules of records that the other spec doesn't have can't be compared with anything, and would still say which of those
+  # records Neighbours_change may make (#480). The same copy, of records that Passes.tla has, is compared.
+  def test_a_copy_of_the_rules_of_records_that_the_other_spec_does_not_have
+    real_java
+    exports("Desk::Till", "Passes::Pass", changes: RICH)
+    desk = File.read(path("spec/Desk.tla"))
+    rules = desk[/^Passes_Pass_rules\(record\) ==.*?\n\n/m] or flunk "no Passes_Pass_rules in Desk.tla"
+    write("spec/Desk.tla", desk.sub(rules, "#{rules}#{rules.sub("Passes_Pass_rules", "Passes_Ghost_rules")}"))
+
+    message = assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_Ghost_rules is a copy of the rules that Passes\.tla has for Ghost, and Passes\.tla has no records of Ghost, so the copy can't be checked: export Passes\.tla again with those records, or take the copy out\.\n}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    refute_match(/Passes_Pass_rules/, message)
+  end
+
   # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
   def test_a_limit_in_a_circle
     real_java
