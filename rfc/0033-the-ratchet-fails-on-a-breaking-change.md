@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#485
 - **Amends:** RFC 0016 ("The ratchet", "Loosening it", and the exit codes of `pnk diff BASE --ratchet`), RFC 0019
   ("`--ratchet` doesn't fail on a moved value")
 - **History:** draft 2027-01-01 · discussion 2027-01-01
