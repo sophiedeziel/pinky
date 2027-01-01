@@ -36,6 +36,45 @@ module Pinky
             listed(inside).select { |mode, _, path| FILES.include?(mode) && path.end_with?(".json") }.to_h { |_, object, path| [path, ask("cat-file", "blob", object)] }
           end
 
+          # The text of one file of the app in it, or nil when it has no such plain file.
+          def text(path)
+            found = listed(path).find { |mode, _, at| at == path && FILES.include?(mode) }
+            ask("cat-file", "blob", found[1]).force_encoding(Encoding::UTF_8) if found
+          end
+
+          # The files of the repository that differ from it, committed or not, and the new ones that Git doesn't ignore, by their
+          # paths from the app. A file that was renamed is there by both names. One outside the app's folder starts with ../: it
+          # can be code that the app loads, or the .github/ that runs its checks (#486).
+          def changed
+            differ = ask("diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", @commit, "--", ":/").split("\0")
+            added = ask("ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ":/").split("\0")
+            (differ + added).uniq.map { |path| from_app(path) }.sort
+          end
+
+          # Why Git doesn't show a change to this file of the app, and what to do, or nil when it does: a new file that Git ignores,
+          # or one that it is told to take as unchanged (#486).
+          def unseen(path)
+            return unless File.exist?("#{@folder}/#{path}")
+
+            tag = ask("ls-files", "-v", "-z", "--", path).split("\0").first
+            if tag&.match?(/\A(S|[a-z]) /)
+              return ["Git is told to take it as unchanged (#{tag.start_with?("S ") ? "skip-worktree" : "assume-unchanged"})",
+                      "run git update-index --no-assume-unchanged --no-skip-worktree #{path}, then run this again."]
+            end
+            return unless tag.nil? && !ask("ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", path).empty?
+
+            source, line, pattern = ask("check-ignore", "-v", "--", path).split("\t").first.to_s.split(":", 3)
+            ["Git ignores it (#{source.to_s.start_with?("/") ? source : from_app(source.to_s)}, line #{line}: #{pattern})",
+             "take it out of what Git ignores, and commit it in a change of its own that a person approves. Or move it out of this folder. Then run this again."]
+          end
+
+          # The .json files of this folder that the current commit doesn't have as they are in the folder: changed, removed,
+          # or not added, ignored or not.
+          def uncommitted(inside)
+            differ = ask("diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "--relative", "HEAD", "--", inside).split("\0")
+            (differ + ask("ls-files", "--others", "-z", "--", inside).split("\0")).select { |path| path.end_with?(".json") }.uniq.sort
+          end
+
           # What is no file in it: a link, whose target isn't in the listing, or another repository. One in place of the folder
           # is listed by the folder's own path.
           def links(inside) = listed(inside).filter_map { |mode, _, path| path unless FILES.include?(mode) }
@@ -59,6 +98,12 @@ module Pinky
           end
 
           private
+
+          # A path from the top of the repository, as a path from the app's folder.
+          def from_app(path)
+            inside = @inside ||= ask("rev-parse", "--show-prefix").chomp
+            path.start_with?(inside) ? path.delete_prefix(inside) : "#{"../" * inside.count("/")}#{path}"
+          end
 
           def listed(inside)
             ask("ls-tree", "-r", "-z", @commit, "--", inside).split("\0").map do |line|

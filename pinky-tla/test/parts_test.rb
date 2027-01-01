@@ -142,7 +142,7 @@ class PartsTest < Minitest::Test
 
     found = compare(changes: hidden.call(""), search: true)
     assert_equal [:searched, [], :done], [found.fetch("Board").status, found.fetch("Board").reasons, found.fetch("Passes_UseRides").status]
-    assert_match(/calls tried, from the states of a search/, found.fetch("Board").searched.words)
+    assert_match(/calls tried, and [\d,]+ of them got through and were compared, from the states of a search/, found.fetch("Board").searched.words)
     assert_equal [:searched, []], [found.fetch("BoardWithPass").status, found.fetch("BoardWithPass").reasons]
     assert_includes found.fetch("BoardWithPass").notes, "its part Board is searched"
 
@@ -161,8 +161,12 @@ class PartsTest < Minitest::Test
     %w[BoardTwice BoardWithPass Fill].each do |name|
       row = found.fetch(name)
       assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
-      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 12 made from the rules: searched up to 1 step/, row.notes.last)
-      assert_equal 12, row.searched.made
+      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, and [\d,]+ of them got through and were compared, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
+      # Every pairing of 12 sailings and 3 passes.
+      assert_equal 36, row.searched.made
+      # A call that the flow refuses is tried, and not compared (#421).
+      assert_operator row.searched.compared, :<, row.searched.tried, name
+      assert_operator row.searched.compared, :>, 0, name
     end
     # Where each part is done, no flow is played.
     assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched
@@ -206,14 +210,34 @@ class PartsTest < Minitest::Test
     made = lambda do |changes|
       modules = app(APP, changes)
       kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
-      tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map { |start| start.system.values.first.then { |sailing| [sailing.capacity, sailing.aboard] } }
+      tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map { |start| start.system.values.first.then { |sailing| [sailing.capacity, sailing.aboard] } }.uniq
     end
     free = made.call({})
     kept = made.call({ "    field :aboard, Integer, min: 0\n" => "    field :aboard, Integer, min: 0\n    invariant(\"nobody stands\", refusal: :full) { |sailing| sailing.aboard <= sailing.capacity }\n" })
 
     assert_equal 12, free.size
+    # Every pairing of the records of two kinds, each once.
+    modules = app(APP)
+    kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
+    assert_equal [36, 36], tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map(&:system).then { |all| [all.size, all.uniq.size] }
     assert_includes free, [1, 2]
     assert_equal free.reject { |capacity, aboard| aboard > capacity }, kept
+  end
+
+  # #459: the states made from the rules have a share of the calls of their own. Chosen over all starts together, the many calls from the
+  # states that the search reached would leave them few.
+  def test_states_made_from_the_rules_have_a_share_of_their_own
+    modules = app(APP)
+    reached = Pinky::Internal::Proof::Reached.new
+    search = Pinky::Internal::Search.run(*modules, bounds: Pinky::Internal::Search::BOUNDS.with(steps: 1, per_kind: 1)) { |system, steps| reached.add(system, steps) }
+    kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
+    flow = Object.const_get(:Crossings).__send__(:_operation, :board_twice)
+    made = []
+    bound = TLA::Conformance::Tries.new(reached, search, most: 5).each_call(flow, kinds) { |played| made << played.run.nil? }
+
+    assert_equal [5, 5], [made.count(false), made.count(true)]
+    assert_equal 10, bound.tried
+    assert_operator bound.calls, :>, 10
   end
 
   # The page's row for a flow whose limits differ from the spec's by one: the real calls try one value past each limit. Its twin is
@@ -278,6 +302,39 @@ class PartsTest < Minitest::Test
     # storefront's Pay where the caller names the order: what the spec leaves open is what an earlier part answers in the code.
     assert_equal ["Board_allowed gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides",
                   "Board_after gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides"], given.call("Fill", "Fill__caller")
+  end
+
+  # printfarm's question on #459: a part of a flow of this module can write a record of a kind that the spec has no variable for. The
+  # export leaves it out, and nothing compares what it does, so the flow says so and stays open. Its twin, without that part, is searched
+  # above.
+  def test_a_flow_that_writes_a_record_the_spec_does_not_have_says_so
+    logs = "module Logs\n  extend Pinky::Module\n  exposes :note, to: :flows\n  class Noted < Pinky::Event; end\n  class Entry < Pinky::Aggregate\n    evolve { creates(Noted) { |_event| new } }\n  end\n" \
+           "  class Note < Pinky::Operation\n    creates Entry\n    emits Noted\n    def decide(_input) = [Noted.new]\n  end\nend\nmodule Crossings\n"
+    row = compare(changes: { "module Crossings\n" => logs, "  part Board\n  end\n  class BoardTwice" => "  part Board\n    part Logs::Note\n  end\n  class BoardTwice" }).fetch("BoardWithPass")
+
+    assert_equal :open, row.status
+    assert_includes row.reasons, "Logs::Note writes a record that this spec has no variable for, so it stays open: what it writes, answers or refuses isn't compared"
+  end
+
+  # From the comments on #181: each flow has the same parts as in the code, and each part is done, so only what the flow does with them
+  # shows the mistake. Their twin is BoardTwice, and BoardWithPass, searched above.
+  def test_a_flow_that_undoes_or_skips_a_part_or_gives_it_one_id_is_open
+    reasons = lambda do |name, one|
+      row = compare(one).fetch(name)
+      assert_equal :open, row.status, one
+      row.reasons.map { |reason| reason.sub(/\(Crossings\.tla:\d+\)/, "(line)") }
+    end
+    unread = "Pinky can't read the new value of sailing (line): write it as the export does, with a LET for each state and answer"
+    # tickoff's, on #327: the second boarding is undone.
+    assert_equal [unread, "its part Board is done"], reasons.call("BoardTwice", "BoardTwice__undone_if")
+    assert_equal [unread, "its part Board is done"], reasons.call("BoardTwice", "BoardTwice__undone_except")
+    # #297: a way to go that skips the ride, which the code always uses.
+    assert_equal ["the spec doesn't say what passes_pass becomes, and the code changes it", "its part Passes_UseRides is done", "its part Board is done"],
+                 reasons.call("BoardWithPass", "BoardWithPass__skip")
+    # storefront's Fulfil, on #297: a fixed id for a part of this module.
+    assert_equal ["Board_allowed gets 7 for its id sailing_id (line), and the code gives it the flow's input sailing_id",
+                  "Board_after gets 7 for its id sailing_id (line), and the code gives it the flow's input sailing_id", "its part Board is done"],
+                 reasons.call("BoardTwice", "BoardTwice__fixed_id")
   end
 
   # storefront's list from #297: a flow without a part, with its parts in another order, or that takes fewer ids than a caller can give.

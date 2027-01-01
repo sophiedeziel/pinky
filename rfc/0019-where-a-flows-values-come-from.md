@@ -8,7 +8,8 @@
 - **History:** draft 2026-12-29 · discussion 2026-12-29 (revised after the first round of reviews, 2026-12-29) ·
   accepted 2026-12-29 (merged as PR #205) ·
   amended 2026-12-29 by RFC 0024 (when a new order of the parts is breaking) ·
-  amended 2026-12-29 by RFC 0025 (what is gone from a flow, and renames)
+  amended 2026-12-29 by RFC 0025 (what is gone from a flow, and renames) ·
+  amended 2027-01-01 by RFC 0033 (`--ratchet` fails on a moved value)
 
 ## Summary
 
@@ -134,8 +135,7 @@ their refusals with different codes changed places (RFC 0024). Many swaps change
 still coming from where it did. One flow reads a region's tax rate, changes it, and places an order. With the change
 before the read, the same call's total goes from 4250 to 4887.
 
-**`--ratchet` doesn't fail on a moved value:** this RFC doesn't change RFC 0016's list of what goes backwards, so an app
-that wants one to fail also runs `pnk diff BASE` without `--ratchet`.
+**`--ratchet` fails on a moved value,** as on any breaking change, unless `pinky.yml` allows it (RFC 0033).
 
 **The change shows in the module that has the flow,** even when the operation that changed is in another module. In
 the operation's own module, the change only adds an answer, which is compatible.

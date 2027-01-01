@@ -12,6 +12,8 @@ module Pinky
           @operations: Hash[String, singleton(Operation)]
           @flows: Array[String]
           @kinds: Hash[String, kind?]
+          @writers: Array[untyped] # escape: as for @exposed.
+          @starts: Array[kind]
 
           def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
           def own: () -> Hash[String, untyped] # escape: as for @own.
@@ -24,7 +26,11 @@ module Pinky
           def held: () -> Array[kind]
           def outside: () -> Array[String]
           def called: (Class named) -> String
+          def from_spec: (String called) -> String
+          def in_spec: (String name) -> String
           def written: (untyped call) -> Array[kind] # escape: as for @exposed.
+          def writers: () -> Array[untyped] # escape: as for @exposed.
+          def starts: () -> Array[kind]
         end
       end
     end

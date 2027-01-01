@@ -13,9 +13,11 @@ module Pinky
           LIMIT = /\ALimit_/
           # The values that a spec tries are its own, as those of its .cfg are.
           TRIED = "_tried"
+          # What says whether one record of another module keeps all its rules, such as Passes_Pass_rules(record).
+          RULES = "_rules"
           # What each problem with a copy says.
           DIFFERENT = "is a copy of"
-          private_constant :LIMIT, :TRIED
+          private_constant :LIMIT, :TRIED, :RULES
 
           # `apart` has the specs that are read by themselves, since this one doesn't use them, by name. `configs` gives what the .cfg of a spec
           # says, as Export::Settings, or nil when there is none.
@@ -69,6 +71,7 @@ module Pinky
           def compare(place, copy, theirs, name)
             original = theirs.definitions.find { |one| one.name == name }
             unit = place.unit.name
+            return rules(place, copy, theirs, name.delete_suffix(RULES)) if !original && name.end_with?(RULES) && copy.parameters.size == 1
             unless original && original.parameters.size == copy.parameters.size
               return [] unless original || copy.name.end_with?("_allowed", "_after") # What says what a part does has to be there. The rest may be its own.
 
@@ -83,8 +86,42 @@ module Pinky
             same = ours == its
             return [[unit, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{name}, and says something else than #{theirs.name}.tla: make the two the same"]] unless same
 
-            limits(place.unit, copy, theirs, original)
+            limits(place, copy, there, original)
           end
+
+          # The other spec has no such definition: each of its rules of the records, such as Pass_1, says it of every record instead, as
+          # \A pass_id \in DOMAIN pass : …. The copy has to say what all of those say, in their order, of the record that it is given, with
+          # the same limits. A rule about some of the records only says less than the copy. A spec without these records has nothing to
+          # compare it with, so the copy is refused: else it would say unchecked which records Neighbours_change may make (#480).
+          def rules(place, copy, theirs, kind)
+            variable = Links.snake(kind)
+            about = "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind}"
+            unless theirs.variables.key?(variable)
+              return [[place.unit.name, copy.line, "#{about}, and #{theirs.name}.tla has no records of #{kind}, so the copy can't be checked: export #{theirs.name}.tla again with those records, or take the copy out"]]
+            end
+
+            there = @expansion.inside(as_used(place.unit, theirs), place)
+            originals = theirs.definitions.select { |one| one.name.match?(/\A#{kind}_\d+\z/) }.sort_by { |one| one.name.delete_prefix("#{kind}_").to_i }
+            said = originals.map { |one| @expansion.of(one.body, there) }
+            every = @expansion.of(expression(:operator, "DOMAIN", [expression(:variable, variable)]), there)
+            some = said.index { |one| @expansion.node(one).form == :all && @expansion.node(one).parts.fetch(0) != every }&.then { |at| originals.fetch(at) }
+            if some
+              id = some.body.then { |body| body.value if body.form == :all } || "#{variable}_id"
+              return [[place.unit.name, copy.line, "#{about}, and #{some.name} is about only some of the records of #{kind}: write it as \\A #{id} \\in DOMAIN #{variable} : …"]]
+            end
+
+            record = @expansion.number(:apply, nil, [@expansion.node(every).parts.fetch(0), @expansion.number(:bound, there.depth, [every])])
+            its = @expansion.all_of(said.map { |one| @expansion.node(one).form == :all ? @expansion.node(one).parts.fetch(1) : one })
+            ours = @expansion.of(copy.body, place.with(names: { copy.parameters.fetch(0) => record }, depth: place.depth + 1))
+            if originals.empty? || ours != its
+              names = originals.empty? ? "none" : originals.map(&:name).join(", ")
+              return [[place.unit.name, copy.line, "#{about} (#{names}), and says something else: make the two the same"]]
+            end
+
+            originals.flat_map { |one| limits(place, copy, there, one) }.uniq
+          end
+
+          def expression(form, value, parts = []) = Spec::Expression.new(form:, value:, parts:, definitions: [], line: 0)
 
           # The other spec as if this module used it: each name of it has the one that this module has for it, or none. Its OtherKinds are the
           # ids that it has no name for, as Links wants them.
@@ -119,33 +156,57 @@ module Pinky
             Spec::Expression.new(form: known ? form : :absent, value: known ? name : "#{unit.name}!#{name}", parts: [], definitions: [], line: 0)
           end
 
-          # A copy runs with the numbers that the .cfg puts in the place of its limits, and so does the original.
-          def limits(unit, copy, theirs, original)
-            names = (reached(unit, copy) + reached(theirs, original)).grep(LIMIT).uniq
-            names.filter_map do |name|
-              ours, file = given(unit.name, name)
-              its, other = given(theirs.name, name)
-              next if ours == its
+          # A copy runs with the numbers that the .cfg puts in the place of its limits, and so does the original. A limit may be written in
+          # another module that either one uses: then it is the number of that module's limit.
+          def limits(place, copy, there, original)
+            ours = reached(place, copy)
+            its = reached(there, original)
+            theirs = there.unit.name
+            view = @spec.modules.key?(theirs) ? @spec.name : theirs
+            (ours.keys | its.keys).filter_map do |name|
+              numbers = ours.fetch(name, [place.unit.name]).map { |home| given(@spec.name, home, name) }
+              their_numbers = its.fetch(name, [theirs]).map { |home| given(view, home, name) }
+              number, file = numbers.find { |(one, _)| their_numbers.any? { |(other, _)| other != one } } || numbers.fetch(0)
+              found = their_numbers.find { |(one, _)| one != number }
+              next unless found
 
-              [unit.name, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{original.name}, and #{file} puts #{ours || "nothing"} in the place of #{name} for it, where #{other} puts " \
-                                     "#{its || "nothing"} for #{theirs.name}: give both the same"]
+              their_number, other = found
+
+              [place.unit.name, copy.line, "#{copy.name} is a copy of #{theirs}!#{original.name}, and #{file} puts #{number || "nothing"} in the place of #{name} for it, where " \
+                                           "#{other} puts #{their_number || "nothing"} for #{theirs}: give both the same"]
             end
           end
 
-          # What the .cfg that counts puts in the place of a limit of a module, and that file. A spec that is used takes it from the .cfg of the
-          # one that is checked, and one that is read apart from its own.
-          def given(home, name)
-            config = @spec.modules.key?(home) ? @configs.call(@spec.name) : @configs.call(home)
-            return [nil, "no .cfg of #{@spec.modules.key?(home) ? @spec.name : home}"] unless config
+          # What the .cfg of the spec `view` puts in the place of a limit written in the module `home`, and that file.
+          def given(view, home, name)
+            config = @configs.call(view)
+            return [nil, "no .cfg of #{view}"] unless config
 
-            found = home == @spec.name || !@spec.modules.key?(home) ? config.given[name] : config.given["#{name} of #{home}"]
+            found = home == view ? config.given[name] : config.given["#{name} of #{home}"]
             [found&.then { |one| "#{"<- " if one.arrow}#{one.value}" }, config.file]
           end
 
-          # The definitions of its module that a definition uses, directly or not, by name.
-          def reached(unit, definition)
-            names = calls(definition.body)
-            names.each { |name| unit.definitions.find { |one| one.name == name }&.then { |one| names.concat(calls(one.body) - names) } }
+          # The limits that a definition uses, directly or through others, in any module, each with the modules where it is written.
+          def reached(place, definition)
+            found = Hash.new { |all, name| all[name] = [] }
+            # escape: Steep has to be told what the empty list and the pairs are.
+            seen = [] #: Array[[String, String]]
+            # escape: as above.
+            todo = [[definition, place]] #: Array[[Spec::Definition, Expansion::Place]]
+            todo.each do |(one, at)|
+              calls(one.body).each do |name|
+                next unless (inner = @expansion.definition(name, at))
+
+                other, home = inner
+                # escape: Steep takes a pair for an Array of either.
+                key = [home.unit.name, other.name] #: [String, String]
+                next if seen.include?(key)
+
+                seen << key
+                other.name.match?(LIMIT) ? found[other.name] << home.unit.name : todo << [other, home]
+              end
+            end
+            found
           end
 
           def calls(expression)

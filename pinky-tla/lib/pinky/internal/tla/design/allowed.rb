@@ -15,13 +15,28 @@ module Pinky
           PROPERTIES = %w[PROPERTY PROPERTIES].freeze
           private_constant :RULES, :START, :WHOLE, :PROPERTIES
 
+          # A limit that the .cfg gives a smaller number, such as MaxKey = 3: the design is never checked with its own.
+          Untried = Data.define(:name, :of, :given, :own) do
+            # @implements Untried
+
+            def to_s = "#{name}#{" of #{of}" if of} was checked as #{shown(given)}, never as #{shown(own)}, its value in the spec"
+
+            private
+
+            def shown(number) = "#{"-" if number.negative?}#{Search::Result.grouped(number.abs)}"
+          end
+
           # `contents` are those of the spec, `settings` its .cfg.
           def initialize(spec, contents, settings)
             @spec = spec
             @settings = settings
             own = [spec.name, "#{spec.name}Requirements"]
             @items = contents.items.select { |item| own.include?(item.unit) }
+            @untried = [] #: Array[Untried] # escape: Steep has to be told what an empty list is for.
           end
+
+          # Each limit that the .cfg makes smaller, once `check` has run.
+          attr_reader :untried
 
           # Raises NoAnswer for the first line that the .cfg may not hold, or for a rule that it doesn't list.
           def check
@@ -34,6 +49,12 @@ module Pinky
           # The rules about "eventually" that the .cfg lists, by name.
           def eventually = listed.select { |name| uses(name).include?(:run_rule) }
 
+          # The name of the bound on steps, such as Within_steps, or nil.
+          def constraint
+            found = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") } or return
+            found[1]
+          end
+
           # The bound on steps, as N of TLCGet("level") <= N, or nil.
           def bound
             name = constraint or return
@@ -43,8 +64,18 @@ module Pinky
           # The .cfg without its bound, for a run that checks only these rules.
           def unbounded(rules) = config(bound: false, invariants: [], properties: rules)
 
-          # The .cfg without these rules, for the run with the bound.
-          def without(rules) = config(bound: true, invariants: @settings.rules.keys, properties: listed - @settings.rules.keys - rules)
+          # The .cfg for the run with the checks (Checks): INIT Init and NEXT `next_action`, these invariants too, and no rule about "eventually". Those
+          # are checked with Spec and its fairness, in a run of their own.
+          def checked(invariants, next_action:)
+            start = [["INIT", "Init", 0], ["NEXT", next_action, 0]] #: Array[[String, String, Integer]] # escape: Steep reads a list of lists, and not of three.
+            config(bound: true, invariants: [*@settings.rules.keys, *invariants], properties: listed - @settings.rules.keys - eventually, start:)
+          end
+
+          # Whether TLC is to report a state from which no step can be taken.
+          def deadlock? = @settings.said.none? { |keyword, name, _| keyword == "CHECK_DEADLOCK" && name == "FALSE" }
+
+          # The rules of the spec's own file that the .cfg lists as invariants: those of its aggregates, and not the requirements.
+          def own_rules = @settings.rules.keys.select { |name| @items.any? { |item| item.name == name && item.unit == @spec.name && item.uses.include?(:rule) } }
 
           private
 
@@ -105,7 +136,10 @@ module Pinky
             refuse(given.line, "#{given.name} is no constant of #{unit.name}.tla, so TLC would put something else in its place.", "take the line out.") unless definition
             own = number(definition.body, unit.name) if definition.parameters.empty?
             smaller = number_given(given)
-            return if own && smaller && smaller.abs <= own.abs && (smaller.zero? || (smaller.positive? == own.positive?))
+            if own && smaller && smaller.abs <= own.abs && (smaller.zero? || (smaller.positive? == own.positive?))
+              @untried << Untried.new(name: given.name, of: given.of, given: smaller, own:) if smaller != own
+              return
+            end
 
             larger = " #{smaller} isn't between 0 and its own #{own}." if own && smaller
             refuse(given.line, "#{given.name} is a definition, and the .cfg may put only a smaller number in the place of a limit, such as MaxKey.#{larger} " \
@@ -151,13 +185,10 @@ module Pinky
 
           def listed = @settings.rules.keys + @settings.said.filter_map { |keyword, name, _| name if PROPERTIES.include?(keyword) }
           def uses(name) = @items.find { |item| item.name == name }&.uses || []
-          def constraint
-            found = @settings.said.find { |keyword, *| keyword.start_with?("CONSTRAINT") } or return
-            found[1]
-          end
 
-          def config(bound:, invariants:, properties:)
-            kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) }
+          def config(bound:, invariants:, properties:, start: nil)
+            kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) || (start && %w[INIT NEXT SPECIFICATION].include?(keyword)) }
+            kept = [*start, *kept] if start
             lines = kept.map { |keyword, name, _| [keyword, name].join(" ").strip }
             lines += ["INVARIANTS", *invariants.map { |name| "  #{name}" }] if invariants.any?
             lines += ["PROPERTIES", *properties.map { |name| "  #{name}" }] if properties.any?

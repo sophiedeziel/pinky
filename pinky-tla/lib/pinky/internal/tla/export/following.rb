@@ -42,21 +42,33 @@ module Pinky
 
           # Why the code about this aggregate can't be followed, or nil. What reads the status past Pinky's reader can keep it
           # unseen: a reader that the app wrote (#439), another name of Pinky's, or a method that reads `@status` itself
-          # (#450). Each read of the status would look new, and a kept one would answer for every combination.
+          # (#450). Each read of the status would look new, and a kept one would answer for every combination. For the last
+          # two, only code that calls one is not followed (#460): see `note`. Ruby calls initialize_copy and its kind itself,
+          # on a copy that notes nothing yet, but an aggregate with its own is never followed (Proof.own_making).
           def self.own_reader(aggregate)
             name = aggregate.machine&.name or return
             file, line = aggregate.instance_method(name).source_location
-            if file != PINKY_READER
-              return Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
-                                               next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
-            end
+            return if file == PINKY_READER
 
-            methods = (aggregate.instance_methods + aggregate.private_instance_methods).map { |known| aggregate.instance_method(known) }
-            method = methods.find { |known| (known.name != name && known.original_name == name) || Subject.reads?(known, name) } or return
-            # Another name is where Pinky's reader is: Ruby doesn't say where the app named it.
-            how, location = method.original_name == name ? ["is another name of #{name}", aggregate.name.to_s] : ["reads @#{name} itself", method.source_location.to_a.join(":")]
-            Prover::NoTranslation.new(reason: "#{aggregate}##{method.name} #{how}, past the reader that Pinky follows",
-                                      next_step: "read it with #{name}, the reader that the machine gives", location:)
+            Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
+                                      next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
+          end
+
+          # The methods of the aggregate that read the status past Pinky's reader, by their names, each with what it does: it is
+          # another name of the reader, or it reads `@status` itself.
+          def self.past_readers(aggregate)
+            # escape: an empty hash doesn't say what it will hold.
+            found = {} #: Hash[Symbol, String]
+            name = aggregate.machine&.name or return found
+            (aggregate.instance_methods + aggregate.private_instance_methods).each do |known|
+              method = aggregate.instance_method(known)
+              if known != name && method.original_name == name
+                found[known] = "is another name of #{name}"
+              elsif Subject.reads?(method, name)
+                found[known] = "reads @#{name} itself"
+              end
+            end
+            found
           end
 
           # Whether this code reads the instance variable of the status by its name, as `@status`, in its own instructions or in
@@ -98,13 +110,14 @@ module Pinky
 
           # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made
           # with `with`, `dup` or `clone` (#450). A block that `instance_eval` or `instance_exec` runs with the state as self
-          # can read `@status` past the reader, and so can a text that `instance_eval` runs: `past` is called then.
-          def self.noting(aggregate, state, seen, past)
-            aggregate.machine ? Subject.note(aggregate, state.dup, seen, past).freeze : state
+          # can read `@status` past the reader, and so can a text that `instance_eval` runs: `past` is called then, with why.
+          # So it is when the code calls one of `readers`, the aggregate's methods that read the status past its reader (#460).
+          def self.noting(aggregate, state, seen, past, readers)
+            aggregate.machine ? Subject.note(aggregate, state.dup, seen, past, readers).freeze : state
           end
 
           # Gives `copy` what `noting` says, and leaves it as it is otherwise: `dup` gives a copy that isn't frozen.
-          def self.note(aggregate, copy, seen, past)
+          def self.note(aggregate, copy, seen, past, readers)
             name = aggregate.machine&.name or return copy
             copy.define_singleton_method(name) do
               seen.call
@@ -118,7 +131,9 @@ module Pinky
             end
             %i[instance_eval instance_exec].each do |method|
               copy.define_singleton_method(method) do |*arguments, &block|
-                past.call(method) if (method == :instance_eval && arguments.first.is_a?(String)) || (block && Subject.reads?(block, name))
+                if (method == :instance_eval && arguments.first.is_a?(String)) || (block && Subject.reads?(block, name))
+                  past.call("it runs code with a state as self, by #{method}, that reads its status past its reader")
+                end
                 # escape: as for the reader.
                 super(*arguments, &block) # steep:ignore UnexpectedSuper
               end
@@ -126,14 +141,25 @@ module Pinky
             # Its own read is the machine's: it reaches the status through Machine#status_of, from this file.
             copy.define_singleton_method(:with) do |**changes|
               # escape: as for the reader, and its copy is a state too.
-              Subject.noting(aggregate, super(**changes), seen, past) # steep:ignore UnexpectedSuper, FallbackAny
+              Subject.noting(aggregate, super(**changes), seen, past, readers) # steep:ignore UnexpectedSuper, FallbackAny
             end
             # Ruby's `dup` leaves out what is defined here. Pinky's machine uses it too, to put the status after an event: its copy
             # stays plain, as evolve refuses a state with methods of its own, and the machine keeps nothing.
             copy.define_singleton_method(:dup) do
               # escape: as for the reader.
               plain = super() # steep:ignore UnexpectedSuper
-              caller_locations(1, 1).to_a.first&.path.to_s.end_with?(MACHINE) ? plain : Subject.note(aggregate, plain, seen, past)
+              caller_locations(1, 1).to_a.first&.path.to_s.end_with?(MACHINE) ? plain : Subject.note(aggregate, plain, seen, past, readers)
+            end
+            # Last, so that one of the methods above that the app wrote again is noted too. Each call goes through the copy: Watch
+            # stops a walk that binds a method to it.
+            (readers[aggregate] ||= Subject.past_readers(aggregate)).each do |method, how|
+              copy.define_singleton_method(method) do |*arguments, **keywords, &block|
+                past.call("it calls #{aggregate}##{method}, which #{how}, past the reader that Pinky follows")
+                # escape: as for the reader.
+                super(*arguments, **keywords, &block) # steep:ignore UnexpectedSuper, FallbackAny
+              end
+              # A protected one stays public: on the copy alone, another state couldn't call it. Each call ends the walk's answer.
+              copy.singleton_class.__send__(:private, method) if aggregate.private_method_defined?(method)
             end
             copy
           end
@@ -324,9 +350,15 @@ module Pinky
           def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
-            # escape: as for read, the method that runs code past the reader, once one does.
-            passed = nil #: Symbol?
-            subjects.filter_map(&:aggregate).each { |aggregate| Subject.noting_events(aggregate) }
+            # escape: as for read, why code ran past the reader, once some did.
+            passed = nil #: String?
+            # escape: as for read. The methods that read the status past its reader, found before the walks for the subjects.
+            # Another module's state that a walk meets is looked at there.
+            readers = {} #: Hash[kind, Hash[Symbol, String]]
+            subjects.filter_map(&:aggregate).each do |aggregate|
+              Subject.noting_events(aggregate)
+              readers[aggregate] = Subject.past_readers(aggregate)
+            end
             exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
               read << false
@@ -342,8 +374,8 @@ module Pinky
                 read[walk] = true
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
               end
-              past = ->(method) { passed ||= method if exploring }
-              note = ->(aggregate, state) { Subject.noting(aggregate, state, seen, past) }
+              past = ->(why) { passed ||= why if exploring }
+              note = ->(aggregate, state) { Subject.noting(aggregate, state, seen, past, readers) }
               given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), note) }
               before = Thread.current[WALK]
               begin
@@ -357,8 +389,7 @@ module Pinky
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
             stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
             stopped ||= paths.last if paths.size > MAX_PATHS
-            stopped ||= paths.first&.with(outcome: Prover::NoTranslation.new(reason: "it runs code with a state as self, by #{passed}, that reads its status past its reader",
-                                                                             next_step: "read the status with the reader that the machine gives", location: place)) if passed
+            stopped ||= paths.first&.with(outcome: Prover::NoTranslation.new(reason: passed, next_step: "read the status with the reader that the machine gives", location: place)) if passed
             stopped ||= changing(paths, read, combinations.size, place, blind)
             return combinations.map { [stopped.with(conditions: [])] } if stopped
 

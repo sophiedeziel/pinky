@@ -334,23 +334,37 @@ class ExportNotFollowedTest < Minitest::Test
   end
 
   # A method of the aggregate that reads @status itself, or another name of the reader, can keep the status where no noted
-  # reader sees it. So no code about the aggregate is followed, whether the method keeps the status or not (#450). The
-  # twin's method reads it with the reader.
-  def test_code_about_an_aggregate_whose_method_reads_the_status_past_its_reader_is_not_followed
+  # reader sees it. So code that calls one isn't followed, whether the method keeps the status or not (#450). Only that
+  # code: Weigh, its guard and its postcondition, and Box's two invariants don't call it (#460). The twin's method reads it
+  # with the reader.
+  def test_code_that_calls_a_method_which_reads_the_status_past_its_reader_is_not_followed
     kept, read, in_a_block, plain = ["(KEPT[0] ||= @status)", "@status", "[0].map { KEPT[0] ||= @status }.first", "status"].map do |body|
       kept_in_a_rule("after.a.seen", { "invariant(\"a box is labelled\")" => "def seen = #{body}\n    invariant(\"a box is labelled\")" })
     end
+    private_one = kept_in_a_rule("after.a.__send__(:seen)", { "invariant(\"a box is labelled\")" => "private def seen = @status\n    invariant(\"a box is labelled\")" })
     named = kept_in_a_rule("(KEPT[0] ||= after.a.seen)", { "  class Pack < Pinky::Operation" => "  Box.alias_method(:seen, :status)\n  class Pack < Pinky::Operation" })
 
-    { kept => "reads @status itself", read => "reads @status itself", in_a_block => "reads @status itself", named => "is another name of status" }.each do |export, how|
-      # Weigh, its guard and its postcondition, WeighTwo's rule, and Box's two invariants.
-      assert_equal 6, export.gaps.size, export.gaps.map(&:to_s).inspect
-      export.gaps.each { |gap| assert_match(/, at app\/boxes\.rb:\d+: Boxes::Box#seen #{how}, past the reader that Pinky follows\z/, gap.to_s) }
+    { kept => "which reads @status itself", read => "which reads @status itself", in_a_block => "which reads @status itself",
+      private_one => "which reads @status itself", named => "which is another name of status" }.each do |export, how|
+      assert_gap(/\Aa postcondition of Boxes::WeighTwo: "it holds", at app\/boxes\.rb:\d+: it calls Boxes::Box#seen, #{how}, past the reader that Pinky follows\z/, export)
       assert_match(/NotFollowed\("app/, definition(export, "WeighTwo_ensures"))
     end
     assert_empty plain.gaps
     assert_match(/box_after\[a_id\]\.status = "old"$/, definition(plain, "WeighTwo_ensures"))
-    assert_checked plain
+    assert_checked plain, kept
+  end
+
+  # Such a method that no code calls, as a helper for a view, leaves every rule and effect followed (#460). Its twin's rule
+  # calls it, and only that rule isn't followed.
+  def test_a_method_that_reads_the_status_past_its_reader_and_that_no_code_calls_leaves_the_export_whole
+    helper = { "invariant(\"a box is labelled\")" => "def open? = @status == :new\n    invariant(\"a box is labelled\")" }
+    unused, used = kept_in_a_rule("after.a.status", helper), kept_in_a_rule("(after.a.open? ? :old : after.a.status)", helper)
+    plain = kept_in_a_rule("after.a.status")
+
+    assert_empty unused.gaps
+    assert_equal plain.tla, unused.tla
+    assert_gap(/\Aa postcondition of Boxes::WeighTwo: "it holds", at app\/boxes\.rb:\d+: it calls Boxes::Box#open\?, which reads @status itself, past the reader that Pinky follows\z/, used)
+    assert_checked unused, used
   end
 
   # A rule of a flow over two boxes, which compares `status` with :old.

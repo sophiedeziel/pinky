@@ -5,6 +5,9 @@ module Pinky
     module CLI
       # `pnk check [MODULE]`: searches and proves the app, and says what it found (RFC 0007, RFC 0008).
       module Check
+        # Also needs every row of each spec done, nothing outside it, and a pnk spec that passed on it as it is now (RFC 0016).
+        STRICT = "--strict"
+
         # What one search and its proof found. `modules` are those that take their levels from it, and `progress` has what
         # each call cost.
         Checked = Data.define(:modules, :together, :proof, :progress) do
@@ -12,6 +15,10 @@ module Pinky
 
           def levels = proof.levels
           def search = proof.search
+
+          # The states that the search reached, and that search, for a comparison with a spec by real calls (#183). Without
+          # a search, it has none.
+          def reached = proof.reached
 
           # The rules judged here: one of another module, which flows link to these, may be judged under other bounds.
           def rules = levels.rules.select { |rule| own?(rule.on) }
@@ -93,13 +100,16 @@ module Pinky
         # can land in one, and then Ruby ends with "exception reentered". pnk then ends as the signal ends any program, with a
         # short message in place of Ruby's. Code that rescues every stop would keep it running, so a second Ctrl-C ends pnk
         # at once.
+        #
+        # Ctrl-C reaches Z3 too, which ends at once. Pinky may ask it again before its own stop arrives, and then fails with
+        # a message about Z3 (#461). A failure after Ctrl-C comes from the stop, so it gets the same message.
         def self.stoppable
           @ended = nil
           @showing = false
           before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
           begin
             yield
-          rescue Interrupt
+          rescue Interrupt, Failure
             raise unless Prover::TimeLimit.interrupted?
 
             warn stopped(@ended, @showing)
@@ -141,9 +151,10 @@ module Pinky
 
         # Checks the app, and writes what a check that passes writes.
         def self.judge(arguments)
-          name, *rest = arguments
-          if rest.any? || name&.start_with?("-")
-            raise Failure.new("pnk check takes the name of one module, or nothing.", "write pnk check, or pnk check and a module's name.")
+          strict = arguments.include?(STRICT)
+          name, *rest = arguments - [STRICT]
+          if rest.any? || name&.start_with?("-") || arguments.count(STRICT) > 1
+            raise Failure.new("pnk check takes the name of one module, or nothing, and --strict.", "write pnk check, or pnk check and a module's name, with --strict to also need every row of its spec done.")
           end
 
           # From before the app loads until the program ends, also in the app's threads and its at_exit: none may end or split
@@ -152,11 +163,11 @@ module Pinky
           require "pinky/internal/proof/ending"
           Proof::Ending.refuse
           load_app
-          judged(name)
+          judged(name, strict)
         end
         private_class_method :judge
 
-        def self.judged(name)
+        def self.judged(name, strict = false)
           # Before anything runs: the check itself loads what was left to autoload.
           unloaded = App.unloaded
           # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
@@ -178,8 +189,12 @@ module Pinky
           # The app's code may have rescued the stop, and gone on to an answer.
           raise Interrupt if Prover::TimeLimit.interrupted?
 
+          # The comparison with each spec starts from the states that the search reached (#183).
+          conformance = undisturbed { Conformance.of(checks) }
+          raise Interrupt if Prover::TimeLimit.interrupted?
+
           # After the search, since it is then that pnk has loaded all that it loads.
-          verdict = Verdict.new(checks, unloaded, Libraries.unrequired)
+          verdict = Verdict.new(checks, unloaded, Libraries.unrequired, conformance:, strict:)
           # The check has its answer. Ctrl-C waits until the files are written, since a stop between two of them would leave
           # some old and some new (#420). Then it says what was written. A second Ctrl-C still ends pnk at once.
           Thread.handle_interrupt(Interrupt => :never) do
@@ -283,6 +298,7 @@ end
 require "pinky/internal/prover/time_limit"
 require_relative "check/progress"
 require_relative "check/calls"
+require_relative "check/conformance"
 require_relative "check/verdict"
 require_relative "check/report"
 require_relative "check/facts"

@@ -34,6 +34,7 @@ module Pinky
         def remarks: () -> Array[String]
         def asked: (String folder) -> Array[Calls::Asked]
         def halves: () -> Array[Calls::Named]
+        def narrower: () -> Array[String]
 
         private
 

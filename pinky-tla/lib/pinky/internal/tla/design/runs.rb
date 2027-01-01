@@ -29,18 +29,46 @@ module Pinky
           # The actions that the spec has, by name, in the order of Operations and Environment.
           def actions = @branches.filter_map { |branch| action(branch) }.uniq
 
+          # The actions of Environment: the calls of other modules.
+          def environment
+            found = definition("Environment") or return []
+            branches(found.body).filter_map { |branch| action(branch) }.uniq
+          end
+
           # Those of `actions` that never ran in this run of TLC, by what its last coverage says. Raises NoAnswer without one.
           def never_ran(messages)
-            last = messages.all.rindex { |message| message.code == COVERAGE_STARTS }
-            raise NoAnswer.new("TLC didn't say how often each action ran.", "run this again. If it happens again, tell Pinky's maintainers.") unless last
+            unless messages.all.any? { |message| message.code == COVERAGE_STARTS }
+              raise NoAnswer.new("TLC didn't say how often each action ran.", "run this again. If it happens again, tell Pinky's maintainers.")
+            end
 
+            ran = moves(messages)
+            actions.select { |name| ran[name].zero? }
+          end
+
+          # How many moves each action made, by the last coverage that TLC wrote: the states that it found with it, also those that it
+          # had seen before. Empty before the first coverage, and 0 for an action that it doesn't name.
+          def moves(messages)
             ran = Hash.new(0) #: Hash[String, Integer] # escape: Steep has to be told what the counts are of.
+            last = messages.all.rindex { |message| message.code == COVERAGE_STARTS } or return ran
+
             messages.all.drop(last).select { |message| message.code == COVERAGE_OF_NEXT }.each do |message|
               found = message.text.match(COVERED) or next
               name = named(found[1].to_s, found[3].to_s, (found[4] || found[2]).to_i)
               ran[name] += found[6].to_i if name
             end
-            actions.select { |name| ran[name].zero? }
+            ran
+          end
+
+          # For each constant of the spec, how many \E in these actions take their values from it, directly or through the specs that the
+          # spec uses. Each value less of the first ones leaves out the most moves.
+          def constants(names)
+            counts = Hash.new(0) #: Hash[String, Integer] # escape: the same.
+            starts = @branches.select { |branch| names.include?(action(branch)) }.map { |branch| [branch, @spec.root, nil] } #: Array[reach] # escape: Steep reads a list of lists.
+            walk(starts) do |expression, unit, given|
+              set = expression.parts.first if expression.form == :exists
+              walk([[set, unit, given]]) { |part, *| counts[part.value.to_s] += 1 if part.form == :constant } if set
+            end
+            counts
           end
 
           # The run that breaks a rule, as lines: each step with its action, and the variables that it changed.
@@ -85,6 +113,54 @@ module Pinky
 
             names = @branches.select { |branch| reached(branch).include?([unit, definition]) }.map { |branch| action(branch) }.uniq
             names.first if names.one?
+          end
+
+          # Each expression in these, and in each definition that they call, directly or not, once, with its module. `given` says which
+          # constants of the spec each constant of that module stands for, by the INSTANCE … WITH that led there: nil in the spec itself.
+          # A constant is yielded with the name of the spec's.
+          def walk(starts)
+            look = starts.dup
+            seen = {} #: Hash[untyped, bool] # escape: the same.
+            until look.empty?
+              expression, unit, given = look.pop || break
+              if expression.form == :constant && given
+                given.fetch(expression.value.to_s, []).each { |name| yield Spec::Expression.new(form: :constant, value: name, parts: [], definitions: [], line: expression.line), unit, given }
+              else
+                yield expression, unit, given
+              end
+              if expression.form == :call && (called = within(unit, expression.value.to_s, given))
+                key = [called[1].name, called[0].name, called[2]]
+                look << [called[0].body, called[1], called[2]] unless seen[key]
+                seen[key] = true
+              end
+              look.concat(expression.parts.map { |part| [part, unit, given] })
+              look.concat(expression.definitions.map { |one| [one.body, unit, given] })
+            end
+          end
+
+          # The definition that a name means in a module, as `find` does, with its module and what its constants stand for.
+          def within(unit, name, given)
+            first, rest = name.split("!", 2)
+            if rest
+              instance = unit.instances.find { |one| one.name == first } or return
+              other = @spec.modules[instance.of] or return
+              return within(other, rest.to_s, through(instance, unit, given))
+            end
+
+            own = unit.definitions.find { |one| one.name == name } and return [own, unit, given]
+
+            unit.extends.each { |other| (found = @spec.modules[other]&.then { |one| within(one, name, given) }) and return found }
+            unit.instances.reject(&:name).each { |instance| (found = @spec.modules[instance.of]&.then { |one| within(one, name, through(instance, unit, given)) }) and return found }
+            nil
+          end
+
+          # What each constant of an instanced module stands for: the constants of the spec that its value in WITH reads.
+          def through(instance, unit, given)
+            instance.with.transform_values do |value|
+              names = [] #: Array[String] # escape: the same.
+              walk([[value, unit, given]]) { |part, *| names << part.value.to_s if part.form == :constant }
+              names.uniq
+            end
           end
 
           # Every definition that a branch calls, directly or not, as its module and its name.

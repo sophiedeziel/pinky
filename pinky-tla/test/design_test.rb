@@ -92,7 +92,8 @@ class DesignTest < Minitest::Test
     assert_equal 0, result.exit_code
     assert_match(/\A#{Regexp.escape(path("spec/Ferry.tla"))}: no rule is broken, and every action ran, within 4 steps\. TLC saw \d+ states\.\z/, result.lines.join("\n"))
     assert_equal "commit #{path("spec/Ferry.result.json")} with the spec.", result.next_step
-    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "steps" => 4, "pinky" => "1111111111111111111111111111111111111111" },
+    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "never_refused" => [], "untried" => [], "steps" => 4,
+                   "pinky" => "1111111111111111111111111111111111111111" },
                  saved(result).except("states", "files"))
     assert_equal %w[Ferry.cfg Ferry.tla FerryRequirements.tla], saved(result)["files"].keys
     # The same files and the same build give the same text.
@@ -111,12 +112,14 @@ class DesignTest < Minitest::Test
   end
 
   # Its twin with the guard is the pass above. With values that the guard always refuses, Board never runs, and TLC says "no error".
+  # Without the bound, TLC sees every state, and Board still never runs: it doesn't need more steps.
   def test_an_action_that_never_ran_is_named
     result = check(ferry(config: CONFIG.sub("Board_passengers = {1, 2}", "Board_passengers = {3}")))
 
     assert_equal 1, result.exit_code
-    assert_match(/: no rule is broken, within 4 steps, but Board never ran\. Either the design never allows it, or the values in .*Ferry\.cfg never let it run, or it needs more steps\./,
-                 result.lines.join)
+    assert_match(/: no rule is broken, within 4 steps, but Board never ran\.\nBoard never ran in any state that the values of .*Ferry\.cfg reach\. Either the design never allows it, or these values never let it run\./,
+                 result.lines.join("\n"))
+    assert_match(/\Agive Board values in .*Ferry\.cfg with which it can run\. If it still never runs, correct the design\.\z/, result.next_step)
     assert_equal [1, [], ["Board"]], saved(result).values_at("exit_code", "broken", "never_ran")
     assert_equal 0, check(ferry(config: CONFIG.sub("Board_passengers = {1, 2}", "Board_passengers = {3, 1}"))).exit_code
   end
@@ -255,12 +258,56 @@ class DesignTest < Minitest::Test
     assert_equal 0, check(ferry.tap { |spec| File.write(spec, File.read(spec).sub('"Morning"', "\"\u200B\"")) }).exit_code
   end
 
+  # TLC as Design runs it, stopped at its time with these messages, which come in the form of TLC 1.8.0 (TLCTest::STOPPED). `coverage` has
+  # the moves of each branch of Operations, by its line.
+  def out_of_time(spec, coverage, processor: 100.0)
+    progress = "Progress(4) at 2027-01-01 05:30:29: 5,126,711 states generated (477,335 s/min), 35,481 distinct states found (0 ds/min), 22,026 states left on queue."
+    covered = coverage.map { |line, moves| [2772, "<Operations line #{line}, col 1 to line #{line}, col 10 of module Ferry (#{line} 6 #{line} 60)>: 1:#{moves}"] }
+    text = [[2200, progress], [2201, "The coverage statistics at 2027-01-01 05:30:29."], *covered].map { |code, said| "@!@!@STARTMSG #{code}:0 @!@!@\n#{said}\n@!@!@ENDMSG #{code} @!@!@\n" }
+    design = TLA::Design.new(real_java, [], revision: nil)
+    stopped = TLA::TLC::OutOfTime.new("TLC was stopped.", "give it fewer values.", messages: TLA::Messages.new(text.join), processor:, timeout: 600)
+    design.instance_variable_get(:@tlc).define_singleton_method(:check) { |*, **| raise stopped }
+    assert_no_answer(/\A#{Regexp.escape(spec)}: TLC was stopped after 600 s, before it had an answer\. It got #{processor.round} s of processor time in those 600 s\.\n/) { design.check(spec) }
+  end
+
+  # #498: TLC ran out of time. It says how far it got, which action made the most moves, and which values to lower first, by their line.
+  def test_a_spec_that_runs_out_of_time_names_the_values_to_lower
+    spec = ferry
+    message = out_of_time(spec, { 28 => 9_000, 27 => 500, 29 => 500 })
+
+    assert_match(/\nOther programs had the rest of the processor, so TLC got less done than it could\.\n/, message)
+    assert_match(/\nAt its last count, it had reached step 4 of the 4 that Within_steps allows, with 35,481 states found, and 22,026 whose moves it hadn't tried yet\.\n/, message)
+    assert_match(/\nThe actions that made the most moves: Board \(90%\)\.\n/, message)
+    assert_match(/\nNext: give fewer values to Board_passengers \(#{Regexp.escape(path("spec/Ferry.cfg"))}:11\), or lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\. Then run pnk spec again\.\z/, message)
+  end
+
+  # Its twin: Schedule made most moves, and its only values, SailingIds, are one already. So only the steps are left to lower.
+  def test_a_spec_that_runs_out_of_time_in_an_action_with_one_value_names_the_steps
+    spec = ferry
+    message = out_of_time(spec, { 27 => 9_500, 28 => 250, 29 => 250 }, processor: 590.0)
+
+    refute_match(/Other programs/, message)
+    assert_match(/\nThe actions that made the most moves: Schedule \(95%\)\.\n/, message)
+    assert_match(/\nNext: lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\. Then run pnk spec again\.\z/, message)
+  end
+
+  # With two sailings, Schedule has two values too. Those of the action with the most moves come first.
+  def test_the_values_of_the_action_with_the_most_moves_come_first
+    two = -> { ferry(config: CONFIG.sub("SailingIds = {s1}", "SailingIds = {s1, s2}")) }
+    board = out_of_time(spec = two.call, { 28 => 6_000, 27 => 3_000, 29 => 1_000 })
+    schedule = out_of_time(two.call, { 27 => 6_000, 28 => 3_000, 29 => 1_000 })
+    config = Regexp.escape(path("spec/Ferry.cfg"))
+
+    assert_match(/\nNext: give fewer values to Board_passengers \(#{config}:11\) or SailingIds \(#{config}:9\), or lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\./, board)
+    assert_match(/\nNext: give fewer values to SailingIds \(#{config}:9\) or Board_passengers \(#{config}:11\), or lower/, schedule)
+  end
+
   def test_without_a_revision_the_result_is_saved_and_never_counts
     result = check(ferry, revision: nil)
 
     assert_equal 0, result.exit_code
-    assert_match(/pnk check --strict won't count this result: this Pinky has no Git revision that it can establish/, result.lines.join("\n"))
-    assert_match(/\Ainstall Pinky from Git, unchanged/, result.next_step)
+    assert_match(/pnk check --strict won't count this result: this Pinky is neither a release nor a Git checkout without changes/, result.lines.join("\n"))
+    assert_match(/\Ainstall a release of Pinky from RubyGems, or Pinky from Git, unchanged/, result.next_step)
     assert_nil saved(result)["pinky"]
   end
 end

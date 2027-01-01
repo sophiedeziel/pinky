@@ -3,6 +3,8 @@ module Pinky
     module TLA
       class Design
         class Runs
+          type reach = [Spec::Expression, Spec::Unit, Hash[String, Array[String]]?]
+
           COVERAGE_STARTS: Integer
           COVERAGE_OF_NEXT: Integer
           STATE: Integer
@@ -18,7 +20,10 @@ module Pinky
 
           def initialize: (Spec spec) -> void
           def actions: () -> Array[String]
+          def environment: () -> Array[String]
           def never_ran: (Messages messages) -> Array[String]
+          def moves: (Messages messages) -> Hash[String, Integer]
+          def constants: (Array[String] names) -> Hash[String, Integer]
           def run: (Messages messages) -> Array[String]
 
           private
@@ -27,6 +32,9 @@ module Pinky
           def branches: (Spec::Expression body) -> Array[Spec::Expression]
           def action: (Spec::Expression branch) -> String
           def named: (String definition, String unit, Integer line) -> String?
+          def walk: (Array[reach] starts) { (Spec::Expression expression, Spec::Unit unit, Hash[String, Array[String]]? given) -> void } -> void
+          def within: (Spec::Unit unit, String name, Hash[String, Array[String]]? given) -> [Spec::Definition, Spec::Unit, Hash[String, Array[String]]?]?
+          def through: (Spec::Instance instance, Spec::Unit unit, Hash[String, Array[String]]? given) -> Hash[String, Array[String]]
           def reached: (Spec::Expression branch) -> Array[[String, String]]
           def find: (Spec::Unit unit, String name) -> [Spec::Definition, Spec::Unit]?
           def step: (Array[String] lines, Hash[String, String] before) -> Array[String]

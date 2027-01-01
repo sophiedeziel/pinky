@@ -38,8 +38,13 @@ module Pinky
           # What the check wrote in contracts/, or nil when it didn't pass.
           attr_reader :contracts
 
-          def initialize(checks, unloaded, unrequired = [])
+          # The progress report of each spec (Conformance), and whether --strict was asked.
+          attr_reader :conformance, :strict
+
+          def initialize(checks, unloaded, unrequired = [], conformance: [], strict: false)
             @checks = checks
+            @conformance = conformance
+            @strict = strict
             @problems = unloaded.map { |path| forgotten(path) } + unrequired.map { |constant, place, library| not_required(constant, place, library) } + runs + checks.flat_map { |check| below(check) }.uniq { |problem| [problem.about, problem.message] }
           end
 
@@ -52,15 +57,40 @@ module Pinky
           def recorded(contracts) = @contracts = contracts
           def not_written(reason) = @unwritten = reason
 
+          # With --strict, a spec whose rows aren't all done fails too. Progress alone never does (RFC 0016).
           def code
-            return FOUND if @problems.any?
+            own = own_code
+            return own unless own == DONE
+            return NO_ANSWER if unanswered.any?
 
-            no_answer ? NO_ANSWER : DONE
+            strict_failed? ? FOUND : DONE
           end
 
-          # Why the levels, or some of them, may be others on another run, with what to do. Nil when they are the same on
-          # every run.
+          # What the module's own rules and guards come to, however far its spec is built. The contracts and the signatures are
+          # written when it is DONE.
+          def own_code
+            return FOUND if @problems.any?
+
+            own_no_answer ? NO_ANSWER : DONE
+          end
+
+          # Whether --strict fails, on a spec that has an answer.
+          def strict_failed? = @strict && @conformance.any? { |one| !one.error && !one.complete? }
+
+          # The specs that have no answer.
+          def unanswered = @conformance.select(&:error)
+
+          # Why the levels, or some of them, may be others on another run, or why a spec has no answer, with what to do. Nil
+          # when they are the same on every run, and every spec has an answer.
           def no_answer
+            own = own_no_answer
+            return own if own
+
+            spec = unanswered.first
+            "The comparison with #{spec.spec} has no answer: #{spec.error}" if spec
+          end
+
+          def own_no_answer
             return @unwritten if @unwritten
 
             unsteady = @checks.filter_map { |check| check.levels.unsteady }.first

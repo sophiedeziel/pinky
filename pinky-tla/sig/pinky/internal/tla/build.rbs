@@ -7,12 +7,18 @@ module Pinky
         FIRST: Hash[String, String]
         UNSET: Array[String]
         PATIENCE: Integer
+        VERSION: String
+        GEMSPEC: Regexp
 
-        def self.revision: (?root: String, ?loaded: Array[String]) -> String?
+        def self.revision: (?root: String, ?loaded: Array[String], ?version: String) -> String?
 
         private
 
         def self.same_checkout?: (String root, Array[String] loaded) -> bool
+        def self.released: (Array[String] loaded, String version) -> String?
+        def self.each_first: (Array[String] loaded) { (String library, Array[String] found) -> bool } -> bool
+        def self.stub?: (String root, String changed) -> bool
+        def self.gemspec: (String text, String path) -> Gem::Specification?
         def self.git: (String root, *String arguments) -> String?
       end
     end

@@ -1,0 +1,73 @@
+module Pinky
+  module Internal
+    module CLI
+      module Ratchet
+        class Judged
+          type side = :defining | :implementing | :either
+          type kind = :refused | :done | :defining
+
+          class Finding < Data
+            attr_reader kind: kind
+            attr_reader where: String
+            attr_reader message: String
+            attr_reader next_step: String
+
+            def self.new: (kind: kind, where: String, message: String, next_step: String) -> instance
+          end
+
+          DEFINING: Array[String]
+          DEFINING_FOLDERS: Array[String]
+          EITHER_FOLDERS: Array[String]
+          NAMED: Integer
+
+          @was: Hash[String, Contract]
+          @now: Hash[String, Contract]
+          @changes: Array[Contract::Comparison::Change]
+          @written: Written
+          @based: Written
+          @base: String
+          @paths: Hash[String, String]
+          @allowed: Hash[Contract::Comparison::Change, entry?]
+          @findings: Array[Finding]
+
+          attr_reader findings: Array[Finding]
+
+          def initialize: (was: Hash[String, Contract], now: Hash[String, Contract], changes: Array[Contract::Comparison::Change], written: Written, based: Written, base: String,
+                           changed: Array[String], uncommitted: Array[String], paths: Hash[String, String]) -> void
+          def allowed: (Contract::Comparison::Change change) -> entry?
+          def backwards: () -> Array[Contract::Comparison::Change]
+          def refused: () -> Array[Finding]
+          def code: () -> Integer
+          def entry_for: (Contract::Comparison::Change change) -> String
+
+          private
+
+          def kept: (Contract::Comparison::Change change) -> String
+          def check_new_entries: () -> void
+          def fits: (String name, entry entry) -> void
+          def fits_rule: (Contract contract, Rule entry) -> void
+          def fits_input: (Contract contract, Lose | Keep entry) -> void
+          def wrong: (entry entry, String problem, String next_step) -> bot
+          def rules: (Contract contract, Rule entry) -> Array[Contract::Rule]
+          def allowing: (Contract::Comparison::Change change) -> entry?
+          def sides: (Array[String] changed) -> Array[Finding]
+          def side: (String path, Array[String] protected) -> side
+          def named: (Array[String] paths) -> String
+          def list: (Array[String] names) -> String
+          def committed: (String path) -> Finding
+          def twice: () -> Array[Finding]
+          def raised_again?: (Rule entry, Contract before, Contract after) -> bool
+          def searched_again?: (Bounds entry, Contract::Search before, Contract::Search after) -> bool
+          def bound: (Contract::Search search, Symbol name) -> Integer?
+          def tried_again?: (Lose entry, Contract before, Contract after) -> bool
+          def input: (Contract contract, Lose entry) -> Contract::Field?
+          def remembered: (Contract::Field input) -> Array[Contract::tried]
+          def worked_out: () -> Array[Finding]
+          def values: (Array[Contract::tried] found) -> String
+          def done: () -> Array[Finding]
+          def done?: (entry entry, Contract after) -> bool
+        end
+      end
+    end
+  end
+end

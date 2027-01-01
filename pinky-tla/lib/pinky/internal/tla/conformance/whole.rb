@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "action"
+require_relative "call"
 require_relative "said"
 require_relative "tries"
 
@@ -40,6 +41,18 @@ module Pinky
             def create(kind, events) = (@fresh.shift || raise(ArgumentError, "no id left for #{kind}")).tap { |id| append(id, events) }
           end
 
+          # The sets of ids of each aggregate, which only say whether they have an id: any of its kind, and one in no record elsewhere.
+          def self.constants(root, kinds)
+            kinds.each_value.compact.uniq.flat_map do |kind|
+              name = "#{Connection.owned(kind).home == root.name ? "" : "#{Connection.owned(kind).home}_"}#{Export::Names.short(kind)}Ids"
+              missing = Run.missing(kind)
+              [[name, only { |id| id.is_a?(Id) && id.kind == kind && id != missing }], ["#{name}_elsewhere", only { |id| id == missing }]]
+            end.to_h
+          end
+
+          def self.only(&) = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }, &)
+          private_class_method :only
+
           # `kinds` has the aggregate of each variable of the spec, and `starts` the aggregates that the module's start states have records of.
           def initialize(spec, kinds, flow, definition, tries, starts: kinds.values.compact.uniq)
             @root = spec.root
@@ -49,7 +62,7 @@ module Pinky
             @tries = tries
             @starts = starts
             @text = Contents::Text.new(spec)
-            @evaluator = Evaluator.new(spec, constants: ids)
+            @evaluator = Evaluator.new(spec, constants: Whole.constants(@root, kinds))
             @run = FlowRun.new(flow)
           end
 
@@ -67,9 +80,10 @@ module Pinky
                 # A call with a run that leads to it shows a difference best.
                 when Differs then different[found.what] = played if !different.key?(found.what) || (played.run && !different.fetch(found.what).run)
                 end
+                found.is_a?(Agrees) && found.refused.nil?
               end
             end
-            reasons = different.map { |what, played| played.run ? what : "#{what}, from a state made from the rules that no run of the search reaches: #{said(played.start.system)}, with #{values(played)}" }
+            reasons = different.map { |what, played| played.run ? what : "#{what}, from a state made from the rules that no run of the search reaches: #{Said.system(played.start.system)}, with #{Said.input(played.values, played.start.system)}" }
             reasons << "none of the calls of the whole flow got through, so nothing was compared" if reasons.empty? && agrees.none? { |one| one.refused.nil? }
             Call::Result.new(status: reasons.empty? ? :searched : :open, reasons:, notes: [], paths: 0, searched: bound, run: different.values.filter_map(&:run).first)
           rescue NoAnswer => e
@@ -81,17 +95,6 @@ module Pinky
           private
 
           def open(reason) = Call::Result.new(status: :open, reasons: [reason], notes: [], paths: 0)
-
-          # The sets of ids of each aggregate, which only say whether they have an id: any of its kind, and one in no record elsewhere.
-          def ids
-            @kinds.each_value.compact.uniq.flat_map do |kind|
-              name = "#{Connection.owned(kind).home == @root.name ? "" : "#{Connection.owned(kind).home}_"}#{Export::Names.short(kind)}Ids"
-              missing = Run.missing(kind)
-              [[name, only { |id| id.is_a?(Id) && id.kind == kind && id != missing }], ["#{name}_elsewhere", only { |id| id == missing }]]
-            end.to_h
-          end
-
-          def only(&) = Evaluator::Values::Group.new(-> { raise Evaluator::Unfollowed, "every id" }, &)
 
           # What one real call comes to. Whatever the code raises is a difference: production raises it too.
           def tried(played)
@@ -122,7 +125,9 @@ module Pinky
               plain = name.sub(/__\d+\z/, "").to_sym
               [name, played.values.fetch(plain) { fresh.fetch(plain) { raise NoAnswer.new("#{@root.name}.tla:#{@definition.line}: #{@definition.name} takes #{name}, which no call of #{@flow} gives.", "take only the flow's input, and the ids that its parts create.") } }]
             end
-            absent = [*played.values.values.filter_map { |value| value if value.is_a?(Id) }, *fresh.values].reject { |id| system.key?(id) }.uniq
+            # The start is the whole store: an id that the call gives, or the one of each kind that a record made from the rules can name,
+            # has no record when the start has none. Nothing is ever taken out of a store, so a record of a run names only ids that are there.
+            absent = [*played.values.values.filter_map { |value| value if value.is_a?(Id) }, *fresh.values, *@starts.map { |kind| Run.missing(kind) }].reject { |id| system.key?(id) }.uniq
             was = @text.modules.flat_map { |unit| unit.variables.keys }.uniq.to_h { |name| [name, store(@kinds[name], system, absent)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused
@@ -161,17 +166,6 @@ module Pinky
             around = names(outer&.given, outer&.outer, was, own)
             given.transform_values { |one| @evaluator.evaluate(one, before: was, given: around) }
           end
-
-          def said(system) = system.map { |id, state| "#{Export::Names.short(id.kind)} #{described(state)}" }.join("; ").then { |text| text.empty? ? "no record" : text }
-          def described(state) = Said.record(state).pairs.map { |name, value| "#{name} #{value.inspect}" }.join(", ")
-          def values(played)
-            given = played.values
-            return "no input" if given.empty?
-
-            given.map { |name, value| "#{name} #{value.is_a?(Id) ? id(value, played.start.system) : value.inspect}" }.join(", ")
-          end
-
-          def id(value, system) = system.key?(value) ? "the id of that #{Export::Names.short(value.kind)}" : "an id of no record"
         end
       end
     end

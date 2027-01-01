@@ -10,11 +10,22 @@
 # bundle install may use the network (to fetch gems); the checks have none.
 # A PR that doesn't merge cleanly, or that changes only rfc/ (no test reads it), gets its answer at once, without waiting.
 # A skipped test checked nothing, so any skip is a FAIL. The tests of pinky-tla need Java: JAVA_HOME, or else the one below.
+# After the tests, check-examples.rb runs Pinky's example apps (examples/) as they are on main, with main's libraries and with
+# the PR's, and compares their contracts with pnk diff (RFC 0009). A PR that changes a library and an existing example fails
+# at once: the example goes in a PR of its own (RFC 0005).
+# A failure is never erased (RFC 0005): every result is kept in ~/.local/share/pinky-check-pr/runs.tsv, and a later run of
+# the same head names the earlier failures, just above its RESULT line.
+# A fix that lowers a wrong level (RFC 0018) names each weaker line in examples/WEAKER: see check-examples.rb.
+# Then follow-working-from-a-spec.py follows the guide's chapter docs/how-to/work-from-a-spec.md: it runs each command that
+# the page shows, and compares each output (#185). It needs Java, like the tests of pinky-tla.
 # The last line always starts with "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
-fail() { echo "$1"; echo "RESULT FAIL: $1"; exit 1; }
-trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
+runs="$HOME/.local/share/pinky-check-pr/runs.tsv"
+# Keeps a result beside the others of the same head, once the head is known.
+record() { [ -n "${full:-}" ] || return 0; mkdir -p "$(dirname "$runs")"; printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M')" "$n" "$full" "$1" "${dir:-}" >> "$runs"; }
+fail() { echo "$1"; record "RESULT FAIL: $1"; echo "RESULT FAIL: $1"; exit 1; }
+trap 'rc=$?; [ $rc -ne 0 ] && [ -z "${done:-}" ] && record "RESULT FAIL: stopped early (exit $rc)" && echo "RESULT FAIL: check-pr.sh stopped early (exit $rc)"' EXIT
 quick=""; if [ "${1:-}" = --quick ]; then quick=1; shift; [ $# -eq 2 ] || { done=1; fail "usage: check-pr.sh --quick PR_NUMBER HEAD"; }; fi
 n=${1:?usage: check-pr.sh [--quick] PR_NUMBER [HEAD [DIR]]}
 want=${2:-}
@@ -33,7 +44,7 @@ cd "$dir"
 git remote set-url origin "https://github.com/$repo.git"
 if [ -n "$local_dir" ]; then git fetch -q "$local_dir" HEAD:pr
 else git fetch -q "https://x-access-token:$GH_TOKEN@github.com/$repo.git" "pull/$n/head:pr"; fi
-head=$(git rev-parse --short pr); base=$(git rev-parse --short main)
+head=$(git rev-parse --short pr); base=$(git rev-parse --short main); full=$(git rev-parse pr)
 if [ -n "$want" ] && [ "$(git rev-parse -q --verify "$want^{commit}" || true)" != "$(git rev-parse pr)" ]; then
   if [ -n "$local_dir" ]; then echo "Next: name the commit that is checked out there."; else echo "Next: push first, then start this in a later step, with the head you pushed."; fi; done=1; fail "${local_dir:-PR #$n} is at $head, not at $want"
 fi
@@ -42,7 +53,14 @@ if [ -z "$quick" ] && [ -z "${PINKY_CHECK_LOCKED:-}" ]; then
   changed=$(git diff --name-only "$base...$head")
   if [ -n "$changed" ] && ! grep -qv '^rfc/' <<< "$changed"; then
     echo "PR #$n at $head, merged with main at $base: only rfc/ changed, so no test was run."
-    done=1; echo "RESULT PASS (rfc/ only, no tests run)"; exit 0
+    done=1; record "RESULT PASS (rfc/ only, no tests run)"; echo "RESULT PASS (rfc/ only, no tests run)"; exit 0
+  fi
+  # A library is a top-level folder with a gemspec of its name (RFC 0005); an existing example is one that main has.
+  libraries=$(while read -r file; do top=${file%%/*}; if [ -f "$top/$top.gemspec" ]; then echo "$top"; fi; done <<< "$changed" | sort -u)
+  examples=$(sed -nE 's#^examples/([^/]+)/.*#\1#p' <<< "$changed" | sort -u | while read -r name; do if git cat-file -e "$base:examples/$name" 2>/dev/null; then echo "$name"; fi; done)
+  if [ -n "$libraries" ] && [ -n "$examples" ]; then
+    echo "Next: move the change to examples/ into a pull request of its own, since one that changes a library could hide its own weakening there."
+    done=1; fail "PR #$n changes $(echo $libraries | sed 's/ /, /g') and the existing example $(echo $examples | sed 's/ /, /g')"
   fi
   # One full check at a time on this machine, whoever starts it: rake test uses every core, so two at once only slow each
   # other. main can move during the wait, so the check starts again from a new clone once it has the lock.
@@ -79,7 +97,36 @@ for task in $tasks; do
     echo "Tests took $took s; the slowest file: ${slowest:-not known}. Load now:$(uptime | sed 's/.*averages*://')"
   fi
 done
+if [ -z "$quick" ]; then
+  work="$dir/examples-run"; mkdir "$work"
+  from=$SECONDS
+  if PINKY_SANDBOX="$profile" PINKY_GH="$HOME/.ultimate/bin/gh-as ${PINKY_BOT:-maintainer}" ruby "$(dirname "$self")/check-examples.rb" "$dir" "$base" "$work" > "$dir/check-examples.log" 2>&1; then result=0; else result=$?; code=1; fi
+  cat "$dir/check-examples.log"
+  echo "The examples took $((SECONDS - from)) s."
+  echo
+  summary="$summary; check-examples.rb exited $result"
+  from=$SECONDS
+  if sandbox-exec -p "$profile" python3 "$(dirname "$self")/follow-working-from-a-spec.py" "$dir" --offline > "$dir/check-chapter.log" 2>&1; then result=0; else result=$?; code=1; fi
+  grep -vE '^(ok|ran|wrote|shown) ' "$dir/check-chapter.log" | tail -n 40
+  echo "The chapter took $((SECONDS - from)) s."
+  echo
+  summary="$summary; follow-working-from-a-spec.py exited $result"
+fi
+# The failures of earlier runs of this same head, so that a pass never hides one.
+earlier=0; if [ -f "$runs" ]; then earlier=$(awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/' "$runs" | wc -l | tr -d ' '); fi
+if [ "$earlier" -gt 0 ]; then
+  echo "Earlier runs of this head that failed: $earlier, in $runs:"
+  awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/ { print "  " $1 ": " $4 " (logs: " $5 ")" }' "$runs"
+  echo "Next: explain each on the PR before the merge. A check that fails now and then may have found a real race."
+fi
 echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network${local_dir:+; head taken from $local_dir}). Logs: $dir/check-*.log"
+# What the PR lowers on purpose (by an RFC or examples/WEAKER), and the earlier failures, stand just above the verdict,
+# where whoever merges reads them.
+# The verdict itself stays a plain line, which merge scripts compare whole.
+if [ -z "$quick" ]; then grep -E '^(Weaker on purpose, accepted|.*accepted in examples/WEAKER|.*listed in rfc/)' "$dir/check-examples.log" || true; fi
+if [ "$earlier" -gt 0 ]; then echo "This head failed $earlier earlier $([ "$earlier" -eq 1 ] && echo time || echo times): listed above."; fi
 done=1
-if [ $code -eq 0 ]; then echo "RESULT ${quick:+QUICK }PASS"; else echo "RESULT FAIL: $summary"; fi
+if [ $code -eq 0 ]; then verdict="RESULT ${quick:+QUICK }PASS"; else verdict="RESULT FAIL: $summary"; fi
+record "$verdict"
+echo "$verdict"
 exit $code

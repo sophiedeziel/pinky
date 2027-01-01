@@ -466,6 +466,36 @@ class ExplorationTest < Minitest::Test
     beside&.kill
   end
 
+  # A loop that calls nothing, and that rescues Interrupt, is stopped by the walk's clock (#175). The other path is still
+  # followed, and code that ends isn't stopped. In a process of its own, which is ended if the walk never is: nothing else
+  # ends it, since a walk holds off every interrupt.
+  def test_a_walk_that_never_ends_is_stopped_and_the_others_go_on
+    script = <<~'RUBY'
+      require "pinky/internal/prover"
+      include Pinky::Internal::Prover
+      paths = Exploration.paths(:a) do |a|
+        begin
+          nil while a > 0
+        rescue Interrupt
+          retry
+        end
+        :ended
+      end
+      paths.each { |path| p(path.outcome.is_a?(NoTranslation) ? path.outcome.to_h.slice(:reason, :location, :unsteady) : path.outcome) }
+    RUBY
+    output = Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", script) do |input, out, running|
+      input.close
+      text = Thread.new { out.read }
+      Process.kill(:KILL, running.pid) unless running.join(60)
+      text.value
+    end
+    stopped, ended = output.lines(chomp: true).partition { |line| line.start_with?("{") }
+
+    assert_equal 1, stopped.size, output
+    assert_match(/\A\{reason: "it ran for more than 10 seconds, maybe only for an unknown value", location: "-e:5", unsteady: false\}\z/, stopped.first.gsub(/:(\w+)=>/, '\1: '))
+    assert_equal ["#<data Pinky::Internal::Prover::Returned value=:ended>"], ended
+  end
+
   # The worker is gone, and the code would wait for ever.
   def test_code_that_waits_for_a_thread_that_ended_is_stopped
     asked = nil

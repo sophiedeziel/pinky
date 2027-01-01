@@ -46,7 +46,8 @@ module Pinky
             problems = @verdict.problems.map { |problem| problem(problem) }
             {
               exit_code: @verdict.code, error: unsure&.fetch(:message), next: unsure ? unsure.fetch(:next) : problems.first&.fetch(:next),
-              problems:, searches: @verdict.checks.map { |check| search(check) }, this_run: { seconds:, files: }
+              problems:, searches: @verdict.checks.map { |check| search(check) }, strict: @verdict.strict, conformance: @verdict.conformance.map(&:to_h),
+              this_run: { seconds:, files: }
             }
           end
 

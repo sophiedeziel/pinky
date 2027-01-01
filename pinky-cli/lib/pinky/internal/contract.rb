@@ -126,14 +126,15 @@ module Pinky
 
       # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks may write none.
       # `before` has the text of the files there are, by the same names: only the values that they remember are taken.
-      # `folder` is the app's: a constant that isn't assigned under its app/ is recorded without its value.
-      def self.write(checks, before: {}, folder: Dir.pwd)
+      # `folder` is the app's: a constant that isn't assigned under its app/ is recorded without its value. `lose` has, by the
+      # module's name, the values that `pinky.yml` lets each call's input forget, by the call and the input (RFC 0016).
+      def self.write(checks, before: {}, folder: Dir.pwd, lose: {})
         checks.each { |check| Passed.check(check) }
         checks.flat_map do |check|
           check.modules.map do |mod|
             name = mod.name.to_s
             text = before[name]
-            [name, Declared.new(mod, check, text && read(text, name), folder:).contract]
+            [name, Declared.new(mod, check, text && read(text, name), folder:, lose: lose[name]).contract]
           end
         end.to_h
       end

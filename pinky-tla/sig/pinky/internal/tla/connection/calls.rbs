@@ -52,6 +52,7 @@ module Pinky
           @shapes: Shapes
           @remarks: Array[String]
           @halves: Array[Named]
+          @narrower: Array[String]
           @problems: Array[problem]
           @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
@@ -61,6 +62,7 @@ module Pinky
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
           def halves: () -> Array[Named]
+          def narrower: () -> Array[String]
           def asked: () -> Array[Asked]
 
           private
@@ -71,6 +73,8 @@ module Pinky
           def name_absent_records: (Array[Branch] here) -> void
           def compare_rules: () -> void
           def compare_starts: () -> void
+          def given_as_empty?: (String name, Expansion::Place place) -> bool
+          def every_way: () -> Array[[Spec::Unit, Expansion::Place]]
           def starts: (Expansion::Place place) -> Array[Integer]
           def compare_assumptions: (Expansion::Place place, Hash[String, Array[Branch]] lists) -> void
           def compare_with_code: (Array[Branch] here) -> void
