@@ -15,7 +15,8 @@
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
   corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
-  amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change)
+  amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change) ·
+  amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name exports every module)
 
 ## Summary
 
@@ -754,7 +755,8 @@ nor in `Outside`, is exit code 2, with the line. Pinky never says "no error" abo
 ### Exporting a slice
 
 `pnk export tla Crossings::Sailing` writes `spec/Crossings.tla` and its `.cfg`. It loads the app and runs none of its
-calls. The state is named by its aggregate.
+calls. The state is named by its aggregate. Without a name, it writes the spec of each module that has none, the
+specs that others use first (RFC 0035).
 
 **What goes in:**
 
