@@ -57,7 +57,8 @@ module Pinky
             @deadlock = deadlock
             taken = spec.modules.values.flat_map { |unit| [*unit.definitions.map(&:name), *unit.constants.keys, *unit.variables.keys, *unit.instances.filter_map(&:name)] }
             @prefix = free(taken)
-            @name = "#{@prefix}#{@root.name}"
+            @name = "#{@prefix}#{@root.name}_checks"
+            @run = "#{@prefix}#{@root.name}"
             @printer = Printer.new(taken + STANDARD)
             @lines = ["---- MODULE #{@name} ----", "\\* What pnk spec checks beside the rules of #{@root.name}. Pinky writes it for each run.", "EXTENDS #{@root.name}, TLC"]
             @count = 0
@@ -72,8 +73,15 @@ module Pinky
             build
           end
 
-          # The text of the module.
+          # The text of the module with the checks, which TLC reads through `root`.
           def text = "#{@lines.join("\n")}\n====\n"
+
+          # The module that TLC runs: the spec first, then the checks. TLC orders the fields of a record as it first reads their names, so the
+          # runs that it shows have the spec's order, as without the checks.
+          def root = "---- MODULE #{@run} ----\nEXTENDS #{@root.name}, #{@name}\n====\n"
+
+          # Its name.
+          attr_reader :run
 
           # The invariants to list in the .cfg, in the order in which they are to be checked.
           def invariants = @calls.keys

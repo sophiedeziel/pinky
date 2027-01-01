@@ -39,6 +39,8 @@ module Pinky
           type refusal = [String, Condition]
 
           attr_reader name: String
+          attr_reader run: String
+          @run: String
           attr_reader unprobed: Array[Condition]
 
           @spec: Spec
@@ -64,6 +66,7 @@ module Pinky
 
           def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool, ?folder: String) -> void
           def text: () -> String
+          def root: () -> String
           def invariants: () -> Array[String]
           def next_action: () -> String
           def call: (String name) -> Call?

@@ -106,7 +106,7 @@ class DesignTest < Minitest::Test
     assert_equal 1, result.exit_code
     text = result.lines.join("\n")
     assert_match(/: Room is broken, within 4 steps\. The shortest run that breaks it:\n  1\. Init\n       sailing = <<>>\n  2\. Schedule\n/, text)
-    assert_match(/  4\. Board\n       sailing = \( s1 :> \[ [^\]]*aboard \|-> 3[^\]]* \] \)\z/, text)
+    assert_match(/  4\. Board\n       sailing = \( s1 :> \[ name \|-> "Morning", capacity \|-> 2, aboard \|-> 3, status \|-> "boarding" \] \)\z/, text)
     assert_equal "change Board so that it refuses this, or change Room. Then run pnk spec again.", result.next_step
     assert_equal [1, ["Room"], []], saved(result).values_at("exit_code", "broken", "never_ran")
   end

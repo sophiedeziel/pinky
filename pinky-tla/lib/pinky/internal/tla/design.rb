@@ -100,8 +100,9 @@ module Pinky
         def with_checks(spec, config, files, checks, settings)
           Dir.mktmpdir("pinky-spec") do |scratch|
             files.each { |file| FileUtils.cp(file, File.join(scratch, File.basename(file))) if file.end_with?(".tla") }
-            module_file = File.join(scratch, "#{checks.name}.tla")
-            File.write(module_file, checks.text)
+            File.write(File.join(scratch, "#{checks.name}.tla"), checks.text)
+            module_file = File.join(scratch, "#{checks.run}.tla")
+            File.write(module_file, checks.root)
             config_file = File.join(scratch, File.basename(config))
             File.write(config_file, settings)
             begin
