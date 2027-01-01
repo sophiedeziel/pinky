@@ -5,14 +5,16 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#446
 - **Amends:** RFC 0005 (how an app depends on Pinky: a release comes from RubyGems, and unreleased code from Git), RFC
-  0016 ("Java, for the checks only": no gem holds TLC, SANY or Java, and `pnk spec --fetch-java` goes)
-- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2027-01-01, after Sophie's review)
+  0016 ("Java, for the checks only": no gem holds TLC, SANY or Java, and `pnk spec --fetch-java` goes), RFC 0008 (the
+  gem of `pnk` is called `pnk`)
+- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2027-01-01, after Sophie's review; revised 2027-01-01:
+  the command's gem is called `pnk`)
 
 ## Summary
 
-From v0.1.0, every release of Pinky is published on RubyGems as three gems: `pinky-core`, `pinky-cli` and `pinky-tla`.
+From v0.1.0, every release of Pinky is published on RubyGems as three gems: `pinky-core`, `pnk` and `pinky-tla`.
 They all have the same version and depend on each other at exactly that version. Someone starts with
-`gem install pinky-cli`, then `pnk new todo`. The app's `Gemfile` then names the release's version, and no Git source.
+`gem install pnk`, then `pnk new todo`. The app's `Gemfile` then names the release's version, and no Git source.
 Only the project's owner pushes a release, from an account with multi-factor authentication (MFA), with a task she runs
 herself. A broken release is followed by a new one. It is yanked only when it harms the people who install it. Git stays
 the way to use code that isn't released yet.
@@ -28,7 +30,8 @@ Today, the first step of the tutorial is to write a `Gemfile` by hand, with a `g
 private repository. Only then does `pnk new` exist. A Rails developer expects two commands instead: install the
 command, then create the app.
 
-The product owner decided on 2026-12-30 that v0.1.0 is on RubyGems, and that people install `pinky-cli`. `pnk new` already
+The product owner decided on 2026-12-30 that v0.1.0 is on RubyGems. On 2027-01-01 she decided that the command's gem is
+called `pnk`, like the command, and that people install it with `gem install pnk`. `pnk new` already
 writes the app's `Gemfile` and runs `bundle install` (#357). But for a release it writes a `git` block with a tag. A
 `pnk` built as 0.1.0 from a local copy of the gems writes this, and its `bundle install` fails, because the tag doesn't
 exist yet:
@@ -41,6 +44,7 @@ end
 ```
 
 RFC 0005 chose the Git source, and left a gem server for later (its third alternative). Changing that needs this RFC.
+The block above names the command's gem `pinky-cli`, as RFC 0008 did. This RFC renames it.
 
 **Today `pinky-tla` holds a copy of TLC and SANY,** 4.4 MB with their licences, in `pinky-tla/tla2tools/`. RFC 0016
 decided on it, and on `pnk spec --fetch-java`, which downloads a Java for Pinky alone. The owner decided on 2027-01-01
@@ -54,7 +58,7 @@ people to commit `contracts/` and `sig/pinky/`. Today each person runs `git init
 ## Scope
 
 **In scope:**
-- which gems are published, their names, and how they pin each other;
+- which gems are published, their names, and how they pin each other, with the command's gem renamed to `pnk`;
 - what the `Gemfile` that `pnk new` writes says, for a release and for `main`;
 - what stays supported from Git;
 - who may push a release, and how;
@@ -89,10 +93,10 @@ All of it is built in #447.
 Someone with Ruby 3.3 or later, Git and Z3 starts a to-do app. They install the command:
 
 ```sh
-gem install pinky-cli
+gem install pnk
 ```
 
-RubyGems installs `pinky-cli` and the `pinky-core` it depends on, at the same version. Then they create the app:
+RubyGems installs `pnk` and the `pinky-core` it depends on, at the same version. Then they create the app:
 
 ```sh
 pnk new todo
@@ -116,7 +120,7 @@ The `Gemfile` names the version of the `pnk` that wrote it. This is what it will
 source "https://rubygems.org"
 
 gem "pinky-core", "~> 0.1.0"
-gem "pinky-cli", "~> 0.1.0", group: :development, require: false
+gem "pnk", "~> 0.1.0", group: :development, require: false
 
 gem "minitest"
 gem "rake"
@@ -197,7 +201,7 @@ ERROR:  Possible alternatives: inky, linky, oinky, picky, pinny
 ```
 
 That message is RubyGems', so Pinky can't add a `Next:` line to it. The tutorial, Pinky's README and each gem's summary name
-`pinky-cli` instead.
+`pnk` instead.
 
 *A release reaches a new app through RubyGems twice: once for `pnk`, and once for the app's bundle.*
 
@@ -209,13 +213,13 @@ sequenceDiagram
   participant Pnk as pnk
   participant Git as git
   participant Bundler
-  Person->>Gem: gem install pinky-cli
-  Gem->>RubyGems: the newest pinky-cli, and its pinky-core
-  RubyGems-->>Gem: pinky-cli 0.1.0 and pinky-core 0.1.0
+  Person->>Gem: gem install pnk
+  Gem->>RubyGems: the newest pnk, and its pinky-core
+  RubyGems-->>Gem: pnk 0.1.0 and pinky-core 0.1.0
   Person->>Pnk: pnk new todo
   Pnk->>Git: git init, unless todo is inside a repository
   Pnk->>Bundler: bundle install, with a Gemfile that names "~> 0.1.0"
-  Bundler->>RubyGems: pinky-core and pinky-cli, 0.1.x
+  Bundler->>RubyGems: pinky-core and pnk, 0.1.x
   RubyGems-->>Bundler: 0.1.0, written in Gemfile.lock
   Pnk-->>Person: Created todo, then Next: cd todo, then bundle exec rake test
 ```
@@ -225,7 +229,7 @@ sequenceDiagram
 | Gem | What it holds | Depends on |
 |---|---|---|
 | `pinky-core` | the core, loaded with `require "pinky"` | no gem |
-| `pinky-cli` | `pnk`, for development only | `pinky-core` at exactly the same version |
+| `pnk` | the command `pnk`, for development only | `pinky-core` at exactly the same version |
 | `pinky-tla` | the check of an app against its TLA+ spec, for development only. It runs TLC and SANY, which are installed apart | `pinky-core` at exactly the same version |
 
 - **All three are published at every release,** even when one didn't change. RFC 0005's one version stays: one tag
@@ -237,6 +241,16 @@ sequenceDiagram
   code and the gems it declares. `pinky-tla`'s `libexec/` stays: `only_to_read/Pinky.tla` and `xml_to_data.rb` are
   Pinky's own files, under its MIT licence.
 - **`pinky` stays unused.** It is an unrelated gem, so the core keeps the name `pinky-core` (RFC 0005).
+- **The command's gem has the command's name, `pnk`.** Only the name on RubyGems changes, with the gemspec's file
+  (`pinky-cli/pnk.gemspec`). The folder `pinky-cli/` and `require "pinky-cli"` stay. Nothing outside the gem requires
+  it: `exe/pnk` does, and an app's `Gemfile` says `require: false`. Renaming the folder and the file would touch Pinky's
+  `Gemfile`, `Rakefile`, tests and scripts, and no app would see it. What an app does see follows the gem's name: the
+  `Gemfile` line, and the signatures, which a `Steepfile` loads with `library "pnk"` and `rbs` with `-r pnk`.
+- **The name `pnk` is free today, and could be taken before the release.** rubygems.org answered 404 for `pnk`,
+  `pinky-core`, `pinky-tla` and `pinky-cli` on 2027-01-01. Anyone can push a gem with a free name first. The owner can
+  reserve the three names now, with a first push of each from her account, such as a `0.0.0` that only says Pinky is
+  coming. That push is public, and it is her choice: this RFC doesn't make it, and agents push nothing. If she doesn't,
+  and `pnk` is taken before v0.1.0, the command's gem goes back to `pinky-cli`, with a new RFC.
 
 ### The programs that no gem holds
 
@@ -302,11 +316,11 @@ reads the jar to check it. Recording the answers again, and `rake recorded`, nee
 
 ### The `Gemfile` that `pnk new` writes
 
-- **A released `pnk`** writes `"~> X.Y.Z"` for `pinky-core` and `pinky-cli`, with its own version. `bundle update` then
+- **A released `pnk`** writes `"~> X.Y.Z"` for `pinky-core` and `pnk`, with its own version. `bundle update` then
   takes a later patch, which only fixes (RFC 0018). A new minor version may add or break, so the app moves to it by
   editing the `Gemfile`. `Gemfile.lock` keeps the exact version in either case.
 - **A `pnk` from `main`** has a version such as `0.2.0.dev`, which is never published. It writes the `git` block with
-  `branch: "main"`, as today.
+  `branch: "main"`, as today, with `gem "pnk"` in it.
 - **`pnk export`'s message** for an app without `pinky-tla` names the line to add, in the style of the `Gemfile`. A
   released `pnk` 0.1.0 will print:
 
@@ -315,7 +329,7 @@ reads the jar to check it. Recording the answers again, and `rake recorded`, nee
   Next: add gem "pinky-tla", "~> 0.1.0", group: :development, require: false to the Gemfile, then run bundle install.
   ```
 
-  A `pnk` from `main` keeps today's message, which says to add the line in the `git` block that has `pinky-cli`.
+  A `pnk` from `main` keeps today's message, which says to add the line in the `git` block that has `pnk`.
 
 ### What stays supported from Git
 
@@ -331,11 +345,11 @@ every release is still a tag on `main`. It needs access to the repository. A rel
   MFA, from that version on.
 - **The owner runs one task, `rake publish`, on the tagged commit.** It stops unless the working tree is clean, `HEAD` is
   the tag `vX.Y.Z` on `main`, and the version is `X.Y.Z` with no `.dev`. It builds the three gems and pushes `pinky-core`
-  first, then `pinky-tla`, then `pinky-cli`. So `gem install pinky-cli` never finds a `pinky-cli` whose `pinky-core` is
+  first, then `pinky-tla`, then `pnk`. So `gem install pnk` never finds a `pnk` whose `pinky-core` is
   missing. It skips a gem that RubyGems already has at that version, so it can be run again after a failed push.
   It isn't called `release`, as Bundler's task of that name also tags and pushes to Git.
 - **The release steps (#32) become:** the maintainer prepares the release and tags it, as RFC 0001 says. The owner runs
-  `rake publish`. Then, from an empty folder and without the repository, `gem install pinky-cli`, `pnk new todo` and the
+  `rake publish`. Then, from an empty folder and without the repository, `gem install pnk`, `pnk new todo` and the
   new app's tests pass. Only then is the release announced.
 
 ### A broken release
@@ -348,7 +362,7 @@ every release is still a tag on `main`. It needs access to the repository. A rel
 - **The last version of a gem is never yanked.** A gem whose every version is yanked loses its owners, and someone else
   can push under its name (rubygems.org, `app/models/pusher.rb`, read 2026-12-31). So the fix is pushed first, and the
   harmful version is yanked only once all three gems of the fix are on RubyGems. If `rake publish` stopped after
-  `pinky-core`, yanking would remove the last version of `pinky-cli`.
+  `pinky-core`, yanking would remove the last version of `pnk`.
 - **A secret pushed in a gem is changed at once,** even after a yank. Mirrors may have copied it already.
 
 ### Links while the repository is private
@@ -359,8 +373,11 @@ need a release anyway.
 
 ## Contract changes
 
-- RubyGems: new supported way to install a release of `pinky-core`, `pinky-cli` and `pinky-tla` — two commands instead of
+- RubyGems: new supported way to install a release of `pinky-core`, `pnk` and `pinky-tla` — two commands instead of
   a hand-written `Gemfile`. *Compatible:* the Git source still works.
+- The command's gem: renamed from `pinky-cli` to `pnk`, in the `Gemfile` and for the signatures (`library "pnk"`) — the
+  name people type is the command's. *Breaking* for an app on `main`, which changes `gem "pinky-cli"` to `gem "pnk"` in
+  its `git` block. No release has the old name.
 - `pnk new`: for a released `pnk`, the `Gemfile` names `"~> X.Y.Z"` instead of a `git` block with a tag — no release
   exists, so no app has the old one. *Compatible.*
 - The gems' metadata: `rubygems_mfa_required` set to `"true"` — pushes need MFA. *Compatible.*
@@ -392,7 +409,7 @@ changes step 1 of the tutorial, its "Before you start", `docs/how-to/work-from-a
 
 - **The gems built from `main` at `973937a`,** with the version set to 0.1.0 by hand, on Ruby 3.4.4 and RubyGems 3.7.2.
   `gem build` builds all three, with three warnings about open-ended dependencies. Sizes: `pinky-core` 167 KB,
-  `pinky-cli` 97 KB, `pinky-tla` 4.5 MB. From a local gem index, `gem install pinky-cli` installed `pinky-core` and
+  `pinky-cli` 97 KB (now `pnk`), `pinky-tla` 4.5 MB. From a local gem index, `gem install pinky-cli` installed `pinky-core` and
   `pinky-cli`. `pnk new todo` wrote the `git` block with the tag, and `bundle install` failed, as shown under Motivation.
   With the `Gemfile` of the example, `bundle install` resolved both gems at 0.1.0 and the app's tests passed: 2 runs, 0
   failures.
@@ -428,7 +445,7 @@ changes step 1 of the tutorial, its "Before you start", `docs/how-to/work-from-a
 
 1. **Do nothing: keep only the Git source.** No public code, and no owner's account to protect. But the first step stays
    a hand-written `Gemfile` and access to a private repository. The owner turned it down on 2026-12-30.
-2. **Publish only `pinky-core` and `pinky-cli`.** One public gem less. But an app with a spec mixes two sources for one
+2. **Publish only `pinky-core` and `pnk`.** One public gem less. But an app with a spec mixes two sources for one
    family of gems.
 3. **Exact versions in the app's `Gemfile`** (`"0.1.0"`). A fix would need an edit to the `Gemfile`, though RFC 0018 makes
    a patch safe to take. `Gemfile.lock` already keeps the exact version.
@@ -442,7 +459,10 @@ changes step 1 of the tutorial, its "Before you start", `docs/how-to/work-from-a
 8. **Accept every file that 1.8.0 has had.** It would survive the next change of the release, but Pinky's tests ran with
    one file only.
 9. **Only `PINKY_TLA2TOOLS`, with no known folder.** One rule less, but each shell and each CI job has to set it.
-10. **`pnk new` makes a first commit.** The app would start with a clean history. But it needs the person's Git name and
+10. **Keep the name `pinky-cli`.** It sits beside `pinky-core` and `pinky-tla`. But people type the command's name, so
+    `gem install pnk` is the command they already know. The owner chose `pnk` on 2027-01-01.
+11. **Rename the folder and the require path to `pnk` too.** One name everywhere, but a larger change that no app sees.
+12. **`pnk new` makes a first commit.** The app would start with a clean history. But it needs the person's Git name and
     email, and what goes in the first commit is theirs to choose.
 
 ## Unresolved questions
@@ -456,7 +476,7 @@ None.
 **tickoff (lead)** approved at `894a7ddf`. It found `"~> X.Y.Z"` right for a new user, and that a push that stops halfway
 leaves what an app installs consistent, because the gems pin each other with `=`. Two points, not blockers:
 
-- **A yank while the fix is only partly pushed** could remove `pinky-cli`'s last version. Taken: the yank waits until all
+- **A yank while the fix is only partly pushed** could remove the last version of `pinky-cli` (now `pnk`). Taken: the yank waits until all
   three gems of the fix are on RubyGems.
 - **The exact line `pnk export` gives for `pinky-tla`.** Taken: it has `"~> X.Y.Z"`, like the other two, and the RFC
   shows it.
@@ -472,3 +492,6 @@ leaves what an app installs consistent, because the gems pin each other with `=`
   It should be in the installation guide as a strict dependency."** No gem holds TLC, SANY or Java, and
   `--fetch-java` goes. The installation guide lists them with Git and Z3. Looking up the release also showed that it
   changed on 2026-12-31, so the RFC pins the file that GitHub gives now.
+- **"I just realized that `pnk` is free on rubygems.org. So, I'd like `gem install pnk` to be the command (and name of the
+  CLI gem)."** Taken: the command's gem is `pnk`. Only its name and its gemspec's file change. The RFC says that the name
+  could be taken before the release, and that reserving it with a first push is her choice.
