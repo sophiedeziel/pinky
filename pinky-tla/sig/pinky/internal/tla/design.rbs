@@ -2,11 +2,12 @@ module Pinky
   module Internal
     module TLA
       class Design
-        LIBRARY: String
         TIMEOUT: Integer
+        MORE_STEPS_TIMEOUT: Integer
         WIDE: Regexp
         UNHELD: Regexp
         TEXT: Regexp
+        NEIGHBOURS: String
         INSTALL: String
 
         class Result < Data
@@ -33,22 +34,33 @@ module Pinky
         @tlc: TLC
         @modules: Array[::Module & Pinky::Module]
         @timeout: Integer
+        @more_steps_timeout: Integer
         @revision: String?
 
-        def initialize: (Java java, Array[::Module & Pinky::Module] modules, ?timeout: Integer, ?revision: String?) -> void
+        type note = Checks::Condition | Allowed::Untried
+
+        def initialize: (Java java, Array[::Module & Pinky::Module] modules, ?timeout: Integer, ?more_steps_timeout: Integer, ?revision: String?) -> void
         def check: (String spec) -> Result
 
         private
 
-        def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files) -> Result
+        def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files, Array[String] apart) -> Result
+        def with_checks: (String spec, String config, Array[String] files, Checks checks, String settings) { (String file, String settings) -> TLC::Result } -> TLC::Result
+        def assumed: (String spec, String config, Checks checks, NoAnswer error) -> NoAnswer?
+        def noted: (String config, Array[note] notes) -> Array[String]
+        def apart: (Spec read, Connection connection) -> Array[String]
+        def unprobed: (String config, Array[Checks::Condition] conditions) -> Array[String]
         def run: (String config, String? text) { (String file) -> TLC::Result } -> TLC::Result
         def uncounted: () -> Array[String]
         def stuck: (String spec, TLC::Result result, Runs runs, Array[String] eventually, saved saved) -> Result
-        def broken: (String spec, TLC::Result result, Runs runs, String within, saved saved) -> Result
-        def never_ran: (String spec, String config, Array[String] never, String within, saved saved) -> Result
+        def broken: (String spec, TLC::Result result, Runs runs, Checks checks, String within, saved saved) -> Result
+        def broken_call: (String spec, TLC::Result result, Runs runs, Checks::Call call, String within, saved saved) -> Result
+        def never_ran: (String spec, String config, Spec read, Allowed allowed, Array[String] never, String within, Array[String] said, saved saved, Array[note] notes) -> Result
+        def never_ran_next: (String config, Allowed allowed, Array[String] never, Array[String]? more, Array[String]? none) -> String
+        def more_steps: (String spec, String config, Spec read, Allowed allowed, Array[String] never) -> [Array[String]?, Array[String]?]
         def broken_rule: (TLC::Result result) -> String
         def without_bound: (String spec, String config, Allowed allowed, Array[String] eventually) -> TLC::Result
-        def save: (String spec, Integer exit_code, Array[String] broken, Array[String] never_ran, Facts facts) -> String
+        def save: (String spec, Integer exit_code, Array[String] broken, Array[String] never_ran, Facts facts, ?Array[note] notes) -> String
         def listed: (Spec read, String folder) -> Hash[String, Array[String]]
         def refuse_wide: (Array[String] files) -> void
       end

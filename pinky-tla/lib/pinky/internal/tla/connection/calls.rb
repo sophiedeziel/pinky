@@ -188,15 +188,23 @@ module Pinky
           end
 
           # The records of another module start as its own spec says. What this module's own start as is for conformance to compare.
+          # Only those that reach it are compared: a spec between them may give it some as empty, since that one has none (#493). So
+          # a spec that is reached in more than one way is compared on each of them.
           def compare_starts
             here = starts(@whole.root)
-            used.each do |unit, place|
-              variables = unit.variables.keys.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
+            every_way.each do |unit, place|
+              given = unit.variables.keys.reject { |name| given_as_empty?(name, place) }
+              variables = given.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
               theirs = starts(place).reject { |one| @whole.missing(one).any? }
               next if theirs.sort == here.select { |one| @whole.all(one).any? { |node| node.form == :variable && variables.include?(node.value) } }.sort
 
               wrong(@root.definitions.find { |one| one.name == "Init" } || 1, "Init says something else of #{variables.join(", ")} than the Init of #{unit.name}")
             end
+          end
+
+          # Whether a variable of another spec is given as empty where it is read, by this spec or one between them.
+          def given_as_empty?(name, place)
+            @whole.node(@whole.of(Spec::Expression.new(form: :variable, value: name, parts: [], definitions: [], line: 0), place)).form == :missing
           end
 
           def starts(place)
@@ -259,6 +267,21 @@ module Pinky
               end
               found.to_h { |name, place| [@spec.modules.fetch(name), place] }
             end
+          end
+
+          # Every way to each spec that this one uses, directly or not. TLA+ has no circles, so there are few.
+          def every_way
+            # escape: Steep has to be told what an empty list is for.
+            found = [] #: Array[[Spec::Unit, Expansion::Place]]
+            places = [@whole.root]
+            places.each do |place|
+              place.unit.instances.reject { |instance| @links.requirements?(instance.of) }.each do |instance|
+                inner = @whole.inside(instance, place)
+                found << [@spec.modules.fetch(instance.of), inner]
+                places << inner
+              end
+            end
+            found
           end
 
           def named(unit, called)

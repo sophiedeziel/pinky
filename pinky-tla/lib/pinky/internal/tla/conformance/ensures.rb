@@ -34,7 +34,8 @@ module Pinky
           #
           # The name decides, also for one that isn't written as a postcondition can be. Without parameters it is a rule.
           def asked
-            @contents.items.select { |item| item.name.end_with?("_ensures") }.filter_map do |item|
+            # Another spec's postconditions are compared in that spec.
+            @contents.items.select { |item| item.name.end_with?("_ensures") && item.uses != [:other] }.filter_map do |item|
               definition = @text.definitions.find { |one| one.name == item.name && @text.unit(one).name == item.unit }
               compare(item, definition) if definition&.parameters&.any?
             end

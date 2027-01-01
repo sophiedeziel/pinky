@@ -73,6 +73,8 @@ module Pinky
           def name_absent_records: (Array[Branch] here) -> void
           def compare_rules: () -> void
           def compare_starts: () -> void
+          def given_as_empty?: (String name, Expansion::Place place) -> bool
+          def every_way: () -> Array[[Spec::Unit, Expansion::Place]]
           def starts: (Expansion::Place place) -> Array[Integer]
           def compare_assumptions: (Expansion::Place place, Hash[String, Array[Branch]] lists) -> void
           def compare_with_code: (Array[Branch] here) -> void

@@ -57,8 +57,9 @@ class PnkSpecTest < Minitest::Test
     out, err, code = pnk("spec", "Crossings")
 
     assert_equal [1, ""], [code, err]
-    assert_match(/\Aspec\/Crossings\.tla: Sailing_1 is broken, within 5 steps\. The shortest run that breaks it:\n  1\. Init\n/, out)
-    assert_match(/\nNext: change \w+ so that it refuses this, or change Sailing_1\. Then run pnk spec again\.\n\z/, out)
+    # A part of a flow stores too many before the flow ends: that is found first, where the call is made.
+    assert_match(/\Aspec\/Crossings\.tla: a call of \w+ breaks Sailing_1 after its part Board, within 5 steps\. The shortest run to the state where that call is made:\n  1\. Init\n/, out)
+    assert_match(/\nNext: change \w+ so that it refuses that call, or change Sailing_1\. Then run pnk spec again\.\n\z/, out)
     assert_equal [1, ["Sailing_1"]], JSON.parse(File.read(path("spec/Crossings.result.json"))).values_at("exit_code", "broken")
   end
 
@@ -71,6 +72,20 @@ class PnkSpecTest < Minitest::Test
 
     assert_equal [2, ""], [code, out]
     assert_match(%r{\Aspec/Crossings\.cfg:\d+: VIEW sailing would change what TLC checks.*\nNext: take it out of spec/Crossings\.cfg\.\n\z}, err)
+    refute_path_exists path("spec/Crossings.result.json")
+  end
+
+  # A filter beside the two lists in Next could hide a call that never runs, so it is no answer. Its twin is the spec as exported.
+  def test_a_filter_in_next_is_exit_code_2
+    exported
+    spec = path("spec/Crossings.tla")
+    text = File.read(spec)
+    File.write(spec, text.sub("Next == Operations \\/ Environment", "Next == (Operations \\/ Environment) /\\ sailing = <<>>").tap { |filtered| refute_equal text, filtered })
+    out, err, code = pnk("spec")
+
+    assert_equal [2, ""], [code, out]
+    assert_match(%r{\A.*\n  spec/Crossings\.tla:\d+: Next has to be Operations \\/ Environment, and nothing else}m, err)
+    assert_match(/\nNext: .+\.\n\z/, err)
     refute_path_exists path("spec/Crossings.result.json")
   end
 

@@ -6,6 +6,7 @@ module Pinky
         BATCH: Integer
         FURTHER: Integer
         AGAIN: Integer
+        PLAYING: String
 
         @operation: singleton(Operation)
         @rule: rule
@@ -23,6 +24,7 @@ module Pinky
         @questions: Integer
         @elsewhere: Array[Finding]
         @further: Integer
+        @clock: CallClock
 
         def initialize: (singleton(Operation) operation, rule rule, Symbol? status, assumed: Assumed, reached: Reached, exposed: bool, flows: Array[singleton(Flow)], solver: Prover::Solver, search: Search::Result, plays: Search) -> void
         def judge: () -> Step

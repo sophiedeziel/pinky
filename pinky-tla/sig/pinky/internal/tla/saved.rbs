@@ -18,7 +18,7 @@ module Pinky
         type read = Hash[String, untyped]
 
         def self.file: (String spec) -> String
-        def self.text: (String spec, exit_code: Integer, broken: Array[String], never_ran: Array[String], steps: Integer?, states: Integer?, files: Array[String], revision: String?) -> String
+        def self.text: (String spec, exit_code: Integer, broken: Array[String], never_ran: Array[String], steps: Integer?, states: Integer?, files: Array[String], revision: String?, ?never_refused: Array[String], ?untried: Array[String]) -> String
         def self.write: (String spec, String text) -> String
         def self.of: (String spec, ?revision: String?) -> State
 

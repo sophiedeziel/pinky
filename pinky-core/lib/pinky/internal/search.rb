@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "unwatched"
+require_relative "call_clock"
 require_relative "search/coverage"
 require_relative "search/inputs"
 
@@ -20,14 +21,23 @@ module Pinky
       # four in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
       # with both a `min:` and a `max:` is given (RFC 0017): `:field_limits_and_samples`, or `:field_limits` for those two
       # numbers only. `integers` are the small numbers that an Integer field is given, beside the ones at its own limits,
-      # and `strings` the texts: no app sets those.
-      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values) do
+      # and `strings` the texts: no app sets those. `kept` are the numbers that an Integer field of a call is given too, by
+      # the call and the field's name: `keep:` under `ratchet:` sets them (RFC 0016).
+      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values, :kept) do
         # @implements Bounds
+
+        def initialize(steps:, per_kind:, integers:, strings:, states:, inputs:, values:, kept: {}) = super
 
         def field_limits? = values == :field_limits
 
-        # The values that a field is given, in order. Not for an id: those depend on the state.
-        def tries(field) = field.type == Integer ? integers_of(field) : strings
+        # The values that a field of `called` is given, in order. Not for an id: those depend on the state. A kept number
+        # that the field's limits don't allow isn't given: the call would be refused before any guard runs.
+        def tries(field, called = nil)
+          return strings unless field.type == Integer
+
+          more = kept[called]&.fetch(field.name, nil).to_a.select { |number| field.wrong(number).nil? }
+          (integers_of(field) + more).uniq.sort
+        end
 
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
         # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
@@ -69,8 +79,6 @@ module Pinky
       # Pinky's defaults (RFC 0012, "The defaults"). Changing one changes what Pinky guarantees, and needs an RFC.
       BOUNDS = Bounds.new(steps: 5, per_kind: 2, integers: [-1, 0, 1, 2].freeze, strings: ["", "a"].freeze, states: 200_000,
                           inputs: 10_000, values: :field_limits_and_samples)
-      # In seconds, for one call of the app's code (#475). The longest in the four apps took 0.12 s.
-      CALL_SECONDS = 10
 
       # What the search found, the bounds it kept to, how many states it explored, whether it reached every state within
       # those bounds, the steps it covered, and the flows that one of them accepted. The steps covered are the last level
@@ -258,15 +266,12 @@ module Pinky
       # The bound on states holds as each one is reached, not once a level is built: a level can be far larger than the
       # one before it.
       #
-      # A clock in another thread ends the check, with no answer, when one call of the app's code runs for more than
-      # CALL_SECONDS (#475). What that code changed stays in this process, so nothing after it could be trusted.
+      # Each call of the app's code is on a clock (CallClock, #475).
       def run
         @found = {}
         @accepted = Set[]
-        @calling = nil
-        code = Thread.current
-        clock = Thread.new { stop_late(code) }
-        begin
+        CallClock.open("in the search") do |clock|
+          @clock = clock
           level = start
           seen = Set[level.first&.first]
           @bounds.steps.times do |covered|
@@ -284,8 +289,6 @@ module Pinky
           end
           @record.deeper unless level.empty?
           result(seen.size, @bounds.steps)
-        ensure
-          clock.kill.join
         end
       end
 
@@ -315,32 +318,8 @@ module Pinky
 
       def coverage = @record.coverage
 
-      # Runs one call of the app's code, in the run `steps`, on the clock of `stop_late`.
-      def timed(steps)
-        @calling = [Unwatched.now + CALL_SECONDS, steps]
-        yield
-      ensure
-        @calling = nil
-      end
-
-      def stop_late(code)
-        loop do
-          calling = @calling
-          next sleep(1) unless calling
-
-          left = calling.first - Unwatched.now
-          next sleep(left) if left.positive?
-
-          out_of_time(code, calling.last) if @calling.equal?(calling)
-        end
-      end
-
-      def out_of_time(code, steps)
-        run = steps.map { |step| "#{step.operation.name}(#{step.values.map { |name, value| "#{name}: #{value.inspect}" }.join(", ")})" }
-        Prover::TimeLimit.no_answer(code, "ran for more than #{CALL_SECONDS} seconds in the search, in this run: " \
-                                          "#{run.empty? ? "the empty system" : run.join(", then ")}. #{Prover::TimeLimit::BUSY}",
-                                    "make that code end for every value that reaches it")
-      end
+      # Runs one call of the app's code, in the run `steps`, on the clock. No timed call runs inside another (CallClock#timed).
+      def timed(steps, &) = @clock.timed(steps, &)
 
       # Plays every step from `system`, the operations' and then the flows', keeps what goes wrong, and yields each state
       # that an accepted call leads to, with its event streams and its run, as soon as it is reached. Every flow step from
@@ -402,7 +381,7 @@ module Pinky
       # The calls to make on each of `ids`, with the values that each field is given, and no more inputs of each than the
       # bounds allow. A call that isn't made from this state left nothing out.
       def inputs(called, fields, system, ids)
-        given = Inputs.new(fields.to_h { |field| [field.name, choices(field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
+        given = Inputs.new(fields.to_h { |field| [field.name, choices(called, field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
         @record.left_out(called, given.count) if given.left_out?
         @watch.trying(called, given.size, given.count)
         given
@@ -431,9 +410,9 @@ module Pinky
       # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
       # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
       # doesn't exist.
-      def choices(field, system)
+      def choices(called, field, system)
         kind = field.kind
-        if field.type != Id then @bounds.tries(field)
+        if field.type != Id then @bounds.tries(field, called)
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end

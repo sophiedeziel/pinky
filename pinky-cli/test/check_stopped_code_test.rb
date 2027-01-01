@@ -365,6 +365,71 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
+  # The loop of #492 is in a postcondition that loops for a count above 100, which breaks the invariant. The search never
+  # gives more than 2, and the walk of the invariant judges it alone. So only the proof's replay of what Z3 found, n: 101,
+  # reaches the loop: in a run of operations, and in a run of a flow that has the creation as a part. Each has its twin,
+  # whose loop ends, and breaks its rule.
+  REPLAYED = <<~'RUBY'
+    require "pinky"
+    module Counter
+      extend Pinky::Module
+      %s
+      class Opened < Pinky::Event; field :n, Integer; end
+      class Counted < Pinky::Event; field :n, Integer; end
+      class Count < Pinky::Aggregate
+        field :n, Integer
+        invariant("the count is at most 100") { |c| c.n <= 100 }
+        evolve { creates(Opened) { |e| new(n: e.n) }; on(Counted) { |c, e| c.with(n: e.n) } }
+      end
+      class Open < Pinky::Operation
+        creates Count
+        emits Opened
+        input { field :n, Integer }
+        %s
+        def decide(input) = [Opened.new(n: input.n)]
+      end
+      class Set < Pinky::Operation
+        changes Count
+        emits Counted
+        input { field :n, Integer }
+        %s
+        def decide(_c, input) = [Counted.new(n: input.n)]
+      end
+      class Start < Pinky::Flow; part Open; end
+    end
+  RUBY
+
+  def test_code_that_never_ends_for_a_value_that_z3_found_leaves_no_answer
+    rule = ->(code) { "ensures(\"the count ends\") { |*, input| n = input.n; #{code}; true }" }
+    places = {
+      "a run of operations" => ["exposes :open, :set", "", "%s"],
+      "a run of a flow" => ["exposes :start, :set; exposes :open, to: :flows", "%s", ""]
+    }
+    runs = places.flat_map do |place, codes|
+      { place => "nil while n > 100", "#{place}, twin" => "n -= 1 while n > 100" }.map do |kind, code|
+        app = format(REPLAYED, *codes.map { |one| one.sub("%s", rule.call(code)) })
+        [kind, Thread.new { check_app(app, STOPPED_BY) }]
+      end
+    end
+
+    runs.each do |kind, running|
+      out, status, contracts = running.value
+
+      refute_nil status, "#{kind}: the check was still running after #{STOPPED_BY} seconds. It wrote:\n#{out}"
+      if kind.end_with?("twin")
+        assert_equal 1, status.exitstatus, "#{kind}: #{out}"
+        assert_includes out, "A rule breaks", kind
+        next
+      end
+
+      assert_equal 2, status.exitstatus, "#{kind}: #{out}"
+      assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds when the proof played again values that Z3 found, in this run: .*n: 101/, out, kind)
+      assert_match(/A very busy machine can also cause this/, out, kind)
+      assert_match(/^Next: make that code end for every value that reaches it\.$/, out, kind)
+      assert_empty contracts, kind
+    end
+  end
+
   # What it wrote and how it ended, or nil when it had to be stopped.
   def check(code, after = "") = check_app(format(APP, code) + after)
 

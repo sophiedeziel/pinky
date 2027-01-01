@@ -61,12 +61,46 @@ module Pinky
                       when :lost then "tried_values: [{ input: #{subject&.on}.#{subject&.name}, lose: [#{subject&.values.to_a.join(", ")}], because: \"…\" }]"
                       end
             return "no entry in pinky.yml can let this go: it needs a version of Pinky that knows the level." unless written
+            return kept(change) if subject&.what == :lost
 
             "if this is meant, a change of its own adds this under ratchet: #{change.module}: in pinky.yml, and a person approves it: #{written}. " \
               "Else change the code back."
           end
 
           private
+
+          # RFC 0016 offers keep: first, since it loses nothing. But the search can't try a value that the limits don't allow,
+          # and a value that keep: gives back is left out only by a call tried in part (RFC 0023), or by a file that pnk check
+          # didn't write.
+          def kept(change)
+            subject = change.subject
+            values = subject&.values.to_a
+            on = "#{subject&.on}.#{subject&.name}"
+            them = values.one? ? "it" : "them"
+            call = @now[change.module]&.calls&.find { |one| one.name == subject&.on }
+            field = call&.inputs&.find { |one| one.name == subject&.name }
+            outside = values.reject { |value| field.nil? || field.allows?(value) }
+            if outside.any?
+              return "its limits don't allow #{outside.join(", ")}, so the search can't try #{outside.one? ? "it" : "them"}, and keep: doesn't help. To remember #{them}, " \
+                     "take #{@paths.fetch(change.module)} from #{@base}, run pnk check, and commit what it writes. If this is meant, a change of its own adds this under " \
+                     "ratchet: #{change.module}: in pinky.yml, and a person approves it: tried_values: [{ input: #{on}, lose: [#{values.join(", ")}], because: \"…\" }]."
+            end
+
+            given = @written.of(change.module).keep.select { |entry| "#{entry.call}.#{entry.input}" == on }.flat_map(&:values)
+            if (values - given).empty? && call&.in_part
+              most = @now[change.module]&.search&.inputs || Search::BOUNDS.inputs
+              return "raise inputs: above #{Search::Result.grouped(most)} for #{change.module} in pinky.yml, in a change of its own. keep: gives #{values.join(", ")} back to #{on}, " \
+                     "but the search tries a call in part, and no input that it chose has #{them}."
+            end
+            if (values - given).empty?
+              return "run pnk check, and commit what it writes: keep: gives #{values.join(", ")} back to #{on}, and the search tries every input of the call. " \
+                     "If #{values.one? ? "it still isn't" : "they still aren't"} tried, the search never made the call: raise steps: or per_kind: for #{change.module} in pinky.yml."
+            end
+
+            entry = "input: #{on}, keep: [#{values.join(", ")}], because: \"…\""
+            "to go on trying #{them}, a change of its own adds this under ratchet: #{change.module}: in pinky.yml, and a person approves it: " \
+              "tried_values: [{ #{entry} }]. If this is meant, the same with lose: [#{values.join(", ")}] in place of keep: lets #{them} go. Else change the code back."
+          end
 
           # A new entry has to fit what the base commit has (RFC 0016): else it lets nothing go, or something else.
           def check_new_entries
@@ -80,7 +114,7 @@ module Pinky
             contract = @was[name] or wrong(entry, "ratchet: #{name}: has a new entry, and #{@base} has no contract of #{name}", "remove it: only what the base commit has can go backwards.")
             case entry
             when Rule then fits_rule(contract, entry)
-            when Lose then fits_input(contract, entry)
+            when Lose, Keep then fits_input(contract, entry)
             end
           end
 
@@ -147,9 +181,14 @@ module Pinky
                          next_step: approvers.any? ? "have it approved by #{list(approvers)}, as defining: in pinky.yml says." : "have a person approve it before it lands.")]
           end
 
+          # A file outside the app's folder is on the side that its path from the top of the repository gives, as if the app were
+          # there: .github/ there runs the checks, and a Ruby file there can be code that the app loads (#486).
           def side(path, protected)
-            return :defining if DEFINING.include?(path) || path.start_with?(*DEFINING_FOLDERS) || protected.any? { |one| path == one || path.start_with?("#{one}/") }
-            return :either if path.start_with?(*EITHER_FOLDERS) || path.end_with?(".md")
+            return :defining if protected.any? { |one| path == one || path.start_with?("#{one}/") }
+
+            top = path.sub(%r{\A(\.\./)+}, "")
+            return :defining if DEFINING.include?(top) || top.start_with?(*DEFINING_FOLDERS)
+            return :either if top.start_with?(*EITHER_FOLDERS) || top.end_with?(".md")
 
             :implementing
           end
@@ -265,6 +304,8 @@ module Pinky
 
           def done?(entry, after)
             case entry
+            # It makes the search larger, and stays (RFC 0016).
+            when Keep then false
             when Rule
               rule = rules(after, entry).first
               rule.nil? || (!entry.to.nil? && Levels.at_least?(entry.to.to_s.to_sym, rule.level.to_sym))

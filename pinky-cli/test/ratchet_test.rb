@@ -95,7 +95,7 @@ class RatchetTest < Minitest::Test
     save(contract(inputs: [rides(max: 20)]))
     commit("a widened limit")
     said = judged(1)
-    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow\n  This may leave 1 rule weaker: .*\n#{BACKWARDS}\n  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, .*: tried_values: \[\{ input: use_rides\.rides, lose: \[9, 10\], because: "…" \}\]\. Else change the code back\.$/, said)
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow\n  This may leave 1 rule weaker: .*\n#{BACKWARDS}\n  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, .*: tried_values: \[\{ input: use_rides\.rides, keep: \[9, 10\], because: "…" \}\]\. If this is meant, the same with lose: \[9, 10\] in place of keep: lets them go\. Else change the code back\.$/, said)
     assert_match(/^The ratchet fails: 1 weakening that no entry in pinky.yml lets go, listed above\. .*\nNext: do what the Next: line of each one says, from the first\.\n\z/, said)
   end
 
@@ -158,6 +158,57 @@ class RatchetTest < Minitest::Test
 
     allow("retire:\n  - { rule: \"never negative\", of: Pass }\n")
     assert_match(/\Apinky\.yml, line 4: an entry under retire: has no because:\.\nNext: say why/, judged(2))
+  end
+
+  # keep: names an input of BASE, and one list: it is no permission, so its work is never done (RFC 0016).
+  def test_keep_entries
+    allow("tried_values:\n  - { input: use_rides.ride, keep: [9, 10], because: \"a group of 9 still comes\" }\n")
+    assert_match(/\Apinky\.yml, line 4: main \(\h{7}\) has no input ride of use_rides in Passes with values that the search tried\.\nNext: write the call/, judged(2))
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [9], lose: [10], because: \"both\" }\n")
+    assert_match(/\Apinky\.yml, line 4: an entry under tried_values: has both lose: and keep:\.\nNext: write one entry/, judged(2))
+    allow("tried_values:\n  - { input: Cards.make.n, keep: [9], because: \"theirs\" }\n")
+    assert_match(/\Apinky\.yml, line 4: keep: names Cards\.make, a call of another module\.\nNext: write the entry under ratchet: for the module that exposes make\./, judged(2))
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [] , because: \"none\" }\n")
+    assert_match(/\Apinky\.yml, line 4: keep: holds .*, and no list of values\.\nNext: list them in brackets, such as keep: \[9, 10\]\./, judged(2))
+
+    # The twin: an entry that fits, and stays.
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [9, 10], because: \"a group of 9 still comes\" }\n")
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 20, tried: [1, 2, 9, 10, 19, 20])]))
+    commit("a widened limit")
+    said = judged(0)
+    refute_match(/^done /, said)
+    assert_match(/^Nothing goes backwards/, said)
+  end
+
+  KEEP = "tried_values:\n  - { input: use_rides.rides, keep: [9, 10], because: \"a group of 9 still comes\" }\n"
+
+  # A value that keep: covers, and that a call tried whole doesn't try: no more inputs help, pnk check does.
+  def test_a_kept_value_that_a_call_tried_whole_does_not_try
+    allow(KEEP)
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a wider limit, with a contract file that pnk check didn't write")
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 .*\n.*\n#{BACKWARDS}\n  Next: run pnk check, and commit what it writes: keep: gives 9, 10 back to use_rides\.rides, and the search tries every input of the call\. If they still aren't tried, the search never made the call: raise steps: or per_kind: for Passes in pinky\.yml\.$/, judged(1))
+
+    # The twin: tried in part, where only more inputs help.
+    save(contract(inputs: [rides(max: 20, given: 6)], in_part: true, most: 5))
+    commit("tried in part")
+    assert_match(/^  Next: raise inputs: above 5 for Passes in pinky\.yml, in a change of its own\. keep: gives 9, 10 back/, judged(1))
+  end
+
+  # A value that the limits don't allow can't be tried, kept or not: the file has to remember it.
+  def test_a_forgotten_value_that_the_limits_do_not_allow
+    allow(KEEP)
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 8)]))
+    commit("a narrower limit, with a file that forgets 9 and 10")
+    assert_match(/^weakening  Passes: use_rides: the file no longer remembers that 9, 10 was tried .*\n#{BACKWARDS}\n  Next: its limits don't allow 9, 10, so the search can't try them, and keep: doesn't help\. To remember them, take contracts\/passes\.json from main \(\h{7}\), run pnk check, and commit what it writes\. If this is meant, .*lose: \[9, 10\], because: "…" \}\]\.$/, judged(1))
+
+    # The twin: the file that pnk check writes remembers them.
+    save(contract(inputs: [rides(max: 8, tried: [1, 2, 7, 8], not_allowed: [9, 10])]))
+    commit("the file as pnk check writes it")
+    refute_match(/^weakening/, judged(0))
   end
 
   # RFC 0016: the contract file that lands has to be the one that was checked.
@@ -355,6 +406,57 @@ class RatchetTest < Minitest::Test
     refute_match(/^(refused|defining)/, judged(0))
     FileUtils.rm_f("#{@app}/app/passes.rb")
     write("pinky.yml", "")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
+  end
+
+  # #486: a new pinky.yml that Git ignores isn't in the change, and would give its permissions here only.
+  def test_a_pinky_yml_that_git_ignores_is_refused
+    File.write("#{@repository}/.gitignore", "pinky.yml\n")
+    land("pinky.yml stays on this machine")
+    allow(LOSE)
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a widened limit")
+    said = judged(2)
+    assert_match(%r{\Apinky\.yml is in this folder, and Git ignores it \(\.\./\.\./\.gitignore, line 1: pinky\.yml\)\. So Git doesn't show a change to it, yet its entries under ratchet: would count here\.\nNext: take it out of what Git ignores, and commit it in a change of its own}, said)
+
+    # The twin: once Git sees it, it is a defining change, which may use its own entry.
+    FileUtils.rm_f("#{@app}/pinky.yml")
+    save(contract)
+    File.write("#{@repository}/.gitignore", "")
+    land("Git sees pinky.yml")
+    allow(LOSE)
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a widened limit, and its loss")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
+
+    # Nor one that Git is told to take as unchanged.
+    land("the loss, approved")
+    allow(LOSE.sub("lose: [9, 10]", "lose: [9, 10, 11]"))
+    write("app/passes.rb", "# code\n")
+    git("update-index", "--assume-unchanged", "pinky.yml")
+    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged --no-skip-worktree pinky\.yml, then run this again\.\n\z/, judged(2))
+    git("update-index", "--no-assume-unchanged", "pinky.yml")
+    assert_match(/^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(app\/passes\.rb\)/, judged(1))
+  end
+
+  # #486: what the change is reaches outside the app's folder, where its CI and code that it loads can be.
+  def test_a_change_outside_the_folder_is_on_a_side_too
+    allow(LOSE)
+    FileUtils.mkdir_p("#{@repository}/lib")
+    File.write("#{@repository}/lib/fares.rb", "# loaded by the app\n")
+    said = judged(1)
+    assert_match(%r{^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(\.\./\.\./lib/fares\.rb\)}, said)
+
+    FileUtils.rm_rf("#{@repository}/lib")
+    FileUtils.mkdir_p("#{@repository}/.github/workflows")
+    File.write("#{@repository}/.github/workflows/check.yml", "# runs the checks\n")
+    write("app/passes.rb", "# code\n")
+    assert_match(%r{^refused  the change: it changes both what is checked \(\.\./\.\./\.github/workflows/check\.yml and pinky\.yml\) and the code \(app/passes\.rb\)}, judged(1))
+
+    # The twins: a Markdown file outside is on either side, and the same change inside the folder is seen as before.
+    FileUtils.rm_rf("#{@repository}/.github")
+    FileUtils.rm_f("#{@app}/app/passes.rb")
+    File.write("#{@repository}/NOTES.md", "# either side\n")
     assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
   end
 

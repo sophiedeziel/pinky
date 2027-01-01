@@ -178,12 +178,48 @@ none of its recorded answers change here. A later part takes the stand-in out, a
   without a revision: none is a pass. Twin: the current one;
 - the revision: a clean checkout has one, and one with a changed, an untracked or an ignored file has none.
 
-## Left for the next parts of #180
+## Part 2: what is checked besides the rules
 
-- the checks on each call, part by part, with the `_ensures`, also for flows of `Environment` and imported actions
-  (`Pay(2)`, a deposit that changes nothing, `Accounts!SignOut`, `Passes!Cancel`);
-- the conditions that never refused, and the limits that were never tried;
-- the `ASSUME`s of every spec that this one uses, with the values given here;
-- telling an action that the design never allows from one that needs more steps, or another module's values (#331);
-- taking out `libexec/only_to_read` and `Tools::ONLY_TO_READ`;
-- the regression tests of the issue that rest on these.
+**How:** Pinky writes a module that `EXTENDS` the spec, `Pinky_<Spec>`, beside copies of the spec's files in a folder of
+its own. TLC checks it in the run with the bound, with `INIT Init` and `NEXT Pinky_next`. `Design::Printer` writes back
+what Pinky read, with parentheses around every operator, and with another module's names as the spec sees them
+(`Passes!UseRides_after`, `passes_pass`).
+
+- **Each call, part by part** (`Design::Checks`): one invariant for each check. For `X_allowed(before, …)` with `X_after`:
+  the conditions up to it imply `X_ensures(before, X_after(before, …), …)`, and the spec's own rules that read that
+  variable, on `Pinky_state(…)!Rule`, an `INSTANCE` of the spec with the states between parts. The requirements are not
+  checked between parts (RFC 0016). The action's own `_ensures`, and that of another module's action that it takes
+  whole, as `~ENABLED (Action(…) /\ ~Action_ensures(v, v', …))`: that finds a call that changes nothing. With a bound,
+  `TLCGet("level") < N =>` first.
+- **Conditions that never refused:** for each label, directly or in what the action calls, a probe
+  `TLCGet("level") < N /\ (\E … : the conditions before it /\ ~it) /\ UNCHANGED vars`, in `Pinky_next`. TLC's coverage
+  counts each action, so a probe that was never taken names its condition. A probe adds no state, and no step that
+  changes something. With `CHECK_DEADLOCK`, it needs `ENABLED Next`. The coverage of an expression inside an invariant
+  was tried first, and TLC leaves out the parts of some expressions, so it can't be read.
+- **"Eventually"** is now always checked in a run of its own, with `Spec`: the run with the checks has no fairness.
+- **The forms of a part that Checks reads, and no other** (printfarm's rounds 1 and 2 on #472): `X_allowed(…)` as a
+  condition of its own in the action's `/\` list, with or without a label, and `X_after(…)` as a `LET` without
+  parameters or as the next value of a variable. Any other use of `X_allowed`, `X_after` or `X_ensures`, in the action
+  or in a definition that it calls, is exit code 2 with its line (`Checks#refuse_hidden`). Round 2 found a part inside a
+  definition, a `LET` and an `IF`; each new shape would have been one more patch, so every shape that isn't read is
+  refused. A read, `X_allowed` without `X_after`, has its
+  `X_ensures` checked of the state that it leaves as it was. A rule that reads several variables is checked after each
+  part that changes one of them. A label that isn't in a `/\` list is named as one that Pinky can't tell about.
+- **Limits never tried:** each definition that the `.cfg` gives a smaller number, on either side of 0.
+- **ASSUMEs** of every module reached through `INSTANCE`, with or without a name, written as the spec sees them. TLC
+  checks those of the spec and of what it `EXTENDS` only (tried with the real Java). A false one is exit code 2, with
+  its own file and line.
+- **Never ran:** with a bound, TLC runs again without it, for 60 s. Ran then: it needs more steps. Still not, with every
+  state: it never runs with these values. A branch of `Environment` is a call of another module, which may run in its
+  own spec.
+- **`<-[Mod]`** (printfarm's question on #454): TLC reads the definition on the right in the spec that it runs, and not
+  in `Mod`. Without one there, it stops. So `Allowed` reads it where TLC does.
+- **A release's version stands for its revision** (decided on #180): when every library runs from the gem folder of a
+  version that isn't a prerelease, such as `gems/pinky-tla-0.1.0/lib`. A `.dev` gem and a checkout with a change have
+  neither.
+- **`libexec/only_to_read` is gone:** the export reads other specs with Pinky's real module.
+
+## Left after part 2
+
+- the RFC correction about the revision (#180: "`pnk spec` has to run again"), now that a release counts: an RFC PR;
+- the adversarial review of the leads with the `review-spec-conformance` skill.
