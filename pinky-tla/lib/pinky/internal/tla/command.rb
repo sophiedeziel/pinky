@@ -25,12 +25,12 @@ module Pinky
         private_constant :ENVIRONMENT
 
         # Raises a SystemCallError when the program can't be started. Whatever happens, nothing is left running. With at
-        # least one argument, Ruby starts the program itself, and no shell reads the words.
-        def self.run(program, argument, *arguments, timeout:, folder: Dir.pwd)
+        # least one argument, Ruby starts the program itself, and no shell reads the words. `environment` adds to what is set or unset.
+        def self.run(program, argument, *arguments, timeout:, folder: Dir.pwd, environment: {})
           Dir.mktmpdir("pinky-tla") do |written|
             out = File.join(written, "out")
             err = File.join(written, "err")
-            pid = Kernel.spawn(ENVIRONMENT, program, argument, *arguments, in: File::NULL, out:, err:, chdir: folder, pgroup: true)
+            pid = Kernel.spawn(ENVIRONMENT.merge(environment), program, argument, *arguments, in: File::NULL, out:, err:, chdir: folder, pgroup: true)
             ended = Process.detach(pid)
             begin
               raise TookTooLong unless ended.join(timeout)

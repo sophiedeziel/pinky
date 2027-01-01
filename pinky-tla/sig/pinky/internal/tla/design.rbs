@@ -1,0 +1,57 @@
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        LIBRARY: String
+        TIMEOUT: Integer
+        WIDE: Regexp
+        UNHELD: Regexp
+        TEXT: Regexp
+        INSTALL: String
+
+        class Result < Data
+          attr_reader exit_code: Integer
+          attr_reader lines: Array[String]
+          attr_reader next_step: String
+          attr_reader saved: String
+
+          def self.new: (exit_code: Integer, lines: Array[String], next_step: String, saved: String) -> instance
+        end
+
+        class Facts < Data
+          attr_reader steps: Integer?
+          attr_reader states: Integer?
+          attr_reader files: Array[String]
+          attr_reader revision: String?
+
+          def self.new: (steps: Integer?, states: Integer?, files: Array[String], revision: String?) -> instance
+        end
+
+        type saved = Facts
+
+        @reader: Reader
+        @tlc: TLC
+        @modules: Array[::Module & Pinky::Module]
+        @timeout: Integer
+        @revision: String?
+
+        def initialize: (Java java, Array[::Module & Pinky::Module] modules, ?timeout: Integer, ?revision: String?) -> void
+        def check: (String spec) -> Result
+
+        private
+
+        def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files) -> Result
+        def run: (String config, String? text) { (String file) -> TLC::Result } -> TLC::Result
+        def uncounted: () -> Array[String]
+        def stuck: (String spec, TLC::Result result, Runs runs, Array[String] eventually, saved saved) -> Result
+        def broken: (String spec, TLC::Result result, Runs runs, String within, saved saved) -> Result
+        def never_ran: (String spec, String config, Array[String] never, String within, saved saved) -> Result
+        def broken_rule: (TLC::Result result) -> String
+        def without_bound: (String spec, String config, Allowed allowed, Array[String] eventually) -> TLC::Result
+        def save: (String spec, Integer exit_code, Array[String] broken, Array[String] never_ran, Facts facts) -> String
+        def listed: (Spec read, String folder) -> Hash[String, Array[String]]
+        def refuse_wide: (Array[String] files) -> void
+      end
+    end
+  end
+end

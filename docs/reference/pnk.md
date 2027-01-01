@@ -601,8 +601,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   itself. Export it again into another folder once Pinky can connect it. It also says so when a spec that it would use was
   exported too early, and which one to export again.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
-- **A spec with `NotFollowed` or `Blank` can't be checked yet.** Both come with `pnk spec`
-  ([#180](https://github.com/sophiedeziel/pinky/issues/180)).
+- **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 
 **What it refuses,** each with exit code 2:
 
@@ -627,6 +626,68 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 
+## `pnk spec [MODULE]`
+
+Checks a module's **spec** against its requirements with TLC, TLA+'s model checker, before or after the module's code
+exists. TLC plays every run of the actions with the values of the `.cfg`, the shortest first, and checks each rule on
+each state and each step.
+
+**Arguments:**
+
+| Argument | What it is |
+|---|---|
+| `MODULE` | Optional. The module whose spec to check, such as `Crossings`, or `Harbour::Crossings` for `spec/Harbour_Crossings.tla`. Without it, every spec in `spec/` but the `…Requirements.tla` files. |
+| `--fetch-java` | Optional. Fetches Pinky's pinned Java first, when the machine has none. |
+
+**What it needs:** the gem `pinky-tla`, Java 11 or later, and beside each `spec/Crossings.tla` its `spec/Crossings.cfg`.
+The requirements go in `spec/CrossingsRequirements.tla`, which the spec uses with `INSTANCE CrossingsRequirements`.
+
+**Example,** on the spec that `pnk export tla Crossings::Sailing` wrote:
+
+```sh
+bundle exec pnk spec Crossings
+```
+
+```text
+spec/Crossings.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 3,348 states.
+Saved in spec/Crossings.result.json.
+Next: commit spec/Crossings.result.json with the spec.
+```
+
+**What it reports:**
+
+- **A rule that is broken,** with the shortest run that breaks it: each step with its action, and the variables that it
+  changed. Exit code 1.
+- **An action that never ran.** TLC says "no error" then, and either the design never allows the action, or the values
+  in the `.cfg` never let it run, or it needs more steps. Exit code 1.
+- **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
+  gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
+
+**The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
+on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's Git
+revision. `pnk check` reads it, and never runs TLC on a design itself. It is stale when one of those files changed, or
+with another build of Pinky. Pinky establishes its revision from its own files, in a Git checkout with no change: a gem
+from RubyGems and a checkout with a local change have none, and their result never counts. Commit the file with the
+spec.
+
+**What it refuses,** each with exit code 2, and nothing saved:
+
+- what SANY can't read, a form of TLA+ that Pinky doesn't read, and an `AXIOM`, which TLC never checks;
+- a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
+  another way than Pinky works out;
+- a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
+- in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
+  number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
+  A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
+- a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
+- a machine without Java, and a run of TLC that was stopped or has no answer.
+
+**Not checked yet** ([#180](https://github.com/sophiedeziel/pinky/issues/180)): each call part by part, with its
+`_ensures`; the conditions that never refused; the limits that were never tried; and the `ASSUME`s of the specs that
+this one uses.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
 ## `pnk help`
 
 Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
@@ -638,6 +699,7 @@ pnk explain [MODULE]      Say what a module does, what it refuses, and how stron
 pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
 pnk console               Open a Ruby prompt with the app loaded, on an empty store.
 pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
+pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
 pnk help                  List the commands. Also -h and --help.
 ```
 
@@ -669,7 +731,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. `pnk spec` found a broken rule, or an action that never ran. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any

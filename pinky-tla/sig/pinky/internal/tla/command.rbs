@@ -16,7 +16,7 @@ module Pinky
         class TookTooLong < StandardError
         end
 
-        def self.run: (String program, String argument, *String arguments, timeout: Integer | Float, ?folder: String) -> Done
+        def self.run: (String program, String argument, *String arguments, timeout: Integer | Float, ?folder: String, ?environment: Hash[String, String?]) -> Done
         def self.stop: (Process::Waiter running) -> void
       end
     end
