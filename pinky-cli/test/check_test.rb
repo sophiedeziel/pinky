@@ -730,7 +730,8 @@ class CheckTest < Minitest::Test
   def test_there_is_no_answer_without_something_to_check
     assert_code(2, /has no module Pases\. Did you mean Passes\?/, "Pases")
     assert_code(2, /takes the name of one module/, "Passes", "Passes")
-    assert_code(2, /takes the name of one module/, "--strict")
+    assert_code(2, /takes the name of one module/, "--strictly")
+    assert_code(2, /takes the name of one module, or nothing, and --strict/, "--strict", "--strict")
     assert_code(2, /Z3 can't be started/, env: { "PATH" => "/nowhere" })
     write("pinky.yml", "search:\n  stats: 3\n")
     assert_code(2, /knows no key stats/)

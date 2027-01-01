@@ -202,13 +202,56 @@ class TLCTest < Minitest::Test
     assert_predicate check(real_java, "INVARIANT Forges"), :pass?
   end
 
+  # What TLC 1.8.0 wrote in a run of chirp's Likes.tla that ran out of time (#498), with fewer of its progress and coverage messages,
+  # and cut in the middle of a message, as a stop leaves it.
+  STOPPED = <<~'TEXT'
+    @!@!@STARTMSG 2200:0 @!@!@
+    Progress(5) at 2027-01-01 05:29:29: 4,649,376 states generated (474,256 s/min), 35,481 distinct states found (0 ds/min), 22,849 states left on queue.
+    @!@!@ENDMSG 2200 @!@!@
+    @!@!@STARTMSG 2200:0 @!@!@
+    Progress(5) at 2027-01-01 05:30:29: 5,126,711 states generated (477,335 s/min), 35,481 distinct states found (0 ds/min), 22,026 states left on queue.
+    @!@!@ENDMSG 2200 @!@!@
+    @!@!@STARTMSG 2201:0 @!@!@
+    The coverage statistics at 2027-01-01 05:30:29 (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+    @!@!@ENDMSG 2201 @!@!@
+    @!@!@STARTMSG 2772:0 @!@!@
+    <Neighbours_change line 312, col 1 to line 312, col 17 of module Likes (315 7 318 85)>: 18048:1059934
+    @!@!@ENDMSG 2772 @!@!@
+    @!@!@STARTMSG 2221:0 @!@!@
+      |line 315, col 7 to line 318, col 85 of module Likes: 18048:1059934
+  TEXT
+
+  def stopped(text)
+    write("said", text)
+    TLA::TLC.new(pretend("cat #{path("said").inspect}\nsleep 60")).check(write("Counter.tla", SPEC), config: write("a.cfg", "INIT Init\nNEXT Next\n"), timeout: 1)
+  end
+
+  def test_a_run_out_of_time_says_how_far_it_got
+    error = assert_raises(TLA::TLC::OutOfTime) { stopped(STOPPED) }
+
+    assert_match(/\ATLC was stopped after 1 s, before it had an answer about .*Counter\.tla\. It got \d+ s of processor time in those 1 s\. /, error.message)
+    assert_match(/ At its last count, it had reached step 5, with 35,481 states found, and 22,026 still to try\.\nNext: give it fewer values to try in the \.cfg, or fewer steps\.\z/, error.message)
+    assert_equal TLA::TLC::Progress.new(step: 5, states: 35_481, left: 22_026), error.progress
+    assert_equal 1, error.messages.with(2772).size
+    assert_equal 1, error.timeout
+  end
+
+  # Its twin: before TLC's first count, there is nothing to say of it.
+  def test_a_run_out_of_time_before_the_first_count_says_only_that
+    error = assert_raises(TLA::TLC::OutOfTime) { stopped("@!@!@STARTMSG 2185:0 @!@!@\nStarting... (2027-01-01 05:20:29)\n") }
+
+    assert_match(/\ATLC was stopped after 1 s, before it had an answer about .*Counter\.tla\. It got \d+ s of processor time in those 1 s\.\nNext: /, error.message)
+    assert_nil error.progress
+    assert_empty error.messages.all
+  end
+
   # It has no answer to record, so only `rake recorded` runs it.
   def test_with_java_a_run_without_end_is_stopped
     write("Counter.tla", SPEC.sub("count < Most /\\ ", ""))
     config = write("a.cfg", "INIT Init\nNEXT Next\nCONSTANTS\n  Most = 1\n  Ids = {a, b}\n")
 
     RecordedJava.unrecorded do |java|
-      assert_no_answer(/was stopped after 3 s,/) { TLA::TLC.new(java).check(path("Counter.tla"), config:, timeout: 3) }
+      assert_no_answer(/TLC was stopped after 3 s,/) { TLA::TLC.new(java).check(path("Counter.tla"), config:, timeout: 3) }
     end
   end if RecordedJava::MODE == :compare
 end

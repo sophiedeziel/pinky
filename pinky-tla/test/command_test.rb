@@ -26,6 +26,15 @@ class CommandTest < Minitest::Test
     assert_raises(TLA::Command::TookTooLong) { TLA::Command.run(program("slow", "sleep 60"), "", timeout: 0.1) }
   end
 
+  # What it wrote until then is kept, with the processor time it got: a busy machine gives it less than its time (#498).
+  def test_what_a_stopped_program_wrote_is_kept
+    stopped = assert_raises(TLA::Command::TookTooLong) { TLA::Command.run(program("slow", "echo begun\nwhile :; do :; done"), "", timeout: 1) }
+
+    assert_equal "begun\n", stopped.out
+    assert_operator stopped.processor, :>, 0.1
+    assert_operator stopped.processor, :<, 30
+  end
+
   # With what it started itself, which would otherwise go on. It is stopped only once both run, however long that takes.
   def test_nothing_is_left_running_when_it_is_stopped
     slow = program("slow", "sleep 600 &\necho $! > #{path("new").inspect}\nmv #{path("new").inspect} #{path("pid").inspect}\nwait")

@@ -166,12 +166,14 @@ module Pinky
             accepted = 0
             bounds = Proof::Ending.refused do
               writers.map do |called|
+                # A call counts as compared once the code accepts it.
                 tries.each_call(called, @starts) do |played|
-                  after = played(called, played) or next
+                  after = played(called, played) or next false
                   accepted += 1
-                  what = allows(played.start.system, after) or next
+                  what = allows(played.start.system, after) or next true
                   what = "#{Export::Names.short(called)} #{what}"
                   broken[what] = played if !broken.key?(what) || (played.run && !broken.fetch(what).run)
+                  true
                 end
               end
             end

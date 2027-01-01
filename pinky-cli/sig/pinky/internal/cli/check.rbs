@@ -2,6 +2,7 @@ module Pinky
   module Internal
     module CLI
       module Check
+        STRICT: String
         type called = singleton(Operation) | singleton(Flow)
 
         self.@ended: Verdict?
@@ -16,6 +17,7 @@ module Pinky
           def self.new: (modules: Array[Pinky::Module], together: Array[Pinky::Module], proof: Proof::Result, progress: Progress) -> instance
           def levels: () -> Levels
           def search: () -> Search::Result
+          def reached: () -> Proof::Reached
           def rules: () -> Array[Levels::Guarantee]
           def vacuous: () -> Array[Vacuous]
           def claims: () -> Array[Proof::Claim]
@@ -32,7 +34,7 @@ module Pinky
         private def self.stopped: (Verdict? ended, bool showing) -> String
         private def self.interrupted: () -> bot
         private def self.judge: (Array[String] arguments) -> Verdict
-        private def self.judged: (String? name) -> Verdict
+        private def self.judged: (String? name, ?bool strict) -> Verdict
         def self.short: (String text) -> String
         def self.load_app: () -> void
         def self.listening: () { () -> Array[Checked] } -> Array[Checked]
@@ -42,7 +44,7 @@ module Pinky
         def self.called: (Pinky::Module mod) -> Array[called]
         private def self.calls?: (Pinky::Module mod) -> bool
         private def self.check: (Settings::Planned planned) -> Checked
-        private def self.undisturbed: () { () -> Array[Checked] } -> Array[Checked]
+        private def self.undisturbed: [T] () { () -> T } -> T
         def self.told: (Exception error, String otherwise) -> [String, String]
       end
     end

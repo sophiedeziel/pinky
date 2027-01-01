@@ -20,7 +20,7 @@ module Pinky
             connection = Connection.new(spec, modules, reader:)
             connection.asked(folder)
             steps = Steps.new(spec, solver, tries:)
-            across = Across.new(spec, modules, tries) if tries
+            across = Across.new(spec, modules, tries) if tries&.searched?
             asked = [Rules, Ensures].flat_map { |one| one.new(spec, modules, solver, steps, across:).asked }
             steps.follow
             Environment.resting(spec, asked.map { |one| one.is_a?(Rules::Row) ? one : one.call }, connection.narrower)

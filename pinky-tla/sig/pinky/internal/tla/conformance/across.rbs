@@ -66,7 +66,7 @@ module Pinky
           def actions: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[[Spec::Expression, String]]
           def rows: () -> Array[Rules::Row]
           def play: () -> void
-          def take: (Step step) -> void
+          def take: (Step step) -> bool
           def played: (Step step) -> Step?
           def flow: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> Hash[Symbol, untyped]? # escape: as for Step#called, and what a part answers.
           def operation: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> Hash[Symbol, untyped]? # escape: as for flow.

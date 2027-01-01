@@ -150,7 +150,7 @@ module Pinky
             start = @place.fetch(step.played.start)
             @tried[[start, step.called]] += 1
             done = played(step)
-            after = done&.after or return
+            after = done&.after or return false
 
             @accepted[[start, step.called]] += 1
             @asked.each_with_index do |asked, at|
@@ -159,10 +159,12 @@ module Pinky
 
               @broke[at][start] = broke("an accepted call of #{done.called} breaks it", done.played) unless holds?(at, done.played.start.system, after, done)
             end
+            true
           rescue Violation, Run::Failure => e
             what = Said.outcome(Prover::Raised.new(e, nil))
             place = @place.fetch(step.played.start)
             @asked.each_index { |at| @broke[at][place] ||= broke(what, step.played) if !@asked.fetch(at).flow || @asked.fetch(at).flow == step.called }
+            false
           end
 
           # The step once the code played it, with the state after, or nil for a call that is refused.
@@ -274,10 +276,11 @@ module Pinky
             calls = asked.flow ? [asked.flow] : @code.writers
             tried = starts.sum { |one| calls.sum { |called| @tried[[one, called]] } }
             made = starts.count { |one| !@starts.fetch(one).steps }
-            bound = Tries::Bound.new(tried:, calls: tried, search: @tries.search, reached: starts.size - made, made:)
+            accepted = starts.sum { |one| calls.sum { |called| @accepted[[one, called]] } }
+            bound = Tries::Bound.new(tried:, calls: tried, compared: accepted, search: @tries.search, reached: starts.size - made, made:)
             found = breaks(at, compared)
             return open.with(reasons: found.map(&:what), searched: bound, run: found.filter_map(&:run).first) if found.any?
-            return open.with(reasons: ["none of the calls tried got through, so nothing was compared"], searched: bound) if starts.sum { |one| calls.sum { |called| @accepted[[one, called]] } }.zero?
+            return open.with(reasons: ["none of the calls tried got through, so nothing was compared"], searched: bound) if accepted.zero?
 
             rests = rests_on(at, compared)
             rested = "it rests on #{rests.join(", ")}, which #{rests.one? ? "was" : "were"} taken as true of each state made from the rules" if rests.any?
