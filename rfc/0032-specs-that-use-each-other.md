@@ -13,9 +13,9 @@ When two modules use each other, each one's spec has its own copy of what it nee
 each copy with the spec it came from, in the names of the spec that has the copy, and with the numbers that the `.cfg`
 puts in the place of its limits. The copy of the other module's rules is compared with its invariants. A copy that
 says something else is exit code 2. The same holds for any spec that has another module's records and doesn't use
-that module's spec, such as one exported before the other: it is accepted when its copies agree, and the other module's own calls are then one
-action, `Neighbours_change`. Outside a circle, the export uses the other spec whenever it exists. This RFC records what
-is built, and why; comparing the rules is built by #471.
+that module's spec, such as one exported before the other: it is accepted when its copies agree, and the other
+module's own calls are then one action, `Neighbours_change`. Outside a circle, the export uses the other spec whenever
+it exists. This RFC records what is built, and why; comparing the rules is built by #471.
 
 ## Motivation
 
