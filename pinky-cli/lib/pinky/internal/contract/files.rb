@@ -25,6 +25,9 @@ module Pinky
         # The same for the files of another commit: their texts by path, with nil for what is no plain file.
         def read(texts) = texts.to_h { |path, text| known(path, text) }
 
+        # Where the contract of the module of this name is.
+        def path(name) = @files.path(name)
+
         def links = @files.links
         def closed = @files.closed
 
