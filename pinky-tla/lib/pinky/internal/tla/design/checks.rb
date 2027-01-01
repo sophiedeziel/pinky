@@ -317,7 +317,8 @@ module Pinky
             all.each do |label, ensures, atom, acting|
               states = states(ensures, (atom || inner).parts.size, acting)
               at = helper(found) do |locals|
-                given = [*states, *(atom ? atom.parts.map { |part| write(part, found.scope, locals) } : found.definition.parameters.map { |name| locals.fetch(name) })]
+                values = atom ? atom.parts.map { |part| write(part, found.scope, locals) } : found.definition.parameters.map { |name| locals.fetch(name) }
+                given = [*states, *by_name(ensures, (atom ? acting : found).definition.parameters, values)]
                 "~ENABLED ((#{write(itself(found), found.scope, locals)}) /\\ ~(#{write(made(:call, ensures.definition.name, [], 0), ensures.scope, {})}(#{given.join(", ")})))"
               end
               name = fresh("call")
@@ -331,6 +332,14 @@ module Pinky
           def own_ensures(action, found)
             name = "#{action}_ensures"
             resolve(name, found.unit, found.scope)&.then { |ensures| [name, ensures] }
+          end
+
+          # The values of the action for the parameters of its _ensures after the states: by their names, when it has them all, or else in their
+          # order. The export writes a flow's ids first.
+          def by_name(ensures, parameters, values)
+            named = parameters.zip(values).to_h
+            rest = ensures.definition.parameters.last(values.size)
+            rest.all? { |name| named.key?(name) } ? rest.map { |name| named.fetch(name).to_s } : values
           end
 
           # A call of the definition with its own parameters.
