@@ -108,7 +108,7 @@ module Pinky
             return narrower(definition, writers, said) if @narrower.any?
 
             tries = @tries or return row(:open, ["its …_rules are held against the records that the code's rules allow, from the states of the app's search, and none were given"], [], definition.line)
-            differs, agrees = rules(tries)
+            differs, agrees = rules(tries, read: true)
             return row(:open, differs, [], definition.line) if differs.any?
 
             levels = kinds.flat_map(&:invariants).map { |rule| rule.sentence.inspect }
@@ -127,8 +127,9 @@ module Pinky
           end
 
           # Each …_rules of Neighbours_change, held against every record of its aggregate in the states of the module, which keep the
-          # code's rules: what differs, then how far each one that agrees was held.
-          def rules(tries)
+          # code's rules: what differs, then how far each one that agrees was held. When it is only `read`, the sets of new records are
+          # held against them too, since no real call does it.
+          def rules(tries, read: false)
             all = tries.starts_of(@starts).flat_map { |start| start.system.to_a }.uniq
             said = @body.filter_map do |condition|
               inner = condition.form == :all ? condition.parts.fetch(1) : condition
@@ -146,7 +147,10 @@ module Pinky
               [true, "#{inner.value} allows #{mine.one? ? "the one record" : "each of the #{Levels.grouped(mine.size)} records"} of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
               # escape: Steep reads each pair as a list.
             end #: Array[[bool, String]]
-            [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)]
+            return [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)] unless read
+
+            differs, agrees = anys(all)
+            [[*said.reject(&:first).map(&:last), *differs], [*said.select(&:first).map(&:last), *agrees]]
           rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
             [[Said.outcome(Prover::Raised.new(e, nil))], []]
           end
@@ -268,21 +272,65 @@ module Pinky
           # tries, and those never say what is allowed. Ids are of their kind, as the code makes them.
           def member(set, value, variable)
             records = set.form == :functions ? Evaluator::Values.function(value).values : [value]
-            set = set.parts.fetch(1) if set.form == :functions
-            set = @text.find(@root, set.value.to_s)&.body || break while set.form == :call && set.parts.empty?
-            return unless set.form == :record_set
+            fields(set).each do |field, values|
+              allowed = limit(values) or next
+              return unseen(variable, field, values) if allowed == :unseen
 
-            fields = set.value
-            return unless fields.is_a?(Array)
-
-            fields.zip(set.parts).each do |field, values|
-              next if values.nil? || written(values).any? { |one| one.form == :constant }
-
-              allowed = Evaluator::Values.group(@evaluator.evaluate(values))
               wrong = records.find { |one| !allowed.has?(Evaluator::Values.function(one).at(field)) }
               return "leaves a record of #{variable} whose #{field} is #{Evaluator::Values.function(wrong).at(field).inspect}, and Neighbours_change allows none such" if wrong
             end
             nil
+          end
+
+          # Each field of the record set that an \E takes a new record from, with its set, or none when it is no record set.
+          def fields(set)
+            set = set.parts.fetch(1) if set.form == :functions
+            set = @text.find(@root, set.value.to_s)&.body || break while set.form == :call && set.parts.empty?
+            names = set.value
+            return {} unless set.form == :record_set && names.is_a?(Array)
+
+            names.zip(set.parts).filter_map { |name, values| [name, values] if values }.to_h
+          end
+
+          # What a field's set allows: nil for a constant alone, which has the values that TLC tries and never says what is allowed; the set
+          # for one written out, also beside a constant with \cap, as the export writes a limit; and :unseen for a constant in any other form,
+          # since Pinky can't tell which values TLC tries there (the .cfg may change), so nothing that it allows or leaves out is known.
+          def limit(values)
+            return if values.form == :constant
+            return Evaluator::Values.group(@evaluator.evaluate(values)) if written(values).none? { |one| one.form == :constant }
+
+            bare = values.parts.reject { |one| one.form == :constant }
+            alone = bare.first if values.form == :operator && values.value == "\\cap" && values.parts.size == 2 && bare.size == 1
+            return :unseen unless alone && written(alone).none? { |one| one.form == :constant }
+
+            Evaluator::Values.group(@evaluator.evaluate(alone))
+          end
+
+          def unseen(variable, field, values)
+            constants = written(values).select { |one| one.form == :constant }.map(&:value).uniq
+            "not compared: #{variable}'s #{field}, since its set uses #{constants.join(" and ")} beside other values, and Pinky can't tell which of them the code gives"
+          end
+
+          # Each set of new records, held against every record of its aggregate in the states of the module: what differs, then how far each
+          # one that agrees was held. Only a field written out, or a limit beside a constant, says anything.
+          def anys(all)
+            said = @bound.filter_map do |name, set|
+              variable = records_of(name)
+              kind = @code.kinds[variable] or next
+              said = fields(set)
+              next if said.empty? || said.values.all? { |values| values.form == :constant }
+
+              named = set.form == :functions ? set.parts.fetch(1) : set
+              mine = all.select { |id, _| id.kind == kind }.map(&:last).uniq
+              next [false, "no record of #{Export::Names.short(kind)} was reached or made from the code's rules, so #{named.value} wasn't compared with them"] if mine.empty?
+
+              wrong = mine.lazy.filter_map { |state| member(set, set.form == :functions ? Evaluator::Values::Function.new({ 0 => Said.record(state) }) : Said.record(state), variable) }.first
+              next [false, wrong.start_with?("not compared") ? wrong : "#{named.value} #{wrong.sub(/\Aleaves a record/, "leaves out a record")}"] if wrong
+
+              [true, "#{named.value} allows #{mine.one? ? "the one record" : "each of the #{Levels.grouped(mine.size)} records"} of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
+              # escape: as for rules.
+            end #: Array[[bool, String]]
+            [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)]
           end
 
           def written(expression) = [expression, *expression.parts.flat_map { |part| written(part) }]

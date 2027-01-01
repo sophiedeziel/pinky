@@ -166,6 +166,21 @@ class EnvironmentTest < Minitest::Test
     assert_includes row.reasons, "Rename leaves a record of crew_member whose name is \"a\", and Neighbours_change allows none such"
   end
 
+  # A set that uses a constant beside other values can't be compared with the code: TLC never tries "a" here, and Join gives it.
+  def test_a_set_that_uses_a_constant_beside_other_values_is_not_compared
+    row = neighbours("Crew_Member_any__no_a")
+
+    assert_equal [:open, ["not compared: crew_member's name, since its set uses Crew_Member_name beside other values, and Pinky can't tell which of them the code gives"]], [row.status, row.reasons]
+  end
+
+  # Its twin: the export's form, a constant within a limit, is read, and the limit is held against the code's records.
+  def test_a_constant_within_a_limit_is_read
+    row = neighbours("Crew_Member_any__limited")
+
+    assert_equal [:searched, []], [row.status, row.reasons]
+    assert_match(/\ACrew_Member_any allows each of the \d+ records of Member/, row.notes.last)
+  end
+
   # Its twin: narrower than the export, and still every name that the code gives.
   def test_values_written_out_that_the_code_keeps_to_are_searched
     row = neighbours("Crew_Member_any__tried_names")
@@ -235,6 +250,15 @@ class EnvironmentTest < Minitest::Test
     assert_equal :design_only, narrow.status
     assert_match(/it isn't established: TLC checks it with Neighbours_change, which is narrower than what the export writes/, narrow.reasons.last)
     refute_match(/isn't established/, found.call.reasons.join)
+  end
+
+  # A rule about several aggregates says which calls it was tried with: here also those of Crew, which has no spec (#477's review).
+  def test_a_row_one_step_at_a_time_names_the_calls_of_other_modules
+    modules = app(APP)
+    across = TLA::Conformance::Across.new(spec, modules, tries(modules))
+
+    assert_equal "of this module and of other modules (4 calls of theirs that write a record of this spec)", across.__send__(:whose, nil)
+    assert_equal "of RenameBoth", across.__send__(:whose, Crew::RenameBoth)
   end
 
   def line(name) = EnvironmentTest.recorded.root.definitions.find { |one| one.name == name }.line

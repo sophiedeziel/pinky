@@ -102,6 +102,10 @@ Neighbours_change__one_at_a_time ==
 Crew_Member_any__never_leaves == [name: Crew_Member_name, status: {"active"}]
 \* One fixed value for a field, where Join takes any name.
 Crew_Member_any__one_name == [name: {"b"}, status: {"active", "left"}]
+\* Every name that TLC tries, but "a": a constant beside other values, which Pinky can't compare with the code.
+Crew_Member_any__no_a == [name: Crew_Member_name \ {"a"}, status: {"active", "left"}]
+\* The values that TLC tries, within a limit that the code keeps.
+Crew_Member_any__limited == [name: Crew_Member_name \cap STRING, status: {"active", "left"}]
 \* Every name that the search tries.
 Crew_Member_any__tried_names == [name: {"", "a", "b"}, status: {"active", "left"}]
 \* A rule about the new records that the code doesn't have.

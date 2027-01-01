@@ -34,7 +34,11 @@ module Pinky
           def outside: () -> Calls::Row?
           def neighbours: () -> Calls::Row?
           def writers: (Array[kind] kinds) -> Array[untyped] # escape: operations and flows, which share no type.
-          def rules: (Tries tries) -> [Array[String], Array[String]]
+          def rules: (Tries tries, ?read: bool) -> [Array[String], Array[String]]
+          def anys: (Array[[Id, Aggregate]] all) -> [Array[String], Array[String]]
+          def fields: (Spec::Expression set) -> Hash[String, Spec::Expression]
+          def limit: (Spec::Expression values) -> (Evaluator::Values::Group | :unseen | nil)
+          def unseen: (String variable, String field, Spec::Expression values) -> String
           def narrower: (Spec::Definition definition, Array[untyped] writers, String said) -> Calls::Row # escape: as for writers.
           def narrowed: () -> String
           def body: (Spec::Expression expression) -> Array[Spec::Expression]
