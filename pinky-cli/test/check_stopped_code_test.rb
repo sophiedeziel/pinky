@@ -326,6 +326,8 @@ class CheckStoppedCodeTest < Minitest::Test
   RUBY
   # In seconds. Each twin's loop costs the prover about 37 seconds on its own, and ten checks run at once.
   SEARCHED = 360
+  # In seconds: the check of a loop that never ends is stopped after 10, well before this.
+  STOPPED_BY = 120
   ENDLESS = "n -= 1 until n == 0"
   ENDS = "n -= 1 until n <= 0"
 
@@ -339,13 +341,13 @@ class CheckStoppedCodeTest < Minitest::Test
       "decide in a flow" => ["exposes :open, :step; exposes :set, to: :flows", "nil", "nil", "%s"]
     }
     runs = places.flat_map do |place, codes|
-      { place => ENDLESS, "#{place}, twin" => ENDS }.map do |kind, code|
-        [kind, Thread.new { check_app(format(COUNTER, *codes.map { |one| one.sub("%s", code) }), SEARCHED) }]
+      { place => [ENDLESS, STOPPED_BY], "#{place}, twin" => [ENDS, SEARCHED] }.map do |kind, (code, longest)|
+        [kind, Thread.new { check_app(format(COUNTER, *codes.map { |one| one.sub("%s", code) }), longest) }]
       end
     end
 
     hung = runs.filter_map { |kind, running| kind if running.value[1].nil? }
-    assert_empty hung, "still running after #{SEARCHED} seconds"
+    assert_empty hung, "still running after #{STOPPED_BY} seconds, or #{SEARCHED} for a twin"
     runs.each do |kind, running|
       out, status, contracts = running.value
       stopped = /^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds in the search, in this run: /
