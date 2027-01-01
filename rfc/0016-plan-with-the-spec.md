@@ -941,11 +941,13 @@ with exit code 2. Even a full answer only covers the values of the `.cfg`, and t
 **A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky itself, and not
 on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
 **For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
-the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **A release from RubyGems has its version
-instead,** since RubyGems never gives one version number to two sets of files (RFC 0034). **Without a revision or a
-release version that Pinky can establish, the saved result never counts** for `--strict` or `--ratchet`. That is so for
-a local checkout with a change, and for a gem of a `.dev` version. Such a version is never used instead. Running
-`pnk spec` again on such a build can't help, so the next step is to install a release, or Pinky from Git, unchanged.
+the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **A release from rubygems.org has its version
+instead,** when the app's `Gemfile.lock` locks it there with a checksum that the gems that run have (RFC 0034).
+**Without a revision, or a release version from rubygems.org that Pinky can establish, the saved result never counts**
+for `--strict` or `--ratchet`. That is so for a local checkout with a change, for a gem of a `.dev` version, and for a
+gem with a release version that was built or installed by hand. Such a version is never used instead. Running
+`pnk spec` again on such a build can't help, so the next step is to install a release from rubygems.org with Bundler,
+or Pinky from Git, unchanged.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
