@@ -291,6 +291,17 @@ class DesignTest < Minitest::Test
     assert_match(/\nNext: lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\. Then run pnk spec again\.\z/, message)
   end
 
+  # With two sailings, Schedule has two values too. Those of the action with the most moves come first.
+  def test_the_values_of_the_action_with_the_most_moves_come_first
+    two = -> { ferry(config: CONFIG.sub("SailingIds = {s1}", "SailingIds = {s1, s2}")) }
+    board = out_of_time(spec = two.call, { 28 => 6_000, 27 => 3_000, 29 => 1_000 })
+    schedule = out_of_time(two.call, { 27 => 6_000, 28 => 3_000, 29 => 1_000 })
+    config = Regexp.escape(path("spec/Ferry.cfg"))
+
+    assert_match(/\nNext: give fewer values to Board_passengers \(#{config}:11\) or SailingIds \(#{config}:9\), or lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\./, board)
+    assert_match(/\nNext: give fewer values to SailingIds \(#{config}:9\) or Board_passengers \(#{config}:11\), or lower/, schedule)
+  end
+
   def test_without_a_revision_the_result_is_saved_and_never_counts
     result = check(ferry, revision: nil)
 
