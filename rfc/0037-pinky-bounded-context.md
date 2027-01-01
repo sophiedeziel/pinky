@@ -296,7 +296,7 @@ Counted at `1c75502` (shop), `59d6b85` (social network), `52c93b5` (to-do) and `
 
 ## Trial
 
-**The rename was tried on a throwaway copy of `main` at `324fd0c`.** The codemod above renamed every `Pinky::Module`
+**The rename was tried on a throwaway copy of `main` at `324fd0c`.** The substitution of the codemod above renamed every `Pinky::Module`
 outside `rfc/`. By hand: the file and its signature file were moved, the `module Module` lines and line 147 were
 renamed, and the `const_missing` of "The old name" was added. 134 files changed.
 
