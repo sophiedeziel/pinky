@@ -43,6 +43,9 @@ never holds a pass with 3 rides or more". The app breaks it: a pass is sold with
 | exported before `spec/Passes.tla`, with copies | "no rule is broken, and every action ran, within 5 steps. TLC saw 104 states." Exit code 0. |
 | exported again beside `spec/Passes.tla`, with `INSTANCE Passes` | "Under_three is broken, within 5 steps", by `Sell` then `Passes_TopUp` to 3 rides. Exit code 1. |
 
+The app is that of Pinky's test for specs that connect (`pinky-tla/test/support/connected.rb`, without `Mall`). The rule
+was added by hand to each `spec/Desk.tla`, as `Under_three`, and to its `.cfg`.
+
 **In the four apps, one has a circle.** The to-do app has three modules that use each other, through three flows. Each
 aggregate of the four apps was exported in two orders, by name and the reverse, each beside the specs exported before
 it, on `main` at `a824306`: 68 exports. 4 of them have copies in a circle, all in the to-do app. None says `NOT
@@ -62,8 +65,9 @@ exported before the spec of `Accounts` had a copy of it.
 - **Events between modules.** Splitting a circle often means that one module reacts to another's events. Pinky has no
   such reaction: a module's events stay inside it (RFC 0004). This RFC doesn't add one.
 - **A module without a spec.** A spec that has its records still writes their parts, and `Neighbours_change` for their
-  other calls, as RFC 0016 says ("At the boundary"). Its values are those that the export tries. This RFC doesn't change
-  that.
+  other calls, as RFC 0016 says ("At the boundary"). Its values are those that the export tries, so a rule about those
+  records is checked only for them, and the top of the file says that `Neighbours_change` may be too loose. There is no
+  other spec to compare with, and this RFC doesn't change that.
 - **A flow that touches nothing of its own module** (#186). It stays a flow that no spec has whole. Only what the export
   does when it changes records of a spec changes (rule 6).
 - **Moving a flow for the app.** Pinky names the flows and the module. It doesn't edit the app's code.
@@ -203,8 +207,9 @@ sequenceDiagram
 7. **A spec that has another module's records uses that module's spec, when it is there.** "Has its records" means a
    variable for them, or a definition named after that module, such as `Passes_UseRide_allowed`. "Uses" means through
    `INSTANCE`, directly or through another spec that it uses. Otherwise `pnk spec` refuses it, with exit code 2, and
-   names each such line. `pnk check` says the same of the spec of the module, as it does today when `pnk spec` has no
-   answer. The `Next:` line says to export the spec again into another folder and copy in its `INSTANCE`, as RFC 0016
+   names each such line. `pnk check` says the same when it compares the code with that spec, with exit code 2, as it
+   does today for a spec that doesn't connect. A spec that uses the other one may still have definitions named after
+   it, such as `Passes_TopUp`, which takes `Passes!TopUp`: those are its own (RFC 0016). The `Next:` line says to export the spec again into another folder and copy in its `INSTANCE`, as RFC 0016
    does for other parts that are new. When the code has a circle, the message of rule 3 comes instead, since no export
    can be written then.
 8. **A spec that has the records of a module without a spec is accepted,** as today (RFC 0016, "At the boundary"). It
@@ -230,9 +235,9 @@ The build is #522 (label v0.1.0, implementation). It removes:
 - **the comparison of copies** with the other spec, from #462, #476 and #489: `Connection::Copies`
   (`connection/copies.rb`, 226 lines, with its 42 lines of signatures), its use in `Connection#problems`, which reads
   the other specs apart, and the refusal for a copy that differs in `Export::Connecting#refuse`;
-- **the files marked `NOT CONNECTED`:** the note of `Export.notes`, and the write of a spec with copies when
-  `Others#obstacle` finds something in the way (`export.rb:42` and lines 68 to 80, `export/others.rb:63-68`), which becomes rule 6's
-  refusal;
+- **the files marked `NOT CONNECTED`:** the note of `Export.notes` (`export.rb`, lines 68 to 80), and the write of a
+  spec with copies when `Others#obstacle` finds something in the way (`export.rb:42`, `export/others.rb:63-68`), which
+  becomes rule 6's refusal;
 - **their tests:** `pinky-tla/test/export_circles_test.rb` (250 lines) and its recorded answers, and the cases of
   `connection_test.rb`, `export_connected_test.rb`, `export_beside_test.rb` and `pinky-cli/test/export_test.rb` that
   expect copies of a spec. Each is replaced by a test of the refusal, with its correct twin: the same app after the
@@ -248,7 +253,7 @@ is refused.
 - **An app with a circle has to change its code.** `pnk check` fails until it does. In the to-do app, the circle is
   `People`, `Projects` and `Sections`, through `People::SignUp`, `Projects::CreateProject` and `Sections::AddSection`.
   Rule 4 names `Projects`: move `People::SignUp` and `Sections::AddSection` into it, and expose `People::MakePerson` and
-  `Sections::MakeSection` to flows. That was tried on a copy of the app (see Trial): 23 files, 65 lines, most of them
+  `Sections::MakeSection` to flows. That was tried on a copy of the app (see Trial): 23 files, 65 lines changed, most of them
   callers that now call `Projects.sign_up` and `Projects.add_section`. The app's 248 tests pass.
 - **The public calls of the moved flows change.** `People.sign_up` becomes `Projects.sign_up`. That is a breaking change
   of the app's own contract, and the app's choice of names.
@@ -269,7 +274,8 @@ is refused.
 ## Contract changes
 
 - `pnk check`: a circle of modules is a finding, exit code 1 — *breaking*: an app with a circle passed until now. No
-  release has been made, so there is nothing to deprecate (RFC 0001, RFC 0018), and Upgrading says what to move.
+  release has been made, so there is nothing to deprecate (RFC 0001, RFC 0018). The first release notes say what to
+  move.
 - `pnk export tla`: a module in a circle gets no spec, exit code 2 — *breaking*: it was written, with copies.
 - `pnk export tla`: a spec that Pinky can't connect to one that is there is refused, exit code 2 — *breaking*: it was
   written, marked `NOT CONNECTED`.
@@ -314,8 +320,8 @@ is refused.
 - **SANY,** TLA+'s parser, refuses a module that reaches itself by `EXTENDS` or `INSTANCE`: "Circular dependency among
   .tla files". That is why a spec can't use a spec that uses it.
 - **Go:** "It is illegal for a package to import itself, directly or indirectly" (The Go Programming Language
-  Specification, "Import declarations", read 2027-01-01). Go programs are split the same way: a third package, or an
-  interface in the package that is used.
+  Specification, "Import declarations", read 2027-01-01). Go programs are split the same way: a third package that uses both,
+  or an interface.
 - **Packwerk,** Shopify's tool for packages in a Rails app: "The dependency graph within the package system also has to
   be acyclic" (`USAGE.md` in `Shopify/packwerk`, read 2027-01-01). So a Ruby app can already be held to this.
 - **RFC 0032** (not merged) kept circles, with a copy in each spec, compared with the other spec. See Alternatives.
@@ -325,8 +331,8 @@ is refused.
 - **Martin, *Clean Architecture*, ch. 14, the acyclic dependencies principle.** The graph of dependencies between
   components has no cycle. A cycle is broken by a new component that both depend on, or by turning one dependency
   around. Rule 4's move is the first: the flows go to the module that uses the others. **Departure:** the book's other
-  way, an interface that the used component defines, has no form in Pinky. A module can't call back into a module that
-  uses it.
+  way, turning a dependency around through an interface, has no form in Pinky. A module can't call back into a module
+  that uses it.
 - **Evans, *Domain-Driven Design*, context map: customer/supplier.** Between two bounded contexts, one is upstream and
   the other downstream. A circle makes each one the other's customer, so neither can change first. Refusing it makes
   each relation one way.
