@@ -125,7 +125,8 @@ module Pinky
             @accepted = Hash.new(0) #: Hash[Integer, Integer]
             @truths = {} #: Hash[[Integer, Hash[Id, Aggregate]], bool]
             @capped = false
-            every = @tries.every_state?
+            # When the search found all its states, a state made from the rules adds none that a run within its limits reaches.
+            every = @every = @tries.every_state?
             @bounds = Proof::Ending.refused do
               @code.writers.map do |called|
                 bound = @tries.each_call(called, @code.starts, made: !every) { |played| take(Step.new(called:, played:, after: nil, fresh: {})) }
@@ -225,11 +226,11 @@ module Pinky
           end
 
           # The starts that a rule is asked from: each state that a run reaches, and each one made from the rules where every one of `compared`
-          # holds, and a rule about a state itself.
+          # holds, and a rule about a state itself. None is made when the search found all its states.
           def from(at, compared)
             asked = @asked.fetch(at)
             holding = asked.form == :state ? [*compared, at].uniq : compared
-            @starts.each_index.select { |start| @starts.fetch(start).steps || holding.all? { |one| before?(one, @starts.fetch(start)) } }
+            @starts.each_index.select { |start| @starts.fetch(start).steps || (!@every && holding.all? { |one| before?(one, @starts.fetch(start)) }) }
           end
 
           # What breaks a rule from the starts that it is asked from, the first of each, with those from a run first. A rule about a state that
@@ -237,7 +238,7 @@ module Pinky
           def breaks(at, compared)
             starts = from(at, compared)
             reached = @asked.fetch(at).form == :state ? starts.select { |one| (start = @starts.fetch(one)).steps && !before?(at, start) } : []
-            found = reached.map { |one| Broke.new(what: "a state that a run of the search reaches breaks it", run: Run.new(steps: @starts.fetch(one).steps || [])) }
+            found = reached.map { |one| Broke.new(what: "a run of the search reaches a state that breaks it", run: Run.new(steps: @starts.fetch(one).steps || [])) }
             found += starts.filter_map { |one| @broke[at][one] }
             found.sort_by { |one| one.run ? 0 : 1 }.uniq(&:what)
           end

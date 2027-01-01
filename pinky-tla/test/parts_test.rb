@@ -161,8 +161,9 @@ class PartsTest < Minitest::Test
     %w[BoardTwice BoardWithPass Fill].each do |name|
       row = found.fetch(name)
       assert_equal [:searched, [], nil], [row.status, row.reasons, row.run], name
-      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 12 made from the rules: searched up to 1 step/, row.notes.last)
-      assert_equal 12, row.searched.made
+      assert_match(/\Aa part isn't proved, so the whole flow was compared by real calls: [\d,]+ of [\d,]+ calls tried, from \d+ states that a search reached and 36 made from the rules: searched up to 1 step/, row.notes.last)
+      # Every pairing of 12 sailings and 3 passes.
+      assert_equal 36, row.searched.made
     end
     # Where each part is done, no flow is played.
     assert_nil compare(search: { steps: 1 }).fetch("BoardTwice").searched
@@ -206,7 +207,7 @@ class PartsTest < Minitest::Test
     made = lambda do |changes|
       modules = app(APP, changes)
       kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
-      tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map { |start| start.system.values.first.then { |sailing| [sailing.capacity, sailing.aboard] } }
+      tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map { |start| start.system.values.first.then { |sailing| [sailing.capacity, sailing.aboard] } }.uniq
     end
     free = made.call({})
     kept = made.call({ "    field :aboard, Integer, min: 0\n" => "    field :aboard, Integer, min: 0\n    invariant(\"nobody stands\", refusal: :full) { |sailing| sailing.aboard <= sailing.capacity }\n" })

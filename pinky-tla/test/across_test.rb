@@ -120,8 +120,115 @@ class AcrossTest < Minitest::Test
     TLA::Conformance::Tries.new(reached, Pinky::Internal::Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) })
   end
 
-  def test_probe
-    rows = compare(rules: %w[Tally Fits Named Sold])
-    rows.each_value { |row| pp [row.name, row.status, row.reasons, row.notes, row.run&.steps&.map { |s| [s.operation.to_s, s.values] }] }
+  ONE_STEP = /\Aone step from \d+ states, [\d,]+ calls: \d+ states that a run of the search reaches, and \d+ made from the rules\. It doesn't cover every run: /
+  UNCONFIRMED = /, from a state made from the rules that no known run reaches: .*\. It is unconfirmed: the code may be wrong there, or a requirement is missing that says no run gets there\.\nNext: if a run can reach that state, correct the code\. If none can, a person writes the requirement that says so \(RFC 0016\)\.\z/
+  # Board adds one more when three are aboard already: #153's bug at 3.
+  AT_THREE = { "def decide(_sailing, input) = [Boarded.new(passengers: input.passengers)]" => "def decide(sailing, input) = [Boarded.new(passengers: input.passengers + (sailing.aboard == 3 ? 1 : 0))]" }.freeze
+
+  def operations(row) = row.run.steps.map { |step| step.operation.to_s }
+
+  # A rule about a state that reads two variables, one about a step over both, and a flow's postcondition: each is searched, one step
+  # from the start states of the module. Without real calls, each is open, as before.
+  def test_rules_about_several_aggregates_are_compared_one_step_at_a_time
+    rows = compare(rules: %w[Tally Named Sold])
+
+    %w[Tally Named Sold Sell_ensures].each do |name|
+      row = rows.fetch(name)
+      assert_equal [:searched, []], [row.status, row.reasons], name
+      assert_match ONE_STEP, row.notes.first, name
+      refute_match(/\Aevery run/, row.notes.first, name)
+    end
+    assert_equal ["nobody stands"], rows.fetch("Tally").rests_on.map(&:sentence)
+
+    rows = compare(rules: %w[Tally Sold], search: false)
+    assert_equal [:open, :open, :open], rows.values_at("Tally", "Sold", "Sell_ensures").map(&:status)
+    assert_equal ["ticket as a whole isn't one of the forms that Pinky compares in a rule (CrossingsRequirements.tla:8)"], rows.fetch("Tally").reasons
+    assert_equal ["Pinky compares the postcondition of a flow by real calls only, and none were given"], rows.fetch("Sell_ensures").reasons
+  end
+
+  # Only a search that found all its states lets a row say "every run within these limits" (#182, decision 3a).
+  def test_every_run_only_from_a_search_that_found_all_its_states
+    row = compare(rules: %w[Tally], search: { per_kind: 1, steps: 4 }).fetch("Tally")
+    assert_equal [:searched, []], [row.status, row.reasons]
+    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 16 states, and every call from each one was tried", row.notes.first
+    # No state made from the rules is needed then.
+    assert_equal [0, 16], [row.searched.made, row.searched.reached]
+
+    row = compare(rules: %w[Tally], search: { per_kind: 1, steps: 2 }).fetch("Tally")
+    assert_equal :searched, row.status
+    assert_match ONE_STEP, row.notes.first
+  end
+
+  # The page's row for #153: the search reaches three aboard in three steps, and the step after breaks the rule. Its twin: a search too
+  # short to reach 3 says "one step from …", and never more. No state made from the rules has three aboard.
+  def test_a_bug_at_three_is_found_with_its_run_and_missed_by_a_shorter_search
+    row = compare(rules: %w[Tally], changes: AT_THREE, search: { steps: 3 }).fetch("Tally")
+    assert_equal :open, row.status
+    assert_equal "an accepted call of Crossings::Sell breaks it", row.reasons.first
+    assert_equal ["Crossings::Schedule", "Crossings::Sell", "Crossings::Sell", "Crossings::Sell"], operations(row)
+
+    row = compare(rules: %w[Tally], changes: AT_THREE, search: { steps: 2 }).fetch("Tally")
+    assert_equal [:searched, []], [row.status, row.reasons]
+    assert_match ONE_STEP, row.notes.first
+    refute_match(/\Aevery run/, row.notes.first)
+  end
+
+  # The page's row "a design-only rule that hides another": a requirement that is design only never limits the states made from the
+  # rules (RFC 0016), so the break of Fits from a state where the tally is wrong shows, unconfirmed. Its twin: the same tally, compared with
+  # the code, limits them, and Fits says that it rests on it.
+  def test_a_design_only_rule_never_limits_the_start_states
+    rows = compare("Tally__design", rules: %w[Tally Fits])
+    assert_equal :design_only, rows.fetch("Tally").status
+    fits = rows.fetch("Fits")
+    assert_equal [:open, nil], [fits.status, fits.run]
+    assert_match(/\Aan accepted call of Crossings::Sell breaks it#{UNCONFIRMED.source}/, fits.reasons.first)
+
+    rows = compare(rules: %w[Tally Fits])
+    assert_equal [:searched, :searched], rows.values_at("Tally", "Fits").map(&:status)
+    assert_includes rows.fetch("Fits").notes, "it rests on Tally, which was taken as true of each state made from the rules"
+  end
+
+  # The page's row "a rule that rests on another": both are tried on the same states and calls. When the code breaks the tally, which a run
+  # shows, the tally limits no state, so Fits, which rested on it, isn't searched either.
+  def test_a_rule_that_rests_on_a_broken_one_is_not_searched
+    rows = compare(rules: %w[Tally Fits], changes: { "[Issued.new(sailing_id: input.sailing_id, seats: input.seats)]" => "[Issued.new(sailing_id: input.sailing_id, seats: 1)]" })
+    tally = rows.fetch("Tally")
+    assert_equal [:open, "a run of the search reaches a state that breaks it"], [tally.status, tally.reasons.first]
+    assert_equal %w[Crossings::Schedule Crossings::Sell], operations(tally)
+    fits = rows.fetch("Fits")
+    assert_equal :open, fits.status
+    assert_match UNCONFIRMED, fits.reasons.first
+    refute fits.notes.any? { |one| one.include?("rests on") }
+  end
+
+  # A rule about a step over both variables: refunding a ticket gives its seats back, which a rule that says seats are never given back
+  # breaks, with the run. Its twin, Sold, is searched above.
+  def test_a_rule_about_a_step_over_several_variables_that_a_call_breaks
+    row = compare("Sold__half", rules: %w[Sold]).fetch("Sold")
+    assert_equal [:open, "an accepted call of Crossings::Refund breaks it"], [row.status, row.reasons.first]
+    assert_equal "Crossings::Refund", operations(row).last
+  end
+
+  # A flow's postcondition that the code doesn't keep is open with the run, and one that takes what no call gives is open with why.
+  def test_a_flow_postcondition_that_a_call_breaks_is_open
+    row = compare("Sell_ensures__wrong").fetch("Sell_ensures")
+    assert_equal [:open, "an accepted call of Crossings::Sell breaks it"], [row.status, row.reasons.first]
+    assert_equal 2, row.run.steps.last.values.fetch(:seats)
+
+    row = compare("Sell_ensures__unknown").fetch("Sell_ensures")
+    assert_equal [:open, ["the spec has no value there: price, which no call of Crossings::Sell gives"]], [row.status, row.reasons]
+  end
+
+  # #459: a ticket made from the rules names a sailing that no record is, and Refund reads it. The store of the start is known whole, so the
+  # spec can say that there is no such sailing. Land is hidden from the prover, so Refund is played whole.
+  def test_a_whole_flow_knows_the_ids_that_a_record_names
+    hidden = { "def decide(_sailing, input) = [Landed.new(passengers: input.passengers)]" => "def decide(sailing, input) = [Landed.new(passengers: input.passengers.digits.reverse.reduce(0) { |all, one| all * 10 + one })]" }
+    modules = app(APP, hidden)
+    rows = Pinky::Internal::Prover::Solver.open { |solver| TLA::Conformance::Parts.of(spec(rules: []), modules, folder: SPECS, solver:, tries: tries(modules, { steps: 1 })) }.to_h { |one| [one.name, one] }
+
+    assert_equal :searched, rows.fetch("Land").status
+    refund = rows.fetch("Refund")
+    assert_equal [:searched, []], [refund.status, refund.reasons]
+    assert_operator refund.searched.made, :>, 0
   end
 end
