@@ -61,7 +61,7 @@ module Pinky
           def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
           def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
 
-          def each_call: (singleton(Pinky::Flow) flow, Array[kind] kinds) { (Played played) -> void } -> Bound
+          def each_call: (singleton(Pinky::Flow) | singleton(Operation) called, Array[kind] kinds) { (Played played) -> void } -> Bound
           def starts_of: (Array[kind] kinds) -> Array[Start]
           def states: (kind kind, Id own) -> Array[Aggregate]
 
@@ -71,6 +71,7 @@ module Pinky
           def made: (Array[kind] kinds) -> Array[Start]
           def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
           def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
+          def inputs: (singleton(Pinky::Flow) | singleton(Operation) called) -> Array[Field]
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]

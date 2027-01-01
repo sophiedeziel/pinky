@@ -70,10 +70,10 @@ module Pinky
             Bound.new(tried: [total, @most].min, calls: total, search: @search)
           end
 
-          # Gives the block each Played call of a whole flow, from every start of `kinds` (`starts_of`), with the values that the search tries,
-          # and one past each limit. Returns the Bound.
-          def each_call(flow, kinds)
-            fields = flow.plan.input.fields
+          # Gives the block each Played call of a whole flow, or of an operation, from every start of `kinds` (`starts_of`), with the values
+          # that the search tries, and one past each limit. Returns the Bound.
+          def each_call(called, kinds)
+            fields = inputs(called)
             starts = starts_of(kinds)
             given = starts.map { |start| fields.map { |field| flow_choices(field, start, kinds) } }
             total = 0
@@ -87,7 +87,7 @@ module Pinky
               lists = given.fetch(at)
               values = fields.each_index.reverse_each.map { |one| lists.fetch(one).then { |list| place, chosen = place.divmod(list.size); [fields.fetch(one).name, list.fetch(chosen)] } }.reverse.to_h
               steps = start.steps
-              yield Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)]))
+              yield Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: called, values:)]))
             end
             made = starts.count { |start| start.steps.nil? }
             Bound.new(tried: [total, @most].min, calls: total, search: @search, reached: starts.size - made, made:)
@@ -145,6 +145,14 @@ module Pinky
 
             tries = @search.bounds.tries(field)
             field.type == Integer ? [*tries, field.min&.pred, field.max&.succ].compact.uniq : tries
+          end
+
+          # What a call takes: a flow's own input, or an operation's id, unless it creates, and its input.
+          def inputs(called)
+            return called.plan.input.fields if called < Pinky::Flow
+
+            operation = called #: singleton(Operation)
+            operation.verb == :creates ? operation.input.fields : [operation.id_field, *operation.input.fields]
           end
 
           # Two ids that are in no record, since a rule can compare them.

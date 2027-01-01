@@ -78,6 +78,10 @@ module Pinky
         # The flows of other modules that the spec has half of, as Calls::Named, once `check` or `asked` has found no problem.
         def halves = @calls.halves
 
+        # Where Neighbours_change is narrower than what the export writes, once `check` or `asked` has found no problem: conformance
+        # compares it with what the other modules do (RFC 0016, "Exporting a slice").
+        def narrower = @calls.narrower
+
         # What each call of Operations takes, as Calls::Asked. Raises NoAnswer as `check` does: in a spec that connects in another way, a
         # call or a type could be missing.
         def asked(folder)

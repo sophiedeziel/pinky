@@ -67,8 +67,9 @@ module Pinky
           end
 
           # `Neighbours_change`, for these variables: any of their records change at once, or one at a time, each to any record of a set
-          # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it. Gives what is wrong, or nil, and
-          # what the report has to name although it isn't wrong.
+          # (RFC 0016, "Exporting a slice"). Only what is said about the new records can narrow it. Gives what is wrong, or nil, then what
+          # the report has to name although it isn't wrong: a rule that nobody has written yet, and where it is narrower than what the export
+          # writes, which conformance compares with what the other modules do.
           def neighbours(number, variables)
             # escape: Steep has to be told what an empty list is for.
             opened = [] #: Array[Integer]
@@ -79,19 +80,28 @@ module Pinky
             effects, others = listed_all(number).reject { |part| @whole.node(part).form == :unchanged }.partition { |part| @whole.effect?(part) }
             changes = effects.to_h { |part| [@whole.changed(part), change(part)] }
             strange = variables.find { |variable| !changes[variable] }
-            return ["changes #{strange} in another form: write #{strange}' = new @@ #{strange}, with ids \\in SUBSET #{ids(strange) || "…Ids"} and new \\in [ids -> …]", []] if strange
+            return ["changes #{strange} in another form: write #{strange}' = new @@ #{strange}, with ids \\in SUBSET #{ids(strange) || "…Ids"} and new \\in [ids -> …]", [], []] if strange
 
             used = changes.values.compact
-            return ["takes a value from a set that no change uses", []] if opened.sort != used.flat_map { |_, _, sets| sets }.sort
+            return ["takes a value from a set that no change uses", [], []] if opened.sort != used.flat_map { |_, _, sets| sets }.sort
 
             open = others.flat_map { |part| @whole.reached(part) }.select { |part| @whole.operator?(part, OPEN) }.uniq
-            return ["has a #{OPEN} that isn't #{OPEN}(\"where\", TRUE)", []] unless (open - others.flat_map { |part| alone(part) }.select { |part| unwritten?(part) }).empty?
-            return ["has a condition that isn't about the new records", []] unless others.all? { |part| about?(part, used) }
+            return ["has a #{OPEN} that isn't #{OPEN}(\"where\", TRUE)", [], []] unless (open - others.flat_map { |part| alone(part) }.select { |part| unwritten?(part) }).empty?
+            return ["has a condition that isn't about the new records", [], []] unless others.all? { |part| about?(part, used) }
 
             single = changes.filter_map { |variable, made| variable if made && one?(made.fetch(0)) }
-            [nil, open.map { |part| "keeps a rule that nobody has written yet, at #{@whole.node(@whole.node(part).parts.fetch(0)).value}" } +
-                  single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" } +
-                  used.flat_map { |_, _, sets| sets }.flat_map { |set| written_out(set, changes) }]
+            [nil, open.map { |part| "keeps a rule that nobody has written yet, at #{@whole.node(@whole.node(part).parts.fetch(0)).value}" },
+             single.map { |variable| "changes one record of #{variable} at a time, and one call may change several" } +
+               used.flat_map { |_, _, sets| sets }.flat_map { |set| written_out(set, changes) }]
+          end
+
+          # The conditions of `Neighbours_change` that the export doesn't write, each with its line: what it says of the new records beyond
+          # the rules of their aggregate (…_rules) and the ids that their id fields may hold. Such a rule narrows it, and the code may not keep it.
+          def beyond(definition)
+            body = definition.body
+            body = body.parts.fetch(1) while body.form == :exists
+            listed = body.form == :operator && body.value == "/\\" ? body.parts : [body]
+            listed.reject { |one| exported?(one) }.map(&:line)
           end
 
           private
@@ -265,6 +275,21 @@ module Pinky
           end
 
           def one?(new) = @whole.node(@whole.node(new).parts.fetch(0)).form == :record_set
+
+          # What the export writes in Neighbours_change: what the variables become, a rule that nobody has written yet, the rules of the
+          # aggregate of each new record, and which ids an id field of one may hold.
+          def exported?(condition)
+            return true if condition.form == :unchanged || (condition.form == :operator && condition.value == "=" && condition.parts.first&.form == :primed)
+            return true if %i[operator call].include?(condition.form) && condition.value == OPEN && condition.parts.last&.then { |one| one.form == :operator && one.value == "TRUE" }
+
+            inner = condition.form == :all ? condition.parts.fetch(1) : condition
+            return true if inner.form == :call && inner.value.to_s.end_with?("_rules") && inner.parts.size == 1
+
+            field, set = inner.parts
+            inner.form == :operator && inner.value == "\\in" && field&.form == :field && set && all_of(set).any? { |one| one.form == :call && one.value == "AnyId_given" }
+          end
+
+          def all_of(expression) = [expression, *expression.parts.flat_map { |part| all_of(part) }]
 
           def listed_all(number) = @whole.operator?(number, "/\\") ? @whole.node(number).parts : [number]
         end
