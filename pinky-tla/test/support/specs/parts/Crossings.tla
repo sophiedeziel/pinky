@@ -358,4 +358,42 @@ BoardTwice__any(sailing_id, first, second) ==
           /\ Board_allowed(sailing_1, sailing_id, second)
           /\ sailing' = sailing_2
           /\ UNCHANGED passes_pass
+\* tickoff's, on #327: a part whose effect is undone, in two forms. Which parts there are is the same as in BoardTwice.
+BoardTwice__undone_if(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = IF sailing_2 = sailing THEN sailing_1 ELSE sailing_1
+     /\ UNCHANGED passes_pass
+BoardTwice__undone_except(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, sailing_id, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, sailing_id, second)
+     /\ sailing' = [sailing_2 EXCEPT ![sailing_id].aboard = sailing_1[sailing_id].aboard]
+     /\ UNCHANGED passes_pass
+\* storefront's Fulfil, on #297: a part of this module given a fixed id.
+BoardTwice__fixed_id(sailing_id, first, second) ==
+  LET sailing_1 == Board_after(sailing, sailing_id, first)
+      sailing_2 == Board_after(sailing_1, 7, second)
+  IN /\ invalid_input:: first \in 1..20
+     /\ invalid_input__2:: second \in 1..20
+     /\ Board_allowed(sailing, sailing_id, first)
+     /\ Board_allowed(sailing_1, 7, second)
+     /\ sailing' = sailing_2
+     /\ UNCHANGED passes_pass
+\* #297: a flow with a way to go that skips a part. The code always uses the ride.
+BoardWithPass__skip(pass_id, passengers, sailing_id) ==
+  LET passes_pass_1 == Passes_UseRides_after(passes_pass, pass_id, passengers)
+      sailing_1 == Board_after(sailing, sailing_id, passengers)
+  IN /\ invalid_input:: passengers \in 1..20
+     /\ Passes_UseRides_allowed(passes_pass, pass_id, passengers)
+     /\ Board_allowed(sailing, sailing_id, passengers)
+     /\ sailing' = sailing_1
+     /\ (passes_pass' = passes_pass_1 \/ UNCHANGED passes_pass)
 ====
