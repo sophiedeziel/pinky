@@ -22,7 +22,7 @@ module Pinky
 
           # Tells the verdict what was written, or why it couldn't be.
           def update(verdict)
-            return unless verdict.code == DONE
+            return unless verdict.own_code == DONE
 
             removed = Signatures.gone(App.folder, @modules) if @whole
             verdict.wrote(Signatures.update(App.folder, @modules, removed: removed || []))

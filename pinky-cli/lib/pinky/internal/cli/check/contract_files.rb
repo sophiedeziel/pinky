@@ -21,7 +21,7 @@ module Pinky
 
           # Tells the verdict what was written, or why it couldn't be.
           def update(verdict)
-            return unless verdict.code == DONE
+            return unless verdict.own_code == DONE
 
             check_unedited
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
