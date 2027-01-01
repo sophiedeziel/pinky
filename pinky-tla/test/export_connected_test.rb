@@ -22,6 +22,50 @@ class ExportConnectedTest < Minitest::Test
     assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
   end
 
+  # Gate uses Mall, which uses Desk, which uses Passes. Mall has no passes, so it gives Desk's as empty (#493).
+  GATE = {
+    "    part Passes::CheckPass\n    part Desk::CheckTill" => "    part Desk::CheckTill",
+    "exposes :leave\n" => "exposes :leave\n  exposes :end_visit, to: :flows\n",
+    /\z/ => <<~RUBY
+      module Gate
+        extend Pinky::Module
+        exposes :enter
+        class Opened < Pinky::Event; end
+        class Turnstile < Pinky::Aggregate
+          evolve { creates(Opened) { |_event| new } }
+          machine(:status, refusal: :shut, next: "Pick another one.") { on Opened, to: :open }
+        end
+        class Open < Pinky::Operation
+          creates Turnstile
+          emits Opened
+          def decide(_input) = [Opened.new]
+        end
+        class Enter < Pinky::Flow
+          part Open
+          part Passes::UseRide
+          part Mall::EndVisit
+        end
+      end
+    RUBY
+  }.freeze
+
+  # Desk's passes start as Gate's do only where Mall gives them. A start that differs is refused by the spec that gives it.
+  def test_a_start_that_a_spec_between_them_gives_as_empty
+    java = real_java
+    { "Mall gives Desk no passes" => [GATE, "Passes"], "Mall gives Desk its passes" => [GATE.except("    part Passes::CheckPass\n    part Desk::CheckTill"), "Desk"] }.each do |said, (changes, refuses)|
+      FileUtils.rm_rf(path("spec"))
+      gate = exports("Passes::Pass", "Desk::Till", "Mall::Visit", "Gate::Turnstile", changes:)
+
+      assert_equal %w[spec/Mall.tla spec/Passes.tla], gate.uses, said
+      assert_equal refuses == "Passes", File.read(path("spec/Mall.tla")).include?("passes_pass <- <<>>"), said
+      write("spec/Gate.tla", gate.tla.sub("/\\ passes_pass = <<>>", "/\\ passes_pass = (1 :> [rides |-> 1])").tap { |changed| refute_equal gate.tla, changed, said })
+      message = assert_no_answer(/Init says something else of passes_pass than the Init of #{refuses}/) do
+        TLA::Connection.new(TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java))).read(path("spec/Gate.tla")), @apps.map { |name| Object.const_get(name) }).check("spec")
+      end
+      refute_match(/than the Init of Desk/, message, said) if refuses == "Passes"
+    end
+  end
+
   def test_a_spec_that_uses_one_which_uses_a_third
     real_java
     export = exports("Passes::Pass", "Desk::Till", "Mall::Visit")
