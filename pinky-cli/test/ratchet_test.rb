@@ -274,6 +274,16 @@ class RatchetTest < Minitest::Test
     save(over)
     commit("a new field")
     assert_match(/^weakening  Passes: use_rides: none of its inputs was left out.*\n(  This may leave .*\n)?  Next: .*\n  Allowed by pinky.yml, at line 3: search: inputs: 10, because: a pass now has a zone$/, judged(0))
+
+    # Only inputs: allows it, and only down to its number.
+    ["steps: 4", "inputs: 20"].each do |bound|
+      git("reset", "-q", "--hard", "main")
+      allow("search: { #{bound}, because: \"another bound\" }\n")
+      land("another entry")
+      save(over)
+      commit("a new field")
+      assert_match(/^weakening  Passes: use_rides: none of its inputs was left out.*\n(  This may leave .*\n)?  Next: .*\n#{BACKWARDS}$/, judged(1))
+    end
   end
 
   # A higher steps: that takes a call over the limit is no weakening, so it needs no entry (RFC 0023).
@@ -297,6 +307,11 @@ class RatchetTest < Minitest::Test
     said = judged(0)
     assert_match(/^weakening  Passes: search: steps: went from 5 to 4\n  Allowed by pinky.yml, at line 3: search: steps: 4, because: the fifth step takes ten minutes$/, said)
     land("four steps")
+
+    # Down to 4, and no lower.
+    save(contract(steps: 3))
+    commit("three steps")
+    assert_match(/^weakening  Passes: search: steps: went from 4 to 3\n#{BACKWARDS}$/, judged(1))
 
     save(contract(steps: 5))
     commit("five steps again")
@@ -338,6 +353,9 @@ class RatchetTest < Minitest::Test
     write("app/passes.rb", "# code\n")
     write("README.md", "# either side\n")
     refute_match(/^(refused|defining)/, judged(0))
+    FileUtils.rm_f("#{@app}/app/passes.rb")
+    write("pinky.yml", "")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml\n/, judged(0))
   end
 
   # What was added in BASE would read as gone.
