@@ -19,8 +19,24 @@ module Pinky
           attr_reader message: String
           attr_reader related: Array[Related]
           attr_reader next_step: String?
+          attr_reader subject: Subject?
 
-          def self.new: (kind: change_kind, module: String, where: String, message: String, related: Array[Related], next_step: String?) -> instance
+          def self.new: (kind: change_kind, module: String, where: String, message: String, related: Array[Related], next_step: String?, ?subject: Subject?) -> instance
+          def initialize: (kind: change_kind, module: String, where: String, message: String, related: Array[Related], next_step: String?, ?subject: Subject?) -> void
+        end
+
+        class Subject < Data
+          type what = :rule_gone | :rule_lower | :bound | :values | :in_part | :lost
+
+          attr_reader what: what
+          attr_reader on: String?
+          attr_reader name: String?
+          attr_reader level: String?
+          attr_reader bound: Integer?
+          attr_reader values: Array[tried]?
+
+          def self.new: (what: what, ?on: String?, ?name: String?, ?level: String?, ?bound: Integer?, ?values: Array[tried]?) -> instance
+          def initialize: (what: what, ?on: String?, ?name: String?, ?level: String?, ?bound: Integer?, ?values: Array[tried]?) -> void
         end
 
         class Related < Data
@@ -49,7 +65,7 @@ module Pinky
         private
 
         def none: () -> Array[Change]
-        def add: (change_kind kind, String? where, String message, ?Array[Related] related, ?next_step: String?) -> void
+        def add: (change_kind kind, String? where, String message, ?Array[Related] related, ?next_step: String?, ?subject: Subject?) -> void
         def match: [T] (Array[T] before, Array[T] after) { (T) -> Object } -> [Array[T], Array[T], Array[[T, T]]]
         def pair: [T] (T one, T other) -> [T, T]
         def compare_order: (String? where, String what, Array[String | Integer] before, Array[String | Integer] after, ?kind: change_kind) -> void
@@ -64,6 +80,8 @@ module Pinky
         def limited: (Symbol limit, Integer? number) -> String
         def compare_tried: (Call was, Call now, Field before, Field after) -> void
         def compare_lost: (String name, Field before, Field after) -> Array[tried]
+        def lost_values: (String name, Field input, Array[tried] values) -> Subject
+        def over_inputs: () -> Subject
         def compare_more: (Call was, Call now, Field before, Field after) -> void
         def written: (Array[tried] values) -> String
         def compare_whole: (Call was, Call now) -> void
@@ -123,7 +141,8 @@ module Pinky
         def compare_rules: () -> void
         def compare_rule: (Rule was, Rule now) -> void
         def known?: (String level) -> bool
-        def leveled: (String level) -> String
+        def leveled: (String level, Contract contract) -> String
+        def values: (String named) -> Internal::Search::values?
         def accepted: (Rule rule) -> String
         def compare_search: () -> void
         def ending: (Search search) -> (:finished | :stopped | :in_part)
@@ -137,7 +156,7 @@ module Pinky
         def given_here: (Call call, Search home, Search here, Call other, Search others) -> Call
         def same_kinds?: () -> bool
         def compare_limit_of_inputs: (Search was, Search now) -> void
-        def compare_bound: (String name, Integer before, Integer after) -> void
+        def compare_bound: (String name, Integer before, Integer after, Symbol bound) -> void
         def compare_shown: () -> void
         def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where, ?next_step: String?) { (T) -> String } -> void
         def names: (Array[_Named] listed) -> Array[String]

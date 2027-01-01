@@ -4,6 +4,8 @@ module Pinky
       module Conformance
         class Tries
           MOST: Integer
+          MADE: Integer
+          NOT_SEARCHED: String
 
           class Try < Data
             attr_reader id: Id
@@ -17,10 +19,29 @@ module Pinky
           class Bound < Data
             attr_reader tried: Integer
             attr_reader calls: Integer
+            attr_reader compared: Integer
             attr_reader search: Search::Result
+            attr_reader reached: Integer?
+            attr_reader made: Integer?
 
-            def self.new: (tried: Integer, calls: Integer, search: Search::Result) -> instance
+            def self.new: (tried: Integer, calls: Integer, compared: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> instance
+            def initialize: (tried: Integer, calls: Integer, compared: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> void
             def words: () -> String
+          end
+
+          class Start < Data
+            attr_reader system: Hash[Id, Aggregate]
+            attr_reader steps: Array[Run::Step]?
+
+            def self.new: (system: Hash[Id, Aggregate], steps: Array[Run::Step]?) -> instance
+          end
+
+          class Played < Data
+            attr_reader start: Start
+            attr_reader values: Hash[Symbol, field_value]
+            attr_reader run: Run?
+
+            def self.new: (start: Start, values: Hash[Symbol, field_value], run: Run?) -> instance
           end
 
           class From < Data
@@ -34,18 +55,30 @@ module Pinky
           end
 
           @reached: Proof::Reached
-          @search: Search::Result
+          @search: Search::Result?
           @most: Integer
           @strangers: Array[Id]
+          @starts: Hash[Array[kind], Array[Start]]
 
-          def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
-          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+          def self.of: (Proof::Reached reached) -> Tries
+          def initialize: (Proof::Reached reached, Search::Result? search, ?most: Integer) -> void
+          def searched?: () -> bool
+          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> bool } -> Bound
 
+          def search: () -> Search::Result
+
+          def each_call: (untyped called, Array[kind] kinds, ?made: bool) { (Played played) -> bool } -> Bound # escape: an operation or a flow, which share no type.
+          def every_state?: () -> bool
+          def starts_of: (Array[kind] kinds) -> Array[Start]
           def states: (kind kind, Id own) -> Array[Aggregate]
 
           private
 
           def starts: (kind kind, Id own, Id? elsewhere, Id? other) -> Array[From]
+          def made: (Array[kind] kinds) -> Array[Start]
+          def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
+          def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
+          def inputs: (untyped called) -> Array[Field] # escape: as for each_call.
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]

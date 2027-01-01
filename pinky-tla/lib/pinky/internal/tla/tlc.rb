@@ -17,6 +17,8 @@ module Pinky
         PROGRAM = "tlc2.TLC"
         # One worker, so that the first run it finds is one of the shortest. Without -seed and -fp, two runs could differ.
         OPTIONS = %w[-tool -noGenerateSpecTE -workers 1 -seed 0 -fp 0].freeze
+        # How often each action ran, every minute and at the end.
+        COVERAGE = %w[-coverage 1].freeze
         # The numbers of its messages: tlc2.output.EC.
         BROKEN = { 2107 => :invariant, 2110 => :invariant, 2108 => :property, 2112 => :property, 2116 => :property, 2114 => :deadlock }.freeze
         NO_ERROR = 2193
@@ -38,20 +40,20 @@ module Pinky
         # Its counts, when no state is left to look at: how many it found.
         COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
-        private_constant :PROGRAM, :OPTIONS, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
+        private_constant :PROGRAM, :OPTIONS, :COVERAGE, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
           @tools = tools
         end
 
         # Checks `spec` with the values of `config`, for at most `timeout` seconds. Raises NoAnswer unless TLC finished, and
-        # its exit code and its messages say the same.
-        def check(spec, config:, timeout:)
+        # its exit code and its messages say the same. With `coverage`, TLC also says how often each action ran.
+        def check(spec, config:, timeout:, coverage: false)
           # TLC would read S.txt.cfg for S.txt.
           raise NoAnswer.new("#{config} isn't named as a .cfg file.", "give it a name that ends in .cfg.") unless config.end_with?(".cfg")
           raise NoAnswer.new("There is no #{config}, with the values to try.", "write that file.") unless File.file?(config)
 
-          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, "-metadir", scratch, "-config", File.expand_path(config)] }
+          done = @tools.run(PROGRAM, spec, timeout:) { |scratch| [*OPTIONS, *(coverage ? COVERAGE : []), "-metadir", scratch, "-config", File.expand_path(config)] }
           raise Messages::Unreadable unless done.out.valid_encoding?
 
           messages = Messages.new(done.out)
@@ -60,6 +62,9 @@ module Pinky
         rescue Messages::Unreadable
           raise NoAnswer.new("TLC stopped in the middle of its answer about #{spec} (#{done&.ending}).", "run this again. If it happens again, tell Pinky's maintainers.")
         end
+
+        # How many states TLC found, or nil when it left some, or its counts can't be read.
+        def self.states(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
 
         private
 
@@ -79,7 +84,7 @@ module Pinky
         # How many states TLC found, or nil when it left some, or its counts can't be read. It says "No error" in two cases
         # where it isn't one: with states that it never looked at, when a spec stops it with TLCSet("exit", TRUE), and with
         # no state at all, when none satisfies Init.
-        def found(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
+        def found(messages) = TLC.states(messages)
         def nothing_found?(messages) = messages.with(NO_ERROR).any? && found(messages) == 0
 
         def warnings(messages) = messages.warnings.reject { |message| HARMLESS.include?(message.code) }

@@ -201,7 +201,12 @@ module Pinky
             at = place(operation)
             creates = operation.verb == :creates
             ending = ->((before, outcome)) { leaf(before, outcome, at) }
-            tree = @following.follow(Code.subjects(operation), place: at, limited: true, knowing: past(operation, guards(operation).values), result: ending) do |*given|
+            # The machine moves the status by the events. The app's code gives the events and the rest.
+            blind = lambda do |(before, outcome)|
+              done = leaf(before, outcome, at)
+              done.is_a?(Leaf) ? [outcome.events.map(&:class), done.after.except(operation.aggregate.machine&.name), done.answers] : done
+            end
+            tree = @following.follow(Code.subjects(operation), place: at, limited: true, knowing: past(operation, guards(operation).values), result: ending, blind:) do |*given|
               before = creates ? nil : given.first
               [before, Transition.new(operation).unguarded(before, given.last, only: NO_RULE)]
             end.tree

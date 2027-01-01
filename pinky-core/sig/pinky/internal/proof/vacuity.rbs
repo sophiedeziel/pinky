@@ -36,6 +36,7 @@ module Pinky
         def fails_for_some?: (*Limited unknowns) { (*Hash[Symbol, unknown | field_value]) -> bool } -> bool
         def by_turns: (Array[Array[Field]] lists, ^() -> bool solved) { (*Proof::values values) -> bool } -> answer
         def sampled: (Array[Array[Field]] lists, small: bool) { (*Proof::values values) -> bool } -> answer
+        def timed: (Array[values] values) { () -> bool } -> bool
         def really_false?: () { () -> bool } -> bool
         def wrong_without?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Input input) -> bool
         def really_wrong?: (singleton(Operation) operation, Guard guard, (Rule | Machine)? rule, Aggregate? before, Proof::values values) -> bool

@@ -21,7 +21,22 @@ module Pinky
         # `where` is the module, with the call, the rule or the part that changed. `related` are the rules that a change may
         # leave weaker: those that name the code of a guard or a refusal that is gone, or that a search with fewer values
         # stands for. `next_step` is what to do about it, when there is something to say of this change alone.
-        Change = Data.define(:kind, :module, :where, :message, :related, :next_step)
+        # `subject` says what a weakening is about, for `--ratchet` (RFC 0016, "Loosening it"), and is nil for the rest.
+        Change = Data.define(:kind, :module, :where, :message, :related, :next_step, :subject) do
+          # @implements Change
+
+          def initialize(kind:, module:, where:, message:, related:, next_step:, subject: nil) = super
+        end
+
+        # What a weakening is about. `what` is :rule_gone, :rule_lower, :bound, :values, :in_part or :lost. `on` is what
+        # declares the rule, or the call. `name` is the rule's sentence, the bound (steps, per_kind, states, inputs or
+        # steps_covered), `values:` as it is now, or the input. `level` is the rule's level now, `bound` the bound's value now,
+        # and `values` those that are lost.
+        Subject = Data.define(:what, :on, :name, :level, :bound, :values) do
+          # @implements Subject
+
+          def initialize(what:, on: nil, name: nil, level: nil, bound: nil, values: nil) = super
+        end
 
         # A rule, with the module that declares it.
         Related = Data.define(:module, :rule)
@@ -84,8 +99,8 @@ module Pinky
 
         def none = []
 
-        def add(kind, where, message, related = [], next_step: nil)
-          @changes << Change.new(kind:, module: @after.module, where: [@after.module, *where].join(": "), message:, related:, next_step:)
+        def add(kind, where, message, related = [], next_step: nil, subject: nil)
+          @changes << Change.new(kind:, module: @after.module, where: [@after.module, *where].join(": "), message:, related:, next_step:, subject:)
         end
 
         # What is on one side only, and what is on both, by what `key` gives.
@@ -193,7 +208,7 @@ module Pinky
           forgotten = remembered - after.tried - (after.not_allowed || []) - lost
           if forgotten.any?
             add(:weakening, name, "the file no longer remembers that #{written(forgotten)} was tried for the input #{after.name}, " \
-                                  "so nothing would notice if its limits allow it again")
+                                  "so nothing would notice if its limits allow it again", subject: lost_values(name, after, forgotten))
           end
           compare_more(was, now, before, after)
           unheard = (after.not_allowed || []) - remembered
@@ -209,9 +224,15 @@ module Pinky
 
           # It was given values that no chosen input has, so more inputs may have them (RFC 0023).
           chosen = "raise inputs: in pinky.yml, since the inputs tried have only some of the values it is given." if after.given && tried.size < after.given.to_i
-          add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow", linked_rules, next_step: chosen)
+          add(:weakening, name, "the search no longer tries #{written(lost)} for the input #{after.name}, which its limits allow", linked_rules,
+              next_step: chosen, subject: lost_values(name, after, lost))
           lost
         end
+
+        # A linked call is named "search: Module.call".
+        def lost_values(name, input, values) = Subject.new(what: :lost, on: name.delete_prefix("search: "), name: input.name, values:)
+
+        def over_inputs = Subject.new(what: :in_part, bound: @after.search.inputs)
 
         # The values that weren't tried before, and the order of the others.
         def compare_more(was, now, before, after)
@@ -263,7 +284,7 @@ module Pinky
           end
 
           add(:weakening, now.name, "none of its inputs was left out, and now some are: #{changed.join("; ")}.#{note}", linked_rules,
-              next_step: "ask for less in this call, or raise inputs: in pinky.yml.")
+              next_step: "ask for less in this call, or raise inputs: in pinky.yml.", subject: over_inputs)
         end
 
         # What the earlier file doesn't say of the inputs on both sides.
@@ -705,8 +726,8 @@ module Pinky
 
         def compare_rules
           gone, added, both = match(@before.rules, @after.rules) { |rule| identity(rule) }
-          gone.each { |rule| add(:weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is gone") }
-          added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level)}") }
+          gone.each { |rule| add(:weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is gone", subject: Subject.new(what: :rule_gone, on: rule.on, name: rule.sentence)) }
+          added.each { |rule| add(known?(rule.level) ? :compatible : :weakening, rule.on, "the #{rule.kind} #{rule.sentence.inspect} is new, and #{leveled(rule.level, @after)}") }
           both.each { |was, now| compare_rule(was, now) }
           before, after = [@before, @after].map { |contract| contract.rules.map { |rule| "#{rule.sentence.inspect} of #{rule.on} (#{rule.kind})" } }
           compare_order(nil, "its rules", before || [], after || [])
@@ -716,10 +737,11 @@ module Pinky
         def compare_rule(was, now)
           about = "the #{now.kind} #{now.sentence.inspect}"
           if !known?(now.level) || !known?(was.level)
-            add(:weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}, so nothing shows that it isn't weaker")
+            add(:weakening, now.on, "#{about} was #{leveled(was.level, @before)}, and is now #{leveled(now.level, @after)}, so nothing shows that it isn't weaker")
           elsif was.level != now.level
             stronger = Levels.at_least?(now.level.to_sym, was.level.to_sym)
-            add(stronger ? :compatible : :weakening, now.on, "#{about} was #{leveled(was.level)}, and is now #{leveled(now.level)}")
+            add(stronger ? :compatible : :weakening, now.on, "#{about} was #{leveled(was.level, @before)}, and is now #{leveled(now.level, @after)}",
+                subject: (Subject.new(what: :rule_lower, on: now.on, name: now.sentence, level: now.level) unless stronger))
           end
           unless was.refusal == now.refusal
             add(:shown, now.on, "#{about} named #{was.refusal ? ":#{was.refusal}" : "no code"}, and now names #{now.refusal ? ":#{now.refusal}" : "no code"}")
@@ -730,18 +752,40 @@ module Pinky
         end
 
         def known?(level) = Levels::KNOWN.any? { |known| known.name == level }
-        def leveled(level) = known?(level) ? level : "#{level.inspect}, a level this version of Pinky doesn't know"
+
+        # A level in words. "searched" has the bounds of the search in `contract` beside it, as everywhere (RFC 0015, row 14; #112).
+        def leveled(level, contract)
+          return "#{level.inspect}, a level this version of Pinky doesn't know" unless known?(level)
+          return level unless level == "searched"
+
+          search = contract.search
+          values = values(search.values) or return level
+          # A contract records which calls were tried in part, and not how many inputs each one had.
+          # escape: a contract names a call by its text, and the words only print it.
+          left_out = (_ = [*contract.calls.select(&:in_part).map { |call| "#{contract.module}.#{call.name}" }, *linked(contract).keys].to_h { |name| [name, nil] })
+          Levels::Search.new(steps: search.steps, per_kind: search.per_kind, states: search.states, exhausted: search.exhausted, covered: search.steps_covered,
+                             values:, inputs: search.inputs.to_i, left_out:).words
+        end
+
+        # The values that a search tried, as a contract names them (RFC 0017), or nil for a choice that this version doesn't know.
+        def values(named)
+          case named
+          when "field_limits" then :field_limits
+          when "field_limits_and_samples" then :field_limits_and_samples
+          end
+        end
+
         def accepted(rule) = rule.accept ? "accepts #{rule.accept}, because: #{rule.because}" : "accepts no lower level"
 
         # RFC 0012, "In the contract", RFC 0017, "In `pnk diff`", and RFC 0023.
         def compare_search
           was = @before.search
           now = @after.search
-          compare_bound("steps:", was.steps, now.steps)
-          compare_bound("per_kind:", was.per_kind, now.per_kind)
-          compare_bound("states:", was.states, now.states)
+          compare_bound("steps:", was.steps, now.steps, :steps)
+          compare_bound("per_kind:", was.per_kind, now.per_kind, :per_kind)
+          compare_bound("states:", was.states, now.states, :states)
           compare_limit_of_inputs(was, now)
-          compare_bound("steps covered", was.steps_covered, now.steps_covered)
+          compare_bound("steps covered", was.steps_covered, now.steps_covered, :steps_covered)
           # Not judged by itself: a search with more steps can stop early and have covered as many (RFC 0012), and one that
           # reaches more ids can leave inputs out in new states only (RFC 0023).
           add(:shown, "search", "it #{finished(@before)}, and now it #{finished(@after)}") unless ending(was) == ending(now)
@@ -753,7 +797,7 @@ module Pinky
           # A call in part both times gets other inputs, and no more of them (RFC 0023).
           _, _, both = match(@before.calls, @after.calls) { |one| one.name }
           in_part = both.any? { |one, other| one.in_part && other.in_part } || (linked(@before).keys & linked(@after).keys).any?
-          add(more ? (in_part ? :shown : :compatible) : :weakening, "search", "values: went from #{was.values} to #{now.values}")
+          add(more ? (in_part ? :shown : :compatible) : :weakening, "search", "values: went from #{was.values} to #{now.values}", subject: (Subject.new(what: :values, name: now.values) unless more))
         end
 
         def ending(search)
@@ -805,7 +849,7 @@ module Pinky
           least = given ? given.inputs.reduce(1) { |all, input| all * [input.kinds&.size || input.given.to_i, 1].max.to_i } : 0
           if least > (@after.search.inputs || least)
             return add(:weakening, was.name, "this search tried it in part, and no longer makes it: it has more inputs than inputs: allows, and none was left out", linked_rules,
-                       next_step: "raise per_kind: or steps: in pinky.yml, so that the search makes it.")
+                       next_step: "raise per_kind: or steps: in pinky.yml, so that the search makes it.", subject: over_inputs)
           end
 
           add(:shown, was.name, "this search left some of its inputs out, and now leaves none out. No file says whether it still makes it")
@@ -889,16 +933,17 @@ module Pinky
         # A file of format 1 has no `inputs:`. Every call was tried whole then, so nothing says that the bound was lower.
         def compare_limit_of_inputs(was, now)
           before, after = was.inputs, now.inputs
-          return compare_bound("inputs:", before, after) if before && after
+          return compare_bound("inputs:", before, after, :inputs) if before && after
           return if before == after
 
           add(:shown, "search", before ? "inputs: was #{before}, and the file no longer says it: every call was tried whole" : "inputs: is #{after}, and the file before doesn't say it: every call was tried whole")
         end
 
-        def compare_bound(name, before, after)
+        def compare_bound(name, before, after, bound)
           return if before == after
 
-          add(after < before ? :weakening : :compatible, "search", "#{name} went from #{before} to #{after}")
+          weaker = after < before
+          add(weaker ? :weakening : :compatible, "search", "#{name} went from #{before} to #{after}", subject: (Subject.new(what: :bound, name: bound.to_s, bound: after) if weaker))
         end
 
         # Shown, and never judged.

@@ -3,13 +3,17 @@
 module Pinky
   module Internal
     class Proof
-      # Every state that the search reached, with the run that leads to it, the shortest runs first.
+      # Every state that the search reached, with the run that leads to it, the shortest runs first, and that search. One
+      # that no search filled has no `search` and no state (#183).
       class Reached
         # An aggregate's state, its id, every id known then, and the steps that lead there.
         Place = Data.define(:id, :state, :ids, :steps)
 
         # Every system state by the steps that lead to it, the empty one first.
         attr_reader :systems
+
+        # The Search::Result of the search that filled it, or nil.
+        attr_reader :search
 
         def initialize
           @places = {}
@@ -25,6 +29,9 @@ module Pinky
             (@places[[id.kind, status(state)]] ||= []) << place
           end
         end
+
+        # The search is done: it filled this.
+        def by(search) = tap { @search = search }
 
         def of(aggregate, status) = @places.fetch([aggregate, status], [])
 

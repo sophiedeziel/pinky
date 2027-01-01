@@ -14,7 +14,7 @@ module Pinky
             @verdict = verdict
           end
 
-          def to_s = [*@verdict.checks.flat_map { |check| about(check) }, *problems, verdict].join("\n\n")
+          def to_s = [*@verdict.checks.flat_map { |check| about(check) }, *@verdict.conformance.map(&:to_s), *problems, verdict].join("\n\n")
 
           private
 
@@ -86,7 +86,7 @@ module Pinky
             rules.group_by { |rule| [rule.level, rule.reason, rule.accept && rule.because] }.map do |_, same|
               first = same.fetch(0)
               because = first.because if first.accept
-              ["#{first.level == :searched ? "Searched, and not proved" : "Checked at runtime only"}:", *same.map { |rule| "  - #{rule.sentence} (#{rule.on})" },
+              ["#{first.level == :searched ? "#{sentence(first.words)}, and not proved" : "Checked at runtime only"}:", *same.map { |rule| "  - #{rule.sentence} (#{rule.on})" },
                *("  The app accepts it, because: #{because}" if because), indented(first.reason.to_s.gsub("\nNext: ", "\nTo raise it: "))].join("\n")
             end
           end
@@ -119,10 +119,20 @@ module Pinky
               return [*("#{unsure}\n" if unsure), "The check failed: #{Levels.counted(found.size, "problem")}, listed above.#{elsewhere(found)}#{some_in_part}", NOT_COMPARED,
                       "Next: correct Problem 1, then run pnk check again.#{after}"].join("\n")
             end
+            passed = "The check passed#{to_look_at}.#{created}#{recorded}#{one_module}"
+            # The module's own rules have their answer: only the comparison with a spec has none.
+            return "#{passed}\n#{unsure}" if unsure && !@verdict.own_no_answer
             # When every rule passes and a file can't be written, they were compared.
             return ["The check has no answer.#{created}", *(NOT_COMPARED unless @verdict.unwritten)].join("\n") if unsure
+            return "#{passed}\n#{strict}" if @verdict.strict_failed?
 
-            "The check passed#{to_look_at}.#{created}#{recorded}#{one_module}"
+            passed
+          end
+
+          # Why --strict fails, when the module's own rules pass (RFC 0016).
+          def strict
+            left = @verdict.conformance.reject(&:complete?)
+            "The check fails with --strict: #{left.map(&:short).join("; ")}. It is listed above.\nNext: #{left.first&.progress&.next_step}"
           end
 
           # A missing file fails nothing, since it hid nothing (RFC 0010).

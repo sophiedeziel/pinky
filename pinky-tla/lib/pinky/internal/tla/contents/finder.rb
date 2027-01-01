@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../connection/expansion"
+
 module Pinky
   module Internal
     module TLA
@@ -15,11 +17,11 @@ module Pinky
           NOT_YET = "it isn't compared with the code yet"
           private_constant :FIXED, :FAIRNESS, :RULES, :COMPARED, :NOT_YET
 
-          def initialize(spec)
+          def initialize(spec, connected: false)
             @spec = spec
             refuse_requirements_left_out
-            refuse_other_specs
             @text = Text.new(spec)
+            refuse_other_specs unless connected
             @fixed = Hash.new.compare_by_identity
             FIXED.each { |name, use| @fixed[fixed(name)] = use }
           end
@@ -27,11 +29,13 @@ module Pinky
           def items
             check_spec
             refuse_actions_in_requirements
-            own = @text.definitions.map { |one| own_uses(one) }
+            own = @text.definitions.map { |one| others.key?(@text.unit(one)) ? [] : own_uses(one) }
             ruled = reached(@text.definitions.zip(own).filter_map { |one, uses| one if uses&.intersect?([*RULES, :postcondition, :start]) })
             assumed = set(@text.reach(@text.modules.flat_map { |unit| unit.assumptions.flat_map { |one| @text.called(one.body, unit) } }))
 
             @text.definitions.each_with_index.map do |one, at|
+              place = others[@text.unit(one)]
+              next other(one, place) if place
               uses = own.fetch(at)
               uses << :of_rule if ruled.key?(one)
               uses << :of_assumption if assumed.key?(one)
@@ -84,12 +88,47 @@ module Pinky
             raise NoAnswer.new("#{name}.tla doesn't use #{name}Requirements.tla, which is beside it, so nothing reads the rules there.", "write INSTANCE #{name}Requirements in #{name}.tla, after its variables.")
           end
 
+          # Connection doesn't follow what the requirements use, so nothing would say how they connect to another module's spec.
           def refuse_other_specs
-            @spec.modules.each_value do |unit|
+            @text.modules.reject { |unit| @text.own?(unit) || others.key?(unit) }.each do |unit|
               other = unit.instances.find { |one| one.of != requirements } or next
-              refuse(unit, other.line, "it uses #{other.of}, and Pinky can't compare a spec that uses another module's with the code yet",
-                     "nothing to change in the spec: this waits for a later version of Pinky.")
+              refuse(unit, other.line, "it uses #{other.of}, and Pinky can't compare requirements that use another module's spec with the code yet",
+                     "use #{other.of} in #{@spec.name}.tla instead, and name there what the requirements need of it.")
             end
+          end
+
+          # The modules of the specs that this one uses, directly or not, and their requirements, each with where it is read: their names can
+          # stand for something else there. Each of those specs is compared with the code by itself.
+          def others
+            @others ||= begin
+              whole = @whole = Connection::Expansion.new(@spec)
+              # escape: an empty hash doesn't say what it will hold.
+              found = Hash.new.compare_by_identity #: Hash[Spec::Unit, Connection::Expansion::Place]
+              places = @text.modules.select { |unit| @text.own?(unit) }.map { |unit| whole.root.with(unit:) }
+              places.each do |place|
+                used = place.unit.instances.select { |one| @spec.modules.key?(one.of) && !(one.of == requirements && @text.own?(place.unit)) }
+                inner = used.map { |one| whole.inside(one, place) }
+                inner += place.unit.extends.filter_map { |name| @spec.modules[name] }.map { |unit| place.with(unit:) } unless @text.own?(place.unit)
+                inner.reject { |one| @text.own?(one.unit) || found.key?(one.unit) }.each do |one|
+                  found[one.unit] = one
+                  places << one
+                end
+              end
+              found
+            end
+          end
+
+          # A definition of another module's spec. What it reads that this spec gives as empty isn't checked here: TLC takes it for an empty
+          # system, in which every rule about it holds (RFC 0016, "Flows"). Connection has refused every branch and every rule here that needs it.
+          def other(definition, place)
+            whole = @whole or raise ArgumentError, "others first"
+            # What a module that the other spec EXTENDS says isn't read here: only an INSTANCE says what its names stand for.
+            # A value, such as a set of ids, is looked at with what uses it.
+            value = definition.parameters.empty? && @text.truth?(definition) == false
+            read = place.instance&.of == place.unit.name && !FIXED.key?(definition.name) && definition.name != "Spec" && shape(definition).empty? && !value
+            missing = read ? whole.missing(whole.of(definition.body, place.with(names: definition.parameters.to_h { |name| [name, whole.number(:taken, name)] }))) : Array.new
+            reason = "it reads #{missing.join(", ")}, which #{@spec.name}.tla gives as empty, so #{@spec.name}.tla doesn't check it" if missing.any?
+            Item.new(unit: place.unit.name, name: definition.name, line: definition.line, meaning: definition.comment, uses: [:other].freeze, marks: Array.new.freeze, reason:)
           end
 
           # They say what must be true, and never how (RFC 0016, "Three layers").
@@ -104,6 +143,7 @@ module Pinky
           end
 
           # Any other Spec hides mistakes: Pinky compares Next, and TLC would play something else (RFC 0016, "Checking a spec").
+          # #445 adds RFC 0030's rule here: fairness only about a step of Next, and no rule that assumes something.
           def check_spec
             found = @text.find(@spec.root, "Spec") or return
             unit = @text.unit(found)

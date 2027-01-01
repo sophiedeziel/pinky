@@ -4,3 +4,7 @@
 *.sqlite3
 .bundle/
 vendor/bundle/
+# The example apps: what their runs write (check-examples.rb makes them anew each time).
+/examples/*/Gemfile.lock
+/examples/*/contracts/
+/examples/*/sig/pinky/

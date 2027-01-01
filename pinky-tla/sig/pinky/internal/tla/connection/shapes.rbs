@@ -20,7 +20,8 @@ module Pinky
           def says?: (Integer number) -> bool
           def take: (String name, Calls::Branch branch) -> String?
           def open?: (Integer set) -> bool
-          def neighbours: (Integer number, Array[String] variables) -> [String?, Array[String]]
+          def neighbours: (Integer number, Array[String] variables) -> [String?, Array[String], Array[String]]
+          def beyond: (Spec::Definition definition) -> Array[Integer]
 
           private
 
@@ -38,6 +39,8 @@ module Pinky
           def change: (Integer effect) -> change?
           def one_record: (Integer pair, Integer every) -> change?
           def written_out: (Integer set, Hash[String, change?] changes) -> Array[String]
+          def exported?: (Spec::Expression condition) -> bool
+          def all_of: (Spec::Expression expression) -> Array[Spec::Expression]
           def record_set?: (Integer number) -> bool
           def about?: (Integer condition, Array[change] used) -> bool
           def only?: (Integer condition, Integer new) -> bool

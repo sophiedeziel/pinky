@@ -6,363 +6,286 @@ require "timeout"
 require "pinky"
 require "pinky/internal/proof"
 
-# Stopping a walk when its time is out (#220). The code of each test goes on until it is stopped, so none depends on how
-# fast the machine is. LevelsInTimeTest has the crash itself.
+# A call with a time limit runs in a child process of its own (#398), and Ctrl-C stops a walk in this one (#312, #220).
 class TimeLimitTest < Minitest::Test
   include Pinky::Internal::Prover
 
   SECONDS = 0.05
+  LIB = File.expand_path("../../lib", __dir__)
 
-  # Until the code is reached: on a busy machine the time may run out before the walk starts.
-  def stopped(&code)
-    reached = false
-    answer = :none
-    Timeout.timeout(60) do
-      until reached
-        limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + SECONDS)
-        answer = limit.run do
-          Exploration.paths(:a) do |a|
-            reached = true
-            code.call(a)
-          end
-        end
-      end
-    end
-    answer
-  end
-
-  # Watch stops code that waits after this time, instead of its own 5 seconds.
-  def with_longest_wait(seconds)
-    usual = Watch.send(:remove_const, :LONGEST_WAIT)
-    Watch.const_set(:LONGEST_WAIT, seconds)
-    yield
-  ensure
-    Watch.send(:remove_const, :LONGEST_WAIT)
-    Watch.const_set(:LONGEST_WAIT, usual)
-  end
-
-  # Waits, as code does for a thread that ended. Only so long, since Timeout can't stop a walk.
-  def wait_for_nothing
-    from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    Thread.pass while Process.clock_gettime(Process::CLOCK_MONOTONIC) - from < 30
-    @waited_out = true
-  end
-
+  def limit(seconds = SECONDS) = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds)
   def hooks_on = ObjectSpace.each_object(TracePoint).count(&:enabled?)
 
-  # A stand-in for the app's code that rescues what stops it.
-  def rescuing
-    loop { nil }
-  rescue Interrupt
-    yield
+  # Every child was reaped: none runs, and none is a zombie.
+  def assert_no_child
+    assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
   end
 
-  def test_no_hook_is_on_after_the_time_ran_out
-    { "a loop" => ->(_) { nil while true },
-      "a sleep" => ->(_) { sleep },
-      "errors" => ->(_) { loop { Integer("x") rescue nil } },
-      "calls to C" => ->(_) { loop { [2, 1].sort } } }.each do |kind, code|
-      assert_nil stopped(&code), kind
-      assert_equal 0, hooks_on, kind
+  # What a Ruby of its own wrote and how it ended, with nil for one that was still running after `longest` seconds, and was
+  # killed: a time limit that never ends the code must fail a test, and not hang the tests.
+  def ruby(code, longest: 60)
+    Open3.popen3(RbConfig.ruby, "-W0", "-I", LIB, "-e", code, pgroup: true) do |input, out, err, running|
+      input.close
+      said = [Thread.new { out.read }, Thread.new { err.read }]
+      ended = running.join(longest)
+      Process.kill(:KILL, -running.pid) unless ended
+      [*said.map(&:value), (running.value if ended)]
     end
   end
 
   def test_an_answer_in_time_is_given_and_leaves_no_hook_on
-    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600)
-
-    assert_equal [:some], limit.run { Exploration.paths(:a) { :some } }.map { |path| path.outcome.value }
+    assert_equal [:some], limit(600).run { Exploration.paths(:a) { :some } }.map { |path| path.outcome.value }
     assert_equal 0, hooks_on
-    assert_nil TimeLimit.here
+    assert_no_child
   end
 
-  def test_what_the_code_answers_after_it_rescued_the_stop_is_dropped
-    rescued = false
+  # The heart of #398: the parent never runs the code, so nothing that it changes in memory reaches what comes after.
+  def test_what_the_code_changes_stays_in_its_child
+    $changed = false
+    kept = {}
 
-    # Again when the stop came before the code could rescue it.
-    assert_nil(stopped { rescuing { rescued = true } }) until rescued
+    assert_equal :done, limit(600).run { ($changed = true) && (kept[:off] = true) && :done }
+    refute $changed
+    assert_empty kept
+  ensure
+    $changed = nil
   end
 
-  # The hooks are on again by then: only Watch stops code that waits.
-  def test_code_that_rescues_the_stop_and_then_waits_is_stopped
-    rescued = false
-
-    with_longest_wait(0.2) { assert_nil(stopped { rescuing { (rescued = true) && wait_for_nothing } }) until rescued }
-    refute @waited_out
-    assert_equal 0, hooks_on
-  end
-
-  # While the hooks are off, nothing would keep the check from ending here, or from going on twice. So these wait until they are
-  # on, and Watch stops the walk.
-  def test_nothing_ends_or_doubles_the_check_while_the_hooks_are_off
-    ends = { "exit!" => "exit!(0)", "Process.exit!" => "Process.exit!(0)", "exec" => "exec('true')", "fork" => "fork",
-             "Process.fork" => "Process.fork", "_fork" => "Process._fork", "popen" => "IO.popen('-')",
-             "exit! in a fiber with its own storage" => "Fiber.new(storage: {}) { exit!(0) }.resume",
-             "fork in a fiber with its own storage" => "Fiber.new(storage: {}) { fork }.resume" }
-    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
+  # In a Ruby of its own: a limit that didn't end the code would hang the tests, or end them.
+  def test_code_that_doesnt_end_in_time_gives_no_answer_and_leaves_no_child
+    kinds = {
+      "a loop" => "nil while true",
+      "a sleep" => "sleep",
+      "a loop that rescues every error" => "loop { begin; nil while true; rescue Exception; nil; end }",
+      "the stop held back" => "Thread.handle_interrupt(Object => :never) { nil while true }",
+      "a long cleanup" => "begin; nil while true; ensure; sleep 30; end",
+      "a walk" => "Exploration.paths(:a) { nil while true }",
+      "a walk that raises and rescues" => "Exploration.paths(:a) { loop { raise ArgumentError rescue nil } }"
+    }
+    out, err, status = ruby(<<~RUBY)
       require "pinky/internal/proof"
       include Pinky::Internal::Prover
-      # The code holds the stop back, so it runs on while the hooks are off. They stay off until it waits for them.
-      TimeLimit.prepend(Module.new do
-        private
-
-        def wait = super { yield && $done || ($trying && @code.stop?) }
-      end)
-      { #{ends.map { |name, code| "#{name.inspect} => -> { #{code} }" }.join(", ")} }.each do |name, code|
-        said = nil
-        until said
-          $trying = $done = false
-          TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + #{SECONDS}).run do
-            Exploration.paths(:a) do
-              limit = TimeLimit.here
-              Thread.handle_interrupt(Interrupt => :never) do
-                nil until limit.instance_variable_get(:@late) && limit.instance_variable_get(:@hooks).none?(&:enabled?)
-                $trying = true
-                code.call
-                said = "went on"
-              rescue Exception => e
-                said = e.class.name
-              ensure
-                $done = true
-              end
-            end
-          end
-          $done = true
-        end
-        puts "\#{name}: \#{said}"
+      { #{kinds.map { |kind, code| "#{kind.inspect} => -> { #{code} }" }.join(", ")} }.each do |kind, code|
+        from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        answer = TimeLimit.new(from + 0.2).run(&code)
+        took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - from
+        child = begin; Process.wait(-1, Process::WNOHANG); "a child"; rescue Errno::ECHILD; "no child"; end
+        puts "\#{kind}: \#{answer.inspect}, \#{took < 5 ? "in time" : "late"}, \#{child}, \#{ObjectSpace.each_object(TracePoint).count(&:enabled?)} hooks"
       end
     RUBY
 
-    assert status.success?, err
-    assert_equal ends.keys.map { |name| "#{name}: #{Walk::Stopped}" }, out.lines(chomp: true)
+    assert status&.success?, err
+    assert_equal kinds.keys.map { |kind| "#{kind}: nil, in time, no child, 0 hooks" }, out.lines(chomp: true)
   end
 
-  # The stop waits for the hooks as it arrives, so Watch sees the first thing that the code does then, whatever it is.
-  def test_the_hooks_are_on_again_before_the_code_can_do_anything_after_the_stop
-    ended = Thread.new { nil }.tap(&:join)
-    { "exit!" => -> { exit!(0) }, "fork" => -> { fork }, "a new thread" => -> { Thread.new { sleep } },
-      "Queue#pop" => -> { Queue.new.pop }, "join" => -> { ended.join } }.each do |kind, code|
-      after = nil
-      until after
-        stopped do
+  def test_an_error_of_the_code_is_raised_here
+    error = assert_raises(ArgumentError) { limit(600).run { raise ArgumentError, "no" } }
+    assert_equal "no", error.message
+    # One that Marshal can't write is told by its class and message.
+    unwritable = Class.new(StandardError)
+    error = assert_raises(RuntimeError) { limit(600).run { raise unwritable, "odd" } }
+    assert_match(/: odd\z/, error.message)
+  end
+
+  # A `return`, `break` or `throw` ends the child there: the parent's own code after it must not run in the child.
+  def test_a_jump_out_of_the_block_gives_no_answer
+    assert_nil(catch(:out) { limit(600).run { throw :out, :jumped } })
+    assert_equal :after, jumped_out
+    assert_no_child
+  end
+
+  def jumped_out
+    limit(600).run { return :jumped }
+    :after
+  end
+
+  # A child has a Z3 of its own: one that wrote to the parent's would mix up its answers.
+  def test_a_child_asks_a_z3_of_its_own
+    Solver.open do |solver|
+      ours = solver.send(:z3).pid
+
+      refute_equal ours, limit(600).run { solver.send(:z3).pid }
+      assert_equal ours, solver.send(:z3).pid
+    end
+  end
+
+  # The app's code writes on the same output as the child, so the answer comes on a pipe of Pinky's own.
+  def test_what_the_code_writes_on_its_output_is_no_answer
+    out, err, status = ruby(<<~RUBY)
+      require "pinky/internal/proof"
+      p Pinky::Internal::Prover::TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run {
+        $stdout.write(Marshal.dump([:returned, :fake])); $stdout.flush; :real
+      }
+    RUBY
+
+    assert status&.success?, err
+    assert out.b.end_with?("fake:real\n"), out.inspect
+  end
+
+  # Proof::Ending refuses `fork` to the app's code, also in the child, and lets Pinky's own through (#319).
+  def test_the_apps_fork_is_still_refused_in_the_child
+    answer = Pinky::Internal::Proof::Ending.refused do
+      limit(600).run do
+        fork
+        :forked
+      rescue SystemExit => e
+        e.message
+      end
+    end
+
+    assert_equal "fork", answer
+    assert_no_child
+  end
+
+  # The child of a parent that was ended with SIGKILL, which no `ensure` hears, ends too: no orphan runs on.
+  def test_the_child_ends_when_its_parent_is_killed
+    out, err, status = ruby(<<~RUBY)
+      require "pinky/internal/proof"
+      reader, writer = IO.pipe
+      parent = fork do
+        reader.close
+        Pinky::Internal::Prover::TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run do
+          writer.puts(Process.pid)
+          writer.close
           nil while true
-        ensure
-          begin
-            code.call
-            after = "went on"
-          rescue Walk::Stopped => e
-            after = e.class
-          end
         end
       end
+      writer.close
+      child = Integer(reader.gets)
+      Process.kill(:KILL, parent)
+      Process.wait(parent)
+      gone = 100.times.any? do
+        sleep 0.05
+        Process.kill(0, child)
+        false
+      rescue Errno::ESRCH
+        true
+      end
+      puts gone ? "gone" : "still running"
+      Process.kill(:KILL, child) unless gone
+    RUBY
 
-      assert_equal Walk::Stopped, after, kind
+    assert status&.success?, err
+    assert_equal "gone\n", out
+  end
+
+  # Ctrl-C reaches pnk, which waits for the child: the child is ended and reaped, and the stop goes on to pnk.
+  def test_ctrl_c_ends_and_reaps_the_child
+    out, err, status = ruby(<<~RUBY)
+      require "pinky/internal/proof"
+      limit = Pinky::Internal::Prover::TimeLimit
+      trap("INT") { limit.interrupt }
+      Thread.new { sleep 0.5; Process.kill(:INT, Process.pid) }
+      begin
+        limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run { nil while true }
+        puts "went on"
+      rescue Interrupt => e
+        puts e.message
+      end
+      puts(begin; Process.wait(-1, Process::WNOHANG); "a child is left"; rescue Errno::ECHILD; "no child is left"; end)
+      puts limit.interrupted?
+    RUBY
+
+    assert status&.success?, err
+    assert_equal "interrupted\nno child is left\ntrue\n", out
+  end
+
+  # Without fork, as on Windows and JRuby, the check ends at once with no answer, and names the code (decision 2a of #398).
+  def test_without_fork_the_check_ends_with_no_answer_when_the_time_runs_out
+    out, err, status = ruby(<<~RUBY)
+      Process.singleton_class.send(:undef_method, :fork)
+      require "pinky/internal/proof"
+      limit = Pinky::Internal::Prover::TimeLimit
+      $changed = false
+      p limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run { ($changed = true) && :quick }
+      $stdout.flush
+      Pinky::Internal::Proof::Ending.refused do
+        limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.2).run { nil while true }
+      end
+      puts "went on"
+    RUBY
+
+    assert_equal 2, status&.exitstatus, err
+    assert_equal ":quick\n", out
+    assert_match(/\ANo answer: the app's code at -e:\d+:in .* ran out of time, and this Ruby has no fork.*\nNext: /m, err)
+  end
+
+  # A busy machine may let the time run out before the timer starts: it still ends the check, and doesn't wait for ever.
+  def test_without_fork_a_time_that_ran_out_before_the_timer_started_still_ends_the_check
+    _, err, status = ruby(<<~RUBY)
+      Process.singleton_class.send(:undef_method, :fork)
+      require "pinky/internal/proof"
+      limit = Pinky::Internal::Prover::TimeLimit
+      limit.prepend(Module.new { private def here(&) = sleep(0.05) && super })
+      limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01).run { nil while true }
+    RUBY
+
+    assert_equal 2, status&.exitstatus, err
+  end
+
+  # Ctrl-C stops a walk in this process from another thread, as `interrupt` does, once its code is reached. What the code says
+  # after that, or :stopped.
+  def interrupted(&code)
+    reached = false
+    stopper = Thread.new do
+      Thread.pass until reached
+      TimeLimit.listening.__send__(:stop)
+    end
+    Exploration.paths(:a) do |a|
+      reached = true
+      code.call(a)
+    end
+    :went_on
+  rescue Interrupt
+    :stopped
+  ensure
+    stopper&.join
+  end
+
+  def test_no_hook_is_on_after_ctrl_c_stopped_a_walk
+    { "a loop" => ->(_) { nil while true },
+      "a sleep" => ->(_) { sleep },
+      "errors" => ->(_) { loop { Integer("x") rescue nil } },
+      "calls to C" => ->(_) { loop { [2, 1].sort } } }.each do |kind, code|
+      assert_equal :stopped, interrupted(&code), kind
       assert_equal 0, hooks_on, kind
     end
   end
 
-  # The app's own handler of a signal, which can take no lock.
-  def test_a_signal_handler_can_still_end_the_program
-    _, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
-      require "pinky/internal/proof"
-      trap("USR1") { exit!(7) }
-      Pinky::Internal::Prover::TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run do
-        Process.kill(:USR1, Process.pid)
-        sleep
-      end
-    RUBY
-
-    assert_equal 7, status.exitstatus, err
-  end
-
-  # The timer doesn't know of hooks that are still going on, and leaves them on.
-  def test_no_walk_starts_when_the_time_ran_out_while_its_hooks_went_on
-    walked = false
-    limit = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + SECONDS)
-    late = -> { limit.instance_variable_get(:@late) }
-
-    assert_nil(limit.run do
-      TimeLimit.held do
-        sleep 0.001 until late.call
-        TimeLimit.hearing([]) { walked = true }
-      end
-    end)
-    refute walked
-  end
-
-  # Else the code could go into another one between the timer's last look and the stop.
-  def test_every_hook_is_off_when_the_timer_looks_whether_the_code_is_in_one
+  # Else the code could go into another one between the last look and the stop.
+  def test_every_hook_is_off_when_the_stop_looks_whether_the_code_is_in_one
     on = []
     looked = Watch.method(:hearing?)
     count = -> { on << hooks_on }
     Watch.define_singleton_method(:hearing?) { |thread| count.call && looked.call(thread) }
-    stopped { nil while true }
+    interrupted { nil while true }
 
     assert_equal [0], on.uniq
   ensure
     Watch.define_singleton_method(:hearing?, looked)
   end
 
-  # The hooks on one method count too: inside an error's own `backtrace`, which Ruby asks for as it raises, a stop that lands
-  # in one ends Ruby as well.
-  def test_no_stop_lands_in_a_hook_on_one_method
-    out, err, status = Open3.capture3(RbConfig.ruby, "-W0", "-I", File.expand_path("../../lib", __dir__), "-e", <<~RUBY)
+  # Once the person stopped the check, no walk starts.
+  def test_no_walk_starts_once_the_check_was_interrupted
+    TimeLimit.instance_variable_set(:@interrupted, true)
+    walked = false
+
+    assert_raises(Interrupt) { TimeLimit.hearing([]) { walked = true } }
+    refute walked
+  ensure
+    TimeLimit.instance_variable_set(:@interrupted, false)
+  end
+
+  # The app's own handler of a signal, which can take no lock.
+  def test_a_signal_handler_can_still_end_the_program
+    _, err, status = ruby(<<~RUBY)
       require "pinky/internal/proof"
-      include Pinky::Internal::Prover
-      $looks = 0
-      $reached = false
-      $landed = "no stop landed in the hook"
-      Watch.singleton_class.prepend(Module.new { def hearing?(...) = super.tap { $looks += 1 } })
-      # Holds the code in the hook until the timer has looked for it twice.
-      Watch::OneMethod.prepend(Module.new do
-        def method_id
-          sleep 0.001 until $looks >= 2 if $reached
-          super
-        rescue Interrupt
-          $landed = "a stop landed in the hook"
-          raise
-        end
-      end)
-      Watch.prepend(Module.new { private def called(event, *) = (event.method_id if event.is_a?(Watch::OneMethod)) })
-      mine = Class.new(StandardError) { define_method(:backtrace) { ($reached = true) && Queue.new([1]).pop && super() } }
-      until $reached
-        TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + #{SECONDS}).run do
-          Exploration.paths(:a) { loop { raise mine rescue nil } }
-        end
-      end
-      puts $landed
+      trap("USR1") { exit!(7) }
+      Process.kill(:USR1, Process.pid)
+      sleep
     RUBY
 
-    assert status.success?, err
-    assert_equal "no stop landed in the hook\n", out
-  end
-
-  def limit(seconds = SECONDS) = TimeLimit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds)
-
-  def test_a_stop_after_a_walk_has_ended_leaves_its_hooks_off
-    walked = false
-    until walked
-      limit.run do
-        Exploration.paths(:a) { true }
-        walked = true
-        nil while true
-      end
-    end
-
-    assert_equal 0, hooks_on
-  end
-
-  def test_no_stop_arrives_while_the_hooks_of_a_walk_go_on
-    held = false
-    one = limit
-    slow = Module.new do
-      define_method(:with) do |hooks, &walks|
-        super(hooks) do
-          sleep 0.001 until Thread.current.pending_interrupt?
-          held = true
-          walks.call
-        end
-      end
-    end
-    Watch.prepend(slow)
-
-    assert_nil(one.run { Exploration.paths(:a) { true } })
-    assert held
-  ensure
-    slow.remove_method(:with)
-  end
-
-  # Nobody can see from outside what holds the stop back: a fiber has only its own frames, and one that yielded leaves none.
-  def test_the_hooks_go_on_when_the_code_holds_the_stop_back
-    never = ->(&code) { Thread.handle_interrupt(Interrupt => :never, &code) }
-    { "no fiber" => ->(code) { never.call { code.call } },
-      "a fiber" => ->(code) { never.call { Fiber.new(&code).resume } },
-      "an enumerator" => ->(code) { never.call { Enumerator.new { |all| all << code.call }.next } },
-      "a fiber that yielded" => ->(code) { Fiber.new { never.call { Fiber.yield } }.resume && nil || code.call },
-      "a fiber in a fiber, that yielded" => ->(code) { Fiber.new { Fiber.new { never.call { Fiber.yield } }.resume }.resume && nil || code.call },
-      "an enumerator that yielded" => ->(code) { Enumerator.new { |all| never.call { all << 1 } }.next && code.call } }.each do |kind, inside|
-      on = nil
-      while on.nil?
-        stopped do
-          hooks = TimeLimit.here.instance_variable_get(:@hooks)
-          inside.call(lambda do
-            nil until Thread.pending_interrupt?
-            from = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            nil until (on = hooks.all?(&:enabled?)) || Process.clock_gettime(Process::CLOCK_MONOTONIC) - from > 20
-          end)
-        end
-      end
-
-      assert on, kind
-      assert_equal 0, hooks_on, kind
-    end
-  end
-
-  # The time between two stops, instead of a second.
-  def with_stops_every(seconds)
-    usual = TimeLimit.send(:remove_const, :AGAIN)
-    TimeLimit.const_set(:AGAIN, seconds)
-    yield
-  ensure
-    TimeLimit.send(:remove_const, :AGAIN)
-    TimeLimit.const_set(:AGAIN, usual)
-  end
-
-  # Long enough for a cleanup of a few seconds, which a second stop would cut short.
-  def test_the_second_stop_comes_10_seconds_after_the_first
-    assert_in_delta 10.0, TimeLimit.const_get(:AGAIN)
-  end
-
-  def test_code_that_goes_on_after_a_stop_is_stopped_again
-    rescued = 0
-    with_stops_every(0.05) do
-      assert_nil(stopped { rescuing { (rescued += 1) && rescuing { (rescued += 1) && loop { nil } } } }) until rescued >= 2
-    end
-
-    assert_equal 0, hooks_on
-  end
-
-  # Else they would all arrive, one after the other, in the cleanup of the code.
-  def test_no_second_stop_is_sent_while_the_first_has_not_arrived
-    sent = 0
-    held = false
-    with_stops_every(0.01) do
-      until held
-        sent = 0
-        one = limit
-        one.define_singleton_method(:stop) { (sent += 1) && super() }
-        one.run do
-          Thread.handle_interrupt(Interrupt => :never) do
-            sleep 0.001 until Thread.pending_interrupt?
-            sleep 0.3
-            held = true
-          end
-        end
-      end
-    end
-
-    assert_equal 1, sent
-  end
-
-  # A timer that is still at work could stop what comes after, or turn hooks on there.
-  def test_the_timer_has_ended_when_the_limit_has
-    ended = false
-    one = limit
-    one.define_singleton_method(:stop) do
-      super()
-      sleep # Until it is ended.
-    ensure
-      sleep 0.3
-      ended = true
-    end
-    one.run { sleep }
-
-    assert ended
-  end
-
-  def test_a_limit_inside_another_leaves_the_outer_one_known
-    outer = limit(600)
-
-    assert_same(outer, outer.run { limit(600).run { nil } || TimeLimit.here })
+    assert_equal 7, status&.exitstatus, err
   end
 
   def test_a_thread_error_of_the_block_doesnt_run_it_again
@@ -370,14 +293,5 @@ class TimeLimitTest < Minitest::Test
 
     assert_raises(ThreadError) { TimeLimit.with_hooks_on { (runs += 1) && raise(ThreadError) } }
     assert_equal 1, runs
-  end
-
-  # The code holds the stop back itself, so it never arrives in there. The timer must not wait for it for ever: the hooks go
-  # on again, and Watch stops the code where it waits.
-  def test_code_that_holds_the_stop_back_is_still_stopped_where_it_waits
-    with_longest_wait(0.2) { assert_nil(stopped { Thread.handle_interrupt(Interrupt => :never) { wait_for_nothing } }) }
-    refute @waited_out
-    assert_equal 0, hooks_on
-    refute(Thread.list.any? { |thread| thread != Thread.current && thread.backtrace.to_a.any? { |line| line.include?("time_limit.rb") } })
   end
 end

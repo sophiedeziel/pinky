@@ -1,6 +1,7 @@
 # The settings in `pinky.yml`
 
-`pinky.yml` says how far the search of [`pnk check`](pnk.md#pnk-check-module) goes. It sits beside `app.rb`. The file is
+`pinky.yml` says how far the search of [`pnk check`](pnk.md#pnk-check-module) goes, and what
+[`pnk diff BASE --ratchet`](pnk.md#pnk-diff-base---ratchet) lets go backwards. It sits beside `app.rb`. The file is
 optional, and so is every line in it. Most apps don't need one: [Choose the bounds of the
 search](../how-to/choose-the-bounds.md) says when you do.
 
@@ -16,7 +17,8 @@ search:
 
 ## Keys
 
-`search:` is the only key at the top. These go under it, for every module, or under a module's name:
+`search:`, [`ratchet:`](#ratchet) and [`defining:`](#defining) are the keys at the top. These go under `search:`, for
+every module, or under a module's name:
 
 | Key | What it sets | Default | Takes |
 |---|---|---|---|
@@ -80,9 +82,77 @@ aggregate in the run, and ids that name none.
 - `search:`, `modules:` or a module's name with nothing under it changes nothing.
 - `steps:`, `per_kind:`, `states:`, `inputs:` or `values:` without a value is a mistake. To go back to the default, remove the line.
 
+## `ratchet:`
+
+What may go backwards in a module, each with its reason. [`pnk diff BASE --ratchet`](pnk.md#pnk-diff-base---ratchet)
+fails on anything else that goes backwards.
+
+```yaml
+ratchet:
+  Passes:
+    retire:
+      - { rule: "a pass never has fewer than zero rides left", of: Pass, because: "the bank counts the rides now" }
+    lower:
+      - { rule: "every ride is paid", of: UseRides, to: searched, because: "the fare table replaces the fixed fare" }
+    search: { steps: 4, because: "the fifth step takes ten minutes" }
+    tried_values:
+      - { input: use_rides.rides, lose: [9, 10], because: "nobody uses more than 8 rides at once" }
+      - { input: issue.rides, keep: [9, 10], because: "a book of 10 rides still sells" }
+```
+
+| Key | What it lets go | Takes |
+|---|---|---|
+| `retire:` | A rule that is gone, or whose sentence changed | A list of `rule:` (its sentence), `of:` (what declares it) and `because:` |
+| `lower:` | A rule's level, down to `to:` and no lower | The same, with `to:`: `proved`, `searched` or `runtime` |
+| `search:` | A lower bound, down to the number given. `steps:` also covers fewer steps covered. `inputs:` also lets a call that goes over it be [searched in part](pnk.md#a-call-searched-in-part) | `steps:`, `per_kind:`, `states:`, `inputs:`, `values: field_limits`, and `because:` |
+| `tried_values:` | With `lose:`, values of an input that the search no longer tries, and that `pnk check` no longer remembers. With `keep:`, nothing: the search goes on trying those values | A list of `input:` (the call and its input, as `pnk diff` prints them), `lose:` or `keep:` (whole numbers) and `because:` |
+
+- **Write the names as `pnk diff` prints them:** `of: Pass`, and `input: use_rides.rides`.
+- **Write an entry in a change of its own,** which a person approves, before the change that uses it. A change that
+  touches `pinky.yml` and the code is refused.
+- **A new entry has to fit exactly one rule, or one input, of `BASE`.** Two aggregates with the same sentence need one
+  entry each.
+- **An entry works once.** While it is there, a change that brings back what it let go fails. Delete it when `pnk diff
+  --ratchet` says that its work is done.
+- **`because:` is required,** and can't be empty.
+- **Commit `pinky.yml`.** `pnk diff BASE --ratchet` refuses one that Git ignores, or is told to take as unchanged: its
+  entries would count on your machine, and in no commit.
+- **`lose:` also lets `pnk check` forget a value** that it remembered because a limit no longer allowed it.
+- **`keep:` gives a value back to its input:** the search tries it beside the values that the limits give, as long as
+  the limits allow it. It lets nothing go, so it stays, and its work is never done. It names a call that anyone may call,
+  and a whole-number input of it, else `pnk check` stops with exit code 2.
+- **A kept value counts as tried only when the search tries it.** When a call has more inputs than `inputs:`, the search
+  tries some of them (the chosen inputs), and a kept value may be in none. `pnk diff BASE --ratchet` then says to raise
+  `inputs:`.
+- **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, and `retire:` of what a spec
+  declares (`action:`, `field:`, `status:`, `code:`). Each stops the command
+  with exit code 2, so that it never seems to work.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
+
+## `defining:`
+
+Who approves a change to what is checked, and which more files count as such.
+
+```yaml
+defining:
+  approvers: ["Marie, who runs the ferries"]
+  protected: ["script/land"]
+```
+
+- **`approvers:`** are named when `pnk diff BASE --ratchet` finds a defining change. Pinky doesn't check that they
+  approved it: the app's own process does.
+- **`protected:`** are paths from the app's folder, files or folders, that count as `pinky.yml` does. `spec/`, the
+  `Gemfile` and its lock, the `Rakefile`, `bin/` and `.github/` always do, in the app's folder and at the top of the
+  repository. A path outside the app's folder starts with `../`, such as `../../script/land`.
+- **Both are read from `BASE`,** so a change can't take itself off the list.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+
 ## Who reads it
 
-`pnk check`, `pnk explain` and `pnk export tla` read the `pinky.yml` of the current folder. `pnk console` and the app itself
+`pnk check`, `pnk explain` and `pnk export tla` read the `pinky.yml` of the current folder. `pnk diff BASE --ratchet` reads
+`ratchet:` and `defining:`, in the folder and in `BASE`. `pnk console` and the app itself
 don't. No option and no environment variable changes a setting. A file named `pinky.yaml` stops these commands, since its
 settings would seem to be used. A file with any other name isn't read, and nothing says so.
 

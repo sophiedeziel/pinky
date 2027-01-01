@@ -12,6 +12,7 @@ module Pinky
 
         PROGRAM: String
         OPTIONS: Array[String]
+        COVERAGE: Array[String]
         BROKEN: Hash[Integer, Symbol]
         NO_ERROR: Integer
         COUNTS: Integer
@@ -27,7 +28,8 @@ module Pinky
         @tools: Tools
 
         def initialize: (Java java, ?tools: Tools) -> void
-        def check: (String spec, config: String, timeout: Integer | Float) -> Result
+        def check: (String spec, config: String, timeout: Integer | Float, ?coverage: bool) -> Result
+        def self.states: (Messages messages) -> Integer?
 
         private
 

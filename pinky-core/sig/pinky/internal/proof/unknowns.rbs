@@ -22,7 +22,7 @@ module Pinky
         def same_as: (Aggregate state, Array[Id] ids) -> Prover::Term::Application
         def in?: (Hash[Symbol, Integer] model, Aggregate state, Array[Id] ids) -> bool
         def unmade?: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> bool
-        def other_texts: (values values) -> Array[Prover::Term::Application]
+        def other_texts: (values values) -> Hash[Symbol, Prover::Term::Application]
         def short: (?Integer longest) -> Array[Prover::term]
         def unreal: (Hash[Symbol, Integer] model, Array[Prover::term] conditions) -> Prover::Term::Application?
 

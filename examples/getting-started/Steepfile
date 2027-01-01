@@ -1,0 +1,24 @@
+# frozen_string_literal: true
+
+# For Steep, which finds mistakes such as a mistyped name before the code runs. It is optional: Pinky never needs it.
+#
+# 1. Add this line to the Gemfile, then run bundle install:
+#
+#   gem "steep", require: false
+#
+# 2. Check the app. A check that passes also writes the signatures of what the app declares, in sig/pinky/. Run it again
+#    after each change to a declaration, before Steep.
+#
+#   bundle exec pnk check
+#
+# 3. Look for mistakes:
+#
+#   bundle exec steep check
+#
+# If you write methods of your own, describe them in your own files in sig/. Pinky never touches those.
+target :app do
+  signature "sig"
+  check "app.rb", "app"
+  library "pinky-core"
+  configure_code_diagnostics(Steep::Diagnostic::Ruby.strict)
+end

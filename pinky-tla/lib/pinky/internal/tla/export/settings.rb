@@ -27,7 +27,8 @@ module Pinky
           private_constant :RULES, :CONSTANTS, :OTHERS, :ITS_OWN, :SINGLE, :WORD, :SPACE, :LINE
 
           # The line of each rule about a state by its name, each Given by its name, and what else says what is checked there, such as "PROPERTY Up".
-          attr_reader :file, :rules, :others, :given
+          # `said` has each line of OTHERS as it is, with the export's own: its keyword, a name, and the line.
+          attr_reader :file, :rules, :others, :given, :said
 
           def initialize(file, text)
             @file = file
@@ -35,16 +36,21 @@ module Pinky
             @rules = {}
             @others = []
             @given = {}
+            @said = []
             read until @tokens.empty?
           end
 
           private
 
           def read
-            keyword = @tokens.shift.to_a.first.to_s
+            keyword, line = @tokens.shift.to_a
+            keyword = keyword.to_s
             if CONSTANTS.include?(keyword) then assign while name?
             elsif RULES.include?(keyword) then rule while name?
-            elsif OTHERS.include?(keyword) then @others |= names(SINGLE.include?(keyword) ? 1 : nil).map { |name| "#{keyword} #{name}" } - ITS_OWN
+            elsif OTHERS.include?(keyword)
+              found = names(SINGLE.include?(keyword) ? 1 : nil)
+              @said.concat(found.empty? ? [[keyword, "", line.to_i]] : found.map { |name| [keyword, name, line.to_i] })
+              @others |= found.map { |name| "#{keyword} #{name}" } - ITS_OWN
             else unread(keyword)
             end
           end

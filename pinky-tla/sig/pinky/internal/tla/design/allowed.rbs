@@ -1,0 +1,66 @@
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        class Allowed
+          RULES: Array[Symbol]
+          START: Array[Array[String]]
+          WHOLE: Array[Array[String]]
+          PROPERTIES: Array[String]
+
+          class Untried < Data
+            attr_reader name: String
+            attr_reader of: String?
+            attr_reader given: Integer
+            attr_reader own: Integer
+
+            def self.new: (name: String, of: String?, given: Integer, own: Integer) -> instance
+            def to_s: () -> String
+
+            private
+
+            def shown: (Integer number) -> String
+          end
+
+          @spec: Spec
+          @settings: Export::Settings
+          @items: Array[Contents::Item]
+          @untried: Array[Untried]
+
+          attr_reader untried: Array[Untried]
+
+          def initialize: (Spec spec, Contents contents, Export::Settings settings) -> void
+          def check: () -> void
+          def eventually: () -> Array[String]
+          def constraint: () -> String?
+          def bound: () -> Integer?
+          def unbounded: (Array[String] rules) -> String
+          def checked: (Array[String] invariants, next_action: String) -> String
+          def deadlock?: () -> bool
+          def own_rules: () -> Array[String]
+
+          private
+
+          def file: () -> String
+          def refuse: (Integer line, String problem, String next_step) -> bot
+          def check_start: () -> void
+          def check_said: (String keyword, String name, Integer line) -> void
+          def check_constraint: (String name, Integer line) -> void
+          def check_rule: (String name, Integer line) -> void
+          def check_given: (Export::Settings::Given given) -> void
+          def check_constant: (Export::Settings::Given given) -> void
+          def number_given: (Export::Settings::Given given) -> Integer?
+          def value?: (String name) -> bool
+          def number: (Spec::Expression body, String unit) -> Integer?
+          def check_listed: () -> void
+          def listed: () -> Array[String]
+          def uses: (String name) -> Array[Symbol]
+          def config: (bound: bool, invariants: Array[String], properties: Array[String], ?start: Array[[String, String, Integer]]?) -> String
+          def written: (Export::Settings::Given given) -> String
+          # escape: a value of a .cfg is a number, a text, a name, or a set, which can hold sets.
+          def value: (untyped value) -> String
+        end
+      end
+    end
+  end
+end
