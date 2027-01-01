@@ -85,6 +85,7 @@ module Pinky
           def check_branch: (Spec::Expression branch) -> void
           def around: (Spec::Expression expression, Symbol quantifier, locals locals) { (locals) -> String } -> String
           def arguments: (Spec::Expression call, Printer::Scope scope, locals locals) -> String
+          def applied: (String name, Spec::Expression call, Printer::Scope scope, locals locals) -> String
           def lets: (Array[Spec::Expression] found, Printer::Scope scope, locals locals, ?Symbol quantifier) { (locals) -> String } -> String
           def helper: (Found found, ?Symbol quantifier) { (locals) -> String } -> String
           def let_definitions: (Array[Spec::Expression] around) -> Array[Spec::Definition]

@@ -158,7 +158,7 @@ module Pinky
             refuse_hidden(found)
             refusals(found).each do |helper, condition|
               name = fresh("refusal")
-              add("#{name} == #{around(branch, :exists, {}) { |locals| "#{helper}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              add("#{name} == #{around(branch, :exists, {}) { |locals| applied(helper, inner, Printer::ROOT, locals) }}")
               @probes << [condition, name]
             end
             parts(branch, inner, found)
@@ -177,6 +177,9 @@ module Pinky
           end
 
           def arguments(call, scope, locals) = call.parts.map { |part| write(part, scope, locals) }.join(", ")
+
+          # A definition of the checks, given the values of a call. One without parameters takes none.
+          def applied(name, call, scope, locals) = call.parts.empty? ? name : "#{name}(#{arguments(call, scope, locals)})"
 
           # LET … IN, with the text of the block inside.
           def lets(found, scope, locals, quantifier = :all, &inner)
@@ -252,7 +255,7 @@ module Pinky
                 inside = callee ? refusals(callee) : [] #: Array[refusal] # escape: Steep has to be told what an empty list is for.
                 if inside.any?
                   inside.each do |inner, condition|
-                    all << [helper(found, :exists) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(call, found.scope, locals)})"]) }, condition]
+                    all << [helper(found, :exists) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{applied(inner, call, found.scope, locals)}"]) }, condition]
                   end
                 elsif atom.form == :label
                   all << [helper(found, :exists) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
@@ -363,7 +366,7 @@ module Pinky
                   next if changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
 
                   part_checks(callee).each do |inner, check, part|
-                    all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{inner}(#{arguments(atom, found.scope, locals)})" }, check, part]
+                    all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{applied(inner, atom, found.scope, locals)}" }, check, part]
                   end
                   next
                 end
@@ -423,7 +426,7 @@ module Pinky
           def parts(branch, inner, found)
             part_checks(found).each do |at, check, part|
               name = fresh("call")
-              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| applied(at, inner, Printer::ROOT, locals) }}")
               @calls[name] = Call.new(action: inner.value.to_s, check:, part:)
             end
           end
@@ -466,7 +469,7 @@ module Pinky
           def ensures(branch, inner, found)
             ensure_checks(found).each do |at, check|
               name = fresh("call")
-              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| applied(at, inner, Printer::ROOT, locals) }}")
               @calls[name] = Call.new(action: inner.value.to_s, check:, part: nil)
             end
           end
@@ -492,7 +495,7 @@ module Pinky
                 next unless callee && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
 
                 ensure_checks(callee).each do |inner, check|
-                  all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{inner}(#{arguments(atom, found.scope, locals)})" }, check]
+                  all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{applied(inner, atom, found.scope, locals)}" }, check]
                 end
               end
               all
