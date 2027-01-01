@@ -136,4 +136,53 @@ class RatchetCheckTest < Minitest::Test
     assert_match(/^Nothing goes backwards/, ratchet)
     assert_equal [[1, 2, 6, 7], [8, 9]], [rides.tried, rides.not_allowed]
   end
+
+  KEEP = "    tried_values:\n      - { input: use_rides.rides, keep: [8, 9], because: \"a group of 9 still comes\" }\n"
+
+  # RFC 0016: keep: has the search go on trying 8 and 9 once the limit is 20, and the twin without it, where they are lost.
+  def test_keep_has_the_search_try_the_values_again
+    git("switch", "-q", "-c", "work")
+    change(USE, "max: 9", "max: 20")
+    check
+    said = ratchet
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 8, 9 for the input rides, which its limits allow\n.*\n.*\n  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky\.yml, and a person approves it: tried_values: \[\{ input: use_rides\.rides, keep: \[8, 9\], because: "…" \}\]\. If this is meant, the same with lose: \[8, 9\] in place of keep: lets them go\. Else change the code back\.$/, said)
+    git("reset", "-q", "--hard", "main")
+
+    write("pinky.yml", "ratchet:\n  Passes:\n#{KEEP}")
+    assert_match(/^defining  the change: it is a defining change: pinky\.yml$/, step("keep 8 and 9") {})
+    assert_match(/^Nothing goes backwards/, step("a wider limit") { change(USE, "max: 9", "max: 20") })
+    assert_equal [1, 2, 8, 9, 19, 20], rides.tried
+
+    # A kept value that the limits don't allow isn't given: a call with it would be refused before any guard.
+    step("a narrower limit") { change(USE, "max: 20", "max: 8") }
+    assert_equal [[1, 2, 7, 8], [9, 19, 20]], [rides.tried, rides.not_allowed]
+  end
+
+  # RFC 0023: a kept value counts as tried only when a chosen input has it. Of the 6 inputs once the limit is 20, the search
+  # chooses 19, 1 and 2 with inputs: 3, and 19, 1, 2, 8 and 9 with inputs: 5.
+  def kept_in_part(most)
+    git("switch", "-q", "-c", "work")
+    write("pinky.yml", "search:\n  inputs: #{most}\nratchet:\n  Passes:\n    search: { inputs: #{most}, because: \"a test\" }\n#{KEEP}")
+    step("keep 8 and 9, with fewer inputs") {}
+    step("a wider limit") { change(USE, "max: 9", "max: 20") }
+  end
+
+  def test_a_kept_value_that_no_chosen_input_has
+    said = kept_in_part(3)
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 8, 9 for the input rides, which its limits allow\n.*\n  Next: raise inputs: in pinky\.yml, .*\n#{Regexp.escape("  This goes backwards, and no entry under ratchet: in pinky.yml lets it.")}\n  Next: raise inputs: above 3 for Passes in pinky\.yml, in a change of its own\. keep: gives 8, 9 back to use_rides\.rides, but the search tries a call in part, and no input that it chose has them\.$/, said)
+    assert_equal [1, 2, 19], rides.tried
+  end
+
+  def test_the_twin_a_kept_value_that_a_chosen_input_has
+    assert_match(/^Nothing goes backwards/, kept_in_part(5))
+    assert_equal [1, 2, 8, 9, 19], rides.tried
+  end
+
+  # pnk check can't give a value to a call that it doesn't know. The twin is the test above, with use_rides.rides.
+  def test_keep_of_no_input_that_anyone_calls_stops_the_check
+    write("pinky.yml", "ratchet:\n  Passes:\n    tried_values:\n      - { input: show_pass.rides, keep: [8], because: \"a test\" }\n")
+    out, status = Open3.capture2e({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *PNK, "check", chdir: @folder)
+    assert_equal 2, status.exitstatus, out
+    assert_match(/^pinky\.yml, line 4: tried_values: keep: 8 for the input show_pass\.rides names no whole-number input of a call that anyone may call in Passes\.\nNext: write the call and its input as pnk diff prints them, such as input: use_rides\.rides\.$/, out)
+  end
 end

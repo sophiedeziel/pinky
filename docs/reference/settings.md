@@ -97,6 +97,7 @@ ratchet:
     search: { steps: 4, because: "the fifth step takes ten minutes" }
     tried_values:
       - { input: use_rides.rides, lose: [9, 10], because: "nobody uses more than 8 rides at once" }
+      - { input: issue.rides, keep: [9, 10], because: "a book of 10 rides still sells" }
 ```
 
 | Key | What it lets go | Takes |
@@ -104,7 +105,7 @@ ratchet:
 | `retire:` | A rule that is gone, or whose sentence changed | A list of `rule:` (its sentence), `of:` (what declares it) and `because:` |
 | `lower:` | A rule's level, down to `to:` and no lower | The same, with `to:`: `proved`, `searched` or `runtime` |
 | `search:` | A lower bound, down to the number given. `steps:` also covers fewer steps covered. `inputs:` also lets a call that goes over it be [searched in part](pnk.md#a-call-searched-in-part) | `steps:`, `per_kind:`, `states:`, `inputs:`, `values: field_limits`, and `because:` |
-| `tried_values:` | Values of an input that the search no longer tries, and that `pnk check` no longer remembers | A list of `input:` (the call and its input, as `pnk diff` prints them), `lose:` (whole numbers) and `because:` |
+| `tried_values:` | With `lose:`, values of an input that the search no longer tries, and that `pnk check` no longer remembers. With `keep:`, nothing: the search goes on trying those values | A list of `input:` (the call and its input, as `pnk diff` prints them), `lose:` or `keep:` (whole numbers) and `because:` |
 
 - **Write the names as `pnk diff` prints them:** `of: Pass`, and `input: use_rides.rides`.
 - **Write an entry in a change of its own,** which a person approves, before the change that uses it. A change that
@@ -117,8 +118,14 @@ ratchet:
 - **Commit `pinky.yml`.** `pnk diff BASE --ratchet` refuses one that Git ignores, or is told to take as unchanged: its
   entries would count on your machine, and in no commit.
 - **`lose:` also lets `pnk check` forget a value** that it remembered because a limit no longer allowed it.
-- **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, `keep:` under
-  `tried_values:`, and `retire:` of what a spec declares (`action:`, `field:`, `status:`, `code:`). Each stops the command
+- **`keep:` gives a value back to its input:** the search tries it beside the values that the limits give, as long as
+  the limits allow it. It lets nothing go, so it stays, and its work is never done. It names a call that anyone may call,
+  and a whole-number input of it, else `pnk check` stops with exit code 2.
+- **A kept value counts as tried only when the search tries it.** When a call has more inputs than `inputs:`, the search
+  tries some of them (the chosen inputs), and a kept value may be in none. `pnk diff BASE --ratchet` then says to raise
+  `inputs:`.
+- **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, and `retire:` of what a spec
+  declares (`action:`, `field:`, `status:`, `code:`). Each stops the command
   with exit code 2, so that it never seems to work.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
