@@ -43,21 +43,22 @@ module Pinky
           def self.statuses(aggregate) = aggregate.machine&.statuses.then { |all| all.nil? || all.empty? ? [nil] : all }
 
           # Why the code about this aggregate can't be followed, or nil. What reads the status past Pinky's reader can keep it
-          # unseen: a reader that the app wrote (#439), or a method that reads `@status` itself (#450). Each read of the
-          # status would look new, and a kept one would answer for every combination.
+          # unseen: a reader that the app wrote (#439), another name of Pinky's, or a method that reads `@status` itself
+          # (#450). Each read of the status would look new, and a kept one would answer for every combination.
           def self.own_reader(aggregate)
             name = aggregate.machine&.name or return
-            reader = aggregate.instance_method(name)
-            file, line = reader.source_location
+            file, line = aggregate.instance_method(name).source_location
             if file != PINKY_READER
               return Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
                                                next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
             end
 
-            method = (aggregate.instance_methods + aggregate.private_instance_methods).map { |known| aggregate.instance_method(known) }
-                                                                                       .find { |known| Subject.reads?(known, name) } or return
-            Prover::NoTranslation.new(reason: "#{aggregate}##{method.name} reads @#{name} itself, past the reader that Pinky follows",
-                                      next_step: "read it with #{name}, the reader that the machine gives", location: method.source_location.to_a.join(":"))
+            methods = (aggregate.instance_methods + aggregate.private_instance_methods).map { |known| aggregate.instance_method(known) }
+            method = methods.find { |known| (known.name != name && known.original_name == name) || Subject.reads?(known, name) } or return
+            # Another name is where Pinky's reader is: Ruby doesn't say where the app named it.
+            how, location = method.original_name == name ? ["is another name of #{name}", aggregate.name.to_s] : ["reads @#{name} itself", method.source_location.to_a.join(":")]
+            Prover::NoTranslation.new(reason: "#{aggregate}##{method.name} #{how}, past the reader that Pinky follows",
+                                      next_step: "read it with #{name}, the reader that the machine gives", location:)
           end
 
           # Whether this code reads the instance variable of the status by its name, as `@status` and `defined?(@status)` do,
@@ -99,7 +100,7 @@ module Pinky
 
           # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made
           # with `with`, `dup` or `clone` (#450). A block that `instance_eval` or `instance_exec` runs with the state as self
-          # can read `@status` past the reader: `past` stops the walk then, as does a text that `instance_eval` runs.
+          # can read `@status` past the reader, and so can a text that `instance_eval` runs: `past` is called then.
           def self.noting(aggregate, state, seen, past)
             aggregate.machine ? Subject.note(aggregate, state.dup, seen, past).freeze : state
           end
@@ -325,6 +326,7 @@ module Pinky
           def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
+            # escape: as for read, the method that runs code past the reader, once one does.
             passed = nil #: Symbol?
             subjects.filter_map(&:aggregate).each { |aggregate| Subject.noting_events(aggregate) }
             exploring = true

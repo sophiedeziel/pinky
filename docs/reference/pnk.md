@@ -578,11 +578,20 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   more than the code does. The command lists each one, and so does the top of the file.
 - **Code that keeps something between calls is `NotFollowed`.** A guard, a rule, `decide` or `evolve` that keeps a
   state, a number or a status for its next call, and answers from it, is marked so. This counts a status that the code
-  copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`. Pinky can't notice a status
-  that the code read from a copy made with `dup`, or through Ruby's other ways around the reader. Keep nothing between
-  calls there.
-- **An aggregate with its own reader of the status has its effects `NotFollowed`.** The reader runs each time Pinky's
-  machine reads the status, so Pinky can't tell what it keeps. Use the reader that `machine` gives.
+  copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`, inside a fiber, or from a
+  copy made with `with`, `dup` or `clone`. It counts a state kept in a Hash, a Struct or any other object too. Keep
+  nothing between calls there.
+- **Code that reads the status past its reader is `NotFollowed`.** Pinky can't tell whether such code keeps the status,
+  so it is marked whether it keeps it or not:
+  - all the code about an aggregate with its own reader of the status, another name for it (`alias`), or a method that
+    reads `@status` itself. Use the reader that `machine` gives;
+  - a block that `instance_eval` or `instance_exec` runs with a state as `self`, and that reads `@status`. So is a text
+    that `instance_eval` runs;
+  - code that copies a state with `Marshal`, which can't copy the state that Pinky gives it.
+- **Pinky trusts the rest of the code to be pure** ([RFC 0007](../../rfc/0007-verification.md)). It doesn't notice a
+  status read through a `Binding`, such as `box.instance_exec { binding }.eval("@status")`, or through a method that the
+  code adds to the aggregate while it runs. Outside CRuby, it doesn't notice a method that reads `@status` either, since
+  only CRuby shows a method's instructions.
 - **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
   `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
   file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of

@@ -44,6 +44,8 @@ module Pinky
 
         PINKY_READER: String?
         WALK: Symbol
+        MACHINE: String
+        READS: Array[Symbol]
 
         class Subject < Data
           attr_reader owner: String
@@ -58,10 +60,12 @@ module Pinky
           def aggregate: () -> kind?
           # escape: what stands for a value has the methods of an Integer, a String or an Id, as the app's code expects.
           def within?: (Hash[Symbol, untyped] values) -> bool
-          def make: (Hash[Symbol, top] values, Symbol? status, ?(^() -> void)? seen) -> Value
-          def self.noting: (kind aggregate, Value state, (^() -> void)? seen) -> Value
+          def make: (Hash[Symbol, top] values, Symbol? status, ?(^(kind, Value) -> Value)? note) -> Value
+          def self.noting: (kind aggregate, Value state, ^() -> void seen, ^(Symbol) -> void past) -> Value
+          def self.note: (kind aggregate, Value copy, ^() -> void seen, ^(Symbol) -> void past) -> Value
           def self.noting_events: (kind aggregate) -> void
           def self.own_reader: (kind aggregate) -> Prover::NoTranslation?
+          def self.reads?: (Method | UnboundMethod | Proc code, Symbol name) -> bool
         end
 
         module Tree
@@ -75,7 +79,6 @@ module Pinky
           MAX_PATHS: Integer
           MAX_STATUSES: Integer
           WHICH: Symbol
-          MACHINE: String
           OUTSIDE: Object
           TRUE: Prover::Term::Application
           FALSE: Prover::Term::Application
