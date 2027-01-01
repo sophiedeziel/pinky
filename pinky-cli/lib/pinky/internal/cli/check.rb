@@ -95,14 +95,13 @@ module Pinky
         # at once.
         #
         # Ctrl-C reaches Z3 too, which ends at once. Pinky may ask it again before its own stop arrives, and then fails with
-        # a message about Z3 (#461). A failure after Ctrl-C comes from the stop, so it gets the same message. The stop may
-        # still be on its way, and waits until that message is out.
+        # a message about Z3 (#461). A failure after Ctrl-C comes from the stop, so it gets the same message.
         def self.stoppable
           @ended = nil
           @showing = false
           before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
-          Thread.handle_interrupt(Interrupt => :never) do
-            Thread.handle_interrupt(Interrupt => :immediate) { yield }
+          begin
+            yield
           rescue Interrupt, Failure
             raise unless Prover::TimeLimit.interrupted?
 
