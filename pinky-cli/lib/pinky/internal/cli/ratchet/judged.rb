@@ -69,22 +69,37 @@ module Pinky
 
           private
 
-          # RFC 0016 offers keep: first, since it loses nothing. A value that keep: gives back, and that no chosen input has, isn't
-          # tried (RFC 0023): only more inputs help then.
+          # RFC 0016 offers keep: first, since it loses nothing. But the search can't try a value that the limits don't allow,
+          # and a value that keep: gives back is left out only by a call tried in part (RFC 0023), or by a file that pnk check
+          # didn't write.
           def kept(change)
             subject = change.subject
             values = subject&.values.to_a
             on = "#{subject&.on}.#{subject&.name}"
+            them = values.one? ? "it" : "them"
+            call = @now[change.module]&.calls&.find { |one| one.name == subject&.on }
+            field = call&.inputs&.find { |one| one.name == subject&.name }
+            outside = values.reject { |value| field.nil? || field.allows?(value) }
+            if outside.any?
+              return "its limits don't allow #{outside.join(", ")}, so the search can't try #{outside.one? ? "it" : "them"}, and keep: doesn't help. To remember #{them}, " \
+                     "take #{@paths.fetch(change.module)} from #{@base}, run pnk check, and commit what it writes. If this is meant, a change of its own adds this under " \
+                     "ratchet: #{change.module}: in pinky.yml, and a person approves it: tried_values: [{ input: #{on}, lose: [#{values.join(", ")}], because: \"…\" }]."
+            end
+
             given = @written.of(change.module).keep.select { |entry| "#{entry.call}.#{entry.input}" == on }.flat_map(&:values)
-            if (values - given).empty?
+            if (values - given).empty? && call&.in_part
               most = @now[change.module]&.search&.inputs || Search::BOUNDS.inputs
               return "raise inputs: above #{Search::Result.grouped(most)} for #{change.module} in pinky.yml, in a change of its own. keep: gives #{values.join(", ")} back to #{on}, " \
-                     "but the search tries a call in part, and no input that it chose has #{values.one? ? "it" : "them"}."
+                     "but the search tries a call in part, and no input that it chose has #{them}."
+            end
+            if (values - given).empty?
+              return "run pnk check, and commit what it writes: keep: gives #{values.join(", ")} back to #{on}, and the search tries every input of the call. " \
+                     "If #{values.one? ? "it still isn't" : "they still aren't"} tried, the search never made the call: raise steps: or per_kind: for #{change.module} in pinky.yml."
             end
 
             entry = "input: #{on}, keep: [#{values.join(", ")}], because: \"…\""
-            "to go on trying #{values.one? ? "it" : "them"}, a change of its own adds this under ratchet: #{change.module}: in pinky.yml, and a person approves it: " \
-              "tried_values: [{ #{entry} }]. If this is meant, the same with lose: [#{values.join(", ")}] in place of keep: lets #{values.one? ? "it" : "them"} go. Else change the code back."
+            "to go on trying #{them}, a change of its own adds this under ratchet: #{change.module}: in pinky.yml, and a person approves it: " \
+              "tried_values: [{ #{entry} }]. If this is meant, the same with lose: [#{values.join(", ")}] in place of keep: lets #{them} go. Else change the code back."
           end
 
           # A new entry has to fit what the base commit has (RFC 0016): else it lets nothing go, or something else.

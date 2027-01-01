@@ -181,6 +181,36 @@ class RatchetTest < Minitest::Test
     assert_match(/^Nothing goes backwards/, said)
   end
 
+  KEEP = "tried_values:\n  - { input: use_rides.rides, keep: [9, 10], because: \"a group of 9 still comes\" }\n"
+
+  # A value that keep: covers, and that a call tried whole doesn't try: no more inputs help, pnk check does.
+  def test_a_kept_value_that_a_call_tried_whole_does_not_try
+    allow(KEEP)
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a wider limit, with a contract file that pnk check didn't write")
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 .*\n.*\n#{BACKWARDS}\n  Next: run pnk check, and commit what it writes: keep: gives 9, 10 back to use_rides\.rides, and the search tries every input of the call\. If they still aren't tried, the search never made the call: raise steps: or per_kind: for Passes in pinky\.yml\.$/, judged(1))
+
+    # The twin: tried in part, where only more inputs help.
+    save(contract(inputs: [rides(max: 20, given: 6)], in_part: true, most: 5))
+    commit("tried in part")
+    assert_match(/^  Next: raise inputs: above 5 for Passes in pinky\.yml, in a change of its own\. keep: gives 9, 10 back/, judged(1))
+  end
+
+  # A value that the limits don't allow can't be tried, kept or not: the file has to remember it.
+  def test_a_forgotten_value_that_the_limits_do_not_allow
+    allow(KEEP)
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 8)]))
+    commit("a narrower limit, with a file that forgets 9 and 10")
+    assert_match(/^weakening  Passes: use_rides: the file no longer remembers that 9, 10 was tried .*\n#{BACKWARDS}\n  Next: its limits don't allow 9, 10, so the search can't try them, and keep: doesn't help\. To remember them, take contracts\/passes\.json from main \(\h{7}\), run pnk check, and commit what it writes\. If this is meant, .*lose: \[9, 10\], because: "…" \}\]\.$/, judged(1))
+
+    # The twin: the file that pnk check writes remembers them.
+    save(contract(inputs: [rides(max: 8, tried: [1, 2, 7, 8], not_allowed: [9, 10])]))
+    commit("the file as pnk check writes it")
+    refute_match(/^weakening/, judged(0))
+  end
+
   # RFC 0016: the contract file that lands has to be the one that was checked.
   def test_a_contract_file_that_is_not_committed
     save(contract(rules: [rule("a pass never has fewer than zero rides left"), rule("a pass has an owner")]))
