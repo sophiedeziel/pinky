@@ -123,7 +123,8 @@ ferry app of Pinky's test for circles (`pinky-tla/test/support/connected.rb`, wi
 left out).
 
 **The likely mistake is to keep a spec with copies.** Say that `spec/Desk.tla` was exported before `spec/Passes.tla`,
-as in Motivation. `pnk spec Desk` refuses it, with exit code 2. This is what it will say (not built, 2027-01-01):
+as in Motivation. `pnk spec Desk` refuses it, with exit code 2. This is what it will say (not built, 2027-01-01, written by
+hand from that export, whose line 17 is `VARIABLES till, passes_pass`):
 
 ```text
 spec/Desk.tla has records of Passes, and doesn't use spec/Passes.tla, so it checks its own copy of passes instead of what Passes does.
@@ -292,7 +293,11 @@ is refused.
 - Every caller, test and doc that named `People.sign_up` or `Sections.add_section` was changed by search and replace.
 - The circle is gone: the throwaway script finds none, and rule 4's `Next:` line for the original is exactly this move.
 - `rake test`: 248 runs, 651 assertions, 0 failures, as before the move.
-- TRIAL-CHECK
+- `pnk check` with Pinky's `main` at `a824306`, before and after the move: "58 rules, 29 proved, 29 searched", and "The
+  check passed", the same on both. Both then end with exit code 2 for the same reason: the app's own
+  `spec/Attachments.tla` has lines that `pnk spec` asks to correct. That spec doesn't touch the circle.
+- **The ferry app, after the move of the example:** the script finds no circle, and `pnk export tla Passes::Pass`, then
+  `Desk::Till`, write both specs with exit code 0. `spec/Desk.tla` has `Passes == INSTANCE Passes WITH …`.
 
 ## Prior art
 
