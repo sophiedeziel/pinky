@@ -869,7 +869,8 @@ class PnkExportTest < Minitest::Test
       assert_match(/^1 aggregate is in no spec: Passes::Punchcard\.$/, out, declared)
     end
     { spec.sub("====", "---- MODULE Inner ----\nVARIABLE punchcard\n====\n====") => "a module inside it", spec.sub(/\A.*?----\n/m, "") => "no line that starts its module",
-      spec.sub("====", "") => "no line of ==== that ends its module", spec.sub("VARIABLES pass", "VARIABLES pass (* punchcard") => "a comment that never ends" }.each do |text, words|
+      spec.sub("====", "") => "no line of ==== that ends its module", spec.sub("VARIABLES pass", "VARIABLES pass (* punchcard") => "a comment that never ends",
+      spec.sub("VARIABLES pass", "VARIABLES pass\nTHEOREM ASSUME NEW VARIABLE punchcard PROVE TRUE") => "a VARIABLE in a proof" }.each do |text, words|
       File.write(path("spec/Passes.tla"), text)
       out, err, code = pnk("export", "tla")
       assert_equal 2, code, words
