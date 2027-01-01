@@ -110,6 +110,9 @@ module RecordedJava
     /^(Finished (?:checking temporal properties )?in )(?:\d+d )?(?:\d+h )?(?:\d+min )?\d+m?s(?= at )/n => '\10s',
     /^(Running [^"\n]*? with \d+ workers?) on .*$/n => '\1 on a machine.', /^(Parsing file \{SCRATCH\}\/tlc-)\d+/n => '\11'
   }.freeze
+  # While states are left on its queue, TLC reports its progress from time to time: a slower run has more of these reports, with other
+  # counts (#463). The comparison leaves them out. The last report, with 0 states left, and the counts at the end, stay compared.
+  ON_THE_WAY = /^@!@!@STARTMSG 2200:0 @!@!@\nProgress\(\d+\) at [^"\n]*?, [\d,]*[1-9][\d,]* states left on queue\.\n@!@!@ENDMSG 2200 @!@!@\n/n
 
   @files = {}
   @real = []
@@ -274,6 +277,7 @@ module RecordedJava
     end
 
     def compare(held, fresh, what)
+      held, fresh = [held, fresh].map { |out, *rest| [out.gsub(ON_THE_WAY, ""), *rest] }
       return if held == fresh
 
       at = %w[output errors exit\ code signal].zip(held, fresh).find { |_, one, other| one != other }
