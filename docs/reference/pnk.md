@@ -595,8 +595,10 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   nothing between calls there.
 - **Code that reads the status past its reader is `NotFollowed`.** Pinky can't tell whether such code keeps the status,
   so it is marked whether it keeps it or not:
-  - all the code about an aggregate with its own reader of the status, another name for it (`alias`), or a method that
-    reads `@status` itself. Use the reader that `machine` gives;
+  - all the code about an aggregate with its own reader of the status. Use the reader that `machine` gives;
+  - code that calls another name for the reader (`alias`), or a method of the aggregate that reads `@status` itself. A
+    method that no rule, guard or effect calls, such as a helper for a view, changes nothing. In the code that calls
+    one, read the status with the reader that `machine` gives;
   - a block that `instance_eval` or `instance_exec` runs with a state as `self`, and that reads `@status`. So is a text
     that `instance_eval` runs;
   - code that copies a state with `Marshal`, which can't copy the state that Pinky gives it.
