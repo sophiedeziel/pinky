@@ -160,6 +160,30 @@ class DesignCallsTest < Minitest::Test
     end
   end
 
+  # The form of tickoff's exports: X_after takes a value that the code makes, any_points, which X_allowed doesn't, and X_keeps says what
+  # it can be. The state after the part is the one that the action writes, and only where X_keeps holds. Its twin keeps the guard.
+  def test_a_part_whose_after_takes_more_than_its_allowed_is_checked
+    bonus = /^Bonus\(account_id, points\) ==\n.*?(?=\n\nOperations)/m
+    text = <<~'PART'.chomp
+      Credit_more(before, account_id, points, any_points) == [before EXCEPT ![account_id].points = @ + any_points]
+      Credit_keeps(before, after, account_id, points) == after[account_id].points = before[account_id].points + points
+      Bonus(account_id, points) ==
+        \E any_points \in {0, 1, 2, 3, 4} :
+          LET account_1 == Credit_more(account, account_id, points, any_points)
+          IN /\ points \in 1..3
+             /\ Credit_allowed(account, account_id, points)
+             /\ Credit_keeps(account, account_1, account_id, points)
+             /\ Check_allowed(account_1, account_id)
+             /\ account' = account_1
+    PART
+    written = ->(spec) { spec.tap { |file| File.write(file, File.read(file).sub(bonus, text).sub(/^Credit_after\(.*\n/, "").gsub("Credit_more", "Credit_after")) } }
+    result = check(written.call(bank(credit: "")))
+
+    assert_equal 1, result.exit_code, result.lines.join("\n")
+    assert_match(/: a call of Bonus breaks Account_1 after its part Credit, within 3 steps\./, result.lines.first)
+    assert_equal 0, check(written.call(bank)).exit_code
+  end
+
   # printfarm's question on #472: a read has no X_after, and its X_ensures was never checked. It is, of the state that it leaves as it was.
   def test_the_ensures_of_a_read_is_checked
     read = "Look_allowed(before, account_id) == not_found:: account_id \\in DOMAIN before\nLook_ensures(before, after, account_id) == LOOKED\n"
