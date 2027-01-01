@@ -276,6 +276,9 @@ in the app.
   ```
 
   There are two causes, as for an action: the design, or the values of the `.cfg`.
+- **The check is for some value of the `\A`, and not for each one.** One id that reaches `P` is enough. So in
+  `\A id \in PaymentIds : (status[id] = "pending") ~> (status[id] = "settled")`, where only some ids can be pending, the
+  rule is checked for those ids alone, and says nothing for the others. A check for each value is later work (#516).
 - **`<>P`, `[]<>P` and `<>[]P`** need no such check: a `P` that is never true breaks them.
 
 On the payment above, `RefundSettles == (status = "refunded") ~> (status = "settled")` gives "No error has been
