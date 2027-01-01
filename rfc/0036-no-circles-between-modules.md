@@ -1,12 +1,12 @@
 # RFC 0036: Pinky refuses modules that use each other
 
-- **Status:** draft
+- **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#523
 - **Amends:** RFC 0016 ("Flows": two specs that use each other; "At the boundary": a spec that doesn't use the other
   module's spec), RFC 0035 (rule 5: modules that use each other)
-- **History:** draft 2027-01-01
+- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review)
 
 ## Summary
 
@@ -134,7 +134,7 @@ hand from that export, whose line 17 is `VARIABLES till, passes_pass`):
 ```text
 spec/Desk.tla has records of Passes, and doesn't use spec/Passes.tla, so it checks its own copy of passes instead of what Passes does.
   spec/Desk.tla:17: passes_pass, the records of Passes::Pass.
-Next: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec. Then copy its INSTANCE of Passes, and what else is new, into spec/Desk.tla.
+Next: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec. Then put that file in the place of spec/Desk.tla, with what you changed there by hand.
 ```
 
 *Pinky reads the modules' flows first, and writes a spec only for a module outside every circle.*
@@ -204,14 +204,23 @@ sequenceDiagram
    with exit code 2, instead of a file marked `NOT CONNECTED` with copies. Today that is a flow that touches nothing of
    its own module and changes records of that spec. None of the four apps has such a flow. The `Next:` line says to give
    the flow a part of its own module, or to move it into a module that it has a part of.
-7. **A spec that has another module's records uses that module's spec, when it is there.** "Has its records" means a
-   variable for them, or a definition named after that module, such as `Passes_UseRide_allowed`. "Uses" means through
-   `INSTANCE`, directly or through another spec that it uses. Otherwise `pnk spec` refuses it, with exit code 2, and
-   names each such line. `pnk check` says the same when it compares the code with that spec, with exit code 2, as it
-   does today for a spec that doesn't connect. A spec that uses the other one may still have definitions named after
-   it, such as `Passes_TopUp`, which takes `Passes!TopUp`: those are its own (RFC 0016). The `Next:` line says to export the spec again into another folder and copy in its `INSTANCE`, as RFC 0016
-   does for other parts that are new. When the code has a circle, the message of rule 3 comes instead, since no export
-   can be written then.
+7. **A spec that has another module's records uses that module's spec, when it is there.** What counts is what the
+   export copies for a module without a spec:
+   - a variable for that module's records, such as `passes_pass` for `Passes::Pass`;
+   - a part of that module written out, that is a definition named after it that ends in `_allowed` or `_after`, such
+     as `Passes_UseRide_allowed`. `main` already refuses such a part when the other spec has no original of it.
+
+   Any other definition named after that module is the spec's own, as on `main` today: `Passes_Note == 1` in
+   `spec/Desk.tla` isn't refused (`pinky-tla/test/export_circles_test.rb`, lines 67 to 73). So is a
+   definition that takes the other spec's part, such as `Passes_TopUp`, which is `Passes!TopUp` (RFC 0016). "Uses" means
+   through `INSTANCE`, directly or through another spec that it uses. Otherwise `pnk spec` refuses it, with exit code 2,
+   and names each such line. `pnk check` says the same when it compares the code with that spec, with exit code 2, as it
+   does today for a spec that doesn't connect. **The `Next:` line says to export the spec again, and to put the new file
+   in the place of the old one,** with what the person changed there by hand. Adding only the `INSTANCE` isn't enough:
+   the old copies and `Neighbours_change` would stay, and Pinky refuses both beside a spec that is used. A change to
+   the used spec's records has to go through that spec's parts (`Connection::Calls`, `calls.rb:493`), and
+   `Neighbours_change` may only change records whose module has no spec (`calls.rb:707`). When the code has a circle,
+   the message of rule 3 comes instead, since no export can be written then.
 8. **A spec that has the records of a module without a spec is accepted,** as today (RFC 0016, "At the boundary"). It
    is refused once that module's spec is there, by rule 7.
 
@@ -267,7 +276,9 @@ is refused.
   these.
 - **A spec written by hand is refused the same way.** The social network's own `spec/Posts.tla` has the records of
   `Accounts`, and no `INSTANCE`. It stays accepted while `Accounts` has no spec (rule 8). Once `spec/Accounts.tla` is
-  there, the person adds the `INSTANCE` to `spec/Posts.tla` by hand.
+  there, the person replaces its connection to `Accounts` by hand: the `INSTANCE`, the calls of `Accounts!` parts and
+  the actions of `Accounts` in `Environment`, in the place of its copies and `Neighbours_change`. A fresh export of
+  `Posts` into another folder shows what to write.
 - **A spec first, code later:** a person who writes two specs that have each other's records, before the code, gets the
   refusal of rule 7 on both. That is the same design problem, found earlier.
 
@@ -293,8 +304,8 @@ is refused.
 
 - **An app with a circle** moves the flows that rule 4 names, or takes another way from rule 4. A codemod isn't offered:
   which module a flow belongs in is a choice of the app's language, and the callers' calls change with it.
-- **A spec with copies** is exported again into another folder, and the person copies in its `INSTANCE`, as RFC 0016
-  says for other parts that are new.
+- **A spec with copies** is exported again into another folder. The new file takes the place of the old one, with what
+  was changed there by hand. Adding only the `INSTANCE` to the old file isn't enough (rule 7).
 - **An app without a circle and without such a spec** does nothing. Three of the four apps are in that case.
 
 ## Trial
@@ -369,4 +380,13 @@ None.
 
 ## Discussion
 
-None yet.
+### First round
+
+**chirp** approved at `2ac2e5b`, with no blocker, and two points that don't block. Both are taken:
+
+- **Rule 7 went by the name alone,** so a definition such as `Passes_Note == 1` would have been refused, where `main`
+  allows it as the spec's own. Rule 7 now counts only what the export copies: a variable for the other module's
+  records, and a part of it written out (`…_allowed`, `…_after`).
+- **"Copy in the `INSTANCE`" was too short.** The old copies and `Neighbours_change` would stay, and Pinky refuses both
+  beside a spec that is used. The `Next:` line, the Migration path and the social network's case now say to take the
+  fresh export in the place of the old file, or to replace the whole old connection.
