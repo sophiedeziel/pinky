@@ -381,13 +381,9 @@ bundle exec pnk spec Lists
 
 ```text
 spec/Lists.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 31 states.
-pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec.
 Saved in spec/Lists.result.json.
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: commit spec/Lists.result.json with the spec.
 ```
-
-**The second line is a bug** ([#479](https://github.com/sophiedeziel/pinky/issues/479)). Pinky installed from a `git`
-source should have a revision, and it doesn't yet. The rest of the result stands.
 
 **5. A person approves the spec, and it lands,** with `spec/Lists.result.json`, as its `Next:` line says. It is a
 defining change:
@@ -642,9 +638,8 @@ bundle exec pnk spec Lists
 
 ```text
 spec/Lists.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 52 states.
-pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec.
 Saved in spec/Lists.result.json.
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: commit spec/Lists.result.json with the spec.
 ```
 
 **No rule is broken, and yet the design is wrong.** `ChangeLimit` can still raise a limit to 11, and 11 tasks can then
@@ -727,9 +722,8 @@ bundle exec pnk spec Lists
 
 ```text
 spec/Lists.tla: no rule is broken, and every action ran, within 13 steps. TLC saw 139 states.
-pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec.
 Saved in spec/Lists.result.json.
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: commit spec/Lists.result.json with the spec.
 ```
 
 A person approves it, and it lands:
@@ -1127,9 +1121,8 @@ bundle exec pnk spec Members
 
 ```text
 spec/Members.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 7 states.
-pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec.
 Saved in spec/Members.result.json.
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: commit spec/Members.result.json with the spec.
 ```
 
 The module `Members` isn't written yet. `pnk spec` needs only the spec. **The rule guards the design:** if `Unblock`
