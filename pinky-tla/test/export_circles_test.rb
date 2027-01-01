@@ -192,6 +192,18 @@ class ExportCirclesTest < Minitest::Test
 
     message = assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
     assert_match(/Passes_Pass_2 is a copy of Passes!Pass_2/, message)
+    # A rule that is about no record at all says nothing of the one that the copy is given.
+    write("spec/Passes.tla", passes.sub("\\A pass_id \\in DOMAIN pass : pass[pass_id].rides >= 0", "\\A pass_id \\in {} : pass[pass_id].rides >= 0").tap { |changed| refute_equal passes, changed })
+
+    assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
+    # The rules run with the number that each .cfg puts in the place of a limit.
+    write("spec/Passes.tla", passes)
+    write("spec/Passes.cfg", File.read(path("spec/Passes.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
+
+    message = assert_no_answer(/Passes_Pass_rules is a copy of Passes!Pass_1, and \S*spec\/Desk\.cfg puts 3 in the place of Limit_80 for it, where \S*spec\/Passes\.cfg puts 4 for Passes/) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    refute_match(/Passes_Pass_rules is a copy of the rules/, message)
   end
 
   # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
