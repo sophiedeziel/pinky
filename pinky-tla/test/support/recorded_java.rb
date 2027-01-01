@@ -124,7 +124,16 @@ module RecordedJava
     def java(as_it_is: false)
       return TLA::Java.find if as_it_is || MODE == :replay
 
+      real_jar
       QuickJava.find.tap { |java| real(java) }
+    end
+
+    # The answers are those of the one jar that Pinky supports. RecordedJavaTest records with a program of its own, elsewhere.
+    def real_jar
+      jar = TLA::Tools.jar
+      return if ENV["RECORDED_ANSWERS"] || (File.file?(jar) && Digest::SHA256.file(jar).hexdigest == TLA::Tools::SHA256)
+
+      raise TLA::NoAnswer.new("Recording needs TLA+ Tools #{TLA::Tools::RELEASE}, and #{jar} isn't that file.", "install it as the installation guide says.")
     end
 
     # Notes a Java whose answers are recorded or compared.
@@ -351,11 +360,13 @@ module RecordedJava
     end
   end)
 
-  # A replay needs no jar: nothing runs it. A test of the jar itself starts another program than the Java of a replay.
+  # No test reads the real jar: a replay runs no Java, and a program that stands for Java reads nothing. So a machine without the
+  # jar runs them all. ToolsTest gives a file and a fingerprint of its own, which are checked. Recording and `rake recorded` check
+  # the real one once, before the first answer (RecordedJava.java).
   TLA::Tools.prepend(Module.new do
     private
 
-    def check_jar = (super unless @java.program == PROGRAM)
+    def check_jar = (super unless @sha256 == TLA::Tools::SHA256)
   end)
 
   TLA::Command.singleton_class.prepend(Module.new do
