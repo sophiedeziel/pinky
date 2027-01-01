@@ -278,6 +278,8 @@ class CheckStoppedCodeTest < Minitest::Test
       assert_equal code == 1, out.include?("A rule breaks"), kind
       stopped = /^No level in this report can be trusted: the code of "the balance is never negative" at app\.rb:10 /
       body == "nil" ? refute_match(stopped, out, kind) : assert_match(stopped, out, kind)
+      # Zed was checked after the stop, in a proof of its own.
+      assert_match(/^Zed: 1 rule, 1 checked at runtime only$/, out, kind) unless body == "nil"
     end
   end
 
