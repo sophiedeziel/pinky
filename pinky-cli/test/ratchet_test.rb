@@ -208,6 +208,56 @@ class RatchetTest < Minitest::Test
     assert_match(/^defining  the change: it is a defining change: pinky\.yml\n  Next: have a person approve it before it lands\.$/, said)
   end
 
+  # An entry lets go what it names, and no more.
+  def test_a_lose_that_names_only_some_of_the_values
+    allow("tried_values:\n  - { input: use_rides.rides, lose: [10], because: \"nobody uses 10 rides\" }\n")
+    land("10 may go")
+    save(contract(inputs: [rides(max: 20)]))
+    commit("a widened limit")
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 .*\n  This may leave .*\n#{BACKWARDS}$/, judged(1))
+  end
+
+  # RFC 0016: "lose: drops" a remembered value, in pnk check and in the list that the ratchet works out.
+  def test_a_lose_that_drops_a_value_that_is_remembered
+    save(contract(inputs: [rides(max: 2, tried: [1, 2], not_allowed: [9, 10])]))
+    land("down to 2")
+    allow(LOSE)
+    save(contract(inputs: [rides(max: 2, tried: [1, 2])]))
+    commit("9 and 10 are forgotten, approved")
+    said = judged(0)
+    assert_match(/^weakening  Passes: use_rides: the file no longer remembers that 9, 10 was tried .*\n(  This may leave .*\n)?  Allowed by pinky.yml, at line 4: tried_values: lose: 9, 10/, said)
+
+    # The twin: without the entry, the file still has to remember them.
+    write("pinky.yml", "")
+    commit("9 and 10 are forgotten")
+    assert_match(/^refused  Passes: use_rides: its contract file remembers no value for the input rides, and main \(\h{7}\) with this check gives 9, 10$/, judged(1))
+  end
+
+  # RFC 0016: a rule that was retired can't come back while its entry is there, nor a level that was lowered go up again.
+  def test_a_retire_or_a_lower_used_twice
+    sentence = "a pass never has fewer than zero rides left"
+    allow("retire:\n  - { rule: \"#{sentence}\", of: Pass, because: \"the bank counts the rides\" }\n")
+    land("the rule may go")
+    save(contract(rules: []))
+    land("the rule is gone")
+    save(contract)
+    commit("the rule is back")
+    assert_match(/^refused  Passes: retire: the rule "#{sentence}" of Pass is in pinky.yml, at line 4, and this change takes back what it let go/, judged(1))
+
+    git("reset", "-q", "--hard", "main")
+    allow("lower:\n  - { rule: \"#{sentence}\", of: Pass, to: searched, because: \"the fare table\" }\n")
+    save(contract(rules: [rule(sentence, level: "searched")]))
+    land("the level is lower")
+    save(contract)
+    commit("the level is up again")
+    assert_match(/^refused  Passes: lower: the rule "#{sentence}" of Pass to searched is in pinky.yml, at line 4, and this change takes back/, judged(1))
+
+    # The twin: a level that goes up, with no entry for it.
+    write("pinky.yml", "")
+    commit("the level is up again, without the entry")
+    refute_match(/^refused/, judged(0))
+  end
+
   # RFC 0023: a new field that takes a call over inputs:, with and without the entry.
   def test_a_new_field_that_takes_a_call_over_the_limit_of_inputs
     zone = Contract::Field.new(name: "zone", type: "Integer", of: nil, min: 1, max: 3, tried: [1, 2, 3], not_allowed: nil, given: 3)
