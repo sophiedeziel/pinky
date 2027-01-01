@@ -255,8 +255,11 @@ module RecordedJava
       scratch = arguments.grep(/\A-Djava\.io\.tmpdir=/).fetch(0).split("=", 2).last
       library = arguments.grep(/\A-DTLA-Library=/).first&.split("=", 2)&.last
       config = arguments[arguments.index("-config") + 1] if arguments.include?("-config")
-      { "{FOLDER}" => folder, "{CONFIG}" => config && File.dirname(config), "{LIBRARY}" => library, "{SCRATCH}" => scratch, "{REPOSITORY}" => REPOSITORY }
-        .compact.flat_map { |name, path| [path, File.realpath(path)].uniq.map { |one| [one.b, name.b] } }
+      # The jar is where each machine installed it, outside the repository. A replay has none.
+      jar = arguments[arguments.index("-cp") + 1] if arguments.include?("-cp")
+      { "{FOLDER}" => folder, "{CONFIG}" => config && File.dirname(config), "{LIBRARY}" => library, "{SCRATCH}" => scratch, "{JAR}" => jar,
+        "{REPOSITORY}" => REPOSITORY }
+        .compact.flat_map { |name, path| [path, *(File.realpath(path) if File.exist?(path))].uniq.map { |one| [one.b, name.b] } }
         .uniq(&:first).sort_by { |path, _| -path.size }
     end
 
