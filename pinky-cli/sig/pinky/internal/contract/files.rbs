@@ -10,6 +10,7 @@ module Pinky
         def initialize: (String folder) -> void
         def check: (Array[Pinky::Module] modules) -> Hash[String, String]
         def read: (Hash[String, String?] texts) -> Hash[String, String]
+        def path: (String name) -> String
         def links: () -> Array[String]
         def closed: () -> Array[String]
         def update: (Array[Check] checks, Array[Pinky::Module] modules, whole: bool, ?lose: Hash[String, lost]) -> ModuleFiles::Written

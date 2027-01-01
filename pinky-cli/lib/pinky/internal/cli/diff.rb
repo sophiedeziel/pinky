@@ -34,9 +34,9 @@ module Pinky
         # Returns the exit code.
         def self.run(arguments)
           asked = Document.asked(arguments)
-          return Document.print("diff") { Report.new(compare(*read(asked))).to_h } if asked
+          return Document.print("diff") { Report.new(compare(read(asked))).to_h } if asked
 
-          compared = compare(*read(arguments))
+          compared = compare(read(arguments))
           puts Report.new(compared).to_s
           compared.code
         end
@@ -55,7 +55,9 @@ module Pinky
         end
         private_class_method :read
 
-        def self.compare(base, ratchet)
+        # `asked` is what `read` gives.
+        def self.compare(asked)
+          base, ratchet = asked
           App.entry
           files = Contract::Files.new(App.folder)
           revision = Revision.new(App.folder, base)

@@ -134,9 +134,8 @@ module Pinky
           # Which side each file is on. A change may be on one side only.
           def sides(changed)
             protected = @based.protected.map { |path| path.chomp("/") }
-            defining, implementing = %i[defining implementing].map do |side|
-              changed.select { |path| side(path, protected) == side }
-            end
+            defining = changed.select { |path| side(path, protected) == :defining }
+            implementing = changed.select { |path| side(path, protected) == :implementing }
             if defining.any? && implementing.any?
               return [Finding.new(kind: :refused, where: "the change", message: "it changes both what is checked (#{named(defining)}) and the code (#{named(implementing)})",
                                   next_step: "split it. First a change to #{defining.first} alone, which a person approves. Then the code, in a change of its own.")]
@@ -157,7 +156,7 @@ module Pinky
 
           def named(paths)
             more = paths.size - NAMED
-            list([*paths.first(NAMED), *("#{more} more" if more.positive?)])
+            list(more.positive? ? [*paths.first(NAMED), "#{more} more"] : paths)
           end
 
           def list(names)
@@ -223,7 +222,7 @@ module Pinky
 
           def input(contract, entry) = contract.calls.find { |call| call.name == entry.call }&.inputs&.find { |input| input.name == entry.input }
 
-          def remembered(input) = [*input.tried, *input.not_allowed]
+          def remembered(input) = input.tried.to_a + input.not_allowed.to_a
 
           # RFC 0016: what a contract file remembers comes from the base commit, with what this check tried, less what a `lose:`
           # drops. Not from a limit that someone tried on the way.

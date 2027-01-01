@@ -12,7 +12,8 @@ covered, `values: field_limits`, a call newly tried in part), and a value that w
 longer tried or remembered. `check-examples.rb` fails on the same lines, so the ratchet and Pinky's own gate agree.
 
 - **`--ratchet` fails on a weakening unless an entry under `ratchet:` allows it.** The line stays as `pnk diff` prints it,
-  with one more line under it: `Allowed by ratchet: in pinky.yml, because: …`.
+  with one more line under it: `Allowed by pinky.yml, at line 4: …, because: …`, or `This goes backwards` and a `Next:`
+  that gives the entry to write.
 - **Breaking changes are shown, and don't decide the exit code** (see "The breaking-change question").
 - **Constants, fields, moves and events stay `shown`,** with or without `--ratchet` (RFC 0016, "Constants and limits").
 
@@ -91,25 +92,22 @@ code 2, and `Next:` says to merge `BASE` first. Without `--ratchet`, this stays 
 | 1 | One of those isn't so. Each is a line under "The ratchet", with its own `Next:`. |
 | 2 | No answer: what `pnk diff` refuses, a mistake in `ratchet:` or `defining:`, or a `BASE` with commits that this one lacks. |
 
+From the getting-started app, with `max: 10` raised to `max: 20` (run on this branch):
+
 ```text
-Compared contracts/ with main (9dc5ec5).
-
 weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
-  Next: …
-
-breaking  Passes: use_rides: the input rides had max: 10, and now has max: 20
+  This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
 …
-The ratchet
-  backwards  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
-  Next: if the loss is meant, add this under ratchet: Passes: in pinky.yml, in a change of its own:
-  tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else keep the limits.
-
-1 change goes backwards, and no entry in pinky.yml allows it.
-Next: …
+The ratchet fails: 1 weakening that no entry in pinky.yml lets go, listed above. …
+Next: do what the Next: line of each one says, from the first.
 ```
 
-`--json` gets `ratchet: { backwards, refused, done, defining, approvers }`, and `allowed` on each change that an entry
-allowed.
+What isn't a line of `pnk diff` (a mixed change, a contract file not committed, a remembered list that differs, an entry
+used twice, an entry whose work is done, a defining change) is a line under the heading "The ratchet", as `refused`,
+`done` or `defining`, each with its `Next:`. `--json` gets `ratchet: { findings }`, and `backwards`, `allowed_by` and
+`ratchet_next` on each weakening.
 
 ## The breaking-change question (from #29)
 
