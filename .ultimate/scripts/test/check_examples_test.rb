@@ -48,7 +48,11 @@ class CheckExamplesTest < Minitest::Test
     @gh = File.join(@dir, "gh")
     File.write(@gh, <<~SH)
       #!/bin/sh
-      case "$3" in 7) echo bug; echo prover;; 8) echo enhancement;; *) echo "no issue $3" >&2; exit 1;; esac
+      case "$3" in
+        7) echo '{"labels":[{"name":"bug"},{"name":"prover"}],"title":"A level too high","author":{"login":"someone"}}';;
+        8) echo '{"labels":[{"name":"enhancement"}],"title":"A wish","author":{"login":"someone"}}';;
+        *) echo "no issue $3" >&2; exit 1;;
+      esac
     SH
     File.chmod(0o755, @gh)
   end
@@ -85,24 +89,46 @@ class CheckExamplesTest < Minitest::Test
     assert_match(/^Examples: passed, 1 compared with main\.$/, said)
   end
 
-  def test_an_accepted_rfc_on_main_lets_the_weakening_pass
-    git "checkout", "-q", "main"
-    File.write(File.join(@repo, "rfc", "0099-fewer-steps.md"), format(LISTING, status: "accepted"))
-    commit "rfc"
-    @base = git("rev-parse", "HEAD").strip
-    git "checkout", "-q", "pr"
-    git "merge", "-q", "main"
-    change SEARCH, *STEPS
+  def test_an_accepted_rfc_that_a_commit_names_lets_the_weakening_pass
+    accepted_on_main LISTING
+    change SEARCH, *STEPS, message: "Search 4 steps\n\nImplements RFC 0099."
 
     said, passed = check
 
     assert passed, said
-    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 (listed in rfc/0099-fewer-steps.md)"
+    sha = git("rev-parse", "--short", "HEAD").strip
+    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 " \
+                          "(listed in rfc/0099-fewer-steps.md, which commit #{sha} of the PR names)"
+  end
+
+  # Else an RFC that once permitted a line would permit every later regression to it too.
+  def test_an_accepted_rfc_that_no_commit_names_lets_nothing_pass
+    accepted_on_main LISTING
+    change SEARCH, *STEPS, message: "Search 4 steps, as RFC 0099 says"
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "getting-started: weakening  Lists: search: steps: went from 5 to 4 " \
+                          "(rfc/0099-fewer-steps.md lists it, but no commit of the PR says \"Implements RFC 0099\")"
+  end
+
+  # A quote is the whole line: PlayLists isn't Lists, and a longer message isn't this one.
+  def test_a_quote_that_only_contains_the_line_lets_nothing_pass
+    accepted_on_main LISTING.gsub("`Lists:", "`PlayLists:").gsub("`Passes: search: steps: went from 5 to 4`", "`Passes: search: steps: went from 5 to 4 and more`")
+    change SEARCH, *STEPS, message: "Implements RFC 0099"
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "getting-started: weakening  Lists: search: steps: went from 5 to 4 (no accepted RFC lists it)"
+    assert_includes said, "getting-started: weakening  Passes: search: steps: went from 5 to 4 (no accepted RFC lists it)"
+    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 (listed in rfc/0099-fewer-steps.md"
   end
 
   def test_an_rfc_that_the_pr_brings_lets_nothing_pass
     File.write(File.join(@repo, "rfc", "0099-fewer-steps.md"), format(LISTING, status: "accepted"))
-    change SEARCH, *STEPS
+    change SEARCH, *STEPS, message: "Implements RFC 0099"
 
     said, passed = check
 
@@ -111,13 +137,8 @@ class CheckExamplesTest < Minitest::Test
   end
 
   def test_an_rfc_on_main_that_isnt_accepted_lets_nothing_pass
-    git "checkout", "-q", "main"
-    File.write(File.join(@repo, "rfc", "0099-fewer-steps.md"), format(LISTING, status: "discussion"))
-    commit "rfc"
-    @base = git("rev-parse", "HEAD").strip
-    git "checkout", "-q", "pr"
-    git "merge", "-q", "main"
-    change SEARCH, *STEPS
+    accepted_on_main LISTING, status: "discussion"
+    change SEARCH, *STEPS, message: "Implements RFC 0099"
 
     said, passed = check
 
@@ -168,8 +189,8 @@ class CheckExamplesTest < Minitest::Test
     said, passed = check
 
     assert passed, said
-    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 (accepted in examples/WEAKER, as the fix of bug #7)"
-    assert_match(/^Weaker on purpose, accepted: 4 lines, for #7\.\nExamples: passed, 1 compared with main\.$/, said)
+    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 (accepted in examples/WEAKER, as the fix of bug #7: \"A level too high\", opened by someone)"
+    assert_match(/^Weaker on purpose, accepted: 4 lines, for #7 "A level too high", opened by someone\.\nExamples: passed, 1 compared with main\.$/, said)
   end
 
   def test_an_issue_that_isnt_a_bug_accepts_nothing
@@ -245,6 +266,16 @@ class CheckExamplesTest < Minitest::Test
 
   private
 
+  # Puts the RFC on main, as an accepted one, and brings it into the PR.
+  def accepted_on_main(text, status: "accepted")
+    git "checkout", "-q", "main"
+    File.write(File.join(@repo, "rfc", "0099-fewer-steps.md"), format(text, status:))
+    commit "rfc"
+    @base = git("rev-parse", "HEAD").strip
+    git "checkout", "-q", "pr"
+    git "merge", "-q", "main"
+  end
+
   def weaker(lines)
     File.write(File.join(@repo, "examples", "WEAKER"), lines.map { |line| "#{line}\n" }.join)
     commit "examples/WEAKER"
@@ -262,13 +293,13 @@ class CheckExamplesTest < Minitest::Test
     git "commit", "-q", "-m", message
   end
 
-  def change(file, from, to)
+  def change(file, from, to, message: "change #{file}")
     path = File.join(@repo, file)
     text = File.read(path)
     raise "#{from} isn't in #{file} once" unless text.scan(from).size == 1
 
     File.write(path, text.sub(from) { to })
-    commit "change #{file}"
+    commit message
   end
 
   # Runs the script outside this test's Bundler, as check-pr.sh does. Returns what it said, and whether it passed.

@@ -112,9 +112,10 @@ if [ "$earlier" -gt 0 ]; then
   echo "Next: explain each on the PR before the merge. A check that fails now and then may have found a real race."
 fi
 echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network${local_dir:+; head taken from $local_dir}). Logs: $dir/check-*.log"
-# What the PR lowers on purpose, and the earlier failures, stand just above the verdict, where whoever merges reads them.
+# What the PR lowers on purpose (by an RFC or examples/WEAKER), and the earlier failures, stand just above the verdict,
+# where whoever merges reads them.
 # The verdict itself stays a plain line, which merge scripts compare whole.
-if [ -z "$quick" ]; then grep -E '^(Weaker on purpose, accepted|.*accepted in examples/WEAKER)' "$dir/check-examples.log" || true; fi
+if [ -z "$quick" ]; then grep -E '^(Weaker on purpose, accepted|.*accepted in examples/WEAKER|.*listed in rfc/)' "$dir/check-examples.log" || true; fi
 if [ "$earlier" -gt 0 ]; then echo "This head failed $earlier earlier $([ "$earlier" -eq 1 ] && echo time || echo times): listed above."; fi
 done=1
 if [ $code -eq 0 ]; then verdict="RESULT ${quick:+QUICK }PASS"; else verdict="RESULT FAIL: $summary"; fi
