@@ -145,6 +145,27 @@ class ExportCirclesTest < Minitest::Test
     end
   end
 
+  # The original of a copy may reach a limit through a third module, here one written by hand. The number that counts is then the one that
+  # its .cfg puts in the place of the limit of that module. (Desk's own copy can't go through Names: Calls lets it use only operations there.)
+  def test_a_limit_in_a_third_module
+    real_java
+    exports("Desk::Till", "Passes::Pass", changes: RICH)
+    write("spec/Names.tla", "---- MODULE Names ----\nEXTENDS Integers, Sequences\n\nLimit_80 == 80\n\nFits(text) == Len(text) = Limit_80 \\/ Len(text) < Limit_80\n\nOperations == FALSE\n\nEnvironment == FALSE\n\nNext == Operations \\/ Environment\n\n====\n")
+    limit = "Len(after[pass_id].name) = Limit_80 \\/ Len(after[pass_id].name) < Limit_80"
+    number = ->(file, value) { write(file, File.read(path(file)).sub(/^  Limit_80 = \d+$/, "\\0\n  Limit_80 =[Names] #{value}")) }
+    write("spec/Passes.tla", File.read(path("spec/Passes.tla")).sub(/^Limit_80 == 80$/, "Names == INSTANCE Names\n\n\\0").sub(limit, "Names!Fits(after[pass_id].name)"))
+    number.call("spec/Passes.cfg", 4)
+
+    # The original goes through Names, where Passes.cfg makes it 4. Desk's copy has its own limit, which Desk.cfg makes 3.
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and \S*spec/Desk\.cfg puts 3 in the place of Limit_80 for it, where \S*spec/Passes\.cfg puts 4 for Passes}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # The same number in both.
+    write("spec/Passes.cfg", File.read(path("spec/Passes.cfg")).sub("Limit_80 =[Names] 4", "Limit_80 =[Names] 3"))
+
+    assert_nil connection("Desk", RICH).check(path("spec"))
+  end
+
   # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
   def test_a_limit_in_a_circle
     real_java

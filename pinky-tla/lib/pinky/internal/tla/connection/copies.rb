@@ -83,7 +83,7 @@ module Pinky
             same = ours == its
             return [[unit, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{name}, and says something else than #{theirs.name}.tla: make the two the same"]] unless same
 
-            limits(place.unit, copy, theirs, original)
+            limits(place, copy, there, original)
           end
 
           # The other spec as if this module used it: each name of it has the one that this module has for it, or none. Its OtherKinds are the
@@ -119,33 +119,51 @@ module Pinky
             Spec::Expression.new(form: known ? form : :absent, value: known ? name : "#{unit.name}!#{name}", parts: [], definitions: [], line: 0)
           end
 
-          # A copy runs with the numbers that the .cfg puts in the place of its limits, and so does the original.
-          def limits(unit, copy, theirs, original)
-            names = (reached(unit, copy) + reached(theirs, original)).grep(LIMIT).uniq
-            names.filter_map do |name|
-              ours, file = given(unit.name, name)
-              its, other = given(theirs.name, name)
-              next if ours == its
+          # A copy runs with the numbers that the .cfg puts in the place of its limits, and so does the original. A limit may be written in
+          # another module that either one uses: then it is the number of that module's limit.
+          def limits(place, copy, there, original)
+            ours = reached(place, copy)
+            its = reached(there, original)
+            theirs = there.unit.name
+            view = @spec.modules.key?(theirs) ? @spec.name : theirs
+            (ours.keys | its.keys).filter_map do |name|
+              pairs = ours.fetch(name, [place.unit.name]).product(its.fetch(name, [theirs]))
+              found = pairs.lazy.map { |(one, other)| [given(@spec.name, one, name), given(view, other, name)] }.find { |(one, other)| one.first != other.first }
+              next unless found
 
-              [unit.name, copy.line, "#{copy.name} is a copy of #{theirs.name}!#{original.name}, and #{file} puts #{ours || "nothing"} in the place of #{name} for it, where #{other} puts " \
-                                     "#{its || "nothing"} for #{theirs.name}: give both the same"]
+              (number, file), (their_number, other) = found
+              [place.unit.name, copy.line, "#{copy.name} is a copy of #{theirs}!#{original.name}, and #{file} puts #{number || "nothing"} in the place of #{name} for it, where " \
+                                           "#{other} puts #{their_number || "nothing"} for #{theirs}: give both the same"]
             end
           end
 
-          # What the .cfg that counts puts in the place of a limit of a module, and that file. A spec that is used takes it from the .cfg of the
-          # one that is checked, and one that is read apart from its own.
-          def given(home, name)
-            config = @spec.modules.key?(home) ? @configs.call(@spec.name) : @configs.call(home)
-            return [nil, "no .cfg of #{@spec.modules.key?(home) ? @spec.name : home}"] unless config
+          # What the .cfg of the spec `view` puts in the place of a limit written in the module `home`, and that file.
+          def given(view, home, name)
+            config = @configs.call(view)
+            return [nil, "no .cfg of #{view}"] unless config
 
-            found = home == @spec.name || !@spec.modules.key?(home) ? config.given[name] : config.given["#{name} of #{home}"]
+            found = home == view ? config.given[name] : config.given["#{name} of #{home}"]
             [found&.then { |one| "#{"<- " if one.arrow}#{one.value}" }, config.file]
           end
 
-          # The definitions of its module that a definition uses, directly or not, by name.
-          def reached(unit, definition)
-            names = calls(definition.body)
-            names.each { |name| unit.definitions.find { |one| one.name == name }&.then { |one| names.concat(calls(one.body) - names) } }
+          # The limits that a definition uses, directly or through others, in any module, each with the modules where it is written.
+          def reached(place, definition)
+            found = Hash.new { |all, name| all[name] = [] }
+            seen = [] #: Array[[String, String]]
+            todo = [[definition, place]] #: Array[[Spec::Definition, Expansion::Place]]
+            todo.each do |(one, at)|
+              calls(one.body).each do |name|
+                next unless (inner = @expansion.definition(name, at))
+
+                other, home = inner
+                key = [home.unit.name, other.name]
+                next if seen.include?(key)
+
+                seen << key
+                other.name.match?(LIMIT) ? found[other.name] << home.unit.name : todo << [other, home]
+              end
+            end
+            found
           end
 
           def calls(expression)
