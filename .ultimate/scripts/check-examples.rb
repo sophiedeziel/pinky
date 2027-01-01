@@ -8,7 +8,8 @@
 # it, "Module: where: message", anywhere in those sections. An example that only the PR has runs once, with the PR's
 # libraries, and is compared with nothing.
 # Each run of the PR's libraries must load them from the PR's folder: a file of Pinky from anywhere else fails it.
-# Every command runs in the sandbox that PINKY_SANDBOX names (no network), except bundle install (PINKY_INSTALL_SANDBOX).
+# Every command runs in the sandbox that PINKY_SANDBOX names, with no network. bundle install takes the gems that check-pr.sh
+# installed already (--local). An empty PINKY_SANDBOX means the sandbox that this script already runs in, as in plant.sh.
 # It reads no app's repository: only this clone. The last line starts with "Examples: passed" or "Examples: failed".
 require "fileutils"
 require "json"
@@ -47,11 +48,13 @@ RUBY
 CLEAN = ENV.keys.grep(/\A(BUNDLE|BUNDLER|RUBY|GEM)/).to_h { |key| [key, nil] }
 
 # Runs one command in an example's folder, sandboxed and with a time limit. Returns its exit code and its seconds.
-def run(folder, log, *command, sandbox: ENV.fetch("PINKY_SANDBOX"), loaded: nil)
+def run(folder, log, *command, loaded: nil)
+  sandbox = ENV.fetch("PINKY_SANDBOX")
   env = CLEAN.merge("BUNDLE_GEMFILE" => File.join(folder, "Gemfile"), "NO_COLOR" => "1")
   env.merge!("RUBYOPT" => "-r#{HOOK}", "PINKY_LOADED_TO" => loaded) if loaded
   started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  system(env, "sandbox-exec", "-p", sandbox, "timeout", "-k", "2", LIMIT.to_s, *command, chdir: folder, in: File::NULL, out: [log, "a"], err: %i[child out])
+  # An empty sandbox runs the command in the one this script is in already: macOS can't put one sandbox in another.
+  system(env, *(["sandbox-exec", "-p", sandbox] unless sandbox.empty?), "timeout", "-k", "2", LIMIT.to_s, *command, chdir: folder, in: File::NULL, out: [log, "a"], err: %i[child out])
   [$?.exitstatus || 128 + $?.termsig, (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round(1)]
 end
 
@@ -93,7 +96,7 @@ timings = []
   after = File.join(pr, "examples", name)
   if ours.include?(name)
     before = File.join(main, "examples", name)
-    code, = run(before, log.("main-install"), "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
+    code, = run(before, log.("main-install"), "bundle", "install", "--quiet", "--local")
     next fail.("bundle install with main's libraries exited #{code}", "main-install") unless code.zero?
 
     code, took = run(before, log.("main-check"), "bundle", "exec", "pnk", "check")
@@ -107,7 +110,7 @@ timings = []
     git.("add", "contracts")
     git.("commit", "-q", "-m", "main's contracts")
   end
-  code, = run(after, log.("install"), "bundle", "install", "--quiet", sandbox: ENV.fetch("PINKY_INSTALL_SANDBOX"))
+  code, = run(after, log.("install"), "bundle", "install", "--quiet", "--local")
   next fail.("bundle install with the PR's libraries exited #{code}", "install") unless code.zero?
 
   checked = File.join(WORK, "#{name}-check.loaded")

@@ -10,7 +10,9 @@ require "tmpdir"
 class CheckExamplesTest < Minitest::Test
   ROOT = File.expand_path("../../..", __dir__)
   SCRIPT = File.expand_path("../check-examples.rb", __dir__)
-  SANDBOX = "(version 1)(allow default)(deny network*)(allow network* (local unix))"
+  # Inside plant.sh, which sandboxes the tests already, macOS can't start another sandbox: the commands then run in that one.
+  NESTED = !system("sandbox-exec", "-p", "(version 1)(allow default)", "true", out: File::NULL, err: File::NULL)
+  SANDBOX = NESTED ? "" : "(version 1)(allow default)(deny network*)(allow network* (local unix))"
   STEPS = ["BOUNDS = Bounds.new(steps: 5,", "BOUNDS = Bounds.new(steps: 4,"].freeze
   SEARCH = "pinky-core/lib/pinky/internal/search.rb"
   LISTING = <<~MARKDOWN
@@ -177,7 +179,7 @@ class CheckExamplesTest < Minitest::Test
     work = File.join(@dir, "work")
     FileUtils.mkdir_p(work)
     env = ENV.keys.grep(/\A(BUNDLE|BUNDLER|RUBY|GEM)/).to_h { |key| [key, nil] }
-    env.merge!("PINKY_SANDBOX" => SANDBOX, "PINKY_INSTALL_SANDBOX" => "(version 1)(allow default)")
+    env["PINKY_SANDBOX"] = SANDBOX
     said, status = Open3.capture2e(env, RbConfig.ruby, SCRIPT, @repo, @base, work)
     [said, status.success?]
   end

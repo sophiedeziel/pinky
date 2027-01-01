@@ -97,7 +97,7 @@ done
 if [ -z "$quick" ]; then
   work="$dir/examples-run"; mkdir "$work"
   from=$SECONDS
-  if PINKY_SANDBOX="$profile" PINKY_INSTALL_SANDBOX="(version 1)(allow default)$secrets" ruby "$(dirname "$self")/check-examples.rb" "$dir" "$base" "$work" > "$dir/check-examples.log" 2>&1; then result=0; else result=$?; code=1; fi
+  if PINKY_SANDBOX="$profile" ruby "$(dirname "$self")/check-examples.rb" "$dir" "$base" "$work" > "$dir/check-examples.log" 2>&1; then result=0; else result=$?; code=1; fi
   cat "$dir/check-examples.log"
   echo "The examples took $((SECONDS - from)) s."
   echo
