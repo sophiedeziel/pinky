@@ -101,9 +101,10 @@ class CheckExamplesTest < Minitest::Test
                           "(listed in rfc/0099-fewer-steps.md, which commit #{sha} of the PR names)"
   end
 
-  # Else an RFC that once permitted a line would permit every later regression to it too.
-  def test_an_accepted_rfc_that_no_commit_names_lets_nothing_pass
-    accepted_on_main LISTING
+  # Else an RFC that once permitted a line would permit every later regression to it too: the commit on main that named it
+  # was the earlier PR's.
+  def test_an_accepted_rfc_that_no_commit_of_the_pr_names_lets_nothing_pass
+    accepted_on_main LISTING, message: "The earlier PR\n\nImplements RFC 0099."
     change SEARCH, *STEPS, message: "Search 4 steps, as RFC 0099 says"
 
     said, passed = check
@@ -267,10 +268,10 @@ class CheckExamplesTest < Minitest::Test
   private
 
   # Puts the RFC on main, as an accepted one, and brings it into the PR.
-  def accepted_on_main(text, status: "accepted")
+  def accepted_on_main(text, status: "accepted", message: "rfc")
     git "checkout", "-q", "main"
     File.write(File.join(@repo, "rfc", "0099-fewer-steps.md"), format(text, status:))
-    commit "rfc"
+    commit message
     @base = git("rev-parse", "HEAD").strip
     git "checkout", "-q", "pr"
     git "merge", "-q", "main"
