@@ -157,8 +157,9 @@ bundle exec pnk check
 `rake test` runs the tests. `pnk check` checks each operation against its contract.
 ````
 
-**Without Git,** `pnk new` still creates the app, with its `.gitignore`, and ends with exit code 0. It says so in place of
-the second line, and the `Next:` line adds what to do:
+**Without Git,** `pnk new` still creates the app, with its `.gitignore`, and ends with exit code 0. It is the one command
+that goes on without a program of the table below, since the app works without Git. It says so in place of the second
+line, and the `Next:` line adds what to do:
 
 ```text
 Created todo, with one module: todo/app/passes.rb, a README.md and a .gitignore.
@@ -178,6 +179,12 @@ folder. The second line says:
 ```text
 todo is inside the Git repository of /home/ana/work, so it has no repository of its own.
 ```
+
+**How it tells:** it runs `git rev-parse --show-toplevel` in the new folder. Exit code 0 means inside a repository, and
+the output is that repository's folder. Any other exit code, such as 128 outside a repository, means none. Both this command and `git init` run without
+`GIT_DIR` and `GIT_WORK_TREE`, which `pnk new` removes from their environment. With `GIT_DIR` set, Git would answer for
+that repository instead, in any folder, and `git init` would write there. A linked worktree and a submodule each have
+their own `.git` file, so Git finds them, and both count as a repository.
 
 `git init` runs before `bundle install`, so a failed install still leaves the app with its repository.
 
@@ -235,7 +242,8 @@ sequenceDiagram
 
 Each one is a strict dependency: the installation guide (`docs/tutorials/getting-started.md`, "Before you start") lists
 it, with a command that shows whether it is there and one that installs it. A command that needs a missing one stops
-with exit code 2, and its `Next:` line says how to install it.
+with exit code 2, and its `Next:` line says how to install it. The one exception is `pnk new`, which goes on without Git
+and ends with exit code 0.
 
 | Program | What needs it | Version | How to install it |
 |---|---|---|---|
