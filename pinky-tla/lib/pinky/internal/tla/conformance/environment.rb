@@ -143,7 +143,7 @@ module Pinky
               broken = mine.find { |state| !truth(inner.with(parts: [made(:parameter, "record")]), { "record" => Said.record(state) }) }
               next [false, "#{inner.value} refuses a #{Export::Names.short(kind)} that the rules of #{kind} allow: #{described(broken)}"] if broken
 
-              [true, "#{inner.value} allows each of the #{Levels.grouped(mine.size)} records of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
+              [true, "#{inner.value} allows #{mine.one? ? "the one record" : "each of the #{Levels.grouped(mine.size)} records"} of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
               # escape: Steep reads each pair as a list.
             end #: Array[[bool, String]]
             [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)]
