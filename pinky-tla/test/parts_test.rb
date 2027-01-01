@@ -217,6 +217,22 @@ class PartsTest < Minitest::Test
     assert_equal free.reject { |capacity, aboard| aboard > capacity }, kept
   end
 
+  # #459: the states made from the rules have a share of the calls of their own. Chosen over all starts together, the many calls from the
+  # states that the search reached would leave them few.
+  def test_states_made_from_the_rules_have_a_share_of_their_own
+    modules = app(APP)
+    reached = Pinky::Internal::Proof::Reached.new
+    search = Pinky::Internal::Search.run(*modules, bounds: Pinky::Internal::Search::BOUNDS.with(steps: 1, per_kind: 1)) { |system, steps| reached.add(system, steps) }
+    kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
+    flow = Object.const_get(:Crossings).__send__(:_operation, :board_twice)
+    made = []
+    bound = TLA::Conformance::Tries.new(reached, search, most: 5).each_call(flow, kinds) { |played| made << played.run.nil? }
+
+    assert_equal [5, 5], [made.count(false), made.count(true)]
+    assert_equal 10, bound.tried
+    assert_operator bound.calls, :>, 10
+  end
+
   # The page's row for a flow whose limits differ from the spec's by one: the real calls try one value past each limit. Its twin is
   # BoardWithPass itself, searched above.
   def test_a_flow_whose_limit_differs_by_one_is_found_by_a_real_call

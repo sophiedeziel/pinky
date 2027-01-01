@@ -64,6 +64,15 @@ class ConformanceHalvesTest < Minitest::Test
     assert_equal [SAME, LEFT_OPEN, "its part MarkTill is open"], wrong.fetch("Mall_Leave").reasons
   end
 
+  # #459: another module's flow whose every part is here. Nothing is left open, so it reads as a flow of this module does.
+  def test_a_half_with_no_part_away_reads_as_a_whole_flow
+    real_java
+    rows = parts(ANY_CODE.merge("    part EndVisit\n    part Desk::MarkTill\n" => "    part Desk::MarkTill\n"))
+
+    assert_equal [:searched, []], [rows.fetch("Mall_Leave").status, rows.fetch("Mall_Leave").reasons]
+    assert_equal [SAME.sub(" here", ""), "its part MarkTill is done", "a flow reads searched, as RFC 0016 says, also when each part is done"], rows.fetch("Mall_Leave").notes
+  end
+
   # A half that says something else than the export is refused, as Connection refuses it, and so is any half without a reader to compare it.
   def test_a_half_that_is_not_compared_is_refused
     real_java
