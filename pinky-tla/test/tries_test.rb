@@ -1,37 +1,15 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "pinky/internal/tla/conformance/call"
-require_relative "support/evaluating"
-require_relative "support/boats"
+require_relative "support/boarding"
 
 # Operations that the prover can't follow, compared with the actions of Values.tla by real calls. The spec was recorded, so no test starts Java.
 class TriesTest < Minitest::Test
   include Evaluating
+  include Boarding
 
   Conformance = TLA::Conformance
   Internal = Pinky::Internal
-  Pass = Class.new(Pinky::Aggregate) { def self.name = "Passes::Pass" }
-  BOAT = Boats.const_get(:Boat)
-  KINDS = { "sailing" => BOAT, "pass" => Pass }.freeze
-  # The number again, in a way that the prover can't follow.
-  AGAIN = ->(number) { number.digits.each_with_index.sum { |digit, place| digit * (10**place) } }
-
-  # Board with a decide of its own, which is given the boat and the people. It is taken away after the test.
-  def boarding(&people)
-    people ||= ->(_, number) { AGAIN.call(number) }
-    boarded = Boats.const_get(:Boarded)
-    operation = Class.new(Pinky::Operation) do
-      define_singleton_method(:name) { "Boats::Board" }
-      define_singleton_method(:to_s) { "Boats::Board" }
-      changes BOAT
-      emits boarded
-      input { field :people, Integer, min: 1, max: 20 }
-      requires("there is room", refusal: :full) { |boat, input| boat.aboard + input.people <= boat.capacity }
-      define_method(:decide) { |boat, input| [boarded.new(people: people.call(boat, input.people))] }
-    end
-    operation
-  end
 
   # What the search of the app reached, and how it went.
   def searched(**bounds)
@@ -39,20 +17,7 @@ class TriesTest < Minitest::Test
     [reached, Internal::Search.run(Boats, bounds: Internal::Search::BOUNDS.with(steps: 3, per_kind: 1, **bounds)) { |system, steps| reached.add(system, steps) }]
   end
 
-  def compare(operation, name = "Board", tries: Conformance::Tries.new(*searched))
-    all = Evaluating.spec.root.definitions
-    found = all.find { |one| one.name == name } || flunk("no #{name} in Values.tla")
-    conditions = all.find { |one| one.name == "Board" }.body.parts.select { |part| part.form == :label }
-    found = found.with(body: conditions.first.with(form: :operator, value: "/\\", parts: conditions + [found.body])) if found.body.parts.none? { |part| part.form == :label }
-    names = found.parameters.zip([operation.id_name.name, *operation.input.fields.map { |field| field.name.name }]).to_h
-    found = found.with(parameters: names.values, body: renamed(found.body, names))
-    Internal::Prover::Solver.open { |z3| Conformance::Call.new(Evaluating.spec, KINDS, operation, found, z3, tries:).result }
-  end
-
-  def renamed(expression, names)
-    value = expression.form == :parameter ? names.fetch(expression.value, expression.value) : expression.value
-    expression.with(value:, parts: expression.parts.map { |part| renamed(part, names) }, definitions: expression.definitions.map { |one| one.with(body: renamed(one.body, names)) })
-  end
+  def compare(operation, name = "Board", tries: Conformance::Tries.new(*searched)) = super
 
   def test_what_the_prover_can_not_follow_is_searched_and_never_done
     alone = compare(boarding, tries: nil)
@@ -63,8 +28,32 @@ class TriesTest < Minitest::Test
     # No note: each condition refused some call, :invalid_input among them, so a value past a limit was tried.
     assert_equal [:searched, [], []], [found.status, found.reasons, found.notes]
     assert_equal found.searched.calls, found.searched.tried
-    assert_match(/\A(\d+) of \1 calls tried, from the states of a search: searched up to 3 steps, with 1 of each kind/, found.searched.words)
+    # A refused call is tried, and isn't counted as compared (#421).
+    assert_operator found.searched.compared, :<, found.searched.tried
+    assert_operator found.searched.compared, :>, 0
+    assert_includes found.searched.words, ", and #{found.searched.compared} of them got through and were compared, "
+    assert_match(/\A(\d+) of \1 calls tried, and [\d,]+ of them got through and were compared, from the states of a search: searched up to 3 steps, with 1 of each kind/,
+                 found.searched.words)
     assert_nil found.run
+  end
+
+  # Without a search, no real call is made: the row isn't checked, and says why (RFC 0029). With one, the same code reads searched.
+  def test_without_a_search_what_the_prover_can_not_follow_is_not_checked
+    [boarding, boarding { |_, number| AGAIN.call(number) + 1 }].each do |operation|
+      found = compare(operation, tries: Conformance::Tries.new(Internal::Proof::Reached.new, nil))
+      assert_equal [:not_checked, nil, nil], [found.status, found.searched, found.run]
+      assert_match(/\APinky can't follow it: /, found.reasons.first)
+      assert_equal Conformance::Tries::NOT_SEARCHED, found.reasons.last
+    end
+  end
+
+  # The block says which calls got through and were compared, and only those are counted.
+  def test_only_the_calls_that_the_block_compared_are_counted
+    reached, search = searched
+    given = []
+    bound = Conformance::Tries.new(reached, search).each(boarding, own: 1, elsewhere: 2, other: 3, past: []) { |try| given << try && try.values.fetch(:people).even? }
+    assert_equal [given.size, given.count { |try| try.values.fetch(:people).even? }], [bound.tried, bound.compared]
+    assert_operator bound.compared, :>, 0
   end
 
   # What the prover can follow stays proved, and no call is made.
@@ -109,6 +98,8 @@ class TriesTest < Minitest::Test
     found = compare(boarding, tries: Conformance::Tries.new(*searched(steps: 0)))
     assert_equal [:open, ["none of the calls tried got through, so nothing was compared"]], [found.status, found.reasons]
     assert_operator found.searched.tried, :>, 0
+    assert_equal 0, found.searched.compared
+    assert_match(/\A[\d,]+ of [\d,]+ calls tried, and 0 of them got through and were compared, /, found.searched.words)
   end
 
   # What Pinky can't work out in the spec isn't compared by real calls either.
@@ -242,6 +233,6 @@ class TriesTest < Minitest::Test
   def test_a_search_that_stopped_says_so
     found = compare(boarding, tries: Conformance::Tries.new(*searched(states: 6)))
     assert_equal :searched, found.status
-    assert_match(/calls tried, from the states of a search: searched, stopped early: at 6 states/, found.searched.words)
+    assert_match(/calls tried, and [\d,]+ of them got through and were compared, from the states of a search: searched, stopped early: at 6 states/, found.searched.words)
   end
 end

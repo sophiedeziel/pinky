@@ -81,6 +81,7 @@ module Pinky
           @untold: Array[String]
           @tries: Tries?
           @paths: Integer
+          @accepted: bool
 
           def initialize: (Spec spec, Hash[String, kind] kinds, singleton(Operation) operation, Spec::Definition definition, Prover::Solver solver, ?answered: Array[Symbol]?, ?answers: Hash[Symbol, Spec::Expression], ?tries: Tries?) -> void
           def result: () -> Result

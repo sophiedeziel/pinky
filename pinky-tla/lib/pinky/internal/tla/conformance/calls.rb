@@ -14,6 +14,7 @@ module Pinky
         module Calls
           # `status` is :done, for every value, or :open, with the reasons. `notes` is what a person should know of one that is done. It is :searched
           # when the prover can't follow it and real calls show no difference: `searched` then says how many (Tries::Bound), and `run` shows a difference.
+          # It is :not_checked when it would need real calls, and no search reached a state.
           Row = Data.define(:name, :status, :reasons, :notes, :line, :paths, :searched, :run) do
             # @implements Row
 

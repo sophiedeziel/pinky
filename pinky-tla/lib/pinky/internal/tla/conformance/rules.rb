@@ -20,19 +20,22 @@ module Pinky
           # :untold when Pinky can't tell.
           #
           # It is :searched, and never :done, when the prover can't follow it and real calls show nothing that breaks it: `searched` then says how
-          # many (Tries::Bound). When they show something, it is :open, and `run` leads to the first one.
+          # many (Tries::Bound). When they show something, it is :open, and `run` leads to the first one. It is :not_checked when it would need
+          # real calls, and no search reached a state.
           Row = Data.define(:name, :unit, :status, :reasons, :notes, :checks_nothing, :rests_on, :line, :paths, :searched, :run) do
             # @implements Row
 
             def initialize(name:, unit:, status:, reasons:, notes:, checks_nothing:, rests_on:, line:, paths:, searched: nil, run: nil) = super
 
-            # What real calls showed. `checks_nothing` is asked only when nothing broke it.
+            # What real calls showed. `checks_nothing` is asked only when nothing broke it. Without a search, the row is :not_checked, with the
+            # prover's reasons (RFC 0029).
             def self.searched(row, found)
-              return row.with(status: :open, reasons: found.reasons, searched: found.searched, run: found.run) if found.reasons.any?
-              return row.with(status: :open, reasons: ["none of the calls tried got through, so nothing was compared"], searched: found.searched) if found.compared.zero?
+              searched = found.searched or return row.with(status: :not_checked, reasons: [*row.reasons, Tries::NOT_SEARCHED])
+              return row.with(status: :open, reasons: found.reasons, searched:, run: found.run) if found.reasons.any?
+              return row.with(status: :open, reasons: ["none of the calls tried got through, so nothing was compared"], searched:) if searched.compared.zero?
 
               notes, checks_nothing = yield
-              row.with(status: :searched, reasons: [], notes:, checks_nothing:, searched: found.searched)
+              row.with(status: :searched, reasons: [], notes:, checks_nothing:, searched:)
             end
           end
 

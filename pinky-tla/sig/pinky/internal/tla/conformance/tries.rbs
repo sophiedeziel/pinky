@@ -5,6 +5,7 @@ module Pinky
         class Tries
           MOST: Integer
           MADE: Integer
+          NOT_SEARCHED: String
 
           class Try < Data
             attr_reader id: Id
@@ -18,12 +19,13 @@ module Pinky
           class Bound < Data
             attr_reader tried: Integer
             attr_reader calls: Integer
+            attr_reader compared: Integer
             attr_reader search: Search::Result
             attr_reader reached: Integer?
             attr_reader made: Integer?
 
-            def self.new: (tried: Integer, calls: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> instance
-            def initialize: (tried: Integer, calls: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> void
+            def self.new: (tried: Integer, calls: Integer, compared: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> instance
+            def initialize: (tried: Integer, calls: Integer, compared: Integer, search: Search::Result, ?reached: Integer?, ?made: Integer?) -> void
             def words: () -> String
           end
 
@@ -53,15 +55,17 @@ module Pinky
           end
 
           @reached: Proof::Reached
-          @search: Search::Result
+          @search: Search::Result?
           @most: Integer
           @strangers: Array[Id]
           @starts: Hash[Array[kind], Array[Start]]
 
-          def initialize: (Proof::Reached reached, Search::Result search, ?most: Integer) -> void
-          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> void } -> Bound
+          def self.of: (Proof::Reached reached) -> Tries
+          def initialize: (Proof::Reached reached, Search::Result? search, ?most: Integer) -> void
+          def searched?: () -> bool
+          def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> bool } -> Bound
 
-          def each_call: (singleton(Pinky::Flow) flow, Array[kind] kinds) { (Played played) -> void } -> Bound
+          def each_call: (singleton(Pinky::Flow) flow, Array[kind] kinds) { (Played played) -> bool } -> Bound
           def starts_of: (Array[kind] kinds) -> Array[Start]
           def states: (kind kind, Id own) -> Array[Aggregate]
 
@@ -71,6 +75,7 @@ module Pinky
           def made: (Array[kind] kinds) -> Array[Start]
           def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
           def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
+          def search: () -> Search::Result
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]

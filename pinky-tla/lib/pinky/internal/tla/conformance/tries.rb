@@ -10,6 +10,7 @@ module Pinky
         # the values that it tries, and one past each limit (RFC 0016, "How strong the answer is"). It never searches by itself.
         #
         #   Tries.new(reached, search) # a Proof::Reached, and the Search::Result of the search that filled it
+        #   Tries.of(checked.reached)  # what pnk check reached (#183)
         class Tries
           # The most calls of one operation. When there are more, these are chosen as the search chooses its inputs, the same on every machine.
           # Calls at equal distances would give some fields the same value each time.
@@ -21,18 +22,23 @@ module Pinky
           # The most states made from the rules for one module, beside those that the search reached.
           MADE = 1_000
 
-          # How far a comparison went: the calls made, how many there are, and the search that the states come from. A whole flow also
-          # starts from states made from the rules: `reached` and `made` count both kinds of state then.
-          Bound = Data.define(:tried, :calls, :search, :reached, :made) do
+          # How far a comparison went: the calls made, how many there are, how many of those made got through the code's guards and were compared,
+          # and the search that the states come from. A refused call is tried, but it isn't counted as compared (#421). A whole flow also starts
+          # from states made from the rules: `reached` and `made` count both kinds of state then.
+          Bound = Data.define(:tried, :calls, :compared, :search, :reached, :made) do
             # @implements Bound
 
-            def initialize(tried:, calls:, search:, reached: nil, made: nil) = super
+            def initialize(tried:, calls:, compared:, search:, reached: nil, made: nil) = super
 
             def words
               from = made ? "from #{Levels.grouped(reached || 0)} states that a search reached and #{Levels.grouped(made)} made from the rules" : "from the states of a search"
-              "#{Levels.grouped(tried)} of #{Levels.grouped(calls)} calls tried, #{from}: #{Levels::Search.of(search).words}"
+              "#{Levels.grouped(tried)} of #{Levels.grouped(calls)} calls tried, and #{Levels.grouped(compared)} of them got through and were compared, " \
+                "#{from}: #{Levels::Search.of(search).words}"
             end
           end
+
+          # Why no real call was made: no search reached a state. So it is with pnk check --no-search (RFC 0029), and after a check that has no answer.
+          NOT_SEARCHED = "no search gave states to start real calls from, so none was made"
 
           # A state of the whole store that a flow starts from: every record by its id, and the steps of the run that leads to it. A state made
           # from the rules has no run.
@@ -45,6 +51,9 @@ module Pinky
           From = Data.define(:id, :real, :state, :ids, :steps)
           private_constant :From
 
+          # From the states that a check reached, with the search that reached them. One that has no search gives no call.
+          def self.of(reached) = new(reached, reached.search)
+
           def initialize(reached, search, most: MOST)
             @reached = reached
             @search = search
@@ -53,7 +62,10 @@ module Pinky
             @starts = {} #: Hash[Array[kind], Array[Start]]
           end
 
-          # Gives the block each Try, and returns the Bound. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
+          # Whether a search reached the states. Without one, `each` and `states` can't be asked.
+          def searched? = !@search.nil?
+
+          # Gives the block each Try, and returns the Bound. A call counts as compared when the block gives true: it got through and was compared. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
           # store, and of another kind. `elsewhere` and `other` are nil when they aren't asked. `past` are the fields that are also given what is past their limits.
           def each(operation, own:, elsewhere:, other:, past:)
             fields = operation.input.fields
@@ -62,16 +74,17 @@ module Pinky
             total = 0
             ends = starts.map { |from| total += fields.reduce(1) { |all, field| all * choices(field, from, past).size } }
             places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
+            compared = 0
             places.each do |place|
               at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
               from = starts.fetch(at)
-              yield try(operation, from, input(fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1))))
+              compared += 1 if yield(try(operation, from, input(fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1)))))
             end
-            Bound.new(tried: [total, @most].min, calls: total, search: @search)
+            Bound.new(tried: [total, @most].min, calls: total, compared:, search:)
           end
 
           # Gives the block each Played call of a whole flow, from every start of `kinds` (`starts_of`), with the values that the search tries,
-          # and one past each limit. Returns the Bound.
+          # and one past each limit. A call counts as compared when the block gives true. Returns the Bound.
           def each_call(flow, kinds)
             fields = flow.plan.input.fields
             starts = starts_of(kinds)
@@ -79,6 +92,7 @@ module Pinky
             total = 0
             ends = given.map { |lists| total += lists.reduce(1) { |all, list| all * list.size } }
             places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
+            compared = 0
             places.each do |place|
               at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
               start = starts.fetch(at)
@@ -87,10 +101,10 @@ module Pinky
               lists = given.fetch(at)
               values = fields.each_index.reverse_each.map { |one| lists.fetch(one).then { |list| place, chosen = place.divmod(list.size); [fields.fetch(one).name, list.fetch(chosen)] } }.reverse.to_h
               steps = start.steps
-              yield Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)]))
+              compared += 1 if yield(Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)])))
             end
             made = starts.count { |start| start.steps.nil? }
-            Bound.new(tried: [total, @most].min, calls: total, search: @search, reached: starts.size - made, made:)
+            Bound.new(tried: [total, @most].min, calls: total, compared:, search:, reached: starts.size - made, made:)
           end
 
           # Where whole flows start, one set for each module: every state of the store that the search reached, then states made from the
@@ -98,7 +112,11 @@ module Pinky
           def starts_of(kinds) = @starts[kinds] ||= [*@reached.systems.map { |steps, system| Start.new(system:, steps:) }, *made(kinds)].freeze
 
           # Each record of this kind that the search reached, with `own` wherever it holds its own id.
-          def states(kind, own) = starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
+          def states(kind, own)
+            raise ArgumentError, "no search reached a state" unless searched?
+
+            starts(kind, own, nil, nil).map { |from| named(from.state || raise(ArgumentError, "no state"), from) }
+          end
 
           private
 
@@ -123,7 +141,7 @@ module Pinky
           end
 
           def records(kind, ids)
-            lists = kind.fields.map { |field| field.type == Id ? [*ids, Run.missing(Aggregate)] : @search.bounds.tries(field) }
+            lists = kind.fields.map { |field| field.type == Id ? [*ids, Run.missing(Aggregate)] : search.bounds.tries(field) }
             statuses = kind.machine&.statuses || [nil]
             total = lists.reduce(statuses.size) { |all, list| all * list.size }
             places = total > MADE ? Search::Inputs.places(total, MADE) : (0...total)
@@ -143,9 +161,11 @@ module Pinky
             return [*start.system.keys.select { |id| id.kind == kind }, Run.missing(kind)] if field.type == Id && kind
             return [*start.system.keys, *kinds.map { |one| Run.missing(one) }] if field.type == Id
 
-            tries = @search.bounds.tries(field)
+            tries = search.bounds.tries(field)
             field.type == Integer ? [*tries, field.min&.pred, field.max&.succ].compact.uniq : tries
           end
+
+          def search = @search || raise(ArgumentError, "no search reached a state")
 
           # Two ids that are in no record, since a rule can compare them.
           def strangers = @strangers ||= %w[one two].map { |key| Internal.id(Aggregate, "stranger #{key}") }
@@ -153,7 +173,7 @@ module Pinky
           def choices(field, from, past)
             return from.ids if field.type == Id
 
-            tries = @search.bounds.tries(field)
+            tries = search.bounds.tries(field)
             return tries unless field.type == Integer && past.include?(field.name)
 
             [*tries, field.min&.pred, field.max&.succ].compact.uniq

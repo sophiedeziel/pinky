@@ -11,8 +11,9 @@ module Pinky
         attr_reader claims: Array[Claim]
         attr_reader search: Search::Result
         attr_reader levels: Levels
+        attr_reader reached: Reached
 
-        def self.new: (claims: Array[Claim], search: Search::Result, levels: Levels) -> instance
+        def self.new: (claims: Array[Claim], search: Search::Result, levels: Levels, reached: Reached) -> instance
       end
 
       class Claim < Data

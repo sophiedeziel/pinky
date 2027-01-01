@@ -15,8 +15,9 @@ module Pinky
     #
     # `require "pinky"` doesn't load it, since it needs the prover.
     class Proof
-      # What was found out about every rule, the search that gave the runs, and each rule's level (#26).
-      Result = Data.define(:claims, :search, :levels)
+      # What was found out about every rule, the search that gave the runs, and each rule's level (#26). `reached` has the
+      # states of that search, before the proof's own plays, for a comparison by real calls (#183).
+      Result = Data.define(:claims, :search, :levels, :reached)
 
       # A rule, what declares it (an aggregate, or an operation for a postcondition), and each step that could break it.
       # It is as strong as its weakest step, and no step at all proves nothing.
@@ -170,13 +171,15 @@ module Pinky
         gap = Prover::NoTranslation.new(reason: why.reason, next_step: why.next_step, location: file || "an unknown place", unsteady: true)
         step = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
         claims = result.claims.map { |claim| Claim.new(on: claim.on, rule: claim.rule, steps: [*claim.steps, step]) }
-        Result.new(claims:, search: result.search, levels: result.levels.unanswered(why))
+        # No state is handed over either: part of the search may have been made without what changed.
+        Result.new(claims:, search: result.search, levels: result.levels.unanswered(why), reached: Reached.new)
       end
 
       # One search and one proof of the modules.
       def self.attempt(modules, bounds, levels, z3, watch)
         reached = Reached.new
         search = Search.run(*modules, bounds:, watch:) { |system, steps| reached.add(system, steps) }
+        reached.by(search)
         judged = case levels
                  when Search::Result then levels
                  when bounds then search
@@ -253,7 +256,7 @@ module Pinky
         levels, elsewhere = levels(claims)
         # No claim is proved where no rule reads proved (#236).
         claims = claims.map { |claim| elsewhere && claim.proved? ? claim.with(steps: [*claim.steps, unproved(elsewhere)]) : claim }
-        Result.new(claims:, search: @search, levels:)
+        Result.new(claims:, search: @search, levels:, reached: @reached)
       end
 
       private

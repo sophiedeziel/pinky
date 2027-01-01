@@ -13,6 +13,10 @@ module Pinky
           def levels = proof.levels
           def search = proof.search
 
+          # The states that the search reached, and that search, for a comparison with a spec by real calls (#183). Without
+          # a search, it has none.
+          def reached = proof.reached
+
           # The rules judged here: one of another module, which flows link to these, may be judged under other bounds.
           def rules = levels.rules.select { |rule| own?(rule.on) }
           def vacuous = levels.vacuous.select { |found| own?(found.on) }

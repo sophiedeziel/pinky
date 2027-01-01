@@ -46,7 +46,7 @@ module SavedLevels
       guarantee(Object.const_get(on), sentence, level.to_sym, expected.to_sym, rests_on)
     end
     levels = Internal::Levels.new(rules:, vacuous: [], search: rests_on, unsteady: nil)
-    Internal::Contract::Check.new(modules: [mod], search:, proof: Internal::Proof::Result.new(claims: [], search:, levels:))
+    Internal::Contract::Check.new(modules: [mod], search:, proof: Internal::Proof::Result.new(claims: [], search:, levels:, reached: Internal::Proof::Reached.new))
   end
 
   private
