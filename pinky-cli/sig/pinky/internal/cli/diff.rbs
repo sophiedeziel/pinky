@@ -24,6 +24,7 @@ module Pinky
         private def self.read: (Array[String] arguments) -> [String, bool]
         private def self.compare: ([String, bool] asked) -> Compared
         private def self.judge: (Contract::Files files, Revision revision, Hash[String, Contract] was, Hash[String, Contract] now, Array[Contract::Comparison::Change] changes) -> Ratchet::Judged
+        private def self.refuse_hidden: (Array[[String, String]] found) -> void
         private def self.refuse_closed: (Array[String] folders) -> void
         private def self.refuse_left_out: (Array[String] paths) -> void
         private def self.contracts: (String side, Array[String] links, String next_step, ?always: bool) { () -> Hash[String, String] } -> Hash[String, Contract]

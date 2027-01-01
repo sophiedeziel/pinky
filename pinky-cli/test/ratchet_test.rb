@@ -434,9 +434,26 @@ class RatchetTest < Minitest::Test
     allow(LOSE.sub("lose: [9, 10]", "lose: [9, 10, 11]"))
     write("app/passes.rb", "# code\n")
     git("update-index", "--assume-unchanged", "pinky.yml")
-    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged --no-skip-worktree pinky\.yml, then run this again\.\n\z/, judged(2))
+    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged pinky\.yml, then run this again\.\n\z/, judged(2))
     git("update-index", "--no-assume-unchanged", "pinky.yml")
     assert_match(/^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(app\/passes\.rb\)/, judged(1))
+  end
+
+  # storefront, on #488: a code file that Git is told to take as unchanged is in no side of the change, so what lands isn't what was judged.
+  # Its twin, once Git sees the file again, is judged as a change of code.
+  def test_a_code_file_that_git_takes_as_unchanged_is_refused
+    write("app/passes.rb", "# code\n")
+    land("the code")
+    write("app/passes.rb", "# other code\n")
+    write("lib/fares.rb", "# more code\n")
+    git("add", "lib/fares.rb")
+    git("update-index", "--assume-unchanged", "app/passes.rb")
+    git("update-index", "--skip-worktree", "lib/fares.rb")
+    assert_equal "Git is told to take app/passes.rb, lib/fares.rb as unchanged (assume-unchanged, skip-worktree). So a change to them isn't seen, and the ratchet would judge another change " \
+                 "than the one here.\nNext: run git update-index --no-assume-unchanged app/passes.rb and git update-index --no-skip-worktree lib/fares.rb, then run this again.\n", judged(2)
+    git("update-index", "--no-assume-unchanged", "app/passes.rb")
+    git("update-index", "--no-skip-worktree", "lib/fares.rb")
+    refute_match(/^refused/, judged(0))
   end
 
   # #486: what the change is reaches outside the app's folder, where its CI and code that it loads can be.

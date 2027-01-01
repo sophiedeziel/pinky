@@ -95,6 +95,7 @@ module Pinky
             raise Failure.new("#{Settings::FILE} is in this folder, and #{unseen}. So Git doesn't show a change to it, yet its entries under ratchet: would count here.", next_step)
           end
 
+          refuse_hidden(revision.hidden)
           names = (was.keys | now.keys).sort
           based = begin
             Settings.ratchet_of(revision.text(Settings::FILE) || "", names)
@@ -106,6 +107,17 @@ module Pinky
                               uncommitted: revision.uncommitted(Contract::Files::FOLDER), paths: names.to_h { |name| [name, files.path(name)] })
         end
         private_class_method :judge
+
+        # A file whose change Git doesn't show could be code, or what is checked, that no side of the change names.
+        def self.refuse_hidden(found)
+          return if found.empty?
+
+          paths = found.map(&:first)
+          raise Failure.new("Git is told to take #{paths.first(3).join(", ")}#{" and #{paths.size - 3} more" if paths.size > 3} as unchanged (#{found.map(&:last).uniq.join(", ")}). " \
+                            "So a change to #{paths.one? ? "it" : "them"} isn't seen, and the ratchet would judge another change than the one here.",
+                            "run #{Revision.unflag(found)}, then run this again.")
+        end
+        private_class_method :refuse_hidden
 
         # What is in such a folder would read as gone, or not at all (printfarm, on #322).
         def self.refuse_closed(folders)
