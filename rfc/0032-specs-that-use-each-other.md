@@ -97,7 +97,7 @@ sequenceDiagram
   Person->>Pnk: pnk spec Desk
   Pnk->>Desk: read it, and its .cfg
   Pnk->>Passes: read it apart, and its .cfg, since Desk doesn't use it
-  Pnk->>Pnk: each Passes_… copy, beside its original, in Desk's names
+  Pnk->>Pnk: compare each Passes_… copy with its original, in Desk's names
   Pnk-->>Person: exit code 2 with each line that differs, or TLC runs
 ```
 

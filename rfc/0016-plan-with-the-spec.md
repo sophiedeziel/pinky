@@ -780,7 +780,7 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 
 - **The other module has a spec.** This one uses it, and what else changes its records is in `Environment`, by the rule
   in "Flows": the other module's own operations and flows, and those of a third module. When the two modules use each
-  other, or this spec was written before the other one, it has copies instead (RFC 0032).
+  other, or this spec was written before the other one, it may have copies instead (RFC 0032).
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 
