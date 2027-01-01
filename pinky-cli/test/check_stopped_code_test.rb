@@ -37,7 +37,13 @@ class CheckStoppedCodeTest < Minitest::Test
     "a pop after a fiber in a fiber that yielded" => "Fiber.new { Fiber.new { #{NEVER} { Fiber.yield } }.resume }.resume; #{THERE}Queue.new.pop"
   }.transform_keys { |kind| "#{kind}, with the stop held back" }.freeze
   # The first stop often gets lost here: it comes while Ruby asks the error for its backtrace.
-  GOES_ON = { "errors with a backtrace that raises" => "loop { begin; raise Slow; rescue Slow; end }" }.freeze
+  # The code rescues each stop and starts again (#175).
+  GOES_ON = {
+    "errors with a backtrace that raises" => "loop { begin; raise Slow; rescue Slow; end }",
+    "a loop retried on Interrupt" => "begin; loop { }; rescue Interrupt; retry; end",
+    "a loop of errors retried on Interrupt" => "begin; loop { begin; raise ArgumentError; rescue ArgumentError; end }; rescue Interrupt; retry; end",
+    "a loop retried on Exception" => "begin; loop { }; rescue Exception; retry; end"
+  }.freeze
   APP = <<~'RUBY'
     require "pinky"
     WORKER = Thread.new { sleep }

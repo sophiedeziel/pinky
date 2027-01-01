@@ -14,11 +14,12 @@ module Exported
     super
   end
 
-  # Defines the modules of `source`, each one from the start of a line to its `end`. `changes` are planted: each has to be there.
+  # Defines the modules of `source`, each one from the start of a line to its `end`, and once more where it is opened again. `changes` are
+  # planted: each has to be there.
   def app(source, changes = {})
     forget
     changes.each { |right, wrong| source = source.sub(right) { wrong }.tap { |changed| refute_equal source, changed, "#{right} isn't in the app" } }
-    source.scan(/^module (\w+)$.*?^end$/m) { |(name)| @apps << name.to_sym }
+    source.scan(/^module (\w+)$.*?^end$/m) { |(name)| @apps |= [name.to_sym] }
     source.scan(/^module .*?^end$/m) do |text|
       file = "app/#{text[/\w+$/].downcase}.rb"
       Object.class_eval("# frozen_string_literal: true\n#{text}", path(file), 0)

@@ -8,7 +8,7 @@ require "tmpdir"
 # Ctrl-C while `pnk check` walks code that never ends (#312). Ruby's own Interrupt could land in one of the walk's hooks and
 # end Ruby with "exception reentered", and code that rescued it let the check pass. Also while the app's code loads a file,
 # where Pinky's hook for read files is on, while the check writes its signatures and contracts (#420), and while it prints
-# its report (#452). The signal is real, and sent to
+# its report (#452), and when it ends Z3 too (#461). The signal is real, and sent to
 # pnk in a process of its own. Where it lands is a race, so each case runs several times.
 class CheckInterruptedTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
@@ -117,6 +117,14 @@ class CheckInterruptedTest < Minitest::Test
       end
     end
   RUBY
+  # Its rule waits in each sample, so the proof asks Z3 for more than a second after its first question, however fast the
+  # machine is. Ctrl-C reaches Z3 too, which ends at once (#461).
+  SLOW_PROOF = format(APP, "nil").sub(
+    'invariant("the balance is never negative") { |account| account.balance >= 0 }',
+    'invariant("the balance is never negative", accept: :searched, because: "a test") { |account| sleep(0.4) && account.balance.to_s != "-1" }'
+  )
+  # Before pnk, so that it leaves a file "asking" once the proof first asks Z3 (support/z3_asked.rb).
+  Z3_ASKED = ["-r#{__dir__}/support/z3_asked"].freeze
   # Before pnk, so that it waits once it has put its first contract in place (support/slow_writes.rb).
   SLOW = ["-r#{__dir__}/support/slow_writes"].freeze
   # The same, for the report (support/slow_report.rb).
@@ -256,10 +264,37 @@ class CheckInterruptedTest < Minitest::Test
     assert_equal ["bank.json"], contracts
   end
 
-  # What it wrote, how it ended, or nil when it had to be killed, its contract files, and the text of sig/pinky/bank.rbs.
+  # A real Ctrl-C goes to every process of the check, Z3 too. It comes once the proof has asked Z3, and at other times after
+  # that, since where it lands is a race.
+  def test_ctrl_c_that_also_ends_z3_ends_the_check_with_a_short_message
+    runs = Array.new(RUNS * 2) { |run| ["run #{run + 1}", Thread.new { check(nil, app: SLOW_PROOF, before: Z3_ASKED, group: true, after: 0.1 * run, started: "asking") }] }
+
+    runs.each do |run, running|
+      out, status, contracts, _, signalled = running.value
+
+      assert signalled, "#{run}: the check ended before the proof asked Z3, or before the stop. It wrote:\n#{out}"
+      refute_nil status, "#{run}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      assert_equal "INT", Signal.signame(status.termsig.to_i), "#{run}: #{status.inspect}\n#{out}"
+      assert_equal STOPPED, out, run
+      assert_empty contracts, run
+    end
+  end
+
+  def test_a_check_whose_proof_asks_z3_for_seconds_and_nobody_stops_passes
+    out, status, contracts, _, _, left = check(nil, app: SLOW_PROOF, before: Z3_ASKED, group: true)
+
+    assert_includes left, "asking", "the proof never asked Z3. It wrote:\n#{out}"
+    assert_equal 0, status&.exitstatus, out
+    assert_includes out, "The check passed"
+    assert_equal ["bank.json"], contracts
+  end
+
+  # What it wrote, how it ended, or nil when it had to be killed, its contract files, the text of sig/pinky/bank.rbs, whether
+  # the first SIGINT was sent after the file `started` was there, and the names of what it left in the app's folder.
   # With `after`, a SIGINT that many seconds after the file `started` is there, and with `again` another one that many
-  # seconds later. `before` goes to Ruby before pnk, and `signatures` is the first text of sig/pinky/bank.rbs.
-  def check(code, app: format(APP, code), before: [], env: {}, signatures: nil, after: nil, again: nil, started: "started")
+  # seconds later. `before` goes to Ruby before pnk, and `signatures` is the first text of sig/pinky/bank.rbs. With `group`,
+  # pnk has a process group of its own, and the SIGINT goes to all of it, as Ctrl-C does in a terminal.
+  def check(code, app: format(APP, code), before: [], env: {}, signatures: nil, after: nil, again: nil, started: "started", group: false)
     Dir.mktmpdir("pnk-interrupted") do |folder|
       File.write("#{folder}/app.rb", app)
       if signatures
@@ -269,23 +304,29 @@ class CheckInterruptedTest < Minitest::Test
       end
       File.write("#{folder}/part.rb", "PART = 1 unless defined?(PART)\n")
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
-      Open3.popen2e({ "HOME" => folder, **env }, PNK.first, *before, *PNK.drop(1), chdir: folder) do |input, output, running|
+      Open3.popen2e({ "HOME" => folder, **env }, PNK.first, *before, *PNK.drop(1), chdir: folder, pgroup: group) do |input, output, running|
         input.close
         text = Thread.new { output.read }
-        interrupt(running, "#{folder}/#{started}", after) if after
-        interrupt(running, "#{folder}/#{started}", again) if again
+        signalled = interrupt(running, "#{folder}/#{started}", after, group) if after
+        interrupt(running, "#{folder}/#{started}", again, group) if again
         ended = running.join(LONGEST)
         Process.kill(:KILL, running.pid) unless ended
         signed = File.read("#{folder}/sig/pinky/bank.rbs") if File.exist?("#{folder}/sig/pinky/bank.rbs")
-        [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : [], signed]
+        left = Dir.children(folder)
+        [text.value, (running.value if ended), left.include?("contracts") ? Dir.children("#{folder}/contracts") : [], signed, signalled, left]
       end
     end
   end
 
-  def interrupt(running, started, after)
+  def interrupt(running, started, after, group)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LONGEST
     sleep 0.05 until File.exist?(started) || !running.alive? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    return false unless File.exist?(started)
+
     sleep after
-    Process.kill(:INT, running.pid) if running.alive?
+    return false unless running.alive?
+
+    Process.kill(:INT, group ? -running.pid : running.pid)
+    true
   end
 end

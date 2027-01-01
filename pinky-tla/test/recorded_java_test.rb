@@ -119,12 +119,31 @@ class RecordedJavaTest < Minitest::Test
       Checking temporal properties for the complete state space with 4 total distinct states at (#{date})
       Finished checking temporal properties in #{took} at #{date}
       Finished in #{took} at (#{date})
+      The coverage statistics at #{date} (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
     TEXT
 
     assert_equal calm.(said.("2026-12-30 04:11:13", "117ms", "3,763", 163, "10 cores")), calm.(said.("2027-01-02 05:00:00", "01min 02s", "9", 7, "2 cores"))
     ['"seen 2026-01-01 00:00:00"', '"Finished in 3s at (2026-01-01 00:00:00)"', '"Parsing file /x/tlc-7"', '<<"Progress(2)", "(5 s/min)">>', "<StringValue>in 3s at 2026-01-01 00:00:00</StringValue>"].each do |text|
       assert_equal text.b, calm.(text)
     end
+  end
+
+  # TLC's reports along the way depend on how fast it runs, and what it found doesn't (#463).
+  def test_only_the_progress_that_tlc_reports_along_the_way_is_left_out_of_the_comparison
+    report = ->(left, generated = "529,872") { "@!@!@STARTMSG 2200:0 @!@!@\nProgress(2) at 2000-01-01 00:00:00: #{generated} states generated (0 s/min), 2,562 distinct states found (0 ds/min), #{left} states left on queue.\n@!@!@ENDMSG 2200 @!@!@\n" }
+    said = lambda do |along, last: report.("0", "3,681,995"), counts: "3681995 states generated, 2562 distinct states found", found: "No error has been found."|
+      "@!@!@STARTMSG 2190:0 @!@!@\nFinished computing initial states: 1 distinct state generated at 2000-01-01 00:00:00.\n@!@!@ENDMSG 2190 @!@!@\n#{along}" \
+        "@!@!@STARTMSG 2193:0 @!@!@\nModel checking completed. #{found}\n@!@!@ENDMSG 2193 @!@!@\n#{last}" \
+        "@!@!@STARTMSG 2199:0 @!@!@\n#{counts}, 0 states left on queue.\n@!@!@ENDMSG 2199 @!@!@\n"
+    end
+    compare = ->(fresh, held: said.(report.("2,187"))) { RecordedJava.send(:compare, [held, "", 0, nil], [fresh, "", 0, nil], "tlc2.TLC of Boards.tla") }
+
+    [said.(report.("2,358", "287,959")), said.(""), said.(report.("1,246") + report.("2,187"))].each { |fresh| assert_nil compare.(fresh) }
+    [said.(report.("2,187"), found: "Invariant Safe is violated."), said.(report.("2,187"), counts: "3681995 states generated, 2563 distinct states found"),
+     said.(report.("2,187"), last: report.("0", "3,681,996")), said.(report.("0")), said.(report.("2,187"), last: "")].each do |fresh|
+      assert_raises(Minitest::Assertion, fresh) { compare.(fresh) }
+    end
+    assert_raises(Minitest::Assertion) { RecordedJava.send(:compare, [said.(""), "", 0, nil], [said.(""), "", 12, nil], "tlc2.TLC of Boards.tla") }
   end
 
   def test_another_answer_than_the_recorded_one_is_found

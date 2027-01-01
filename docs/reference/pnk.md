@@ -584,8 +584,10 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   nothing between calls there.
 - **Code that reads the status past its reader is `NotFollowed`.** Pinky can't tell whether such code keeps the status,
   so it is marked whether it keeps it or not:
-  - all the code about an aggregate with its own reader of the status, another name for it (`alias`), or a method that
-    reads `@status` itself. Use the reader that `machine` gives;
+  - all the code about an aggregate with its own reader of the status. Use the reader that `machine` gives;
+  - code that calls another name for the reader (`alias`), or a method of the aggregate that reads `@status` itself. A
+    method that no rule, guard or effect calls, such as a helper for a view, changes nothing. In the code that calls
+    one, read the status with the reader that `machine` gives;
   - a block that `instance_eval` or `instance_exec` runs with a state as `self`, and that reads `@status`. So is a text
     that `instance_eval` runs;
   - code that copies a state with `Marshal`, which can't copy the state that Pinky gives it.
@@ -604,11 +606,15 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   refuse. The top of the file names each such flow. Fewer texts of other modules are tried in such a spec, and the top of
   the `.cfg` names those left out. A text that nothing asks about is tried with one value. Pinky doesn't see it when a
   method of the app reads that text from somewhere else than what it is given: add values to the `.cfg` then.
-- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when two modules use
-  each other, or when a flow of `Crossings` has only parts of other modules. The command and the top of the file then say
-  `NOT CONNECTED to spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by
-  itself. Export it again into another folder once Pinky can connect it. It also says so when a spec that it would use was
-  exported too early, and which one to export again.
+- **Two modules that use each other** each have their own copy of what they need from the other one, since TLA+ lets no
+  two files use each other. The command and the top of the file say so. The same goes for a spec that was exported before
+  the one that it needs. Pinky compares each copy with the spec that it was copied from, and with the number that each
+  `.cfg` puts in the place of a limit. When the two say something else, the export stops with exit code 2 and names both.
+  Make the spec and the code say the same, then export again: the export writes each copy from the code.
+- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when a flow of
+  `Crossings` has only parts of other modules. The command and the top of the file then say `NOT CONNECTED to
+  spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by itself. Export it
+  again into another folder once Pinky can connect it.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 

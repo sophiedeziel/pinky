@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest/sha2" # Digest loads it only once it is asked for, which could be while the app's code is followed.
+
 module Pinky
   module Internal
     module TLA

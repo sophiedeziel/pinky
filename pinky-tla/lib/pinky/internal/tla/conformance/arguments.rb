@@ -140,7 +140,10 @@ module Pinky
 
             at = "#{@root.name}.tla:#{theirs.line}"
             subject, _, label = @code.in_spec(where).partition(" gets for ")
-            return ["Pinky can't read what #{subject} gets for #{label} (#{at}): write it as the export does, with a LET for each state and answer"] if theirs.form == :unread
+            if theirs.form == :unread
+              what = label.empty? ? "the new value of #{subject.delete_suffix("'")}" : "what #{subject} gets for #{label}"
+              return ["Pinky can't read #{what} (#{at}): write it as the export does, with a LET for each state and answer"]
+            end
             return ["#{subject} is #{said(theirs)} (#{at}), and the code gives #{said(ours)}"] if label.empty?
 
             ["#{subject} gets #{said(theirs)} for #{label} (#{at}), and the code gives it #{said(ours)}"]

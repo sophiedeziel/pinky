@@ -13,8 +13,7 @@ module Pinky
 
           private
 
-          def copied: (Hash[String, Spec::Unit] units, Array[String] homes) -> String?
-          def problems: (String text, Reader reader, Hash[String, Array[String]] listed) -> Array[Connection::problem]
+          def problems: (Export export, Reader reader, Hash[String, Array[String]] listed) -> Array[Connection::problem]
           def files: () -> String
           def refuse: (Array[Connection::problem] problems) -> bot
         end
