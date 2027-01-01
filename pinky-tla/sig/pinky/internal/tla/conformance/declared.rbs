@@ -90,6 +90,7 @@ module Pinky
             def stored: (Spec::Definition action) -> Array[String]
             def listed: (Array[String] names) -> String
             def part?: (Spec::Definition definition) -> bool
+            def any: (singleton(Pinky::Operation) operation) -> Array[String]
             def effect?: (Spec::Expression expression) -> bool
             def own_id: (String name, Spec::Definition definition, Array[Spec::Expression] conditions, Slice::Part part) -> void
             def answered: (Slice::Part part) -> void

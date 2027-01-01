@@ -43,7 +43,7 @@ module Pinky
           class Comparison
             # What is compared here, whole.
             READ = %i[start records operations].freeze
-            # What the export writes for a part, after the name of its operation, besides its answers and its _any_….
+            # What the export writes for a part, after the name of its operation, besides its answers and their _any_….
             PARTS = %w[allowed after keeps].freeze
             private_constant :READ, :PARTS
 
@@ -291,13 +291,20 @@ module Pinky
             def listed(names) = names.empty? ? "nothing" : names.join(", ")
 
             # Whether a definition of another spec is one that the export writes for a part of its operations: its _allowed, _after, _keeps, an
-            # _any_… and an answer, such as CheckSession_account_id. Its whole action and a helper such as SellPass_prices aren't.
+            # answer, such as CheckSession_account_id, and the _any_… of a field or an answer. Its whole action and a helper such as SellPass_prices
+            # aren't. Connection has refused a _keeps where its _after leaves nothing open.
             def part?(definition)
               name = "#{@text.unit(definition).name}_#{definition.name}"
               @code.operations.any? do |called, operation|
                 word = name.delete_prefix("#{called}_")
-                word != name && (PARTS.include?(word) || word.start_with?("any_") || operation.answers.key?(word.to_sym))
+                word != name && (PARTS.include?(word) || operation.answers.key?(word.to_sym) || any(operation).include?(word))
               end
+            end
+
+            # The names of what the export writes for a value that it couldn't follow: SellPass_any_name for a field, or any_answer_rides.
+            def any(operation)
+              fields = [*operation.aggregate.fields.map(&:name), operation.aggregate.machine&.name].compact
+              [*fields.map { |field| "any_#{field}" }, *operation.answers.keys.map { |answer| "any_answer_#{answer}" }]
             end
 
             def effect?(expression) = every(expression).any? { |one| %i[primed unchanged].include?(one.form) }

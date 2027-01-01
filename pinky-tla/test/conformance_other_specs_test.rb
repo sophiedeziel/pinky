@@ -146,6 +146,18 @@ class ConformanceOtherSpecsTest < Minitest::Test
     assert_no_answer(/Pinky can't compare Ride with the code: it uses CheckPass_count of Passes through INSTANCE/) { declared.call(calls) }
   end
 
+  # What another spec's part leaves open is any value of its set, SellPass_any_name, which the export writes for the field. A set of the same form
+  # that the export doesn't write is a helper (#494).
+  def test_a_flow_that_takes_a_set_of_another_spec_that_no_part_leaves_open_is_refused
+    real_java
+    total = { "Passes.tla" => { "\nSellPass_after" => "\nSellPass_any_total == Pass_name\n\nSellPass_after" } }
+    takes = { **total, "Desk.tla" => { "\\E any_name \\in Passes!SellPass_any_name :" => "\\E any_name \\in Passes!SellPass_any_total :" } }
+
+    assert_includes Conformance::Declared.of(spec(COUNTED, "Desk", total), modules, folder: path("spec"), reader:).compared.map { |one| one.to_h.values_at(:what, :name) },
+                    [:parts, "Sell"], "the twin, with the set that the export writes"
+    assert_no_answer(/Pinky can't compare Sell with the code: it uses SellPass_any_total of Passes through INSTANCE/) { Conformance::Declared.of(spec(COUNTED, "Desk", takes), modules, folder: path("spec"), reader:) }
+  end
+
   # The whole action of another spec's operation isn't one of its parts either (#494): the flow calls its parts, as the export writes it. Connection
   # refuses it first, by its name.
   def test_a_flow_that_calls_the_whole_action_of_another_spec_is_refused
