@@ -337,12 +337,12 @@ class ExportNotFollowedTest < Minitest::Test
   # reader sees it. So no code about the aggregate is followed, whether the method keeps the status or not (#450). The
   # twin's method reads it with the reader.
   def test_code_about_an_aggregate_whose_method_reads_the_status_past_its_reader_is_not_followed
-    kept, read, plain = ["(KEPT[0] ||= @status)", "@status", "status"].map do |body|
+    kept, read, in_a_block, plain = ["(KEPT[0] ||= @status)", "@status", "[0].map { KEPT[0] ||= @status }.first", "status"].map do |body|
       kept_in_a_rule("after.a.seen", { "invariant(\"a box is labelled\")" => "def seen = #{body}\n    invariant(\"a box is labelled\")" })
     end
     named = kept_in_a_rule("(KEPT[0] ||= after.a.seen)", { "  class Pack < Pinky::Operation" => "  Box.alias_method(:seen, :status)\n  class Pack < Pinky::Operation" })
 
-    { kept => "reads @status itself", read => "reads @status itself", named => "is another name of status" }.each do |export, how|
+    { kept => "reads @status itself", read => "reads @status itself", in_a_block => "reads @status itself", named => "is another name of status" }.each do |export, how|
       # Weigh, its guard and its postcondition, WeighTwo's rule, and Box's two invariants.
       assert_equal 6, export.gaps.size, export.gaps.map(&:to_s).inspect
       export.gaps.each { |gap| assert_match(/, at app\/boxes\.rb:\d+: Boxes::Box#seen #{how}, past the reader that Pinky follows\z/, gap.to_s) }
