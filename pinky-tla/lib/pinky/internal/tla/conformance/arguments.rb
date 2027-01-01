@@ -41,7 +41,7 @@ module Pinky
             conjuncts = flat(action.body)
             expected = made(found)
             asked = conjuncts.select { |one| one.form == :call && one.value.to_s.end_with?("_allowed") }
-            names = asked.map { |one| one.value.to_s.delete_suffix("_allowed") }
+            names = asked.map { |one| @code.from_spec(one.value.to_s).delete_suffix("_allowed") }
             ours = expected.keys.map { |at| called(found, at) }
             return ["the code runs #{listed(ours)}, and the spec asks #{listed(names)}"] if names != ours
 
@@ -77,7 +77,7 @@ module Pinky
             when :call
               return read(@lets.fetch(name), [*seen, name]) if expression.parts.empty? && @lets.key?(name) && !seen.include?(name)
 
-              Value.new(form: :call, name:, parts: expression.parts.map { |part| read(part, seen) }, line:)
+              Value.new(form: :call, name: @code.from_spec(name), parts: expression.parts.map { |part| read(part, seen) }, line:)
             when :variable then Value.new(form: :state, name:, line:)
             when :parameter
               return Value.new(form: :any, line:) if @bound.include?(name)
@@ -116,17 +116,17 @@ module Pinky
             operation = found.parts.fetch(at).operation
             return Value.new(form: :input, name: found.flow.parts.fetch(at).id_name.name) if source.name == operation.id_name
 
-            call(found, at, "#{called(found, at)}_#{source.name}", arguments, "what #{called(found, at)} answers as #{source.name}")
+            call(found, at, "#{called(found, at)}_#{source.name}", arguments, "what #{@code.in_spec(called(found, at))} answers as #{source.name}")
           end
 
-          def after(found, at, arguments) = call(found, at, "#{called(found, at)}_after", arguments, "the #{variable(found.parts.fetch(at).operation.aggregate)} that #{called(found, at)} leaves")
+          def after(found, at, arguments) = call(found, at, "#{called(found, at)}_after", arguments, "the #{variable(found.parts.fetch(at).operation.aggregate)} that #{@code.in_spec(called(found, at))} leaves")
           def allowed(found, at, arguments) = call(found, at, "#{called(found, at)}_allowed", arguments)
 
           # A call of a part's definition. What the spec's definition takes after the part's own values is left open.
           def call(found, at, name, arguments, said = nil)
             operation = found.parts.fetch(at).operation
             labels = ["its state", "its id #{operation.id_name}", *operation.input.fields.map { |field| field.name.to_s }]
-            opens = [(@text.find(@root, name)&.parameters&.size || 0) - arguments.size, 0].max
+            opens = [((@text.find(@root, name) || @text.find(@root, @code.in_spec(name)))&.parameters&.size || 0) - arguments.size, 0].max
             @said[name] = said if said
             Value.new(form: :call, name:, parts: [*arguments, *Array.new(opens) { Value.new(form: :any) }], labels: [*labels, *Array.new(opens, "a value it leaves open")])
           end
@@ -139,12 +139,12 @@ module Pinky
             end
 
             at = "#{@root.name}.tla:#{theirs.line}"
-            subject, _, label = where.partition(" gets for ")
+            subject, _, label = @code.in_spec(where).partition(" gets for ")
             if theirs.form == :unread
               what = label.empty? ? "the new value of #{subject.delete_suffix("'")}" : "what #{subject} gets for #{label}"
               return ["Pinky can't read #{what} (#{at}): write it as the export does, with a LET for each state and answer"]
             end
-            return ["#{where} is #{said(theirs)} (#{at}), and the code gives #{said(ours)}"] if label.empty?
+            return ["#{subject} is #{said(theirs)} (#{at}), and the code gives #{said(ours)}"] if label.empty?
 
             ["#{subject} gets #{said(theirs)} for #{label} (#{at}), and the code gives it #{said(ours)}"]
           end
@@ -156,7 +156,7 @@ module Pinky
             when :any then "any value"
             when :number then value.name
             when :text then "\"#{value.name}\""
-            else @said.fetch(value.name) { value.name.end_with?("_after") ? "what #{value.name.delete_suffix("_after")} leaves" : "what #{value.name} gives" }
+            else @said.fetch(value.name) { @code.in_spec(value.name).then { |name| name.end_with?("_after") ? "what #{name.delete_suffix("_after")} leaves" : "what #{name} gives" } }
             end
           end
 

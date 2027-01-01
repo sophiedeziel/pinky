@@ -147,9 +147,14 @@ module Pinky
                          next_step: approvers.any? ? "have it approved by #{list(approvers)}, as defining: in pinky.yml says." : "have a person approve it before it lands.")]
           end
 
+          # A file outside the app's folder is on the side that its path from the top of the repository gives, as if the app were
+          # there: .github/ there runs the checks, and a Ruby file there can be code that the app loads (#486).
           def side(path, protected)
-            return :defining if DEFINING.include?(path) || path.start_with?(*DEFINING_FOLDERS) || protected.any? { |one| path == one || path.start_with?("#{one}/") }
-            return :either if path.start_with?(*EITHER_FOLDERS) || path.end_with?(".md")
+            return :defining if protected.any? { |one| path == one || path.start_with?("#{one}/") }
+
+            top = path.sub(%r{\A(\.\./)+}, "")
+            return :defining if DEFINING.include?(top) || top.start_with?(*DEFINING_FOLDERS)
+            return :either if top.start_with?(*EITHER_FOLDERS) || top.end_with?(".md")
 
             :implementing
           end

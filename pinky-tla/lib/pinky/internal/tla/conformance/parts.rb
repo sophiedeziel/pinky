@@ -17,7 +17,7 @@ module Pinky
           NAMED = /\A(.+)_(?:allowed|after)\z/
           private_constant :NAMED
 
-          # Raises NoAnswer as Calls does, and for a spec that uses another module's (#186). Half of another module's flow is compared only with
+          # Raises NoAnswer as Calls does, and for requirements that use another module's spec. Half of another module's flow is compared only with
           # `reader`, the Reader that read the spec: without one, it is refused.
           def self.of(spec, modules, folder:, solver:, tries: nil, reader: nil)
             connection = Connection.new(spec, modules, reader:)
@@ -139,7 +139,9 @@ module Pinky
             sliced = Slice.of(@code.written(flow).fetch(0), @modules).flows.find { |one| one.flow == flow } or raise ArgumentError, "no slice has #{flow}"
             given = Arguments.new(@text, @root, @code).differences(action, sliced)
             names = sliced.parts.map(&:operation).select { |one| @code.held.include?(one.aggregate) }.map { |one| @code.called(one) }.uniq
-            missing = names.reject { |one| parts.key?(one) }.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" }
+            elsewhere, absent = names.reject { |one| parts.key?(one) }.partition { |one| @code.in_spec(one) != one }
+            missing = absent.map { |one| "its part #{one} has no #{one}_allowed in the spec, so nothing was compared" } +
+                      elsewhere.map { |one| "its part #{@code.in_spec(one)} is another spec's, which compares it" }
             used = names.filter_map { |one| parts[one] }
             levels = used.map { |one| "its part #{one.name} is #{one.status.to_s.tr("_", " ")}" }
             status = if used.any? { |one| one.status == :not_built } then :not_built

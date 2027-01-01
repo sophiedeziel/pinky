@@ -499,7 +499,10 @@ With that entry merged first, the same line says `Allowed by pinky.yml, at line 
 
 - **a change touches both sides:** what is checked (`pinky.yml`, `spec/`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`,
   `.github/`, and the paths under [`defining:`](settings.md#defining)) and the code (every other file). `contracts/`,
-  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`;
+  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`. The change
+  is every file of the repository that differs from `BASE`, and the new ones that Git doesn't ignore. A file outside the
+  app's folder, such as `../../.github/workflows/check.yml` or `../../lib/fares.rb`, is on the side that its path from
+  the top of the repository gives;
 - **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
 - **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
   tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
@@ -518,7 +521,7 @@ delete it, in a change of its own.
 |---|---|
 | 0 | Nothing goes backwards without an entry, and none of the cases above |
 | 1 | Something does, or one of the cases above |
-| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, or a `BASE` with commits that yours doesn't have. Merge it first |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores, or is told to take as unchanged), or a `BASE` with commits that yours doesn't have. Merge it first |
 
 **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
 `accept:`, `keep:` under `tried_values:`, and `pnk check` saying that an entry's work is done.
