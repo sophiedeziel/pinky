@@ -330,6 +330,15 @@ Operations__narrow ==
         sailing_id \in SailingIds_given :
        BoardWithPass(pass_id, passengers, sailing_id)
   \/ \E pass_id \in Passes_PassIds_given, sailing_id \in SailingIds_given : Fill(pass_id, sailing_id)
+\* A flow whose limit differs from the code's by one: only a real call with 21 shows it, as the parts don't ask again.
+BoardWithPass__limit(pass_id, passengers, sailing_id) ==
+  LET passes_pass_1 == Passes_UseRides_after(passes_pass, pass_id, passengers)
+      sailing_1 == Board_after(sailing, sailing_id, passengers)
+  IN /\ invalid_input:: passengers \in 1..21
+     /\ Passes_UseRides_allowed(passes_pass, pass_id, passengers)
+     /\ Board_allowed(sailing, sailing_id, passengers)
+     /\ sailing' = sailing_1
+     /\ passes_pass' = passes_pass_1
 BoardTwice__inline(sailing_id, first, second) ==
   LET sailing_1 == [sailing EXCEPT ![sailing_id].aboard = @ + first]
       sailing_2 == [sailing_1 EXCEPT ![sailing_id].aboard = @ + second]

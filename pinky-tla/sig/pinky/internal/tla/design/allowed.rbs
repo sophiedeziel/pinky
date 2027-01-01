@@ -1,0 +1,47 @@
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        class Allowed
+          RULES: Array[Symbol]
+          START: Array[Array[String]]
+          WHOLE: Array[Array[String]]
+          PROPERTIES: Array[String]
+
+          @spec: Spec
+          @settings: Export::Settings
+          @items: Array[Contents::Item]
+
+          def initialize: (Spec spec, Contents contents, Export::Settings settings) -> void
+          def check: () -> void
+          def eventually: () -> Array[String]
+          def bound: () -> Integer?
+          def unbounded: (Array[String] rules) -> String
+          def without: (Array[String] rules) -> String
+
+          private
+
+          def file: () -> String
+          def refuse: (Integer line, String problem, String next_step) -> bot
+          def check_start: () -> void
+          def check_said: (String keyword, String name, Integer line) -> void
+          def check_constraint: (String name, Integer line) -> void
+          def check_rule: (String name, Integer line) -> void
+          def check_given: (Export::Settings::Given given) -> void
+          def check_constant: (Export::Settings::Given given) -> void
+          def number_given: (Export::Settings::Given given) -> Integer?
+          def value?: (String name) -> bool
+          def number: (Spec::Expression body, String unit) -> Integer?
+          def check_listed: () -> void
+          def listed: () -> Array[String]
+          def uses: (String name) -> Array[Symbol]
+          def constraint: () -> String?
+          def config: (bound: bool, invariants: Array[String], properties: Array[String]) -> String
+          def written: (Export::Settings::Given given) -> String
+          # escape: a value of a .cfg is a number, a text, a name, or a set, which can hold sets.
+          def value: (untyped value) -> String
+        end
+      end
+    end
+  end
+end

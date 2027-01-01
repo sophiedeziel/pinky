@@ -235,7 +235,7 @@ module Pinky
           puts "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
           puts(*export.notes) if export.notes.any?
         end
-        private_class_method :read, :require_tla, :modules, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :elsewhere, :free, :room?, :there?, :full, :written_by_pinky, :write, :unremoved, :create, :remove, :link, :report, :report_connection
+        private_class_method :read, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :elsewhere, :free, :room?, :there?, :full, :write, :unremoved, :create, :remove, :link, :report, :report_connection
       end
     end
   end

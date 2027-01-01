@@ -25,9 +25,11 @@ module Pinky
 
         # Where Pinky writes the reader of a status.
         PINKY_READER = Aggregate.instance_method(:with).source_location&.first
-        # The `seen` of the walk that runs now, for the states that Pinky's machine makes in it.
+        # The `note` of the walk that runs now, for the states that Pinky's machine makes in it.
         WALK = :"pinky export walk"
-        private_constant :PINKY_READER, :WALK
+        # Where Pinky's machine is, which reaches the status through Machine#status_of and copies a state with Machine#put.
+        MACHINE = "/pinky/internal/machine.rb"
+        private_constant :PINKY_READER, :WALK, :MACHINE
 
         # What the code is given, with unknown values: a state of `kind`, in one of `statuses`, or an input.
         Subject = Data.define(:owner, :kind, :statuses) do
@@ -38,15 +40,34 @@ module Pinky
           def self.input(input) = new(owner: "input", kind: input, statuses: [nil])
           def self.statuses(aggregate) = aggregate.machine&.statuses.then { |all| all.nil? || all.empty? ? [nil] : all }
 
-          # Why the code about this aggregate can't be followed, or nil: a reader of the status that the app wrote runs when
-          # Pinky's machine reads the status, so what it keeps can't be told from what the machine reads (#439).
+          # Why the code about this aggregate can't be followed, or nil. What reads the status past Pinky's reader can keep it
+          # unseen: a reader that the app wrote (#439), another name of Pinky's, or a method that reads `@status` itself
+          # (#450). Each read of the status would look new, and a kept one would answer for every combination.
           def self.own_reader(aggregate)
             name = aggregate.machine&.name or return
             file, line = aggregate.instance_method(name).source_location
-            return if file == PINKY_READER
+            if file != PINKY_READER
+              return Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
+                                               next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
+            end
 
-            Prover::NoTranslation.new(reason: "#{aggregate} has its own reader of #{name}, which Pinky can't tell from its machine's",
-                                      next_step: "take it out: the machine gives #{aggregate} a reader of #{name}", location: file ? "#{file}:#{line}" : aggregate.name.to_s)
+            methods = (aggregate.instance_methods + aggregate.private_instance_methods).map { |known| aggregate.instance_method(known) }
+            method = methods.find { |known| (known.name != name && known.original_name == name) || Subject.reads?(known, name) } or return
+            # Another name is where Pinky's reader is: Ruby doesn't say where the app named it.
+            how, location = method.original_name == name ? ["is another name of #{name}", aggregate.name.to_s] : ["reads @#{name} itself", method.source_location.to_a.join(":")]
+            Prover::NoTranslation.new(reason: "#{aggregate}##{method.name} #{how}, past the reader that Pinky follows",
+                                      next_step: "read it with #{name}, the reader that the machine gives", location:)
+          end
+
+          # Whether this code reads the instance variable of the status by its name, as `@status`, in its own instructions or in
+          # a block of them. Ruby shows them on CRuby alone: elsewhere, nothing is found.
+          def self.reads?(code, name)
+            return false unless defined?(RubyVM::InstructionSequence)
+
+            variable = :"@#{name}"
+            # escape: a Method, an UnboundMethod or a Proc, which Ruby's own signature of `of` lists apart.
+            instructions = RubyVM::InstructionSequence.of(_ = code)&.to_a.to_a.flatten
+            instructions.each_cons(2).any? { |instruction, operand| instruction == :getinstancevariable && operand == variable }
           end
 
           def fields = kind.fields
@@ -62,10 +83,13 @@ module Pinky
           end
 
           # Made without its own `new`, which would ask whether each value is within its limits. A guard that asks the same
-          # again would then look as if it asked nothing. `seen` is called each time the code reads the status.
-          def make(values, status, seen = nil)
+          # again would then look as if it asked nothing. `note` makes a state that notes each time the code reads its status.
+          def make(values, status, note = nil)
             aggregate = self.aggregate
-            return Subject.noting(aggregate, Proof.state(aggregate, values, status), seen) if aggregate
+            if aggregate
+              state = Proof.state(aggregate, values, status)
+              return note ? note.call(aggregate, state) : state
+            end
 
             input = kind.allocate
             values.each { |name, value| input.instance_variable_set(:"@#{name}", value) }
@@ -73,12 +97,15 @@ module Pinky
           end
 
           # A copy of the state whose status, once read, calls `seen`, also through `instance_variable_get`. So does a copy made
-          # with `with`.
-          def self.noting(aggregate, state, seen)
-            name = aggregate.machine&.name
-            return state unless seen && name
+          # with `with`, `dup` or `clone` (#450). A block that `instance_eval` or `instance_exec` runs with the state as self
+          # can read `@status` past the reader, and so can a text that `instance_eval` runs: `past` is called then.
+          def self.noting(aggregate, state, seen, past)
+            aggregate.machine ? Subject.note(aggregate, state.dup, seen, past).freeze : state
+          end
 
-            copy = state.dup
+          # Gives `copy` what `noting` says, and leaves it as it is otherwise: `dup` gives a copy that isn't frozen.
+          def self.note(aggregate, copy, seen, past)
+            name = aggregate.machine&.name or return copy
             copy.define_singleton_method(name) do
               seen.call
               # escape: the aggregate's own reader, which Steep doesn't see from a block. Watch stops a walk that binds a method.
@@ -89,12 +116,26 @@ module Pinky
               # escape: as for the reader.
               super(variable) # steep:ignore UnexpectedSuper
             end
+            %i[instance_eval instance_exec].each do |method|
+              copy.define_singleton_method(method) do |*arguments, &block|
+                past.call(method) if (method == :instance_eval && arguments.first.is_a?(String)) || (block && Subject.reads?(block, name))
+                # escape: as for the reader.
+                super(*arguments, &block) # steep:ignore UnexpectedSuper
+              end
+            end
             # Its own read is the machine's: it reaches the status through Machine#status_of, from this file.
             copy.define_singleton_method(:with) do |**changes|
               # escape: as for the reader, and its copy is a state too.
-              Subject.noting(aggregate, super(**changes), seen) # steep:ignore UnexpectedSuper, FallbackAny
+              Subject.noting(aggregate, super(**changes), seen, past) # steep:ignore UnexpectedSuper, FallbackAny
             end
-            copy.freeze
+            # Ruby's `dup` leaves out what is defined here. Pinky's machine uses it too, to put the status after an event: its copy
+            # stays plain, as evolve refuses a state with methods of its own, and the machine keeps nothing.
+            copy.define_singleton_method(:dup) do
+              # escape: as for the reader.
+              plain = super() # steep:ignore UnexpectedSuper
+              caller_locations(1, 1).to_a.first&.path.to_s.end_with?(MACHINE) ? plain : Subject.note(aggregate, plain, seen, past)
+            end
+            copy
           end
 
           # Pinky's machine makes the state after each event anew, so it has no reader of its own. Within a walk, it gets one.
@@ -105,8 +146,8 @@ module Pinky
             table.define_singleton_method(:apply) do |state, event|
               # escape: as for the reader.
               after = super(state, event) # steep:ignore UnexpectedSuper
-              seen = Thread.current[WALK]
-              seen && after ? Subject.noting(aggregate, after, seen) : after
+              note = Thread.current[WALK]
+              note && after ? note.call(aggregate, after) : after
             end
           end
         end
@@ -132,14 +173,13 @@ module Pinky
           MAX_PATHS = 20_000
           MAX_STATUSES = 1_000
           WHICH = :"which statuses"
-          MACHINE = "/pinky/internal/machine.rb"
           OUTSIDE = Object.new.freeze
           TRUE = Prover::Term.apply(:"=", Prover::Term::Constant.new(0), Prover::Term::Constant.new(0))
           FALSE = Prover::Term.apply(:not, TRUE)
           # No value gets here. It is written as any other place that wasn't followed, and listed: a rule that contradicts another
           # one can lead to it.
           IMPOSSIBLE = Unfollowed.new(where: "the app", reason: "no state and no input that the rules allow get here")
-          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :MACHINE, :OUTSIDE, :TRUE
+          private_constant :MAX_PATHS, :MAX_STATUSES, :WHICH, :OUTSIDE, :TRUE
 
           # What was followed: a tree for each combination of the subjects' statuses.
           Result = Data.define(:owners, :trees) do
@@ -221,8 +261,7 @@ module Pinky
           # `blind` turns what the block gives into what a path that reads no status must end with in every combination. An
           # effect leaves out the status after, which Pinky's machine moves.
           def follow(subjects, place:, limited: false, knowing: ->(_) { [] }, result: ->(value) { value }, blind: result, &code)
-            # Only an effect runs Pinky's machine, and it is the only one limited.
-            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) || (Subject.own_reader(aggregate) if limited) }.first
+            gap = subjects.filter_map(&:aggregate).filter_map { |aggregate| Proof.own_making(aggregate) || Subject.own_reader(aggregate) }.first
             many = too_many(subjects, place)
             combinations = many ? [subjects.map { |subject| subject.statuses.first }] : combine(subjects.map(&:statuses))
             gap ||= many
@@ -285,6 +324,8 @@ module Pinky
           def explore(subjects, unknowns, combinations, limited, place, blind)
             # escape: an empty list doesn't say what it will hold.
             read = [] #: Array[bool]
+            # escape: as for read, the method that runs code past the reader, once one does.
+            passed = nil #: Symbol?
             subjects.filter_map(&:aggregate).each { |aggregate| Subject.noting_events(aggregate) }
             exploring = true
             paths = Prover::Exploration.paths(WHICH, *unknowns.flat_map(&:names), max_paths: MAX_PATHS) do |which, *integers|
@@ -301,10 +342,12 @@ module Pinky
                 read[walk] = true
                 Following.settle(which, range) # The same questions again, which an earlier walk can't answer any more.
               end
-              given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), seen) }
+              past = ->(method) { passed ||= method if exploring }
+              note = ->(aggregate, state) { Subject.noting(aggregate, state, seen, past) }
+              given = subjects.each_with_index.map { |subject, at| subject.make(values.fetch(at), statuses.fetch(at), note) }
               before = Thread.current[WALK]
               begin
-                Thread.current[WALK] = seen
+                Thread.current[WALK] = note
                 Proof::Ending.watched { Current.judging { yield(*given) } }
               ensure
                 Thread.current[WALK] = before
@@ -314,6 +357,8 @@ module Pinky
             # One that no walk could start, or that the code's own changes ended, says nothing of any combination.
             stopped = paths.find { |path| path.outcome.is_a?(Prover::NoTranslation) && path.conditions.empty? }
             stopped ||= paths.last if paths.size > MAX_PATHS
+            stopped ||= paths.first&.with(outcome: Prover::NoTranslation.new(reason: "it runs code with a state as self, by #{passed}, that reads its status past its reader",
+                                                                             next_step: "read the status with the reader that the machine gives", location: place)) if passed
             stopped ||= changing(paths, read, combinations.size, place, blind)
             return combinations.map { [stopped.with(conditions: [])] } if stopped
 

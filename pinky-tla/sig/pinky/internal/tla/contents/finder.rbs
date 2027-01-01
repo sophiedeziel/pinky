@@ -16,7 +16,7 @@ module Pinky
           @others: Hash[Spec::Unit, Connection::Expansion::Place]?
           @whole: Connection::Expansion?
 
-          def initialize: (Spec spec) -> void
+          def initialize: (Spec spec, ?connected: bool) -> void
           def items: () -> Array[Item]
 
           private

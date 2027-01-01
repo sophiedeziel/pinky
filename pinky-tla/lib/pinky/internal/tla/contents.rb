@@ -23,8 +23,9 @@ module Pinky
         # @implements Contents
 
         # Raises NoAnswer for requirements that use another module's spec, for a spec that leaves out its requirements file, and for what RFC 0016
-        # refuses in a definition.
-        def self.of(spec) = new(items: Contents::Finder.new(spec).items)
+        # refuses in a definition. With `connected`, the requirements may use another module's spec too: pnk spec reads only the items of the
+        # spec and of its requirements then, since what the others are for is said in their own spec.
+        def self.of(spec, connected: false) = new(items: Contents::Finder.new(spec, connected:).items)
 
         def open = items.select(&:reason)
       end

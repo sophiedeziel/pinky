@@ -57,7 +57,7 @@ module Pinky
         def self.run(arguments)
           stoppable do
             asked = Document.asked(arguments)
-            next Document.print("check") { Facts.new(judge(asked)).to_h } if asked
+            next Document.print("check") { Facts.new(judge(asked)).to_h.tap { @showing = true } } if asked
 
             # Copies made before the app loads: whatever its code does to $stdout, $stderr or their file descriptors, the
             # report still reaches where they went (#415).
@@ -66,6 +66,7 @@ module Pinky
             err = $stderr.dup
             begin
               verdict = judge(arguments)
+              @showing = true
               show(outputs, out, short(Report.new(verdict).to_s))
               show(outputs, err, short(verdict.no_answer.to_s)) if verdict.code == NO_ANSWER
               verdict.code
@@ -94,13 +95,14 @@ module Pinky
         # at once.
         def self.stoppable
           @ended = nil
+          @showing = false
           before = trap("INT") { Prover::TimeLimit.interrupted? ? interrupted : Prover::TimeLimit.interrupt }
           begin
             yield
           rescue Interrupt
             raise unless Prover::TimeLimit.interrupted?
 
-            warn stopped(@ended)
+            warn stopped(@ended, @showing)
             $stderr.flush
             $stdout.flush
             interrupted
@@ -109,17 +111,24 @@ module Pinky
           end
         end
 
-        # What a stop with Ctrl-C leaves, after a check that ended with this verdict, or nil.
-        def self.stopped(ended)
-          return "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract.\nNext: run pnk check again, and let it end." unless ended
+        # What a stop with Ctrl-C leaves, after a check that ended with this verdict, or nil. `showing` once the report may have
+        # begun to print.
+        def self.stopped(ended, showing)
+          return "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract and no signatures.\nNext: run pnk check again, and let it end." unless ended
 
           wrote = if ended.contracts
-                    "It passed, and its contracts are up to date."
+                    "It passed, and its signatures and contracts are up to date."
                   elsif ended.unwritten
-                    "It passed, but not every file could be written."
+                    "It passed, but some of its signatures or contracts couldn't be written."
+                  elsif ended.signatures&.stale?
+                    "Its signatures didn't match the app's code, so it brought them up to date. It wrote no contract."
                   else
-                    "It wrote no contract."
+                    "It wrote no contract and no signatures."
                   end
+          if showing
+            return "The check was stopped with Ctrl-C while it showed the report, so the report may be cut short. #{wrote}\nNext: run pnk check again to see the whole report."
+          end
+
           "The check was stopped with Ctrl-C after it ended, so it shows no report. #{wrote}\nNext: run pnk check again to see the report."
         end
 
