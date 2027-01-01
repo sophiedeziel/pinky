@@ -1,0 +1,192 @@
+# RFC 0032: Two specs that use each other each have a copy of what they need
+
+- **Status:** discussion
+- **Author:** Pinky maintainer
+- **Decider:** Sophie Déziel
+- **Pull request:** sophiedeziel/pinky#
+- **Amends:** RFC 0016 (specs that use each other, and a spec that has another module's records without using its spec)
+- **History:** draft 2026-12-31 · discussion 2026-12-31
+
+## Summary
+
+When two modules use each other, each one's spec has its own copy of what it needs from the other spec. Pinky compares
+each copy with the spec it came from, in the names of the spec that has the copy, and with the numbers that the `.cfg`
+puts in the place of its limits. A copy that says something else is exit code 2. The same holds for any spec that has
+another module's records and doesn't use that module's spec, such as one exported before the other: it is accepted when
+its copies agree, and the other module's own calls are then one action, `Neighbours_change`. This RFC records what is
+built, and why.
+
+## Motivation
+
+RFC 0016 says, of two specs that use each other: "then one of them writes the parts it needs". Which one? If it is the
+one exported first, the result depends on the order of export. The spec that uses the other one would also be checked
+through that one's copy of its own parts. And RFC 0016 says nothing of a spec that has another module's records without
+using its spec. That happens when the spec was exported before the other one existed. Pinky refused it with "write
+INSTANCE". In a circle, that advice can't be followed, since TLA+ refuses it: SANY stops with "Circular dependency among
+.tla files".
+
+In the four apps, exported in two orders each, 13 exports of one app said `NOT CONNECTED` because of this, and 3 of
+another app did.
+
+## Scope
+
+**In scope:**
+- what each spec in a circle of modules writes;
+- how Pinky compares a copy with its original, and which `.cfg` counts for a limit;
+- a spec that has another module's records without using its spec, in a circle or not, and what it says of that
+  module's own calls.
+
+**Out of scope:**
+- **Conformance of a spec that uses another module's spec:** RFC 0016 decides it, and this RFC doesn't change it.
+- **A copy that the export keeps up to date.** The export writes a spec once (RFC 0016). A copy is written by the
+  export, and after that by a person.
+
+**Follow up:** None.
+
+## Design
+
+### Example
+
+A ferry company's ticket desk and its passes use each other. `Desk::Sell` sells a pass, and `Passes::OpenDesk` uses a
+ride to open a till. Someone exports both:
+
+```sh
+pnk export tla Desk::Till
+pnk export tla Passes::Pass
+```
+
+Neither spec uses the other. The top of the second one says why:
+
+```tla
+\* Passes and Desk use each other, and TLA+ lets no two files use each other. So this file doesn't use spec/Desk.tla: it has its own copy of what it needs from there, and Pinky compares each copy with spec/Desk.tla.
+\*
+\* What else other modules do to Desk::Till is replaced by Neighbours_change.
+```
+
+`spec/Desk.tla` has a copy of the part of `Passes` that its flows use:
+
+```tla
+Passes_UseRide_allowed(before, pass_id) ==
+  /\ not_found:: pass_id \in DOMAIN before
+  \* the pass has a ride
+  /\ no_rides:: before[pass_id].rides > 0
+```
+
+`spec/Passes.tla` has the original, `UseRide_allowed`, and copies of `Desk_OpenTill_after` and the others it needs.
+
+**The likely mistake** is to change one side only. Say that someone loosens the copy in `Desk.tla` to `rides >= 0`.
+`pnk spec Desk` and `pnk spec Passes` both stop with exit code 2:
+
+```text
+The specs connect in another way than Pinky works out:
+  spec/Desk.tla:45: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes.tla: make the two the same.
+Next: correct these lines, then run this again.
+```
+
+Both outputs come from the app of Pinky's test for circles (`pinky-tla/test/export_circles_test.rb`), with a throwaway
+test beside it that printed them, on `main` at `81cbd69`. The folder in front of `spec/` is left out.
+
+*Each spec is read alone, and Pinky reads the other one beside it to compare the copies.*
+
+```mermaid
+sequenceDiagram
+  actor Person
+  participant Pnk as pnk spec
+  participant Desk as spec/Desk.tla
+  participant Passes as spec/Passes.tla
+  Person->>Pnk: pnk spec Desk
+  Pnk->>Desk: read it, and its .cfg
+  Pnk->>Passes: read it apart, and its .cfg, since Desk doesn't use it
+  Pnk->>Pnk: each Passes_… copy, beside its original, in Desk's names
+  Pnk-->>Person: exit code 2 with each line that differs, or TLC runs
+```
+
+### The rules
+
+- **Each spec in a circle writes what it needs from the others.** A circle is two or more modules that use each other,
+  directly or not. The spec of each one uses none of the others' specs. It writes their parts itself, as for a module
+  without a spec (RFC 0016, "At the boundary"). So neither spec depends on the order of export. This replaces "one of
+  them writes the parts it needs" in RFC 0016.
+- **A copy is a definition named after another module,** such as `Passes_UseRide_allowed` in `Desk`, when this spec
+  doesn't use that module's spec. Its original is `UseRide_allowed` in `Passes.tla`.
+- **A copy says what its original says, in the same names.** Pinky writes both out as if `Desk` used `Passes`. The
+  names that each one takes for its values may differ. Ids that `Desk` has no name for count among its `OtherKinds`, as
+  `INSTANCE` would give them.
+- **A limit gets the same number from the `.cfg` that counts.** For a spec that the checked one uses, that is the
+  checked spec's `.cfg`. For a spec read apart, it is its own `.cfg`.
+- **Both sides are compared.** The spec that isn't used is read apart, and its copies of the checked spec are compared
+  too, since either side can change.
+- **A part without an original is refused:** a copy `Passes_Ghost_allowed` when `Passes.tla` has no `Ghost_allowed`.
+  Any other definition without an original is the spec's own, such as `Passes_Pass_rules`.
+- **These aren't copies:** an action, such as a flow of the other module or half of one, which RFC 0016 judges as
+  actions; the values that a spec tries, `…_tried`, which are its own as its `.cfg` is; and a definition in a spec that
+  uses the other module's spec, which takes its parts from there.
+- **A spec that has another module's records and doesn't use its spec is accepted** when its copies agree, also outside
+  a circle. What the other module's own calls do to those records is `Neighbours_change`, as for a module without a
+  spec (RFC 0016).
+- **The export compares before it writes.** When a copy it would write differs from the other spec, it stops with exit
+  code 2: "Desk can't be exported, since a copy of what one spec says, in another one, says something else: …", and
+  "Next: make the spec and the code say the same, then export again."
+
+## What it costs
+
+- **A rule of one module is written twice.** Whoever changes it changes both files. `pnk spec` refuses until they agree.
+- **`Neighbours_change` allows more than the other spec does.** It lets the other module's records change to anything
+  that keeps their rules. A check can then find a rule broken that the whole app keeps. RFC 0016 says the same of a
+  module without a spec, and a person then writes the real actions. It also costs states: on one app's spec, changing
+  several records at once generated 29% more states than one at a time (RFC 0016).
+- **The rules that `Neighbours_change` keeps aren't compared.** `Passes_Pass_rules` has no original in `Passes.tla`, so
+  it is the spec's own.
+
+## Contract changes
+
+None. No contract file changes. `pnk spec` and `pnk export tla` refuse a copy that differs, with exit code 2: compatible,
+since RFC 0016 already says "Every copy is compared with the operation, so it can't drift".
+
+## Rule changes
+
+- **Added:** a copy is compared with the other spec, and with its limits in the `.cfg`.
+- **Changed:** a spec with another module's records and no `INSTANCE` of its spec was refused. It is now accepted when
+  its copies agree, and that module's other calls are `Neighbours_change`, which is looser than its spec.
+
+## Migration path
+
+Nothing to do. A spec that said `NOT CONNECTED` can be exported again into another folder, with `--to`, and the parts
+that are new copied in (RFC 0016).
+
+## Prior art
+
+- **SANY,** TLA+'s parser, refuses a module that reaches itself by `EXTENDS` or `INSTANCE`: "Circular dependency among
+  .tla files" (`tla2sany/modanalyzer/SpecObj.java` in the `tlaplus` repository, read 2026-12-31).
+- **GHC's `.hs-boot` files** let two Haskell modules import each other. A person writes a copy of what one module
+  offers, and when that module is compiled, "the two are compared, and an error is reported if the two are
+  inconsistent" (GHC User's Guide, "How to compile mutually recursive modules", read 2026-12-31). Here there are two
+  copies, one in each spec, and Pinky compares both.
+
+## Grounding
+
+- **Evans, *Domain-Driven Design*, Shared Kernel.** Two bounded contexts share a small part of their model, and neither
+  changes it without the other. **Departure:** here the shared part is written twice, since TLA+ allows no cycle, and
+  Pinky's comparison replaces the agreement between teams.
+- **Lamport, *Specifying Systems*, on composition,** as in RFC 0016: each spec is its initial states and its next-state
+  relation. The other module's calls are part of that relation, so they are in each spec, as copies or as
+  `Neighbours_change`.
+
+## Alternatives
+
+1. **Do nothing: one spec writes, the other uses it.** The result depends on the order of export. The spec that uses the
+   other is then checked through a copy of its own parts.
+2. **A third file with the shared parts, used by both.** TLA+ allows it. But those parts belong to neither module, and a
+   file appears that no export and no person wrote for a module.
+3. **Refuse circles,** as before. The 13 exports of Motivation would stay `NOT CONNECTED`.
+4. **One spec for both modules.** No copies. But the spec crosses a module's boundary, which RFC 0016 avoids.
+5. **Require `INSTANCE` whenever the other spec exists.** That is the earlier refusal. It can't be met in a circle, and
+   forces an export again when a spec was written first.
+
+## Unresolved questions
+
+None.
+
+## Discussion
+
+None yet.

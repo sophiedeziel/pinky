@@ -14,7 +14,8 @@
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
-  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181)
+  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
+  amended 2026-12-31 by RFC 0032 (two specs that use each other each have a copy of what they need)
 
 ## Summary
 
@@ -690,8 +691,9 @@ doesn't: it checks only those of the spec that it runs. Give the same id to `Pas
 exit code 2 instead, and names the `ASSUME`.
 
 The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
-parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
-writes the parts it needs. Every copy is compared with the operation, so it can't drift.
+parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then each of them
+writes the parts it needs from the other (RFC 0032). Every copy is compared with the operation, and with the other spec
+when there is one, so it can't drift.
 
 #### What is checked on the spec, and what is compared with the code
 
@@ -777,7 +779,8 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 **At the boundary, there are two cases:**
 
 - **The other module has a spec.** This one uses it, and what else changes its records is in `Environment`, by the rule
-  in "Flows": the other module's own operations and flows, and those of a third module.
+  in "Flows": the other module's own operations and flows, and those of a third module. When the two modules use each
+  other, or this spec was written before the other one, it has copies instead (RFC 0032).
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 
