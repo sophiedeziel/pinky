@@ -483,11 +483,10 @@ Lists: 1 rule, 1 proved
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  4 paths  0.0 s
   Lists::Start        12 calls  0.0 s  3 paths  0.0 s
-  Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
   Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
+  Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
 
 Conformance of Lists to spec/Lists.tla: 5 of 6 done
-pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
 
 Open
   requirement NoneBelowZero (spec/ListsRequirements.tla:5)
@@ -545,17 +544,16 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
-  Lists::Start        12 calls  0.0 s   5 paths  0.0 s
-  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
+  Lists::Start        12 calls  0.0 s   5 paths  0.1 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
+  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
 
 Conformance of Lists to spec/Lists.tla: 6 of 6 done
-pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
 
 Done: 6, all proved (pnk check --json lists every row)
 
 Not compared by Pinky yet: Environment (line 51), Fields (line 59).
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: nothing for spec/Lists.tla: every row is done.
 
 Problem 1. The signatures didn't match the app's code, so this check brought them up to date:
   - sig/pinky/lists.rbs: written again from the code
@@ -577,26 +575,24 @@ Lists: 2 rules, 2 proved
   Searched up to 5 steps, with 2 of each kind and a few sample values per field.
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
+  Lists::Start        12 calls  0.0 s   5 paths  0.1 s
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
-  Lists::Start        12 calls  0.0 s   5 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
 
 Conformance of Lists to spec/Lists.tla: 6 of 6 done
-pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
 
 Done: 6, all proved (pnk check --json lists every row)
 
 Not compared by Pinky yet: Environment (line 51), Fields (line 59).
-Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
+Next: nothing for spec/Lists.tla: every row is done.
 
 The check passed. Updated contracts/lists.json. Review what changed there, and commit contracts/ with your code. The contract and the signatures of Passes weren't compared with the code: pnk check without a name does that.
 ```
 
 **`pnk check` compares the code with the spec too,** in its progress report: one row for each thing that the spec asks
 for. Before the rule, the requirement `NoneBelowZero` was open, since the module's rules allowed a list with fewer than zero
-tasks. Now every row is done. The report still says that the saved result of `pnk spec` doesn't count, since this Pinky has
-no revision: `pnk check --strict` fails until it does.
+tasks. Now every row is done, and `pnk check --strict` passes too.
 
 It is an implementing change:
 
