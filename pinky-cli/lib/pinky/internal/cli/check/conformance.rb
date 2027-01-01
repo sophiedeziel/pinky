@@ -18,14 +18,14 @@ module Pinky
 
           # One for each module of the checks that has a spec, in their order.
           def self.of(checks)
-            found = checks.flat_map { |check| check.modules.map { |mod| [check, mod, spec(mod)] } }.select { |_, _, spec| File.file?(File.join(App.folder, spec)) }
+            found = checks.flat_map { |check| check.modules.filter_map { |mod| [check, mod] if File.file?(File.join(App.folder, spec(mod))) } } #: Array[[Checked, Pinky::Module]]
             return [] if found.empty?
 
             reader = reader()
-            return found.map { |_, mod, spec| new(mod, spec, nil, reader) } if reader.is_a?(String)
+            return found.map { |_, mod| new(mod, spec(mod), nil, reader) } if reader.is_a?(String)
 
             Dir.chdir(App.folder) do
-              Prover::Solver.open { |solver| found.map { |check, mod, spec| compare(check, mod, spec, reader, solver) } }
+              Prover::Solver.open { |solver| found.map { |check, mod| compare(check, mod, spec(mod), reader, solver) } }
             end
           end
 
@@ -36,7 +36,9 @@ module Pinky
           def self.reader
             require "pinky-tla"
             require "pinky/internal/tla/conformance/progress"
-            TLA::Reader.new(TLA::Java.find)
+            java = TLA::Java.find
+            # As pnk spec reads it: with Pinky's own module.
+            TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: TLA::Tools.new(java, library: TLA::Design::LIBRARY)))
           rescue LoadError => e
             raise unless e.path == "pinky-tla"
 
@@ -49,7 +51,8 @@ module Pinky
           def self.compare(check, mod, spec, reader, solver)
             levels = check.levels
             level_of = ->(rule) { levels.rules.find { |one| one.rule.equal?(rule) }&.level || :runtime }
-            progress = TLA::Conformance::Progress.of(spec, App.modules, reader:, solver:, tries: TLA::Conformance::Tries.of(check.reached), level_of:,
+            # escape: Steep doesn't narrow a Ruby module by the module it extends.
+            progress = TLA::Conformance::Progress.of(spec, (_ = App.modules), reader:, solver:, tries: TLA::Conformance::Tries.of(check.reached), level_of:,
                                                                         searched: levels.search.words, saved: TLA::Saved.of(spec))
             new(mod, spec, progress)
           rescue TLA::NoAnswer => e
@@ -150,7 +153,7 @@ module Pinky
           def row(item)
             details = [*item.meaning, *(item.done? ? [level(item)] : item.reasons)]
             details << "tried: #{item.tried}" if item.tried && !item.done?
-            run = item.run ? Calls.of(item.run).map { |line| "      #{line}" } : []
+            run = item.run&.then { |one| Calls.of(one).map { |line| "      #{line}" } } || []
             ["  #{item.group} #{item.name} (#{item.file}:#{item.line})", *details.map { |one| "    #{one}" }, *run].join("\n")
           end
 

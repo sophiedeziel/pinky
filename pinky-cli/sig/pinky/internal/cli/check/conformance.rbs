@@ -1,0 +1,40 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Conformance
+          FOLDER: String
+          MOST: Integer
+          WORDS: Hash[Symbol, String]
+          LEVELS: Hash[Symbol, String]
+
+          attr_reader module_name: String
+          attr_reader spec: String
+          attr_reader progress: TLA::Conformance::Progress?
+          attr_reader error: String?
+
+          def self.of: (Array[Checked] checks) -> Array[Conformance]
+          def self.spec: (Pinky::Module mod) -> String
+          private def self.reader: () -> (TLA::Reader | String)
+          private def self.compare: (Checked check, Pinky::Module mod, String spec, TLA::Reader reader, Prover::Solver solver) -> Conformance
+
+          def initialize: (Pinky::Module mod, String spec, TLA::Conformance::Progress? progress, ?String? error) -> void
+          def complete?: () -> bool
+          def short: () -> String
+          def to_s: () -> String
+          def to_h: () -> Hash[Symbol, untyped]
+
+          private
+
+          def item: (TLA::Conformance::Progress progress, TLA::Conformance::Progress::Item item) -> Hash[Symbol, untyped]
+          def left: (TLA::Conformance::Progress progress) -> Array[String]
+          def outside: (TLA::Conformance::Progress progress) -> Array[String]
+          def done: (TLA::Conformance::Progress progress) -> Array[String]
+          def not_compared: (TLA::Conformance::Progress progress) -> Array[String]
+          def row: (TLA::Conformance::Progress::Item item) -> String
+          def level: (TLA::Conformance::Progress::Item item) -> String
+        end
+      end
+    end
+  end
+end

@@ -56,15 +56,21 @@ module Pinky
             @spec = spec
             @root = read.root
             @definitions = read.modules.values.flat_map(&:definitions).map(&:name)
+            contents = Contents.of(read).items
+            @meanings = contents.to_h { |one| [[one.unit, one.name], (one.meaning unless one.meaning.to_s.strip.empty?)] }
             @level_of = level_of
             @searched = searched
             @saved = saved
             found = [*calls.map { |row| call(:action, row) }, *parts.map { |row| call(part?(row.name) ? :part : :flow, row) }, *promises.map { |row| promise(row) }]
             declared.rows.each { |row| found = add(found, row) }
             @outside = found.select { |item| item.group == :outside }.freeze
-            @items = (found - @outside).sort_by.with_index { |item, at| [STATUSES.index(item.status), item.pinkys ? 1 : 0, GROUPS.index(item.group), at] }.freeze
+            @items = (found - @outside).sort_by.with_index { |item, at| [STATUSES.index(item.status) || 0, item.pinkys ? 1 : 0, GROUPS.index(item.group) || 0, at] }.freeze
             named = found.map(&:name)
-            @not_compared = declared.uncompared.reject { |left| named.include?(left.name) }.map { |left| Left.new(name: left.name, reason: left.reason, line: left.line) }.freeze
+            # A NotFollowed is said on the rows that use it.
+            said = found.flat_map(&:reasons).join("\n")
+            marks = contents.to_h { |one| [one.name, one.marks.map { |mark| "(#{mark.unit}.tla:#{mark.line})" }] }
+            left = declared.uncompared.reject { |one| named.include?(one.name) || marks.fetch(one.name, []).then { |own| own.any? && own.all? { |at| said.include?(at) } } }
+            @not_compared = left.map { |one| Left.new(name: one.name, reason: one.reason, line: one.line) }.freeze
           end
 
           def done = @items.count(&:done?)
@@ -107,7 +113,7 @@ module Pinky
 
           def item(group, name, status, reasons, line:, unit: @root.name, level: nil, tried: nil, run: nil, notes: [])
             file = File.join(File.dirname(@spec), "#{unit}.tla")
-            Item.new(group:, name:, meaning: meaning(file, line), status:, level:, tried:, run:, reasons:, notes:, file:, line:,
+            Item.new(group:, name:, meaning: @meanings[[unit, name]], status:, level:, tried:, run:, reasons:, notes:, file:, line:,
                      pinkys: status != :done && reasons.any? { |one| one.include?("Pinky can't") })
           end
 
@@ -140,7 +146,7 @@ module Pinky
           end
 
           # The lowest of the levels, where :runtime is the lowest.
-          def lowest(levels) = levels.max_by { |level| LEVELS.index(level) || LEVELS.size }
+          def lowest(levels) = levels.max_by { |level| LEVELS.index(level) || LEVELS.size } || :runtime
 
           # A row of Declared joins the one of the same name, or is one of its own: what is declared and what a call does are one thing to do.
           def add(found, row)
@@ -150,18 +156,8 @@ module Pinky
             return [*found, item(group, row.name, status, [row.reason], line: row.line || 1)] unless same
 
             was = found.fetch(same)
-            worse = [was.status, status].min_by { |one| STATUSES.index(one) } || status
+            worse = [was.status, status].min_by { |one| STATUSES.index(one) || STATUSES.size } || status
             found.dup.tap { |all| all[same] = was.with(status: worse, level: (was.level if worse == :done), reasons: [*was.reasons, row.reason].uniq) }
-          end
-
-          # The comment just above a definition, or at the top of its body, as the export writes them.
-          def meaning(file, line)
-            lines = (@texts ||= {})[file] ||= File.file?(file) ? File.readlines(file, chomp: true, encoding: "UTF-8") : []
-            at = line - 1
-            above = lines[0...at].to_a.reverse.take_while { |one| one.lstrip.start_with?("\\*") }.reverse
-            below = lines[(at + 1)..].to_a.take_while { |one| one.lstrip.start_with?("\\*") }
-            said = (above.empty? ? below : above).map { |one| one.lstrip.delete_prefix("\\*").strip }.reject(&:empty?)
-            said.join(" ") unless said.empty?
           end
         end
       end
