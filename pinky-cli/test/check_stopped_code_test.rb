@@ -292,6 +292,64 @@ class CheckStoppedCodeTest < Minitest::Test
     assert_match(/^Next: make that code end for every value/, out)
   end
 
+  # The loop of #475, for a real value: the search gives n -1, and counting down to 0 never reaches it. In a rule, a guard or
+  # decide, each with its twin that ends. The search plays the call before any walk, so nothing else stops it.
+  COUNTER = <<~'RUBY'
+    require "pinky"
+    module Counter
+      extend Pinky::Module
+      exposes :open, :set
+      class Opened < Pinky::Event; end
+      class Counted < Pinky::Event; field :n, Integer; end
+      class Count < Pinky::Aggregate
+        field :n, Integer
+        invariant("the count ends") { |c| n = c.n; %s; true }
+        evolve { creates(Opened) { |_| new(n: 0) }; on(Counted) { |c, e| c.with(n: e.n) } }
+      end
+      class Open < Pinky::Operation; creates Count; emits Opened; def decide(_) = [Opened.new]; end
+      class Set < Pinky::Operation
+        changes Count
+        emits Counted
+        input { field :n, Integer }
+        requires("the count ends", refusal: :endless) { |_c, input| n = input.n; %s; true }
+        def decide(_c, input)
+          n = input.n
+          %s
+          [Counted.new(n: input.n)]
+        end
+      end
+    end
+  RUBY
+  ENDLESS = "n -= 1 until n == 0"
+  ENDS = "n -= 1 until n <= 0"
+
+  def test_code_that_never_ends_for_a_real_value_leaves_the_search_with_no_answer
+    runs = %w[rule guard decide].flat_map do |place|
+      { place => ENDLESS, "#{place}, twin" => ENDS }.map do |kind, code|
+        codes = %w[rule guard decide].map { |one| one == place ? code : "nil" }
+        [kind, Thread.new { check_app(format(COUNTER, *codes)) }]
+      end
+    end
+
+    hung = runs.filter_map { |kind, running| kind if running.value[1].nil? }
+    assert_empty hung, "still running after #{LONGEST} seconds"
+    runs.each do |kind, running|
+      out, status, contracts = running.value
+      stopped = /^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds in the search, in this run: /
+      if kind.end_with?("twin")
+        refute_match(stopped, out, kind)
+        next
+      end
+
+      assert_equal 2, status.exitstatus, "#{kind}: #{out}"
+      assert_match(stopped, out, kind)
+      assert_match(/n: -1/, out, kind)
+      assert_match(/A very busy machine can also cause this/, out, kind)
+      assert_match(/^Next: make that code end for every value that reaches it\.$/, out, kind)
+      assert_empty contracts, kind
+    end
+  end
+
   # What it wrote and how it ended, or nil when it had to be stopped.
   def check(code, after = "") = check_app(format(APP, code) + after)
 
