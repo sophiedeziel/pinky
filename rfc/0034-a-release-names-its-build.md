@@ -80,7 +80,7 @@ The saved result names the build by its version:
 ```
 
 With that same Pinky, the result counts. After the app moves to 0.1.1, it doesn't, and Pinky says so. These lines are
-what `TLA::Saved` says at `8ec8459`. `pnk check` shows them once #183 is built:
+what `TLA::Saved` says at `8ec8459`. Since #496 (`d24d27d`), `pnk check` shows the first one after `pnk spec: `:
 
 ```text
 spec/Crossings.result.json was checked with another build of Pinky (0.1.0).
