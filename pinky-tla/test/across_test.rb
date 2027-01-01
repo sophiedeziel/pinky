@@ -116,6 +116,8 @@ class AcrossTest < Minitest::Test
 
   def tries(modules, search)
     reached = Pinky::Internal::Proof::Reached.new
+    return TLA::Conformance::Tries.new(reached, nil) if search == :none
+
     bounds = Pinky::Internal::Search::BOUNDS.with(steps: 2, per_kind: 2, **search)
     TLA::Conformance::Tries.new(reached, Pinky::Internal::Search.run(*modules, bounds:) { |system, steps| reached.add(system, steps) })
   end
@@ -212,6 +214,12 @@ class AcrossTest < Minitest::Test
     assert_equal "Crossings::Refund", operations(row).last
     # A refund of a torn ticket changes nothing, and [A]_v holds of a step that leaves v as it is.
     assert_equal [:searched, []], compare("Sold__moves", rules: %w[Sold]).fetch("Sold").then { |one| [one.status, one.reasons] }
+  end
+
+  # A check without a search hands over no state (pnk check --no-search, or no answer): nothing is played, and the row stays open.
+  def test_without_a_search_nothing_is_played
+    row = compare(search: :none).fetch("Sell_ensures")
+    assert_equal [:open, nil], [row.status, row.searched]
   end
 
   # A flow's postcondition that the code doesn't keep is open with the run, and one that takes what no call gives is open with why.
