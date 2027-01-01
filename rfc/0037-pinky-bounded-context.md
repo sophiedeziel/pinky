@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#533
 - **Amends:** RFC 0008 (the public API names `Pinky::Module`), RFC 0015 (row 5: the word "module" stays, and now
   the constant takes the usual term)
 - **History:** draft 2027-01-01 · discussion 2027-01-01
@@ -296,9 +296,9 @@ Counted at `1c75502` (shop), `59d6b85` (social network), `52c93b5` (to-do) and `
 
 ## Trial
 
-**The rename was tried on a throwaway copy of `main` at `324fd0c`.** The substitution of the codemod above renamed every `Pinky::Module`
-outside `rfc/`. By hand: the file and its signature file were moved, the `module Module` lines and line 147 were
-renamed, and the `const_missing` of "The old name" was added. 134 files changed.
+**The rename was tried on a throwaway copy of `main` at `324fd0c`.** The substitution of the codemod above
+renamed every `Pinky::Module` outside `rfc/`. By hand: the file and its signature file were moved, the `module Module`
+lines and line 147 were renamed, and the `const_missing` of "The old name" was added. 134 files changed.
 
 | What ran | Result |
 |---|---|
