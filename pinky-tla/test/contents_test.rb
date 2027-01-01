@@ -75,7 +75,8 @@ class ContentsTest < Minitest::Test
 
   # The same where TLA+ takes a list in UNCHANGED or in fairness.
   def test_one_variable_is_a_list_in_unchanged_and_in_fairness
-    %w[Keeps_alone Fair_alone].each { |name| assert_includes item(contents("alone", name), "alone").uses, :variables, name }
+    assert_includes item(contents("alone", "Keeps_alone"), "alone").uses, :variables
+    assert_includes item(with_spec("Uses_fair_alone", "alone", "Fair_alone"), "alone").uses, :variables
   end
 
   def test_a_rule_that_a_guard_also_asks_has_both_uses
@@ -174,7 +175,9 @@ class ContentsTest < Minitest::Test
   end
 
   def test_a_not_followed_is_found_where_no_evaluation_gets_to_it
-    found = contents("Hidden", "Hidden_helped", "Uses_hidden", "Hidden_in_let", "Hidden_in_steps", "Hidden_in_fairness", instead: { "UseRides_allowed" => "Hidden_guard" })
+    found = contents("Hidden", "Hidden_helped", "Uses_hidden", "Hidden_in_let", "Hidden_in_steps", "Hidden_in_fairness", "Uses_hidden_in_fairness", instead: { "UseRides_allowed" => "Hidden_guard" }) do |spec|
+      as_spec(spec, "Uses_hidden_in_fairness")
+    end
 
     %w[Hidden Hidden_helped Uses_hidden Hidden_in_let Hidden_in_steps Hidden_in_fairness UseRides_allowed UseRides].each do |name|
       assert_match(/\Aa person still has to write NotFollowed: pass\.rb:12 \(Rides\.tla:\d+\)\z/, item(found, name).reason, name)
@@ -282,9 +285,10 @@ class ContentsTest < Minitest::Test
     %w[Spec_right Spec_listed Spec_alone].each { |name| assert_equal [[:spec]] * 2, uses(with_spec(name, "Fair"), "Spec", name == "Spec_right" ? "Fair" : "Spec"), name }
     # Fairness for each record is fairness.
     assert_equal [:spec], item(with_spec("Spec_fair_each"), "Spec").uses
-    found = with_spec("Spec_fair_named", "Fair_each", "Fair_unused")
+    found = with_spec("Spec_fair_named", "Fair_each")
     assert_equal [[:spec], [:spec]], uses(found, "Spec", "Fair_each")
-    assert_equal [[:run_rule], "only TLC checks it, since it is about a whole run"], item(found, "Fair_unused").then { |one| [one.uses, one.reason] }, "Spec doesn't use it"
+    # Fairness that Spec doesn't use assumes something that nothing says (RFC 0030).
+    assert_no_answer(/\ARides\.tla:\d+: Fair_unused has fairness outside Spec, and fairness stands in Spec only\./) { with_spec("Spec_fair_named", "Fair_each", "Fair_unused") }
     wrong = cases("Spec_") - %w[Spec_right Spec_listed Spec_alone Spec_fair_each Spec_fair_named]
 
     assert_equal 10, wrong.size
@@ -332,38 +336,31 @@ class ContentsTest < Minitest::Test
     ["Assumes_a_rule", "Assumes_a_let", "Assumes_no_variable", "Assumes_a_list_from_there"].each do |name|
       assert_no_answer(/\ARides\.tla:\d+: Spec isn't Init/) { with_spec(name, *own, required: %w[Few Calm Every Calm_named Every_named All_named Calm_let]) }
     end
-    assert_equal [:spec], item(with_spec("Assumes_its_own", *own, required: %w[Few Calm]), "Spec").uses
+    assert_equal [:spec], item(with_spec("Assumes_its_own", *(own - ["Quiet"]), required: %w[Few Calm]), "Spec").uses
   end
 
-  # What Spec says is taken for granted, and nobody checks it.
-  def test_a_requirement_that_spec_takes_for_granted_is_open
+  # Fairness that Spec takes from the requirements is found in its own module. The requirements can't name Next, so it is about a step
+  # that Next may not have (RFC 0030).
+  def test_fairness_that_spec_takes_from_the_requirements_is_no_answer
     %w[Assumes_fairness_there Assumes_it_by_a_name].each do |name|
-      found = with_spec(name, "Steady", "Fair_there", required: %w[Few Steady Steady_named])
-      there = found.items.select { |one| one.unit == "RidesRequirements" && one.name.start_with?("Steady") }
-
-      assert_equal [%i[spec run_rule]] * 2, there.map { |one| one.uses.first(2) }, name
-      there.each { |one| assert_match(/\ASpec takes it for granted, so nothing checks it: write what Spec assumes in Rides\.tla/, one.reason, name) }
-      assert_nil item(found, "Spec").reason
+      assert_no_answer(/\ARidesRequirements\.tla:8: the fairness is about a step that Next may not have/) { with_spec(name, "Steady", "Fair_there", required: %w[Few Steady Steady_named]) }
     end
-    # Rides says what it assumes itself, and a requirement that Spec doesn't use is only for TLC.
-    found = with_spec("Assumes_its_own", "Calm", required: %w[Few Steady])
-    assert_equal [[:spec], nil], item(found, "Calm").then { |one| [one.uses, one.reason] }
-    assert_equal [[:run_rule], "only TLC checks it, since it is about a whole run"], item(found, "Steady").then { |one| [one.uses, one.reason] }
+    # Rides says what it assumes itself. Fairness in the requirements that Spec doesn't use stands outside Spec.
+    assert_equal [[:spec], nil], item(with_spec("Assumes_its_own", "Calm", required: %w[Few]), "Calm").then { |one| [one.uses, one.reason] }
+    assert_no_answer(/\ARidesRequirements\.tla:8: Steady has fairness outside Spec/) { with_spec("Assumes_its_own", "Calm", required: %w[Few Steady]) }
   end
 
   # printfarm's, on #324: the requirements can also come in through EXTENDS, and so can what they extend.
-  def test_a_requirement_that_spec_takes_for_granted_is_open_through_extends
+  def test_fairness_from_the_requirements_is_found_through_extends
     extended = lambda do |through, taken|
-      contents("Assumes_its_own", "Calm", required: %w[Few Steady]) do |spec|
+      contents("Assumes_its_own", "Calm", required: taken ? %w[Few Steady] : %w[Few]) do |spec|
         spec = as_spec(spec, "Assumes_its_own")
         spec = from_requirements(spec, "Steady", "Calm", instances: []) if taken
         spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances: [], extends: spec.root.extends + [through])))
       end
     end
 
-    there = item(extended.call("RidesRequirements", true), "Calm")
-    assert_equal ["RidesRequirements", %i[spec run_rule]], [there.unit, there.uses]
-    assert_match(/\ASpec takes it for granted, so nothing checks it/, there.reason)
+    assert_no_answer(/\ARidesRequirements\.tla:8: the fairness is about a step that Next may not have/) { extended.call("RidesRequirements", true) }
     ours = extended.call("RidesRequirements", false).items.find { |one| one.unit == "Rides" && one.name == "Calm" }
     assert_equal [[:spec], nil], [ours.uses, ours.reason]
 
@@ -372,15 +369,17 @@ class ContentsTest < Minitest::Test
       file = spec.modules["RidesShared"]
       spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances: []), "RidesShared" => file.with(extends: file.extends + extends, definitions: file.definitions + definitions)))
     end
-    found = contents("Assumes_its_own", "Calm", required: %w[Few Steady]) do |spec|
-      shared.call(from_requirements(as_spec(spec, "Assumes_its_own"), "Steady", "Calm", instances: []), extends: ["RidesRequirements"])
+    assert_no_answer(/\ARidesRequirements\.tla:8: the fairness is about a step that Next may not have/) do
+      contents("Assumes_its_own", "Calm", required: %w[Few Steady]) do |spec|
+        shared.call(from_requirements(as_spec(spec, "Assumes_its_own"), "Steady", "Calm", instances: []), extends: ["RidesRequirements"])
+      end
     end
-    assert_equal ["RidesRequirements", %i[spec run_rule]], item(found, "Calm").then { |one| [one.unit, one.uses] }
-    found = contents("Assumes_its_own", "Calm") do |spec|
-      calm = Catalogue.spec.modules["RidesRequirements"].definitions.find { |one| one.name == "Steady" }.with(name: "Calm")
-      shared.call(change(as_spec(spec, "Assumes_its_own")) { |one| one unless one.name == "Calm" }, definitions: [calm])
+    assert_no_answer(/\ARidesShared\.tla:8: the fairness is about a step that Next may not have/) do
+      contents("Assumes_its_own", "Calm") do |spec|
+        calm = Catalogue.spec.modules["RidesRequirements"].definitions.find { |one| one.name == "Steady" }.with(name: "Calm")
+        shared.call(change(as_spec(spec, "Assumes_its_own")) { |one| one unless one.name == "Calm" }, definitions: [calm])
+      end
     end
-    assert_equal ["RidesShared", [:spec], nil], item(found, "Calm").then { |one| [one.unit, one.uses, one.reason] }
   end
 
   # Only the Outside of Rides says what is outside the app.

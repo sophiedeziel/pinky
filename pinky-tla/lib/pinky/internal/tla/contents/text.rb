@@ -8,7 +8,7 @@ module Pinky
         class Text
           # What is true or false whatever is in it.
           TRUTHS = %w[= /= < > <= >= /\\ \\/ ~ => \\in \\notin \\subseteq TRUE FALSE Blank].freeze
-          TRUE_FORMS = %i[label all exists unchanged always eventually weak_fairness strong_fairness].freeze
+          TRUE_FORMS = %i[label all exists unchanged always eventually infinitely_often eventually_always leads_to weak_fairness strong_fairness].freeze
           VALUES = %i[number text set tuple record record_set function functions except].freeze
           MARKS = %w[NotCompared NotFollowed].freeze
           EFFECTS = %i[primed unchanged].freeze
