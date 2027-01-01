@@ -59,6 +59,7 @@ module Pinky
           def parts: (operation operation, String called, Array[Symbol] answers) -> Operations::Parts
           def written_here: (Array[String] names) -> void
           def takes?: (String constant) -> bool
+          def inner: (String action) { (String set) -> Config::size } -> Array[Actions::Take]
           def texts: () -> Array[String]
           def own_flows_are_written: () -> void
           def calls: (Array[String] variables) -> Array[[String, Array[[String, String]]]]
@@ -106,6 +107,7 @@ module Pinky
           def in_order?: (Integer value, Integer small, Array[Limit] all) -> bool
           def refuse_small: (String name, Integer small) -> bot
           def numbers: (Array[Spec::Unit] units) -> [Array[Integer], Array[Integer]]
+          def size_of: (Spec::Expression set) -> Config::size
           def opens: (Spec::Definition definition, String called, Array[String] given, kind? aggregate) { (Spec::Expression set, String name) -> bool } -> Array[Operations::Open]
           def whole?: (Spec::Expression set, String name, kind aggregate) -> bool
           def within?: (Spec::Expression set, Integer number) -> bool
