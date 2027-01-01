@@ -585,6 +585,11 @@ class ConnectionTest < Minitest::Test
     message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
 
     assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass\n"
+    # Without sailings, OtherKinds by its name is right, and no line is named for it.
+    write("Crossings.tla", "---- MODULE Crossings ----\nCONSTANTS Passes_PassIds, OtherKinds\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds\n====\n")
+    message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
+
+    assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass\n"
   end
 
   private
