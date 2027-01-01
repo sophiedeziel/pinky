@@ -215,6 +215,12 @@ class AcrossTest < Minitest::Test
     assert_equal [:open, "an accepted call of Crossings::Sell breaks it"], [row.status, row.reasons.first]
     assert_equal 2, row.run.steps.last.values.fetch(:seats)
 
+    # A flow that no call gets through, where other calls do, compared nothing.
+    shut = { "{ |sailing, input| sailing.capacity - sailing.aboard >= input.passengers }" => "{ |_sailing, _input| false }" }
+    row = compare(changes: shut).fetch("Sell_ensures")
+    assert_equal [:open, ["none of the calls tried got through, so nothing was compared"]], [row.status, row.reasons]
+    assert_operator row.searched.tried, :>, 0
+
     row = compare("Sell_ensures__unknown").fetch("Sell_ensures")
     assert_equal [:open, ["the spec has no value there: price, which no call of Crossings::Sell gives"]], [row.status, row.reasons]
   end

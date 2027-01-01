@@ -124,16 +124,18 @@ module Pinky
             # escape: empty hashes don't say what they will hold.
             @broke = Hash.new { |all, at| all[at] = {} } #: Hash[Integer, Hash[Integer, Broke]]
             @failed = {} #: Hash[Integer, String]
-            @tried = Hash.new(0) #: Hash[Integer, Integer]
-            @accepted = Hash.new(0) #: Hash[Integer, Integer]
+            # The calls tried and accepted from each start, by what was called: a postcondition counts those of its flow alone.
+            @tried = Hash.new(0) #: Hash[[Integer, untyped], Integer]
+            @accepted = Hash.new(0) #: Hash[[Integer, untyped], Integer]
             @truths = {} #: Hash[[Integer, Hash[Id, Aggregate]], bool]
-            @capped = false
+            # escape: the same, of the calls that had more than the budget.
+            @capped = [] #: Array[untyped]
             # When the search found all its states, a state made from the rules adds none that a run within its limits reaches.
             every = @every = @tries.every_state?
             @bounds = Proof::Ending.refused do
               @code.writers.map do |called|
                 bound = @tries.each_call(called, @code.starts, made: !every) { |played| take(Step.new(called:, played:, after: nil, fresh: {})) }
-                @capped ||= bound.tried < bound.calls
+                @capped << called if bound.tried < bound.calls
                 bound
               end
             end
@@ -141,11 +143,11 @@ module Pinky
 
           def take(step)
             start = @place.fetch(step.played.start)
-            @tried[start] += 1
+            @tried[[start, step.called]] += 1
             done = played(step)
             after = done&.after or return
 
-            @accepted[start] += 1
+            @accepted[[start, step.called]] += 1
             @asked.each_with_index do |asked, at|
               next if asked.flow && asked.flow != done.called
               next if @broke[at].key?(start) || @failed.key?(at)
@@ -259,18 +261,19 @@ module Pinky
             return open.with(reasons: [failed]) if failed
 
             starts = from(at, compared)
-            tried = starts.sum { |one| @tried[one] }
+            calls = asked.flow ? [asked.flow] : @code.writers
+            tried = starts.sum { |one| calls.sum { |called| @tried[[one, called]] } }
             made = starts.count { |one| !@starts.fetch(one).steps }
             bound = Tries::Bound.new(tried:, calls: tried, search: @tries.search, reached: starts.size - made, made:)
             found = breaks(at, compared)
             return open.with(reasons: found.map(&:what), searched: bound, run: found.filter_map(&:run).first) if found.any?
-            return open.with(reasons: ["none of the calls tried got through, so nothing was compared"], searched: bound) if starts.sum { |one| @accepted[one] }.zero?
+            return open.with(reasons: ["none of the calls tried got through, so nothing was compared"], searched: bound) if starts.sum { |one| calls.sum { |called| @accepted[[one, called]] } }.zero?
 
             rests = rests_on(at, compared)
             rested = "it rests on #{rests.join(", ")}, which #{rests.one? ? "was" : "were"} taken as true of each state made from the rules" if rests.any?
             # The rules of the code that each state made from the rules keeps.
             rules = made.positive? ? @code.starts.flat_map(&:invariants).uniq : open.rests_on
-            open.with(status: :searched, notes: [said(bound), *rested, UNTOLD], rests_on: rules, searched: bound)
+            open.with(status: :searched, notes: [said(bound, calls.intersect?(@capped)), *rested, UNTOLD], rests_on: rules, searched: bound)
           end
 
           # The other rules that left out a state made from the rules for this one.
@@ -280,10 +283,10 @@ module Pinky
           end
 
           # How far it went. "Every run" only when the search found all its states, and every call from each of them was tried (#182, 3a).
-          def said(bound)
+          def said(bound, capped)
             search = @tries.search
             kinds = "#{search.bounds.per_kind} of each kind and #{search.bounds.values == :field_limits ? Internal::Search::FIELD_LIMITS : "a few sample values per field"}"
-            return "every run within these limits: #{kinds}. The search found all its #{Levels.grouped(search.states)} states, and every call from each one was tried" if bound.made&.zero? && @tries.every_state? && !@capped
+            return "every run within these limits: #{kinds}. The search found all its #{Levels.grouped(search.states)} states, and every call from each one was tried" if bound.made&.zero? && @tries.every_state? && !capped
 
             "one step from #{Levels.grouped((bound.reached || 0) + (bound.made || 0))} states, #{Levels.grouped(bound.tried)} calls: #{Levels.grouped(bound.reached || 0)} states that a run of the search reaches, " \
               "and #{Levels.grouped(bound.made || 0)} made from the rules. It doesn't cover every run: #{Levels::Search.of(search).words}"

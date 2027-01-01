@@ -121,7 +121,7 @@ module Pinky
 
           # The parts of a flow whose records the spec doesn't have.
           def away(flow) = flow.parts.map(&:operation).reject { |one| @code.held.include?(one.aggregate) }
-          def said(operations) = [operations[0...-1].map(&:name).join(", "), operations.last&.name.to_s].reject(&:empty?).join(" and ")
+          def said(operations) = [operations.take(operations.size - 1).map(&:name).join(", "), operations.last&.name.to_s].reject(&:empty?).join(" and ")
 
           # Another module's flow, of which the spec writes the parts that it has the records of. What the others answer or refuse is left open,
           # so it is never done either.

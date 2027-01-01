@@ -47,10 +47,10 @@ module Pinky
           @place: Hash[Tries::Start, Integer]
           @broke: Hash[Integer, Hash[Integer, Broke]]
           @failed: Hash[Integer, String]
-          @tried: Hash[Integer, Integer]
-          @accepted: Hash[Integer, Integer]
+          @tried: Hash[[Integer, untyped], Integer] # escape: as for Step#called.
+          @accepted: Hash[[Integer, untyped], Integer] # escape: as for Step#called.
           @truths: Hash[Array[untyped], bool] # escape: a key of several kinds of value.
-          @capped: bool
+          @capped: Array[untyped] # escape: as for Step#called.
           @every: bool
           @bounds: Array[Tries::Bound]
 
@@ -79,7 +79,7 @@ module Pinky
           def breaks: (Integer at, Array[Integer] compared) -> Array[Broke]
           def row: (Integer at, Array[Integer] compared) -> Rules::Row
           def rests_on: (Integer at, Array[Integer] compared) -> Array[String]
-          def said: (Tries::Bound bound) -> String
+          def said: (Tries::Bound bound, bool capped) -> String
         end
       end
     end
