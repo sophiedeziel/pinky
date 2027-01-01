@@ -289,7 +289,9 @@ class ConnectionTest < Minitest::Test
     "neighbours that leave their records alone" => [[["crew_member' = new_crew_member @@ crew_member", "crew_member' = crew_member"]], /Neighbours_change leaves out crew_member/],
     "neighbours that change what has a spec" => [[["      /\\ UNCHANGED <<sailing, passes_pass, passes_holder>>", "      /\\ passes_pass' = <<>>\n      /\\ UNCHANGED <<sailing, passes_holder>>"]], /Neighbours_change changes passes_pass, whose own spec says/],
     "neighbours that are silent about a variable" => [[["UNCHANGED <<sailing, passes_pass, passes_holder>>", "UNCHANGED <<sailing, passes_pass>>"]], /Neighbours_change doesn't say what happens to passes_holder/],
-    "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="]], /Passes_UseRide_allowed is a copy of a part/],
+    # A spec that uses Passes takes its parts from there. One of its own by that name is no copy, and Board may not use it.
+    "a copy of a part" => [[["Schedule(sailing_id) ==", "Passes_UseRide_allowed(before, pass_id) == TRUE\nSchedule(sailing_id) =="], ["     /\\ Passes!UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'", "     /\\ Passes_UseRide_allowed(passes_pass, pass_id)\n     /\\ sailing'"]],
+                           /Board uses Passes!UseRide_after without its _allowed/],
     MORE_ABOUT_HOLDERS => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder/, ABOUT_HOLDERS],
     "a call that needs records given as empty" => [WITHOUT_HOLDERS, /Passes!Sell needs Passes!holder.*which this spec doesn't have/],
     "a rule about records given as empty" => [[*WITHOUT_HOLDERS, ["====\n", "Holders == Passes!Holder_1\n====\n"]], /Holders reads Passes!holder, which this spec doesn't have, so it can't check it/]
@@ -434,8 +436,8 @@ class ConnectionTest < Minitest::Test
     assert_equal 1, message.scan(".tla:").size
   end
 
-  # Passes has its half of Board, and records of Desks, whose spec needs Passes. Neither can be compared yet, so neither passes.
-  def test_half_of_a_flow_and_a_circle_are_refused
+  # Passes has its half of Board, and records of Desks, whose spec is beside it. Without a Reader, neither can be compared, so neither passes.
+  def test_half_of_a_flow_and_a_copy_are_refused_without_a_reader
     text = File.read("#{SPECS}/Passes.tla").sub("Operations ==", "Crossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n" \
                                                                 "  /\\ UNCHANGED <<holder, desks_desk>>\nOperations ==")
     text = text.sub("VARIABLES pass, holder", "VARIABLES pass, holder, desks_desk").sub("Environment == FALSE", "Environment == \\E pass_id \\in PassIds : Crossings_Board(pass_id)")
@@ -447,7 +449,7 @@ class ConnectionTest < Minitest::Test
     refused.call(/Crossings!Board takes pass_id from PassIds, which has ids that aren't made yet/)
     refute_match(/doesn't use Desks\.tla/, refused.call(/nothing says what else changes desks_desk/))
     write("spec/Desks.tla", "")
-    refused.call(/it has records of Desks, and doesn't use Desks\.tla/)
+    refused.call(/it has records or parts of Desks, and doesn't use Desks\.tla, so its own copy of those has nothing to compare it with here/)
   end
 
   # tickoff's RemoveFile: its code looks up the owner in other modules, and a spec written by hand has a constant in that place.

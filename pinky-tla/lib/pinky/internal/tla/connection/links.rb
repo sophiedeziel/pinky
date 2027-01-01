@@ -32,14 +32,11 @@ module Pinky
           # The requirements of a module are in a file of their own, and about the same variables. It is no module of the app.
           def requirements?(name) = name.end_with?("Requirements") && @spec.modules.key?(name.delete_suffix("Requirements"))
 
-          # The records of a module that has a spec in `folder` which this one doesn't use. Nothing would compare what is written here
-          # about them. Two or more specs that need each other in a circle end like this, since TLA+ lets no two files use each other.
+          # The modules that have a spec in `folder` which this one doesn't use, and whose records it has.
           def unused(folder)
             unit = @spec.root
             homes = (unit.variables.keys - outside(unit)).map { |variable| owner(unit, variable).home }.uniq - @spec.modules.keys
-            homes.select { |home| File.file?(File.join(folder, "#{home}.tla")) }.map do |home|
-              [unit.name, 1, "it has records of #{home}, and doesn't use #{home}.tla: write #{home} == INSTANCE #{home} WITH …. When the two need each other, #{Calls::LATER}"]
-            end
+            homes.select { |home| File.file?(File.join(folder, "#{home}.tla")) }
           end
 
           # The variables that stand for something outside the app, which a definition called Outside lists.

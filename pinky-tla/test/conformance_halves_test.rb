@@ -14,7 +14,7 @@ class ConformanceHalvesTest < Minitest::Test
 
   Conformance = Pinky::Internal::TLA::Conformance
   SAME = "each part here gets what the code gives it"
-  LEFT_OPEN = "only half of it is here: what Mall::EndVisit answers or refuses is left open, so a part here can look broken where the whole flow would refuse first"
+  LEFT_OPEN = "only half of it is here, so it stays open, also when each part here is done: what Mall::EndVisit answers or refuses is left open, and a part here can look broken where the whole flow would refuse first"
   # Nothing in the code refuses the code 2 any more, so Leave breaks the rule.
   NOTHING_REFUSES = { **MARKED, "input.code <= 1 }" => "input.code <= 2 }" }.freeze
   # A till may have the code 2, so MarkTill does what its part says.
@@ -54,7 +54,7 @@ class ConformanceHalvesTest < Minitest::Test
     right = parts(ANY_CODE)
 
     assert_equal :done, right.fetch("MarkTill").status
-    assert_equal :open, right.fetch("Mall_Leave").status, "a half is never done"
+    assert_equal :open, right.fetch("Mall_Leave").status, "a half is never searched, also when each part here is done"
     assert_equal [SAME, LEFT_OPEN, "its part MarkTill is done"], right.fetch("Mall_Leave").reasons
 
     wrong = parts(ANY_CODE, { "Desk.tla" => { "MarkTill_allowed(before, till_id, code) ==\n  /\\ not_found:: till_id \\in DOMAIN before\n  /\\ closed:: before[till_id].status \\in {\"open\"}" =>
