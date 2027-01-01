@@ -278,6 +278,26 @@ answer, as below.
 **On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
 out, the check ends at once with exit code 2 and no answer, and names the code that was running.
 
+**The prover's walks get 10 seconds each.** A walk runs the code with values that may be unknown, and no real state may
+have them, so code that ends in production can loop for ever there. A walk that runs for more than 10 seconds is stopped
+([#175](https://github.com/sophiedeziel/pinky/issues/175)). The walk runs in the check's own process, so what the code
+changed before the stop, such as a global, stays there, and the stop can cut the code's own `ensure` short. So the check
+then has no answer: it ends with exit code 2, writes no contract, and names the rule whose walk was stopped. A rule that
+a run broke is still listed.
+
+```text
+No level in this report can be trusted: the code of "the note is numbered" at app/note.rb:9 ran for more than 10 seconds in a walk, maybe only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check.
+Next: make that code end for every value, also one that no real state has.
+```
+
+Code that rescues the stop, as with `rescue Exception`, and still runs 5 seconds later, ends the check at once, also with
+exit code 2 and no answer:
+
+```text
+No answer: the app's code at app/note.rb:9:in 'block in <class:Note>' ran for more than 5 seconds after Pinky stopped it, in a walk with a value that may be unknown.
+Next: make that code end for every value, also one that no real state has, and don't rescue Exception there.
+```
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
