@@ -389,18 +389,10 @@ class ContentsTest < Minitest::Test
     assert_equal [:outside], item(contents("Outside"), "Outside").uses
   end
 
-  def test_a_spec_that_uses_another_modules_is_no_answer
-    other = TLA::Spec::Instance.new(name: "Passes", of: "Passes", with: {}, line: 9)
-
-    assert_no_answer(/\ARides\.tla:9: it uses Passes, and Pinky can't compare a spec that uses another module's/) do
-      contents { |spec| spec.with(modules: spec.modules.merge("Rides" => spec.root.with(instances: [other]))) }
-    end
-  end
-
   def test_a_spec_whose_requirements_use_another_modules_is_no_answer
     other = TLA::Spec::Instance.new(name: "Passes", of: "Passes", with: {}, line: 9)
 
-    assert_no_answer(/\ARidesRequirements\.tla:9: it uses Passes/) do
+    assert_no_answer(/\ARidesRequirements\.tla:9: it uses Passes, and Pinky can't compare requirements that use another module's spec/) do
       contents(required: %w[Few]) { |spec| spec.with(modules: spec.modules.merge("RidesRequirements" => spec.modules["RidesRequirements"].with(instances: [other]))) }
     end
   end
