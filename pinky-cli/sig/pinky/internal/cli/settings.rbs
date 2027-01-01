@@ -44,6 +44,8 @@ module Pinky
         private
 
         def no_bounds: () -> set
+        def nothing_kept: () -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
+        def kept: (Pinky::Module mod) -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
         def parse: (String text) -> Psych::Nodes::Node?
         def read_top: (Psych::Nodes::Node document) -> void
         def read_search: (Psych::Nodes::Node search) -> void
@@ -57,8 +59,8 @@ module Pinky
         def rule: (Psych::Nodes::Node node, String place, lower: bool) -> Ratchet::Rule
         def level: (Psych::Nodes::Node node) -> String
         def narrowed: (Psych::Nodes::Node node) -> Ratchet::Bounds
-        def lose: (Psych::Nodes::Node node) -> Ratchet::Lose
-        def numbers: (Psych::Nodes::Node node) -> Array[Integer]
+        def tried: (Psych::Nodes::Node node) -> (Ratchet::Lose | Ratchet::Keep)
+        def numbers: (Psych::Nodes::Node node, String key) -> Array[Integer]
         def text: (Psych::Nodes::Node node, String key) -> String
         def name: (Psych::Nodes::Node node, String key) -> String
         def read_defining: (Psych::Nodes::Node node) -> void

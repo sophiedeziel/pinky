@@ -41,7 +41,9 @@ ratchet:
 - **Every entry needs `because:`.** A mistake is exit code 2, in `pnk check` and in `pnk diff`. A new entry must fit
   exactly one rule or input of the base commit's contract.
 - **PR 1 refuses with exit code 2 what it can't judge yet:** `retire:` of an `action:`, `field:`, `status:` or `code:`,
-  `accept:`, and `keep:`. Each says which later pull request brings it. None reads as if it worked.
+  `accept:`, and `keep:`. Each says which later pull request brings it. None reads as if it worked. PR 2 brings `keep:`:
+  it names a call that anyone may call and a whole-number input of it, needs `because:` as every entry does, and is
+  never done.
 
 **Which entries count.** `pinky.yml` is on the defining side. In an implementing change it is the base commit's, so a
 change can't allow itself anything. A defining change may use its own new entries, for what it changes itself, such as
@@ -99,7 +101,7 @@ From the getting-started app, with `max: 10` raised to `max: 20` (run on this br
 weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
   This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
-  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, keep: [9, 10], because: "…" }]. If this is meant, the same with lose: [9, 10] in place of keep: lets them go. Else change the code back.
 …
 The ratchet fails: 1 weakening that no entry in pinky.yml lets go, listed above. …
 Next: do what the Next: line of each one says, from the first.

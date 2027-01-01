@@ -20,14 +20,23 @@ module Pinky
       # four in its settings file, which only pnk reads (RFC 0012), and `values`, which says what an Integer field
       # with both a `min:` and a `max:` is given (RFC 0017): `:field_limits_and_samples`, or `:field_limits` for those two
       # numbers only. `integers` are the small numbers that an Integer field is given, beside the ones at its own limits,
-      # and `strings` the texts: no app sets those.
-      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values) do
+      # and `strings` the texts: no app sets those. `kept` are the numbers that an Integer field of a call is given too, by
+      # the call and the field's name: `keep:` under `ratchet:` sets them (RFC 0016).
+      Bounds = Data.define(:steps, :per_kind, :integers, :strings, :states, :inputs, :values, :kept) do
         # @implements Bounds
+
+        def initialize(steps:, per_kind:, integers:, strings:, states:, inputs:, values:, kept: {}) = super
 
         def field_limits? = values == :field_limits
 
-        # The values that a field is given, in order. Not for an id: those depend on the state.
-        def tries(field) = field.type == Integer ? integers_of(field) : strings
+        # The values that a field of `called` is given, in order. Not for an id: those depend on the state. A kept number
+        # that the field's limits don't allow isn't given: the call would be refused before any guard runs.
+        def tries(field, called = nil)
+          return strings unless field.type == Integer
+
+          more = kept[called]&.fetch(field.name, nil).to_a.select { |number| field.wrong(number).nil? }
+          (integers_of(field) + more).uniq.sort
+        end
 
         # What to do about something the search never saw. With field limits only, a value it left out may be the reason,
         # and an app could be told to remove a guard that works, so the next step names `values:` (RFC 0017, "A finding names
@@ -402,7 +411,7 @@ module Pinky
       # The calls to make on each of `ids`, with the values that each field is given, and no more inputs of each than the
       # bounds allow. A call that isn't made from this state left nothing out.
       def inputs(called, fields, system, ids)
-        given = Inputs.new(fields.to_h { |field| [field.name, choices(field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
+        given = Inputs.new(fields.to_h { |field| [field.name, choices(called, field, system)] }, ids:, limit: @bounds.inputs, chosen: @chosen)
         @record.left_out(called, given.count) if given.left_out?
         @watch.trying(called, given.size, given.count)
         given
@@ -431,9 +440,9 @@ module Pinky
       # The values one field is given: its integers, the strings, or the ids of every aggregate there is, with one of each
       # kind that doesn't exist. A part's own id, which a flow asks for, is given the ids of its kind, with one that
       # doesn't exist.
-      def choices(field, system)
+      def choices(called, field, system)
         kind = field.kind
-        if field.type != Id then @bounds.tries(field)
+        if field.type != Id then @bounds.tries(field, called)
         elsif kind then [*system.keys.select { |id| id.kind == kind }, Run.missing(kind)]
         else [*system.keys, *@kinds.map { |known| Run.missing(known) }]
         end

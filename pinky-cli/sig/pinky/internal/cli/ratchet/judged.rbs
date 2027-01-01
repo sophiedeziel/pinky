@@ -42,10 +42,11 @@ module Pinky
 
           private
 
+          def kept: (Contract::Comparison::Change change) -> String
           def check_new_entries: () -> void
           def fits: (String name, entry entry) -> void
           def fits_rule: (Contract contract, Rule entry) -> void
-          def fits_input: (Contract contract, Lose entry) -> void
+          def fits_input: (Contract contract, Lose | Keep entry) -> void
           def wrong: (entry entry, String problem, String next_step) -> bot
           def rules: (Contract contract, Rule entry) -> Array[Contract::Rule]
           def allowing: (Contract::Comparison::Change change) -> entry?

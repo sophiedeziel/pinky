@@ -2,7 +2,7 @@ module Pinky
   module Internal
     module CLI
       module Ratchet
-        type entry = Rule | Bounds | Lose
+        type entry = Rule | Bounds | Lose | Keep
 
         class Written < Data
           attr_reader modules: Hash[String, Allowed]
@@ -21,10 +21,11 @@ module Pinky
           attr_reader lower: Array[Rule]
           attr_reader search: Bounds?
           attr_reader lose: Array[Lose]
+          attr_reader keep: Array[Keep]
 
-          def self.new: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose]) -> instance
+          def self.new: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose], keep: Array[Keep]) -> instance
           def self.none: () -> Allowed
-          def with: (?retire: Array[Rule], ?lower: Array[Rule], ?search: Bounds?, ?lose: Array[Lose]) -> instance
+          def with: (?retire: Array[Rule], ?lower: Array[Rule], ?search: Bounds?, ?lose: Array[Lose], ?keep: Array[Keep]) -> instance
           def entries: () -> Array[entry]
         end
 
@@ -52,6 +53,18 @@ module Pinky
         end
 
         class Lose < Data
+          attr_reader call: String
+          attr_reader input: String
+          attr_reader values: Array[Integer]
+          attr_reader because: String
+          attr_reader line: Integer
+
+          def self.new: (call: String, input: String, values: Array[Integer], because: String, line: Integer) -> instance
+          def with: (?line: Integer) -> instance
+          def to_s: () -> String
+        end
+
+        class Keep < Data
           attr_reader call: String
           attr_reader input: String
           attr_reader values: Array[Integer]
