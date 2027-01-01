@@ -213,6 +213,10 @@ class PartsTest < Minitest::Test
     kept = made.call({ "    field :aboard, Integer, min: 0\n" => "    field :aboard, Integer, min: 0\n    invariant(\"nobody stands\", refusal: :full) { |sailing| sailing.aboard <= sailing.capacity }\n" })
 
     assert_equal 12, free.size
+    # Every pairing of the records of two kinds, each once.
+    modules = app(APP)
+    kinds = %w[Crossings::Sailing Passes::Pass].map { |name| TLA::Connection.aggregates(modules).find { |one| one.name == name } }
+    assert_equal [36, 36], tries(modules, { steps: 1 }).starts_of(kinds).reject(&:steps).map(&:system).then { |all| [all.size, all.uniq.size] }
     assert_includes free, [1, 2]
     assert_equal free.reject { |capacity, aboard| aboard > capacity }, kept
   end

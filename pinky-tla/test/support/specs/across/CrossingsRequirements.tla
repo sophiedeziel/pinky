@@ -15,5 +15,6 @@ Sold == [][\A id \in DOMAIN sailing : SeatsOf(ticket', id) - SeatsOf(ticket, id)
 \* no sailing is ever full
 Roomy == \A id \in DOMAIN sailing : SeatsOf(ticket, id) < sailing[id].capacity \/ ticket = <<>>
 Tally__design == \A id \in DOMAIN sailing : NotCompared("the tally is kept by hand", SeatsOf(ticket, id) = sailing[id].aboard)
+Sold__moves == [][sailing' /= sailing \/ ticket' /= ticket]_<<sailing, ticket>>
 Sold__half == [][\A id \in DOMAIN sailing : SeatsOf(ticket', id) >= SeatsOf(ticket, id)]_<<sailing, ticket>>
 ====

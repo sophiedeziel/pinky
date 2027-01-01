@@ -124,9 +124,9 @@ module Pinky
               plain = name.sub(/__\d+\z/, "").to_sym
               [name, played.values.fetch(plain) { fresh.fetch(plain) { raise NoAnswer.new("#{@root.name}.tla:#{@definition.line}: #{@definition.name} takes #{name}, which no call of #{@flow} gives.", "take only the flow's input, and the ids that its parts create.") } }]
             end
-            # The start is the whole store: every id that the call or a record names, and that has no record, has none.
-            named = [*played.values.values, *system.values.flat_map { |state| state.class.fields.map { |field| state.instance_variable_get(:"@#{field.name}") } }]
-            absent = [*named.filter_map { |value| value if value.is_a?(Id) }, *fresh.values, *@starts.map { |kind| Run.missing(kind) }].reject { |id| system.key?(id) }.uniq
+            # The start is the whole store: an id that the call gives, or the one of each kind that a record made from the rules can name,
+            # has no record when the start has none. Nothing is ever taken out of a store, so a record of a run names only ids that are there.
+            absent = [*played.values.values.filter_map { |value| value if value.is_a?(Id) }, *fresh.values, *@starts.map { |kind| Run.missing(kind) }].reject { |id| system.key?(id) }.uniq
             was = @text.modules.flat_map { |unit| unit.variables.keys }.uniq.to_h { |name| [name, store(@kinds[name], system, absent)] }
             refused = @action.conditions.index { |one| !true?(one.body, was, names(one.names, one.outer, was, given)) }
             label = @action.conditions.fetch(refused).label if refused

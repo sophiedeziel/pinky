@@ -207,6 +207,8 @@ class AcrossTest < Minitest::Test
     row = compare("Sold__half", rules: %w[Sold]).fetch("Sold")
     assert_equal [:open, "an accepted call of Crossings::Refund breaks it"], [row.status, row.reasons.first]
     assert_equal "Crossings::Refund", operations(row).last
+    # A refund of a torn ticket changes nothing, and [A]_v holds of a step that leaves v as it is.
+    assert_equal [:searched, []], compare("Sold__moves", rules: %w[Sold]).fetch("Sold").then { |one| [one.status, one.reasons] }
   end
 
   # A flow's postcondition that the code doesn't keep is open with the run, and one that takes what no call gives is open with why.
