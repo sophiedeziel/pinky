@@ -5,17 +5,20 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#470
 - **Amends:** RFC 0016 (specs that use each other, and a spec that has another module's records without using its spec)
-- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review)
+- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review; revised 2027-01-01, after the
+  re-review)
 
 ## Summary
 
 When two modules use each other, each one's spec has its own copy of what it needs from the other spec. Pinky compares
 each copy with the spec it came from, in the names of the spec that has the copy, and with the numbers that the `.cfg`
-puts in the place of its limits. The copy of the other module's rules is compared with its invariants. A copy that
-says something else is exit code 2. The same holds for any spec that has another module's records and doesn't use
+puts in the place of its limits. The copy of the other module's rules is compared with its invariants, and the values
+that a spec tries for the other module's fields with those that the other spec tries. A copy that says something else,
+or tries fewer values, is exit code 2. The same holds for any spec that has another module's records and doesn't use
 that module's spec, such as one exported before the other: it is accepted when its copies agree, and the other
-module's own calls are then one action, `Neighbours_change`. Outside a circle, the export uses the other spec whenever
-it exists. This RFC records what is built, and why; comparing the rules is built by #471.
+module's own calls are then one action, `Neighbours_change`. Outside a circle, the export uses the other spec when it
+exists and Pinky can connect it (#186). This RFC records what is built, and why; comparing the values tried is built by
+#521.
 
 ## Motivation
 
@@ -42,8 +45,8 @@ another app did.
 - **A copy that the export keeps up to date.** The export writes a spec once (RFC 0016). A copy is written by the
   export, and after that by a person.
 
-**Follow up:** comparing the copy of another module's rules with that module's invariants (#471), which this RFC
-decides and `main` doesn't do yet.
+**Follow up:** comparing the values that a spec tries for another module's fields with those that the other spec tries
+(#521), which this RFC decides and `main` doesn't do yet.
 
 ## Design
 
@@ -123,13 +126,26 @@ sequenceDiagram
 - **The copy of the other module's rules is compared too.** `Passes_Pass_rules` in `Desk` says what a pass has to
   keep, and `Neighbours_change` keeps it. It has to say what the invariants of `Passes.tla` say about one pass. A
   difference is exit code 2, as for every other copy. Without this, a copy that stays at `rides <= 3` after `Passes`
-  allows 5 makes `Neighbours_change` narrower than the app, and a rule of `Desk` can pass falsely. This isn't built yet
-  (2026-12-31): `main` takes it as the spec's own, since `Passes.tla` has no `Pass_rules`. Issue #471 builds it.
+  allows 5 makes `Neighbours_change` narrower than the app, and a rule of `Desk` can pass falsely. This is built (#471,
+  #480).
+- **The values tried for the other module's fields are compared too.** They are the other thing that bounds
+  `Neighbours_change`. In `Desk`, `Passes_Pass_any == [rides: Passes_Pass_rides]`, and the `.cfg` gives
+  `Passes_Pass_rides` the values to try, as a set or as `Passes_Pass_rides_tried`. These values have to include each
+  value that the other spec tries for that field: each value of its `.cfg` for an input that its actions put into the
+  field, as it is or added to it, and each value that its actions write there, such as 1 ride for a new pass. A spec
+  that tries fewer is exit code 2. The message names the field, the values of each side, and those missing. A field
+  whose values in the other spec Pinky can't work out is refused too, and the message says so. Trying more is allowed.
+  This isn't built yet (2027-01-01): `main` skips each `…_tried` as the spec's own, so a copy with `rides` in
+  `{-1, 0, 1, 2}` hides the passes of 3 rides and more that `Passes.tla` reaches with `TopUp_rides` up to 50001, and a
+  rule that the app breaks passes in `Desk`. Issue #521 builds it. The export writes these values into the copy when the
+  other spec exists.
 - **These aren't copies:** an action, such as a flow of the other module or half of one, which RFC 0016 judges as
-  actions; the values that a spec tries, `…_tried`, which are its own as its `.cfg` is; and a definition in a spec that
-  uses the other module's spec, which takes its parts from there.
-- **Outside a circle, the export uses the other spec when it exists,** with `INSTANCE` and its real actions (RFC 0016).
-  Copies outside a circle come only from a spec exported before the other one.
+  actions; the values that a spec tries for its own inputs and fields, which are its own as its `.cfg` is; and a
+  definition in a spec that uses the other module's spec, which takes its parts from there.
+- **Outside a circle, the export uses the other spec when it exists and Pinky can connect it (#186),** with `INSTANCE`
+  and its real actions (RFC 0016). Copies outside a circle come from a spec exported before the other one, and from a
+  spec that Pinky can't connect to the other one yet, such as one with a flow that touches nothing of its own module.
+  The export then says `NOT CONNECTED` at the top of the file.
 - **A spec that has another module's records and doesn't use its spec is accepted** when its copies agree, also outside
   a circle. What the other module's own calls do to those records is `Neighbours_change`, as for a module without a
   spec (RFC 0016).
@@ -144,6 +160,12 @@ sequenceDiagram
   that keeps their rules, whose copy is compared with the other spec. A check can then find a rule broken that the whole app keeps. RFC 0016 says the same of a
   module without a spec, and a person then writes the real actions. It also costs states: on one app's spec, changing
   several records at once generated 29% more states than one at a time (RFC 0016).
+- **The values tried for the other module's fields can't be fewer than that spec tries.** A person who lowers them to
+  make TLC finish sooner lowers them in both specs. Trying them all costs states: each value more is one more record
+  that `Neighbours_change` can make.
+- **`Neighbours_change` tries single values, not what several steps reach.** `Passes.tla` reaches 3 rides from 1 and
+  then 2, and `Desk` tries 3 only if 3 is among the values that `Passes.tla` tries. A rule that breaks only at such a
+  value is found in the other module's own spec, and not in this one.
 - **Outside a circle, copies check less than `INSTANCE`.** A spec exported before the other one keeps
   `Neighbours_change` in place of the other module's real actions. Exporting it again with `--to` gives the `INSTANCE`,
   and a person copies it in (RFC 0016).
@@ -156,7 +178,8 @@ since RFC 0016 already says "Every copy is compared with the operation, so it ca
 ## Rule changes
 
 - **Added:** a copy is compared with the other spec, and with its limits in the `.cfg`. The copy of the other module's
-  rules is compared with its invariants (#471).
+  rules is compared with its invariants (#471). The values tried for the other module's fields include those that the
+  other spec tries (#521).
 - **Changed:** a spec with another module's records and no `INSTANCE` of its spec was refused. It is now accepted when
   its copies agree, and that module's other calls are `Neighbours_change`, which is looser than its spec.
 
@@ -209,5 +232,12 @@ None.
   The RFC now says that this copy is compared with the other spec's invariants, and #471 builds it.
 - **Outside a circle, `INSTANCE` is stronger** (first review). Alternatives 1 and 5 and "What it costs" now say so,
   and the rules say that the export uses `INSTANCE` there. The review also suggested a note from `pnk export tla` when
-  it copies where `INSTANCE` was possible. The export never does: outside a circle it copies only when the other spec
-  doesn't exist yet.
+  it copies where `INSTANCE` was possible. The export doesn't: outside a circle it copies when the other spec doesn't
+  exist yet, or when Pinky can't connect it, and then it says `NOT CONNECTED` (corrected in the re-review).
+- **The values tried could be narrower than the other spec** (re-review, blocker, confirmed with TLC). `main` skips each
+  `…_tried`, yet these values bound `Neighbours_change`. In the circle app of Pinky's test, `Desk` tries `rides` in
+  `{-1, 0, 1, 2}` while `Passes` tries `TopUp_rides` up to 50001. A rule that the app breaks, `rides < 3`, gives "No
+  error has been found" in `Desk.tla` and is violated in `Passes.tla`. The RFC now compares these values with the
+  other spec, and a copy that tries fewer is exit code 2, as for the rules copy. #521 records the false pass and
+  builds it. The review also found that comparing the rules copy is built (#476, #489), and that the export copies
+  when Pinky can't connect the specs. Both are corrected.
