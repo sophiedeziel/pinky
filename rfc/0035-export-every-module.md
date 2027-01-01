@@ -7,7 +7,7 @@
 - **Amends:** RFC 0008 (the command line: `pnk export tla` without a name), RFC 0016 ("Exporting a slice": several
   specs in one run)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review) ·
-  amended 2027-01-01 by RFC 0036 (modules that use each other get no spec)
+  amended 2027-01-01 by RFC 0036 (no two modules use each other)
 
 ## Summary
 
@@ -126,8 +126,8 @@ sequenceDiagram
    found it there, each with the command that exports it (see "A module whose aggregates aren't connected"). The last
    line says "Every aggregate is in a spec" only when none is left.
 5. **The order: a spec that another one uses is written first.** A spec uses the modules whose records it has (RFC
-   0016, "At the boundary"). Modules that use each other get no spec: each one fails with the message of RFC 0036, and
-   the others are still written (rule 6). The order doesn't depend on how the app's files are loaded.
+   0016, "At the boundary"). No two modules use each other, since an app where they do doesn't load
+   (RFC 0036). The order doesn't depend on how the app's files are loaded.
 6. **One failure doesn't stop the others.** What a failure prints is what `pnk export tla AGGREGATE` prints today, under
    the module's name. A spec that would have used the one that failed is written without it, as it would be today. The
    last line counts what was written and what failed. **Only a missing Z3 stops the run,** since every export needs it.

@@ -4,16 +4,19 @@
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#523
-- **Amends:** RFC 0016 ("Flows": two specs that use each other; "At the boundary": a spec that doesn't use the other
-  module's spec), RFC 0035 (rule 5: modules that use each other)
-- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review)
+- **Amends:** RFC 0013 ("Loading": two modules that use each other's operations), RFC 0016 ("Flows": two specs that use
+  each other; "At the boundary": a spec that doesn't use the other module's spec), RFC 0035 (rule 5: modules that use
+  each other)
+- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review; revised
+  2027-01-01, after Sophie's review)
 
 ## Summary
 
 Two modules use each other when a flow of each one has a part of the other, directly or through other modules. Pinky
-refuses that. `pnk check` reports it as a finding, with exit code 1. `pnk export tla` writes no spec for a module that is
-in such a circle, with exit code 2. Both name the modules, and every flow that closes the circle, with its file and line.
-The `Next:` line says which flows to move, and into which module, when one module can take them all. A spec that has
+bans that. `Pinky.load_app` raises an `ArgumentError` once every file of the app has run, so the app doesn't load, in
+production too, and no setting turns it off. The error names the modules, and every flow that closes the circle, with
+its file and line. Its `Next:` line says which flows to move, and into which module, when one module can take them all.
+Every `pnk` command that loads the app then stops with that error, and exit code 2. A spec that has
 another module's records must also use that module's spec, when it is there: `pnk spec` refuses it otherwise, with exit
 code 2, and says to export it again. So no spec holds a copy of another spec any more, and Pinky no longer has to
 compare copies. The code that compared them goes.
@@ -57,7 +60,7 @@ exported before the spec of `Accounts` had a copy of it.
 
 **In scope:**
 - what it means for one module to use another, and what a circle is;
-- what `pnk check`, `pnk export tla` and `pnk spec` do with a circle, their exit codes and their messages;
+- that an app with a circle doesn't load: where the error is raised, its class and its message, and what `pnk` does then;
 - a spec that has another module's records and doesn't use that module's spec: refused when that spec is there;
 - what the build removes from `main`.
 
@@ -99,33 +102,27 @@ Passes and Desk use each other, and TLA+ lets no two files use each other. So th
 Next: read spec/Passes.tla, and correct what isn't what you meant.
 ```
 
-With this RFC, `pnk check` has a finding, and exit code 1. This is what it will say (not built, 2027-01-01):
+With this RFC, the app doesn't load. `Pinky.load_app` raises an `ArgumentError`, and every `pnk` command that loads
+the app stops with exit code 2. This is what `pnk check` will say, and `pnk export tla Passes::Pass` too (not built,
+2027-01-01):
 
 ```text
-Desk and Passes use each other: a flow of each one has a part of another one.
+The app doesn't load: Desk and Passes use each other: a flow of each one has a part of another one. Pinky refuses that. (ArgumentError, at app.rb:5)
   Desk::Ride (app/desk/flows/ride.rb:4) has a part of Passes: Passes::UseRide.
   Desk::Sell (app/desk/flows/sell.rb:4) has a part of Passes: Passes::SellPass.
   Passes::OpenDesk (app/passes/flows/open_desk.rb:4) has a part of Desk: Desk::OpenTill.
-Next: move Passes::OpenDesk into Desk, so that Desk uses the others and none of them uses Desk. Then run pnk check again.
-```
-
-`pnk export tla Passes::Pass` writes nothing, with exit code 2. It says the same, after one line of its own:
-
-```text
-Passes can't have a spec yet. Desk and Passes use each other: a flow of each one has a part of another one.
-  Desk::Ride (app/desk/flows/ride.rb:4) has a part of Passes: Passes::UseRide.
-  Desk::Sell (app/desk/flows/sell.rb:4) has a part of Passes: Passes::SellPass.
-  Passes::OpenDesk (app/passes/flows/open_desk.rb:4) has a part of Desk: Desk::OpenTill.
-Next: move Passes::OpenDesk into Desk, so that Desk uses the others and none of them uses Desk. Then export Passes::Pass again.
+Next: move Passes::OpenDesk into Desk, so that Desk uses the others and none of them uses Desk. Then run this again.
 ```
 
 The person moves the flow into `Desk`, as `Desk::OpenDesk`. Its callers then call `Desk.open_desk`. `Passes::UseRide` is
-exposed to flows already, so nothing else changes. Both exports are then written, and the spec of `Desk` uses the spec of
-`Passes` with `INSTANCE`.
+exposed to flows already, so nothing else changes. The app loads, and both exports are written: the spec of `Desk` uses
+the spec of `Passes` with `INSTANCE`.
 
-These three outputs come from a throwaway script that reads the same declarations as `pnk export tla` does, on the
-ferry app of Pinky's test for circles (`pinky-tla/test/support/connected.rb`, with `Passes::OpenDesk` added, and `Mall`
-left out).
+How this was made: a throwaway script reads the flows' parts once `Pinky.load_app` is done, and raises this error from
+the app's `app.rb`. Then `pnk check` and `pnk export tla` ran as they are on `main` at `a824306`, and printed it as
+above, each with exit code 2. The app is that of Pinky's test for circles (`pinky-tla/test/support/connected.rb`, with
+`Passes::OpenDesk` added, and `Mall` left out). Built, the error is raised by `Pinky.load_app`, so it is at the line of
+`app.rb` that calls it, line 5 here: the script's own line was 7.
 
 **The likely mistake is to keep a spec with copies.** Say that `spec/Desk.tla` was exported before `spec/Passes.tla`,
 as in Motivation. `pnk spec Desk` refuses it, with exit code 2. This is what it will say (not built, 2027-01-01, written by
@@ -137,7 +134,7 @@ spec/Desk.tla has records of Passes, and doesn't use spec/Passes.tla, so it chec
 Next: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec. Then put that file in the place of spec/Desk.tla, with what you changed there by hand.
 ```
 
-*Pinky reads the modules' flows first, and writes a spec only for a module outside every circle.*
+*An app with a circle doesn't load, so nothing is checked or exported until the circle is gone.*
 
 ```mermaid
 sequenceDiagram
@@ -146,9 +143,9 @@ sequenceDiagram
   participant Code as app/
   participant Specs as spec/
   Person->>Pnk: pnk check, or pnk export tla Passes::Pass
-  Pnk->>Code: read each flow's parts, and their modules
-  Code-->>Pnk: Desk uses Passes, Passes uses Desk
-  Pnk-->>Person: the circle, each flow with its file and line, and exit code 1 or 2
+  Pnk->>Code: Pinky.load_app runs every file, then reads each flow's parts
+  Code-->>Pnk: ArgumentError: Desk uses Passes, Passes uses Desk
+  Pnk-->>Person: the app doesn't load, each flow with its file and line, and exit code 2
   Person->>Code: move Passes::OpenDesk into Desk
   Person->>Pnk: pnk export tla Passes::Pass, then Desk::Till
   Pnk->>Specs: write Passes.tla, then Desk.tla with INSTANCE Passes
@@ -174,8 +171,8 @@ sequenceDiagram
      first call, in the check's search too.
    - An id of another module's record, such as `pass_id`, is not a use. It names a record, and never runs anything.
    - Code outside `app/` is plain Ruby (RFC 0013). Pinky doesn't read it, and it uses nothing in this sense.
-2. **A circle is refused.** Pinky reads the uses of every module, and finds each group of modules that reach each
-   other. Each group is one circle, reported once, with its modules in the order of their names.
+2. **A circle is banned.** Pinky reads the uses of every module, and finds each group of modules that reach each
+   other. Each group is one circle. The error names the first one, with its modules in the order of their names.
 3. **The message names every flow that closes the circle.** That is each flow of a module in the circle that has a part
    of another module in the circle. Each line gives the flow, its file and line, and those parts.
 4. **The `Next:` line names a module that can take those flows, when there is one.** A module of the circle can take
@@ -185,22 +182,29 @@ sequenceDiagram
    then the first by name. The line also names the operations that a moved flow takes from its old module and that
    aren't exposed to flows yet. When no module can take them, the line says so, and gives the two ways that are left:
    take a part of another module out of one flow and keep only the record's id, or put the flows into a new module,
-   with an aggregate that each of them changes.
-5. **Where it is refused:**
-
-   | Command | What it does with a circle | Exit code |
-   |---|---|---|
-   | `pnk check`, and `pnk check MODULE` for a module in the circle | reports it as a finding, runs the rest of the check, and writes no contract file, since the check didn't pass | 1 |
-   | `pnk check MODULE` for a module outside every circle | nothing | as today |
-   | `pnk export tla AGGREGATE` of a module in a circle | writes no file | 2 |
-   | `pnk export tla` without a name (RFC 0035) | writes no spec for the modules in a circle, each with this message, and writes the others | 2 |
-   | `pnk spec MODULE` | see rule 7 | 2 |
-
-   A circle is a finding for `pnk check`: the check could answer, and the answer is no (RFC 0008). It is exit code 2 for
-   the export, since no spec can be written that Pinky could connect.
-6. **A module that uses a module in a circle still gets its spec.** The module in the circle has no spec, so this spec
-   writes its parts, and `Neighbours_change` for its other calls, as for any module without a spec (RFC 0016, "At the
-   boundary"). **And when Pinky can't connect a spec to another one that is there** (#186), the export writes no file,
+   with an aggregate that each of them changes. "What to do instead", below, shows both.
+5. **Where it is raised: when the app is loaded, once every file has run.**
+   - **`Pinky.load_app` raises it,** after it has run every file under `app/` and checked their places, and before it
+     marks the app as loaded. Pinky knows then that it has every flow and every part. `load_app` runs every file itself,
+     one kind at a time across all modules: the modules' files, then events, aggregates, operations, flows and
+     listings (RFC 0013, "Loading"). No file waits for its first use, since an autoload is refused (RFC 0011), and a
+     module made after that is refused too (RFC 0014). So a flow can't be defined before the operations of
+     the modules it uses: they have all run by the time its `part` lines run.
+   - **Not earlier, when the last module of the circle is defined.** A circle closes in a flow's file, and which flow
+     file runs last depends on the names of the files. The error would then name only the flows read so far, and a
+     rename would move it. Once all have run, the error names every flow of the circle.
+   - **A flow that is used without `load_app`,** such as a test's own module (RFC 0014), is checked at its first use,
+     as the other lines of a flow are that have to fit together (RFC 0004, "Between modules"; `part` in
+     `docs/reference/keywords.md`). So is a flow that gets a part after the app was loaded: that clears its checked
+     plan, and the next use checks it again.
+   - **The error is an `ArgumentError` with a `Next:` line,** as for every other mistake in a declaration. It is
+     listed under `part`, in `docs/reference/keywords.md`, as "two modules that use each other, as the app loads".
+   - **No setting turns it off.** There is no key for it in `pinky.yml`, and no environment, test or production, where
+     it is skipped.
+   - **Every `pnk` command that loads the app stops there,** with exit code 2, since the app doesn't load (RFC 0008,
+     RFC 0011). That is `pnk check`, `pnk explain`, `pnk console`, `pnk export tla` and `pnk spec` when the app's code
+     is there. `pnk diff` doesn't load the app, so it still compares contract files.
+6. **When Pinky can't connect a spec to another one that is there** (#186), the export writes no file,
    with exit code 2, instead of a file marked `NOT CONNECTED` with copies. Today that is a flow that touches nothing of
    its own module and changes records of that spec. None of the four apps has such a flow. The `Next:` line says to give
    the flow a part of its own module, or to move it into a module that it has a part of.
@@ -219,8 +223,8 @@ sequenceDiagram
    in the place of the old one,** with what the person changed there by hand. Adding only the `INSTANCE` isn't enough:
    the old copies and `Neighbours_change` would stay, and Pinky refuses both beside a spec that is used. A change to
    the used spec's records has to go through that spec's parts (`Connection::Calls`, `calls.rb:493`), and
-   `Neighbours_change` may only change records whose module has no spec (`calls.rb:707`). When the code has a circle,
-   the message of rule 3 comes instead, since no export can be written then.
+   `Neighbours_change` may only change records whose module has no spec (`calls.rb:707`). A spec written before the code,
+   with two modules that have each other's records, is refused this way too, on both sides.
 8. **A spec that has the records of a module without a spec is accepted,** as today (RFC 0016, "At the boundary"). It
    is refused once that module's spec is there, by rule 7.
 
@@ -229,10 +233,131 @@ sequenceDiagram
 `Passes::OpenDesk` has a part of `Desk`, and `Desk::Ride` and `Desk::Sell` have parts of `Passes`, so `Desk` and `Passes`
 are a circle (rules 1 and 2). All three flows close it (rule 3). `Desk` can take `Passes::OpenDesk`, since that flow has
 `Desk::OpenTill` as a part. `Passes` could take the other two, but that is two flows to move, so `Desk` is named (rule 4).
-`pnk check` has a finding, and the export writes nothing (rule 5). After the move, `Desk` uses `Passes` and `Passes` uses
+The app doesn't load, so `pnk check` and the export stop with exit code 2 (rule 5). After the move, `Desk` uses `Passes` and `Passes` uses
 nothing, so each spec is written in that order, and `spec/Desk.tla` uses `spec/Passes.tla`. A `spec/Desk.tla` that was
 exported earlier, with its own copy of passes, is refused until it is exported again (rule 7). So the desk's rule of
 Motivation is checked against what `Passes` really does, and TLC finds it broken.
+
+### What to do instead
+
+**A task board with three modules in a circle.** `Accounts` has people, `Boards` has boards, and `Lists` has the lists
+on a board. Signing up makes a person with a first board and its "To do" list. Making another board checks the person.
+Adding a list checks that the board is the person's. Each of these flows is in the module that reads best:
+
+```ruby
+# app/accounts/flows/sign_up.rb
+module Accounts
+  class SignUp < Pinky::Flow
+    part MakePerson
+    part Boards::MakeFirstBoard, owner_id: :person_id
+    part Lists::MakeToDoList
+  end
+end
+
+# app/boards/flows/create_board.rb
+module Boards
+  class CreateBoard < Pinky::Flow
+    part Accounts::UsePerson
+    part MakeBoard, owner_id: :person_id
+    part Lists::MakeToDoList
+  end
+end
+
+# app/lists/flows/add_list.rb
+module Lists
+  class AddList < Pinky::Flow
+    part Boards::UseBoard
+    part MakeList
+
+    ensures("a list goes on one of the person's boards", refusal: :not_your_board,
+                                                         next: "Pick one of your own boards.") do |_before, after, input|
+      after.board.owner_id == input.person_id
+    end
+  end
+end
+```
+
+`Accounts` and `Boards` use each other, and so do `Boards` and `Lists`. The app doesn't load, and `pnk check` says (not
+built, 2027-01-01, made as in the example above):
+
+```text
+The app doesn't load: Accounts, Boards and Lists use each other: a flow of each one has a part of another one. Pinky refuses that. (ArgumentError, at app.rb:5)
+  Accounts::SignUp (app/accounts/flows/sign_up.rb:4) has parts of Boards and Lists: Boards::MakeFirstBoard and Lists::MakeToDoList.
+  Boards::CreateBoard (app/boards/flows/create_board.rb:4) has parts of Accounts and Lists: Accounts::UsePerson and Lists::MakeToDoList.
+  Lists::AddList (app/lists/flows/add_list.rb:4) has a part of Boards: Boards::UseBoard.
+Next: move Accounts::SignUp and Lists::AddList into Boards, so that Boards uses the others and none of them uses Boards. Expose Accounts::MakePerson and Lists::MakeList to flows. Then run this again.
+```
+
+**The first way: one module uses the others.** `Boards` has a part in every one of these flows, so it can hold them. The
+two flows move with the same parts, and the operations that they take from their old modules are exposed to flows:
+
+```ruby
+# app/boards/flows/sign_up.rb, moved from Accounts
+module Boards
+  class SignUp < Pinky::Flow
+    part Accounts::MakePerson
+    part MakeFirstBoard, owner_id: :person_id
+    part Lists::MakeToDoList
+  end
+end
+
+# app/boards/flows/add_list.rb, moved from Lists, with its ensures as it was
+module Boards
+  class AddList < Pinky::Flow
+    part UseBoard
+    part Lists::MakeList
+    # ensures …, as before
+  end
+end
+
+# app/accounts.rb
+module Accounts
+  extend Pinky::Module
+  exposes :use_person, :make_person, to: :flows
+end
+
+# app/boards.rb
+module Boards
+  extend Pinky::Module
+  exposes :create_board, :sign_up, :add_list, :board_owner
+  exposes :make_first_board, :use_board, to: :flows
+end
+
+# app/lists.rb
+module Lists
+  extend Pinky::Module
+  exposes :make_to_do_list, :make_list, to: :flows
+end
+```
+
+`Boards` now uses `Accounts` and `Lists`, and neither of them uses anything. The app loads. `pnk check` on `main` at
+`a824306` says, with exit code 0:
+
+```text
+Accounts, Boards and Lists: 1 rule, 1 searched
+  Searched up to 5 steps, with 2 of each kind and a few sample values per field.
+…
+The check passed. Created sig/pinky/accounts.rbs, sig/pinky/boards.rbs and sig/pinky/lists.rbs, for type checkers and editors. Commit sig/pinky/ with your code. Created contracts/accounts.json, contracts/boards.json and contracts/lists.json. Commit contracts/ with your code.
+```
+
+Before the move, the same check passed on `main` too, with the same rule. Callers now write `Boards.sign_up` and
+`Boards.add_list`. The specs can then be written in order: `Accounts` and `Lists` first, then `Boards`, which uses both.
+
+**The second way: keep only an id.** A flow can drop the part of the other module, and take the other record's id as a
+plain input. For example, `Lists::AddList` could take `board_id` without `part Boards::UseBoard`. `Lists` would then use
+nothing. It gives up the check that the board is the person's, and its rule: nothing in `Lists` can see a board. Here
+it isn't enough alone, since `Accounts` and `Boards` still use each other.
+
+**The third way: a new module.** When no module has a part in every flow, as in a circle of three where each flow has a
+part of the next module only, the flows go into a new module. It needs an aggregate of its own that each of them
+changes, such as a record of the sign-up. A flow that touches nothing of its own module is one that no spec has whole
+(#186), and rule 6 refuses to export the specs that it changes.
+
+**Events aren't a way yet.** In other systems, one side often reacts to the other's events instead of calling it. A
+Pinky module's events stay inside it (RFC 0004), so there is nothing to react to.
+
+This example ran on a copy of a small app written for it, with the files above and their operations, on `main` at
+`a824306`. The throwaway script found the circle before the move, and none after.
 
 ### What the build removes
 
@@ -259,7 +384,8 @@ is refused.
 
 ### What it costs
 
-- **An app with a circle has to change its code.** `pnk check` fails until it does. In the to-do app, the circle is
+- **An app with a circle has to change its code.** It doesn't load until it does: not in its tests, not in production, and
+  no `pnk` command that loads it runs. In the to-do app, the circle is
   `People`, `Projects` and `Sections`, through `People::SignUp`, `Projects::CreateProject` and `Sections::AddSection`.
   Rule 4 names `Projects`: move `People::SignUp` and `Sections::AddSection` into it, and expose `People::MakePerson` and
   `Sections::MakeSection` to flows. That was tried on a copy of the app (see Trial): 23 files, 65 lines changed, most of them
@@ -284,10 +410,11 @@ is refused.
 
 ## Contract changes
 
-- `pnk check`: a circle of modules is a finding, exit code 1 — *breaking*: an app with a circle passed until now. No
-  release has been made, so there is nothing to deprecate (RFC 0001, RFC 0018). The first release notes say what to
-  move.
-- `pnk export tla`: a module in a circle gets no spec, exit code 2 — *breaking*: it was written, with copies.
+- `Pinky.load_app`: raises an `ArgumentError` when two modules use each other — *breaking*: an app with a circle loaded
+  until now. No release has been made, so there is nothing to deprecate (RFC 0001, RFC 0018). The first release notes
+  say what to move.
+- `pnk check`, `pnk explain`, `pnk console`, `pnk export tla` and `pnk spec`: exit code 2 for such an app, since it
+  doesn't load — *breaking*, for the same reason.
 - `pnk export tla`: a spec that Pinky can't connect to one that is there is refused, exit code 2 — *breaking*: it was
   written, marked `NOT CONNECTED`.
 - `pnk spec`: a spec that has another module's records and doesn't use its spec, when it is there, is refused, exit code
@@ -295,7 +422,7 @@ is refused.
 
 ## Rule changes
 
-- **Added:** two modules that use each other, directly or not, are refused.
+- **Added:** two modules that use each other, directly or not, are banned: the app doesn't load.
 - **Added:** a spec that has another module's records uses its spec, when it is there.
 - **Removed:** the comparison of a copy with the other spec, and with its limits in the other `.cfg` (#462, #476, #489).
   Nothing that it checked is left unchecked: a spec that would have a copy is refused.
@@ -366,12 +493,15 @@ is refused.
 3. **Refuse circles, and keep a compared copy for a spec exported too early.** Smaller for a person who exported in the
    wrong order. But the copy gives the false pass of Motivation, outside any circle, and the comparison code stays
    for that case alone. Exporting again gives the stronger `INSTANCE`.
-4. **Exit code 2 for `pnk check`.** The check would stop before it runs anything. But the search and the proof can still
-   answer, and they do for an app with a circle today. RFC 0008 gives 1 to "the check has a finding", as for a Ruby file
-   that wasn't loaded (RFC 0011).
-5. **Refuse a circle when the app loads**, as a wrong declaration. That would stop the app in production too, for a
-   problem that only its specs have.
-6. **Count only flows that change records.** A read part would then close no circle. But the spec of the module with
+4. **A finding of `pnk check` only, with exit code 1,** and the app still loads. This was the first draft. It spares
+   production, and the search and the proof still answer. But a circle is a mistake in how the app is split, not in its
+   specs alone, and an app could run with it for ever. Sophie asked for a hard ban when the app loads (review of
+   2027-01-01).
+5. **Raise when the last module of the circle is defined.** Earlier, but the flow file that closes a circle depends on
+   the names of the files, and the error could name only the flows read so far (rule 5).
+6. **A setting to allow a circle for a while,** such as under `pinky.yml`. It would make the ban a default, and the
+   copies would have to stay for the apps that use it. Left out.
+7. **Count only flows that change records.** A read part would then close no circle. But the spec of the module with
    the flow has the records it reads, so the specs would still use each other.
 
 ## Unresolved questions
@@ -390,3 +520,18 @@ None.
 - **"Copy in the `INSTANCE`" was too short.** The old copies and `Neighbours_change` would stay, and Pinky refuses both
   beside a spec that is used. The `Next:` line, the Migration path and the social network's case now say to take the
   fresh export in the place of the old file, or to replace the whole old connection.
+
+### Second round
+
+**Sophie** (review of 2027-01-01), both taken:
+
+- "Include an example of what to do instead." **Taken:** "What to do instead" shows a task board whose three modules
+  use each other, the error, the code after the split into the module that uses the others, and `pnk check` passing on
+  it. It also shows keeping only an id, a new module, and why events aren't a way yet.
+- "I would also like an exception when the app loads. Circular dependencies should be hard banned." **Taken:**
+  `Pinky.load_app` raises an `ArgumentError` once every file has run, with the modules, the flows and the `Next:` line
+  (rule 5). No setting turns it off. Every `pnk` command that loads the app stops with exit code 2. The first draft's
+  finding of `pnk check`, with exit code 1, is now Alternative 4.
+
+**The index row of RFC 0032** (#524, merged) says "replaced by RFC 0036" and links this PR. A lead's review of #524
+asked to leave that out until this RFC is accepted. Sophie merged the row as it was, so it points here.
