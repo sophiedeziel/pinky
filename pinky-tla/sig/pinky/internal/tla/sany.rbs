@@ -28,6 +28,8 @@ module Pinky
 
         def check_names: (String spec, Integer | Float timeout) -> void
         def unconnected: (String spec, String said) -> NoAnswer?
+        def others: (String spec, String of, String root) -> String
+        def declared: (String file) -> Array[String]
         def whole: (String xml, String spec) -> String
         def places: (String spec) -> String?
         def unheld?: (String line) -> bool

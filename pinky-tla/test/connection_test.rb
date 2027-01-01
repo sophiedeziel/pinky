@@ -549,11 +549,22 @@ class ConnectionTest < Minitest::Test
     message = assert_no_answer(/isn't connected to every spec that it uses/) { TLA::Reader.new(java).read(spec) }
 
     assert_includes message, "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
-    # A spec with plain ids needs its OtherKinds line too, also in a spec that has none of its own.
+    # A spec with plain ids needs its OtherKinds line too, also in a spec that has none of its own. The line named is the one
+    # that the connection takes, and its twin with another set is named there. A spec that declares OtherKinds gives it by its name.
     write("Passes.tla", "---- MODULE Passes ----\nCONSTANTS PassIds, OtherKinds\nVARIABLE pass\n====\n")
-    write("Crossings.tla", "---- MODULE Crossings ----\nCONSTANT Passes_PassIds\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass\n====\n")
+    { "CONSTANT Passes_PassIds" => "{}", "CONSTANTS SailingIds, (* Passes_HolderIds, *) Passes_PassIds,\n  SailingIds_elsewhere" => "SailingIds \\cup SailingIds_elsewhere" }.each do |constants, others|
+      connected = "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
+      write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\n#{connected}\n====\n")
+      message = assert_no_answer(/An INSTANCE doesn't say what to take for OtherKinds of Passes\./) { TLA::Reader.new(java).read(spec) }
 
-    assert_no_answer(/An INSTANCE doesn't say what to take for OtherKinds of Passes\./) { TLA::Reader.new(java).read(spec) }
+      assert_includes message, "  Passes == INSTANCE Passes WITH OtherKinds <- #{others}\n"
+      { others => [], "Passes_OtherKinds" => ["Passes is given Passes_OtherKinds for OtherKinds, and the ids that it has no name for are #{others}"] }.each do |given, problems|
+        write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}, Passes_OtherKinds\nVARIABLES sailing, passes_pass\n#{connected}, OtherKinds <- #{given}\n====\n")
+        read = TLA::Reader.new(java).read(spec)
+
+        assert_equal problems, TLA::Connection::Links.new(read, [], []).problems.map(&:last), given
+      end
+    end
   end
 
   private

@@ -78,12 +78,22 @@ module Pinky
 
           root = File.basename(spec, ".tla")
           lines = missing.group_by { |_, of, _| of }.map do |of, all|
-            given = all.map { |name, _, _| "#{name} <- #{SANY.given(name.to_s, of.to_s, root)}" }
+            given = all.map { |name, _, _| "#{name} <- #{name == Connection::Links::OTHERS ? others(spec, of.to_s, root) : SANY.given(name.to_s, of.to_s, root)}" }
             "  #{of} == INSTANCE #{of} WITH #{given.join(", ")}"
           end
           NoAnswer.new("#{spec} isn't connected to every spec that it uses. An INSTANCE doesn't say what to take for #{missing.map { |name, of, _| "#{name} of #{of}" }.join(", ")}. By the names, that is:\n#{lines.join("\n")}",
                        "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.")
         end
+
+        # What OtherKinds of `of` takes, as Connection::Links works it out: the sets of ids of this spec that `of` has no name
+        # for. A spec that declares OtherKinds itself gives it by that name, so SANY misses it only in one that doesn't.
+        def others(spec, of, root)
+          theirs = declared(File.join(File.dirname(spec), "#{of}.tla")).grep(Connection::Links::IDS).map { |name| SANY.given(name, of, root) }
+          rest = declared(spec).grep(Connection::Links::IDS) - theirs
+          rest.empty? ? "{}" : rest.join(" \\cup ")
+        end
+
+        def declared(file) = File.file?(file) ? Reader.constants(File.read(file, encoding: "UTF-8").scrub) : []
 
         def whole(xml, spec)
           return xml if xml.valid_encoding? && xml.rstrip.end_with?("</modules>")
