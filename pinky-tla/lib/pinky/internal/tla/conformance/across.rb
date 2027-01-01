@@ -23,7 +23,8 @@ module Pinky
           Asked = Data.define(:item, :form, :holds, :flow)
           # What broke a rule: what a person reads, the run that leads to it, or nil from a state made from the rules.
           Broke = Data.define(:what, :run)
-          # One call from a start: what it is, its input, the state after or nil when it is refused, and the ids that it creates.
+          # One call from a start: what it is, its input, the state after or nil when it is refused, and the ids that it creates or that its
+          # parts answer, by the names that the call gives them.
           Step = Data.define(:called, :played, :after, :fresh)
           private_constant :Asked, :Broke, :Step
 
@@ -166,25 +167,29 @@ module Pinky
             called = step.called
             fresh = fresh(called, system)
             kept = Whole::Kept.new(system, fresh.values)
-            outcome = Current.judging { called < Pinky::Flow ? flow(called, kept, step.played.values) : operation(called, kept, step.played.values) }
-            step.with(after: kept.states.freeze, fresh:) if outcome
+            answered = Current.judging { called < Pinky::Flow ? flow(called, kept, step.played.values) : operation(called, kept, step.played.values) }
+            step.with(after: kept.states.freeze, fresh: { **answered.select { |_, value| value.is_a?(Id) }, **fresh }) if answered
           end
 
-          # Whether a flow's parts got through.
+          # What a flow's parts answered, by the flow's names, or nil when one refused.
           def flow(called, kept, values)
             flow = called #: singleton(Pinky::Flow)
             input = flow.plan.input.judge(values)
-            !input.is_a?(Refusal) && FlowRun.new(flow).play(kept, input).is_a?(FlowRun::Accepted)
+            return if input.is_a?(Refusal)
+
+            outcome = FlowRun.new(flow).play(kept, input)
+            outcome.value if outcome.is_a?(FlowRun::Accepted)
           end
 
-          # Whether an operation got through.
+          # What an operation answered, or nil when it refused.
           def operation(called, kept, values)
             attempt = Attempt.new(called)
             judged = attempt.judge(values)
-            return false if judged.is_a?(Refusal)
+            return if judged.is_a?(Refusal)
 
             id, input = judged
-            !attempt.run(kept, id, input).is_a?(Refusal)
+            done = attempt.run(kept, id, input)
+            done.value unless done.is_a?(Refusal)
           end
 
           # The id that each part that creates makes, by the name that the call gives it, as a store would count them.

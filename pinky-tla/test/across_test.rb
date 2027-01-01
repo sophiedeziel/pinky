@@ -221,6 +221,10 @@ class AcrossTest < Minitest::Test
     assert_equal [:open, ["none of the calls tried got through, so nothing was compared"]], [row.status, row.reasons]
     assert_operator row.searched.tried, :>, 0
 
+    # An id that a part answers is given by its name in the flow.
+    row = compare("Refund_ensures__answered").fetch("Refund_ensures")
+    assert_equal [:searched, []], [row.status, row.reasons]
+
     row = compare("Sell_ensures__unknown").fetch("Sell_ensures")
     assert_equal [:open, ["the spec has no value there: price, which no call of Crossings::Sell gives"]], [row.status, row.reasons]
   end

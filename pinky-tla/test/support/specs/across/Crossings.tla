@@ -122,4 +122,7 @@ Sell_ensures__wrong(sailing_before, sailing_after, ticket_before, ticket_after, 
   /\ ticket_after[ticket_id].seats = 1
 Sell_ensures__unknown(sailing_before, sailing_after, ticket_before, ticket_after, sailing_id, ticket_id, seats, price) ==
   /\ sailing_after[sailing_id].aboard = sailing_before[sailing_id].aboard + seats + price
+\* The id of the sailing is what SeeTicket answers, and not an input of Refund.
+Refund_ensures__answered(sailing_before, sailing_after, ticket_before, ticket_after, sailing_id, ticket_id) ==
+  /\ sailing_after[sailing_id].aboard = sailing_before[sailing_id].aboard - ticket_before[ticket_id].seats
 ====

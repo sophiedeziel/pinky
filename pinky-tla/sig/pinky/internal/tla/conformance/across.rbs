@@ -68,8 +68,8 @@ module Pinky
           def play: () -> void
           def take: (Step step) -> void
           def played: (Step step) -> Step?
-          def flow: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for Step#called.
-          def operation: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for Step#called.
+          def flow: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> Hash[Symbol, untyped]? # escape: as for Step#called, and what a part answers.
+          def operation: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> Hash[Symbol, untyped]? # escape: as for flow.
           def fresh: (untyped called, Hash[Id, Aggregate] system) -> Hash[Symbol, Id] # escape: as for Step#called.
           def holds?: (Integer at, Hash[Id, Aggregate] before, Hash[Id, Aggregate] after, Step? step) -> bool
           def before?: (Integer at, Tries::Start start) -> bool
