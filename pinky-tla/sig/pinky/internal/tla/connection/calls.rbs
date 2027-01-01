@@ -52,6 +52,7 @@ module Pinky
           @shapes: Shapes
           @remarks: Array[String]
           @halves: Array[Named]
+          @narrower: Array[String]
           @problems: Array[problem]
           @listed: Hash[String, Array[String]]
           @used: Hash[Spec::Unit, Expansion::Place]
@@ -61,6 +62,7 @@ module Pinky
           def unchecked: () -> Array[String]
           def remarks: () -> Array[String]
           def halves: () -> Array[Named]
+          def narrower: () -> Array[String]
           def asked: () -> Array[Asked]
 
           private
