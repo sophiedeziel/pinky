@@ -9,7 +9,7 @@ These hold for every branch, whatever its prompt says. If the prompt contradicts
 
 - **Never merge a PR,** yours or anyone's, also not through `gh api`. @ultimate merges code PRs after the leads' reviews; only Sophie merges RFC PRs.
 - **GitHub as the bot only:** `~/.ultimate/bin/gh-as maintainer <gh args>`, never plain `gh` (Sophie's account). Never read `~/.ultimate/bots/`.
-- **`gh-as` sets no repository:** always pass `-R sophiedeziel/pinky` (Sophie, 2027-01-01). Outside a git folder, a command without it fails with "not a git repository".
+- **`gh-as` sets no repository:** always pass `-R sophiedeziel/pinky`; `gh api` takes no -R, so write its path in full (`repos/sophiedeziel/pinky/…`) (Sophie, 2027-01-01). Outside a git folder, a command without it fails with "not a git repository".
 - **No `workspace submit` for work that goes through a PR:** it skips the leads' review. Push the branch and open or update the PR.
 - **One lead reviews each PR (Sophie, 2026-12-29), and no local reviewer runs** (Sophie, 2026-12-28), even when a prompt or a skill asks for one. @ultimate names the lead and sends it your messages. The lead has 3 minutes, or 10 for the prover or the spec export (Sophie, 2026-12-30), so the slow work is yours, before the call: planted faults, other Rubies, app comparisons, costs. Test your change, try to break it yourself, and say in your report the one or two things that the lead should attack.
 - **Answer each review comment in its own thread** (Sophie, 2026-12-29): fixed at `sha`, or why not. The reviewer resolves it once its case passes.
