@@ -59,6 +59,8 @@ module Pinky
           @reads: Hash[String, Array[String]]
           @state_instance: String?
           @unprobed: Array[Condition]
+          @part_checks: Hash[[String, String, String], Array[[String, String, String]]]
+          @ensure_checks: Hash[[String, String, String], Array[[String, String]]]
 
           def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool, ?folder: String) -> void
           def text: () -> String
@@ -83,8 +85,9 @@ module Pinky
           def check_branch: (Spec::Expression branch) -> void
           def around: (Spec::Expression expression, Symbol quantifier, locals locals) { (locals) -> String } -> String
           def arguments: (Spec::Expression call, Printer::Scope scope, locals locals) -> String
-          def lets: (Array[Spec::Expression] found, Printer::Scope scope, locals locals) { (locals) -> String } -> String
-          def helper: (Found found) { (locals) -> String } -> String
+          def lets: (Array[Spec::Expression] found, Printer::Scope scope, locals locals, ?Symbol quantifier) { (locals) -> String } -> String
+          def helper: (Found found, ?Symbol quantifier) { (locals) -> String } -> String
+          def let_definitions: (Array[Spec::Expression] around) -> Array[Spec::Definition]
           def split: (Spec::Expression body) -> [Array[Spec::Expression], Array[Spec::Expression]]
           def conditions: (Array[Spec::Expression] atoms, Found found, locals locals) -> Array[String]
           def all_of: (Array[String] texts) -> String
@@ -95,16 +98,18 @@ module Pinky
           def hidden: (Spec::Expression expression, Found found, Set[Spec::Expression] read, String where, Set[[String, String, String]] seen) -> void
           def note_unprobed: (Spec::Expression atom, Found found) -> void
           def called: (Spec::Expression call, Found found) -> Found?
+          def part_checks: (Found found) -> Array[[String, String, String]]
+          def part_check: (Found found, Array[Spec::Expression] atoms) { (locals) -> String } -> String
           def parts: (Spec::Expression branch, Spec::Expression inner, Found found) -> void
-          def part_check: (Spec::Expression branch, Spec::Expression inner, Found found, Array[Spec::Expression] atoms, Call call) { (locals) -> String } -> void
+          def ensure_checks: (Found found) -> Array[[String, String]]
           def check_ensures_arity: (Found ensures, Found? after, Spec::Expression atom) -> void
           def variable_of: (Spec::Expression before, Found found) -> String
           def state_instance: () -> String
           def ensures: (Spec::Expression branch, Spec::Expression inner, Found found) -> void
           def own_ensures: (String action, Found found) -> [String, Found]?
-          def by_name: (Found ensures, Array[String] parameters, Array[String] values) -> Array[String]
+          def by_name: (Found ensures, Array[String] rest, Array[String] parameters, Array[String] values, locals locals) -> Array[String]
           def itself: (Found found) -> Spec::Expression
-          def states: (Found ensures, Integer given, Found found) -> Array[String]
+          def states: (Found ensures, Found found) -> [Array[String], Array[String]]
           def changed: (Spec::Definition definition, Spec::Unit unit, Printer::Scope scope, Set[Spec::Definition] seen) -> Array[String]
           def step?: (Spec::Expression expression, Found found) -> bool
           def reads: (String rule) -> Array[String]

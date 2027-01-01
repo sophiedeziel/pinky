@@ -66,6 +66,8 @@ module Pinky
             @assumed = {} # The line of each ASSUME here, with the module and the line where it is written.
             @refusals = {}
             @reads = {}
+            @part_checks = {} #: Hash[[String, String, String], Array[[String, String, String]]] # escape: Steep has to be told what an empty hash is for.
+            @ensure_checks = {} #: Hash[[String, String, String], Array[[String, String]]] # escape: the same.
             @unprobed = [] #: Array[Condition] # escape: Steep has to be told what an empty list is for.
             build
           end
@@ -177,38 +179,62 @@ module Pinky
           def arguments(call, scope, locals) = call.parts.map { |part| write(part, scope, locals) }.join(", ")
 
           # LET … IN, with the text of the block inside.
-          def lets(found, scope, locals)
-            inner = locals
-            written = found.flat_map(&:definitions).map do |definition|
-              name, inner = @printer.bind(definition.name, inner)
-              parameters = inner
+          def lets(found, scope, locals, quantifier = :all, &inner)
+            first, *rest = found
+            return yield(locals) unless first
+
+            if first.form == :exists
+              name, with = @printer.bind(first.value.to_s, locals)
+              return "#{quantifier == :all ? "\\A" : "\\E"} #{name} \\in #{write(first.parts.fetch(0), scope, locals)} :\n  #{lets(rest, scope, with, quantifier, &inner)}"
+            end
+
+            within = locals
+            written = first.definitions.map do |definition|
+              name, within = @printer.bind(definition.name, within)
+              parameters = within
               names = definition.parameters.map { |parameter| @printer.bind(parameter, parameters).tap { |_, with| parameters = with }.first }
               "#{name}#{"(#{names.join(", ")})" unless names.empty?} == #{write(definition.body, scope, parameters)}"
             end
-            return yield(locals) if written.empty?
+            return lets(rest, scope, locals, quantifier, &inner) if written.empty?
 
-            "LET #{written.join("\n      ")}\n  IN #{yield inner}"
+            "LET #{written.join("\n      ")}\n  IN #{lets(rest, scope, within, quantifier, &inner)}"
           end
 
           # A definition of this module with the parameters of `found`: its LETs, and the text of the block inside them.
-          def helper(found, &inner)
+          # With :exists, a name that the action takes with \E is any that it may take; with :all, every one.
+          def helper(found, quantifier = :all, &inner)
             locals = {} #: Printer::locals # escape: Steep has to be told what an empty hash is for.
             names = found.definition.parameters.map { |parameter| @printer.bind(parameter, locals).tap { |_, with| locals = with }.first }
             name = fresh("at")
             lets, = split(found.definition.body)
-            add("#{name}#{"(#{names.join(", ")})" unless names.empty?} ==\n  #{lets(lets, found.scope, locals, &inner)}")
+            add("#{name}#{"(#{names.join(", ")})" unless names.empty?} ==\n  #{lets(lets, found.scope, locals, quantifier, &inner)}")
             name
           end
 
-          # The LETs around a body, and the parts of its /\.
+          # The LETs and the \E around a body, such as \E any_text \in S : LET … IN, and the parts of its /\.
+          # The last part of the list can be one more of those, as in /\ invalid_input:: … /\ \E item_id \in S : LET … IN /\ …: its parts
+          # come after the others.
           def split(body)
-            lets = [] #: Array[Spec::Expression] # escape: Steep has to be told what an empty list is for.
-            while body.form == :let
-              lets << body
-              body = body.parts.fetch(0)
+            around = [] #: Array[Spec::Expression] # escape: Steep has to be told what an empty list is for.
+            atoms = [] #: Array[Spec::Expression] # escape: the same.
+            loop do
+              while %i[let exists].include?(body.form)
+                around << body
+                body = body.parts.last || body
+              end
+              list = flat(body, "/\\")
+              last = list.last
+              atoms.concat(list)
+              break unless list.size > 1 && last && %i[let exists].include?(last.form)
+
+              atoms.pop
+              body = last
             end
-            [lets, flat(body, "/\\")]
+            [around, atoms]
           end
+
+          # The definitions of the LETs among them.
+          def let_definitions(around) = around.select { |one| one.form == :let }.flat_map(&:definitions)
 
           def conditions(atoms, found, locals) = atoms.reject { |atom| step?(atom, found) }.map { |atom| "(#{write(atom, found.scope, locals)})" }
           def all_of(texts) = texts.empty? ? "TRUE" : texts.join(" /\\ ")
@@ -226,10 +252,10 @@ module Pinky
                 inside = callee ? refusals(callee) : [] #: Array[refusal] # escape: Steep has to be told what an empty list is for.
                 if inside.any?
                   inside.each do |inner, condition|
-                    all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(call, found.scope, locals)})"]) }, condition]
+                    all << [helper(found, :exists) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(call, found.scope, locals)})"]) }, condition]
                   end
                 elsif atom.form == :label
-                  all << [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
+                  all << [helper(found, :exists) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
                           Condition.new(label: atom.value.to_s, definition: found.definition.name, unit: found.unit.name, line: atom.line)]
                 end
                 note_unprobed(atom, found) if inside.empty?
@@ -257,8 +283,19 @@ module Pinky
               value = atom.parts.last if atom.form == :operator && atom.value == "=" && atom.parts.first&.form == :primed
               read << value if value && part?(value, found, "_after")
             end
-            lets.flat_map(&:definitions).each { |one| read << one.body if one.parameters.empty? && part?(one.body, found, "_after") }
+            let_definitions(lets).each { |one| read << one.body if one.parameters.empty? && part?(one.body, found, "_after") }
+            # Another module's action that it takes whole is read as an action of its own.
+            whole = [] #: Array[Found] # escape: Steep has to be told what an empty list is for.
+            atoms.each do |atom|
+              call = bare(atom)
+              callee = called(call, found) if call.form == :call && !part?(call, found)
+              next unless callee && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
+
+              read << call
+              whole << callee
+            end
             hidden(found.definition.body, found, read, "in #{found.definition.name}", Set.new)
+            whole.each { |callee| refuse_hidden(callee) }
           end
 
           # Whether an expression is a call of X_allowed, X_after or X_ensures, with `kind` one of those, of a part that the spec has.
@@ -271,6 +308,8 @@ module Pinky
           end
 
           def hidden(expression, found, read, where, seen)
+            return if expression.form == :call && read.include?(expression) && !part?(expression, found)
+
             if part?(expression, found) && !read.include?(expression)
               raise NoAnswer.new("#{File.join(@folder, found.unit.name)}.tla:#{expression.line}: #{expression.value} is #{where}, where pnk spec doesn't check it as a part of a flow. " \
                                  "It checks a part only as a condition of its own in the action's /\\ list, with its X_after in a LET or as the next value of a variable.",
@@ -303,49 +342,67 @@ module Pinky
 
           # The definition that a call in `found` means, unless it is one of its LETs.
           def called(call, found)
-            local = split(found.definition.body).first.flat_map(&:definitions).any? { |one| one.name == call.value }
+            local = let_definitions(split(found.definition.body).first).any? { |one| one.name == call.value }
             resolve(call.value.to_s, found.unit, found.scope) unless local
           end
 
           # Each part of a flow, X_allowed(before, …) with X_after: when it is allowed, its X_ensures holds of the state after it, and so do the
-          # rules of the spec's own file that read that state.
-          def parts(branch, inner, found)
-            _, atoms = split(found.definition.body)
-            states = @root.variables.keys.to_h { |variable| [variable, nil] } #: Hash[String, Spec::Expression?] # escape: nil until a part changes it.
-            atoms.each_with_index do |wrapped, at|
-              atom = bare(wrapped)
-              next unless atom.form == :call && atom.value.to_s.end_with?("_allowed") && called(atom, found)
+          # rules of the spec's own file that read that state. Each check is a definition with the parameters of `found`, with its Call. Another
+          # module's action that `found` takes whole, as Passes!Cancel in Passes_Cancel, has its parts checked in the same way.
+          def part_checks(found)
+            @part_checks[[found.unit.name, found.definition.name, found.scope.prefix]] ||= begin
+              _, atoms = split(found.definition.body)
+              states = @root.variables.keys.to_h { |variable| [variable, nil] } #: Hash[String, Spec::Expression?] # escape: nil until a part changes it.
+              all = [] #: Array[[String, String, String]] # escape: the definition, what it checks, and after which part.
+              atoms.each_with_index do |wrapped, at|
+                atom = bare(wrapped)
+                callee = called(atom, found) if atom.form == :call
+                next unless callee
 
-              base = atom.value.to_s.delete_suffix("_allowed")
-              after = resolve("#{base}_after", found.unit, found.scope)
-              before = atom.parts.first or next
-              variable = variable_of(before, found)
-              # A read has no X_after, and leaves the state as it was.
-              after_call = after ? made(:call, "#{base}_after", atom.parts, atom.line) : before
-              if (ensures = resolve("#{base}_ensures", found.unit, found.scope))
-                check_ensures_arity(ensures, after, atom)
-                part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: "#{base}_ensures", part: base)) do |locals|
-                  write(made(:call, "#{base}_ensures", [before, after_call, *atom.parts.drop(1)], atom.line), found.scope, locals)
+                unless atom.value.to_s.end_with?("_allowed")
+                  next if changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
+
+                  part_checks(callee).each do |inner, check, part|
+                    all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{inner}(#{arguments(atom, found.scope, locals)})" }, check, part]
+                  end
+                  next
+                end
+
+                base = atom.value.to_s.delete_suffix("_allowed")
+                after = resolve("#{base}_after", found.unit, found.scope)
+                before = atom.parts.first or next
+                variable = variable_of(before, found)
+                # A read has no X_after, and leaves the state as it was.
+                after_call = after ? made(:call, "#{base}_after", atom.parts, atom.line) : before
+                if (ensures = resolve("#{base}_ensures", found.unit, found.scope))
+                  check_ensures_arity(ensures, after, atom)
+                  all << [part_check(found, atoms.first(at + 1)) do |locals|
+                    write(made(:call, "#{base}_ensures", [before, after_call, *atom.parts.drop(1)], atom.line), found.scope, locals)
+                  end, "#{found.scope.prefix}#{base}_ensures", "#{found.scope.prefix}#{base}"]
+                end
+                next unless after
+
+                states[variable] = after_call
+                @rules.each do |rule|
+                  next unless reads(rule).include?(variable)
+
+                  all << [part_check(found, atoms.first(at + 1)) do |locals|
+                    "#{state_instance}(#{states.map { |name, state| state.nil? ? name : write(state, found.scope, locals) }.join(", ")})!#{rule}"
+                  end, rule, "#{found.scope.prefix}#{base}"]
                 end
               end
-              next unless after
-
-              states[variable] = after_call
-              @rules.each do |rule|
-                next unless reads(rule).include?(variable)
-
-                part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: rule, part: base)) do |locals|
-                  "#{state_instance}(#{states.map { |name, state| state.nil? ? name : write(state, found.scope, locals) }.join(", ")})!#{rule}"
-                end
-              end
+              all
             end
           end
 
-          def part_check(branch, inner, found, atoms, call)
-            at = helper(found) { |locals| "(#{all_of(conditions(atoms, found, locals))}) => (#{yield locals})" }
-            name = fresh("call")
-            add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
-            @calls[name] = call
+          def part_check(found, atoms) = helper(found) { |locals| "(#{all_of(conditions(atoms, found, locals))}) => (#{yield locals})" }
+
+          def parts(branch, inner, found)
+            part_checks(found).each do |at, check, part|
+              name = fresh("call")
+              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              @calls[name] = Call.new(action: inner.value.to_s, check:, part:)
+            end
           end
 
           def check_ensures_arity(ensures, after, atom)
@@ -363,7 +420,7 @@ module Pinky
               return written if @root.variables.key?(written)
             elsif before.form == :call
               lets, = split(found.definition.body)
-              let = lets.flat_map(&:definitions).find { |one| one.name == before.value && one.parameters.empty? }
+              let = let_definitions(lets).find { |one| one.name == before.value && one.parameters.empty? }
               if let
                 body = bare(let.body)
                 return variable_of(body.parts.first || body, found) if body.form == :call
@@ -384,28 +441,38 @@ module Pinky
           # The action's own X_ensures, for every call that it accepts: also one that changes nothing, which no step shows. So is that of another
           # module's action that it takes whole, such as Passes!Cancel in Passes_Cancel == Passes!Cancel(pass_id) /\ UNCHANGED sailing.
           def ensures(branch, inner, found)
-            action = inner.value.to_s
-            _, atoms = split(found.definition.body)
-            all = [] #: Array[[String, Found, Spec::Expression?, Found]] # escape: Steep has to be told what an empty list is for.
-            atoms.each do |wrapped|
-              atom = bare(wrapped)
-              next unless atom.form == :call && (callee = called(atom, found)) && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
-
-              name = "#{atom.value}_ensures"
-              resolve(name, found.unit, found.scope)&.then { |ensures| all << [name, ensures, atom, callee] }
-            end
-            own = own_ensures(action, found)
-            all.unshift([own.first, own.last, nil, found]) if own && all.none? { |one| one[1].definition.equal?(own.last.definition) }
-            all.each do |label, ensures, atom, acting|
-              states = states(ensures, (atom || inner).parts.size, acting)
-              at = helper(found) do |locals|
-                values = atom ? atom.parts.map { |part| write(part, found.scope, locals) } : found.definition.parameters.map { |name| locals.fetch(name) }
-                given = [*states, *by_name(ensures, (atom ? acting : found).definition.parameters, values)]
-                "~ENABLED ((#{write(itself(found), found.scope, locals)}) /\\ ~(#{write(made(:call, ensures.definition.name, [], 0), ensures.scope, {})}(#{given.join(", ")})))"
-              end
+            ensure_checks(found).each do |at, check|
               name = fresh("call")
               add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
-              @calls[name] = Call.new(action:, check: label, part: nil)
+              @calls[name] = Call.new(action: inner.value.to_s, check:, part: nil)
+            end
+          end
+
+          # Definitions with the parameters of `found`, each with the _ensures that it checks: its own, and those of the actions that it takes
+          # whole, after the conditions before them.
+          def ensure_checks(found)
+            @ensure_checks[[found.unit.name, found.definition.name, found.scope.prefix]] ||= begin
+              _, atoms = split(found.definition.body)
+              all = [] #: Array[[String, String]] # escape: the definition, and the _ensures that it checks.
+              own = own_ensures(found.definition.name, found)
+              if own
+                label, ensures = own
+                states, rest = states(ensures, found)
+                all << [helper(found) do |locals|
+                  given = [*states, *by_name(ensures, rest, found.definition.parameters, found.definition.parameters.map { |name| locals.fetch(name) }, locals)]
+                  "~ENABLED ((#{write(itself(found), found.scope, locals)}) /\\ ~(#{write(made(:call, ensures.definition.name, [], 0), ensures.scope, {})}(#{given.join(", ")})))"
+                end, "#{found.scope.prefix}#{label}"]
+              end
+              atoms.each_with_index do |wrapped, at|
+                atom = bare(wrapped)
+                callee = called(atom, found) if atom.form == :call && !part?(atom, found)
+                next unless callee && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
+
+                ensure_checks(callee).each do |inner, check|
+                  all << [helper(found) { |locals| "(#{all_of(conditions(atoms.first(at), found, locals))}) => #{inner}(#{arguments(atom, found.scope, locals)})" }, check]
+                end
+              end
+              all
             end
           end
 
@@ -418,10 +485,13 @@ module Pinky
 
           # The values of the action for the parameters of its _ensures after the states: by their names, when it has them all, or else in their
           # order. The export writes a flow's ids first.
-          def by_name(ensures, parameters, values)
+          def by_name(ensures, rest, parameters, values, locals)
             named = parameters.zip(values).to_h
-            rest = ensures.definition.parameters.last(values.size)
-            rest.all? { |name| named.key?(name) } ? rest.map { |name| named.fetch(name).to_s } : values
+            return rest.map { |name| named.fetch(name) { locals.fetch(name) } } if rest.all? { |name| named.key?(name) || locals.key?(name) }
+            return values if rest.size == values.size
+
+            raise NoAnswer.new("#{File.join(@folder, ensures.unit.name)}.tla:#{ensures.definition.line}: Pinky can't tell what #{ensures.definition.name} takes for #{(rest - named.keys - locals.keys).join(", ")}.",
+                               "give its parameters after the states the names of the action's own, or of its LETs, as pnk export tla writes them.")
           end
 
           # A call of the definition with its own parameters.
@@ -429,19 +499,24 @@ module Pinky
 
           # The states that an X_ensures takes before the values of X: the one before and the one after of each variable that X changes,
           # by their names, such as sailing_before and sailing_after. Or the one variable that X changes, as before and after.
-          def states(ensures, given, found)
-            names = ensures.definition.parameters.first([ensures.definition.parameters.size - given, 0].max)
-            pairs = names.each_slice(2).map { |pair| pair.map { |one| one[/\A(\w+)_(?:before|after)\z/, 1] } }
-            if names.size.even? && names.any? && pairs.all? { |one, other| one && one == other && ensures.unit.variables.key?(one) } &&
-               names.each_slice(2).all? { |one, other| one.to_s.end_with?("_before") && other.to_s.end_with?("_after") }
-              return pairs.flat_map { |variable, _| @printer.declared(variable.to_s, ensures.scope).then { |written| [written, "(#{written})'"] } }
+          # The states that an X_ensures takes first, and the names of its other parameters: the one before and the one after of each variable, by
+          # their names, such as sailing_before and sailing_after. Or the one variable that X changes, as the first two.
+          def states(ensures, found)
+            parameters = ensures.definition.parameters
+            lead = parameters.each_slice(2).take_while do |one, other|
+              variable = one.to_s[/\A(\w+)_before\z/, 1]
+              variable && other == "#{variable}_after" && ensures.unit.variables.key?(variable)
+            end
+            if lead.any?
+              written = lead.map { |one, _| @printer.declared(one.to_s.delete_suffix("_before"), ensures.scope) }
+              return [written.flat_map { |one| [one, "(#{one})'"] }, parameters.drop(lead.size * 2)]
             end
 
             changed = changed(found.definition, found.unit, found.scope, Set.new)
-            return [changed.first, "(#{changed.first})'"] if names.size == 2 && changed.one?
+            return [[changed.first.to_s, "(#{changed.first})'"], parameters.drop(2)] if changed.one? && parameters.size >= 2
 
-            raise NoAnswer.new("#{ensures.unit.name}.tla:#{ensures.definition.line}: Pinky can't tell which states #{ensures.definition.name} is about.",
-                               "give it the state before and the state after of the variable that the action changes, then its values, as pnk export tla writes it.")
+            raise NoAnswer.new("#{File.join(@folder, ensures.unit.name)}.tla:#{ensures.definition.line}: Pinky can't tell which states #{ensures.definition.name} is about.",
+                               "give it the state before and the state after of each variable that the action changes, then its values, as pnk export tla writes it.")
           end
 
           # The variables that a definition gives a next value, as the spec names them.

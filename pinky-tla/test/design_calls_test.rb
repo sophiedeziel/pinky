@@ -144,6 +144,22 @@ class DesignCallsTest < Minitest::Test
     assert_equal 1, check(bank(credit: "")).exit_code
   end
 
+  # The forms that pnk export tla writes: \E for a value that the code makes, before the LET or as the last part of the list. The parts
+  # inside are checked as they are without it. The twin of each keeps the guard on credits.
+  def test_a_part_after_an_exists_is_checked
+    bonus = /^Bonus\(account_id, points\) ==\n.*?(?=\n\nOperations)/m
+    { "before the LET" => "Bonus(account_id, points) ==\n  \\E extra \\in {0} :\n    LET account_1 == Credit_after(account, account_id, points + extra)\n    IN /\\ points \\in 1..3\n" \
+                          "       /\\ Credit_allowed(account, account_id, points + extra)\n       /\\ Check_allowed(account_1, account_id)\n       /\\ account' = account_1",
+      "as the last part" => "Bonus(account_id, points) ==\n  /\\ invalid_input:: points \\in 1..3\n  /\\ \\E extra \\in {0} :\n       LET account_1 == Credit_after(account, account_id, points + extra)\n" \
+                            "       IN /\\ Credit_allowed(account, account_id, points + extra)\n          /\\ Check_allowed(account_1, account_id)\n          /\\ account' = account_1" }.each do |where, text|
+      written = ->(spec) { spec.tap { |file| File.write(file, File.read(file).sub(bonus, text)) } }
+      result = check(written.call(bank(credit: "")))
+      assert_equal 1, result.exit_code, where
+      assert_match(/: a call of Bonus breaks Account_1 after its part Credit, within 3 steps\./, result.lines.first, where)
+      assert_equal 0, check(written.call(bank)).exit_code, where
+    end
+  end
+
   # printfarm's question on #472: a read has no X_after, and its X_ensures was never checked. It is, of the state that it leaves as it was.
   def test_the_ensures_of_a_read_is_checked
     read = "Look_allowed(before, account_id) == not_found:: account_id \\in DOMAIN before\nLook_ensures(before, after, account_id) == LOOKED\n"
@@ -400,6 +416,26 @@ class DesignCallsTest < Minitest::Test
     assert_equal 1, result.exit_code
     assert_match(/: a call of Passes_Cancel breaks Passes!Cancel_ensures, within 3 steps\./, result.lines.first)
     assert_equal 0, check(crossings).exit_code
+  end
+
+  # chirp's case: another module's action that this spec takes whole has parts of its own. They are checked as in that module's spec, with
+  # the values of this one. Cancel keeps a ride when the refund is 2, through its part Refund.
+  def test_the_parts_of_an_action_taken_whole_are_checked
+    parted = ->(left) do
+      crossings.tap do
+        passes = path("spec/Passes.tla")
+        part = "Refund_allowed(before, pass_id, refund) == not_found:: pass_id \\in DOMAIN before\n" \
+               "Refund_after(before, pass_id, refund) == [before EXCEPT ![pass_id].rides = #{left}]\n" \
+               "Refund_ensures(before, after, pass_id, refund) == after[pass_id].rides = 0\n"
+        cancel = "Cancel(pass_id, refund) ==\n  LET pass_1 == Refund_after(pass, pass_id, refund)\n  IN /\\ Refund_allowed(pass, pass_id, refund)\n     /\\ pass' = pass_1\n"
+        File.write(passes, File.read(passes).sub(/^Cancel\(pass_id, refund\) ==\n.*?\n(?=Cancel_ensures)/m, "#{part}#{cancel}").sub(/^Cancel_ensures.*\n/, ""))
+      end
+    end
+    result = check(parted.call("IF refund = 2 THEN 1 ELSE 0"))
+
+    assert_equal 1, result.exit_code, result.lines.join("\n")
+    assert_match(/: a call of Passes_Cancel breaks Passes!Refund_ensures after its part Passes!Refund, within 3 steps\./, result.lines.first)
+    assert_equal 0, check(parted.call("0")).exit_code
   end
 
   # RFC 0016's case: with the same id in Passes_PassIds and Passes_PassIds_elsewhere, no id is unknown any more. Its twin is the pass above.
