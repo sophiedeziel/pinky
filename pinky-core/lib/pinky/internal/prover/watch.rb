@@ -90,6 +90,9 @@ module Pinky
         CHANGES = [*ADDED, :include, :prepend, :extend, :public, :private, :protected].freeze
         PATIENCE = 1_000
         LONGEST_WAIT = 5
+        # In seconds, for one walk (#175). The longest in the four apps took 0.17 s. Its stop can land in the code's own cleanup,
+        # so it is well past LONGEST_WAIT, which code that works that long before it waits has.
+        WALK_SECONDS = 10
         COUNTING = Mutex.new
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
         # These end the check itself, and nothing can catch them.
@@ -101,7 +104,7 @@ module Pinky
         OFF = "turn it off during the check, or don't load what turns it on, such as a debugger or a memory profiler"
         PURE = "take it out: decide, evolve, guards and rules are pure"
         LOAD_IT = "make that change where the app loads its code"
-        private_constant :PROGRAMS, :IN_PTY, :SILENT_IN, :ADDED, :ADDED_HASH, :REFINE_HASH, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
+        private_constant :PROGRAMS, :IN_PTY, :SILENT_IN, :ADDED, :ADDED_HASH, :REFINE_HASH, :CHANGES, :LOAD_IT, :HOOKS, :HOOK_NAMES, :HANDS_OVER, :IN_RUBY, :WAITS, :PATIENCE, :LONGEST_WAIT, :WALK_SECONDS, :COUNTING, :PINKY, :ENDS, :BINDS, :HOOKED, :OFF, :PURE, :STARTS, :RAISES, :KERNEL, :EXCEPTION
 
         # A NoTranslation when a Hash with `compare_by_identity` was turned into a proc, or nil. Ruby calls such a proc without
         # saying so, and it may have been made before the walk, so every proc is looked at.
@@ -175,12 +178,13 @@ module Pinky
           @hooked = false
           @thread = Thread.current
           @raising_at = nil
+          @late_at = 0.0
         end
 
         # Watches for as long as the block runs. Once for all the walks, because it is slow to start.
         def open(&walks)
           hooks = listening
-          TimeLimit.held { with(hooks) { TimeLimit.hearing(hooks, &walks) } }
+          TimeLimit.held { with(hooks) { TimeLimit.hearing(hooks) { |limit| timed(limit, &walks) } } }
         end
 
         # Whether this thread is in one of the hooks of `listening`, from the first moment to the last. An error from another
@@ -234,6 +238,7 @@ module Pinky
         def over(walk)
           @walk = walk
           @deadline = now + LONGEST_WAIT
+          @late_at = now + WALK_SECONDS
           @calls_since = 0
           @stopped = false
           @raising_at = nil
@@ -241,9 +246,32 @@ module Pinky
           yield
         ensure
           @walk = nil
+          # A stop of this walk that its clock has started arrives here, inside the walk: none starts after this.
+          TimeLimit.held_while_stopping
         end
 
         private
+
+        # A walk that runs for longer than WALK_SECONDS is stopped by a clock in another thread (#175). Nothing that the walk's
+        # code does can end it, such as `loop { }`, which calls nothing. A walk that goes on for GRACE after that ends the check.
+        def timed(limit)
+          clock = Thread.new { stop_late(limit) }
+          yield
+        ensure
+          clock&.kill&.join
+        end
+
+        def stop_late(limit)
+          loop do
+            walk = @walk
+            left = walk ? @late_at - now : WALK_SECONDS
+            next sleep(left) if left.positive?
+            next unless limit.stop_walk(walk.out_of_time(WALK_SECONDS)) { @walk.equal?(walk) }
+
+            sleep TimeLimit::GRACE
+            limit.held_off if @walk.equal?(walk)
+          end
+        end
 
         # Every hook of a walk, in the order in which they go on. `hearing?` finds their blocks by the name of this method.
         def listening

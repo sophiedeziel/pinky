@@ -20,26 +20,37 @@ module Pinky
       # and Watch has to see that.
       class TimeLimit
         # An Interrupt, so that it stops the code in the middle of a walk, which holds back every other error.
-        class Interrupted < Interrupt
-          def initialize = super("interrupted")
-
-          # Ruby asks for it as it raises the error in the stopped thread, before any `rescue` or `ensure` there. The stop may
-          # still be turning the hooks on, so this waits for it. Nothing in here may raise.
+        # Ruby asks for the backtrace as it raises a stop in the stopped thread, before any `rescue` or `ensure` there. The stop
+        # may still be turning the hooks on, so this waits for it. Nothing in here may raise.
+        module AfterTheHooks
           def backtrace
             LOCK.synchronize { nil } if LOCK.locked? && !LOCK.owned?
             super
           end
         end
 
+        class Interrupted < Interrupt
+          include AfterTheHooks
+
+          def initialize = super("interrupted")
+        end
+
+        # Stops one walk that ran out of time (#175). It isn't an Interrupt, so the app's `rescue Interrupt` doesn't catch it.
+        class Late < Walk::Stopped
+          include AfterTheHooks
+        end
+
         # In seconds, between two looks at the code. Each pause is twice the one before, up to the longest.
         FIRST_PAUSE = 0.001
         LONGEST_PAUSE = 1.0
+        # In seconds: how long a walk's code may hold off its stop, or stay in a hook, before the check ends with no answer.
+        GRACE = 5
         # Held while the hooks are off, to end a walk, and to end the program: a hook that went on after its walk would stay on.
         LOCK = Mutex.new
         # The exit code of a check with no answer.
         NO_ANSWER = 2
         PINKY = "#{File.expand_path("../..", __dir__)}/".freeze
-        private_constant :Interrupted, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
+        private_constant :AfterTheHooks, :Interrupted, :Late, :FIRST_PAUSE, :LONGEST_PAUSE, :LOCK, :NO_ANSWER, :PINKY
 
         @interrupted = false
         # The one whose walk has its hooks on, or nil.
@@ -47,6 +58,9 @@ module Pinky
 
         # Turning a walk's hooks on and off: a stop waits until the block has ended, or the code of a walk runs.
         def self.held = Thread.handle_interrupt(Interrupted => :never) { yield }
+
+        # Waits for a stop that has started (`stop_walk`): it raises here, in the walk's thread.
+        def self.held_while_stopping = LOCK.synchronize { nil }
 
         # Whether the person stopped the check, with Ctrl-C. Then it has no answer, even when the code rescued the stop.
         def self.interrupted? = @interrupted
@@ -66,7 +80,8 @@ module Pinky
           @hearing = limit
         end
 
-        # Walks, with these hooks on, so that Ctrl-C can stop them.
+        # Walks, with these hooks on, so that Ctrl-C can stop them. The block is given the TimeLimit, which can stop a walk
+        # that runs too long (`stop_walk`).
         def self.hearing(hooks, &) = new(Float::INFINITY).hearing(hooks, &)
 
         # For what ends the program, or starts a second one that would go on with the check. Watch stops the walk before that
@@ -116,13 +131,35 @@ module Pinky
               @hooks = hooks
               TimeLimit.listening = self
             end
-            yield
+            yield self
           ensure
             LOCK.synchronize do
               @hooks = []
               TimeLimit.listening = outer
             end
           end
+        end
+
+        # Stops the walk in the code's thread with this failure, while the block says that the walk still runs: false when it
+        # had ended. It waits until the code is out of the hooks, as Ctrl-C does. Code that stays in one for GRACE ends the
+        # check with no answer.
+        def stop_walk(failure)
+          LOCK.synchronize do
+            next false unless yield
+
+            @hooks.each(&:disable)
+            wait(GRACE) { !Watch.hearing?(@code) } or held_off
+            @code.raise(Late.new(failure))
+            @hooks.each(&:on)
+            true
+          end
+        end
+
+        # The code of a walk that ran out of time didn't end after it was stopped, as when it rescues Exception and loops
+        # again. Nothing else can stop it in this process, so the check ends at once, with no answer.
+        def held_off
+          no_answer("ran for more than #{GRACE} seconds after Pinky stopped it, in a walk with a value that may be unknown",
+                    "make that code end for every value, also one that no real state has, and don't rescue Exception there")
         end
 
         private
@@ -219,13 +256,16 @@ module Pinky
           end
         end
 
-        # It names the app's code that was running then.
         def out_of_time(code)
-          where = code.backtrace_locations.to_a.find { |frame| !frame.path.to_s.start_with?(PINKY) }
-          $stderr.puts "No answer: the app's code at #{where || "an unknown place"} ran out of time, and this Ruby has no fork, " \
-                       "so Pinky can't stop that code without keeping what it left behind.\n" \
-                       "Next: make that code end for every value, also one that a guard keeps out, or check on a Ruby with fork, " \
-                       "such as CRuby on Linux or macOS."
+          no_answer("ran out of time, and this Ruby has no fork, so Pinky can't stop that code without keeping what it left behind",
+                    "make that code end for every value, also one that a guard keeps out, or check on a Ruby with fork, such as " \
+                    "CRuby on Linux or macOS", code)
+        end
+
+        # Ends the check. It names the app's code that was running then.
+        def no_answer(what, next_step, code = @code)
+          where = code.backtrace_locations.to_a.find { |frame| !frame.path.to_s.start_with?(PINKY, "<internal:") }
+          $stderr.puts "No answer: the app's code at #{where || "an unknown place"} #{what}.\nNext: #{next_step}."
           $stderr.flush
           TimeLimit.own { exit!(NO_ANSWER) }
         end
@@ -243,12 +283,17 @@ module Pinky
           end
         end
 
-        def wait
+        # Whether the block said yes before so many seconds passed.
+        def wait(seconds = Float::INFINITY)
           pause = FIRST_PAUSE
+          until_then = now + seconds
           until yield
+            return false if now >= until_then
+
             sleep pause
             pause = [pause * 2, LONGEST_PAUSE].min
           end
+          true
         end
 
         def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
