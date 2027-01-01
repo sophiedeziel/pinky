@@ -39,7 +39,6 @@ module Pinky
       end
 
       BOUNDS: Bounds
-      CALL_SECONDS: Integer
       FIELD_LIMITS: String
       ALSO_VALUES: String
 
@@ -106,7 +105,7 @@ module Pinky
       @runs: Hash[singleton(Flow), FlowRun]
       @chosen: Hash[Integer, Array[Integer]]
       @found: Hash[Array[top], Finding]
-      @calling: [Float, Array[Run::Step]]?
+      @clock: CallClock
       @record: Recorder
       @accepted: Set[singleton(Flow)]
 
@@ -129,8 +128,6 @@ module Pinky
       def result: (Integer states, Integer covered) -> Result
       def coverage: () -> Coverage
       def timed: [T] (Array[Run::Step] steps) { () -> T } -> T
-      def stop_late: (Thread code) -> bot
-      def out_of_time: (Thread code, Array[Run::Step] steps) -> bot
       def explore: (system system, streams streams, Array[Run::Step] steps) { (reached, Array[Run::Step]) -> void } -> void
       def calls: (singleton(Operation) operation, system system) -> Inputs
       def inputs: (singleton(Operation) | singleton(Flow) called, Array[Field] fields, system system, Array[Hash[Symbol, field_value]] ids) -> Inputs
