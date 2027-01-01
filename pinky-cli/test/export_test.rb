@@ -179,6 +179,49 @@ class PnkExportTest < Minitest::Test
     refute_match(/INSTANCE/, File.read(path("spec/Crossings.tla")))
   end
 
+  # Berths also has a flow that uses rides, so the export of Crossings reads spec/Berths.tla to compare it. What can't be read there is
+  # named there, and not in the spec that Crossings uses (#518).
+  def test_a_spec_that_is_read_to_compare_is_named_there
+    FileUtils.mkdir_p(path("app/berths/aggregates"))
+    FileUtils.mkdir_p(path("app/berths/operations"))
+    FileUtils.mkdir_p(path("app/berths/flows"))
+    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::Module\n  exposes :open_berth, :open_with_pass\nend\n")
+    File.write(path("app/berths/events.rb"), "module Berths\n  class BerthOpened < Pinky::Event\n    field :length, Integer\n  end\nend\n")
+    File.write(path("app/berths/aggregates/berth.rb"), <<~RUBY)
+      module Berths
+        class Berth < Pinky::Aggregate
+          field :length, Integer
+
+          evolve { creates(BerthOpened) { |event| new(length: event.length) } }
+        end
+      end
+    RUBY
+    File.write(path("app/berths/operations/open_berth.rb"), <<~RUBY)
+      module Berths
+        class OpenBerth < Pinky::Operation
+          creates Berth
+          emits BerthOpened
+          input { field :length, Integer, min: 1 }
+
+          def decide(input) = [BerthOpened.new(length: input.length)]
+        end
+      end
+    RUBY
+    File.write(path("app/berths/flows/open_with_pass.rb"), "module Berths\n  class OpenWithPass < Pinky::Flow\n    part Passes::UseRides, rides: :length\n    part OpenBerth\n  end\nend\n")
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    assert_equal 0, pnk("export", "tla", "Berths::Berth", java: true).last
+    berths = File.read(path("spec/Berths.tla"))
+    File.write(path("spec/Berths.tla"), berths.sub("EXTENDS Integers, TLC\n", "EXTENDS Integers, Sequences, TLC\nSome == SubSeq(<<1, 2>>, 1, 1)\n"))
+
+    err = assert_no_answer(%r{\ACrossings can't be connected, since spec/Berths\.tla can't be read\. .*\n  Pinky doesn't read this part of TLA\+:\n    spec/Berths\.tla:\d+: SubSeq\n},
+                           "export", "tla", "Crossings::Sailing", java: true)
+    assert_match(%r{^Next: correct that in spec/Berths\.tla, then run this again\.$}, err)
+    refute_includes err, "spec/Passes.tla"
+    # Its twin: as it was exported, it is read.
+    File.write(path("spec/Berths.tla"), berths)
+    assert_equal 0, pnk("export", "tla", "Crossings::Sailing", java: true).last
+  end
+
   # Runs `code` once the app's export is made, just before the files are written, and has it in `@folder` as `folder`.
   def meanwhile(code, *arguments)
     probe = path("meanwhile.rb")

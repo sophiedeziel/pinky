@@ -43,13 +43,21 @@ module Pinky
 
           private
 
-          # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
+          # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there. What it says of another spec, which
+          # is read to be compared with it, is (#518).
           def problems(export, reader, listed)
             # The .cfg that the export writes, and those that are there.
             configs = ->(name) { name == @name ? Settings.new("#{@name}.cfg", export.cfg) : (@beside.values(name) if @beside.file(name)) }
             @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules, listed, reader:, configs:).problems(File.dirname(path)) }.fetch(@name)
           rescue NoAnswer => e
-            said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
+            problem = e.message.split("\nNext: ").first.to_s
+            said = problem.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
+            theirs = @beside.named(problem).join(" and ")
+            unless theirs.empty?
+              raise NoAnswer.new("#{@name} can't be connected, since #{theirs} can't be read. Pinky reads it to compare it with this spec: they have records or " \
+                                 "flows of the same modules. It wrote no file:\n#{said}", "correct that in #{theirs}, then run this again.")
+            end
+
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
                                "run this again. If it happens again, take back what was changed by hand in #{files}, or tell Pinky's maintainers if nothing was.")
           end
