@@ -130,7 +130,6 @@ module Pinky
           # code's rules: what differs, then how far each one that agrees was held.
           def rules(tries)
             all = tries.starts_of(@starts).flat_map { |start| start.system.to_a }.uniq
-            # escape: Steep reads each pair as a list.
             said = @body.filter_map do |condition|
               inner = condition.form == :all ? condition.parts.fetch(1) : condition
               record = inner.parts.first if inner.form == :call && inner.value.to_s.end_with?("_rules") && inner.parts.size == 1
@@ -145,6 +144,7 @@ module Pinky
               next [false, "#{inner.value} refuses a #{Export::Names.short(kind)} that the rules of #{kind} allow: #{described(broken)}"] if broken
 
               [true, "#{inner.value} allows each of the #{Levels.grouped(mine.size)} records of #{Export::Names.short(kind)} that the search reached or that were made from the code's rules"]
+              # escape: Steep reads each pair as a list.
             end #: Array[[bool, String]]
             [said.reject(&:first).map(&:last), said.select(&:first).map(&:last)]
           rescue Evaluator::Unevaluated, Evaluator::Values::Unclear => e
@@ -224,6 +224,7 @@ module Pinky
             now = stores(after)
             return if was.all? { |name, store| Evaluator::Values.same?(store, now.fetch(name)) }
 
+            # escape: an empty hash doesn't say what it will hold.
             given = {} #: Hash[String, Evaluator::Values::value]
             @effects.each do |variable, (id, record)|
               old = records(before, variable)
@@ -309,6 +310,7 @@ module Pinky
           end
 
           def flow(called, kept, values)
+            # escape: a writer is an operation or a flow, which share no type.
             flow = called #: singleton(Pinky::Flow)
             input = flow.plan.input.judge(values)
             !input.is_a?(Refusal) && FlowRun.new(flow).play(kept, input).is_a?(FlowRun::Accepted)
