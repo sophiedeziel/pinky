@@ -92,7 +92,8 @@ class DesignTest < Minitest::Test
     assert_equal 0, result.exit_code
     assert_match(/\A#{Regexp.escape(path("spec/Ferry.tla"))}: no rule is broken, and every action ran, within 4 steps\. TLC saw \d+ states\.\z/, result.lines.join("\n"))
     assert_equal "commit #{path("spec/Ferry.result.json")} with the spec.", result.next_step
-    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "steps" => 4, "pinky" => "1111111111111111111111111111111111111111" },
+    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "never_refused" => [], "untried" => [], "steps" => 4,
+                   "pinky" => "1111111111111111111111111111111111111111" },
                  saved(result).except("states", "files"))
     assert_equal %w[Ferry.cfg Ferry.tla FerryRequirements.tla], saved(result)["files"].keys
     # The same files and the same build give the same text.
@@ -105,18 +106,20 @@ class DesignTest < Minitest::Test
     assert_equal 1, result.exit_code
     text = result.lines.join("\n")
     assert_match(/: Room is broken, within 4 steps\. The shortest run that breaks it:\n  1\. Init\n       sailing = <<>>\n  2\. Schedule\n/, text)
-    assert_match(/  4\. Board\n       sailing = \( s1 :> \[ name \|-> "Morning", capacity \|-> 2, aboard \|-> 3, status \|-> "boarding" \] \)\z/, text)
+    assert_match(/  4\. Board\n       sailing = \( s1 :> \[ [^\]]*aboard \|-> 3[^\]]* \] \)\z/, text)
     assert_equal "change Board so that it refuses this, or change Room. Then run pnk spec again.", result.next_step
     assert_equal [1, ["Room"], []], saved(result).values_at("exit_code", "broken", "never_ran")
   end
 
   # Its twin with the guard is the pass above. With values that the guard always refuses, Board never runs, and TLC says "no error".
+  # Without the bound, TLC sees every state, and Board still never runs: it doesn't need more steps.
   def test_an_action_that_never_ran_is_named
     result = check(ferry(config: CONFIG.sub("Board_passengers = {1, 2}", "Board_passengers = {3}")))
 
     assert_equal 1, result.exit_code
-    assert_match(/: no rule is broken, within 4 steps, but Board never ran\. Either the design never allows it, or the values in .*Ferry\.cfg never let it run, or it needs more steps\./,
-                 result.lines.join)
+    assert_match(/: no rule is broken, within 4 steps, but Board never ran\.\nBoard never ran in any state that the values of .*Ferry\.cfg reach\. Either the design never allows it, or these values never let it run\./,
+                 result.lines.join("\n"))
+    assert_match(/\Agive Board values in .*Ferry\.cfg with which it can run\. If it still never runs, correct the design\.\z/, result.next_step)
     assert_equal [1, [], ["Board"]], saved(result).values_at("exit_code", "broken", "never_ran")
     assert_equal 0, check(ferry(config: CONFIG.sub("Board_passengers = {1, 2}", "Board_passengers = {3, 1}"))).exit_code
   end

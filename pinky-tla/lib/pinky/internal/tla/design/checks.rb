@@ -1,0 +1,395 @@
+# frozen_string_literal: true
+
+module Pinky
+  module Internal
+    module TLA
+      class Design
+        # What pnk spec checks beside the rules, written as a module that EXTENDS the spec, for TLC to check in the same run (RFC 0016,
+        # "A call and a step", "Checking a spec" and "Flows"):
+        #
+        # - **Each call, part by part.** From every state that TLC reaches, every call of each branch of Operations and Environment: as soon
+        #   as a part of a flow is allowed, its _ensures holds of the state after it, and so do the rules of the spec's own file that read
+        #   that state. Then the _ensures of the operation or the flow itself, for every call that is accepted, also one that changes nothing.
+        #   A state between two parts is nobody's to see, so the requirements aren't checked there.
+        # - **Each condition with a label that refuses a call.** A probe says whether the conditions before it held and it didn't, for some
+        #   call from some state. TLC's coverage says which probes were ever true.
+        # - **The ASSUMEs of the specs that this one uses,** with the values given here. TLC checks only those of the spec that it runs and of
+        #   what it EXTENDS.
+        #
+        # With a bound on steps, a call is only tried where one more step is within the bound.
+        class Checks
+          # A condition with a label, where it is written.
+          Condition = Data.define(:label, :definition, :unit, :line) do
+            # @implements Condition
+
+            def to_s = "#{unit}.tla:#{line}: #{label}, in #{definition}"
+          end
+
+          # What an invariant of the checks says: a call of `action` keeps `check`, after `part` when it is a part of a flow.
+          Call = Data.define(:action, :check, :part)
+
+          # A definition, the module where it is written, and how the spec sees that module.
+          Found = Data.define(:definition, :unit, :scope)
+
+          # What the checks module brings besides the spec's own names.
+          STANDARD = %w[Int Nat Len Append Head Tail SubSeq Seq Cardinality IsFiniteSet Print PrintT Assert JavaTime TLCGet TLCSet Permutations SortSeq
+                        RandomElement Any ToString TLCEval Blank Sum Count NotCompared NotFollowed BOOLEAN STRING TRUE FALSE].freeze
+          # TLC's coverage of an expression: line 8, col 26 to line 8, col 29 of module Pinky_Ferry: 2
+          COVERED = /\A\s*\|*line (\d+), col (\d+) to line \d+, col \d+ of module (\w+): (\d+)\z/
+          COVERAGE_STARTS = 2201
+          # Assumption line 7, col 8 to line 7, col 40 of module Pinky_Ferry is false.
+          FALSE_ASSUMPTION = /Assumption line (\d+), col \d+ to line \d+, col \d+ of module (\w+) is false/
+          private_constant :STANDARD, :COVERED, :COVERAGE_STARTS, :FALSE_ASSUMPTION
+
+          attr_reader :name
+
+          # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil.
+          def initialize(spec, rules:, bound:)
+            @spec = spec
+            @root = spec.root
+            @rules = rules
+            @bound = bound
+            taken = spec.modules.values.flat_map { |unit| [*unit.definitions.map(&:name), *unit.constants.keys, *unit.variables.keys, *unit.instances.filter_map(&:name)] }
+            @prefix = (0..).lazy.map { |n| n.zero? ? "Pinky_" : "Pinky#{n}_" }.find { |prefix| taken.none? { |one| one.start_with?(prefix) } && !spec.modules.key?("#{prefix}#{@root.name}") }
+            @name = "#{@prefix}#{@root.name}"
+            @printer = Printer.new(taken + STANDARD)
+            @lines = ["---- MODULE #{@name} ----", "\\* What pnk spec checks beside the rules of #{@root.name}. Pinky writes it for each run.", "EXTENDS #{@root.name}, TLC"]
+            @count = 0
+            @calls = {}
+            @probes = [] # Each probe's name, and its condition.
+            @assumed = {} # The line of each ASSUME here, with the module and the line where it is written.
+            @refusals = {}
+            @reads = {}
+            build
+          end
+
+          # The text of the module.
+          def text = "#{@lines.join("\n")}\n====\n"
+
+          # The invariants to list in the .cfg, in the order in which they are to be checked.
+          def invariants = [*@calls.keys, *(@probes.any? ? ["#{@prefix}refusals"] : [])]
+
+          # What the invariant `name` checks, or nil when it isn't one of these.
+          def call(name) = @calls[name]
+
+          # Each condition that no call ever refused, by TLC's last coverage, in the order of the spec.
+          def never_refused(messages)
+            last = messages.all.rindex { |message| message.code == COVERAGE_STARTS } or return []
+            seen = messages.all.drop(last).filter_map { |message| message.text.match(COVERED) }
+                           .select { |found| found[3] == @name && found[4].to_i.positive? }.to_set { |found| [found[1].to_i, found[2].to_i] }
+            refused = @probes.select { |probe| seen.include?(probe.last) }.map(&:first).to_set
+            @probes.map(&:first).uniq.reject { |condition| refused.include?(condition) }
+          end
+
+          # The module and the line of the ASSUME that TLC found false here, or nil.
+          def false_assumption(said)
+            found = said.match(FALSE_ASSUMPTION) or return
+            @assumed[found[1].to_i] if found[2] == @name
+          end
+
+          private
+
+          def build
+            assumptions
+            branches = %w[Operations Environment].flat_map { |name| @root.definitions.find { |one| one.name == name }&.then { |one| flat(one.body, "\\/") } || [] }
+            branches.each { |branch| check_branch(branch) }
+            refusals_line
+          end
+
+          def fresh(what) = "#{@prefix}#{what}_#{@count += 1}"
+          def add(text) = @lines.concat(text.split("\n"))
+          def guard = @bound ? "TLCGet(\"level\") < #{@bound} => " : ""
+
+          def write(expression, scope, locals)
+            @printer.write(expression, scope, locals)
+          rescue Printer::Unwritten => e
+            raise NoAnswer.new("Pinky can't write the checks of #{@root.name}.tla: it can't write #{e.message} again.", "tell Pinky's maintainers, with the spec.")
+          end
+
+          # The ASSUMEs of every module that the spec uses through INSTANCE, directly or not, as the spec sees them.
+          def assumptions
+            visit = lambda do |unit, scope, checked|
+              unit.assumptions.each { |assumption| assume(unit, scope, assumption) } unless checked
+              unit.extends.filter_map { |name| @spec.modules[name] }.each { |other| visit.(other, scope, checked) }
+              unit.instances.each do |instance|
+                other = @spec.modules[instance.of] or next
+                visit.(other, Printer::Scope.new(prefix: instance.name ? "#{scope.prefix}#{instance.name}!" : scope.prefix, with: instance.with, outer: scope), false)
+              end
+            end
+            visit.(@root, Printer::ROOT, true)
+          end
+
+          def assume(unit, scope, assumption)
+            @assumed[@lines.size + 1] = [unit.name, assumption.line]
+            add("ASSUME #{write(assumption.body, scope, {})}")
+          end
+
+          def flat(expression, operator) = expression.form == :operator && expression.value == operator ? expression.parts.flat_map { |part| flat(part, operator) } : [expression]
+
+          # A branch is \E … : Action(…), with LETs between. One that calls no action has nothing to check here.
+          def check_branch(branch)
+            inner = branch
+            inner = inner.parts.last || inner while %i[exists let].include?(inner.form)
+            return unless inner.form == :call
+
+            found = resolve(inner.value.to_s, @root, Printer::ROOT) or return
+            refusals(found).each do |helper, condition|
+              name = fresh("refusal")
+              add("#{name} == #{around(branch, :exists, {}) { |locals| "#{helper}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              @probes << [condition, name]
+            end
+            parts(branch, inner, found)
+            ensures(branch, inner, found)
+          end
+
+          # The branch with \A or \E for each of its names, and the text of the block in the place of the action.
+          def around(expression, quantifier, locals, &inner)
+            case expression.form
+            when :exists
+              name, with = @printer.bind(expression.value.to_s, locals)
+              "#{quantifier == :all ? "\\A" : "\\E"} #{name} \\in #{write(expression.parts.fetch(0), Printer::ROOT, locals)} : #{around(expression.parts.fetch(1), quantifier, with, &inner)}"
+            when :let then lets([expression], Printer::ROOT, locals) { |with| around(expression.parts.fetch(0), quantifier, with, &inner) }
+            else "(#{yield locals})"
+            end
+          end
+
+          def arguments(call, scope, locals) = call.parts.map { |part| write(part, scope, locals) }.join(", ")
+
+          # LET … IN, with the text of the block inside.
+          def lets(found, scope, locals)
+            inner = locals
+            written = found.flat_map(&:definitions).map do |definition|
+              name, inner = @printer.bind(definition.name, inner)
+              parameters = inner
+              names = definition.parameters.map { |parameter| @printer.bind(parameter, parameters).tap { |_, with| parameters = with }.first }
+              "#{name}#{"(#{names.join(", ")})" unless names.empty?} == #{write(definition.body, scope, parameters)}"
+            end
+            return yield(locals) if written.empty?
+
+            "LET #{written.join("\n      ")}\n  IN #{yield inner}"
+          end
+
+          # A definition of this module with the parameters of `found`: its LETs, and the text of the block inside them.
+          def helper(found, &inner)
+            locals = {}
+            names = found.definition.parameters.map { |parameter| @printer.bind(parameter, locals).tap { |_, with| locals = with }.first }
+            name = fresh("at")
+            lets, = split(found.definition.body)
+            add("#{name}#{"(#{names.join(", ")})" unless names.empty?} ==\n  #{lets(lets, found.scope, locals, &inner)}")
+            name
+          end
+
+          # The LETs around a body, and the parts of its /\.
+          def split(body)
+            lets = [] #: Array[Spec::Expression] # escape: Steep has to be told what an empty list is for.
+            while body.form == :let
+              lets << body
+              body = body.parts.fetch(0)
+            end
+            [lets, flat(body, "/\\")]
+          end
+
+          def conditions(atoms, found, locals) = atoms.reject { |atom| step?(atom, found) }.map { |atom| "(#{write(atom, found.scope, locals)})" }
+          def all_of(texts) = texts.empty? ? "TRUE" : texts.join(" /\\ ")
+
+          # For each condition with a label in `found`, directly or in a definition that it calls: a definition that is true when the conditions
+          # before it hold and it doesn't, and the condition.
+          def refusals(found)
+            @refusals[[found.unit.name, found.definition.name, found.scope.prefix]] ||= begin
+              _, atoms = split(found.definition.body)
+              atoms.each_with_index.flat_map do |atom, at|
+                if atom.form == :label
+                  [[helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "~(#{write(atom.parts.fetch(0), found.scope, locals)})"]) },
+                    Condition.new(label: atom.value.to_s, definition: found.definition.name, unit: found.unit.name, line: atom.line)]]
+                elsif atom.form == :call && (callee = called(atom, found))
+                  refusals(callee).map do |inner, condition|
+                    [helper(found) { |locals| all_of([*conditions(atoms.first(at), found, locals), "#{inner}(#{arguments(atom, found.scope, locals)})"]) }, condition]
+                  end
+                else []
+                end
+              end
+            end
+          end
+
+          # The definition that a call in `found` means, unless it is one of its LETs.
+          def called(call, found)
+            local = split(found.definition.body).first.flat_map(&:definitions).any? { |one| one.name == call.value }
+            resolve(call.value.to_s, found.unit, found.scope) unless local
+          end
+
+          # Each part of a flow, X_allowed(before, …) with X_after: when it is allowed, its X_ensures holds of the state after it, and so do the
+          # rules of the spec's own file that read that state.
+          def parts(branch, inner, found)
+            _, atoms = split(found.definition.body)
+            states = @root.variables.keys.to_h { |variable| [variable, nil] }
+            atoms.each_with_index do |atom, at|
+              next unless atom.form == :call && atom.value.to_s.end_with?("_allowed") && called(atom, found)
+
+              base = atom.value.to_s.delete_suffix("_allowed")
+              after = resolve("#{base}_after", found.unit, found.scope) or next
+              before = atom.parts.first or next
+              variable = variable_of(before, found)
+              after_call = made(:call, "#{base}_after", atom.parts, atom.line)
+              if (ensures = resolve("#{base}_ensures", found.unit, found.scope))
+                check_ensures_arity(ensures, after, atom)
+                part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: "#{base}_ensures", part: base)) do |locals|
+                  write(made(:call, "#{base}_ensures", [before, after_call, *atom.parts.drop(1)], atom.line), found.scope, locals)
+                end
+              end
+              states[variable] = after_call
+              @rules.each do |rule|
+                read = reads(rule)
+                next unless read.include?(variable) && read.all? { |one| one == variable || states[one].nil? }
+
+                part_check(branch, inner, found, atoms.first(at + 1), Call.new(action: inner.value.to_s, check: rule, part: base)) do |locals|
+                  "#{state_instance}(#{states.map { |name, state| state ? write(state, found.scope, locals) : name }.join(", ")})!#{rule}"
+                end
+              end
+            end
+          end
+
+          def part_check(branch, inner, found, atoms, call)
+            at = helper(found) { |locals| "(#{all_of(conditions(atoms, found, locals))}) => (#{yield locals})" }
+            name = fresh("call")
+            add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+            @calls[name] = call
+          end
+
+          def check_ensures_arity(ensures, after, atom)
+            return if ensures.definition.parameters.size == atom.parts.size + 1 && after.definition.parameters.size == atom.parts.size
+
+            raise NoAnswer.new("#{ensures.unit.name}.tla:#{ensures.definition.line}: #{ensures.definition.name} doesn't take the state before, the state after and the values " \
+                               "of #{atom.value}, so Pinky can't check it on each part of a flow.",
+                               "give it the parameters of #{atom.value}, with the state after as the second one.")
+          end
+
+          # The variable of the spec whose state a part starts from: a variable, or a LET that is the state after an earlier part.
+          def variable_of(before, found)
+            if before.form == :variable
+              written = write(before, found.scope, {})
+              return written if @root.variables.key?(written)
+            elsif before.form == :call
+              lets, = split(found.definition.body)
+              let = lets.flat_map(&:definitions).find { |one| one.name == before.value && one.parameters.empty? }
+              return variable_of(let.body.parts.first || let.body, found) if let && let.body.form == :call
+            end
+            raise NoAnswer.new("#{found.unit.name}.tla:#{before.line}: Pinky can't tell which variable the part that starts from here changes.",
+                               "give it a variable, or a LET that is the state after an earlier part, as pnk export tla writes it.")
+          end
+
+          # The spec's own module with other states in the place of its variables.
+          def state_instance
+            @state_instance ||= "#{@prefix}state".tap do |name|
+              names = @root.variables.keys.map { |variable| "#{@prefix}#{variable}" }
+              add("#{name}(#{names.join(", ")}) == INSTANCE #{@root.name} WITH #{@root.variables.keys.zip(names).map { |one, other| "#{one} <- #{other}" }.join(", ")}")
+            end
+          end
+
+          # Its own X_ensures, for every call that is accepted: also one that changes nothing, which no step shows.
+          def ensures(branch, inner, found)
+            action = inner.value.to_s
+            ensures = resolve("#{action}_ensures", @root, Printer::ROOT) or return
+            states = states(ensures, inner.parts.size, found)
+            name = fresh("call")
+            add("#{name} == #{guard}#{around(branch, :all, {}) do |locals|
+              given = [*states, *inner.parts.map { |part| write(part, Printer::ROOT, locals) }]
+              "~ENABLED ((#{write(inner, Printer::ROOT, locals)}) /\\ ~#{action}_ensures(#{given.join(", ")}))"
+            end}")
+            @calls[name] = Call.new(action:, check: "#{action}_ensures", part: nil)
+          end
+
+          # The states that an X_ensures takes before the values of X: the one before and the one after of each variable that X changes,
+          # by their names, such as sailing_before and sailing_after. Or the one variable that X changes, as before and after.
+          def states(ensures, given, found)
+            names = ensures.definition.parameters.first([ensures.definition.parameters.size - given, 0].max)
+            pairs = names.each_slice(2).map { |pair| pair.map { |one| one[/\A(\w+)_(?:before|after)\z/, 1] } }
+            if names.size.even? && names.any? && pairs.all? { |one, other| one && one == other && ensures.unit.variables.key?(one) } &&
+               names.each_slice(2).all? { |one, other| one.end_with?("_before") && other.to_s.end_with?("_after") }
+              return pairs.flat_map { |variable, _| @printer.declared(variable.to_s, ensures.scope).then { |written| [written, "(#{written})'"] } }
+            end
+
+            changed = changed(found.definition, found.unit, found.scope, Set.new)
+            return [changed.first, "(#{changed.first})'"] if names.size == 2 && changed.one?
+
+            raise NoAnswer.new("#{ensures.unit.name}.tla:#{ensures.definition.line}: Pinky can't tell which states #{ensures.definition.name} is about.",
+                               "give it the state before and the state after of the variable that the action changes, then its values, as pnk export tla writes it.")
+          end
+
+          # The variables that a definition gives a next value, as the spec names them.
+          def changed(definition, unit, scope, seen)
+            return [] unless seen.add?(definition)
+
+            nodes(definition.body).flat_map do |node|
+              if node.form == :primed then [@printer.declared(node.value.to_s, scope)]
+              elsif node.form == :call && (callee = resolve(node.value.to_s, unit, scope)) then changed(callee.definition, callee.unit, callee.scope, seen)
+              else []
+              end
+            end.uniq
+          end
+
+          # Whether an expression says something of the next state, also in a definition that it calls.
+          def step?(expression, found) = nodes(expression).any? do |node|
+            %i[primed unchanged].include?(node.form) || (node.form == :call && (callee = called(node, found)) && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?)
+          end
+
+          # The variables of the spec that a rule reads, directly or in what it calls.
+          def reads(rule)
+            @reads[rule] ||= resolve(rule, @root, Printer::ROOT).then { |found| found ? read(found.definition, found.unit, found.scope, Set.new) : [] }
+          end
+
+          def read(definition, unit, scope, seen)
+            return [] unless seen.add?(definition)
+
+            nodes(definition.body).flat_map do |node|
+              if node.form == :variable then [@printer.declared(node.value.to_s, scope)]
+              elsif node.form == :call && (callee = resolve(node.value.to_s, unit, scope)) then read(callee.definition, callee.unit, callee.scope, seen)
+              else []
+              end
+            end.uniq
+          end
+
+          def nodes(expression) = [expression, *[*expression.parts, *expression.definitions.map(&:body)].flat_map { |one| nodes(one) }]
+
+          # The definition that a name means in a module, through an INSTANCE with a name, or in what it EXTENDS or uses without one.
+          def resolve(name, unit, scope)
+            first, rest = name.split("!", 2)
+            seen(unit, scope).each do |other, within|
+              if rest
+                instance = other.instances.find { |one| one.name == first } or next
+                used = @spec.modules[instance.of] or next
+                return resolve(rest.to_s, used, Printer::Scope.new(prefix: "#{within.prefix}#{first}!", with: instance.with, outer: within))
+              end
+              own = other.definitions.find { |one| one.name == name } and return Found.new(definition: own, unit: other, scope: within)
+            end
+            nil
+          end
+
+          # A module with those whose names it sees without a prefix, each with how the spec sees its expressions.
+          def seen(unit, scope)
+            extended = unit.extends.filter_map { |name| @spec.modules[name] }.flat_map { |other| seen(other, scope) }
+            used = unit.instances.reject(&:name).flat_map do |instance|
+              other = @spec.modules[instance.of]
+              other ? seen(other, Printer::Scope.new(prefix: scope.prefix, with: instance.with, outer: scope)) : []
+            end
+            [[unit, scope], *extended, *used]
+          end
+
+          def made(form, value, parts, line) = Spec::Expression.new(form:, value:, parts:, definitions: [], line:)
+
+          # One invariant for all the probes: each line says "TRUE" only when its probe held, and TLC's coverage counts it.
+          def refusals_line
+            return if @probes.empty?
+
+            add("#{@prefix}refusals ==\n  #{guard}(")
+            @probes.map! do |condition, probe|
+              line = "    /\\ (#{probe} => TRUE)"
+              add(line)
+              [condition, [@lines.size, line.index("TRUE").to_i + 1]]
+            end
+            add("  )")
+          end
+        end
+      end
+    end
+  end
+end

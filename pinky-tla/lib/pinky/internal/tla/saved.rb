@@ -27,11 +27,11 @@ module Pinky
 
         # The text to save: the same files and the same build give the same text, with no time, no path and no machine. `files` are
         # the paths of what the result depends on, all in the spec's folder.
-        def self.text(spec, exit_code:, broken:, never_ran:, steps:, states:, files:, revision:)
+        def self.text(spec, exit_code:, broken:, never_ran:, steps:, states:, files:, revision:, never_refused: [], untried: [])
           folder = File.dirname(spec)
           hashes = files.map { |file| File.basename(file) }.uniq.sort.to_h { |name| [name, Digest::SHA256.file(File.join(folder, name)).hexdigest] }
-          saved = { format: FORMAT, spec: File.basename(spec, ".tla"), exit_code:, broken: broken.sort, never_ran: never_ran.sort, steps:, states:,
-                    pinky: revision, files: hashes }
+          saved = { format: FORMAT, spec: File.basename(spec, ".tla"), exit_code:, broken: broken.sort, never_ran: never_ran.sort, never_refused:, untried: untried.sort,
+                    steps:, states:, pinky: revision, files: hashes }
           "#{JSON.pretty_generate(saved)}\n"
         end
 
@@ -90,12 +90,13 @@ module Pinky
           files.find { |name, hash| !File.file?(File.join(folder, name)) || Digest::SHA256.file(File.join(folder, name)).hexdigest != hash }&.first
         end
 
-        # What the file says, when it has every part that this version writes, each of the right kind.
+        # What the file says, when it has every part that this version writes, each of the right kind. `never_refused` has each condition that no call
+        # ever refused, and `untried` each limit that the .cfg made smaller: neither makes it fail.
         def self.read(file)
           saved = JSON.parse(File.read(file, encoding: "UTF-8"))
           return unless saved.is_a?(Hash) && saved["format"] == FORMAT && saved["spec"].is_a?(String) && [0, 1].include?(saved["exit_code"])
           return unless saved["files"].is_a?(Hash) && saved["files"].any? && saved["files"].all? { |name, hash| plain?(name) && hash.is_a?(String) }
-          return unless [saved["broken"], saved["never_ran"]].all? { |names| names.is_a?(Array) && names.all?(String) }
+          return unless [saved["broken"], saved["never_ran"], saved["never_refused"], saved["untried"]].all? { |names| names.is_a?(Array) && names.all?(String) }
           return unless saved["pinky"].nil? || saved["pinky"].is_a?(String)
 
           saved

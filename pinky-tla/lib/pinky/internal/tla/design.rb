@@ -1,24 +1,27 @@
 # frozen_string_literal: true
 
 require_relative "design/allowed"
+require_relative "design/printer"
+require_relative "design/checks"
 require_relative "design/runs"
 
 module Pinky
   module Internal
     module TLA
       # pnk spec: checks the behaviour of a spec against its requirements, before any code (RFC 0016, "Checking a spec"). It reads
-      # the spec with SANY, refuses what would make TLC check something else than the spec, runs TLC, and names each action that
-      # never ran. A rule about "eventually" is checked again in a run without the bound on steps.
+      # the spec with SANY, refuses what would make TLC check something else than the spec, and runs TLC. Besides the rules, TLC checks
+      # each call part by part, the ASSUMEs of the specs that this one uses, and which conditions refuse a call (Checks). Pinky names each
+      # action that never ran, each condition that never refused and each limit that was never tried. A rule about "eventually" is
+      # checked again in a run without the bound on steps, and so is an action that never ran, to tell whether it needs more steps.
       #
       #   TLA::Design.new(java, modules).check("spec/Crossings.tla") # => a Design::Result, or raises NoAnswer
-      #
-      # Not yet (#180): the checks on each call, part by part, the conditions that never refused, the limits that were never tried, and
-      # the ASSUMEs of the specs that this one uses.
       class Design
         # Pinky's own module, with Blank, Sum, Count, NotCompared and NotFollowed.
         LIBRARY = File.expand_path("../../../../libexec/pinky", __dir__.to_s)
-        # In seconds, for each run of TLC.
+        # In seconds, for each run of TLC. The run that tells whether an action needs more steps gets less: without the bound, its states may
+        # never end.
         TIMEOUT = 600
+        MORE_STEPS_TIMEOUT = 60
         # TLC counts a character above U+FFFF as two, and Ruby as one. A .cfg can't hold what SANY can't hand over either.
         WIDE = /[^\u0000-\uFFFF]/
         UNHELD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
@@ -33,12 +36,13 @@ module Pinky
         Facts = Data.define(:steps, :states, :files, :revision)
 
         # `modules` are those of the app's code, which a spec connects to (TLA::Connection).
-        def initialize(java, modules, timeout: TIMEOUT, revision: Build.revision)
+        def initialize(java, modules, timeout: TIMEOUT, more_steps_timeout: MORE_STEPS_TIMEOUT, revision: Build.revision)
           tools = Tools.new(java, library: LIBRARY)
           @reader = Reader.new(java, sany: SANY.new(java, tools:))
           @tlc = TLC.new(java, tools:)
           @modules = modules
           @timeout = timeout
+          @more_steps_timeout = more_steps_timeout
           @revision = revision
         end
 
@@ -66,13 +70,17 @@ module Pinky
           within = steps ? ", within #{Search::Result.counted(steps, "step")}" : ""
           # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles.
           eventually = steps ? allowed.eventually : Array.new
-          bounded = run(config, eventually.any? ? allowed.without(eventually) : nil) { |file| @tlc.check(spec, config: file, timeout: @timeout, coverage: true) }
+          checks = Checks.new(read, rules: allowed.own_rules, bound: steps)
+          bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, without: eventually)) do |file, settings|
+            @tlc.check(file, config: settings, timeout: @timeout, coverage: true)
+          end
           states = TLC.states(bounded.messages)
           saved = Facts.new(steps:, states:, files:, revision: @revision)
-          return broken(spec, bounded, runs, within, saved) unless bounded.pass?
+          return broken(spec, bounded, runs, checks, within, saved) unless bounded.pass?
 
+          notes = [*checks.never_refused(bounded.messages), *allowed.untried]
           never = runs.never_ran(bounded.messages)
-          return never_ran(spec, config, never, within, saved) if never.any?
+          return never_ran(spec, config, read, allowed, never, within, notes, saved) if never.any?
 
           if eventually.any?
             unbounded = without_bound(spec, config, allowed, eventually)
@@ -80,8 +88,45 @@ module Pinky
           end
 
           seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any?}."
-          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *uncounted]
-          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved))
+          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *noted(config, notes), *uncounted]
+          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved, notes))
+        end
+
+        # TLC checks the module of the checks, beside copies of the spec's files, with this text as its .cfg. What it says of them is said
+        # of the spec.
+        def with_checks(spec, config, files, checks, settings)
+          Dir.mktmpdir("pinky-spec") do |scratch|
+            files.each { |file| FileUtils.cp(file, File.join(scratch, File.basename(file))) if file.end_with?(".tla") }
+            module_file = File.join(scratch, "#{checks.name}.tla")
+            File.write(module_file, checks.text)
+            config_file = File.join(scratch, File.basename(config))
+            File.write(config_file, settings)
+            begin
+              yield module_file, config_file
+            rescue NoAnswer => e
+              raise assumed(spec, config, checks, e) || NoAnswer.new(*e.message.gsub(module_file, spec).gsub("#{scratch}/", "#{File.dirname(spec)}/").split("\nNext: ", 2))
+            end
+          end
+        end
+
+        # A false ASSUME of a spec that this one uses, by its own place.
+        def assumed(spec, config, checks, error)
+          unit, line = checks.false_assumption(error.message)
+          return unless unit
+
+          file = File.join(File.dirname(spec), "#{unit}.tla")
+          NoAnswer.new("#{file}:#{line}: this ASSUME is false with the values that #{config} gives. TLC checks only the ASSUMEs of the spec that it runs, " \
+                       "so Pinky checks those of the specs that #{spec} uses.",
+                       "correct the values in #{config}, or that ASSUME.")
+        end
+
+        # What isn't wrong and wasn't checked either: the conditions that never refused, and the limits that were never tried.
+        def noted(config, notes)
+          conditions, limits = notes.partition { |note| note.is_a?(Checks::Condition) }
+          folder = File.dirname(config)
+          [*(["No call was ever refused by these conditions. Either the design never lets them refuse, or the values in #{config} never go past them:",
+              *conditions.map { |one| "  #{File.join(folder, one.to_s)}" }] if conditions.any?),
+           *(["These limits were never tried, since #{config} gives them smaller numbers:", *limits.map { |one| "  #{one}." }] if limits.any?)]
         end
 
         # TLC runs with the .cfg, or with this text in its place.
@@ -109,8 +154,11 @@ module Pinky
                      saved: save(spec, 1, eventually, [], saved))
         end
 
-        def broken(spec, result, runs, within, saved)
+        def broken(spec, result, runs, checks, within, saved)
           rule = broken_rule(result)
+          call = checks.call(rule)
+          return broken_call(spec, result, runs, call, within, saved) if call
+
           said = result.broken == :deadlock ? "the app can stop#{within}, and the .cfg doesn't say CHECK_DEADLOCK FALSE. The shortest run to there:" : "#{rule} is broken#{within}. The shortest run that breaks it:"
           lines = ["#{spec}: #{said}", *runs.run(result.messages)]
           last = lines.reverse.lazy.filter_map { |line| line[/\A  \d+\. (\S+)\z/, 1] }.first
@@ -118,12 +166,52 @@ module Pinky
           Result.new(exit_code: 1, lines:, next_step: "#{change}. Then run pnk spec again.", saved: save(spec, 1, [rule], [], saved))
         end
 
-        def never_ran(spec, config, never, within, saved)
-          names = never.join(", ")
-          lines = ["#{spec}: no rule is broken#{within}, but #{names} never ran. Either the design never allows #{never.one? ? "it" : "them"}, " \
-                   "or the values in #{config} never let #{never.one? ? "it" : "them"} run, or #{never.one? ? "it needs" : "they need"} more steps."]
-          Result.new(exit_code: 1, lines:, next_step: "give #{names} values in #{config} with which #{never.one? ? "it" : "each"} can run, or more steps. If #{never.one? ? "it" : "one"} still never runs, correct the design.",
-                     saved: save(spec, 1, [], never, saved))
+        # A call that breaks an _ensures, or a rule of the spec between two parts of a flow, from the last state of the run.
+        def broken_call(spec, result, runs, call, within, saved)
+          where = call.part ? " after its part #{call.part}" : ""
+          lines = ["#{spec}: a call of #{call.action} breaks #{call.check}#{where}#{within}. The shortest run to the state where that call is made:", *runs.run(result.messages)]
+          Result.new(exit_code: 1, lines:, next_step: "change #{call.action} so that it refuses that call, or change #{call.check}. Then run pnk spec again.",
+                     saved: save(spec, 1, [call.check], [], saved))
+        end
+
+        # With a bound, TLC runs again without it, for a short time: an action that runs then needs more steps. One that doesn't, when TLC
+        # saw every state, never runs with these values.
+        def never_ran(spec, config, read, allowed, never, within, notes, saved)
+          more, none = allowed.bound ? more_steps(spec, config, read, allowed, never) : [[], never]
+          others = Runs.new(read).environment & never
+          lines = ["#{spec}: no rule is broken#{within}, but #{never.join(", ")} never ran."]
+          lines << "#{more.join(", ")} ran only in longer runs: #{more.one? ? "it needs" : "they need"} more steps." if more&.any?
+          if none&.any?
+            lines << "#{none.join(", ")} never ran in any state that the values of #{config} reach. Either the design never allows #{none.one? ? "it" : "them"}, " \
+                     "or these values never let #{none.one? ? "it" : "them"} run."
+          end
+          unless more && none
+            lines << "Either the design never allows #{never.one? ? "it" : "them"}, or the values in #{config} never let #{never.one? ? "it" : "them"} run, or #{never.one? ? "it needs" : "they need"} more steps. " \
+                     "Without the bound, TLC had no answer within #{@more_steps_timeout} s, so Pinky can't tell which."
+          end
+          if others.any?
+            lines << "#{others.join(", ")} #{others.one? ? "is a call" : "are calls"} of another module. This spec tries only a few values for those, " \
+                     "so #{others.one? ? "it" : "they"} may run in that module's own spec."
+          end
+          Result.new(exit_code: 1, lines: [*lines, *noted(config, notes)], next_step: never_ran_next(config, allowed, never, more, none), saved: save(spec, 1, [], never, saved, notes))
+        end
+
+        def never_ran_next(config, allowed, never, more, none)
+          return "raise the bound in #{allowed.constraint}, so that #{more.join(", ")} can run. Then run pnk spec again." if more && none&.empty?
+
+          names = (none || never).join(", ")
+          "give #{names} values in #{config} with which #{(none || never).one? ? "it" : "each"} can run#{", or more steps" unless none}. If #{(none || never).one? ? "it" : "one"} still never runs, correct the design."
+        end
+
+        # Those that ran without the bound, and those that didn't. Nil for both when TLC had no answer in time.
+        def more_steps(spec, config, read, allowed, never)
+          result = run(config, allowed.unbounded([])) { |file| @tlc.check(spec, config: file, timeout: @more_steps_timeout, coverage: true) }
+          return [nil, nil] unless result.pass?
+
+          still = Runs.new(read).never_ran(result.messages)
+          [never - still, never & still]
+        rescue NoAnswer
+          [nil, nil]
         end
 
         # Which rule TLC found broken, by its own words.
@@ -143,8 +231,10 @@ module Pinky
                              "give TLC fewer values to try in #{config}, so that it can see every state.")
         end
 
-        def save(spec, exit_code, broken, never_ran, facts)
-          Saved.text(spec, exit_code:, broken:, never_ran:, steps: facts.steps, states: facts.states, files: facts.files, revision: facts.revision)
+        def save(spec, exit_code, broken, never_ran, facts, notes = [])
+          conditions, limits = notes.partition { |note| note.is_a?(Checks::Condition) }
+          Saved.text(spec, exit_code:, broken:, never_ran:, never_refused: conditions.map(&:to_s), untried: limits.map(&:name),
+                           steps: facts.steps, states: facts.states, files: facts.files, revision: facts.revision)
         end
 
         # The rules that the .cfg of each spec lists, for those that this one uses.
