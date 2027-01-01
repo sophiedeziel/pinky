@@ -11,6 +11,10 @@ require_relative "support/levels"
 class LevelsInTimeTest < Minitest::Test
   include LevelsHelp
 
+  # In seconds, the limit for a twin that answers at once. A sample runs in a child process, and a fork answers in tens of
+  # milliseconds even on a busy machine, so only a twin that hangs comes near it.
+  TWIN_SECONDS = 10
+
   # Without its guard, the loop runs for as long as the input says: the proof must still end.
   def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
     mod = bank(exposes: %i[open deposit withdraw repeat])
@@ -152,7 +156,7 @@ class LevelsInTimeTest < Minitest::Test
       rescue rescued
         false
       end
-      assert_equal :proved, with_guard_seconds(0.2) { levels(notes(&quick)).rules.first.level }, rescued.name
+      assert_equal :proved, with_guard_seconds(TWIN_SECONDS) { levels(notes(&quick)).rules.first.level }, rescued.name
     end
   end
 
@@ -220,8 +224,9 @@ class LevelsInTimeTest < Minitest::Test
   # with SIGKILL, so the check goes on. The prover stops at the thread before the loop: a walk has no time limit. Its twin
   # answers false for revision 0 instead. In a process of its own, so that a check that hangs fails the test.
   def test_a_rule_that_retries_an_endless_loop_when_stopped_doesnt_hang_the_check
-    endless, twin = ["loop { }", "next n.revision.to_s != '0'"].map do |code|
-      Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", format(RETRIED, code)) do |input, output, running|
+    endless, twin = [[0.2, "loop { }"], [TWIN_SECONDS, "next n.revision.to_s != '0'"]].map do |seconds, code|
+      script = format(RETRIED, seconds, code)
+      Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", script) do |input, output, running|
         input.close
         said = Thread.new { output.read }
         Process.kill(:KILL, running.pid) unless running.join(120)
@@ -239,7 +244,7 @@ class LevelsInTimeTest < Minitest::Test
     include LevelsHelp
     vacuity = Pinky::Internal::Proof::Vacuity
     vacuity.send(:remove_const, :GUARD_SECONDS)
-    vacuity.const_set(:GUARD_SECONDS, 0.2)
+    vacuity.const_set(:GUARD_SECONDS, %s)
     rule = levels(notes do |n|
       if n.revision.to_s != "1"
         Thread.new { }.join
@@ -296,7 +301,7 @@ class LevelsInTimeTest < Minitest::Test
     end
 
     { "a memoized validator that rescues Exception" => validator, "a table filled one row at a time" => table }.each do |way, rule|
-      kept, twin = [true, false].map { |stopped| with_guard_seconds(0.2) { levels(notes(&rule.call(stopped))).rules.first } }
+      kept, twin = [true, false].map { |stopped| with_guard_seconds(stopped ? 0.2 : TWIN_SECONDS) { levels(notes(&rule.call(stopped))).rules.first } }
 
       assert_equal [:searched, false], [kept.level, kept.pass?], way
       assert_equal [:proved, true], [twin.level, twin.pass?], "#{way}, twin"
@@ -305,10 +310,10 @@ class LevelsInTimeTest < Minitest::Test
 
   # The same, when a guard that was stopped while Pinky asked whether it can refuse writes the cache that a rule reads.
   def test_a_rule_is_not_proved_by_what_a_stopped_guard_left_in_a_cache
-    kept, twin = [[1, true], [0, false]].map do |seconds, answer|
+    kept, twin = [[1, true, 0.3], [0, false, TWIN_SECONDS]].map do |seconds, answer, limit|
       cache = {}
       reader = notes { |n| cache.fetch(n.revision.to_s, true) }
-      found = with_guard_seconds(0.3) { Pinky::Internal::Proof.run(guard_writing(cache, seconds, answer), reader).levels }
+      found = with_guard_seconds(limit) { Pinky::Internal::Proof.run(guard_writing(cache, seconds, answer), reader).levels }
       found.rules.find { |rule| rule.on == reader.const_get(:Note) }
     end
 
