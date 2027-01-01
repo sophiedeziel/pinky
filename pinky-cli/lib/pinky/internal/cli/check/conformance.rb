@@ -55,7 +55,8 @@ module Pinky
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
             progress = TLA::Conformance::Progress.of(spec, (_ = App.modules), reader:, solver:, tries: TLA::Conformance::Tries.of(check.reached), level_of:,
                                                                         searched: levels.search.words, saved: TLA::Saved.of(spec))
-            new(mod, spec, progress)
+            # escape: pinky-cli names the types of pinky-tla by what it asks of them (_Progress), since an app may not have that library.
+            new(mod, spec, (_ = progress))
           rescue TLA::NoAnswer => e
             new(mod, spec, nil, e.message)
           end
@@ -111,7 +112,7 @@ module Pinky
           def item(progress, item)
             {
               group: item.group, name: item.name, meaning: item.meaning, status: item.status, level: item.level, broken: nil, tried: item.tried,
-              run: (Calls.data(item.run) if item.run), reason: item.reasons.join("\n").then { |text| text unless text.empty? }, notes: item.notes,
+              run: item.run&.then { |one| Calls.data(one) }, reason: item.reasons.join("\n").then { |text| text unless text.empty? }, notes: item.notes,
               next: (progress.next(item) unless item.done?), file: item.file, line: item.line
             }
           end
