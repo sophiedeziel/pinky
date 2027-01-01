@@ -130,7 +130,7 @@ report prints says that the report may be cut short.
 | A call [searched in part](#a-call-searched-in-part) | 0, when nothing else is wrong. The last lines count these calls. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
 | A module that doesn't do all that its spec asks for yet: a row that isn't done, something outside the spec, or a `pnk spec` result that isn't a pass | 0 when nothing else is wrong. With `--strict`, 1. |
-| A spec that can't be read or compared, a machine without Java, or a bundle without `pinky-tla`, for an app with a spec | 2, or 1 when there is a problem too |
+| A spec that can't be read or compared, a machine without Java or TLA+ Tools, or a bundle without `pinky-tla`, for an app with a spec | 2, or 1 when there is a problem too |
 
 **A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
 `exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
@@ -734,7 +734,7 @@ runs none of the app's calls. A person then corrects what isn't what they meant,
 | `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
 
 **What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It needs
-Java 11 or later only when it connects the spec to another one that is there: see below.
+Java 11 or later and TLA+ Tools 1.8.0 only when it connects the spec to another one that is there: see below.
 
 **Example,** in an app with a module `Crossings`:
 
@@ -814,7 +814,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - a bundle without `pinky-tla`, or a machine without Z3;
 - another module's spec that it would use and can't: one that TLA+ can't read, that lacks what this spec needs, or that
   has a form Pinky doesn't know. The message names that file, and the line when it knows it;
-- a machine without Java, when there is a spec to connect to;
+- a machine without Java or TLA+ Tools 1.8.0, when there is a spec to connect to;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
 
@@ -831,9 +831,13 @@ each state and each step.
 | Argument | What it is |
 |---|---|
 | `MODULE` | Optional. The module whose spec to check, such as `Crossings`, or `Harbour::Crossings` for `spec/Harbour_Crossings.tla`. Without it, every spec in `spec/` but the `…Requirements.tla` files. |
-| `--fetch-java` | Optional. Fetches Pinky's pinned Java first, when the machine has none. |
 
-**What it needs:** the gem `pinky-tla`, Java 11 or later, and beside each `spec/Crossings.tla` its `spec/Crossings.cfg`.
+**What it needs:** the gem `pinky-tla`, Java 11 or later, TLA+ Tools 1.8.0 (see
+[the installation guide](../tutorials/getting-started.md#before-you-start)), and beside each `spec/Crossings.tla` its
+`spec/Crossings.cfg`. `pnk` finds TLA+ Tools where `PINKY_TLA2TOOLS` says, or else in
+`~/.local/share/pinky/tla2tools-1.8.0/tla2tools.jar`, with `XDG_DATA_HOME` in place of `~/.local/share` when it is set.
+A missing file, or another file than the one Pinky supports, is exit code 2, and `Next:` gives the command that
+downloads it.
 The requirements go in `spec/CrossingsRequirements.tla`, which the spec uses with `INSTANCE CrossingsRequirements`.
 
 **Example,** on the spec that `pnk export tla Crossings::Sailing` wrote:
@@ -922,7 +926,7 @@ spec.
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
-- a machine without Java, and a run of TLC that has no answer.
+- a machine without Java or TLA+ Tools 1.8.0, and a run of TLC that has no answer.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 

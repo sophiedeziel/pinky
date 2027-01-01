@@ -20,6 +20,23 @@ You need four programs. Each command prints a version when the program is there:
 
 **You also need access to Pinky's repository** on GitHub, which is private for now. Bundler downloads Pinky from there.
 
+**An app with a TLA+ spec** (see [Work from a spec](../how-to/work-from-a-spec.md)) also needs Java and TLA+ Tools, for
+`pnk spec`, `pnk export tla`, and `pnk check` of that app. This lesson doesn't:
+
+| Program | Check it with | To install it |
+|---|---|---|
+| Java, 11 or later | `java -version` | `brew install --cask temurin@21`, `apt-get install openjdk-21-jre-headless`, or [adoptium.net](https://adoptium.net) |
+| TLA+ Tools 1.8.0 (TLC and SANY) | `ls ~/.local/share/pinky/tla2tools-1.8.0/tla2tools.jar` | the `curl` command below |
+
+TLA+ Tools is one file, with no installer. This command puts it where `pnk` looks:
+
+```bash
+curl --fail --location --create-dirs --output ~/.local/share/pinky/tla2tools-1.8.0/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+```
+
+When `XDG_DATA_HOME` is set, `pnk` looks in its folder instead of `~/.local/share`. To keep the file elsewhere, set
+`PINKY_TLA2TOOLS` to its full path. `pnk` checks that the file is the one Pinky supports before each run.
+
 If Z3 is missing, `pnk check`, which you run in step 1, prints this and stops with exit code 2:
 
 ```text
