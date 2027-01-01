@@ -165,7 +165,11 @@ module Pinky
               local = locals[expression.value.to_s]
               return truth(local.body, unit, locals) if local
 
-              own_call(expression, unit, []).fetch(0).then { |one| truth?(one) }
+              # A parameter says what it is given, as in Wrap(F) == F.
+              own_call(expression, unit, []).fetch(0).then do |one|
+                given = one.body.form == :parameter && parts[one.parameters.index(one.body.value.to_s) || parts.size]
+                given ? truth(given, unit, locals) : truth?(one)
+              end
             end
           end
 

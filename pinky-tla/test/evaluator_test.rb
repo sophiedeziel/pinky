@@ -92,7 +92,7 @@ class EvaluatorTest < Minitest::Test
 
   def test_what_is_left_out_on_purpose_is_named_and_has_no_value
     { "Compared" => /\ANotCompared: a list kept in a text\z/, "Followed" => /\ANotFollowed, .*: board\.rb:12\z/ }.each { |name, words| assert_unevaluated(words, name, true) }
-    { "Level" => /TLCGet/, "Always" => /\[\]\[…\]_v: it is about a whole run/, "Ends" => /<>/, "Weak" => /WF_v/, "Strong" => /SF_v/, "vars" => /a tuple of variables/,
+    { "Level" => /TLCGet/, "Always" => /\[\]\[…\]_v: it is about a whole run/, "Ends" => /<>/, "Leads" => /~>: it is about a whole run/, "Often" => /\[\]<>: it is/, "Settles" => /<>\[\]: it is/, "Weak" => /WF_v/, "Strong" => /SF_v/, "vars" => /a tuple of variables/,
       "Theirs" => /\AOther!UseRides_after, a definition of another spec\z/, "UsesUnknown" => /the constant Unknown/ }.each { |name, words| assert_unevaluated(words, name) }
   end
 
