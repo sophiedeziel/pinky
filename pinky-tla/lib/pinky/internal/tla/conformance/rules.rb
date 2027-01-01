@@ -51,7 +51,9 @@ module Pinky
           }.freeze
           private_constant :NOTES, :STEP_NOTES
 
-          def initialize(spec, modules, solver, steps)
+          # With `across` (Across), a rule about several aggregates is compared one step at a time by real calls. Without it, it is open.
+          def initialize(spec, modules, solver, steps, across: nil)
+            @across = across
             @spec = spec
             @root = spec.root
             @contents = Contents.of(spec)
@@ -87,7 +89,18 @@ module Pinky
             given = other_requirements unless @text.own?(@text.unit(definition), except: requirements)
             return row(item, :open, [given]) if given
 
-            item.uses.include?(:step_rule) ? ask(item, @form.read_steps(definition)) : compare(item, @form.read(definition))
+            item.uses.include?(:step_rule) ? ask(item, @form.read_steps(definition), definition) : compare(item, @form.read(definition))
+          rescue RuleForm::Unlisted => e
+            several(item, definition, e) || row(item, e.status, ["#{e.message} (#{e.unit}.tla:#{e.line})"])
+          end
+
+          # A rule that isn't about each record by itself, and reads more than one variable: with real calls, it is compared one step at a
+          # time (#182). Nil otherwise.
+          def several(item, definition, error)
+            across = @across or return
+            return if error.status == :not_built || Across.read(@text, definition).size < 2
+
+            item.uses.include?(:step_rule) ? across.step(item, definition) : across.state(item, definition)
           rescue RuleForm::Unlisted => e
             row(item, e.status, ["#{e.message} (#{e.unit}.tla:#{e.line})"])
           end
@@ -132,7 +145,7 @@ module Pinky
 
           # A record is changed by one operation at a time, except in a flow that changes it in two parts. A creation has nothing to keep: its record
           # isn't in DOMAIN before.
-          def ask(item, rules)
+          def ask(item, rules, definition)
             # escape: Steep reads a pair as a list.
             checks = [] #: Array[[kind, Steps::Check]]
             rules.each do |one|
@@ -144,10 +157,13 @@ module Pinky
               @code.changing(kind).each { |operation| @steps.ask(operation, check) }
               checks << [kind, check]
             end
-            -> { found(item, checks) }
+            # A flow that changes a record in two parts is one step too: with real calls, the whole rule is asked of each step.
+            across = @across
+            whole = across.step(item, definition) if across && checks.any? { |kind, _| @code.twice(kind).any? }
+            -> { found(item, checks, whole) }
           end
 
-          def found(item, checks)
+          def found(item, checks, whole = nil)
             paths = 0
             reasons = checks.flat_map do |kind, check|
               name = Export::Names.short(kind)
@@ -155,9 +171,12 @@ module Pinky
               # Before the records that are left alone, which would hide it.
               idle = "no accepted call changes a #{name}, so nothing was compared" unless check.tally.seen? || check.tally.reasons.any?
               paths += operations.sum { |one| @steps.paths(one) } + @steps.leave(kind, check)
-              together = @code.twice(kind).map { |flow| "#{flow} changes a #{name} in two parts, and two right steps can break it together. Pinky can't compare that yet (#182)" }
-              [idle, *check.tally.reasons, *together].compact
+              [idle, *check.tally.reasons].compact
             end.uniq
+            # With such a flow, each step is compared by real calls, when they are given, unless the prover found what breaks it.
+            return whole.call if whole && checks.all? { |_, check| check.tally.reasons.empty? || check.tally.untold? }
+
+            reasons |= whole ? [] : checks.flat_map { |kind, _| @code.twice(kind).map { |flow| "#{flow} changes a #{Export::Names.short(kind)} in two parts, and two right steps can break it together. Pinky compares that by real calls only, and none were given" } }
             rests_on = checks.flat_map { |kind, _| @steps.rests_on(kind) }.uniq
             if reasons.empty?
               notes, nothing = checks_nothing(checks)

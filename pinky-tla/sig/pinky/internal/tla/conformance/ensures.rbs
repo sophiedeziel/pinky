@@ -14,7 +14,9 @@ module Pinky
           @solver: Prover::Solver
           @steps: Steps
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps) -> void
+          @across: Across?
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps, ?across: Across?) -> void
           def asked: () -> Array[Rules::asked]
 
           private
@@ -22,6 +24,7 @@ module Pinky
           def row: (Contents::Item item, Symbol status, Array[String] reasons, ?nothing: Symbol?, ?rests_on: Array[Rule], ?paths: Integer) -> Rules::Row
           def compare: (Contents::Item item, Spec::Definition definition) -> Rules::asked
           def found: (Contents::Item item, singleton(Operation) operation, Steps::Check check) -> Rules::Row
+          def flow: (Contents::Item item, Spec::Definition definition, String name) -> Rules::asked
           def other_parameters: (Spec::Definition definition, singleton(Operation) operation) -> String?
           def plain: (String name) -> Symbol
           def check: (Spec::Definition definition, singleton(Operation) operation) -> Steps::Check

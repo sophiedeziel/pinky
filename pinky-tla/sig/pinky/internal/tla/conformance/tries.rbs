@@ -65,7 +65,10 @@ module Pinky
           def searched?: () -> bool
           def each: (singleton(Operation) operation, own: Id, elsewhere: Id?, other: Id?, past: Array[Symbol]) { (Try try) -> bool } -> Bound
 
-          def each_call: (singleton(Pinky::Flow) flow, Array[kind] kinds) { (Played played) -> bool } -> Bound
+          def search: () -> Search::Result
+
+          def each_call: (untyped called, Array[kind] kinds, ?made: bool) { (Played played) -> bool } -> Bound # escape: an operation or a flow, which share no type.
+          def every_state?: () -> bool
           def starts_of: (Array[kind] kinds) -> Array[Start]
           def states: (kind kind, Id own) -> Array[Aggregate]
 
@@ -75,7 +78,7 @@ module Pinky
           def made: (Array[kind] kinds) -> Array[Start]
           def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
           def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
-          def search: () -> Search::Result
+          def inputs: (untyped called) -> Array[Field] # escape: as for each_call.
           def strangers: () -> Array[Id]
           def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
           def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]

@@ -62,8 +62,11 @@ module Pinky
             @starts = {} #: Hash[Array[kind], Array[Start]]
           end
 
-          # Whether a search reached the states. Without one, `each` and `states` can't be asked.
+          # Whether a search reached the states. Without one, no call can be made.
           def searched? = !@search.nil?
+
+          # The Search::Result that the states come from.
+          def search = @search || raise(ArgumentError, "no search reached a state")
 
           # Gives the block each Try, and returns the Bound. A call counts as compared when the block gives true: it got through and was compared. `own`, `elsewhere` and `other` are the comparison's ids: of the record, of none in this
           # store, and of another kind. `elsewhere` and `other` are nil when they aren't asked. `past` are the fields that are also given what is past their limits.
@@ -83,29 +86,38 @@ module Pinky
             Bound.new(tried: [total, @most].min, calls: total, compared:, search:)
           end
 
-          # Gives the block each Played call of a whole flow, from every start of `kinds` (`starts_of`), with the values that the search tries,
-          # and one past each limit. A call counts as compared when the block gives true. Returns the Bound.
-          def each_call(flow, kinds)
-            fields = flow.plan.input.fields
-            starts = starts_of(kinds)
-            given = starts.map { |start| fields.map { |field| flow_choices(field, start, kinds) } }
-            total = 0
-            ends = given.map { |lists| total += lists.reduce(1) { |all, list| all * list.size } }
-            places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
+          # Gives the block each Played call of a whole flow, or of an operation, from every start of `kinds` (`starts_of`), with the values
+          # that the search tries, and one past each limit. A call counts as compared when the block gives true. Returns the
+          # Bound. The states that the search reached and those made from the
+          # rules each have a share of their own, MOST calls at most: else the many calls from one kind would leave few for the other.
+          # Without `made`, only from those that the search reached.
+          def each_call(called, kinds, made: true)
+            fields = inputs(called)
+            reached, made = starts_of(kinds).partition(&:steps).then { |ran, others| [ran, made ? others : []] }
             compared = 0
-            places.each do |place|
-              at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
-              start = starts.fetch(at)
-              place -= ends.fetch(at - 1) unless at.zero?
-              # The last field varies fastest.
-              lists = given.fetch(at)
-              values = fields.each_index.reverse_each.map { |one| lists.fetch(one).then { |list| place, chosen = place.divmod(list.size); [fields.fetch(one).name, list.fetch(chosen)] } }.reverse.to_h
-              steps = start.steps
-              compared += 1 if yield(Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: flow, values:)])))
+            tried = [reached, made].map do |starts|
+              given = starts.map { |start| fields.map { |field| flow_choices(field, start, kinds) } }
+              total = 0
+              ends = given.map { |lists| total += lists.reduce(1) { |all, list| all * list.size } }
+              places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
+              places.each do |place|
+                at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
+                start = starts.fetch(at)
+                place -= ends.fetch(at - 1) unless at.zero?
+                # The last field varies fastest.
+                lists = given.fetch(at)
+                values = fields.each_index.reverse_each.map { |one| lists.fetch(one).then { |list| place, chosen = place.divmod(list.size); [fields.fetch(one).name, list.fetch(chosen)] } }.reverse.to_h
+                steps = start.steps
+                compared += 1 if yield(Played.new(start:, values:, run: steps && Run.new(steps: [*steps, Run::Step.new(kind: :call, operation: called, values:)])))
+              end
+              [total, [total, @most].min]
             end
-            made = starts.count { |start| start.steps.nil? }
-            Bound.new(tried: [total, @most].min, calls: total, compared:, search:, reached: starts.size - made, made:)
+            Bound.new(tried: tried.sum(&:last), calls: tried.sum(&:first), compared:, search:, reached: reached.size, made: made.size)
           end
+
+          # Whether the search found every state within its bounds: its last step reached no new one, and it left no input out (#182,
+          # decision 3a). Only then can a row say "every run within these limits".
+          def every_state? = search.exhausted && !search.coverage.deeper
 
           # Where whole flows start, one set for each module: every state of the store that the search reached, then states made from the
           # rules, with one record of each of `kinds`. Only the code's own rules limit those: a requirement of the spec never does (RFC 0016).
@@ -129,19 +141,24 @@ module Pinky
           end
 
           # Records whose fields get the values that the search tries, one of each kind in a state. Each kind's records are chosen on their
-          # own, MADE at most, with RFC 0023's shuffle, the same on every machine, and those that break a rule of their aggregate are left out:
-          # chosen together, a state of many kinds would almost never keep the rules of all of them. The nth state has the nth record of each
-          # kind, and starts again at the first of a kind that has fewer. Each record has its own id, and an id field gets one of them or an
-          # id that is in no record.
+          # own, MADE at most, and those that break a rule of their aggregate are left out: chosen together, a state of many kinds would
+          # almost never keep the rules of all of them. Then every pairing of them is a state, MADE at most, chosen with RFC 0023's shuffle, the
+          # same on every machine: a rule about several aggregates can need any two records together. Each record has its own id, and an id
+          # field gets one of them, or an id of each kind that is in no record: a record can name one that is gone, or not there yet.
           def made(kinds)
             ids = kinds.each_with_index.to_h { |kind, at| [kind, Run.made(kind, at + 1)] }
-            records = kinds.to_h { |kind| [kind, records(kind, ids.values)] }.reject { |_, found| found.empty? }
-            count = records.values.map(&:size).max || 0
-            Array.new(count) { |at| Start.new(system: records.to_h { |kind, found| [ids.fetch(kind), found.fetch(at % found.size)] }.freeze, steps: nil) }
+            named = [*ids.values, *kinds.map { |kind| Run.missing(kind) }]
+            records = kinds.to_h { |kind| [kind, records(kind, named)] }.reject { |_, found| found.empty? }
+            total = records.values.reduce(records.empty? ? 0 : 1) { |all, found| all * found.size }
+            places = total > MADE ? Search::Inputs.places(total, MADE) : (0...total)
+            places.map do |place|
+              system = records.to_h { |kind, found| place, at = place.divmod(found.size); [ids.fetch(kind), found.fetch(at)] }
+              Start.new(system: system.freeze, steps: nil)
+            end
           end
 
           def records(kind, ids)
-            lists = kind.fields.map { |field| field.type == Id ? [*ids, Run.missing(Aggregate)] : search.bounds.tries(field) }
+            lists = kind.fields.map { |field| field.type == Id ? ids : search.bounds.tries(field) }
             statuses = kind.machine&.statuses || [nil]
             total = lists.reduce(statuses.size) { |all, list| all * list.size }
             places = total > MADE ? Search::Inputs.places(total, MADE) : (0...total)
@@ -165,7 +182,14 @@ module Pinky
             field.type == Integer ? [*tries, field.min&.pred, field.max&.succ].compact.uniq : tries
           end
 
-          def search = @search || raise(ArgumentError, "no search reached a state")
+          # What a call takes: a flow's own input, or an operation's id, unless it creates, and its input.
+          def inputs(called)
+            return called.plan.input.fields if called < Pinky::Flow
+
+            # escape: what isn't a flow is an operation.
+            operation = called #: singleton(Operation)
+            operation.verb == :creates ? operation.input.fields : [operation.id_field, *operation.input.fields]
+          end
 
           # Two ids that are in no record, since a rule can compare them.
           def strangers = @strangers ||= %w[one two].map { |key| Internal.id(Aggregate, "stranger #{key}") }

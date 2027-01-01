@@ -27,6 +27,21 @@ module Pinky
             assumed.left_out.map { |rule, gap| "Pinky can't follow the module's rule #{rule.sentence.inspect}, at #{gap.location}, so it wasn't taken as true" }
           end
 
+          # Every record of a state of the whole store, as a person reads it.
+          def self.system(system)
+            said = system.map { |id, state| "#{Export::Names.short(id.kind)} #{record(state).pairs.map { |name, value| "#{name} #{value.is_a?(Id) ? id(value, system) : value.inspect}" }.join(", ")}" }.join("; ")
+            said.empty? ? "no record" : said
+          end
+
+          # The input of a call from that state.
+          def self.input(values, system)
+            return "no input" if values.empty?
+
+            values.map { |name, value| "#{name} #{value.is_a?(Id) ? id(value, system) : value.inspect}" }.join(", ")
+          end
+
+          def self.id(value, system) = system.key?(value) ? "the id of that #{Export::Names.short(value.kind)}" : "an id of no record"
+
           # A state as the spec writes it.
           def self.record(state)
             kind = state.class

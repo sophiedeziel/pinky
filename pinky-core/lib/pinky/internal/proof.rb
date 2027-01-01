@@ -91,9 +91,12 @@ module Pinky
         end
       end
 
-      # What the block gives, then the first file that was read while it ran the app's code, or nil, and whether what a check
-      # stands on changed. Whoever follows the app's code has no answer in either case, and `disturbed` says why.
+      # What the block gives, then the first file that was read while it ran the app's code, or else the first walk that its
+      # clock stopped (Prover::TimeLimit::Late), or nil, and whether what a check stands on changed. Whoever follows the app's
+      # code has no answer in any of these cases, and `disturbed` says why. A stopped walk leaves whatever its code changed,
+      # such as a global, and a later walk or search would start from that (#175).
       def self.noting_changes
+        stopped = Prover::TimeLimit.stopped.size
         read = none_read
         outer_read = @read
         outer_changed = @changed_apart
@@ -114,8 +117,9 @@ module Pinky
           end
           # A compiled extension is read without being compiled here.
           read.merge($LOADED_FEATURES - loaded)
+          cause = read.first&.then { |file| Layout.utf8(file) } || Prover::TimeLimit.stopped[stopped]
           # escape: Steep takes the array for a list, not a triple, in a block with an ensure.
-          noted = [result, read.first&.then { |file| Layout.utf8(file) }, changed || @changed_apart] #: [untyped, String?, bool]
+          noted = [result, cause, changed || @changed_apart] #: [untyped, String | Prover::TimeLimit::Late | nil, bool]
           noted
         ensure
           @read = outer_read
@@ -145,8 +149,10 @@ module Pinky
         value
       end
 
-      # Why there is no answer after `file` was read, or with nil after Integer or String changed.
+      # Why there is no answer after `file` was read, or a walk was stopped, or with nil after Integer or String changed.
       def self.disturbed(file)
+        return stopped_walk(file) if file.is_a?(Prover::TimeLimit::Late)
+
         reason = if file
                    "it read #{file} while it ran, so part of it was made without that file"
                  else
@@ -161,6 +167,31 @@ module Pinky
         Levels::Unsteady.new(reason:, next_step:)
       end
 
+      def self.stopped_walk(late)
+        failure = late.failure
+        condition = stopped_in(late.frames)
+        what = condition ? "the code of #{condition.sentence.inspect}" : "the app's code"
+        Levels::Unsteady.new(
+          reason: "#{what} at #{failure.location} ran for more than #{Prover::Watch::WALK_SECONDS} seconds in a walk, maybe " \
+                  "only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check",
+          next_step: "make that code end for every value, also one that no real state has"
+        )
+      end
+
+      # The rule or guard whose block the code was in, the innermost first, or nil. Only asked once a walk was stopped.
+      def self.stopped_in(frames)
+        conditions = ObjectSpace.each_object(Condition).select { |one| one.condition.is_a?(Proc) && one.respond_to?(:sentence) }
+        frames.each do |path, line|
+          found = conditions.find do |one|
+            file, first = one.condition.source_location
+            code = RubyVM::InstructionSequence.of(one.condition) if file == path
+            code && line.between?(first, code.to_a[4][:code_location][2])
+          end
+          return found if found
+        end
+        nil
+      end
+
       # The files that the check read. A method, so that the variable it starts has its type.
       def self.none_read = Set[]
 
@@ -168,7 +199,8 @@ module Pinky
       # claim is proved and no rule passes, since any of it may have been checked without what changed.
       def self.unanswered(result, file)
         why = disturbed(file)
-        gap = Prover::NoTranslation.new(reason: why.reason, next_step: why.next_step, location: file || "an unknown place", unsteady: true)
+        place = file.is_a?(Prover::TimeLimit::Late) ? file.failure.location : file
+        gap = Prover::NoTranslation.new(reason: why.reason, next_step: why.next_step, location: place || "an unknown place", unsteady: true)
         step = Step.new(operation: nil, findings: [], gaps: [gap], paths: 0, questions: 0)
         claims = result.claims.map { |claim| Claim.new(on: claim.on, rule: claim.rule, steps: [*claim.steps, step]) }
         # No state is handed over either: part of the search may have been made without what changed.
@@ -199,7 +231,7 @@ module Pinky
           [type.ancestors, owners]
         end
       end
-      private_class_method :attempt, :none_read, :stood_on, :types_stood_on
+      private_class_method :attempt, :stopped_walk, :stopped_in, :none_read, :stood_on, :types_stood_on
 
       # The prover sets the fields of the state before by itself. An aggregate with its own way of making one may put more in
       # it, or never have some values, and the prover wouldn't know.
