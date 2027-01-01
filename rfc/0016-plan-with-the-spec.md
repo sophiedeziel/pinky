@@ -14,7 +14,8 @@
   connect) · accepted 2026-12-28 (merged as PR #134) · corrected the next step for a build with no Git revision (PR
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
-  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181)
+  corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
+  amended 2027-01-01 by RFC 0034 (a release's version names the build that checked a spec)
 
 ## Summary
 
@@ -940,10 +941,11 @@ with exit code 2. Even a full answer only covers the values of the `.cfg`, and t
 **A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky itself, and not
 on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
 **For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
-the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **Without a revision that Pinky can establish,
-the saved result never counts** for `--strict` or `--ratchet`. That is so for a local checkout, and for a packaged gem
-that doesn't say which commit it was built from. The version is never used instead. Running `pnk spec` again on such a
-build can't help, so the next step is to install a build that has a revision.
+the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **A release from RubyGems has its version
+instead,** since RubyGems never gives one version number to two sets of files (RFC 0034). **Without a revision or a
+release version that Pinky can establish, the saved result never counts** for `--strict` or `--ratchet`. That is so for
+a local checkout with a change, and for a gem of a `.dev` version. Such a version is never used instead. Running
+`pnk spec` again on such a build can't help, so the next step is to install a release, or Pinky from Git, unchanged.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
