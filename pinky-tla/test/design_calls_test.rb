@@ -444,6 +444,21 @@ class DesignCallsTest < Minitest::Test
     write("spec/Crossings.tla", CROSSINGS)
   end
 
+  # #498: TLC ran out of time in Passes_Cancel. Its pass ids come from Passes!PassIds_given, which reads Passes' own PassIds_elsewhere. That
+  # one stands for Passes_PassIds_elsewhere by the INSTANCE … WITH, whose line is the one to lower, before the refunds, which are fewer.
+  def test_the_values_to_lower_are_found_through_the_specs_that_a_spec_uses
+    spec = crossings(config: CROSSINGS_CFG.sub("Passes_PassIds_elsewhere = {p0}", "Passes_PassIds_elsewhere = {p0, p8, p9}"))
+    covered = "@!@!@STARTMSG 2201:0 @!@!@\nThe coverage statistics.\n@!@!@ENDMSG 2201 @!@!@\n" \
+              "@!@!@STARTMSG 2772:0 @!@!@\n<Environment line 16, col 1 to line 16, col 11 of module Crossings (18 6 18 80)>: 1:900\n@!@!@ENDMSG 2772 @!@!@\n"
+    design = TLA::Design.new(real_java, [], revision: nil)
+    stopped = TLA::TLC::OutOfTime.new("TLC was stopped.", "give it fewer values.", messages: TLA::Messages.new(covered), processor: 300.0, timeout: 600)
+    design.instance_variable_get(:@tlc).define_singleton_method(:check) { |*, **| raise stopped }
+    config = Regexp.escape(path("spec/Crossings.cfg"))
+
+    message = assert_no_answer(/\nThe actions that made the most moves: Passes_Cancel \(100%\)\.\n/) { design.check(spec) }
+    assert_match(/\nNext: give fewer values to Passes_PassIds_elsewhere \(#{config}:9\) or Passes_Cancel_refund \(#{config}:10\), or lower the bound on steps in Within_steps /, message)
+  end
+
   # Cancel keeps a ride when the refund is 2. Passes' own .cfg tries only 1, and Crossings tries 2.
   def test_an_imported_action_whose_ensures_breaks_for_a_value_that_this_spec_tries_is_found
     result = check(crossings(left: "IF refund = 2 THEN 1 ELSE 0"))

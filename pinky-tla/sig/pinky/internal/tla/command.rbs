@@ -14,9 +14,14 @@ module Pinky
         end
 
         class TookTooLong < StandardError
+          attr_reader out: String
+          attr_reader processor: Float
+
+          def initialize: (?String out, ?Float processor) -> void
         end
 
         def self.run: (String program, String argument, *String arguments, timeout: Integer | Float, ?folder: String, ?environment: Hash[String, String?]) -> Done
+        def self.children: () -> Float
         def self.stop: (Process::Waiter running) -> void
       end
     end
