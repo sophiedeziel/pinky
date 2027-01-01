@@ -38,3 +38,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | 0032 | Two specs that use each other each have a copy of what they need | withdrawn: [PR #470](https://github.com/sophiedeziel/pinky/pull/470); replaced by RFC 0036, [PR #523](https://github.com/sophiedeziel/pinky/pull/523) |
 | [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | discussion |
 | [0035](0035-export-every-module.md) | Export the spec of every module at once | discussion |
+| [0036](0036-no-circles-between-modules.md) | Pinky refuses modules that use each other | discussion |
