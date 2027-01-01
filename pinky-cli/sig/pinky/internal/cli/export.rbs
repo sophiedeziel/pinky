@@ -15,20 +15,27 @@ module Pinky
           def uses: () -> Array[String]
         end
 
-        def self.run: (Array[String] arguments) -> void
-        private def self.read: (Array[String] arguments) -> [String, String]
+        # No export can run, since there is no Z3.
+        class NoSolver < Failure
+        end
+
+        def self.run: (Array[String] arguments) -> Integer
+        def self.export: (kind aggregate, Array[String] files, String folder) -> [_Exported, Array[String]]
+        def self.no_solver_stops: [T] () { () -> T } -> T
+        private def self.read: (Array[String] arguments) -> [String?, String]
         def self.require_tla: () -> void
         def self.modules: () -> Array[::Module & Pinky::Module]
+        def self.aggregates: () -> Array[kind]
         private def self.find: (String name) -> kind
-        private def self.refuse_inside_app: (String folder, String name, String home) -> void
-        private def self.inside_app?: (String folder) -> bool
+        def self.refuse_inside_app: (String folder, String name, String home) -> void
+        def self.inside_app?: (String folder) -> bool
         private def self.nearest: (String path) -> Pathname
         private def self.refuse: (Array[String] files, String name) -> void
         private def self.exists: (String file, String name, ?String? alone) -> Failure
         private def self.elsewhere: (String name, String home) -> String
-        private def self.free: (String home) -> String
+        def self.free: (String home) -> String
         private def self.room?: (String folder) -> bool
-        private def self.there?: (String file) -> bool
+        def self.there?: (String file) -> bool
         private def self.gone?: (String file) -> bool
         private def self.full: (String path) -> String
         def self.written_by_pinky: [T] () { () -> T } -> T
@@ -38,7 +45,8 @@ module Pinky
         private def self.remove: (String beside) -> bool
         private def self.link: (String beside, String path, String file) -> void
         private def self.report: (Array[String] files, _Exported export, String folder, Array[String] left) -> void
-        private def self.report_connection: (Array[String] files, _Exported export, String folder) -> void
+        def self.said: (Array[String] files, _Exported export, String folder, Array[String] left) -> Array[String]
+        private def self.connection: (Array[String] files, _Exported export, String folder) -> Array[String]
       end
     end
   end

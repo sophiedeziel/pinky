@@ -679,9 +679,214 @@ class PnkExportTest < Minitest::Test
   end
 
   def test_what_it_does_not_take
-    [[], %w[tla], %w[dot Crossings::Sailing], %w[Crossings::Sailing], %w[tla A B], %w[tla A --to], %w[tla --to a], %w[tla A --to --to], %w[tla A --depth 1], %w[tla -x]].each do |rest|
-      assert_no_answer(/pnk export takes tla and the name of one aggregate/, "export", *rest)
+    [[], %w[dot Crossings::Sailing], %w[Crossings::Sailing], %w[tla A B], %w[tla A --to], %w[tla --to], %w[tla A --to --to], %w[tla A --depth 1], %w[tla -x]].each do |rest|
+      assert_no_answer(/pnk export takes tla, and the name of one aggregate or none\.\nNext: write pnk export tla to export every module, or pnk export tla AGGREGATE/, "export", *rest)
     end
+  end
+
+  # Without a name, every module (RFC 0035). Crossings has a flow that uses a pass, so Passes comes first, and Crossings uses its spec.
+  def test_every_module_the_one_that_is_used_first
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal [0, ""], [code, err]
+    assert_equal <<~TEXT, out
+      Passes: created spec/Passes.tla and spec/Passes.cfg.
+      Crossings: created spec/Crossings.tla and spec/Crossings.cfg.
+        It uses what spec/Passes.tla says now.
+        What other modules do is here from the code, or from their own specs. What these lines say of it isn't used or checked here:
+          spec/Passes.tla:40: Crossings_BoardWithPass
+          spec/Passes.tla:47: Crossings_OpenWithPass
+      Created 2 specs. An export never writes over them, so from here they are yours.
+      Next: read spec/Passes.tla, and correct what isn't what you meant. Then read the others in the order above.
+    TEXT
+    assert_match(/^Passes == INSTANCE Passes WITH pass <- passes_pass,$/, File.read(path("spec/Crossings.tla")))
+    assert_checked
+
+    # Run again, it writes nothing, and all is done.
+    written = files.to_h { |file| [file, File.read(path(file))] }
+    out, err, code = pnk("export", "tla")
+    assert_equal [0, ""], [code, err]
+    assert_equal <<~TEXT, out
+      Passes: left alone, since spec/Passes.tla is there already.
+      Crossings: left alone, since spec/Crossings.tla is there already.
+      Every aggregate is in a spec. An export never writes over one.
+      Next: change a spec by hand. To export one again, write it elsewhere, such as pnk export tla Passes::Pass --to tmp/spec.
+    TEXT
+    assert_equal written, files.to_h { |file| [file, File.read(path(file))] }
+    # Its next step works.
+    assert_equal 0, pnk(*out[/pnk (export .*)\.$/, 1].split, java: true).last
+    assert_includes files, "tmp/spec/Passes.tla"
+  end
+
+  # The order doesn't depend on the order of the names: a module that is used comes first, also when its name comes first.
+  def test_the_order_is_that_of_what_is_used
+    FileUtils.mv(path("app/passes"), path("app/aboard"))
+    FileUtils.mv(path("app/passes.rb"), path("app/aboard.rb"))
+    Dir.glob(path("app/**/*.rb")).each { |file| File.write(file, File.read(file).gsub("Passes", "Aboard")) }
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal [0, ""], [code, err]
+    assert_equal ["Aboard", "Crossings"], out.scan(/^(\w+): created/).flatten
+    assert_match(/^Aboard == INSTANCE Aboard WITH /, File.read(path("spec/Crossings.tla")))
+  end
+
+  # A spec that is there is left alone, and the other one uses it. A .tla without its .cfg is left alone too.
+  def test_every_module_leaves_a_spec_alone_and_uses_it
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    mine = "#{File.read(path("spec/Passes.tla"))}\\* mine\n"
+    File.write(path("spec/Passes.tla"), mine)
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal [0, ""], [code, err]
+    assert_match(%r{\APasses: left alone, since spec/Passes\.tla is there already\.\nCrossings: created spec/Crossings\.tla and spec/Crossings\.cfg\.\n  It uses what spec/Passes\.tla says now\.$}, out)
+    assert_match(/^Created 1 spec\. An export never writes over it, so from here it is yours\.\nNext: read spec\/Crossings\.tla/, out)
+    assert_equal mine, File.read(path("spec/Passes.tla"))
+    assert_checked
+
+    File.delete(path("spec/Passes.cfg"))
+    out, _, code = pnk("export", "tla")
+    assert_equal 0, code
+    assert_match(%r{\APasses: left alone, since spec/Passes\.tla is there already, without spec/Passes\.cfg\.$}, out)
+  end
+
+  # One failure stops none of the others, and the exit code is 2. Berths comes first, by its name.
+  def test_one_failure_stops_no_other_export
+    FileUtils.mkdir_p(path("app/berths/aggregates"))
+    FileUtils.mkdir_p(path("app/berths/operations"))
+    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::Module\n  exposes :open_berth\nend\n")
+    File.write(path("app/berths/events.rb"), "module Berths\n  class BerthOpened < Pinky::Event\n    field :length, Integer\n  end\nend\n")
+    File.write(path("app/berths/aggregates/berth.rb"), <<~RUBY)
+      module Berths
+        class Berth < Pinky::Aggregate
+          field :l\u00e4ngd, Integer
+
+          evolve { creates(BerthOpened) { |event| new(l\u00e4ngd: event.length) } }
+        end
+      end
+    RUBY
+    File.write(path("app/berths/operations/open_berth.rb"), <<~RUBY)
+      module Berths
+        class OpenBerth < Pinky::Operation
+          creates Berth
+          emits BerthOpened
+          input { field :length, Integer, min: 1 }
+
+          def decide(input) = [BerthOpened.new(length: input.length)]
+        end
+      end
+    RUBY
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal 2, code
+    assert_equal "Berths: TLA+ can't write the name \"l\u00e4ngd\".\n  Next: give it a name of ASCII letters, digits and _, with a letter in it.\n", err
+    assert_equal ["Passes", "Crossings"], out.scan(/^(\w+): created/).flatten
+    assert_match(/^Created 2 specs, and 1 export failed\. .*\n1 aggregate is in no spec: Berths::Berth\.\nNext: do what the Next: line of the failure says, then run pnk export tla again\.\n\z/, out)
+    assert_equal %w[spec/Crossings.cfg spec/Crossings.tla spec/Passes.cfg spec/Passes.tla], files
+  end
+
+  # Only a missing Z3 stops them all, since each export needs it.
+  def test_a_missing_z3_stops_every_export
+    out, err, code = pnk("export", "tla", env: { "PATH" => path("nothing") })
+
+    assert_equal [2, ""], [code, out]
+    assert_match(/\AZ3 can't be started: .*\nNext: install Z3/, err)
+    assert_empty files
+  end
+
+  # A module whose aggregates no flow connects: its spec has those of one, and each run names the others, with exit code 1 (RFC 0035).
+  def test_an_aggregate_that_no_spec_has_is_named_on_each_run
+    add_a_card
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal [1, ""], [code, err]
+    assert_includes out, <<~TEXT
+      Passes: created spec/Passes.tla and spec/Passes.cfg, from Passes::Pass.
+        No flow connects Passes::Punchcard with Passes::Pass, so this spec doesn't have it.
+        Next: to add it, export it elsewhere, pnk export tla Passes::Punchcard --to tmp/spec, then copy in what is missing.
+      Crossings: created spec/Crossings.tla and spec/Crossings.cfg.
+    TEXT
+    assert_match(/^1 aggregate is in no spec: Passes::Punchcard\.\nNext: read spec\/Passes\.tla/, out)
+
+    out, err, code = pnk("export", "tla")
+    assert_equal [1, ""], [code, err]
+    assert_equal <<~TEXT, out
+      Passes: left alone, since spec/Passes.tla is there already.
+        spec/Passes.tla has no variable for Passes::Punchcard, so no spec has that aggregate.
+        Next: to add it, export it elsewhere, pnk export tla Passes::Punchcard --to tmp/spec, then copy in what is missing.
+      Crossings: left alone, since spec/Crossings.tla is there already.
+      1 aggregate is in no spec: Passes::Punchcard.
+      Next: export Passes::Punchcard elsewhere, pnk export tla Passes::Punchcard --to tmp/spec, then copy in what is missing.
+    TEXT
+    # Its next step works.
+    assert_equal 0, pnk(*out[/^Next: .*?pnk (export tla \S+ --to \S+),/, 1].split).last
+    assert_includes files, "tmp/spec/Passes.tla"
+
+    # Once the spec declares it, in any form that TLA+ allows, all is done.
+    spec = File.read(path("spec/Passes.tla"))
+    ["VARIABLE pass,\n  punchcard", "VARIABLES pass \\* and\n  , (* one (* more *) *) punchcard"].each do |declared|
+      File.write(path("spec/Passes.tla"), spec.sub("VARIABLES pass", declared))
+      out, err, code = pnk("export", "tla")
+      assert_equal [0, ""], [code, err], declared
+      assert_match(/^Every aggregate is in a spec\./, out)
+    end
+  end
+
+  # A second aggregate of Passes, which no flow connects with a pass. It comes after Pass by name.
+  def add_a_card
+    File.write(path("app/passes/events.rb"), File.read(path("app/passes/events.rb")).sub(/end\n\z/, "\n  class CardGiven < Pinky::Event\n    field :points, Integer\n  end\nend\n"))
+    File.write(path("app/passes/aggregates/punchcard.rb"), <<~RUBY)
+      module Passes
+        class Punchcard < Pinky::Aggregate
+          field :points, Integer
+
+          evolve { creates(CardGiven) { |event| new(points: event.points) } }
+        end
+      end
+    RUBY
+    File.write(path("app/passes/operations/give_card.rb"), <<~RUBY)
+      module Passes
+        class GiveCard < Pinky::Operation
+          creates Punchcard
+          emits CardGiven
+          input { field :points, Integer, min: 0 }
+
+          def decide(input) = [CardGiven.new(points: input.points)]
+        end
+      end
+    RUBY
+    File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :give_card, :issue"))
+  end
+
+  # Only the declarations count: a name in a comment, a string or another line doesn't. What can't be told apart is refused, with the file.
+  def test_only_a_declared_variable_counts
+    add_a_card
+    assert_equal 1, pnk("export", "tla", java: true).last
+    spec = File.read(path("spec/Passes.tla"))
+    ["VARIABLES pass \\* punchcard", "VARIABLES pass (* , punchcard *)", "VARIABLES pass\nPunch == \"VARIABLE punchcard\"", "VARIABLES pass\npunchcard == 1"].each do |declared|
+      File.write(path("spec/Passes.tla"), spec.sub("VARIABLES pass", declared))
+      out, err, code = pnk("export", "tla")
+      assert_equal [1, ""], [code, err], declared
+      assert_match(/^1 aggregate is in no spec: Passes::Punchcard\.$/, out, declared)
+    end
+    { spec.sub("====", "---- MODULE Inner ----\nVARIABLE punchcard\n====\n====") => "a module inside it", spec.sub(/\A.*?----\n/m, "") => "no line that starts its module",
+      spec.sub("====", "") => "no line of ==== that ends its module", spec.sub("VARIABLES pass", "VARIABLES pass (* punchcard") => "a comment that never ends" }.each do |text, words|
+      File.write(path("spec/Passes.tla"), text)
+      out, err, code = pnk("export", "tla")
+      assert_equal 2, code, words
+      assert_match(/\APasses: Pinky can't read which variables spec\/Passes\.tla declares: it has #{words}[^\n]*\.\n  Next: correct that in spec\/Passes\.tla, then run pnk export tla again\.\n\z/, err)
+      assert_match(/^Crossings: left alone/, out)
+    end
+  end
+
+  # Every spec goes in that folder, and the specs of spec/ are used from there, as with a name.
+  def test_every_module_to_another_folder
+    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
+    out, err, code = pnk("export", "tla", "--to", "tmp/spec", java: true)
+
+    assert_equal [0, ""], [code, err]
+    assert_equal %w[spec/Passes.cfg spec/Passes.tla tmp/spec/Crossings.cfg tmp/spec/Crossings.tla tmp/spec/Passes.cfg tmp/spec/Passes.tla], files
+    assert_match(%r{^  It uses what tmp/spec/Passes\.tla says now\.$}, out)
+    assert_no_answer(%r{app/spec is inside app/}, "export", "tla", "--to", "app/spec")
   end
 
   def test_an_aggregate_that_does_not_exist

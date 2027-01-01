@@ -255,18 +255,21 @@ module Pinky
 
         # What a person has to know of a spec that was written, but for its first and last line.
         def self.said(files, export, folder, left)
-          [
-            *(unremoved(left).strip if left.any?), *connection(files, export, folder),
-            *(["In #{files.last}:", *export.untried.map { |line| "  #{line}" }] if export.untried.any?),
-            *(["Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }] if export.gaps.any?)
-          ]
+          lines = connection(files, export, folder)
+          lines.unshift(unremoved(left).strip) if left.any?
+          lines.push("In #{files.last}:", *export.untried.map { |line| "  #{line}" }) if export.untried.any?
+          lines.push("Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }) if export.gaps.any?
+          lines
         end
 
         # SANY and TLC look for a spec that is used beside the one that uses it.
         def self.connection(files, export, folder)
           elsewhere = export.uses.reject { |file| File.expand_path(File.dirname(file), App.folder) == full(folder) }
-          [*("It uses what #{export.uses.join(" and ")} #{export.uses.one? ? "says" : "say"} now." if export.uses.any?),
-           *("#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?), *export.notes]
+          # escape: an empty list doesn't say what it will hold.
+          lines = [] #: Array[String]
+          lines << "It uses what #{export.uses.join(" and ")} #{export.uses.one? ? "says" : "say"} now." if export.uses.any?
+          lines << "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
+          lines.concat(export.notes)
         end
         private_class_method :read, :find, :nearest, :refuse, :exists, :elsewhere, :room?, :full, :write, :unremoved, :create, :remove, :link, :report, :connection
       end

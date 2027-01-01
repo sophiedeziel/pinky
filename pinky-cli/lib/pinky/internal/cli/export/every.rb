@@ -13,6 +13,8 @@ module Pinky
         module Every
           # A module that has aggregates: their names, and the slice that its spec starts from.
           Home = Data.define(:name, :aggregates, :slice) do
+            # @implements Home
+
             # The module's name as a file writes it.
             def written = name.gsub("::", "_")
           end
@@ -36,7 +38,9 @@ module Pinky
           def self.homes
             Export.aggregates.group_by { |kind| kind.name.to_s.rpartition("::").first }.map do |name, kinds|
               slices = kinds.sort_by(&:name).map { |kind| Slice.of(kind, Export.modules) }
-              Home.new(name:, aggregates: slices.map(&:aggregate), slice: slices.max_by.with_index { |slice, at| [slice.aggregates.size, -at] })
+              # escape: each module here has an aggregate, so it has a slice.
+              first = (_ = slices.max_by.with_index { |slice, at| [slice.aggregates.size, -at] })
+              Home.new(name:, aggregates: slices.map(&:aggregate), slice: first)
             end
           end
 
@@ -49,7 +53,8 @@ module Pinky
             end
             each_name = ->(&each) { named.keys.sort.each(&each) }
             each_used = ->(name, &each) { uses.call(name).each(&each) }
-            TSort.strongly_connected_components(each_name, each_used).flat_map(&:sort).map { |name| named.fetch(name) }
+            # escape: the signature of TSort doesn't take a lambda with a block.
+            (_ = TSort).strongly_connected_components(each_name, each_used).flat_map(&:sort).map { |name| named.fetch(name) }
           end
 
           # Writes the spec of one module, unless one is there, and says what became of it. A failure is said on its own, and
@@ -84,8 +89,14 @@ module Pinky
           def self.failed(home, folder, error)
             problem, next_step = error.message.split("\nNext: ", 2)
             warn "#{home.name}: #{problem.to_s.gsub("\n", "\n  ")}", "  Next: #{next_step}"
-            missing = spec(home, folder) ? missing(home, folder) : home.aggregates
-            Done.new(home:, state: :failed, missing:, export: nil, files: [])
+            Done.new(home:, state: :failed, missing: judged(home, folder), export: nil, files: [])
+          end
+
+          # What a spec that was there has, or all of the module's aggregates when there is none that can be read.
+          def self.judged(home, folder)
+            missing(home, folder)
+          rescue Failure
+            home.aggregates
           end
 
           # The aggregates of the module that its spec has no variable for (RFC 0035, rule 4): all of them when there is no spec.
@@ -121,20 +132,24 @@ module Pinky
             created = done.select { |one| one.state == :created }
             failed = done.count { |one| one.state == :failed }
             missing = done.flat_map(&:missing)
-            puts(*counts(created.size, failed), *("#{missing.size} #{missing.one? ? "aggregate is" : "aggregates are"} in no spec: #{names(missing, "and")}." if missing.any?))
+            counts(created.size, failed)&.then { |line| puts line }
+            if missing.any? then puts "#{missing.size} #{missing.one? ? "aggregate is" : "aggregates are"} in no spec: #{names(missing, "and")}."
+            elsif created.empty? then puts "Every aggregate is in a spec. An export never writes over one."
+            end
             puts "Next: #{next_step(done, created, failed, missing, folder)}"
             return NO_ANSWER if failed.positive?
 
             missing.any? ? FOUND : DONE
           end
 
+          # What was written and what failed, or nil when neither.
           def self.counts(created, failed)
             failures = "#{failed} #{failed == 1 ? "export" : "exports"} failed"
-            return ["#{failures}, and no spec was written."] if created.zero? && failed.positive?
-            return ["Every aggregate is in a spec. An export never writes over one."] if created.zero?
+            return "#{failures}, and no spec was written." if created.zero? && failed.positive?
+            return if created.zero?
 
             yours = created == 1 ? "it, so from here it is yours" : "them, so from here they are yours"
-            ["Created #{created} #{created == 1 ? "spec" : "specs"}#{", and #{failures}" if failed.positive?}. An export never writes over #{yours}."]
+            "Created #{created} #{created == 1 ? "spec" : "specs"}#{", and #{failures}" if failed.positive?}. An export never writes over #{yours}."
           end
 
           def self.next_step(done, created, failed, missing, folder)
@@ -154,8 +169,8 @@ module Pinky
 
           def self.home(kind) = kind.name.to_s.rpartition("::").first.gsub("::", "_")
 
-          def self.names(kinds, word) = kinds.size < 3 ? kinds.join(" #{word} ") : "#{kinds[0...-1].join(", ")} #{word} #{kinds.last}"
-          private_class_method :homes, :ordered, :one, :left_alone, :failed, :missing, :spec, :missing_here, :missing_there, :add, :summary, :counts, :next_step, :home, :names
+          def self.names(kinds, word) = kinds.size < 3 ? kinds.join(" #{word} ") : "#{kinds.take(kinds.size - 1).join(", ")} #{word} #{kinds.last}"
+          private_class_method :homes, :ordered, :one, :left_alone, :failed, :judged, :missing, :spec, :missing_here, :missing_there, :add, :summary, :counts, :next_step, :home, :names
 
           # The variables that a spec declares, read from its text alone, since Pinky may not read the rest of it: every VARIABLE and
           # VARIABLES of its module, each over as many lines as it takes. What it can't tell apart is refused, and never taken as missing.
@@ -175,6 +190,8 @@ module Pinky
                 next [] unless %w[VARIABLE VARIABLES].include?(word)
                 raise unread(file, "a VARIABLE in a proof") if at.positive? && words[at - 1] == "NEW"
 
+
+                # escape: an empty list doesn't say what it will hold.
                 names = [] #: Array[String]
                 at += 1
                 while (name = words[at]) && name.match?(/\A#{NAME}\z/o)
@@ -191,6 +208,7 @@ module Pinky
             def self.words(file, text)
               scanner = StringScanner.new(text)
               scanner.skip_until(START) or raise unread(file, "no line that starts its module, such as ---- MODULE Name ----")
+              # escape: an empty list doesn't say what it will hold.
               words = [] #: Array[String]
               until scanner.eos?
                 if scanner.skip(/\s+|\\\*[^\n]*|"(?:\\.|[^"\\])*"/) then next

@@ -6,3 +6,4 @@ dependencies:
   - name: open3
   - name: psych
   - name: shellwords
+  - name: strscan

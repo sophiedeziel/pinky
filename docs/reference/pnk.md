@@ -10,7 +10,7 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. With [`--ratchet`](#pnk-diff-base---ratchet), fails when something goes backwards without a reason. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
-| [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
+| [`pnk export tla [AGGREGATE]`](#pnk-export-tla-aggregate) | Writes the first spec of each module that has none, or of one aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
 
 `pnk check`, `pnk explain` and `pnk diff` take [`--json`](#--json), and `pnk export` has an option of its own.
@@ -721,16 +721,17 @@ irb(main):004> exit
 
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md)
 
-## `pnk export tla AGGREGATE`
+## `pnk export tla [AGGREGATE]`
 
 Writes the first **spec** of a part of the app: what the code does today, in TLA+, a language for describing systems. It
-runs none of the app's calls. A person then corrects what isn't what they meant, and the file is theirs.
+runs none of the app's calls. A person then corrects what isn't what they meant, and the file is theirs. Without a name,
+it writes the first spec of each module that has none yet: see [Every module at once](#every-module-at-once).
 
 **Arguments:**
 
 | Argument | What it is |
 |---|---|
-| `AGGREGATE` | Required. The full Ruby name of an aggregate, such as `Crossings::Sailing`. |
+| `AGGREGATE` | Optional. The full Ruby name of an aggregate, such as `Crossings::Sailing`. Without it, every module that has no spec. |
 | `--to FOLDER` | Optional. Where to write, instead of `spec/`. The folder is created if it isn't there. |
 
 **What it needs:** the gem `pinky-tla`, in the `git` block of the app's `Gemfile` that has `pinky-cli`, and Z3. It needs
@@ -797,6 +798,58 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 
+### Every module at once
+
+`pnk export tla`, without a name, writes the first spec of each module that has an aggregate and no spec yet. In the
+concert app of `examples/`, a flow of `Shows` pays with a voucher:
+
+```sh
+bundle exec pnk export tla
+```
+
+```text
+Vouchers: created spec/Vouchers.tla and spec/Vouchers.cfg.
+Shows: created spec/Shows.tla and spec/Shows.cfg.
+  It uses what spec/Vouchers.tla says now.
+  What other modules do is here from the code, or from their own specs. What these lines say of it isn't used or checked here:
+    spec/Vouchers.tla:37: Shows_BuyWithVoucher
+  In spec/Shows.cfg:
+    Of the values in the .cfg of other modules, not every one is tried here. Left out are:
+      Vouchers_Grant_credits: 10, 11
+    A call that needs one of these never runs here, so TLC says nothing about it, also when it finds no error.
+Created 2 specs. An export never writes over them, so from here they are yours.
+Next: read spec/Vouchers.tla, and correct what isn't what you meant. Then read the others in the order above.
+```
+
+- **The specs that others use come first.** `Shows` holds vouchers, so `spec/Vouchers.tla` is written first, and
+  `spec/Shows.tla` uses it by `INSTANCE`. Two modules that use each other are written by name, and each has its own copy
+  of what it needs from the other. The order doesn't depend on how the app's files load.
+- **Each spec is what `pnk export tla AGGREGATE` writes.** It starts from the aggregate that brings in the most of its
+  module, the first by name of those that bring in as many. Its line then says `from` that aggregate.
+- **A spec that is there is left alone,** and later specs use it. This holds also for a `.tla` without its `.cfg`, and the
+  line says so.
+- **Each run names every aggregate that no spec has.** An aggregate is in a spec when the spec of its own module declares
+  its variable, such as `sailing` for `Crossings::Sailing`, with `VARIABLE` or `VARIABLES`, over one line or more. A spec
+  whose module Pinky can't tell apart, such as one with a module inside it, is named, and counts as a failure. When no
+  flow connects two aggregates of a module, its spec has only one of them, and each run names the other:
+
+  ```text
+  Blocks: left alone, since spec/Blocks.tla is there already.
+    spec/Blocks.tla has no variable for Blocks::Silence, so no spec has that aggregate.
+    Next: to add it, export it elsewhere, pnk export tla Blocks::Silence --to tmp/spec, then copy in what is missing.
+  1 aggregate is in no spec: Blocks::Silence.
+  Next: export Blocks::Silence elsewhere, pnk export tla Blocks::Silence --to tmp/spec, then copy in what is missing.
+  ```
+
+- **One failure stops no other export.** It is written on standard error under the module's name, with what
+  `pnk export tla AGGREGATE` says for it. A spec that would have used the one that failed is written without it. Only a
+  machine without Z3 stops the run, and what was written until then stays.
+- **`--to FOLDER`** writes every spec there, and uses those that are there, then those of `spec/`.
+- **Run again, it writes nothing,** and says `Every aggregate is in a spec.` when none is left.
+
+**Exit codes:** 0 when every aggregate is in a spec at the end, also when this run wrote none; 1 when an aggregate is in
+no spec and nothing failed; 2 when an export failed, or for one of the reasons below.
+
 **What it refuses,** each with exit code 2:
 
 - anything else after `export`, or a name that isn't an aggregate of the app;
@@ -818,7 +871,8 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
 
-**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), and for every module at once
+[RFC 0035](../../rfc/0035-export-every-module.md)
 
 ## `pnk spec [MODULE]`
 
@@ -931,14 +985,14 @@ spec.
 Lists the commands on standard output, with exit code 0. It needs no app. `pnk -h` and `pnk --help` do the same.
 
 ```text
-pnk new NAME              Create an app with one small module.
-pnk check [MODULE]        Search and prove the app's rules, and say what was found.
-pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
-pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
-pnk console               Open a Ruby prompt with the app loaded, on an empty store.
-pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
-pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
-pnk help                  List the commands. Also -h and --help.
+pnk new NAME                Create an app with one small module.
+pnk check [MODULE]          Search and prove the app's rules, and say what was found.
+pnk explain [MODULE]        Say what a module does, what it refuses, and how strongly its rules hold.
+pnk diff BASE               Compare the contracts with another commit's, and say what is breaking or weaker.
+pnk console                 Open a Ruby prompt with the app loaded, on an empty store.
+pnk export tla [AGGREGATE]  Write the first spec of each module, or of one aggregate, in TLA+, from the code.
+pnk spec [MODULE]           Check a spec against its requirements with TLC, before or after its code.
+pnk help                    List the commands. Also -h and --help.
 ```
 
 **Decided in:** [RFC 0021](../../rfc/0021-pnk-help-and-shared-constants.md)
