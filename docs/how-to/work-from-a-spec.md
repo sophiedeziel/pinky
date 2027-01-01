@@ -1025,6 +1025,37 @@ git reset -q --hard HEAD~1
 The search of `pnk check` has bounds of its own, in `pinky.yml`: see [Choose the bounds of the
 search](choose-the-bounds.md).
 
+## Choosing bounds that finish
+
+**Lower the values first, and the steps last.** `pnk spec` gives each run of TLC 600 seconds. A run that is still going
+then has no answer: exit code 2, and nothing is saved. `pnk spec` then says how far TLC got, which actions made the most
+moves, and which values to lower. This is what it said of a spec of chirp, one of Pinky's example apps:
+
+```text
+spec/Likes.tla: TLC was stopped after 600 s, before it had an answer. It got 335 s of processor time in those 600 s.
+At its last count, it had reached step 5 of the 5 that Within_steps allows, with 35,481 states found, and 23,768 whose moves it hadn't tried yet.
+The actions that made the most moves: Blocks_Block (37%), Blocks_Unblock (37%), Neighbours_change (22%).
+Next: give fewer values to Accounts_BlockList_handle (spec/Likes.cfg:49), Accounts_BlockList_blocking (spec/Likes.cfg:50) or Accounts_BlockList_blocked_by (spec/Likes.cfg:51), or lower the bound on steps in Within_steps (spec/Likes.tla:357). Then run pnk spec again.
+```
+
+Read it in this order:
+
+- **Which values to lower.** The `Next:` line names the constants that cost the most, with their line in the `.cfg`.
+  Each `\E` in an action tries each of its values. So an action that takes three values for each of six fields tries
+  3 × 3 × 3 × 3 × 3 × 3 = 729 calls, and 1 call with one value for each. Give a field one value when nothing in the
+  spec asks about it. Keep both sides of each limit, as in the section above.
+- **Where the moves went.** One action often makes most of them. Its values are the ones to lower. If that action is in
+  `Environment`, it stands for another module: its own spec tries it with more values.
+- **Which step TLC had reached.** TLC looks at all the runs of 1 step, then all those of 2, and so on. The last step costs the
+  most: in Pinky's example apps, the 5th step had from 1.2 to 490 times as many states as the first 4 together. Lower
+  the bound only to what the requirements need, as [Choose a bound on steps](#choose-a-bound-on-steps) says. With fewer
+  steps, TLC misses every run that is longer.
+- **How much processor time TLC got.** The 600 seconds are measured by the clock. On a busy machine, TLC gets only part of
+  that time. Then it says so, and running `pnk spec` again on a quieter machine may be enough.
+
+**Each value that you leave out is one that TLC never tries.** Write in a comment in the `.cfg` which values you left out,
+and why. The export does the same for the values that it leaves out.
+
 ## Two fields that mirror each other
 
 Suppose that the app gains members, who can block each other. Each member has two lists: whom they block, and who blocks them. The two mirror

@@ -804,6 +804,21 @@ that changes nothing, pass there. With a bound on steps, a call is tried only wh
   rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
 - **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
   gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
+- **A run of TLC that ran out of time,** after 600 seconds. Exit code 2, and nothing saved. The report says how far TLC
+  got by its last count, which it makes every minute: the step, the states it found, and the states whose moves it hadn't
+  tried yet. It names the actions that made the most moves, and says how much processor time TLC got in those 600
+  seconds. On a busy machine, that can be a third of it, and then the report says that other programs had the rest.
+  The `Next:` line names the values to lower first, by their line in the `.cfg`, and then the bound on steps:
+
+  ```text
+  spec/Likes.tla: TLC was stopped after 600 s, before it had an answer. It got 335 s of processor time in those 600 s.
+  At its last count, it had reached step 5 of the 5 that Within_steps allows, with 35,481 states found, and 23,768 whose moves it hadn't tried yet.
+  The actions that made the most moves: Blocks_Block (37%), Blocks_Unblock (37%), Neighbours_change (22%).
+  Next: give fewer values to Accounts_BlockList_handle (spec/Likes.cfg:49), Accounts_BlockList_blocking (spec/Likes.cfg:50) or Accounts_BlockList_blocked_by (spec/Likes.cfg:51), or lower the bound on steps in Within_steps (spec/Likes.tla:357). Then run pnk spec again.
+  ```
+
+  The values come first because each `\E` of an action multiplies its moves by the number of values it takes. See
+  [Choosing bounds that finish](../how-to/work-from-a-spec.md#choosing-bounds-that-finish).
 
 **The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
 on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's
@@ -830,7 +845,7 @@ spec.
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
-- a machine without Java, and a run of TLC that was stopped or has no answer.
+- a machine without Java, and a run of TLC that has no answer.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 
