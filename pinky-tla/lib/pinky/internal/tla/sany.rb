@@ -71,41 +71,21 @@ module Pinky
                              "give each its own name, or take one out.")
         end
 
-        # SANY names what an INSTANCE doesn't say, and not what to write.
+        # SANY names what an INSTANCE doesn't say, and not what to write. What OtherKinds takes depends on the modules of the app,
+        # which only the connection knows: so {} stands for it, and the next run names its sets of ids.
         def unconnected(spec, said)
           missing = said.scrub.scan(MISSING).uniq
           return if missing.empty?
 
           root = File.basename(spec, ".tla")
-          lines = missing.group_by { |_, of, _| of.to_s }.map do |of, all|
-            names = all.map { |name, _, _| name.to_s }
-            # SANY gives a declared OtherKinds by its name, which leaves out the ids of this spec.
-            names << Connection::Links::OTHERS if !names.include?(Connection::Links::OTHERS) && others(spec, of, root) != Connection::Links::OTHERS && unsaid?(spec, of)
-            given = names.map { |name| "#{name} <- #{name == Connection::Links::OTHERS ? others(spec, of, root) : SANY.given(name, of, root)}" }
+          lines = missing.group_by { |_, of, _| of }.map do |of, all|
+            given = all.map { |name, _, _| "#{name} <- #{name == Connection::Links::OTHERS ? "{}" : SANY.given(name.to_s, of.to_s, root)}" }
             "  #{of} == INSTANCE #{of} WITH #{given.join(", ")}"
           end
+          others = " For OtherKinds, the next run names the sets of ids that it takes." if missing.any? { |name, _, _| name == Connection::Links::OTHERS }
           NoAnswer.new("#{spec} isn't connected to every spec that it uses. An INSTANCE doesn't say what to take for #{missing.map { |name, of, _| "#{name} of #{of}" }.join(", ")}. By the names, that is:\n#{lines.join("\n")}",
-                       "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.")
+                       "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.#{others}")
         end
-
-        # Whether `of` has an OtherKinds, and the INSTANCE of it in this spec says nothing of it. Only a definition has ==.
-        def unsaid?(spec, of)
-          return false unless declared(File.join(File.dirname(spec), "#{of}.tla")).include?(Connection::Links::OTHERS)
-
-          with = Reader.code(File.read(spec, encoding: "UTF-8").scrub)[/\bINSTANCE\s+#{of}\b(.*?)(?=\w+(?:\([^)]*\))?\s*==|\z)/m, 1].to_s
-          !with.match?(/\b#{Connection::Links::OTHERS}\s*<-/)
-        end
-
-        # What OtherKinds of `of` takes, as Connection::Links works it out: the sets of ids of this spec that `of` has no name
-        # for, and its own OtherKinds.
-        def others(spec, of, root)
-          mine = declared(spec)
-          theirs = declared(File.join(File.dirname(spec), "#{of}.tla")).grep(Connection::Links::IDS).map { |name| SANY.given(name, of, root) }
-          rest = (mine.grep(Connection::Links::IDS) - theirs) + mine.grep(Connection::Links::OTHERS)
-          rest.empty? ? "{}" : rest.join(" \\cup ")
-        end
-
-        def declared(file) = File.file?(file) ? Reader.constants(File.read(file, encoding: "UTF-8").scrub) : []
 
         def whole(xml, spec)
           return xml if xml.valid_encoding? && xml.rstrip.end_with?("</modules>")

@@ -61,14 +61,6 @@ module Pinky
           code.lines.each_with_index.flat_map { |line, i| line.scan(/\b(?:ASSUME|ASSUMPTION|AXIOM)\b/).map { |word| [before + i + 1, word.to_s] } }
         end
 
-        # The text of a module without its comments and texts, for when SANY can't read it.
-        def self.code(text) = text[/-{4,} *MODULE.*/m].to_s.gsub(APART, " ")[/\A.*?={4,}/m].to_s
-
-        # The constants that a module declares, by its text. A constant with parameters is named too.
-        def self.constants(text)
-          code(text).scan(/\bCONSTANTS?\b\s*((?:\w+\s*(?:\([_\s,]*\))?\s*,\s*)*\w+)/).flat_map { |(list)| list.to_s.scan(/(\w+)\s*(?:\([_\s,]*\))?\s*(?:,|\z)/).flatten }
-        end
-
         def refuse(files)
           lines = @unread.uniq.sort.map { |unit, line, what| "  #{files.fetch(unit, "the module #{unit}")}:#{line}: #{what}" }
           more = "\n  and #{lines.size - MOST} more" if lines.size > MOST
