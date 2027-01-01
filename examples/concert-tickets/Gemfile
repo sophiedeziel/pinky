@@ -1,0 +1,10 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+# Pinky's libraries from this repository, by path: the check runs this app with the libraries beside it.
+gem "pinky-core", path: "../../pinky-core"
+gem "pinky-cli", path: "../../pinky-cli", group: :development, require: false
+
+gem "minitest"
+gem "rake"
