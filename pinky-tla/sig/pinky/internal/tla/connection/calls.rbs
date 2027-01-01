@@ -69,7 +69,6 @@ module Pinky
           def refuse_own_words: () -> void
           def name_absent_flows: (Hash[String, Array[Branch]] read, Hash[String, Hash[String, Array[Branch]]] theirs) -> void
           def name_absent_records: (Array[Branch] here) -> void
-          def refuse_copies: () -> void
           def compare_rules: () -> void
           def compare_starts: () -> void
           def starts: (Expansion::Place place) -> Array[Integer]
