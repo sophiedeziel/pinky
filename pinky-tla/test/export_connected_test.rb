@@ -217,7 +217,9 @@ class ExportConnectedTest < Minitest::Test
       desk = exports("Passes::Holder", "Desk::Till", changes:, per_kind:)
 
       assert_equal passes, tried(desk, "Passes_PassIds"), per_kind
-      assert_equal ["till_id_1", *passes, "id_of_another_kind"], tried(desk, "Passes_Pass_about_id"), per_kind
+      # With two, the ids that RideOnAbout takes inside its body, which the export counts too (#498), make too many calls for till_id_1.
+      assert_equal [*("till_id_1" if per_kind == 1), *passes, "id_of_another_kind"], tried(desk, "Passes_Pass_about_id"), per_kind
+      assert_equal per_kind == 2, desk.cfg.include?("\\*   Passes_Pass_about_id: till_id_1\n"), per_kind
       # Desk has as many pass ids as Passes, so only the holder is left out of what Passes tries there (#430).
       assert_match(/^\\\*   Passes_Pass_about_id: passes_holder_id_1$/, desk.cfg, per_kind)
       assert_nil check(desk, steps: 2), per_kind
@@ -381,9 +383,11 @@ class ExportConnectedTest < Minitest::Test
     boards = exports("Lists::List", "Boards::Board", source: BOARDS, per_kind: 2)
 
     assert_includes boards.untried, "  Entries_EntryIds: 1"
-    assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    # The values that the flows take inside their bodies count too (#498), so these ids are left out, and named.
+    assert_equal %w[lists_list_id_1 entries_entry_id_1], tried(boards, "Lists_List_entry_id")
+    assert_includes boards.cfg, "\\* These values aren't tried, since there would be too many calls:\n\\*   Lists_List_entry_id: board_id_1, tags_tag_id_1\n"
     left = ["Of the values in the .cfg of other modules, not every one is tried here. Left out are:",
-            "  Lists_List_entry_id: notes_note_id_1, entries_entry_id_2", "  Lists_List_note_id: notes_note_id_1, notes_note_id_2"]
+            "  Lists_List_entry_id: notes_note_id_1", "  Lists_List_note_id: notes_note_id_1, notes_note_id_2"]
     assert_includes boards.cfg, left.map { |line| "\\* #{line}\n" }.join
     assert_nil check(boards, steps: 2)
   end
@@ -394,7 +398,8 @@ class ExportConnectedTest < Minitest::Test
     boards = exports("Lists::List", "Boards::Board", source: BOARDS)
 
     refute_match(/Fewer ids/, boards.cfg)
-    assert_equal %w[board_id_1 tags_tag_id_1 lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    assert_equal %w[lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
+    assert_includes boards.cfg, "\\* These values aren't tried, since there would be too many calls:\n\\*   Lists_List_entry_id: board_id_1, tags_tag_id_1\n"
     assert_includes boards.cfg, "\\*   Lists_List_entry_id: notes_note_id_1\n\\*   Lists_List_note_id: notes_note_id_1\n"
     assert_nil check(boards, steps: 2)
   end
