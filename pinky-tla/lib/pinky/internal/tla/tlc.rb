@@ -14,6 +14,25 @@ module Pinky
           def pass? = broken.nil?
         end
 
+        # TLC ran out of time. `messages` are those it wrote until then: the last progress and coverage are about a minute old at most.
+        # `processor` is how many seconds of processor time it got in its `timeout`.
+        class OutOfTime < NoAnswer
+          attr_reader :messages, :processor, :timeout
+
+          def initialize(problem, next_step, messages:, processor:, timeout:)
+            super(problem, next_step)
+            @messages = messages
+            @processor = processor
+            @timeout = timeout
+          end
+
+          # How far TLC got by its last progress message, or nil before the first one.
+          def progress = TLC.progress(messages)
+        end
+
+        # Where TLC was: `step` is the depth, as TLCGet("level") counts it, `states` those it found, and `left` those whose moves it hasn't tried.
+        Progress = Data.define(:step, :states, :left)
+
         PROGRAM = "tlc2.TLC"
         # One worker, so that the first run it finds is one of the shortest. Without -seed and -fp, two runs could differ.
         OPTIONS = %w[-tool -noGenerateSpecTE -workers 1 -seed 0 -fp 0].freeze
@@ -40,6 +59,12 @@ module Pinky
         # Its counts, when no state is left to look at: how many it found.
         COUNTED = /\A\d+ states generated, (\d+) distinct states found, 0 states left on queue\.\z/
         FOUND = { 11 => :deadlock, 12 => :invariant, 13 => :property }.freeze
+        # Every minute: Progress(5) at 2027-01-01 05:30:29: 5,126,711 states generated (477,335 s/min), 35,481 distinct states found (0 ds/min), 22,026 states left on queue.
+        PROGRESS = 2200
+        PROGRESSED = /\AProgress\((\d+)\) .*?: [\d,]+ states generated.*?, ([\d,]+) distinct states found.*?, ([\d,]+) states left on queue\./
+        # The end of the last message that TLC finished writing.
+        ENDED = /\A.*^@!@!@ENDMSG \d+ @!@!@$/m
+        private_constant :PROGRESS, :PROGRESSED, :ENDED
         private_constant :PROGRAM, :OPTIONS, :COVERAGE, :BROKEN, :NO_ERROR, :COUNTS, :FINISHED, :FALSE_ASSUME, :ASSERTED, :HARMLESS, :SANY_WARNED, :PASSED, :COUNTED, :FOUND
 
         def initialize(java, tools: Tools.new(java))
@@ -61,12 +86,34 @@ module Pinky
                                                             next_step(messages))
         rescue Messages::Unreadable
           raise NoAnswer.new("TLC stopped in the middle of its answer about #{spec} (#{done&.ending}).", "run this again. If it happens again, tell Pinky's maintainers.")
+        rescue Tools::Stopped => e
+          raise out_of_time(spec, e)
+        end
+
+        # How far TLC got, by its last progress message, or nil before the first one.
+        def self.progress(messages)
+          found = messages.with(PROGRESS).last&.text.to_s.match(PROGRESSED) or return
+          Progress.new(step: found[1].to_i, states: found[2].to_s.delete(",").to_i, left: found[3].to_s.delete(",").to_i)
         end
 
         # How many states TLC found, or nil when it left some, or its counts can't be read.
         def self.states(messages) = messages.with(COUNTS).last&.text.to_s[COUNTED, 1]&.to_i
 
         private
+
+        # What TLC said until it was stopped, in the middle of a message maybe, with where it had got to.
+        def out_of_time(spec, stopped)
+          messages = begin
+            Messages.new(stopped.out.scrub[ENDED] || "")
+          rescue Messages::Unreadable
+            Messages.new("")
+          end
+          got = "It got #{stopped.processor.round} s of processor time in those #{stopped.timeout} s."
+          progress = TLC.progress(messages)
+          reached = " At its last count, it had reached step #{progress.step}, with #{Search::Result.grouped(progress.states)} states found, and #{Search::Result.grouped(progress.left)} still to try." if progress
+          OutOfTime.new("TLC was stopped after #{stopped.timeout} s, before it had an answer about #{spec}. #{got}#{reached}",
+                        "give it fewer values to try in the .cfg, or fewer steps.", messages:, processor: stopped.processor, timeout: stopped.timeout)
+        end
 
         # A Result when TLC has an answer, or nil. It says what TLC found with this .cfg, and trusts the .cfg. `pnk spec`
         # has to see the rest (RFC 0016, "Checking a spec"; #180): it refuses a CONSTRAINT, which can cut out the state that

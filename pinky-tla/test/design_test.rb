@@ -258,6 +258,39 @@ class DesignTest < Minitest::Test
     assert_equal 0, check(ferry.tap { |spec| File.write(spec, File.read(spec).sub('"Morning"', "\"\u200B\"")) }).exit_code
   end
 
+  # TLC as Design runs it, stopped at its time with these messages, which come in the form of TLC 1.8.0 (TLCTest::STOPPED). `coverage` has
+  # the moves of each branch of Operations, by its line.
+  def out_of_time(spec, coverage, processor: 100.0)
+    progress = "Progress(4) at 2027-01-01 05:30:29: 5,126,711 states generated (477,335 s/min), 35,481 distinct states found (0 ds/min), 22,026 states left on queue."
+    covered = coverage.map { |line, moves| [2772, "<Operations line #{line}, col 1 to line #{line}, col 10 of module Ferry (#{line} 6 #{line} 60)>: 1:#{moves}"] }
+    text = [[2200, progress], [2201, "The coverage statistics at 2027-01-01 05:30:29."], *covered].map { |code, said| "@!@!@STARTMSG #{code}:0 @!@!@\n#{said}\n@!@!@ENDMSG #{code} @!@!@\n" }
+    design = TLA::Design.new(real_java, [], revision: nil)
+    stopped = TLA::TLC::OutOfTime.new("TLC was stopped.", "give it fewer values.", messages: TLA::Messages.new(text.join), processor:, timeout: 600)
+    design.instance_variable_get(:@tlc).define_singleton_method(:check) { |*, **| raise stopped }
+    assert_no_answer(/\A#{Regexp.escape(spec)}: TLC was stopped after 600 s, before it had an answer\. It got #{processor.round} s of processor time in those 600 s\.\n/) { design.check(spec) }
+  end
+
+  # #498: TLC ran out of time. It says how far it got, which action made the most moves, and which values to lower first, by their line.
+  def test_a_spec_that_runs_out_of_time_names_the_values_to_lower
+    spec = ferry
+    message = out_of_time(spec, { 28 => 9_000, 27 => 500, 29 => 500 })
+
+    assert_match(/\nOther programs had the rest of the processor, so TLC got less done than it could\.\n/, message)
+    assert_match(/\nAt its last count, it had reached step 4 of the 4 that Within_steps allows, with 35,481 states found, and 22,026 whose moves it hadn't tried yet\.\n/, message)
+    assert_match(/\nThe actions that made the most moves: Board \(90%\)\.\n/, message)
+    assert_match(/\nNext: give fewer values to Board_passengers \(#{Regexp.escape(path("spec/Ferry.cfg"))}:11\), or lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\. Then run pnk spec again\.\z/, message)
+  end
+
+  # Its twin: Schedule made most moves, and its only values, SailingIds, are one already. So only the steps are left to lower.
+  def test_a_spec_that_runs_out_of_time_in_an_action_with_one_value_names_the_steps
+    spec = ferry
+    message = out_of_time(spec, { 27 => 9_500, 28 => 250, 29 => 250 }, processor: 590.0)
+
+    refute_match(/Other programs/, message)
+    assert_match(/\nThe actions that made the most moves: Schedule \(95%\)\.\n/, message)
+    assert_match(/\nNext: lower the bound on steps in Within_steps \(#{Regexp.escape(spec)}:35\)\. Then run pnk spec again\.\z/, message)
+  end
+
   def test_without_a_revision_the_result_is_saved_and_never_counts
     result = check(ferry, revision: nil)
 
