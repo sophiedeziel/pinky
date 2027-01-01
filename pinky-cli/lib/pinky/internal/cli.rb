@@ -65,6 +65,7 @@ end
 
 require_relative "cli/document"
 require_relative "cli/app"
+require_relative "cli/ratchet"
 require_relative "cli/settings"
 require_relative "cli/new"
 require_relative "cli/console"
