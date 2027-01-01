@@ -179,10 +179,12 @@ class ContentsTest < Minitest::Test
       as_spec(spec, "Uses_hidden_in_fairness")
     end
 
-    %w[Hidden Hidden_helped Uses_hidden Hidden_in_let Hidden_in_steps Hidden_in_fairness UseRides_allowed UseRides].each do |name|
+    %w[Hidden Hidden_helped Uses_hidden Hidden_in_let Hidden_in_steps UseRides_allowed UseRides].each do |name|
       assert_match(/\Aa person still has to write NotFollowed: pass\.rb:12 \(Rides\.tla:\d+\)\z/, item(found, name).reason, name)
       assert_equal [["NotFollowed", "pass.rb:12"]], item(found, name).marks.map { |mark| [mark.word, mark.said] }, name
     end
+    # The fairness has its own, and the one of Next, which it is joined to.
+    assert_equal [["NotFollowed", "pass.rb:12"]] * 2, item(found, "Hidden_in_fairness").marks.map { |mark| [mark.word, mark.said] }
     assert_empty contents.items.flat_map(&:marks)
   end
 
@@ -282,7 +284,8 @@ class ContentsTest < Minitest::Test
 
   # A narrower Spec hides mistakes, since Pinky compares Next (RFC 0016, "Checking a spec").
   def test_a_spec_has_one_form
-    %w[Spec_right Spec_listed Spec_alone].each { |name| assert_equal [[:spec]] * 2, uses(with_spec(name, "Fair"), "Spec", name == "Spec_right" ? "Fair" : "Spec"), name }
+    assert_equal [[:spec]] * 2, uses(with_spec("Spec_right", "Fair"), "Spec", "Fair")
+    %w[Spec_listed Spec_alone].each { |name| assert_equal [:spec], item(with_spec(name), "Spec").uses, name }
     # Fairness for each record is fairness.
     assert_equal [:spec], item(with_spec("Spec_fair_each"), "Spec").uses
     found = with_spec("Spec_fair_named", "Fair_each")
