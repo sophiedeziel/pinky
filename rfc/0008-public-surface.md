@@ -22,7 +22,8 @@
   amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name) ·
   amended 2026-12-30 by RFC 0029 (`pnk check --no-search`) ·
   amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name) ·
-  amended 2027-01-01 by RFC 0031 (the gem of `pnk` is called `pnk`)
+  amended 2027-01-01 by RFC 0031 (the gem of `pnk` is called `pnk`) ·
+  amended 2027-01-01 by RFC 0037 (the proof text)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -236,6 +237,7 @@ store. Every other thread keeps its own, so tests can run in parallel.
 | **A call's inputs** | `inputs`, on every module: what a caller passes to a call that it exposes (RFC 0020) |
 | **Refusal codes** | Pinky's two codes, and the order in which a call is judged (RFC 0004) |
 | **The contract file** | What it records, and its place: `contracts/<module>.json` (RFC 0022). Its format is provisional |
+| **The proof text** | Its place, `proofs/<module>.smt2` and `proofs/<module>.md`, and that each question in it answers `unsat` (RFC 0037). Its form is provisional |
 | **The command line** | The commands, their options and exit codes. What `--json` prints is provisional |
 | **The entry file** | `app.rb`, in the app's top folder: its name, and that loading it loads the whole app (RFC 0011) |
 | **The layout** | `Pinky.load_app`, the names of the folders and files under `app/`, and the order they load in (RFC 0013) |
