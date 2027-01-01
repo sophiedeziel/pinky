@@ -761,25 +761,58 @@ Saved in spec/Crossings.result.json.
 Next: commit spec/Crossings.result.json with the spec.
 ```
 
+**What it checks besides the rules:** from every state that TLC reaches, every call of `Operations` and `Environment`.
+As soon as a part of a flow is allowed, its `…_ensures` holds of the state after it, and so do the rules of the spec's
+own file that read that state. Then the `…_ensures` of the operation or the flow itself holds, for every call that it
+accepts, also one that changes nothing. This is so for another module's operation too, such as `Passes!Cancel` in
+`Passes_Cancel`. TLC alone checks only the steps: a part that breaks a rule before a later part refuses, and a deposit
+that changes nothing, pass there. With a bound on steps, a call is tried only where one more step is within the bound.
+
 **What it reports:**
 
 - **A rule that is broken,** with the shortest run that breaks it: each step with its action, and the variables that it
   changed. Exit code 1.
-- **An action that never ran.** TLC says "no error" then, and either the design never allows the action, or the values
-  in the `.cfg` never let it run, or it needs more steps. Exit code 1.
+- **A call that breaks an `…_ensures`, or a rule after a part of a flow,** with the shortest run to the state where that
+  call is made:
+
+  ```text
+  spec/Payments.tla: a call of Sales_Pay breaks Capture_ensures after its part Capture, within 3 steps. The shortest run to the state where that call is made:
+  ```
+
+  Exit code 1.
+- **An action that never ran.** TLC says "no error" then. With a bound on steps, TLC runs again without it for up to 60
+  seconds. An action that runs then needs more steps. One that still doesn't, when TLC saw every state, never runs with
+  these values: either the design never allows it, or the values in the `.cfg` never let it run. For a call of another
+  module, the report adds that it may run in that module's own spec, which tries other values. Exit code 1.
+- **Each condition that never refused a call,** with its place. Either the design never lets it refuse, or the values in
+  the `.cfg` never go past it. The values have to go past each limit for this to help, as the export's do. It isn't a
+  failure. A label around a part, or a condition inside a part, changes nothing of this. A condition with a label inside
+  `\/` or `IF` gets no probe, and the report says that Pinky can't tell whether it refused.
+- **Each limit that was never tried,** because the `.cfg` gives it a smaller number, such as `Most was checked as 2,
+  never as 500, its value in the spec`. It isn't a failure.
+- **What the design doesn't check:** `Neighbours_change`, which stands for calls that the spec doesn't describe, the
+  rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
 - **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
   gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
 
 **The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
-on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's Git
+on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's
 revision. `pnk check` reads it, and never runs TLC on a design itself. It is stale when one of those files changed, or
-with another build of Pinky. Pinky establishes its revision from its own files, in a Git checkout with no change: a gem
-from RubyGems and a checkout with a local change have none, and their result never counts. Commit the file with the
+with another build of Pinky. Pinky establishes its revision from its own files: in a Git checkout with no change, it is
+the commit. A release installed from RubyGems, such as `0.1.0`, has its version instead, since RubyGems never lets a
+version be used twice. A checkout with a local change and a `.dev` gem have neither, and their result never counts. The
+result also lists the conditions that never refused and the limits that were never tried. Commit the file with the
 spec.
 
 **What it refuses,** each with exit code 2, and nothing saved:
 
 - what SANY can't read, a form of TLA+ that Pinky doesn't read, and an `AXIOM`, which TLC never checks;
+- a part of a flow in a form that `pnk spec` doesn't check as one. It checks `X_allowed(before, …)` only as a condition
+  of its own in the action's `/\` list, with or without a label, and `X_after(before, …)` only as a `LET` without
+  parameters or as the next value of a variable, as `pnk export tla` writes them. Inside another definition, a `LET`,
+  an `IF` or any other form, a part would not be checked, so it is refused with its line;
+- a false `ASSUME` in a spec that this one uses, with the values of this `.cfg`. TLC checks only the `ASSUME`s of the
+  spec that it runs. With the same id in `Passes_PassIds` and `Passes_PassIds_elsewhere`, no id would be unknown;
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
   another way than Pinky works out;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
@@ -788,10 +821,6 @@ spec.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
 - a machine without Java, and a run of TLC that was stopped or has no answer.
-
-**Not checked yet** ([#180](https://github.com/sophiedeziel/pinky/issues/180)): each call part by part, with its
-`_ensures`; the conditions that never refused; the limits that were never tried; and the `ASSUME`s of the specs that
-this one uses.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
 
