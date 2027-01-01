@@ -62,10 +62,6 @@ module Pinky
           def word: (Symbol | String | nil code) -> String
           def true?: (Spec::Expression condition, Evaluator::state was, Evaluator::state given) -> bool
           def names: (Hash[String, Spec::Expression]? given, Action::Names? outer, Evaluator::state was, Evaluator::state own) -> Evaluator::state
-          def said: (Hash[Id, Aggregate] system) -> String
-          def described: (Aggregate state) -> String
-          def values: (Tries::Played played) -> String
-          def id: (Id value, Hash[Id, Aggregate] system) -> String
         end
       end
     end

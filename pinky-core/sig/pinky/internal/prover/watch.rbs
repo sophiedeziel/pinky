@@ -26,6 +26,7 @@ module Pinky
         LOAD_IT: String
         PATIENCE: Integer
         LONGEST_WAIT: Integer
+        WALK_SECONDS: Integer
         COUNTING: Mutex
         PINKY: String
         ENDS: Array[Symbol]
@@ -44,6 +45,7 @@ module Pinky
         @stopped: bool
         @thread: Thread
         @raising_at: Integer?
+        @late_at: Float
 
         def self.hidden_lookup: () -> NoTranslation?
         private def self.kept_comparison: () -> NoTranslation?
@@ -68,6 +70,8 @@ module Pinky
 
         def hook?: (Symbol? name, ::Module? owner, top object) -> bool
         def listening: () -> Array[Hook]
+        def timed: [T] (TimeLimit limit) { () -> T } -> T
+        def stop_late: (TimeLimit limit) -> bot
         def called: (TracePoint event, ?Symbol? name) -> void
         def with: [T] (Array[Hook] hooks) { () -> T } -> T
         def too_long: (Walk walk) -> void
