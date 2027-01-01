@@ -297,6 +297,18 @@ class PartsTest < Minitest::Test
                   "Board_after gets any value for passengers (line), and the code gives it what Passes_SeePass answers as rides"], given.call("Fill", "Fill__caller")
   end
 
+  # printfarm's question on #459: a part of a flow of this module can write a record of a kind that the spec has no variable for. The
+  # export leaves it out, and nothing compares what it does, so the flow says so and stays open. Its twin, without that part, is searched
+  # above.
+  def test_a_flow_that_writes_a_record_the_spec_does_not_have_says_so
+    logs = "module Logs\n  extend Pinky::Module\n  exposes :note, to: :flows\n  class Noted < Pinky::Event; end\n  class Entry < Pinky::Aggregate\n    evolve { creates(Noted) { |_event| new } }\n  end\n" \
+           "  class Note < Pinky::Operation\n    creates Entry\n    emits Noted\n    def decide(_input) = [Noted.new]\n  end\nend\nmodule Crossings\n"
+    row = compare(changes: { "module Crossings\n" => logs, "  part Board\n  end\n  class BoardTwice" => "  part Board\n    part Logs::Note\n  end\n  class BoardTwice" }).fetch("BoardWithPass")
+
+    assert_equal :open, row.status
+    assert_includes row.reasons, "Logs::Note writes a record that this spec has no variable for, so it stays open: what it writes, answers or refuses isn't compared"
+  end
+
   # storefront's list from #297: a flow without a part, with its parts in another order, or that takes fewer ids than a caller can give.
   def test_a_flow_with_other_parts_is_open
     assert_equal ["the code runs Board, Board, and the spec asks Board"], compare("BoardTwice__missing").fetch("BoardTwice").reasons.first(1)
