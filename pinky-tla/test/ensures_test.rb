@@ -415,7 +415,8 @@ class EnsuresTest < Minitest::Test
     twice = { "  class BoardWithPass < Pinky::Flow" => "  class BoardTwice < Pinky::Flow\n    part Board\n    part Board, passengers: :others\n  end\n  class BoardWithPass < Pinky::Flow" }
     row = compare("Step__sets", changes: twice, tries: {}).fetch("Step")
     assert_equal [:searched, []], [row.status, row.reasons]
-    assert_match(/\Aone step from \d+ states, [\d,]+ calls: \d+ states that a run of the search reaches, and \d+ made from the rules\. It doesn't cover every run: searched up to 3 steps/, row.notes.first)
+    # This search found all its states.
+    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 17 states, and every call from each one was tried", row.notes.first
     row = compare("Step__sets", changes: twice).fetch("Step")
     assert_equal [:open, nil], [row.status, row.searched]
     assert_match(/BoardTwice changes a Sailing in two parts, and two right steps can break it together\. Pinky compares that by real calls only, and none were given/, row.reasons.join)
