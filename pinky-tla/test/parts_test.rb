@@ -309,6 +309,27 @@ class PartsTest < Minitest::Test
     assert_includes row.reasons, "Logs::Note writes a record that this spec has no variable for, so it stays open: what it writes, answers or refuses isn't compared"
   end
 
+  # From the comments on #181: each flow has the same parts as in the code, and each part is done, so only what the flow does with them
+  # shows the mistake. Their twin is BoardTwice, and BoardWithPass, searched above.
+  def test_a_flow_that_undoes_or_skips_a_part_or_gives_it_one_id_is_open
+    reasons = lambda do |name, one|
+      row = compare(one).fetch(name)
+      assert_equal :open, row.status, one
+      row.reasons.map { |reason| reason.sub(/\(Crossings\.tla:\d+\)/, "(line)") }
+    end
+    unread = "Pinky can't read the new value of sailing (line): write it as the export does, with a LET for each state and answer"
+    # tickoff's, on #327: the second boarding is undone.
+    assert_equal [unread, "its part Board is done"], reasons.call("BoardTwice", "BoardTwice__undone_if")
+    assert_equal [unread, "its part Board is done"], reasons.call("BoardTwice", "BoardTwice__undone_except")
+    # #297: a way to go that skips the ride, which the code always uses.
+    assert_equal ["the spec doesn't say what passes_pass becomes, and the code changes it", "its part Passes_UseRides is done", "its part Board is done"],
+                 reasons.call("BoardWithPass", "BoardWithPass__skip")
+    # storefront's Fulfil, on #297: a fixed id for a part of this module.
+    assert_equal ["Board_allowed gets 7 for its id sailing_id (line), and the code gives it the flow's input sailing_id",
+                  "Board_after gets 7 for its id sailing_id (line), and the code gives it the flow's input sailing_id", "its part Board is done"],
+                 reasons.call("BoardTwice", "BoardTwice__fixed_id")
+  end
+
   # storefront's list from #297: a flow without a part, with its parts in another order, or that takes fewer ids than a caller can give.
   def test_a_flow_with_other_parts_is_open
     assert_equal ["the code runs Board, Board, and the spec asks Board"], compare("BoardTwice__missing").fetch("BoardTwice").reasons.first(1)
