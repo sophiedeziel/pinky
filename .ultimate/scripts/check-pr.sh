@@ -104,7 +104,7 @@ if [ -z "$quick" ]; then
   summary="$summary; check-examples.rb exited $result"
 fi
 # The failures of earlier runs of this same head, so that a pass never hides one.
-earlier=$(awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/' "$runs" 2>/dev/null | wc -l | tr -d ' ')
+earlier=0; if [ -f "$runs" ]; then earlier=$(awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/' "$runs" | wc -l | tr -d ' '); fi
 if [ "$earlier" -gt 0 ]; then
   echo "Earlier runs of this head that failed: $earlier, in $runs:"
   awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/ { print "  " $1 ": " $4 " (logs: " $5 ")" }' "$runs"
