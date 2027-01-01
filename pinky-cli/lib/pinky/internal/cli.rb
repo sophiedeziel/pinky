@@ -37,7 +37,7 @@ module Pinky
         when "explain" then return Explain.run(rest)
         when "diff" then return Diff.run(rest)
         when "console" then Console.run(rest)
-        when "export" then Export.run(rest)
+        when "export" then return Export.run(rest)
         when "spec" then return Spec.run(rest)
         when "help", "-h", "--help" then puts USAGE
         else raise Failure.new("#{name ? "pnk has no command #{name}" : "pnk needs a command"}. It has:\n#{USAGE}", "write one of these.")
@@ -49,14 +49,14 @@ module Pinky
       end
 
       USAGE = <<~TEXT.chomp
-        pnk new NAME              Create an app with one small module.
-        pnk check [MODULE]        Search and prove the app's rules, and say what was found.
-        pnk explain [MODULE]      Say what a module does, what it refuses, and how strongly its rules hold.
-        pnk diff BASE             Compare the contracts with another commit's, and say what is breaking or weaker.
-        pnk console               Open a Ruby prompt with the app loaded, on an empty store.
-        pnk export tla AGGREGATE  Write the first spec of an aggregate, in TLA+, from the code.
-        pnk spec [MODULE]         Check a spec against its requirements with TLC, before or after its code.
-        pnk help                  List the commands. Also -h and --help.
+        pnk new NAME                Create an app with one small module.
+        pnk check [MODULE]          Search and prove the app's rules, and say what was found.
+        pnk explain [MODULE]        Say what a module does, what it refuses, and how strongly its rules hold.
+        pnk diff BASE               Compare the contracts with another commit's, and say what is breaking or weaker.
+        pnk console                 Open a Ruby prompt with the app loaded, on an empty store.
+        pnk export tla [AGGREGATE]  Write the first spec of each module, or of one aggregate, in TLA+, from the code.
+        pnk spec [MODULE]           Check a spec against its requirements with TLC, before or after its code.
+        pnk help                    List the commands. Also -h and --help.
       TEXT
       private_constant :USAGE
     end

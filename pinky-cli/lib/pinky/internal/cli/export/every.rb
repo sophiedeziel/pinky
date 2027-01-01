@@ -1,0 +1,223 @@
+# frozen_string_literal: true
+
+require "strscan"
+require "tsort"
+
+module Pinky
+  module Internal
+    module CLI
+      module Export
+        # `pnk export tla` without a name: the first spec of each module that has none yet, one after the other (RFC 0035). The specs
+        # that others use come first, so that a later one uses them. A spec that is there is left alone. What is done is judged by
+        # aggregate: each run names every aggregate that no spec has.
+        module Every
+          # A module that has aggregates: their names, and the slice that its spec starts from.
+          Home = Data.define(:name, :aggregates, :slice) do
+            # The module's name as a file writes it.
+            def written = name.gsub("::", "_")
+          end
+
+          # What became of one module: :created, :there or :failed, the aggregates that no spec has, and what was written.
+          Done = Data.define(:home, :state, :missing, :export, :files)
+
+          # The exit code.
+          def self.run(folder)
+            all = Export.written_by_pinky { ordered(homes) }
+            raise Failure.new("The app has no aggregate, so there is nothing to export.", "add one first.") if all.empty?
+
+            first = all.fetch(0)
+            Export.refuse_inside_app(folder, first.slice.aggregate.name.to_s, first.written)
+            done = all.map { |home| one(home, folder).tap { $stdout.flush } }
+            summary(done, folder)
+          end
+
+          # Each module that has an aggregate, with the slice of the aggregate that brings in the most of it, the first by name of those
+          # that bring in as many.
+          def self.homes
+            Export.aggregates.group_by { |kind| kind.name.to_s.rpartition("::").first }.map do |name, kinds|
+              slices = kinds.sort_by(&:name).map { |kind| Slice.of(kind, Export.modules) }
+              Home.new(name:, aggregates: slices.map(&:aggregate), slice: slices.max_by.with_index { |slice, at| [slice.aggregates.size, -at] })
+            end
+          end
+
+          # A module after those whose records its spec has, and modules that use each other by name. Sorted by name at each step, so
+          # the order in which the app's files load doesn't show.
+          def self.ordered(homes)
+            named = homes.to_h { |home| [home.name, home] }
+            uses = lambda do |name|
+              named.fetch(name).slice.outside.select(&:held).map { |one| one.aggregate.name.to_s.rpartition("::").first }.uniq.sort & named.keys
+            end
+            each_name = ->(&each) { named.keys.sort.each(&each) }
+            each_used = ->(name, &each) { uses.call(name).each(&each) }
+            TSort.strongly_connected_components(each_name, each_used).flat_map(&:sort).map { |name| named.fetch(name) }
+          end
+
+          # Writes the spec of one module, unless one is there, and says what became of it. A failure is said on its own, and
+          # stops none of the others. Only a missing Z3 stops them all.
+          def self.one(home, folder)
+            files = %w[tla cfg].map { |type| File.join(folder, "#{home.written}.#{type}") }
+            there = files.select { |file| Export.there?(file) }
+            return left_alone(home, folder, files, there) if there.any?
+
+            export, left = Export.export(home.slice.aggregate, files, folder)
+            from = ", from #{home.slice.aggregate}" if home.aggregates.size > 1
+            puts "#{home.name}: created #{files.join(" and ")}#{from}.", *Export.said(files, export, folder, left).map { |line| "  #{line}" }
+            missing = missing(home, folder)
+            puts(*missing_here(home, missing)) if missing.any?
+            Done.new(home:, state: :created, missing:, export:, files:)
+          rescue NoSolver
+            raise
+          rescue Failure => e
+            failed(home, folder, e)
+          end
+
+          def self.left_alone(home, folder, files, there)
+            without = ", without #{files.last}" if there == files.take(1)
+            puts "#{home.name}: left alone, since #{there.fetch(0)} is there already#{without}."
+            missing = missing(home, folder)
+            puts(*missing_there(home, folder, missing)) if missing.any?
+            Done.new(home:, state: :there, missing:, export: nil, files:)
+          rescue Failure => e
+            failed(home, folder, e)
+          end
+
+          def self.failed(home, folder, error)
+            problem, next_step = error.message.split("\nNext: ", 2)
+            warn "#{home.name}: #{problem.to_s.gsub("\n", "\n  ")}", "  Next: #{next_step}"
+            missing = spec(home, folder) ? missing(home, folder) : home.aggregates
+            Done.new(home:, state: :failed, missing:, export: nil, files: [])
+          end
+
+          # The aggregates of the module that its spec has no variable for (RFC 0035, rule 4): all of them when there is no spec.
+          def self.missing(home, folder)
+            file = spec(home, folder) or return home.aggregates
+
+            declared = Declared.in(file, File.read(File.expand_path(file, App.folder), encoding: "UTF-8"))
+            home.aggregates.reject { |kind| declared.any?(/\A#{Internal::Names.id_of(kind).name.delete_suffix("_id")}(?:__\d+)?\z/) }
+          rescue SystemCallError => e
+            raise Failure.new("Pinky can't read #{file}: #{e.message[/\A[^@]+/].to_s.strip}.", "make it a file that can be read, or take it away.")
+          end
+
+          # The module's spec in the folder that is written to, or else in the app's own, as an export looks for it.
+          def self.spec(home, folder) = [folder, FOLDER].uniq.map { |one| File.join(one, "#{home.written}.tla") }.find { |file| File.file?(File.expand_path(file, App.folder)) }
+
+          def self.missing_here(home, missing)
+            ["  No flow connects #{names(missing, "or")} with #{home.slice.aggregate}, so this spec doesn't have #{missing.one? ? "it" : "them"}.", add(missing)]
+          end
+
+          def self.missing_there(home, folder, missing)
+            file = spec(home, folder)
+            said = file ? "#{file} has no variable for #{names(missing, "or")}" : "There is no #{File.join(folder, "#{home.written}.tla")}"
+            ["  #{said}, so no spec has #{missing.one? ? "that aggregate" : "these aggregates"}.", add(missing)]
+          end
+
+          def self.add(missing)
+            first = missing.fetch(0)
+            command = "pnk export tla #{first} --to #{Export.free(home(first))}"
+            "  Next: to add #{missing.one? ? "it, export it elsewhere, #{command}" : "them, export each elsewhere, such as #{command}"}, then copy in what is missing."
+          end
+
+          def self.summary(done, folder)
+            created = done.select { |one| one.state == :created }
+            failed = done.count { |one| one.state == :failed }
+            missing = done.flat_map(&:missing)
+            puts(*counts(created.size, failed), *("#{missing.size} #{missing.one? ? "aggregate is" : "aggregates are"} in no spec: #{names(missing, "and")}." if missing.any?))
+            puts "Next: #{next_step(done, created, failed, missing, folder)}"
+            return NO_ANSWER if failed.positive?
+
+            missing.any? ? FOUND : DONE
+          end
+
+          def self.counts(created, failed)
+            failures = "#{failed} #{failed == 1 ? "export" : "exports"} failed"
+            return ["#{failures}, and no spec was written."] if created.zero? && failed.positive?
+            return ["Every aggregate is in a spec. An export never writes over one."] if created.zero?
+
+            ["Created #{created} #{created == 1 ? "spec" : "specs"}#{", and #{failures}" if failed.positive?}. An export never writes over them, so from here they are yours."]
+          end
+
+          def self.next_step(done, created, failed, missing, folder)
+            return "do what the Next: line of each failure says, then run pnk export tla again." if failed.positive?
+
+            if created.any?
+              gaps = "write each NotFollowed by hand, then " if created.any? { |one| one.export&.gaps&.any? }
+              return "#{gaps}read #{created.fetch(0).files.fetch(0)}, and correct what isn't what you meant.#{" Then read the others in the order above." if created.size > 1}"
+            end
+            if missing.any?
+              command = "pnk export tla #{missing.fetch(0)} --to #{Export.free(home(missing.fetch(0)))}"
+              return "export #{missing.one? ? "#{missing.fetch(0)} elsewhere, #{command}" : "each of these elsewhere, such as #{command}"}, then copy in what is missing."
+            end
+            first = done.fetch(0).home.slice.aggregate
+            "change a spec by hand. To export one again, write it elsewhere, such as pnk export tla #{first} --to #{Export.free(home(first))}."
+          end
+
+          def self.home(kind) = kind.name.to_s.rpartition("::").first.gsub("::", "_")
+
+          def self.names(kinds, word) = kinds.size < 3 ? kinds.join(" #{word} ") : "#{kinds[0...-1].join(", ")} #{word} #{kinds.last}"
+          private_class_method :homes, :ordered, :one, :left_alone, :failed, :missing, :spec, :missing_here, :missing_there, :add, :summary, :counts, :next_step, :home, :names
+
+          # The variables that a spec declares, read from its text alone, since Pinky may not read the rest of it: every VARIABLE and
+          # VARIABLES of its module, each over as many lines as it takes. What it can't tell apart is refused, and never taken as missing.
+          module Declared
+            # What a spec can have before its module and after it, comments, strings and names.
+            START = /-{4,}\s*MODULE\s+\w+\s*-{4,}/
+            THE_END = /={4,}/
+            NAME = /\w+/
+            private_constant :START, :THE_END, :NAME
+
+            # The names, or a Failure that names the file.
+            def self.in(file, text)
+              raise Failure.new("#{file} isn't text in UTF-8.", "save it as UTF-8.") unless text.valid_encoding?
+
+              words = words(file, text)
+              words.each_with_index.flat_map do |word, at|
+                next [] unless %w[VARIABLE VARIABLES].include?(word)
+                raise unread(file, "a VARIABLE in a proof") if at.positive? && words[at - 1] == "NEW"
+
+                names = [] #: Array[String]
+                at += 1
+                while (name = words[at]) && name.match?(/\A#{NAME}\z/o)
+                  names << name
+                  break unless words[at + 1] == ","
+
+                  at += 2
+                end
+                names
+              end
+            end
+
+            # The words and signs of the module, without its comments and strings.
+            def self.words(file, text)
+              scanner = StringScanner.new(text)
+              scanner.skip_until(START) or raise unread(file, "no line that starts its module, such as ---- MODULE Name ----")
+              words = [] #: Array[String]
+              until scanner.eos?
+                if scanner.skip(/\s+|\\\*[^\n]*|"(?:\\.|[^"\\])*"/) then next
+                elsif scanner.skip(/\(\*/) then comment(scanner, file)
+                elsif scanner.check(START) then raise unread(file, "a module inside it")
+                elsif scanner.skip(THE_END) then return words
+                else words << scanner.scan(/#{NAME}|./om).to_s
+                end
+              end
+              raise unread(file, "no line of ==== that ends its module")
+            end
+
+            # Skips a comment, which can hold others.
+            def self.comment(scanner, file)
+              depth = 1
+              while depth.positive?
+                scanner.skip_until(/\(\*|\*\)/) or raise unread(file, "a comment that never ends")
+                depth += scanner.matched == "(*" ? 1 : -1
+              end
+            end
+
+            def self.unread(file, what)
+              Failure.new("Pinky can't read which variables #{file} declares: it has #{what}.", "correct that in #{file}, then run pnk export tla again.")
+            end
+            private_class_method :words, :comment, :unread
+          end
+        end
+      end
+    end
+  end
+end

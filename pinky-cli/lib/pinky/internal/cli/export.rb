@@ -8,35 +8,58 @@ module Pinky
   module Internal
     module CLI
       # `pnk export tla AGGREGATE`: writes the first spec of an aggregate from the code, once (RFC 0016, "Exporting a slice").
-      # From then on it is the person's file: a spec that followed the code could hold it to nothing.
+      # From then on it is the person's file: a spec that followed the code could hold it to nothing. Without a name, it writes
+      # the first spec of each module that has none yet (RFC 0035, Export::Every).
       module Export
         FOLDER = "spec"
-        USAGE = "write pnk export tla AGGREGATE, such as pnk export tla Crossings::Sailing, with --to FOLDER to write it elsewhere than in #{FOLDER}/."
+        USAGE = "write pnk export tla to export every module, or pnk export tla AGGREGATE, such as pnk export tla Crossings::Sailing, " \
+                "with --to FOLDER to write elsewhere than in #{FOLDER}/."
         private_constant :FOLDER, :USAGE
 
+        # The exit code.
         def self.run(arguments)
           name, folder = read(arguments)
           require_tla
           App.load
+          return Every.run(folder) unless name
+
           aggregate = find(name)
           home = name.rpartition("::").first.gsub("::", "_")
           files = %w[tla cfg].map { |type| File.join(folder, "#{home}.#{type}") }
           refuse_inside_app(folder, name, home)
           refuse(files, name)
-          bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
-          export = written_by_pinky { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:, specs: [folder, FOLDER]) }
-          left = write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)
+          export, left = export(aggregate, files, folder)
           report(files, export, folder, left)
+          DONE
         end
 
-        # The aggregate's name and the folder, in either order.
+        # Writes the spec of the aggregate's slice in `files`, and gives what TLA::Export made, with the texts that stayed beside the files.
+        def self.export(aggregate, files, folder)
+          name = aggregate.name.to_s
+          bounds = App.settings.bounds(modules.find { |mod| mod.name == name.rpartition("::").first } || raise(ArgumentError, "no module of #{name}"))
+          export = written_by_pinky { no_solver_stops { TLA::Export.of(aggregate, modules, folder: App.folder, bounds:, specs: [folder, FOLDER]) } }
+          [export, write(folder, { files.fetch(0) => export.tla, files.fetch(1) => export.cfg }, name)]
+        end
+
+        # A missing Z3 stops every export, so it isn't one export's failure.
+        def self.no_solver_stops
+          yield
+        rescue Prover::SolverMissing => e
+          problem, next_step = e.message.split("\nNext: ", 2)
+          raise NoSolver.new(problem.to_s, next_step.to_s)
+        end
+
+        # No export can run.
+        class NoSolver < Failure; end
+
+        # The aggregate's name, or nil for every module, and the folder, in either order.
         def self.read(arguments)
           kind, *rest = arguments
           at = rest.index("--to")
           _, folder = rest.slice!(at, 2) if at
           name = rest.first
-          bad = kind != "tla" || rest.size != 1 || name.to_s.start_with?("-") || (at && (folder.to_s.empty? || folder.to_s.start_with?("-")))
-          raise Failure.new("pnk export takes tla and the name of one aggregate.", USAGE) if bad || name.nil?
+          bad = kind != "tla" || rest.size > 1 || name.to_s.start_with?("-") || (at && (folder.to_s.empty? || folder.to_s.start_with?("-")))
+          raise Failure.new("pnk export takes tla, and the name of one aggregate or none.", USAGE) if bad
 
           [name, folder || FOLDER]
         end
@@ -55,15 +78,20 @@ module Pinky
         # escape: Steep doesn't know that what extends Pinky::Module is a Ruby module.
         def self.modules = (_ = App.modules)
 
-        def self.find(name)
+        # Every aggregate of the app.
+        def self.aggregates
           all = modules.flat_map do |mod|
             # escape: only a private method of the module knows its private constants.
             mod.__send__(:_inside).select { |one| mod.const_defined?(one, false) }.map { |one| mod.const_get(one, false) }
           end
-          aggregates = all.select { |one| one.is_a?(Class) && one < Aggregate }
-          found = aggregates.find { |one| one.name == name } and return found
+          all.select { |one| one.is_a?(Class) && one < Aggregate }
+        end
 
-          names = aggregates.map { |one| one.name.to_s }.sort
+        def self.find(name)
+          all = aggregates
+          found = all.find { |one| one.name == name } and return found
+
+          names = all.map { |one| one.name.to_s }.sort
           raise Failure.new("The app has no aggregate #{name}: it has no aggregate at all.", "add one first.") if names.empty?
 
           meant = Names.closest(name, names.map(&:to_sym)) || names.find { |one| one.split("::").last == name }
@@ -217,26 +245,33 @@ module Pinky
         end
 
         def self.report(files, export, folder, left)
-          puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours."
-          puts unremoved(left).strip if left.any?
-          report_connection(files, export, folder)
-          puts "In #{files.last}:", *export.untried.map { |line| "  #{line}" } if export.untried.any?
+          puts "Created #{files.join(" and ")}. An export never writes over them, so from here they are yours.", *said(files, export, folder, left)
           if export.gaps.any?
-            puts "Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }
             puts "Next: write each of these by hand, then read the rest, and correct what isn't what you meant."
           else
             puts "Next: read #{files.first}, and correct what isn't what you meant."
           end
         end
-        # SANY and TLC look for a spec that is used beside the one that uses it.
-        def self.report_connection(files, export, folder)
-          puts "It uses what #{export.uses.join(" and ")} #{export.uses.one? ? "says" : "say"} now." if export.uses.any?
-          elsewhere = export.uses.reject { |file| File.expand_path(File.dirname(file), App.folder) == full(folder) }
-          puts "#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?
-          puts(*export.notes) if export.notes.any?
+
+        # What a person has to know of a spec that was written, but for its first and last line.
+        def self.said(files, export, folder, left)
+          [
+            *(unremoved(left).strip if left.any?), *connection(files, export, folder),
+            *(["In #{files.last}:", *export.untried.map { |line| "  #{line}" }] if export.untried.any?),
+            *(["Not followed, so the spec allows more there than the code does. Each is a NotFollowed in #{files.first}:", *export.gaps.map { |gap| "  #{gap}" }] if export.gaps.any?)
+          ]
         end
-        private_class_method :read, :find, :refuse_inside_app, :inside_app?, :nearest, :refuse, :exists, :elsewhere, :free, :room?, :there?, :full, :write, :unremoved, :create, :remove, :link, :report, :report_connection
+
+        # SANY and TLC look for a spec that is used beside the one that uses it.
+        def self.connection(files, export, folder)
+          elsewhere = export.uses.reject { |file| File.expand_path(File.dirname(file), App.folder) == full(folder) }
+          [*("It uses what #{export.uses.join(" and ")} #{export.uses.one? ? "says" : "say"} now." if export.uses.any?),
+           *("#{files.first} can only be read beside #{elsewhere.join(" and ")}: put them in one folder." if elsewhere.any?), *export.notes]
+        end
+        private_class_method :read, :find, :nearest, :refuse, :exists, :elsewhere, :room?, :full, :write, :unremoved, :create, :remove, :link, :report, :connection
       end
     end
   end
 end
+
+require_relative "export/every"
