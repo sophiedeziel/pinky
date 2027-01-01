@@ -235,6 +235,7 @@ class CheckStoppedCodeTest < Minitest::Test
     assert_equal 2, status.exitstatus, out
     assert_match(/^No level in this report can be trusted: the code of "the note is numbered" at app\.rb:\d+ ran for more than 10 seconds in a walk/, out)
     assert_match(/^Next: make that code end for every value, also one that no real state has\.$/, out)
+    assert_match(/A very busy machine can also cause this\. If so, run the check again when the machine is less busy\.$/, out)
     assert_match(/^Notes: 1 rule, 1 searched$/, runs["twin"].value.first)
   end
 
@@ -293,12 +294,14 @@ class CheckStoppedCodeTest < Minitest::Test
   end
 
   # The loop of #475, for a real value: the search gives n -1, and counting down to 0 never reaches it. In a rule, a guard or
-  # decide, each with its twin that ends. The search plays the call before any walk, so nothing else stops it.
+  # decide, each with its twin that ends. The search plays the call before any walk, so nothing else stops it. Then the same
+  # loop in decide behind a guard that keeps n from being negative, which the search plays without its guard, and in decide
+  # played through a flow.
   COUNTER = <<~'RUBY'
     require "pinky"
     module Counter
       extend Pinky::Module
-      exposes :open, :set
+      %s
       class Opened < Pinky::Event; end
       class Counted < Pinky::Event; field :n, Integer; end
       class Count < Pinky::Aggregate
@@ -318,21 +321,31 @@ class CheckStoppedCodeTest < Minitest::Test
           [Counted.new(n: input.n)]
         end
       end
+      class Step < Pinky::Flow; part Set; end
     end
   RUBY
+  # In seconds. Each twin's loop costs the prover about 40 seconds on its own, and ten checks run at once.
+  SEARCHED = 360
   ENDLESS = "n -= 1 until n == 0"
   ENDS = "n -= 1 until n <= 0"
 
   def test_code_that_never_ends_for_a_real_value_leaves_the_search_with_no_answer
-    runs = %w[rule guard decide].flat_map do |place|
+    own = "exposes :open, :set"
+    places = {
+      "rule" => [own, "%s", "nil", "nil"],
+      "guard" => [own, "nil", "%s", "nil"],
+      "decide" => [own, "nil", "nil", "%s"],
+      "decide behind a guard" => [own, "nil", "next false if n.negative?", "%s"],
+      "decide in a flow" => ["exposes :open, :step; exposes :set, to: :flows", "nil", "nil", "%s"]
+    }
+    runs = places.flat_map do |place, codes|
       { place => ENDLESS, "#{place}, twin" => ENDS }.map do |kind, code|
-        codes = %w[rule guard decide].map { |one| one == place ? code : "nil" }
-        [kind, Thread.new { check_app(format(COUNTER, *codes)) }]
+        [kind, Thread.new { check_app(format(COUNTER, *codes.map { |one| one.sub("%s", code) }), SEARCHED) }]
       end
     end
 
     hung = runs.filter_map { |kind, running| kind if running.value[1].nil? }
-    assert_empty hung, "still running after #{LONGEST} seconds"
+    assert_empty hung, "still running after #{SEARCHED} seconds"
     runs.each do |kind, running|
       out, status, contracts = running.value
       stopped = /^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds in the search, in this run: /
@@ -353,14 +366,14 @@ class CheckStoppedCodeTest < Minitest::Test
   # What it wrote and how it ended, or nil when it had to be stopped.
   def check(code, after = "") = check_app(format(APP, code) + after)
 
-  def check_app(app)
+  def check_app(app, longest = LONGEST)
     Dir.mktmpdir("pnk-stopped") do |folder|
       File.write("#{folder}/app.rb", app)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
       Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
         input.close
         text = Thread.new { output.read }
-        ended = running.join(LONGEST)
+        ended = running.join(longest)
         Process.kill(:KILL, running.pid) unless ended
         [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : []]
       end
