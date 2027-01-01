@@ -77,11 +77,11 @@ module Pinky
           def starts: (kind kind, Id own, Id? elsewhere, Id? other) -> Array[From]
           def made: (Array[kind] kinds) -> Array[Start]
           def records: (kind kind, Array[Id] ids) -> Array[Aggregate]
-          def flow_choices: (Field field, Start start, Array[kind] kinds) -> Array[field_value]
+          def flow_choices: (untyped called, Field field, Start start, Array[kind] kinds) -> Array[field_value] # escape: as for each_call.
           def inputs: (untyped called) -> Array[Field] # escape: as for each_call.
           def strangers: () -> Array[Id]
-          def choices: (Field field, From from, Array[Symbol] past) -> Array[field_value]
-          def input: (Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]
+          def choices: (singleton(Operation) operation, Field field, From from, Array[Symbol] past) -> Array[field_value]
+          def input: (singleton(Operation) operation, Array[Field] fields, From from, Array[Symbol] past, Integer place) -> Hash[Symbol, field_value]
           def try: (singleton(Operation) operation, From from, Hash[Symbol, field_value] values) -> Try
           def named: (Aggregate state, From from) -> Aggregate
         end
