@@ -76,8 +76,8 @@ module Pinky
 
         def self.without_revision(file, code, saved)
           which = saved ? "the Pinky that reads it has" : "it was checked with a Pinky that has"
-          state(:no_revision, code, "#{file} never counts: #{which} no Git revision that Pinky can establish, so nobody can tell which build checked the spec.",
-                "install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.")
+          state(:no_revision, code, "#{file} never counts: #{which} neither a release version nor a Git revision that Pinky can establish, so nobody can tell which build checked the spec.",
+                "install a release of Pinky from RubyGems, or Pinky from Git, unchanged, as Bundler does with a git: source. Then run pnk spec again.")
         end
 
         def self.not_passed(file, saved)

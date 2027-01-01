@@ -76,7 +76,7 @@ class SavedTest < Minitest::Test
 
       assert_equal :no_revision, state.state
       refute_predicate state, :pass?
-      assert_match(/\Ainstall Pinky from Git, unchanged/, state.next_step)
+      assert_match(/\Ainstall a release of Pinky from RubyGems, or Pinky from Git, unchanged/, state.next_step)
     end
     save(spec)
     assert_equal :no_revision, TLA::Saved.of(path("spec/Crossings.tla"), revision: nil).state

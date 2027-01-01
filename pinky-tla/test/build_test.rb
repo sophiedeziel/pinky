@@ -58,6 +58,31 @@ class BuildTest < Minitest::Test
     assert_nil revision(loaded.reject { |file| file.include?("pinky-core") })
   end
 
+  # #180, decided: RubyGems never lets a version be used twice, so a release stands for one set of files.
+  def test_a_release_installed_as_gems_has_its_version
+    installed = FIRST.map { |library, file| write("gems/#{library}-0.1.0/lib/#{file}", "# #{library}\n") }
+    @root = path("gems")
+
+    assert_equal "0.1.0", TLA::Build.revision(root: @root, loaded: installed, version: "0.1.0")
+    # pinky-cli runs only with pnk.
+    assert_equal "0.1.0", TLA::Build.revision(root: @root, loaded: installed.reject { |file| file.include?("pinky-cli") }, version: "0.1.0")
+  end
+
+  # A .dev version names no release, and two gems of it can differ. A library of another version, or from elsewhere, doesn't come from the release.
+  def test_a_gem_that_isnt_the_release_has_no_revision
+    installed = FIRST.map { |library, file| write("gems/#{library}-0.1.0.dev/lib/#{file}", "# #{library}\n") }
+    @root = path("gems")
+
+    assert_nil TLA::Build.revision(root: @root, loaded: installed, version: "0.1.0.dev")
+    released = FIRST.map { |library, file| write("gems/#{library}-0.1.0/lib/#{file}", "# #{library}\n") }
+    assert_nil TLA::Build.revision(root: @root, loaded: [released.first, write("gems/pinky-cli-0.1.1/lib/pinky-cli.rb", "#\n"), released.last], version: "0.1.0")
+    assert_nil TLA::Build.revision(root: @root, loaded: [released.first, write("elsewhere/lib/pinky-tla.rb", "#\n")], version: "0.1.0")
+    # A checkout of a release with a change in it has none either: the version stands for the files of the release only.
+    checkout
+    write("pinky/pinky-tla/lib/pinky-tla.rb", "# patched\n")
+    assert_nil TLA::Build.revision(root: @root, loaded:, version: "0.1.0")
+  end
+
   def test_files_without_git_have_no_revision
     @root = path("pinky")
     FIRST.each { |library, file| write("pinky/#{library}/lib/#{file}", "# #{library}\n") }

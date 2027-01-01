@@ -26,7 +26,7 @@ module Pinky
         WIDE = /[^\u0000-\uFFFF]/
         UNHELD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
         TEXT = /"(?:[^"\\]|\\.)*"/
-        INSTALL = "install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again."
+        INSTALL = "install a release of Pinky from RubyGems, or Pinky from Git, unchanged, as Bundler does with a git: source. Then run pnk spec again."
         private_constant :WIDE, :UNHELD, :TEXT, :INSTALL
 
         # What pnk spec found: exit code 0 or 1, what it says, and the text to save beside the spec.
@@ -141,11 +141,11 @@ module Pinky
           end
         end
 
-        # A result without a revision never counts (#180), and running pnk spec again can't change that.
+        # A result without a revision or a release never counts (#180), and running pnk spec again can't change that.
         def uncounted
           return [] if @revision
 
-          ["pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec."]
+          ["pnk check --strict won't count this result: this Pinky is neither a release nor a Git checkout without changes, so nobody could tell which build checked the spec."]
         end
 
         def stuck(spec, result, runs, eventually, saved)

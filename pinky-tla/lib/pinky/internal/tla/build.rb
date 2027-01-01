@@ -3,9 +3,14 @@
 module Pinky
   module Internal
     module TLA
-      # The exact build of Pinky that runs: the Git revision of its checkout. A saved result of pnk spec counts only for the same one
-      # (RFC 0016, "Checking a spec"). The revision is established from the files themselves, never from what a gem says of itself:
-      # a gem from RubyGems, a checkout with a local change, and a gem built from a revision with a patch have none (#180).
+      # The exact build of Pinky that runs: the Git revision of its checkout, or the version of a release. A saved result of pnk spec counts
+      # only for the same one (RFC 0016, "Checking a spec"). The revision is established from the files themselves, never from what a gem
+      # says of itself: a checkout with a local change, and a gem built from a revision with a patch, have none (#180).
+      #
+      # A release from RubyGems has no Git revision. Its version stands for one, since RubyGems never lets a version be used twice (RFC 0031):
+      # a released version names exactly one set of files. So it counts when every library runs from the gem of that version, as RubyGems
+      # installs it. A .dev version names no release, and a gem of one has nothing. Changed installed files are out of scope, as RFC 0007
+      # trusts the installation.
       module Build
         # The libraries whose files decide what a check says.
         LIBRARIES = %w[pinky-core pinky-cli pinky-tla].freeze
@@ -16,12 +21,15 @@ module Pinky
         # What Git reads from the environment can make it look at another repository, or at another index.
         UNSET = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE].freeze
         PATIENCE = 30
+        # The version of Pinky that runs.
+        VERSION = Pinky::VERSION
         private_constant :FIRST, :UNSET, :PATIENCE
 
         # The revision, or nil. Every library that is loaded has to come from the checkout at `root`, and nothing in their folders may
-        # differ from that commit: no change, no file that Git doesn't track, and none that it ignores.
-        def self.revision(root: ROOT, loaded: $LOADED_FEATURES)
-          return unless same_checkout?(root, loaded)
+        # differ from that commit: no change, no file that Git doesn't track, and none that it ignores. Or else it is the version of a
+        # release that every library is installed from, such as "0.1.0".
+        def self.revision(root: ROOT, loaded: $LOADED_FEATURES, version: VERSION)
+          return released(loaded, version) unless same_checkout?(root, loaded)
 
           top = git(root, "rev-parse", "--show-toplevel")&.strip
           return unless top && File.identical?(top, root)
@@ -32,12 +40,27 @@ module Pinky
 
         # pinky-core and pinky-tla always run. pinky-cli runs when pnk does.
         def self.same_checkout?(root, loaded)
+          each_first(loaded) { |library, found| found.all? { |file| File.identical?(File.dirname(file), File.join(root, library, "lib")) } }
+        end
+
+        # The version, when it is a release and every library runs from the folder that RubyGems gives its gem of that version, such as
+        # gems/pinky-tla-0.1.0/lib. Nil for anything else.
+        def self.released(loaded, version)
+          return if Gem::Version.new(version).prerelease?
+
+          version if each_first(loaded) { |library, found| found.all? { |file| File.basename(File.dirname(File.dirname(file))) == "#{library}-#{version}" } }
+        rescue ArgumentError
+          nil
+        end
+
+        # Whether the block says yes of the first files of each library that was loaded. A library that must run and isn't loaded says no.
+        def self.each_first(loaded)
           files = loaded.map(&:to_s)
           FIRST.all? do |library, first|
             found = files.select { |file| File.basename(file) == first && File.basename(File.dirname(file)) == "lib" }
             next library == "pinky-cli" if found.empty?
 
-            found.all? { |file| File.identical?(File.dirname(file), File.join(root, library, "lib")) }
+            yield library, found
           end
         end
 
@@ -49,7 +72,7 @@ module Pinky
         rescue Command::TookTooLong, SystemCallError
           nil
         end
-        private_class_method :same_checkout?, :git
+        private_class_method :same_checkout?, :released, :each_first, :git
       end
     end
   end

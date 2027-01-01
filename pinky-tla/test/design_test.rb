@@ -262,8 +262,8 @@ class DesignTest < Minitest::Test
     result = check(ferry, revision: nil)
 
     assert_equal 0, result.exit_code
-    assert_match(/pnk check --strict won't count this result: this Pinky has no Git revision that it can establish/, result.lines.join("\n"))
-    assert_match(/\Ainstall Pinky from Git, unchanged/, result.next_step)
+    assert_match(/pnk check --strict won't count this result: this Pinky is neither a release nor a Git checkout without changes/, result.lines.join("\n"))
+    assert_match(/\Ainstall a release of Pinky from RubyGems, or Pinky from Git, unchanged/, result.next_step)
     assert_nil saved(result)["pinky"]
   end
 end
