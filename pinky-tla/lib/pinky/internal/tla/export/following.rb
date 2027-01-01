@@ -29,9 +29,7 @@ module Pinky
         WALK = :"pinky export walk"
         # Where Pinky's machine is, which reaches the status through Machine#status_of and copies a state with Machine#put.
         MACHINE = "/pinky/internal/machine.rb"
-        # The instructions that read an instance variable by its name.
-        READS = %i[getinstancevariable definedivar].freeze
-        private_constant :PINKY_READER, :WALK, :MACHINE, :READS
+        private_constant :PINKY_READER, :WALK, :MACHINE
 
         # What the code is given, with unknown values: a state of `kind`, in one of `statuses`, or an input.
         Subject = Data.define(:owner, :kind, :statuses) do
@@ -61,15 +59,15 @@ module Pinky
                                       next_step: "read it with #{name}, the reader that the machine gives", location:)
           end
 
-          # Whether this code reads the instance variable of the status by its name, as `@status` and `defined?(@status)` do,
-          # in its own instructions or in a block of them. Ruby shows them on CRuby alone: elsewhere, nothing is found.
+          # Whether this code reads the instance variable of the status by its name, as `@status`, in its own instructions or in
+          # a block of them. Ruby shows them on CRuby alone: elsewhere, nothing is found.
           def self.reads?(code, name)
             return false unless defined?(RubyVM::InstructionSequence)
 
             variable = :"@#{name}"
             # escape: a Method, an UnboundMethod or a Proc, which Ruby's own signature of `of` lists apart.
             instructions = RubyVM::InstructionSequence.of(_ = code)&.to_a.to_a.flatten
-            instructions.each_cons(2).any? { |instruction, operand| READS.include?(instruction) && operand == variable }
+            instructions.each_cons(2).any? { |instruction, operand| instruction == :getinstancevariable && operand == variable }
           end
 
           def fields = kind.fields

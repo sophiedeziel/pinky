@@ -45,7 +45,6 @@ module Pinky
         PINKY_READER: String?
         WALK: Symbol
         MACHINE: String
-        READS: Array[Symbol]
 
         class Subject < Data
           attr_reader owner: String
