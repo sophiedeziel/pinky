@@ -123,7 +123,7 @@ class ContractFilesTest < Minitest::Test
     check(0)
     contract = read(FILE)
     { "contracts/notes.json" => "{}", "contracts/deep/other.json" => "[1]\n", FILE => "not JSON",
-      "contracts/gone.json" => contract.sub('"module": "Passes"', '"module": "Gone"').sub('"format": 2', '"format": 99'),
+      "contracts/gone.json" => contract.sub('"module": "Passes"', '"module": "Gone"').sub('"format": 3', '"format": 99'),
       "contracts/copy.json" => contract }.each do |file, text|
       write(file, text)
       said = check(2)

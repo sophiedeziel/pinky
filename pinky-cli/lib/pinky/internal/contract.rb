@@ -8,8 +8,10 @@ module Pinky
     #
     # It holds plain values only: names, sentences, numbers. So the same code and the same `pinky.yml` give the same text
     # on any machine: no path, no time, and nothing in an order that depends on how files were loaded.
-    Contract = Data.define(:format, :module, :calls, :rules, :search, :constants, :aggregates, :events) do
+    Contract = Data.define(:format, :module, :calls, :rules, :search, :constants, :aggregates, :events, :spec) do
       # @implements Contract
+
+      def initialize(format:, module:, calls:, rules:, search:, constants:, aggregates:, events:, spec: nil) = super
 
       # The file's text.
       def to_s = Contract::Text.of(self)
@@ -18,12 +20,12 @@ module Pinky
     class Contract
       # The format of the file, raised when anything in its text changes, the layout too: a file is read only when it is to
       # the byte what this version writes. It is provisional (RFC 0008), and `pnk diff` reads every one used
-      # since the previous minor release (RFC 0009), and those that a command on `main` wrote (RFC 0022). What a spec adds (RFC 0016) will be a part of its own beside `rules`.
+      # since the previous minor release (RFC 0009), and those that a command on `main` wrote (RFC 0022).
       #
       # Format 1 has no `inputs`, `in_part`, `given`, `kinds` or `linked_in_part` (RFC 0023). No contract in it is of a search that left inputs
-      # out, so it says that every call was tried whole.
-      FORMAT = 2
-      READ = [1, FORMAT].freeze
+      # out, so it says that every call was tried whole. Formats 1 and 2 have no `spec` (RFC 0016): they say nothing of one.
+      FORMAT = 3
+      READ = [1, 2, FORMAT].freeze
 
       # Something the module exposes, `to` "everyone" or "flows". `kind` is "operation", "flow" or "listing". `refusals`
       # are the codes in the order a call is judged, Pinky's own included. `parts` is nil but for a flow, and so is
@@ -101,6 +103,26 @@ module Pinky
       # A call of another module that was tried in part, with what this module's search gave it.
       Linked = Data.define(:module, :name, :inputs)
 
+      # What a module's spec asked, and how far the code does it, as pnk check compared them (RFC 0016, "With `pnk check`, the
+      # contract file and `pnk diff`"). `path` is the spec's, from the app's folder. `files` are the spec's own files that were
+      # compared, each with a fingerprint of its text. `rows` are those of the progress report, `outside` what the module has and the
+      # spec doesn't, and `not_compared` what the spec marks so, by name. Not how many calls a row tried: that changes with almost any
+      # edit.
+      Spec = Data.define(:path, :files, :rows, :outside, :not_compared)
+
+      # A file of a spec, and the SHA-256 of its text.
+      Fingerprint = Data.define(:name, :sha256)
+
+      # A row of the progress report: its group and name as the report prints them, its status, and the level of one that is
+      # done, or nil.
+      Row = Data.define(:group, :name, :status, :level) do
+        # @implements Row
+
+        def initialize(group:, name:, status:, level: nil) = super
+
+        def to_s = "#{group} #{name}"
+      end
+
       # A constant's value is written as text, since it is only shown, and only when the code writes it out (RFC 0022).
       Constant = Data.define(:name, :value)
       # What is recorded for a constant whose value the code doesn't write out. A text has its quotes, so none reads the same.
@@ -127,14 +149,15 @@ module Pinky
       # The contract of each module that was checked, by the module's name, or NotPassed when one of the checks may write none.
       # `before` has the text of the files there are, by the same names: only the values that they remember are taken.
       # `folder` is the app's: a constant that isn't assigned under its app/ is recorded without its value. `lose` has, by the
-      # module's name, the values that `pinky.yml` lets each call's input forget, by the call and the input (RFC 0016).
-      def self.write(checks, before: {}, folder: Dir.pwd, lose: {})
+      # module's name, the values that `pinky.yml` lets each call's input forget, by the call and the input (RFC 0016). `specs` has the
+      # Spec of each module that was compared with one, by its name.
+      def self.write(checks, before: {}, folder: Dir.pwd, lose: {}, specs: {})
         checks.each { |check| Passed.check(check) }
         checks.flat_map do |check|
           check.modules.map do |mod|
             name = mod.name.to_s
             text = before[name]
-            [name, Declared.new(mod, check, text && read(text, name), folder:, lose: lose[name]).contract]
+            [name, Declared.new(mod, check, text && read(text, name), folder:, lose: lose[name]).contract.with(spec: specs[name])]
           end
         end.to_h
       end

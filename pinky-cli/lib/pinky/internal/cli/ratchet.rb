@@ -37,6 +37,15 @@ module Pinky
           def to_s = "#{to ? "lower:" : "retire:"} the rule #{sentence.inspect} of #{of}#{" to #{to}" if to}"
         end
 
+        # A row of a spec that may go (`to` is nil), or whose level may go down to `to` (RFC 0016, "Loosening it"). `group` is
+        # the row's group, as the progress report prints it, such as action. Retired, it also covers what the module still has
+        # of it outside the spec.
+        Row = Data.define(:group, :name, :to, :because, :line) do
+          # @implements Row
+
+          def to_s = "#{to ? "lower:" : "retire:"} the #{group} #{name} of the spec#{" to #{to}" if to}"
+        end
+
         # How far the search may go down: each bound to its number, and `values` to field_limits.
         Bounds = Data.define(:bounds, :values, :because, :line) do
           # @implements Bounds

@@ -878,7 +878,7 @@ class ContractTest < Minitest::Test
     # With the bounds that the file has.
     bounds = Internal::Search::BOUNDS
     now = contract(Port, bounds:, before: { Port.name => old })
-    assert_equal [2, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
+    assert_equal [Contract::FORMAT, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
     # And a file of format 2 goes on remembering.
     assert_equal [8, 9], contract(Port, bounds:, before: { Port.name => now.to_s }).calls.first.inputs.first.not_allowed
 
@@ -1470,6 +1470,11 @@ class ContractTest < Minitest::Test
 
   # What can't be read whole is an error that says what to do, and never a contract with less in it. Each edit is refused
   # for its own reason.
+  # The part of a spec, with a row of each kind (RFC 0016).
+  SPEC = { "path" => "spec/Shop.tla", "files" => [{ "name" => "Shop.tla", "sha256" => "a" * 64 }],
+           "rows" => [{ "group" => "action", "name" => "Buy", "status" => "done", "level" => "proved" }, { "group" => "action", "name" => "Pay", "status" => "open" }],
+           "outside" => [], "not_compared" => [] }.freeze
+
   def test_a_file_that_cannot_be_read_is_an_error
     text = contract_with_saved_levels(Shop).to_s
     checkout = ->(&edit) { edited(text) { |held| edit[held["calls"][0]] } }
@@ -1481,9 +1486,16 @@ class ContractTest < Minitest::Test
     {
       "" => //, "<<<<<<< HEAD\n#{text}" => //, text[0, text.size / 2] => //, "[]" => /the file isn't an object/, "\xFF" => /UTF-8/,
       edited(text) { |held| held["module"] = "Other" } => /of the module Other/, edited(text) { |held| held.delete("rules") } => /rules isn't a list/,
-      edited(text) { |held| held["format"] = 3 } => /format 3,.* reads 1 and 2\./, edited(text) { |held| held.delete("format") } => /format nil/,
-      text.sub('"format": 2', '"format": 2.0') => /format 2.0,/,
-      edited(text) { |held| held["spec"] = {} } => /has spec/, checkout.() { |call| call["cost"] = 1 } => /has cost/,
+      edited(text) { |held| held["format"] = 4 } => /format 4,.* reads 1, 2 and 3\./, edited(text) { |held| held.delete("format") } => /format nil/,
+      text.sub('"format": 3', '"format": 3.0') => /format 3.0,/,
+      edited(text) { |held| held.merge!("format" => 2, "spec" => SPEC) } => /has spec/, checkout.() { |call| call["cost"] = 1 } => /has cost/,
+      edited(text) { |held| held["spec"] = SPEC.merge("files" => []) } => /spec has no file/,
+      edited(text) { |held| held["spec"] = SPEC.merge("files" => [{ "name" => "Shop.tla", "sha256" => "a1" }]) } => /a sha256 that isn't one/,
+      edited(text) { |held| held["spec"] = SPEC.merge("rows" => SPEC["rows"].reverse) } => /rows isn't in order/,
+      edited(text) { |held| held["spec"] = SPEC.merge("outside" => %w[b a]) } => /outside isn't in order/,
+      edited(text) { |held| held["spec"] = SPEC.merge("rows" => [{ "group" => "action", "name" => "Buy", "status" => "done" }]) } => /level is missing/,
+      edited(text) { |held| held["spec"] = SPEC.merge("rows" => [{ "group" => "action", "name" => "Buy", "status" => "open", "level" => "proved" }]) } => /a row has level/,
+      edited(text) { |held| held["spec"] = SPEC.merge("rows" => [{ "group" => "action", "name" => "Buy", "status" => "half" }]) } => /status is half/,
       edited(text) { |held| held["rules"][0].delete("level") } => /level is missing/,
       edited(text) { |held| held["rules"] *= 2 } => /rules has an entry twice/, edited(text) { |held| held["calls"] *= 2 } => /calls has an entry twice/,
       units.() { |input| input["min"] = "1" } => /min isn't a whole number/, units.() { |input| input["min"] = nil } => /min isn't a whole number/,
