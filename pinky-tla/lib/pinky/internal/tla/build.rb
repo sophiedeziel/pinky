@@ -16,16 +16,19 @@ module Pinky
         # What Git reads from the environment can make it look at another repository, or at another index.
         UNSET = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE].freeze
         PATIENCE = 30
-        private_constant :FIRST, :UNSET, :PATIENCE
+        # A gemspec that git status shows as changed in the index, the work tree or both, such as " M pinky-tla/pinky-tla.gemspec".
+        GEMSPEC = %r{\A(?: M|M |MM) (pinky-[a-z]+)/\1\.gemspec\z}
+        private_constant :FIRST, :UNSET, :PATIENCE, :GEMSPEC
 
         # The revision, or nil. Every library that is loaded has to come from the checkout at `root`, and nothing in their folders may
-        # differ from that commit: no change, no file that Git doesn't track, and none that it ignores.
+        # differ from that commit: no change, no file that Git doesn't track, and none that it ignores. The one exception is what Bundler
+        # writes over each gemspec in its checkout of a git source.
         def self.revision(root: ROOT, loaded: $LOADED_FEATURES)
           return unless same_checkout?(root, loaded)
 
           top = git(root, "rev-parse", "--show-toplevel")&.strip
           return unless top && File.identical?(top, root)
-          return unless git(root, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored", "--", *LIBRARIES) == ""
+          return unless git(root, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored", "--", *LIBRARIES)&.split("\0")&.all? { |one| stub?(root, one) }
 
           git(root, "rev-parse", "--verify", "HEAD^{commit}")&.strip&.then { |commit| commit if commit.match?(/\A\h{40,64}\z/) }
         end
@@ -41,6 +44,33 @@ module Pinky
           end
         end
 
+        # Whether a changed file is only the stub that Bundler writes over a gemspec in its checkout of a git source (#479): exactly what
+        # the gemspec of the commit says, as Gem::Specification#to_ruby writes it, with the RubyGems that wrote it.
+        def self.stub?(root, changed)
+          library = changed[GEMSPEC, 1]
+          return false unless library && LIBRARIES.include?(library)
+
+          path = File.join(root, library, "#{library}.gemspec")
+          written = File.read(path, encoding: "UTF-8")
+          committed = git(root, "show", "HEAD:#{library}/#{library}.gemspec")
+          stub = gemspec(written, path)
+          spec = committed && gemspec(committed, path)
+          return false unless stub && spec
+
+          spec.installed_by_version = stub.installed_by_version
+          spec.rubygems_version = stub.rubygems_version
+          written == spec.to_ruby
+        rescue StandardError, ScriptError
+          false
+        end
+
+        # The gemspec that a text says, as RubyGems and Bundler read one: with its own file name, so that it finds the files beside it.
+        # Gem::Specification.load would keep what it read of the file the first time.
+        def self.gemspec(text, path)
+          spec = eval(text, TOPLEVEL_BINDING.dup, path)
+          spec if spec.is_a?(Gem::Specification)
+        end
+
         # What Git wrote, or nil when it failed.
         def self.git(root, *arguments)
           environment = UNSET.to_h { |name| [name, nil] }
@@ -49,7 +79,7 @@ module Pinky
         rescue Command::TookTooLong, SystemCallError
           nil
         end
-        private_class_method :same_checkout?, :git
+        private_class_method :same_checkout?, :stub?, :gemspec, :git
       end
     end
   end

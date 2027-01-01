@@ -361,7 +361,7 @@ then has no answer: it ends with exit code 2, writes no contract, and names the 
 a run broke is still listed.
 
 ```text
-No level in this report can be trusted: the code of "the note is numbered" at app/note.rb:9 ran for more than 10 seconds in a walk, maybe only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check.
+No level in this report can be trusted: the code of "the note is numbered" at app/note.rb:9 ran for more than 10 seconds in a walk, maybe only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check. A very busy machine can also cause this. If so, run the check again when the machine is less busy.
 Next: make that code end for every value, also one that no real state has.
 ```
 
@@ -371,6 +371,18 @@ exit code 2 and no answer:
 ```text
 No answer: the app's code at app/note.rb:9:in 'block in <class:Note>' ran for more than 5 seconds after Pinky stopped it, in a walk with a value that may be unknown.
 Next: make that code end for every value, also one that no real state has, and don't rescue Exception there.
+```
+
+**Each call of the search gets 10 seconds.** The search runs `decide`, `evolve`, guards and rules with real values, in the
+check's own process. A call that runs for more than 10 seconds ends the check at once
+([#475](https://github.com/sophiedeziel/pinky/issues/475)). The check has no answer: it ends with exit code 2 and writes no
+contract. The message names the code that was running and the run that leads to the call. This also counts for a call
+that the search makes with every guard saying yes, to see whether a refusal protects a rule: a guard around code that
+never ends gets no answer either.
+
+```text
+No answer: the app's code at app/count.rb:9:in 'block in <class:Count>' ran for more than 10 seconds in the search, in this run: Counter::Open(), then Counter::Set(count_id: #<Pinky::Id Counter::Count 1>, n: -1). A very busy machine can also cause this. If so, run the check again when the machine is less busy.
+Next: make that code end for every value that reaches it.
 ```
 
 ### A file read while the check runs

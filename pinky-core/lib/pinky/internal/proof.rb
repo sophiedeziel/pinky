@@ -173,7 +173,8 @@ module Pinky
         what = condition ? "the code of #{condition.sentence.inspect}" : "the app's code"
         Levels::Unsteady.new(
           reason: "#{what} at #{failure.location} ran for more than #{Prover::Watch::WALK_SECONDS} seconds in a walk, maybe " \
-                  "only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check",
+                  "only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check. " \
+                  "#{Prover::TimeLimit::BUSY.chomp(".")}",
           next_step: "make that code end for every value, also one that no real state has"
         )
       end
