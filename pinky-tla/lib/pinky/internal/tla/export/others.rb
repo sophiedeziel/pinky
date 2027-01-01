@@ -25,10 +25,15 @@ module Pinky
           # Why Pinky can't work out yet how this spec connects to the others, as a sentence without its end, or nil when it can (#186).
           # `there` are the modules that have a spec. A spec that this one uses can be what is in the way, with those that it uses itself.
           def obstacle(there)
+            there -= partners
             homes = [@home]
             homes.each { |home| homes.concat((used(home) & there) - homes) }
             homes.lazy.filter_map { |home| in_the_way(home, used(home) & there) }.first
           end
+
+          # The modules that use this one, directly or not, and that it uses. TLA+ lets no two files use each other, so its spec uses none of
+          # theirs: it has its own copy of what it needs from them, and each copy is compared with their spec (RFC 0016, "Flows").
+          def partners = @partners ||= reached(@home).select { |home| reached(home).include?(@home) }.sort
 
           # The slice for a spec that uses those of `there`: with its own flows, and each other flow that changes its records and that no spec
           # which it uses has whole. Such a flow is written here, from its parts (RFC 0016, "Flows").
@@ -58,9 +63,6 @@ module Pinky
           def in_the_way(home, specs)
             return if specs.empty?
 
-            circle = circle(home)
-            return "#{circle.join(" uses ")}, and two specs can't use each other" if circle
-
             spec = home == @home ? "this spec" : "the spec of #{home}"
             away = @flows.find { |flow| Others.home(flow) == home && Others.away?(flow) && changes?(flow, home, specs) }
             "#{away} changes records that #{spec} has, and touches nothing of its own module, so no spec has it whole" if away
@@ -83,21 +85,11 @@ module Pinky
           # The modules that `home` uses through its own flows.
           def used(home) = @flows.select { |flow| Others.home(flow) == home }.flat_map { |flow| Others.touched(flow) }.map { |kind| Others.home(kind) }.uniq.sort - [home]
 
-          # The shortest way from a module back to itself, or nil.
-          def circle(start)
-            ways = [[start]]
-            # escape: Steep has to be told what an empty list is for.
-            seen = [] #: Array[String]
-            ways.each do |way|
-              used(way.fetch(-1)).each do |home|
-                return [*way, home] if home == start
-                next if seen.include?(home)
-
-                seen << home
-                ways << [*way, home]
-              end
-            end
-            nil
+          # The modules that one uses, directly or not.
+          def reached(start)
+            found = [start]
+            found.each { |home| found.concat(used(home) - found) }
+            found.drop(1)
           end
         end
       end
