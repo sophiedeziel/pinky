@@ -11,6 +11,8 @@ module Pinky
 
           private
 
+          def strict: () -> String
+
           def about: (Checked check) -> Array[String]
           def summary: (Checked check) -> String
           def cost: (Checked check) -> String?

@@ -80,6 +80,7 @@ module Pinky
                 # A call with a run that leads to it shows a difference best.
                 when Differs then different[found.what] = played if !different.key?(found.what) || (played.run && !different.fetch(found.what).run)
                 end
+                found.is_a?(Agrees) && found.refused.nil?
               end
             end
             reasons = different.map { |what, played| played.run ? what : "#{what}, from a state made from the rules that no run of the search reaches: #{Said.system(played.start.system)}, with #{Said.input(played.values, played.start.system)}" }

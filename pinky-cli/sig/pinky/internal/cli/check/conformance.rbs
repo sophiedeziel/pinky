@@ -1,0 +1,87 @@
+module Pinky
+  module Internal
+    module CLI
+      module Check
+        class Conformance
+          FOLDER: String
+          MOST: Integer
+          WORDS: Hash[Symbol, String]
+          LEVELS: Hash[Symbol, String]
+
+          # What pinky-tla gives back. Its own types aren't named here, since an app may not have that library.
+          interface _Saved
+            def state: () -> Symbol
+            def exit_code: () -> Integer?
+            def pass?: () -> bool
+            def problem: () -> String?
+            def next_step: () -> String?
+          end
+
+          interface _Item
+            def group: () -> Symbol
+            def name: () -> String
+            def meaning: () -> String?
+            def status: () -> Symbol
+            def level: () -> Symbol?
+            def tried: () -> String?
+            def run: () -> Run?
+            def reasons: () -> Array[String]
+            def notes: () -> Array[String]
+            def file: () -> String
+            def line: () -> Integer
+            def done?: () -> bool
+          end
+
+          interface _Left
+            def name: () -> String
+            def line: () -> Integer?
+            # escape: the same as to_h.
+            def to_h: () -> Hash[Symbol, untyped]
+          end
+
+          interface _Progress
+            def items: () -> Array[_Item]
+            def outside: () -> Array[_Item]
+            def not_compared: () -> Array[_Left]
+            def saved: () -> _Saved
+            def done: () -> Integer
+            def total: () -> Integer
+            def complete?: () -> bool
+            def next_step: () -> String
+            def next: (_Item item) -> String
+          end
+
+          attr_reader module_name: String
+          attr_reader spec: String
+          attr_reader progress: _Progress?
+          attr_reader error: String?
+
+          def self.of: (Array[Checked] checks) -> Array[Conformance]
+          def self.spec: (Pinky::Module mod) -> String
+          # escape: a Reader of pinky-tla, or why there is none.
+          private def self.reader: () -> untyped
+          # escape: the same.
+          private def self.compare: (Checked check, Pinky::Module mod, String spec, untyped reader, Prover::Solver solver) -> Conformance
+
+          def initialize: (Pinky::Module mod, String spec, _Progress? progress, ?String? error) -> void
+          def complete?: () -> bool
+          def short: () -> String
+          def to_s: () -> String
+          # escape: a document of --json holds texts, numbers, lists and other documents.
+          def to_h: () -> Hash[Symbol, untyped]
+
+          private
+
+          # escape: the same.
+          def item: (_Progress progress, _Item item) -> Hash[Symbol, untyped]
+          def left: (_Progress progress) -> Array[String]
+          def outside: (_Progress progress) -> Array[String]
+          def done: (_Progress progress) -> Array[String]
+          def not_compared: (_Progress progress) -> Array[String]
+          def row: (_Item item) -> String
+          def level: (_Item item) -> String
+        end
+      end
+    end
+  end
+end

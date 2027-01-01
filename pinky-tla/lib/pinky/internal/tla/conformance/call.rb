@@ -22,7 +22,8 @@ module Pinky
           # knowing of a call that is done: a condition that never refuses, and another state that the spec allows.
           #
           # When the prover can't follow it and `tries` are given, real calls are compared. Then `searched` is their Bound, and `status` is :searched and
-          # never :done, or :open. `run` is one that shows a difference, or nil.
+          # never :done, or :open. `run` is one that shows a difference, or nil. When no search reached a state, `status` is :not_checked, with the
+          # prover's reasons (RFC 0029).
           Result = Data.define(:status, :reasons, :notes, :paths, :searched, :run) do
             # @implements Result
 
@@ -189,14 +190,18 @@ module Pinky
             different = {} #: Hash[String, Run]
             # escape: the same for a list.
             agrees = [] #: Array[Agrees]
+            return Result.new(status: :not_checked, reasons: [*@untold.uniq, Tries::NOT_SEARCHED], notes: [], paths: @paths) unless tries.searched?
+
             past = @operation.input.fields.map(&:name).select { |name| any?(name) }
             bound = Proof::Ending.refused do
               tries.each(@operation, own: @own, elsewhere: @elsewhere, other: (@other if any?(@operation.id_name)), past:) do |try|
+                @accepted = false
                 case found = tried(try)
                 when Agrees then agrees |= [found]
                 when Differs then different[found.what] ||= try.run
                 when Unsaid then no_answer
                 end
+                @accepted
               end
             end
             reasons = different.keys
@@ -222,6 +227,8 @@ module Pinky
             fits = attempt.fits?(creates? ? values : { @operation.id_name => id, **values })
             done = attempt.run(kept, (id unless creates?), @operation.input.new(**values)) if fits
             code = fits ? (done.code if done.is_a?(Refusal)) : :invalid_input
+            # A real call that the code accepts is then compared with the spec.
+            @accepted = code.nil?
             return Differs.new("the code refuses with :#{code}, and has written something") if code && kept.written.any?
             # No caller of the spec gives an id of another kind, so the spec isn't asked (RFC 0016, "The numbers allowed, compared and tried"). An
             # earlier part can answer one, and then the part itself refuses it.

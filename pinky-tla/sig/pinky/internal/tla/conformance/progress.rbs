@@ -1,0 +1,77 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Progress
+          # group: :action, :flow, :part, :requirement, :invariant, :postcondition, :record, :start, :environment or :outside. level: :proved, :searched,
+          # :runtime, :vacuous or :design_only.
+          type group = Symbol
+          type level = Symbol
+
+          class Item < Data
+            attr_reader group: group
+            attr_reader name: String
+            attr_reader meaning: String?
+            attr_reader status: Symbol
+            attr_reader level: level?
+            attr_reader tried: String?
+            attr_reader run: Run?
+            attr_reader reasons: Array[String]
+            attr_reader notes: Array[String]
+            attr_reader file: String
+            attr_reader line: Integer
+            attr_reader pinkys: bool
+
+            def self.new: (group: group, name: String, meaning: String?, status: Symbol, level: level?, tried: String?, run: Run?, reasons: Array[String], notes: Array[String], file: String, line: Integer, pinkys: bool) -> instance
+            def with: (?status: Symbol, ?level: level?, ?reasons: Array[String]) -> instance
+            def done?: () -> bool
+          end
+
+          class Left < Data
+            attr_reader name: String
+            attr_reader reason: String
+            attr_reader line: Integer?
+
+            def self.new: (name: String, reason: String, line: Integer?) -> instance
+          end
+
+          STATUSES: Array[Symbol]
+          GROUPS: Array[group]
+          LEVELS: Array[level]
+          NOT_FOLLOWED: String
+
+          attr_reader spec: String
+          attr_reader items: Array[Item]
+          attr_reader outside: Array[Item]
+          attr_reader not_compared: Array[Left]
+          attr_reader saved: Saved::State
+
+          @root: Spec::Unit
+          @definitions: Array[String]
+          @meanings: Hash[[String, String], String?]
+          @level_of: ^(Rule) -> Symbol
+          @searched: String
+
+          def self.of: (String spec, Array[::Module & Pinky::Module] modules, reader: Reader, solver: Prover::Solver, tries: Tries, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> Progress
+          def initialize: (String spec, Spec read, Declared declared, Array[Calls::Row] calls, Array[Calls::Row] parts, Array[Rules::Row] promises, ?Array[Calls::Row] environment, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> void
+          def done: () -> Integer
+          def total: () -> Integer
+          def complete?: () -> bool
+          def next_step: () -> String
+          def next: (Item item) -> String
+
+          private
+
+          def file: (Item item) -> String
+          def part?: (String name) -> bool
+          def item: (group group, String name, Symbol status, Array[String] reasons, line: Integer, ?unit: String, ?level: level?, ?tried: String?, ?run: Run?, ?notes: Array[String]) -> Item
+          def call: (group group, Calls::Row row) -> Item
+          def promise: (Rules::Row row) -> Item
+          def design_only: (group group, Calls::Row | Rules::Row row, Array[String] reasons, ?unit: String) -> Item
+          def lowest: (Array[Symbol] levels) -> level
+          def add: (Array[Item] found, Declared::Row row) -> Array[Item]
+        end
+      end
+    end
+  end
+end

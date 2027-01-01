@@ -33,13 +33,19 @@ module Pinky
           attr_reader signatures: ModuleFiles::Written?
           attr_reader contracts: ModuleFiles::Written?
           attr_reader unwritten: String?
+          attr_reader conformance: Array[Conformance]
+          attr_reader strict: bool
 
-          def initialize: (Array[Checked] checks, Array[String] unloaded, ?Array[Libraries::unrequired] unrequired) -> void
+          def initialize: (Array[Checked] checks, Array[String] unloaded, ?Array[Libraries::unrequired] unrequired, ?conformance: Array[Conformance], ?strict: bool) -> void
           def wrote: (ModuleFiles::Written signatures) -> void
           def recorded: (ModuleFiles::Written contracts) -> void
           def not_written: (String reason) -> void
           def code: () -> Integer
+          def own_code: () -> Integer
+          def strict_failed?: () -> bool
+          def unanswered: () -> Array[Conformance]
           def no_answer: () -> String?
+          def own_no_answer: () -> String?
           def never_seen: () -> Array[Vacuous]
           def in_part: () -> Array[called]
           def unconfirmed: () -> Array[Unconfirmed]
