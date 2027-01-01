@@ -150,12 +150,33 @@ module Pinky
         # since it does go wrong, and says where, and whether a run was left untried.
         #
         # A part before the operation may refuse what was made for it, where another text would get through (#196). So
-        # when no run goes wrong, Z3 is asked again without each text of the input, AGAIN times at most.
+        # when no run goes wrong, Z3 is asked again without every text of that input at once, AGAIN times at most. A run
+        # may need one text kept and another one changed (#437). So then, for each text in turn, Z3 is asked again
+        # without that text alone, starting from the first input, AGAIN times at most too.
         def through_a_flow(path)
           return if calling_flows.empty?
 
-          # escape: an empty array doesn't say what it will hold.
-          others = [] #: Array[Prover::term]
+          # escape: Steep takes a variable that starts with nil, and is set in a block, for nil.
+          first = nil #: values?
+          finding = again(path, []) do |found|
+            first ||= found
+            @input.other_texts(found).values
+          end
+          return finding if finding || first.nil?
+
+          texts = @input.other_texts(first)
+          return if texts.size < 2
+
+          texts.each do |name, without|
+            one = again(path, [without]) { |found| [@input.other_texts(found).fetch(name)] }
+            return one if one
+          end
+          nil
+        end
+
+        # A finding of the flows with an input that Z3 finds without `others`, or nil. When no run goes wrong, the block
+        # says what the next input leaves out too.
+        def again(path, others)
           AGAIN.times do
             answer = ask(path, *short, *others)
             return unless answer.is_a?(Prover::Satisfiable)
@@ -164,7 +185,7 @@ module Pinky
             finding = flow_finding(found)
             return finding if finding
 
-            more = @input.other_texts(found)
+            more = yield(found)
             return if more.empty?
 
             others += more

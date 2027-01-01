@@ -167,4 +167,216 @@ class ProofOfManyTextsTest < Minitest::Test
     refute claim.proved?
     assert_equal [[:unconfirmed, { name: "a" }]], findings(claim).map { |finding| [finding.kind, finding.input] }
   end
+
+  # Book is only a part of Visit, after Check, which refuses a name of fewer than two letters (#437). A rule broken by an
+  # empty tag needs the tag kept and the name changed: leaving out both texts at once leaves no input.
+  module Visits
+    extend Pinky::Module
+    exposes :visit
+    exposes :check_name, :book, to: :flows
+
+    class Checked < Pinky::Event
+      field :name, String
+    end
+
+    class Booked < Pinky::Event
+      field :name, String
+      field :tag, String
+    end
+
+    class Check < Pinky::Aggregate
+      field :name, String
+      evolve { creates(Checked) { |event| new(name: event.name) } }
+    end
+
+    class Booking < Pinky::Aggregate
+      field :name, String
+      field :tag, String
+      invariant("a booking has a tag") { |booking| !booking.tag.empty? }
+      invariant("a booking with a short name has a tag") { |booking| booking.name.length >= 2 || !booking.tag.empty? }
+      evolve { creates(Booked) { |event| new(name: event.name, tag: event.tag) } }
+    end
+
+    class CheckName < Pinky::Operation
+      creates Check
+      emits Checked
+      input { field :name, String }
+      requires("the name has two letters", refusal: :short) { |input| input.name.length >= 2 }
+      def decide(input) = [Checked.new(name: input.name)]
+    end
+
+    class Book < Pinky::Operation
+      creates Booking
+      emits Booked
+      input do
+        field :name, String
+        field :tag, String
+      end
+      def decide(input) = [Booked.new(name: input.name, tag: input.tag)]
+    end
+
+    class Visit < Pinky::Flow
+      part CheckName
+      part Book
+    end
+  end
+
+  def test_a_flow_is_played_with_one_text_kept_and_the_other_changed
+    finding = findings(claim(Visits, "a booking has a tag")).first
+
+    assert_equal :counterexample, finding.kind
+    assert_equal "", finding.input[:tag]
+    assert_operator finding.input[:name].length, :>=, 2
+    assert_equal :violation, finding.run.replay.last.verdict
+  end
+
+  # Only a short name with no tag breaks it, and CheckName refuses a short name.
+  def test_a_rule_that_only_a_refused_text_breaks_is_not_confirmed_with_one_text_changed
+    claim = claim(Visits, "a booking with a short name has a tag")
+
+    refute claim.proved?
+    assert_equal [:unconfirmed], findings(claim).map(&:kind)
+  end
+
+  # Three texts: the one in the middle is the one to change, and the other two are kept empty.
+  module Codes
+    extend Pinky::Module
+    exposes :register
+    exposes :check_tag, :give, to: :flows
+
+    class Checked < Pinky::Event
+      field :tag, String
+    end
+
+    class Given < Pinky::Event
+      field :name, String
+      field :tag, String
+      field :code, String
+    end
+
+    class Check < Pinky::Aggregate
+      field :tag, String
+      evolve { creates(Checked) { |event| new(tag: event.tag) } }
+    end
+
+    class Badge < Pinky::Aggregate
+      field :name, String
+      field :tag, String
+      field :code, String
+      invariant("a badge has a name or a code") { |badge| !badge.name.empty? || !badge.code.empty? }
+      invariant("a badge has a name, a code or a long tag") { |badge| !badge.name.empty? || !badge.code.empty? || badge.tag.length >= 2 }
+      evolve { creates(Given) { |event| new(name: event.name, tag: event.tag, code: event.code) } }
+    end
+
+    class CheckTag < Pinky::Operation
+      creates Check
+      emits Checked
+      input { field :tag, String }
+      requires("the tag has two letters", refusal: :short) { |input| input.tag.length >= 2 }
+      def decide(input) = [Checked.new(tag: input.tag)]
+    end
+
+    class Give < Pinky::Operation
+      creates Badge
+      emits Given
+      input do
+        field :name, String
+        field :tag, String
+        field :code, String
+      end
+      def decide(input) = [Given.new(name: input.name, tag: input.tag, code: input.code)]
+    end
+
+    class Register < Pinky::Flow
+      part CheckTag
+      part Give
+    end
+  end
+
+  def test_a_flow_with_three_texts_is_played_with_the_middle_one_changed
+    finding = findings(claim(Codes, "a badge has a name or a code")).first
+
+    assert_equal :counterexample, finding.kind
+    assert_equal ["", ""], finding.input.values_at(:name, :code)
+    assert_operator finding.input[:tag].length, :>=, 2
+    assert_equal :violation, finding.run.replay.last.verdict
+  end
+
+  def test_a_flow_with_three_texts_that_only_a_refused_text_breaks_is_not_confirmed
+    claim = claim(Codes, "a badge has a name, a code or a long tag")
+
+    refute claim.proved?
+    assert_equal [:unconfirmed], findings(claim).map(&:kind)
+  end
+
+  # Pair refuses an empty name and an empty tag: only an input with both texts changed gets through.
+  module Pairs
+    extend Pinky::Module
+    exposes :pair
+    exposes :check_both, :make_match, to: :flows
+
+    class Checked < Pinky::Event
+      field :name, String
+      field :tag, String
+    end
+
+    class Matched < Pinky::Event
+      field :name, String
+      field :tag, String
+    end
+
+    class Check < Pinky::Aggregate
+      field :name, String
+      evolve { creates(Checked) { |event| new(name: event.name) } }
+    end
+
+    class Match < Pinky::Aggregate
+      field :name, String
+      field :tag, String
+      invariant("a match has no name or no tag") { |match| match.name.empty? || match.tag.empty? }
+      invariant("a match has a name or a tag") { |match| !match.name.empty? || !match.tag.empty? }
+      evolve { creates(Matched) { |event| new(name: event.name, tag: event.tag) } }
+    end
+
+    class CheckBoth < Pinky::Operation
+      creates Check
+      emits Checked
+      input do
+        field :name, String
+        field :tag, String
+      end
+      requires("there is a name and a tag", refusal: :blank) { |input| !input.name.empty? && !input.tag.empty? }
+      def decide(input) = [Checked.new(name: input.name, tag: input.tag)]
+    end
+
+    class MakeMatch < Pinky::Operation
+      creates Match
+      emits Matched
+      input do
+        field :name, String
+        field :tag, String
+      end
+      def decide(input) = [Matched.new(name: input.name, tag: input.tag)]
+    end
+
+    class Pair < Pinky::Flow
+      part CheckBoth
+      part MakeMatch
+    end
+  end
+
+  def test_a_flow_that_needs_every_text_changed_is_played_with_all_of_them_changed
+    finding = findings(claim(Pairs, "a match has no name or no tag")).first
+
+    assert_equal :counterexample, finding.kind
+    refute_includes finding.input.values, ""
+    assert_equal :violation, finding.run.replay.last.verdict
+  end
+
+  def test_a_flow_that_refuses_the_only_texts_that_break_a_rule_has_no_counterexample
+    claim = claim(Pairs, "a match has a name or a tag")
+
+    refute claim.proved?
+    assert_equal [[:unconfirmed, { name: "", tag: "" }]], findings(claim).map { |finding| [finding.kind, finding.input] }
+  end
 end

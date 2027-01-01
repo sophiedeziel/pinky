@@ -2,39 +2,33 @@ module Pinky
   module Internal
     module Prover
       class TimeLimit
-        class OutOfTime < Interrupt
-          def initialize: (?String message) -> void
-          def backtrace: () -> Array[String]?
-        end
-
-        class Interrupted < OutOfTime
+        class Interrupted < Interrupt
           def initialize: () -> void
+          def backtrace: () -> Array[String]?
         end
 
         FIRST_PAUSE: Float
         LONGEST_PAUSE: Float
-        AGAIN: Float
         LOCK: Mutex
+        NO_ANSWER: Integer
+        PINKY: String
 
         @deadline: Float
         @code: Thread
         @hooks: Array[Watch::Hook]
-        @late: bool
 
-        self.@stopped_again: bool
         self.@interrupted: bool
         self.@hearing: TimeLimit?
 
-        def self.stopped_again?: () -> bool
-        def self.stopping_again: () -> bool
-        def self.here: () -> TimeLimit?
+        def self.held: [T] () { () -> T } -> T
         def self.interrupted?: () -> bool
         def self.interrupt: () -> Thread
         def self.listening: () -> TimeLimit?
         def self.listening=: (TimeLimit? limit) -> TimeLimit?
-        def self.held: [T] () { () -> T } -> T
         def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
         def self.with_hooks_on: [T] () { () -> T } -> T
+        def self.own: [T] () { () -> T } -> T
+        def self.own?: () -> bool
 
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
@@ -42,8 +36,17 @@ module Pinky
 
         private
 
-        def stop: (?OutOfTime error) -> void
-        def stop_again: () -> bot
+        def apart: [T] () { () -> T } -> T?
+        # escape: the child gives back whatever the block of `run` gives, which has no type here.
+        def child: (IO answers, IO written, IO parent, IO alive) { () -> untyped } -> nil
+        # escape: as above.
+        def dumped: (Array[untyped] answer) -> String
+        # escape: as above.
+        def answer_from: (IO answers) -> untyped
+        def ended: (Integer pid) -> void
+        def here: [T] () { () -> T } -> T
+        def out_of_time: (Thread code) -> bot
+        def stop: () -> void
         def wait: () { () -> boolish } -> void
         def now: () -> Float
       end

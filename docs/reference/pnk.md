@@ -107,9 +107,11 @@ reached may come from the same mistake as a problem, so start with Problem 1.
 **On standard error,** a check of more than a few seconds shows how far it is. It also warns before it makes a very large
 number of calls from one state, which can take very long. Ctrl-C stops it.
 
-**After Ctrl-C,** the check has no answer and writes no contract, even when the app's code rescues `Interrupt`. It says so in
-two lines, and ends as the signal ends any program: a shell shows exit code 130. Code that rescues every stop keeps running,
-so a second Ctrl-C ends `pnk` at once.
+**After Ctrl-C,** the check has no answer and writes no contract and no signatures, even when the app's code rescues
+`Interrupt`. It says so in two lines, and ends as the signal ends any program: a shell shows exit code 130. Code that
+rescues every stop keeps running, so a second Ctrl-C ends `pnk` at once. A Ctrl-C after the check has its answer waits
+until its files are written, and then says whether it passed and wrote its signatures and contracts. A Ctrl-C while the
+report prints says that the report may be cut short.
 
 | What it finds | Exit code |
 |---|---|
@@ -260,19 +262,21 @@ search:
 A higher number only adds inputs. Before you raise it, look at the call: it may ask for more than its rules need. [Choose the
 bounds of the search](../how-to/choose-the-bounds.md#a-call-was-searched-in-part) shows an example.
 
-### Code that had to be stopped more than once
+### Code that runs out of time
 
-Pinky tries some calls without one of their guards, and stops the app's code when that takes too long. Code that is still
-running 10 seconds after its stop, such as a long cleanup, is stopped again. That may cut the cleanup short, and what is
-left behind, such as a global that wasn't put back, can change every answer after it. So the check then gives no answer:
-exit code 2, or 1 when a run broke a rule, and no contract is written.
+Pinky tries some calls without one of their guards. Each such call gets 5 seconds, and runs in a child process of its own.
+When the time runs out, Pinky ends that process. Whatever the code changed in memory, such as a global or a constant's
+contents, goes with it, so it can't change what the check finds after it
+([#398](https://github.com/sophiedeziel/pinky/issues/398)). The call then counts as out of time.
 
-**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out. Keep
-cleanup short, and don't rescue `Interrupt`.
+**What to do:** make `decide`, `evolve`, guards and rules end for every value, also one that a guard keeps out.
 
-**What this doesn't see:** code that is stopped only once can leave something behind too, for example when the stop comes
-in the middle of its cleanup. The check still answers then, and can pass an app that breaks a rule
-([#398](https://github.com/sophiedeziel/pinky/issues/398)).
+**What this doesn't see:** what the code does outside Ruby's memory, such as a file it writes, a database or a process it
+starts. A file that such a call reads, or a change it makes to `Integer` or `String`, still leaves the check with no
+answer, as below.
+
+**On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
+out, the check ends at once with exit code 2 and no answer, and names the code that was running.
 
 ### A file read while the check runs
 
@@ -411,6 +415,10 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
   command that compares with the last commit that both have.
 - **A module that is new or gone** is compared as all new or all gone.
 - **When a change can leave rules weaker,** the first three are named and the others counted.
+- **A rule that reads searched has the bounds beside it,** from the contract of that side, in the words of `pnk check`:
+  `the invariant "a pass never has fewer than zero rides left" was proved, and is now searched up to 5 steps, with 2 of each
+  kind and a few sample values per field`. A contract doesn't record how many inputs a call had, so a search in part names
+  only the call.
 
 **What it refuses,** each with exit code 2:
 
@@ -569,10 +577,13 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
-- **Code that keeps something between calls is `NotFollowed`.** A guard or a rule that keeps a state, a number or a
-  status for its next call, and answers from it, is marked so. Pinky can't notice it in `decide` or `evolve` when the
-  kept thing is a status that the code copied, such as `$last ||= box.status`. The spec then says what the first call
-  did, for every call. Keep nothing between calls there.
+- **Code that keeps something between calls is `NotFollowed`.** A guard, a rule, `decide` or `evolve` that keeps a
+  state, a number or a status for its next call, and answers from it, is marked so. This counts a status that the code
+  copied, such as `$last ||= box.status`, also when it read it with `instance_variable_get`. Pinky can't notice a status
+  that the code read from a copy made with `dup`, or through Ruby's other ways around the reader. Keep nothing between
+  calls there.
+- **An aggregate with its own reader of the status has its effects `NotFollowed`.** The reader runs each time Pinky's
+  machine reads the status, so Pinky can't tell what it keeps. Use the reader that `machine` gives.
 - **Another module that has a spec is used, and not written again.** When a flow of `Crossings` uses a pass and
   `Passes.tla` is there, the new spec has `Passes == INSTANCE Passes WITH …`. It takes the parts and the rules from that
   file as it is now, also when you changed it. What `Passes` does by itself is tried with small numbers, and the top of
