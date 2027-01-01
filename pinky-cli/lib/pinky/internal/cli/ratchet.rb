@@ -20,13 +20,18 @@ module Pinky
         end
 
         # What one module may lose, and the values that its search keeps trying (`keep`). `search` is nil when it has no
-        # `search:`.
-        Allowed = Data.define(:retire, :lower, :search, :lose, :keep) do
+        # `search:`. `retire` and `lower` are of rules, and `rows` of a spec, under either.
+        Allowed = Data.define(:retire, :lower, :search, :lose, :keep, :rows) do
           # @implements Allowed
+
+          def initialize(retire:, lower:, search:, lose:, keep:, rows: []) = super
 
           def self.none = new(retire: [], lower: [], search: nil, lose: [], keep: [])
 
-          def entries = [*retire, *lower, search, *lose, *keep].compact
+          def entries = [*retire, *lower, *rows, search, *lose, *keep].compact
+
+          def retired_rows = rows.select { |row| row.to.nil? }
+          def lowered_rows = rows.reject { |row| row.to.nil? }
         end
 
         # A rule that may go (`to` is nil), or whose level may go down to `to`. `of` is what declares it, as the contract

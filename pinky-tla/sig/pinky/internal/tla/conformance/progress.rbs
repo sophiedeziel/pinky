@@ -45,8 +45,10 @@ module Pinky
           attr_reader outside: Array[Item]
           attr_reader not_compared: Array[Left]
           attr_reader saved: Saved::State
+          attr_reader files: Array[String]
 
           @root: Spec::Unit
+          @files: Array[String]
           @definitions: Array[String]
           @meanings: Hash[[String, String], String?]
           @level_of: ^(Rule) -> Symbol

@@ -986,7 +986,8 @@ module Pinky
           return if was == now
 
           weaker = was.status == "done" && (now.status != "done" || !row_at_least?(now.level, was.level))
-          what = now.status == "done" ? :row_lower : :row_open
+          # escape: Steep reads either symbol as any Symbol.
+          what = now.status == "done" ? :row_lower : :row_open #: Subject::what
           add(weaker ? :weakening : :compatible, now.to_s, "it was #{row_said(was)}, and is now #{row_said(now)}",
               subject: (Subject.new(what:, on: now.group, name: now.name, level: now.level) if weaker))
         end

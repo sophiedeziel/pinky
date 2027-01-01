@@ -201,9 +201,9 @@ module Pinky
             allowed = @written.of(change.module)
             search = allowed.search
             case subject.what
-            when :rule_gone then allowed.retire.grep(Rule).find { |entry| [entry.of, entry.sentence] == [subject.on, subject.name] }
+            when :rule_gone then allowed.retire.find { |entry| [entry.of, entry.sentence] == [subject.on, subject.name] }
             when :rule_lower
-              allowed.lower.grep(Rule).find { |entry| [entry.of, entry.sentence] == [subject.on, subject.name] && Levels.at_least?(subject.level.to_s.to_sym, entry.to.to_s.to_sym) }
+              allowed.lower.find { |entry| [entry.of, entry.sentence] == [subject.on, subject.name] && Levels.at_least?(subject.level.to_s.to_sym, entry.to.to_s.to_sym) }
             when :bound
               number = search&.bounds&.[](subject.name == "steps_covered" ? :steps : subject.name.to_s.to_sym)
               search if number && subject.bound.to_i >= number
@@ -212,14 +212,12 @@ module Pinky
               number = search&.bounds&.[](:inputs)
               search if number && (subject.bound || number) >= number
             when :lost then allowed.lose.find { |entry| [entry.call, entry.input] == [subject.on, subject.name] && (subject.values.to_a - entry.values).empty? }
-            when :row_gone then rows(allowed.retire).find { |entry| [entry.group, entry.name] == [subject.on, subject.name] }
-            when :outside then rows(allowed.retire).find { |entry| entry.name == subject.name }
+            when :row_gone then allowed.retired_rows.find { |entry| [entry.group, entry.name] == [subject.on, subject.name] }
+            when :outside then allowed.retired_rows.find { |entry| entry.name == subject.name }
             when :row_lower
-              rows(allowed.lower).find { |entry| [entry.group, entry.name] == [subject.on, subject.name] && row_at_least?(subject.level.to_s, entry.to.to_s) }
+              allowed.lowered_rows.find { |entry| [entry.group, entry.name] == [subject.on, subject.name] && row_at_least?(subject.level.to_s, entry.to.to_s) }
             end
           end
-
-          def rows(entries) = entries.grep(Row)
 
           # As Contract::Comparison orders the levels of a row.
           ROW_LEVELS = %w[proved searched vacuous design_only runtime].freeze
@@ -257,8 +255,11 @@ module Pinky
             @specs.filter_map do |_, disk|
               saved = disk.saved
               next unless disk.exists
-              next Finding.new(kind: :refused, where: disk.path, message: saved.problem, next_step: "#{saved.next_step}. Then run this again.") if saved.is_a?(Unread)
-              next if saved.nil? || saved.pass?
+              case saved
+              when nil then next
+              when Unread then next Finding.new(kind: :refused, where: disk.path, message: saved.problem, next_step: "#{saved.next_step}. Then run this again.")
+              end
+              next if saved.pass?
 
               Finding.new(kind: :refused, where: disk.path, message: "this is a defining change, and pnk spec didn't pass on the spec as it is now: #{saved.problem.to_s.delete_suffix(".")}",
                           next_step: "#{saved.next_step.to_s.delete_suffix(".")}, and commit what it writes. Then run this again.")
@@ -316,10 +317,10 @@ module Pinky
               after = @now[name]
               next [] unless before && after
 
-              entries = allowed.retire.grep(Rule).select { |entry| rules(before, entry).empty? && rules(after, entry).any? }
-              entries += allowed.lower.grep(Rule).select { |entry| raised_again?(entry, before, after) }
-              entries += rows(allowed.retire).select { |entry| row(before, entry).nil? && (!row(after, entry).nil? || outside_again?(entry, before, after)) }
-              entries += rows(allowed.lower).select { |entry| row_raised_again?(entry, before, after) }
+              entries = allowed.retire.select { |entry| rules(before, entry).empty? && rules(after, entry).any? }
+              entries += allowed.lower.select { |entry| raised_again?(entry, before, after) }
+              entries += allowed.retired_rows.select { |entry| row(before, entry).nil? && (!row(after, entry).nil? || outside_again?(entry, before, after)) }
+              entries += allowed.lowered_rows.select { |entry| row_raised_again?(entry, before, after) }
               entries += [allowed.search].compact.select { |entry| searched_again?(entry, before.search, after.search) }
               entries += allowed.lose.select { |entry| tried_again?(entry, before, after) }
               entries.map do |entry|

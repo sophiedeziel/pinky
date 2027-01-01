@@ -207,8 +207,12 @@ module Pinky
             later(key, place)
             unknown(key, RATCHET, place) unless RATCHET.include?(key.value)
             allowed = case key.value
-                      when "retire" then allowed.with(retire: listed(value, "retire:") { |entry| rule(entry, "retire:", lower: false) })
-                      when "lower" then allowed.with(lower: listed(value, "lower:") { |entry| rule(entry, "lower:", lower: true) })
+                      when "retire", "lower"
+                        lower = key.value == "lower"
+                        found = listed(value, "#{key.value}:") { |entry| rule(entry, "#{key.value}:", lower:) }
+                        rules = found.filter_map { |entry| entry if entry.is_a?(Ratchet::Rule) }
+                        rows = [*allowed.rows, *found.filter_map { |entry| entry if entry.is_a?(Ratchet::Row) }]
+                        lower ? allowed.with(lower: rules, rows:) : allowed.with(retire: rules, rows:)
                       when "search" then allowed.with(search: narrowed(value))
                       else
                         tried = listed(value, "tried_values:") { |entry| tried(entry) }

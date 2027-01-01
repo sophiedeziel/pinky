@@ -34,7 +34,7 @@ module Pinky
           top = object(JSON.parse(text, object_class: Keys, allow_duplicate_key: false), "the file")
           format = top["format"]
           unless format.is_a?(Integer) && READ.include?(format)
-            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{READ[0...-1].join(", ")} and #{READ.last}.",
+            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{READ.first(READ.size - 1).join(", ")} and #{READ.last}.",
                                  "use a version of Pinky that reads it, or move one minor release at a time.")
           end
           @format = format
@@ -79,7 +79,7 @@ module Pinky
 
         def spec(held)
           only(held, "spec", %w[path files rows outside not_compared])
-          files = sorted(list(held, "files") { |file| fingerprint(file) }, "files", &:name)
+          files = sorted(list(held, "files") { |file| fingerprint(file) }, "files") { |file| file.name }
           wrong "spec has no file" if files.empty?
           Spec.new(path: text(held, "path"), files:, rows: sorted(list(held, "rows") { |row| row(row) }, "rows") { |row| [row.group, row.name] },
                    outside: sorted(texts(held, "outside"), "outside") { |name| name }, not_compared: sorted(texts(held, "not_compared"), "not_compared") { |name| name })

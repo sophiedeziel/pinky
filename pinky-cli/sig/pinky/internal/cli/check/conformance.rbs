@@ -44,6 +44,7 @@ module Pinky
             def outside: () -> Array[_Item]
             def not_compared: () -> Array[_Left]
             def saved: () -> _Saved
+            def files: () -> Array[String]
             def done: () -> Integer
             def total: () -> Integer
             def complete?: () -> bool
@@ -67,6 +68,7 @@ module Pinky
           def complete?: () -> bool
           def short: () -> String
           def to_s: () -> String
+          def recorded: () -> Contract::Spec?
           # escape: a document of --json holds texts, numbers, lists and other documents.
           def to_h: () -> Hash[Symbol, untyped]
 

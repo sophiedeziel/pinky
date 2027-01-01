@@ -15,15 +15,46 @@ module Pinky
       attr_reader constants: Array[Constant]
       attr_reader aggregates: Array[Aggregate]
       attr_reader events: Array[Event]
+      attr_reader spec: Spec?
 
-      def self.new: (format: Integer, module: String, calls: Array[Call], rules: Array[Rule], search: Search, constants: Array[Constant], aggregates: Array[Aggregate], events: Array[Event]) -> instance
+      def self.new: (format: Integer, module: String, calls: Array[Call], rules: Array[Rule], search: Search, constants: Array[Constant], aggregates: Array[Aggregate], events: Array[Event], ?spec: Spec?) -> instance
+      def initialize: (format: Integer, module: String, calls: Array[Call], rules: Array[Rule], search: Search, constants: Array[Constant], aggregates: Array[Aggregate], events: Array[Event], ?spec: Spec?) -> void
       # The values that a module's contract may forget, by the call and the input.
       type lost = Hash[[String, String], Array[Integer]]
 
-      def self.write: (Array[Check] checks, ?before: Hash[String, String], ?folder: String, ?lose: Hash[String, lost]) -> Hash[String, Contract]
+      def self.write: (Array[Check] checks, ?before: Hash[String, String], ?folder: String, ?lose: Hash[String, lost], ?specs: Hash[String, Spec]) -> Hash[String, Contract]
       def self.read: (String text, String name) -> Contract
       def self.in?: (::Module declared, Pinky::Module mod) -> bool
       def to_s: () -> String
+      def with: (?spec: Spec?) -> instance
+
+      class Spec < Data
+        attr_reader path: String
+        attr_reader files: Array[Fingerprint]
+        attr_reader rows: Array[Row]
+        attr_reader outside: Array[String]
+        attr_reader not_compared: Array[String]
+
+        def self.new: (path: String, files: Array[Fingerprint], rows: Array[Row], outside: Array[String], not_compared: Array[String]) -> instance
+      end
+
+      class Fingerprint < Data
+        attr_reader name: String
+        attr_reader sha256: String
+
+        def self.new: (name: String, sha256: String) -> instance
+      end
+
+      class Row < Data
+        attr_reader group: String
+        attr_reader name: String
+        attr_reader status: String
+        attr_reader level: String?
+
+        def self.new: (group: String, name: String, status: String, ?level: String?) -> instance
+        def initialize: (group: String, name: String, status: String, ?level: String?) -> void
+        def to_s: () -> String
+      end
 
       class Call < Data
         attr_reader name: String

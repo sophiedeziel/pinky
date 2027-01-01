@@ -26,7 +26,7 @@ module Pinky
         end
 
         class Subject < Data
-          type what = :rule_gone | :rule_lower | :bound | :values | :in_part | :lost
+          type what = :rule_gone | :rule_lower | :bound | :values | :in_part | :lost | :row_gone | :row_open | :row_lower | :outside
 
           attr_reader what: what
           attr_reader on: String?
@@ -157,6 +157,12 @@ module Pinky
         def same_kinds?: () -> bool
         def compare_limit_of_inputs: (Search was, Search now) -> void
         def compare_bound: (String name, Integer before, Integer after, Symbol bound) -> void
+        ROW_LEVELS: Array[String]
+
+        def compare_spec: () -> void
+        def compare_row: (Row was, Row now) -> void
+        def row_at_least?: (String? level, String? floor) -> bool
+        def row_said: (Row row) -> String
         def compare_shown: () -> void
         def compare_listed: [T < _Named] (Array[T] before, Array[T] after, String what, ?String? where, ?next_step: String?) { (T) -> String } -> void
         def names: (Array[_Named] listed) -> Array[String]

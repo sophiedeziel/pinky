@@ -23,6 +23,8 @@ module Pinky
         def self.named: (String base, String commit) -> String
         private def self.read: (Array[String] arguments) -> [String, bool]
         private def self.compare: ([String, bool] asked) -> Compared
+        private def self.specs: (Hash[String, Contract] now) -> Hash[String, Ratchet::Judged::OnDisk]
+        private def self.saved_of: (Array[String] paths) -> Hash[String, Ratchet::Judged::Unread | Ratchet::Judged::_Saved]
         private def self.judge: (Contract::Files files, Revision revision, Hash[String, Contract] was, Hash[String, Contract] now, Array[Contract::Comparison::Change] changes) -> Ratchet::Judged
         private def self.refuse_hidden: (Array[[String, String]] found) -> void
         private def self.refuse_closed: (Array[String] folders) -> void

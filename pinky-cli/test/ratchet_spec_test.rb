@@ -176,7 +176,7 @@ class RatchetSpecTest < Minitest::Test
     assert_match(/names a row of the spec and a rule/, wrong.call("retire:\n  - { action: A, of: Pass, because: \"x\" }\n"))
     assert_match(/the level of a row is one of proved, searched, vacuous, design_only, runtime/, wrong.call("lower:\n  - { action: A, to: fast, because: \"x\" }\n"))
     assert_match(/field: under retire: names what a spec has/, wrong.call("retire:\n  - { field: Pass.rides, because: \"x\" }\n"))
-    read = Settings.ratchet_of(ratchet("lower:\n  - { invariant: Passes_1, to: searched, because: \"x\" }\n"), ["Passes"]).of("Passes").lower
+    read = Settings.ratchet_of(ratchet("lower:\n  - { invariant: Passes_1, to: searched, because: \"x\" }\n"), ["Passes"]).of("Passes").lowered_rows
     assert_equal [["invariant", "Passes_1", "searched"]], read.map { |one| [one.group, one.name, one.to] }
   end
 end
