@@ -15,7 +15,6 @@ module Pinky
           @text: Contents::Text
           @links: Hash[singleton(Operation), Slice::Link]
           @halves: Array[Connection::Calls::Named]
-          @starts: Array[kind]
 
           def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
           def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries, ?Array[Connection::Calls::Named] halves) -> void
@@ -39,7 +38,6 @@ module Pinky
           def said: (Array[singleton(Operation)] operations) -> String
           def whole: (String name, singleton(Pinky::Flow) flow, Hash[String, Calls::Row] parts, ?String? left) -> Calls::Row
           def played: (Calls::Row row, singleton(Pinky::Flow) flow, Spec::Definition action, Tries tries, Array[String] said) -> Calls::Row
-          def starts: () -> Array[kind]
         end
       end
     end

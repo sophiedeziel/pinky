@@ -167,6 +167,7 @@ module Pinky
           def inputs(called)
             return called.plan.input.fields if called < Pinky::Flow
 
+            # escape: what isn't a flow is an operation.
             operation = called #: singleton(Operation)
             operation.verb == :creates ? operation.input.fields : [operation.id_field, *operation.input.fields]
           end

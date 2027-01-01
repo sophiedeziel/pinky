@@ -122,13 +122,17 @@ module Pinky
           def play
             @starts = @tries.starts_of(@code.starts)
             @place = @starts.each_with_index.to_h { |start, at| [start, at] }.compare_by_identity
-            # escape: empty hashes don't say what they will hold.
+            # escape: an empty hash doesn't say what it will hold.
             @broke = Hash.new { |all, at| all[at] = {} } #: Hash[Integer, Hash[Integer, Broke]]
+            # escape: the same.
             @failed = {} #: Hash[Integer, String]
             # The calls tried and accepted from each start, by what was called: a postcondition counts those of its flow alone.
+            # escape: the same, and an operation or a flow share no type.
             @tried = Hash.new(0) #: Hash[[Integer, untyped], Integer]
+            # escape: the same.
             @accepted = Hash.new(0) #: Hash[[Integer, untyped], Integer]
-            @truths = {} #: Hash[[Integer, Hash[Id, Aggregate]], bool]
+            # escape: the same.
+            @truths = {} #: Hash[Array[untyped], bool]
             # escape: the same, of the calls that had more than the budget.
             @capped = [] #: Array[untyped]
             # When the search found all its states, a state made from the rules adds none that a run within its limits reaches.
@@ -173,6 +177,7 @@ module Pinky
 
           # What a flow's parts answered, by the flow's names, or nil when one refused.
           def flow(called, kept, values)
+            # escape: only a flow is played here.
             flow = called #: singleton(Pinky::Flow)
             input = flow.plan.input.judge(values)
             return if input.is_a?(Refusal)

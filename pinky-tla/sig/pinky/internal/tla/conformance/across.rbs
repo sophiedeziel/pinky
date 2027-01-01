@@ -27,7 +27,7 @@ module Pinky
             attr_reader after: Hash[Id, Aggregate]?
             attr_reader fresh: Hash[Symbol, Id]
 
-            def self.new: (called: untyped, played: Tries::Played, after: Hash[Id, Aggregate]?, fresh: Hash[Symbol, Id]) -> instance
+            def self.new: (called: untyped, played: Tries::Played, after: Hash[Id, Aggregate]?, fresh: Hash[Symbol, Id]) -> instance # escape: as for called.
             def with: (?after: Hash[Id, Aggregate]?, ?fresh: Hash[Symbol, Id]) -> instance
           end
 
