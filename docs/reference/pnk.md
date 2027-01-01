@@ -490,10 +490,13 @@ and 10:
 weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
   This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
-  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, keep: [9, 10], because: "…" }]. If this is meant, the same with lose: [9, 10] in place of keep: lets them go. Else change the code back.
 ```
 
-With that entry merged first, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0.
+With the `keep:` entry merged first, `pnk check` tries 9 and 10 again, the line is gone, and the exit code is 0. With
+the `lose:` entry, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0 too. When the call is
+[searched in part](#a-call-searched-in-part) and no chosen input has a kept value, the `Next:` line says to raise
+`inputs:`.
 
 **It also fails,** with a line under "The ratchet" and its own `Next:`, when:
 
@@ -524,7 +527,7 @@ delete it, in a change of its own.
 | 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores, or is told to take as unchanged), or a `BASE` with commits that yours doesn't have. Merge it first |
 
 **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
-`accept:`, `keep:` under `tried_values:`, and `pnk check` saying that an entry's work is done.
+`accept:`, and `pnk check` saying that an entry's work is done.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 
