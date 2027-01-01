@@ -145,6 +145,78 @@ class ExportCirclesTest < Minitest::Test
     end
   end
 
+  # The original of a copy may reach a limit through a third module, here one written by hand. The number that counts is then the one that
+  # its .cfg puts in the place of the limit of that module. (Desk's own copy can't go through Names: Calls lets it use only operations there.)
+  def test_a_limit_in_a_third_module
+    real_java
+    exports("Desk::Till", "Passes::Pass", changes: RICH)
+    write("spec/Names.tla", "---- MODULE Names ----\nEXTENDS Integers, Sequences\n\nLimit_80 == 80\n\nFits(text) == Len(text) = Limit_80 \\/ Len(text) < Limit_80\n\nOperations == FALSE\n\nEnvironment == FALSE\n\nNext == Operations \\/ Environment\n\n====\n")
+    limit = "Len(after[pass_id].name) = Limit_80 \\/ Len(after[pass_id].name) < Limit_80"
+    number = ->(file, value) { write(file, File.read(path(file)).sub(/^  Limit_80 = \d+$/, "\\0\n  Limit_80 =[Names] #{value}")) }
+    write("spec/Passes.tla", File.read(path("spec/Passes.tla")).sub(/^Limit_80 == 80$/, "Names == INSTANCE Names\n\n\\0").sub(limit, "Names!Fits(after[pass_id].name)"))
+    number.call("spec/Passes.cfg", 4)
+
+    # The original goes through Names, where Passes.cfg makes it 4. Desk's copy has its own limit, which Desk.cfg makes 3.
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_SellPass_keeps is a copy of Passes!SellPass_keeps, and \S*spec/Desk\.cfg puts 3 in the place of Limit_80 for it, where \S*spec/Passes\.cfg puts 4 for Passes}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # The same number in both.
+    write("spec/Passes.cfg", File.read(path("spec/Passes.cfg")).sub("Limit_80 =[Names] 4", "Limit_80 =[Names] 3"))
+
+    assert_nil connection("Desk", RICH).check(path("spec"))
+  end
+
+  # Desk's copy of the rules of a pass says which records its Neighbours_change may make. A copy stricter than Passes.tla hides records
+  # that the app has, and a rule of Desk passes that the app breaks.
+  def test_a_copy_of_the_rules_of_a_record
+    java = real_java
+    exports("Desk::Till", "Passes::Pass", changes: RICH)
+    desk = File.read(path("spec/Desk.tla"))
+    checked = ->(tla) { Data.define(:name, :tla, :cfg).new(name: "Desk", tla:, cfg: File.read(path("spec/Desk.cfg"))) }
+    # Passes allows a pass with 2 rides, which only Neighbours_change makes here.
+    some = { more: "Few_rides == \\A id \\in DOMAIN passes_pass : passes_pass[id].rides /= 2\n", rules: ["Few_rides"], steps: 3 }
+
+    assert_equal :invariant, broken(java, checked.call(desk), **some)
+    assert_nil connection("Desk", RICH).check(path("spec"))
+    # Desk's copy says that a pass has at most one ride, which Passes.tla doesn't say. So TLC doesn't find the pass with 2.
+    strict = desk.sub("  /\\ record.rides >= 0", "  /\\ record.rides \\in 0..1").tap { |changed| refute_equal desk, changed }
+
+    assert_nil broken(java, checked.call(strict), **some)
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass \(Pass_1, Pass_2\), and says something else: make the two the same}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # Passes.tla loosens its own rule instead, and Desk's copies stay as they were.
+    write("spec/Desk.tla", desk)
+    passes = File.read(path("spec/Passes.tla"))
+    write("spec/Passes.tla", passes.sub("pass[pass_id].rides >= 0", "pass[pass_id].rides >= -1").tap { |changed| refute_equal passes, changed })
+
+    message = assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
+    assert_match(/Passes_Pass_2 is a copy of Passes!Pass_2/, message)
+    # A rule that is about no record at all says nothing of the one that the copy is given.
+    write("spec/Passes.tla", passes.sub("\\A pass_id \\in DOMAIN pass : pass[pass_id].rides >= 0", "\\A pass_id \\in {} : pass[pass_id].rides >= 0").tap { |changed| refute_equal passes, changed })
+
+    assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
+    # Each rule of Passes is about some of the passes, and Desk's copy says it of every pass, which is stricter.
+    some = passes.gsub("\\A pass_id \\in DOMAIN pass :", "\\A pass_id \\in DOMAIN pass \\ PassIds_elsewhere :")
+    write("spec/Passes.tla", some.tap { |changed| assert_equal 3, changed.scan("PassIds_elsewhere :").size })
+
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass, and Pass_1 is about only some of the records of Pass: write it as \\A pass_id \\in DOMAIN pass : …}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # The same rule, about every pass.
+    write("spec/Passes.tla", passes.sub("\\A pass_id \\in DOMAIN pass : pass[pass_id].rides >= 0", "\\A id \\in DOMAIN pass : pass[id].rides >= 0").tap { |changed| refute_equal passes, changed })
+
+    assert_nil connection("Desk", RICH).check(path("spec"))
+    # The rules run with the number that each .cfg puts in the place of a limit.
+    write("spec/Passes.tla", passes)
+    write("spec/Passes.cfg", File.read(path("spec/Passes.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))
+
+    message = assert_no_answer(/Passes_Pass_rules is a copy of Passes!Pass_1, and \S*spec\/Desk\.cfg puts 3 in the place of Limit_80 for it, where \S*spec\/Passes\.cfg puts 4 for Passes/) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    refute_match(/Passes_Pass_rules is a copy of the rules/, message)
+  end
+
   # Desk and Passes use each other, and a pass has a name with a limit. Each export compares its copies with the other spec, and its own .cfg.
   def test_a_limit_in_a_circle
     real_java
