@@ -22,10 +22,12 @@ module Pinky
           def complete?: () -> bool
           def short: () -> String
           def to_s: () -> String
+          # escape: a document of --json holds texts, numbers, lists and other documents.
           def to_h: () -> Hash[Symbol, untyped]
 
           private
 
+          # escape: the same.
           def item: (TLA::Conformance::Progress progress, TLA::Conformance::Progress::Item item) -> Hash[Symbol, untyped]
           def left: (TLA::Conformance::Progress progress) -> Array[String]
           def outside: (TLA::Conformance::Progress progress) -> Array[String]

@@ -8,9 +8,8 @@ This page shows the whole way on the to-do app of the [getting-started guide](..
 feature, an extension of a feature, and a refactor. It also says how to choose how far TLC looks, how to keep two fields
 that mirror each other, and how to hold a change to the spec until a person approves it.
 
-> **Not built yet.** Two parts of the way of working come in a later release: the progress report of `pnk check`, with
-> `--strict` ([#183](https://github.com/sophiedeziel/pinky/issues/183)), and what `pnk diff --ratchet` says of a spec
-> ([#184](https://github.com/sophiedeziel/pinky/issues/184)). This page marks where each one goes.
+> **Not built yet.** What `pnk diff --ratchet` says of a spec comes in a later release
+> ([#184](https://github.com/sophiedeziel/pinky/issues/184)). This page marks where it goes.
 
 ## Before you start
 
@@ -486,10 +485,24 @@ Lists: 1 rule, 1 proved
   Searched up to 5 steps, with 2 of each kind and a few sample values per field.
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
-  Lists::Start        12 calls  0.0 s  3 paths  0.0 s
   Lists::AddTask      45 calls  0.0 s  4 paths  0.0 s
-  Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
+  Lists::Start        12 calls  0.0 s  3 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
+  Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
+
+Conformance of Lists to spec/Lists.tla: 5 of 6 done
+pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
+
+Open
+  requirement NoneBelowZero (spec/ListsRequirements.tla:5)
+    A list never has fewer than zero tasks. Asked on the case of an empty list: finishing a task there is refused.
+    the module's rules allow a List that breaks it, for example with state limit 0, state tasks -1. No run is known to reach it
+
+Done: 5, all proved (pnk check --json lists every row)
+
+Not compared by Pinky yet: Environment (line 51), Fields (line 59).
+Next: make the code do what requirement NoneBelowZero of spec/ListsRequirements.tla:5 says, then run pnk check again.
+      If the spec is what's wrong, stop and say so: it changes on its own, with a person's approval.
 
 Problem 1. A guard refuses for no rule: Lists::FinishTask
   1. Lists.start(limit: 1) # creates list_1
@@ -536,9 +549,17 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
+  Lists::Start        12 calls  0.0 s   5 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
-  Lists::Start        12 calls  0.0 s   5 paths  0.0 s
+
+Conformance of Lists to spec/Lists.tla: 6 of 6 done
+pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
+
+Done: 6, all proved (pnk check --json lists every row)
+
+Not compared by Pinky yet: Environment (line 51), Fields (line 59).
+Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
 
 Problem 1. The signatures didn't match the app's code, so this check brought them up to date:
   - sig/pinky/lists.rbs: written again from the code
@@ -561,16 +582,25 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
-  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
   Lists::Start        12 calls  0.0 s   5 paths  0.0 s
+  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
+
+Conformance of Lists to spec/Lists.tla: 6 of 6 done
+pnk spec: spec/Lists.result.json never counts: it was checked with a Pinky that has no Git revision that Pinky can establish, so nobody can tell which build checked the spec.
+
+Done: 6, all proved (pnk check --json lists every row)
+
+Not compared by Pinky yet: Environment (line 51), Fields (line 59).
+Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
 
 The check passed. Updated contracts/lists.json. Review what changed there, and commit contracts/ with your code. The contract and the signatures of Passes weren't compared with the code: pnk check without a name does that.
 ```
 
-> **Not built yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183)): `pnk check` will also compare the code
-> with the spec, and print the progress report: each row of the spec, done, open or not built yet. `FinishTask` would
-> read "not built yet" before this change, and done after it. `--strict` will fail until every row is done.
+**`pnk check` compares the code with the spec too,** in its progress report: one row for each thing that the spec asks
+for. Before the rule, the requirement `NoneBelowZero` was open, since the module's rules allowed a list with fewer than zero
+tasks. Now every row is done. The report still says that the saved result of `pnk spec` doesn't count, since this Pinky has
+no revision: `pnk check --strict` fails until it does.
 
 It is an implementing change:
 
@@ -880,9 +910,8 @@ No contract differs from HEAD (75fd093). This compares contract files, which onl
 **That doesn't show that every call does the same as before.** A spec can leave a choice open, and two versions of the
 code can both follow it. The app's tests cover the rest.
 
-> **Not built yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183),
-> [#184](https://github.com/sophiedeziel/pinky/issues/184)): every row of the progress report stays done after a
-> refactor, and `pnk diff main --ratchet` will fail when a change undoes one.
+> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): every row of the progress report stays
+> done after a refactor, and `pnk diff main --ratchet` will fail when a change undoes one.
 
 ```sh
 git add -A && git commit -qm "Lists: the list says whether it has room"
@@ -1001,17 +1030,15 @@ git reset -q --hard HEAD~1
 
 ## What is done, and what stays done
 
-> **Not built yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183),
-> [#184](https://github.com/sophiedeziel/pinky/issues/184)). A later release fills this section with real output:
->
-> - the progress report of `pnk check`, with one row for each thing that the spec asks for, and its `Next:` line as
->   the first task;
-> - `pnk check --strict`, which fails until every row is done. An app runs it before a release;
-> - what `pnk diff main --ratchet` says of a spec: a row that was done and is open again.
->
-> `pnk diff main --ratchet` already fails, for modules without a spec, when a rule is lower or gone, or the search
-> covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both sides. An agent that
-> implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
+**`pnk check` prints the progress report** of each module that has a spec, as above: one row for each thing that the spec
+asks for, open, not built yet or done, and its `Next:` line as the first task. A module that is half built passes.
+**`pnk check --strict` fails** until every row is done, nothing is outside the spec, and the saved result of `pnk spec` is
+current and passed. An app runs it before a release. See [the progress report](../reference/pnk.md#the-progress-report-of-a-module-with-a-spec).
+
+> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what `pnk diff main --ratchet` says of a
+> spec, such as a row that was done and is open again. It already fails, for modules without a spec, when a rule is lower
+> or gone, or the search covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both
+> sides. An agent that implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
 
 ## The bound on steps, in short
 
