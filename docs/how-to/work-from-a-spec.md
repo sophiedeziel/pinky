@@ -469,10 +469,10 @@ Lists: 1 rule, 1 proved
   Searched up to 5 steps, with 2 of each kind and a few sample values per field.
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
-  Lists::AddTask      45 calls  0.1 s  4 paths  0.1 s
+  Lists::AddTask      45 calls  0.0 s  4 paths  0.1 s
   Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
-  Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
   Lists::Start        12 calls  0.0 s  3 paths  0.0 s
+  Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
 
 Problem 1. A guard refuses for no rule: Lists::FinishTask
   1. Lists.start(limit: 1) # creates list_1
@@ -518,9 +518,9 @@ Lists: 2 rules, 2 proved
   Searched up to 5 steps, with 2 of each kind and a few sample values per field.
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
-  Lists::Start        12 calls  0.0 s   5 paths  0.1 s
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
+  Lists::Start        12 calls  0.0 s   5 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
 
 Problem 1. The signatures didn't match the app's code, so this check brought them up to date:
@@ -544,7 +544,7 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
-  Lists::FinishTask   45 calls  0.1 s  10 paths  0.1 s
+  Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
   Lists::Start        12 calls  0.0 s   5 paths  0.0 s
 
@@ -571,8 +571,7 @@ HEAD implements: it lands once the checks pass.
 
 ## Extend a feature: no list holds more than 10 tasks
 
-**Start from the need, and not from the operation that seems to need a change.** The tempting change is a `max:` on
-`Start`. The case to ask about:
+**Start from the need, and not from the operation that seems to need a change.** First, the case to ask about:
 
 > A list has a limit of 10, and someone raises it to 12.
 >
@@ -612,19 +611,27 @@ CONSTANTS
   Start_limit = {0, 1, 10, 11}
 ```
 
+The tempting change is a limit on `Start`. In `spec/Lists.tla`:
+
+```tla
+Start(list_id, limit) ==
+  /\ invalid_input:: limit \in 1..10
+  /\ list' = list @@ (list_id :> [limit |-> limit, tasks |-> 0])
+```
+
 ```sh
 bundle exec pnk spec Lists
 ```
 
 ```text
-spec/Lists.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 69 states.
+spec/Lists.tla: no rule is broken, and every action ran, within 5 steps. TLC saw 52 states.
 pnk check --strict won't count this result: this Pinky has no Git revision that it can establish, so nobody could tell which build checked the spec.
 Saved in spec/Lists.result.json.
 Next: install Pinky from Git, unchanged, as Bundler does with a git: source, then run pnk spec again.
 ```
 
-**No rule is broken, and yet the design is wrong.** The spec, like the code, lets a list start with a limit of 11, so
-an 11th task can be added. But that run has 12 steps, and TLC looked at 5.
+**No rule is broken, and yet the design is wrong.** `ChangeLimit` can still raise a limit to 11, and 11 tasks can then
+be added. But that run has 13 steps, and TLC looked at 5.
 
 ### Choose a bound on steps
 
@@ -634,7 +641,7 @@ the count beside the bound. Here the requirement speaks of an 11th task:
 | Calls | Why |
 |---|---|
 | 1 | `Start` makes a list. |
-| 1 | `ChangeLimit` raises its limit, in case `Start` can't give it 11. |
+| 1 | `ChangeLimit` raises its limit to 11, since `Start` can't. |
 | 11 | `AddTask` adds 11 tasks. |
 | **13** | in all |
 
@@ -643,52 +650,6 @@ In `spec/Lists.tla`, raise the bound. It is in the spec, so it is a defining cha
 ```tla
 \* At most 13 steps: a list starts, its limit is raised, and 11 tasks are added.
 Within_steps == TLCGet("level") <= 13
-```
-
-```sh
-bundle exec pnk spec Lists
-```
-
-```text
-spec/Lists.tla: ShortLists is broken, within 13 steps. The shortest run that breaks it:
-  1. Init
-       list = <<>>
-  2. Start
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 0])
-  3. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 1])
-  4. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 2])
-  5. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 3])
-  6. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 4])
-  7. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 5])
-  8. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 6])
-  9. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 7])
-  10. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 8])
-  11. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 9])
-  12. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 10])
-  13. AddTask
-       list = (list_id_1 :> [limit |-> 11, tasks |-> 11])
-Saved in spec/Lists.result.json.
-Next: change AddTask so that it refuses this, or change ShortLists. Then run pnk spec again.
-```
-
-**Read the run from the top, and not only its `Next:` line.** `Next:` names the last action, `AddTask`. But `AddTask`
-did what it should: the list had room. The cause is the first step, which started a list with a limit of 11. In
-`spec/Lists.tla`, `Start` now refuses a limit above 10:
-
-```tla
-Start(list_id, limit) ==
-  /\ invalid_input:: limit \in 1..10
-  /\ list' = list @@ (list_id :> [limit |-> limit, tasks |-> 0])
 ```
 
 ```sh
@@ -729,9 +690,10 @@ Saved in spec/Lists.result.json.
 Next: change AddTask so that it refuses this, or change ShortLists. Then run pnk spec again.
 ```
 
-**This is the action that nobody thought of.** Had only `Start` changed, with no requirement written, every check would
-have passed. Again the cause is early: `ChangeLimit` raised the limit to 11. This run has 13 steps, so a bound of 12
-would have missed it. In `spec/Lists.tla`, `ChangeLimit` refuses it too:
+**Read the run from the top, and not only its `Next:` line.** `Next:` names the last action, `AddTask`. But `AddTask`
+did what it should: the list had room. The cause is at number 4, where `ChangeLimit` raised the limit to 11. **This is the
+action that nobody thought of.** Had only `Start` changed, with no requirement written, every check would have passed.
+In `spec/Lists.tla`, `ChangeLimit` refuses it too:
 
 ```tla
 ChangeLimit(list_id, limit) ==
@@ -813,7 +775,7 @@ bundle exec pnk diff HEAD
 ```
 
 ```text
-Compared contracts/ with HEAD (d8639ed).
+Compared contracts/ with HEAD (b1e511f).
 
 breaking  Lists: change_limit: the input limit had no max:, and now has max: 10
 breaking  Lists: start: the input limit had no max:, and now has max: 10
@@ -891,11 +853,11 @@ bundle exec pnk diff HEAD
 ```
 
 ```text
-Compared contracts/ with HEAD (c9b3b2f).
+Compared contracts/ with HEAD (e1227ce).
 
 Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
 
-No contract differs from HEAD (c9b3b2f). This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+No contract differs from HEAD (e1227ce). This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
 ```
 
 **That doesn't show that every call does the same as before.** A spec can leave a choice open, and two versions of the
@@ -935,8 +897,8 @@ HEAD implements: it lands once the checks pass.
 
 - **Count the calls of the longest run that the requirements speak of,** and set `Within_steps` to at least that. Write
   the count in the comment above it. A requirement about the 11th task needs every run that reaches 11 tasks.
-- **Count every way there,** and not only the first one that comes to mind. Above, the run through `ChangeLimit` was one
-  step longer than the run through `Start`.
+- **Count every way there,** and not only the one that comes to mind. Above, the obvious way was through `Start`. The
+  way through `ChangeLimit` takes one more call.
 - **"No rule is broken" only covers the steps that TLC looked at.** On one app's spec, 5 steps missed two planted
   mistakes, and 9 found both.
 - **Try the bound on a planted mistake.** Break a guard on purpose, and run `pnk spec`. If it finds nothing, the bound
