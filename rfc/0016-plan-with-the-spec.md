@@ -934,6 +934,8 @@ too. **The fairness is only about a step that `Next` has:** its action is `Next`
 conjunction with one of them. Fairness stands in `Spec` only, and a rule assumes nothing: it is made of `<>P`, `[]<>P`,
 `<>[]P`, `P ~> Q` and `[][…]_v`, with `P` and `Q` each about one state, and only `/\` and `\A` around them. Anything else
 is exit code 2 (RFC 0030).
+Each result of a rule about a run names the fairness it holds under, and says that Pinky hasn't checked it against the
+app. A `P ~> Q` whose `P` no run reaches is exit code 1, as an action that never ran (RFC 0030).
 
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the

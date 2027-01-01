@@ -6,7 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#444
 - **Amends:** RFC 0016 (what the fairness in a spec may be about, and what a rule about a run may assume)
 - **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review; revised 2026-12-31,
-  after the second review)
+  after the second review; revised 2027-01-01, after the decider's review)
 
 ## Summary
 
@@ -16,6 +16,11 @@ A spec may assume fairness only in `Spec`, and only about a step that `Next` has
 with `P` and `Q` each about one state, and only `/\` and `\A` around them.
 `pnk spec` refuses anything else with exit code 2, the line and a `Next:` step. Without this, a spec can assume a step that
 the app doesn't have, or a rule can assume that a run never stops, and a false "eventually" passes.
+
+**A result says what it rests on.** A rule that holds with fairness holds *under* that fairness, and `pnk spec`, the
+progress report and the saved result name it. Pinky hasn't checked that the app is fair in that way. **A `P ~> Q` whose
+`P` is never true checked nothing,** so `pnk spec` looks for a run that reaches `P`, and reports the rule when there is
+none.
 
 ## Motivation
 
@@ -71,7 +76,7 @@ already: `[]` stands before something other than `[A]_v`, and RFC 0016 doesn't r
 ## Scope
 
 **In scope:** what fairness a spec may write, where, and what a rule about a run may assume; what `pnk spec` does with the
-rest.
+rest; how a result names the fairness it rests on; and the check that the `P` of each `P ~> Q` can be true.
 
 **Out of scope:**
 - **Whether the app's code is fair.** Conformance doesn't compare fairness with the code (RFC 0016), and this RFC keeps
@@ -110,8 +115,15 @@ A rule that assumes something gets this message, for the second spec of Motivati
 
 ```text
 Passes.tla:20: UsedUp assumes something of the run, so it could hold with nothing checked.
-Next: write it as claims, such as <>(…) or P ~> Q, with only /\ and \A around them; put the fairness in Spec.
+Next: write it as claims, such as <>(…) or P ~> Q, with only /\ and \A around them.
+      Fairness in Spec is assumed by every rule: add only the weakest one the app gives, on the one step it needs.
 ```
+
+**Moving the fairness into `Spec` isn't a mechanical fix.** In a rule, the fairness was an assumption of that rule alone.
+In `Spec`, it is an assumption of every rule of the spec. A rule that is broken without it can then pass, and nothing says
+that it was written for another rule. So the person decides whether the app really gives that step its turn. If it does,
+they write the weakest form that the rule needs: `WF`, and not `SF`, on the one step, joined with `/\ Next`, and not
+`WF_vars(Next)` or fairness on every step. The result then names that fairness for every rule (What a result says).
 
 *`pnk spec` refuses an assumption before TLC runs.*
 
@@ -168,8 +180,8 @@ about one state: no `'`, no `ENABLED`, no `[]`, `<>` or `~>` inside them.
 
 **Each claim asserts something of every run, and assumes nothing of it.** The `P` of `P ~> Q` is about one state inside the
 run, and not about the run, so it excludes no run from the check. A `P` that is never true makes the rule vacuous, as a guard
-that never refuses is (RFC 0007), and not a false pass. `WF` and `SF` don't stand in a rule. Anything else is exit code 2,
-with the message of the example.
+that never refuses is (RFC 0007), and not a false pass. `pnk spec` reports it (A rule whose `P` is never true). `WF`
+and `SF` don't stand in a rule. Anything else is exit code 2, with the message of the example.
 
 | Rule | Accepted |
 |---|---|
@@ -181,12 +193,95 @@ with the message of the example.
 | a claim on the left of `=>`: `~<>(pass = 1) => <>(pass = 0)`, `(~<>[][FALSE]_vars) => …` | no: the cases in Motivation |
 | `(pass = 3) => <>(pass = 0)`, a state on the left of `=>` | no: `(pass = 3) ~> (pass = 0)` says it of every state, and not only of the first |
 | `[]<>(ENABLED …)`, `<>(x' = 1)`, `<>[]<>P`: an action, `ENABLED` or a temporal operator inside a claim | no |
-| `WF_vars(…) => <>(…)`, in a rule | no: put the fairness in `Spec` |
+| `WF_vars(…) => <>(…)`, in a rule | no. In `Spec`, every rule would assume it (see the example) |
 
 **Each claim was run in TLC on the pass counter of Motivation, with `WF_vars(Next)`.** The false ones are found violated:
 `(pass = 3) ~> (pass = 0)`, `[]<>(pass = 0)` and `<>[](pass = 0)`. Their true twins pass: `(pass = 3) ~> (pass = 1)`,
 `[]<>(pass = 1)` and `<>[](pass = 1)`. Without fairness, `(pass = 3) ~> (pass = 1)` is violated too, since the run can
-stop at 3. `(pass = 7) ~> (pass = 0)` passes, and is vacuous.
+stop at 3. `(pass = 7) ~> (pass = 0)` passes, and is vacuous: the check of A rule whose `P` is never true names it.
+
+### Fairness is about one step at a time
+
+**`WF_vars(Next)` doesn't make each operation run.** It says only that some step of `Next` happens, while one is
+possible. If one operation is possible again and again, it can be the one chosen each time, and another operation never
+runs. A rule that needs one operation to run needs fairness on that operation: `WF_vars(Settle /\ Next)`.
+
+This was run in TLC 1.8.0, with `CHECK_DEADLOCK FALSE`, on a payment that waits to settle beside a clock that ticks:
+
+```tla
+Settle == status = "pending" /\ status' = "settled" /\ UNCHANGED tick
+Tick == tick' = 1 - tick /\ UNCHANGED status
+Operations == Settle \/ Tick
+
+Settles == (status = "pending") ~> (status = "settled")
+Ticks == []<>(tick = 1)
+```
+
+Left out are `EXTENDS Naturals`, `VARIABLES status, tick` and `vars == <<status, tick>>`. `Init` is
+`status = "pending" /\ tick = 0`, `Environment` is `FALSE`, and `Next` is `Operations \/ Environment`. TLC found 4
+states in each run.
+
+| Fairness in `Spec` | `Settles` | `Ticks` |
+|---|---|---|
+| none | violated: the run can stop | violated: the run can stop |
+| `WF_vars(Next)` | **violated: `Tick` runs forever, and `Settle` never** | no error |
+| `WF_vars(Settle /\ Next)` | no error | violated: the run can stop once settled |
+| `WF_vars(Settle /\ Next) /\ WF_vars(Tick /\ Next)` | no error | no error |
+
+- **The second row is the one to see.** `WF_vars(Next)` is the weakest fairness, and it is enough for `Ticks`. It isn't
+  enough for `Settles`.
+- **The last two rows show the cost of moving fairness into `Spec`.** With the fairness that `Settles` needs, `Ticks` is
+  violated: the clock may stop. Once fairness on `Tick` is added, for whichever rule, `Ticks` passes. Its answer now rests
+  on that line of `Spec`, and the rule itself doesn't show it.
+- **Strong fairness, `SF`,** is about a step that is possible again and again, and not all the time. It is a stronger
+  assumption, so the same advice holds: only where a rule needs it, and on that step alone.
+
+### What a result says
+
+**A rule that holds under fairness holds under an assumption that Pinky hasn't checked.** Conformance doesn't compare
+fairness with the code (Scope). So each result names the fairness of `Spec`, in the words of the spec:
+
+- **`pnk spec`** prints it after each rule about a run that holds, and once more for the whole spec:
+
+  ```text
+  Settles holds, under WF_vars(Settle /\ Next). Pinky hasn't checked that the app gives Settle its turn.
+  ```
+
+  With no fairness in `Spec`, it says "with no fairness". A rule about a state or a step doesn't rest on fairness, and
+  its line is as today.
+- **The progress report** of `pnk check` shows the same on the rule's "design only" row: "holds in the design, under
+  WF_vars(Settle /\ Next), not checked against the app".
+- **The saved result** in the contract file keeps the list of fairness, each one as the spec writes it, beside each rule
+  that rests on it. The fingerprint covers the spec already, so a change of the fairness runs `pnk spec` again.
+
+This says what the answer means. It doesn't say that the assumption is wrong, or that it is likely to be.
+
+### A rule whose `P` is never true
+
+**`P ~> Q` passes when `P` is never true.** Say `pending ~> settled`: if no payment is ever pending, there is nothing to
+settle, and TLC finds no error. The rule checked nothing. It is vacuous (RFC 0007).
+
+**So `pnk spec` checks that `P` is true in some run.** It asks TLC for a state where `P` holds: the invariant `~P`, under
+the same `\A` as the rule, with `Init`, `Next` and the values of the `.cfg`. A broken invariant is the witness: a run
+that reaches `P`. The answer says only that `P` can be true in the design. It doesn't say that it happens often, or at all
+in the app.
+
+- **When a run reaches `P`,** the rule counts as today.
+- **When none does,** `pnk spec` names the rule, as it names an action that never ran, with exit code 1, and the rule
+  never counts as holding:
+
+  ```text
+  Payments.tla:22: RefundSettles checked nothing: no run of the design reaches status = "refunded".
+  Next: make sure an action can reach it, or give the .cfg values that do. If it can never happen, remove the rule.
+  ```
+
+  There are two causes, as for an action: the design, or the values of the `.cfg`.
+- **`<>P`, `[]<>P` and `<>[]P`** need no such check: a `P` that is never true breaks them.
+
+On the payment above, `RefundSettles == (status = "refunded") ~> (status = "settled")` gives "No error has been
+found" under each of the four fairness rows. The invariant `status # "refunded"` holds in all 4 states: no run reaches
+`P`, and the check names the rule. The invariant `status # "pending"` is broken by the first state: a witness, so
+`Settles` counts.
 
 **The check follows every definition that `Spec` or a rule calls,** with its arguments in place, the definitions in its
 `LET`s, and a definition of another module through `INSTANCE`, such as `Other!Live`. The requirements file can't call a
@@ -203,13 +298,17 @@ definition of the spec, since the spec uses it, and not the other way round. So 
 - **One more part to write.** A spec that names a branch, `WF_vars(UseReturn(id))`, has to write `UseReturn(id) /\ Next`.
   TLC's answer is the same when the branch is a step of `Next`.
 - **One fairness for all the rules.** A rule can't assume a fairness of its own, as `WF_vars(…) => <>(…)` could. Each rule
-  gets the fairness of `Spec`, as RFC 0016 has it.
+  gets the fairness of `Spec`, as RFC 0016 has it. Fairness added for one rule can hide a broken other rule, as the
+  last row of the table in "Fairness is about one step at a time" shows. The result names it for every rule, so a person
+  can see it, but Pinky can't tell which rule it was written for.
 - **It narrows what a spec may say.** These stay refused: a claim on the left of `=>` or under `~`, `\/`, `\E` or `IF`; an
   action, `ENABLED` or a temporal operator inside a claim, such as `[]<>(ENABLED A)` or `<>[]<>P`; and fairness in a rule. A
   spec that assumes a step that `Next` lacks, on purpose, can't be checked. Lamport calls such specs rare, and usually a
   mistake.
-- **A vacuous `~>` isn't found here.** `(pass = 7) ~> (pass = 0)` passes when `pass` is never 7. Finding it is RFC 0007's
-  question of vacuity, for rules about a run as for the others.
+- **One more TLC run for each `P ~> Q`,** to look for a run that reaches `P`. It stops at the first such state, so it is
+  often short.
+- **Fairness stays unchecked against the app.** The result only says so. A wrong assumption still gives a wrong "holds",
+  under that assumption.
 
 ## Contract changes
 
@@ -219,17 +318,24 @@ definition of the spec, since the spec uses it, and not the other way round. So 
   in the same way.
 - `pnk spec`: reads `P ~> Q`, `[]<>P` and `<>[]P` in a rule — the ordinary forms of "every payment that starts eventually
   settles", which the reader refuses today. *Compatible.*
+- `pnk spec`, the progress report and the saved result: name the fairness that each rule about a run holds under, and
+  say that Pinky hasn't checked it against the app — a "holds" rests on it. *Compatible:* more text on a line.
+- `pnk spec`: a `P ~> Q` whose `P` no run reaches is exit code 1, and never counts as holding — it checked nothing.
+  *Compatible:* the reader refuses `~>` today.
 
 ## Rule changes
 
 Added: when `pnk spec` finds that a rule about "eventually" holds, it holds in every run of `Spec`, with no other assumption,
 under fairness about steps of `Next` only. The fairness itself stays an assumption of the design, and isn't compared with
-the code.
+the code. Every result of such a rule names that fairness, and says that it wasn't checked against the app.
+
+Added: a `P ~> Q` holds only when some run of the design reaches `P`.
 
 ## Migration path
 
-A spec that is refused adds `/\ Next` to each action that the message names, and moves the fairness of a rule to `Spec`. No
-codemod: no app has a spec under `pnk spec` yet.
+A spec that is refused adds `/\ Next` to each action that the message names. A rule with fairness of its own is written as
+claims. Its fairness goes to `Spec` only if the app really gives that step its turn, in the weakest form the rule needs,
+knowing that every rule then assumes it. No codemod: no app has a spec under `pnk spec` yet, and the choice is a person's.
 
 ## Prior art
 
@@ -299,3 +405,17 @@ None.
 - **`P ~> Q` is the ordinary form of "every X that starts eventually ends", and was refused.** Taken: a rule may hold
   `P ~> Q`, `[]<>P` and `<>[]P`, with `P` and `Q` each about one state (A rule about a run assumes nothing, and Alternative
   8). Each was run in TLC, false and true. What stays refused is named in the table and in What it costs.
+
+### Third round
+
+**The decider's review at `2103df3`** supported the safeguard, with four points. The approval of the second round was at
+`77860cd`, and `2103df3` widened the accepted forms after it, so the RFC needs a new review round.
+
+- **Moving a rule's fairness into `Spec` isn't a mechanical fix:** it changes the assumption of every rule, and can hide
+  a broken one. Taken: the `Next:` line, the example, the table and Migration path now say so, and advise the weakest
+  fairness on the one step a rule needs.
+- **Results name the fairness:** a rule holds under it, and Pinky hasn't checked it against the app. Taken: What a result
+  says, for `pnk spec`, the progress report and the saved result.
+- **`WF_vars(Next)` doesn't make each operation run.** Taken: Fairness is about one step at a time, with a TLC table.
+- **A `pending ~> settled` passes if nothing is ever pending.** Taken: A rule whose `P` is never true. A run that
+  reaches `P` is looked for, and the answer doesn't claim that `P` is likely.
