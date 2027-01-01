@@ -151,10 +151,13 @@ class CheckConformanceTest < Minitest::Test
     assert_equal 1, code, out
     assert_match(/^pnk spec: spec\/Crossings\.result\.json says that the design doesn't hold: Sailing_1\.$/, out)
 
-    # A checkout with a change has no revision, so nobody knows which build checked the spec.
+    # Another build of Pinky: this checkout's own commit when nothing in it changed, or no revision at all when something did, so that
+    # nobody knows which build checked the spec. Neither counts.
     assert_equal 0, pnk("spec").last
     document, _, code = pnk("check", "--strict", "--json", released: false)
-    assert_equal [1, "no_revision", false], [code, *JSON.parse(document).dig("conformance", 0, "saved").values_at("state", "pass")], document
+    saved = JSON.parse(document).dig("conformance", 0, "saved")
+    assert_equal [1, false], [code, saved.fetch("pass")], document
+    assert_includes %w[stale no_revision], saved.fetch("state")
   end
 
   # An app without a spec prints nothing new, and --strict asks nothing more of it.
