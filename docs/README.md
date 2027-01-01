@@ -17,6 +17,7 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 - [Getting started](tutorials/getting-started.md): start here if Pinky is new to you
 
 **How-to**
+- [Work from a spec](how-to/work-from-a-spec.md): the requirements first, then the design, then the code
 - [Choose the bounds of the search](how-to/choose-the-bounds.md)
 - [Test an app](how-to/test-an-app.md)
 - [Call an app from other code](how-to/call-an-app.md)
@@ -39,6 +40,6 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 
 | Page | Folder | Waits for |
 |---|---|---|
-| Writing a spec, and reading what the checks say of it | how-to | [#185](https://github.com/sophiedeziel/pinky/issues/185) |
+| Work from a spec: the progress report, `--strict` and the ratchet | how-to | [#183](https://github.com/sophiedeziel/pinky/issues/183), [#184](https://github.com/sophiedeziel/pinky/issues/184) |
 
 Pinky's design decisions, with their full reasons, are in the [RFCs](../rfc/README.md).

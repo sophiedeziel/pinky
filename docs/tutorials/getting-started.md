@@ -410,4 +410,5 @@ You wrote one rule, and Pinky found the call that you forgot to guard.
 - **Understand `proved` and `checked at runtime only`:** [How strongly a rule holds](../explanation/how-strongly-a-rule-holds.md).
 - **Search longer runs of calls:** [Choose the bounds of the search](../how-to/choose-the-bounds.md), with the
   [settings in `pinky.yml`](../reference/settings.md).
+- **Write what the app must do before its code:** [Work from a spec](../how-to/work-from-a-spec.md).
 - **Know why Pinky works this way:** [Every operation is a contract](../explanation/every-operation-is-a-contract.md).

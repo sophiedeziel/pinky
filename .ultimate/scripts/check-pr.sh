@@ -16,6 +16,8 @@
 # A failure is never erased (RFC 0005): every result is kept in ~/.local/share/pinky-check-pr/runs.tsv, and a later run of
 # the same head names the earlier failures, just above its RESULT line.
 # A fix that lowers a wrong level (RFC 0018) names each weaker line in examples/WEAKER: see check-examples.rb.
+# Then follow-working-from-a-spec.py follows the guide's chapter docs/how-to/work-from-a-spec.md: it runs each command that
+# the page shows, and compares each output (#185). It needs Java, like the tests of pinky-tla.
 # The last line always starts with "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
@@ -103,6 +105,12 @@ if [ -z "$quick" ]; then
   echo "The examples took $((SECONDS - from)) s."
   echo
   summary="$summary; check-examples.rb exited $result"
+  from=$SECONDS
+  if sandbox-exec -p "$profile" python3 "$(dirname "$self")/follow-working-from-a-spec.py" "$dir" --offline > "$dir/check-chapter.log" 2>&1; then result=0; else result=$?; code=1; fi
+  grep -vE '^(ok|ran|wrote|shown) ' "$dir/check-chapter.log" | tail -n 40
+  echo "The chapter took $((SECONDS - from)) s."
+  echo
+  summary="$summary; follow-working-from-a-spec.py exited $result"
 fi
 # The failures of earlier runs of this same head, so that a pass never hides one.
 earlier=0; if [ -f "$runs" ]; then earlier=$(awk -F'\t' -v head="$full" '$3 == head && $4 ~ /^RESULT FAIL/' "$runs" | wc -l | tr -d ' '); fi
