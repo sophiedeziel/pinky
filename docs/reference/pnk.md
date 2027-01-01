@@ -6,7 +6,7 @@ it through Bundler: `bundle exec pnk`.
 | Command | What it does |
 |---|---|
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
-| [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
+| [`pnk check [MODULE] [--strict]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, compares each module with its spec, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
 | [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
@@ -86,6 +86,9 @@ proof's questions.
 A module is always searched together with those that flows link it to. Only those modules are walked, so it can pass
 while the check of the whole app gives no answer, since code of another module [reads a file](#a-file-read-while-the-check-runs).
 
+**Option:** `--strict`, optional. It also fails unless each module that has a spec does all that the spec asks for. See
+[The progress report](#the-progress-report-of-a-module-with-a-spec).
+
 **Example,** in the app that `pnk new` creates, with the guard of `UseRides` loosened by one ride:
 
 ```text
@@ -126,6 +129,8 @@ report prints says that the report may be cut short.
 | A search that stopped early, or something that no run reached | 0, when nothing else is wrong. The last lines count what no run reached. |
 | A call [searched in part](#a-call-searched-in-part) | 0, when nothing else is wrong. The last lines count these calls. |
 | An unconfirmed case, for a rule whose lower level the app accepts, or for a rule of a linked module that isn't judged | 0, when nothing else is wrong. It is marked `UNCONFIRMED`. |
+| A module that doesn't do all that its spec asks for yet: a row that isn't done, something outside the spec, or a `pnk spec` result that isn't a pass | 0 when nothing else is wrong. With `--strict`, 1. |
+| A spec that can't be read or compared, a machine without Java, or a bundle without `pinky-tla`, for an app with a spec | 2, or 1 when there is a problem too |
 
 **A search that stops early depends on the order of `exposes`.** It tries a module's calls in the order that its
 `exposes` line names them, until it reaches its cap on states. So changing that order can change how strongly a rule
@@ -137,6 +142,74 @@ holds, in the modules that flows link to it too. A search that finishes doesn't 
 link in place of the folder `sig/`, `sig/pinky/` or `contracts/`, since what is behind it may be another app's, and two
 modules whose files would be the same, such as `PDFExport` and `PdfExport`. That is refused with `MODULE` too, whichever
 two they are.
+
+### The progress report of a module with a spec
+
+For each module that has a spec, `spec/Crossings.tla` for `Crossings`, the check compares the module with it, and says
+how far the module is built: one row for each thing that the spec asks for. An app without a spec prints nothing of it,
+and needs neither `pinky-tla` nor Java. With a spec, it needs both, as [`pnk spec`](#pnk-spec-module) does.
+
+**Example,** in the ferry's app, whose spec `pnk export tla Crossings::Sailing` wrote, after someone took out `Depart`:
+
+```text
+Conformance of Crossings to spec/Crossings.tla: 11 of 12 done
+
+Not built yet
+  action Depart (spec/Crossings.tla:131)
+    no operation or flow Depart in Crossings
+
+Done
+  flow BoardWithPass (spec/Crossings.tla:92)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
+  flow OpenWithPass (spec/Crossings.tla:101)
+    searched up to 5 steps, with 2 of each kind and a few sample values per field
+  and 9 more, all proved (pnk check --json lists every row)
+
+Not compared by Pinky yet: Neighbours_change (line 123), Environment (line 147), Fields (line 153).
+Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
+```
+
+**Each row** starts with what it is: an `action` or a `flow` of `Operations`, a `part` of a flow (`Board_allowed` with
+`Board_after`), a `postcondition` (`Board_ensures`), an `invariant` of the spec, a `requirement` of
+`CrossingsRequirements.tla`, or a `record` or the `start` where the code's fields, statuses or `Init` differ. Then its
+status:
+
+| Status | What it means |
+|---|---|
+| **Open** | Something differs, with what and the run that shows it. Or a person still has to write a `NotFollowed`. Or Pinky can't compare it yet: then `Next:` says that the gap is Pinky's. |
+| **Not checked** | It needs real calls, and no search gave states to start them from. |
+| **Not built yet** | The module doesn't have the operation, the flow, the field or the refusal code that it names. |
+| **Done** | At a level: proved; searched, with the bounds and how many calls were compared; checked at runtime only, when it rests on a rule of the module that is; vacuous, when nothing shows that it checks anything; or design only, for what only TLC checks, while the `pnk spec` result passes. |
+
+- **The order is the order of the work:** open, then not checked, then not built, then done. An open action comes before
+  an open invariant, since correcting a call usually corrects the state. What only a later Pinky can close comes last.
+  `Next:` names the first row.
+- **What the module has and the spec doesn't** is in a group of its own, "Outside the spec". It isn't counted.
+- **It stays short:** the rows that are proved are one count, and at most 10 rows that aren't done are said in full.
+  The others are named on one line each. A searched row always keeps its line, with its bounds. `--json` has every row.
+- **"Not compared by Pinky yet"** names what the spec defines and no row compares. It isn't a row.
+- **The saved result of `pnk spec`,** `spec/Crossings.result.json`, is said on the second line when it isn't a pass:
+  missing, stale, unreadable, without a revision that Pinky can establish, or a design that doesn't hold.
+
+**Progress is no failure:** a module that is half built passes `pnk check`, so it can be merged. **`pnk check --strict`**
+is for the end, when someone says that the work is done, and before a release. It also fails, with exit code 1, unless
+every row is done, nothing is outside the spec, and the saved `pnk spec` result is current and passed on the spec as it
+is now. It then ends with:
+
+```text
+The check passed.
+The check fails with --strict: spec/Crossings.tla has 11 of 12 done. It is listed above.
+Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart in Crossings), then run pnk check again.
+```
+
+A spec that can't be compared is no answer, exit code 2, with or without `--strict`. The module's own rules still have
+their answer, so the check writes its contracts and signatures when they pass.
+
+**Not there yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183), [#184](https://github.com/sophiedeziel/pinky/issues/184)):
+the rows in the contract file and the ratchet; a row for `Environment`; how many states break a rule; one row for the
+rows that differ by the same definition.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), "The progress report"
 
 ### The contracts it writes
 
@@ -496,6 +569,8 @@ on one line, and nothing else on standard output. The exit code is the same as w
 |---|---|---|
 | `check` | `problems` | Each with its kind, modules, title, details, rules, message and next step. `run` has the calls that break something, as text and as data |
 | | `searches` | One for each search: its modules, its bounds, how far it got, its rules with their levels, what checks nothing (`vacuous`), what the prover found and no run confirmed (`unconfirmed`), and how many calls and paths were tried (`work`) |
+| | `strict` | Whether `--strict` was given |
+| | `conformance` | One for each module that has a spec: `module`, `spec`, `done`, `total`, `complete` (what `--strict` needs), `saved` (the `pnk spec` result: `state`, `exit_code`, `pass`, `problem`, `next`), `items`, `outside`, `not_compared`, `error` and `next`. An item has `group`, `name`, `meaning`, `status` (`open`, `not_checked`, `not_built` or `done`), `level`, `broken` (always `null` for now), `tried`, `run`, `reason`, `notes`, `next`, `file` and `line` |
 | | `this_run` | What may differ between two runs of the same code: the seconds, and the files that this run wrote |
 | `explain` | `problems` | How many problems `pnk check` finds |
 | | `modules` | Each with its calls, its machines, its rules with their levels, and its search. These are facts, without the sentences that a person gets |
@@ -746,7 +821,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. `pnk spec` found a broken rule, or an action that never ran. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. With `--strict`, also a module that doesn't do all that its spec asks for. `pnk diff` found a change that is breaking or weaker. `pnk spec` found a broken rule, or an action that never ran. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
