@@ -43,7 +43,9 @@ module Pinky
           class Comparison
             # What is compared here, whole.
             READ = %i[start records operations].freeze
-            private_constant :READ
+            # What the export writes for a part, after the name of its operation, besides its answers and its _any_….
+            PARTS = %w[allowed after keeps].freeze
+            private_constant :READ, :PARTS
 
             def initialize(spec, modules, folder, reader = nil)
               @asked = Connection.new(spec, modules, reader:).asked(folder) # First: nothing here says anything of a filter in Next.
@@ -75,13 +77,14 @@ module Pinky
             def plain(name) = name.sub(/__\d+\z/, "")
 
             # Everything that is compared is read with the spec's own names. A flow can call the parts that another spec has for an operation, such as
-            # Passes!UseRide_allowed or an answer of it: that spec compares them, and Connection has compared how they are used here.
+            # Passes!UseRide_allowed or an answer of it: that spec compares them, and Connection has compared how they are used here. Anything
+            # else of another spec is refused, by its name.
             def find(name, flow: false)
               found = @text.find(@root, name) || raise(ArgumentError, "no definition of #{name}")
-              mine = @text.reach([found]).select { |one| @text.own?(@text.unit(one)) }
-              return found if flow && mine.flat_map { |one| @text.calls(one) }.reject { |one| @text.own?(@text.unit(one)) }.all? { |one| part?(one) }
+              mine = @text.reach([found]).select { |one| @text.own?(@text.unit(one)) } if flow
+              other = mine ? mine.flat_map { |one| @text.calls(one) }.find { |one| !@text.own?(@text.unit(one)) && !part?(one) } : @text.foreign(found.body, @text.unit(found))
+              return found unless other
 
-              other = @text.foreign(found.body, @text.unit(found)) or return found
               raise NoAnswer.new("#{@root.name}.tla:#{found.line}: Pinky can't compare #{name} with the code: it uses #{other.name} of #{@text.unit(other).name} through INSTANCE, and names can mean something else there.",
                                  "write what it says in #{@root.name}.tla.")
             end
@@ -287,8 +290,15 @@ module Pinky
 
             def listed(names) = names.empty? ? "nothing" : names.join(", ")
 
-            # Whether a definition of another spec is about one of its operations, as its parts and their answers are: CheckSession_account_id.
-            def part?(definition) = @code.operations.key?("#{@text.unit(definition).name}_#{definition.name}".sub(/_[a-z]\w*\z/, ""))
+            # Whether a definition of another spec is one that the export writes for a part of its operations: its _allowed, _after, _keeps, an
+            # _any_… and an answer, such as CheckSession_account_id. Its whole action and a helper such as SellPass_prices aren't.
+            def part?(definition)
+              name = "#{@text.unit(definition).name}_#{definition.name}"
+              @code.operations.any? do |called, operation|
+                word = name.delete_prefix("#{called}_")
+                word != name && (PARTS.include?(word) || word.start_with?("any_") || operation.answers.key?(word.to_sym))
+              end
+            end
 
             def effect?(expression) = every(expression).any? { |one| %i[primed unchanged].include?(one.form) }
 

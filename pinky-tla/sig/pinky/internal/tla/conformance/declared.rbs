@@ -42,6 +42,7 @@ module Pinky
 
           class Comparison
             READ: Array[Symbol]
+            PARTS: Array[String]
 
             @asked: Array[Connection::Calls::Asked]
             @contents: Contents
