@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""follow-working-from-a-spec.py CHECKOUT [--offline] [--fill TEMPLATE]
+"""follow-working-from-a-spec.py CHECKOUT [--offline] [--keep] [--fill TEMPLATE]
 The twin of follow-getting-started.py, for docs/how-to/work-from-a-spec.md of CHECKOUT. It starts from a copy of
 examples/getting-started/, writes each file that the page shows, runs each command, and compares every output with the
 page. Pinky comes from CHECKOUT's own commit, in place of GitHub.
 - A ```sh block is run. A ```text block right after it is its output (with "The output ends with:" before it, its last line).
   Any other ```text block, such as CODEOWNERS, is only shown.
-- A ```ruby, ```bash, ```tla or ```cfg block is written to the last file that the text before it names in backticks. A
+- A ```ruby, ```bash, ```yaml, ```tla or ```cfg block is written to the last file that the text before it names in backticks. A
   ```tla block that isn't a whole module changes the definitions of that name, and adds the others. After
   <!-- compare -->, the block is compared with the file instead.
 Only the times, the commit ids and the order of the lines under "What each cost" may differ. --offline installs the gems that are on the
 machine already, with bundle install --local, as check-pr.sh needs. --fill writes the page from a template, whose @@name
-blocks get the real outputs. Exit code 1 when anything differs. Uses the ruby, bundle, git, z3 and Java (JAVA_HOME) on PATH."""
+blocks get the real outputs. --keep leaves the app's folder, to look at. Exit code 1 when anything differs. Uses the ruby, bundle, git, z3 and Java (JAVA_HOME) on PATH."""
 import os,re,shutil,subprocess,sys,tempfile,time
 args=sys.argv[1:]; root=os.path.abspath(args.pop(0)); offline='--offline' in args
 path=root+'/docs/how-to/work-from-a-spec.md'
@@ -52,7 +52,7 @@ def merge(old,new):  # each chunk of new replaces the one that defines the same 
             at=last+1 if last is not None else next(i for i,h in enumerate(have) if defined(h)=='Operations'); have.insert(at,c)
         last=at
     return '\n\n'.join(have)+'\n====\n'
-FILE=r'`((?:[\w./-]+/)?(?:[\w-]+\.(?:rb|tla|cfg)|Gemfile|script/\w+))`'
+FILE=r'`((?:[\w./-]+/)?(?:[\w-]+\.(?:rb|tla|cfg)|Gemfile|pinky\.yml|script/\w+))`'
 last=None; name=''; out=''; pos=0; used={}
 for m in re.finditer(r'^(<!-- compare -->\n)?```(\w+)\n(.*?)^```\n',page,re.S|re.M):
     compare,kind,body=m.groups(); before=page[pos:m.start()]; pos=m.end(); follows=last=='sh' and not before.strip(' \n').replace('The output ends with:','').strip()
@@ -84,6 +84,7 @@ for m in re.finditer(r'^(<!-- compare -->\n)?```(\w+)\n(.*?)^```\n',page,re.S|re
 if fill:
     for k,v in used.items(): page=page.replace(k,v)
     open(path,'w').write(page); print('filled',len(used))
-shutil.rmtree(tmp)
+if '--keep' in args: print('kept   ',cwd)
+else: shutil.rmtree(tmp)
 print(f'It took {round(time.time()-start)} s.')
 print(f'RESULT {"FAIL: %d differ" % bad if bad else "PASS"} at {head[:7]}'); sys.exit(1 if bad else 0)

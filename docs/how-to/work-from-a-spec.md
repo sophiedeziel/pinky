@@ -9,7 +9,7 @@ feature, an extension of a feature, and a refactor. It also says how to choose h
 that mirror each other, and how to hold a change to the spec until a person approves it.
 
 > **Not built yet.** Two parts of the way of working come in a later release: the progress report of `pnk check`, with
-> `--strict` ([#183](https://github.com/sophiedeziel/pinky/issues/183)), and `pnk diff --ratchet`
+> `--strict` ([#183](https://github.com/sophiedeziel/pinky/issues/183)), and what `pnk diff --ratchet` says of a spec
 > ([#184](https://github.com/sophiedeziel/pinky/issues/184)). This page marks where each one goes.
 
 ## Before you start
@@ -71,7 +71,7 @@ git add -A && git commit -qm "The to-do app, before its spec"
 | 4. Change the actions, or add some, until none does | a person, or an agent that drafts it | `spec/Lists.tla` |
 | 5. **Approve the spec, and merge it** | **a person** | the change, and what `pnk spec` says |
 | 6. Change the code | an agent, never the one that drafted the spec | the spec, and `pnk check` |
-| 7. Keep what is done, at every change | Pinky | `pnk diff main --ratchet`, not built yet |
+| 7. Keep what is done, at every change | Pinky | `pnk diff main --ratchet`, for modules without a spec so far |
 
 **Steps 1 to 5 are a defining change, and step 6 an implementing change.** They are two commits, or two pull requests,
 and two different parties make them. Whoever writes the code can't also change what is asked. It is like a test that
@@ -117,32 +117,49 @@ above settings**. The agent works on an account that isn't a code owner. `/.gith
 can't take itself off it. A code owner who approves a pull request that also changes the code approves both, so keep
 the spec and the code in separate pull requests.
 
-**Without pull requests:** the tool that lands your changes holds a defining one. This script, `script/side`, says which
-side a commit is on. The tool runs it from the commit before, so a change can't edit the rule that judges it:
+**Without pull requests:** the tool that lands your changes holds a defining one. First, say who approves, and put
+the landing scripts on the defining side. In a new file, `pinky.yml`:
+
+```yaml
+defining:
+  approvers: ["the person who owns the to-do app"]
+  protected: ["script/"]
+```
+
+This script, `script/side`, says which side a commit is on, and whether it can land alone. The tool runs it with the
+commit checked out, from the copy of the commit before, so a change can't edit the rule that judges it:
 
 ```bash
 #!/bin/sh
-# script/side COMMIT: says which side COMMIT is on. 0: it implements. 1: it mixes both sides. 2: it defines, and waits for
-# a person. Run the copy of the commit before: git show COMMIT~1:script/side | sh -s COMMIT
+# script/side COMMIT, with COMMIT checked out: 0, it implements and may land. 1, it mixes both sides, or fails its checks.
+# 2, a person decides. Run the copy of the commit before: git show COMMIT~1:script/side | sh -s COMMIT
 changed=$(git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md')
 defining=$(echo "$changed" | grep -E '^(spec/|pinky\.yml$|Gemfile|Rakefile$|bin/|\.github/|script/)')
-if [ -z "$defining" ]; then echo "$1 implements: it lands once the checks pass."; exit 0; fi
-if [ "$defining" != "$changed" ]; then echo "$1 mixes both sides: split it into two changes."; exit 1; fi
-echo "$1 defines: it waits until a person approves it."; exit 2
+if [ -n "$defining" ] && [ "$defining" != "$changed" ]; then echo "$1 mixes both sides: split it into two changes."; exit 1; fi
+if [ -n "$defining" ]; then echo "$1 defines: it waits until a person approves it."; exit 2; fi
+bundle exec pnk check > /dev/null || { echo "$1 fails pnk check."; exit 1; }
+if ! ratchet=$(bundle exec pnk diff "$1~1" --ratchet); then
+  echo "$ratchet" | grep -E '^(weakening|  This goes backwards|The ratchet)'
+  echo "$1 implements, and goes backwards: it is held for a person."; exit 2
+fi
+if git diff "$1~1" "$1" -- test/ | grep -q '^-[^-]'; then echo "$1 implements, and changes or removes lines of tests: it is held for a person."; exit 2; fi
+echo "$1 implements: it lands, since its checks pass and nothing went backwards."
 ```
 
-The script is in `script/`, so it is on the defining side too. Commit it alone:
+**An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
+see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
+finds the first two, for modules without a spec. It doesn't judge a spec yet, nor a test that the code no longer needs
+([#184](https://github.com/sophiedeziel/pinky/issues/184)). Until it does, the script only sorts the changes: a person
+still reads each implementing change before it lands, as they read code today.
+
+`pinky.yml` and the script are both defining. Commit them alone:
 
 ```sh
-git add script && git commit -qm "script/side: which side a change is on"
+git add pinky.yml script && git commit -qm "Who approves a defining change, and script/side"
 ```
 
 **Both ways, the agent that implements may also get `spec/` as read-only.** It stops a mistake early, and no more: an
 agent with a shell may find a way around it.
-
-> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `pnk diff BASE --ratchet` will refuse a
-> change that touches both sides, name the files, and say who has to approve a defining change. It reads the approvers
-> from `defining:` in `pinky.yml`, at the base commit. The hold itself stays the app's work.
 
 ## Start from the code that exists
 
@@ -469,9 +486,9 @@ Lists: 1 rule, 1 proved
   Searched up to 5 steps, with 2 of each kind and a few sample values per field.
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
-  Lists::AddTask      45 calls  0.0 s  4 paths  0.1 s
-  Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
   Lists::Start        12 calls  0.0 s  3 paths  0.0 s
+  Lists::AddTask      45 calls  0.0 s  4 paths  0.0 s
+  Lists::FinishTask   45 calls  0.0 s  4 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  4 paths  0.0 s
 
 Problem 1. A guard refuses for no rule: Lists::FinishTask
@@ -519,9 +536,9 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
+  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
   Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
   Lists::Start        12 calls  0.0 s   5 paths  0.0 s
-  Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
 
 Problem 1. The signatures didn't match the app's code, so this check brought them up to date:
   - sig/pinky/lists.rbs: written again from the code
@@ -544,8 +561,8 @@ Lists: 2 rules, 2 proved
 
 What each cost, the slowest first: calls of the search, then paths of the proof. 30 states in all.
   Lists::AddTask      45 calls  0.0 s  10 paths  0.1 s
-  Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
   Lists::ChangeLimit  90 calls  0.0 s  10 paths  0.0 s
+  Lists::FinishTask   45 calls  0.0 s  10 paths  0.0 s
   Lists::Start        12 calls  0.0 s   5 paths  0.0 s
 
 The check passed. Updated contracts/lists.json. Review what changed there, and commit contracts/ with your code. The contract and the signatures of Passes weren't compared with the code: pnk check without a name does that.
@@ -566,7 +583,7 @@ git show HEAD~1:script/side | sh -s HEAD
 ```
 
 ```text
-HEAD implements: it lands once the checks pass.
+HEAD implements: it lands, since its checks pass and nothing went backwards.
 ```
 
 ## Extend a feature: no list holds more than 10 tasks
@@ -775,7 +792,7 @@ bundle exec pnk diff HEAD
 ```
 
 ```text
-Compared contracts/ with HEAD (b1e511f).
+Compared contracts/ with HEAD (3f937a8).
 
 breaking  Lists: change_limit: the input limit had no max:, and now has max: 10
 breaking  Lists: start: the input limit had no max:, and now has max: 10
@@ -853,11 +870,11 @@ bundle exec pnk diff HEAD
 ```
 
 ```text
-Compared contracts/ with HEAD (e1227ce).
+Compared contracts/ with HEAD (75fd093).
 
 Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
 
-No contract differs from HEAD (e1227ce). This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+No contract differs from HEAD (75fd093). This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
 ```
 
 **That doesn't show that every call does the same as before.** A spec can leave a choice open, and two versions of the
@@ -865,7 +882,7 @@ code can both follow it. The app's tests cover the rest.
 
 > **Not built yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183),
 > [#184](https://github.com/sophiedeziel/pinky/issues/184)): every row of the progress report stays done after a
-> refactor, and `pnk diff main --ratchet` fails when a change undoes one.
+> refactor, and `pnk diff main --ratchet` will fail when a change undoes one.
 
 ```sh
 git add -A && git commit -qm "Lists: the list says whether it has room"
@@ -876,7 +893,110 @@ git show HEAD~1:script/side | sh -s HEAD
 ```
 
 ```text
-HEAD implements: it lands once the checks pass.
+HEAD implements: it lands, since its checks pass and nothing went backwards.
+```
+
+### A change that goes backwards is held
+
+A change to the code alone can still make a check weaker. Here, a rule of `List` is written in a way that the proof
+can't follow, and `accept:` settles for less, so that `pnk check` still passes. In `app/lists/aggregates/list.rb`:
+
+```ruby
+# frozen_string_literal: true
+
+module Lists
+  class List < Pinky::Aggregate
+    field :limit, Integer
+    field :tasks, Integer
+
+    invariant("a list never has more tasks than its limit", refusal: :list_full) { |list| list.tasks <= list.limit }
+    invariant("a list never has fewer than zero tasks", refusal: :no_tasks,
+              accept: :runtime, because: "a sign is easier to read") { |list| !list.tasks.to_s.start_with?("-") }
+
+    evolve do
+      creates(ListStarted) { |event| new(limit: event.limit, tasks: 0) }
+      on(TaskAdded) { |list, _event| list.with(tasks: list.tasks + 1) }
+      on(TaskFinished) { |list, _event| list.with(tasks: list.tasks - 1) }
+      on(LimitChanged) { |list, event| list.with(limit: event.limit) }
+    end
+
+    def room? = tasks < limit
+  end
+end
+```
+
+```sh
+bundle exec pnk check Lists
+```
+
+The output ends with:
+
+```text
+The check passed. Updated contracts/lists.json. Review what changed there, and commit contracts/ with your code. The contract and the signatures of Passes weren't compared with the code: pnk check without a name does that.
+```
+
+`script/side` runs `pnk diff --ratchet`. It sees both rules go from proved to searched, since a rule that the proof
+can't follow can cost the others their proof. The script holds the change:
+
+```sh
+git add -A && git commit -qm "Lists: the sign of the tasks"
+```
+
+```sh
+git show HEAD~1:script/side | sh -s HEAD
+```
+
+```text
+weakening  Lists: List: the invariant "a list never has fewer than zero tasks" was proved, and is now searched up to 5 steps, with 2 of each kind and a few sample values per field
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+weakening  Lists: List: the invariant "a list never has more tasks than its limit" was proved, and is now searched up to 5 steps, with 2 of each kind and a few sample values per field
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+The ratchet fails: 2 weakenings that no entry in pinky.yml lets go, listed above. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+HEAD implements, and goes backwards: it is held for a person.
+```
+
+The person reads it, and refuses it. The commit goes:
+
+```sh
+git reset -q --hard HEAD~1
+```
+
+**The ratchet doesn't see a test that is removed.** `script/side` holds any change to the lines of `test/`. Here one
+test of `test/lists_test.rb` is gone:
+
+```ruby
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../app"
+
+# The four calls of step 3 of the guide: with the guard of step 4, the last one is refused.
+class ListsTest < Minitest::Test
+  def run = Pinky.from_empty { super }
+
+  def test_a_full_list_takes_no_more_tasks
+    list = Lists.start(limit: 1).value[:list_id]
+    Lists.add_task(list_id: list)
+
+    assert_equal :list_full, Lists.add_task(list_id: list).refusal.code
+  end
+end
+```
+
+```sh
+git add -A && git commit -qm "Tests: one fewer"
+```
+
+```sh
+git show HEAD~1:script/side | sh -s HEAD
+```
+
+```text
+HEAD implements, and changes or removes lines of tests: it is held for a person.
+```
+
+```sh
+git reset -q --hard HEAD~1
 ```
 
 ## What is done, and what stays done
@@ -887,11 +1007,11 @@ HEAD implements: it lands once the checks pass.
 > - the progress report of `pnk check`, with one row for each thing that the spec asks for, and its `Next:` line as
 >   the first task;
 > - `pnk check --strict`, which fails until every row is done. An app runs it before a release;
-> - `pnk diff main --ratchet`, which fails when a change undoes a row, lowers a rule, or mixes both sides;
-> - `ratchet:` and `defining:` in `pinky.yml`, where a person approves what may go backwards, and names who approves a
->   defining change.
+> - what `pnk diff main --ratchet` says of a spec: a row that was done and is open again.
 >
-> An agent that implements is done when both commands exit with 0.
+> `pnk diff main --ratchet` already fails, for modules without a spec, when a rule is lower or gone, or the search
+> covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both sides. An agent that
+> implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
 
 ## The bound on steps, in short
 
