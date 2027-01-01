@@ -158,6 +158,28 @@ class ConformanceOtherSpecsTest < Minitest::Test
     assert_no_answer(/Pinky can't compare Sell with the code: it uses SellPass_any_total of Passes through INSTANCE/) { Conformance::Declared.of(spec(COUNTED, "Desk", takes), modules, folder: path("spec"), reader:) }
   end
 
+  # An answer of another spec's part that the prover can't follow is any value of the set that the export writes for it, UseRide_any_answer_note:
+  # a part too (#494).
+  def test_a_flow_that_takes_any_value_of_an_answer_of_another_spec_is_compared
+    real_java
+    changes = {
+      "class RideUsed < Pinky::Event; end" => "class RideUsed < Pinky::Event; field :note, String; end",
+      "def decide(_pass, _input) = [RideUsed.new]" => "answers :note\n    def decide(pass, _input) = [RideUsed.new(note: pass.rides.to_s)]",
+      "class TillClosed < Pinky::Event; end" => "class TillClosed < Pinky::Event; field :note, String; end",
+      "    changes Till\n    emits TillClosed\n    def decide(_till, _input) = [TillClosed.new]" =>
+        "    changes Till\n    emits TillClosed\n    input { field :note, String }\n    def decide(_till, input) = [TillClosed.new(note: input.note)]",
+      "  class Till < Pinky::Aggregate\n    evolve do\n      creates(TillOpened) { |_event| new }\n      on TillClosed\n" =>
+        "  class Till < Pinky::Aggregate\n    field :note, String\n    evolve do\n      creates(TillOpened) { |_event| new(note: \"\") }\n      on(TillClosed) { |till, event| till.with(note: event.note) }\n",
+      "    part CloseTill\n    part Passes::UseRide" => "    part Passes::UseRide\n    part CloseTill"
+    }
+    FileUtils.rm_rf(path("spec"))
+    exports("Passes::Pass", "Desk::Till", changes:)
+    declared = Conformance::Declared.of(reader.read(path("spec/Desk.tla")), modules, folder: path("spec"), reader:)
+
+    assert_includes File.read(path("spec/Desk.tla")), "any_answer_note \\in Passes!UseRide_any_answer_note :"
+    assert_includes declared.compared.map { |one| one.to_h.values_at(:what, :name) }, [:parts, "Ride"]
+  end
+
   # The whole action of another spec's operation isn't one of its parts either (#494): the flow calls its parts, as the export writes it. Connection
   # refuses it first, by its name.
   def test_a_flow_that_calls_the_whole_action_of_another_spec_is_refused
