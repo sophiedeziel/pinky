@@ -358,6 +358,16 @@ class DesignCallsTest < Minitest::Test
     assert_match(/\Agive Service values in .*Lift\.cfg with which it can run\. If it still never runs, correct the design\.\z/, never.next_step)
   end
 
+  # Neighbours_change stands for calls that the spec doesn't describe: nothing is checked in it, and the report says so. Its twin has none.
+  def test_neighbours_change_is_named_as_not_checked
+    neighbours = "Neighbours_change == UNCHANGED account\n"
+    spec = bank.tap { |file| File.write(file, File.read(file).sub("Operations ==", "#{neighbours}Operations ==").sub("Environment == FALSE", "Environment == \\/ Neighbours_change")) }
+    said = "Neighbours_change stands for calls of other modules that this spec doesn't describe, so those calls aren't checked on the design."
+
+    assert_includes check(spec).lines, said
+    refute_includes check(bank).lines, said
+  end
+
   # A call of another module that this spec's few values leave out may run in that module's own spec (#331).
   def test_a_call_of_another_module_that_never_ran_says_so
     result = check(crossings(config: CROSSINGS_CFG.sub("Passes_PassIds = {p1}", "Passes_PassIds = {}").sub("Passes_PassIds_elsewhere = {p0}", "Passes_PassIds_elsewhere = {}")))

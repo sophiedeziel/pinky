@@ -326,18 +326,11 @@ module Pinky
             end
           end
 
-          # Action_ensures beside the action, or X_ensures of the module M for an action M_X that the spec writes out, by the name that the spec
-          # has for it.
+          # Action_ensures beside the action. Another module's action can't be written out here when that module has a spec (TLA::Connection), so
+          # its _ensures is always beside it.
           def own_ensures(action, found)
-            names = [["#{action}_ensures", found.unit, found.scope]] #: Array[[String, Spec::Unit, Printer::Scope]] # escape: a list of three.
-            @root.instances.filter_map(&:name).select { |one| action.start_with?("#{one}_") }.each do |instance|
-              names << ["#{instance}!#{action.delete_prefix("#{instance}_")}_ensures", @root, Printer::ROOT]
-            end
-            names.each do |name, unit, scope|
-              ensures = resolve(name, unit, scope)
-              return [name, ensures] if ensures
-            end
-            nil
+            name = "#{action}_ensures"
+            resolve(name, found.unit, found.scope)&.then { |ensures| [name, ensures] }
           end
 
           # A call of the definition with its own parameters.
