@@ -154,15 +154,10 @@ module Pinky
 
           # Where a part isn't proved, the whole flow is played too, by real calls from the states of the module, and compared with its action.
           def played(row, flow, action, tries, said)
-            found = Whole.new(@spec, @code.kinds, flow, action, tries, starts: starts).result
+            found = Whole.new(@spec, @code.kinds, flow, action, tries, starts: @code.starts).result
             return row.with(status: :open, reasons: [*found.reasons, *said], notes: [], run: found.run, searched: found.searched) unless found.status == :searched
 
             row.with(notes: [*row.notes, "a part isn't proved, so the whole flow was compared by real calls: #{found.searched&.words}"], searched: found.searched)
-          end
-
-          # The aggregates that the start states of this module have records of: those of the spec, and those that its flows touch.
-          def starts
-            @starts ||= [*@code.held, *@code.own.values.select { |one| one < Pinky::Flow }.flat_map { |one| one.parts.map { |part| part.operation.aggregate } }].uniq
           end
         end
       end
