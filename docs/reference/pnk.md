@@ -278,6 +278,17 @@ answer, as below.
 **On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
 out, the check ends at once with exit code 2 and no answer, and names the code that was running.
 
+**The prover's walks get 10 seconds each.** A walk runs the code with values that may be unknown, and no real state may
+have them, so code that ends in production can loop for ever there. A walk that runs for more than 10 seconds is stopped,
+and the rule it was about isn't proved ([#175](https://github.com/sophiedeziel/pinky/issues/175)). The check goes on. A
+walk runs in the check's own process, so the stop can cut the code's own `ensure` short. Code that rescues the stop, as
+with `rescue Exception`, and still runs 5 seconds later, ends the check at once with exit code 2 and no answer:
+
+```text
+No answer: the app's code at app/note.rb:9:in 'block in <class:Note>' ran for more than 5 seconds after Pinky stopped it, in a walk with a value that may be unknown.
+Next: make that code end for every value, also one that no real state has, and don't rescue Exception there.
+```
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
