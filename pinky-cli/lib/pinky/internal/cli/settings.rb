@@ -105,7 +105,7 @@ module Pinky
 
         # The bounds that `mod` is searched with. Each one is looked up on its own: the module's, else the app's, else
         # Pinky's.
-        def bounds(mod) = Search::BOUNDS.with(**@app, **@single.fetch(mod.name.to_s, no_bounds))
+        def bounds(mod) = Search::BOUNDS.with(**@app, **@single.fetch(mod.name.to_s, no_bounds), kept: kept(mod))
 
         # The searches to run, in the order of the modules. Linked modules with the same bounds share one search, so an
         # app that sets nothing for single modules pays once per linked group.
@@ -118,6 +118,25 @@ module Pinky
         private
 
         def no_bounds = {}
+
+        # The numbers that `keep:` has the search go on giving each call of `mod`, by the call and the field (RFC 0016). It
+        # names a call that anyone may call, and a whole-number input of it, as pnk diff prints them.
+        def kept(mod)
+          # escape: a module says what a name stands for in a private method, as its calls do.
+          home = _ = mod
+          found = {} #: Hash[Search::called, Hash[Symbol, Array[Integer]]]
+          @ratchet.of(mod.name.to_s).keep.each do |entry|
+            name = mod.exposes.find { |one| one.name == entry.call }
+            called = home.__send__(:_operation, name) if name
+            field = Internal.inputs(called).find { |one| one.name.name == entry.input } if called && !(called < Pinky::Listing)
+            unless field && field.type == Integer
+              raise Failure.new("#{FILE}, line #{entry.line}: #{entry} names no whole-number input of a call that anyone may call in #{mod}.",
+                                "write the call and its input as pnk diff prints them, such as input: use_rides.rides.")
+            end
+            (found[called] ||= {})[field.name] = [*found.dig(called, field.name), *entry.values]
+          end
+          found
+        end
 
         # The file's one document, or nil for no file and for one with nothing but comments.
         def parse(text)
@@ -188,7 +207,9 @@ module Pinky
                       when "retire" then allowed.with(retire: listed(value, "retire:") { |entry| rule(entry, "retire:", lower: false) })
                       when "lower" then allowed.with(lower: listed(value, "lower:") { |entry| rule(entry, "lower:", lower: true) })
                       when "search" then allowed.with(search: narrowed(value))
-                      else allowed.with(lose: listed(value, "tried_values:") { |entry| lose(entry) })
+                      else
+                        tried = listed(value, "tried_values:") { |entry| tried(entry) }
+                        allowed.with(lose: tried.filter_map { |entry| entry if entry.is_a?(Ratchet::Lose) }, keep: tried.filter_map { |entry| entry if entry.is_a?(Ratchet::Keep) })
                       end
           end
           allowed
@@ -244,27 +265,30 @@ module Pinky
           Ratchet::Bounds.new(bounds:, values:, because: text(keys.fetch("because"), "because:"), line: line(node))
         end
 
-        def lose(node)
-          if node.is_a?(Psych::Nodes::Mapping) && node.children.each_slice(2).any? { |key, _| key && plain(key) == "keep" }
-            wrong node, "keep: under tried_values: isn't built yet: it comes in a later version (#184)", "remove the entry, or let the values go with lose: and because:."
-          end
-          keys = keyed(node, "tried_values:", %w[input lose because])
+        # An entry under tried_values:, with either lose: or keep:.
+        def tried(node)
+          keys = keyed(node, "tried_values:", %w[input lose keep because])
           input = name(keys["input"] || wrong(node, "an entry under tried_values: has no input:", "name the call and its input, such as input: use_rides.rides."), "input:")
           call, dot, field = input.rpartition(".")
           wrong keys.fetch("input"), "input: is #{input.inspect}, and it names a call and its input with a dot between", "write them as pnk diff prints them, such as input: use_rides.rides." if dot.empty? || call.empty? || field.empty?
-          values = numbers(keys["lose"] || wrong(node, "an entry under tried_values: has no lose:", "list the values that may go, such as lose: [9, 10]."))
-          Ratchet::Lose.new(call:, input: field, values:, because: text(keys.fetch("because"), "because:"), line: line(node))
+          given = keys.slice("lose", "keep")
+          wrong node, "an entry under tried_values: has both lose: and keep:", "write one entry for the values that may go, with lose:, and one for those that the search keeps trying, with keep:." if given.size > 1
+          key, values = given.first || wrong(node, "an entry under tried_values: has no lose: or keep:", "list the values that may go, such as lose: [9, 10], or those that the search keeps trying, such as keep: [9, 10].")
+          # The search of another module's call is that module's to keep.
+          wrong keys.fetch("input"), "keep: names #{call}, a call of another module", "write the entry under ratchet: for the module that exposes #{call.rpartition(".").last}." if key == "keep" && call.include?(".")
+          entry = key == "keep" ? Ratchet::Keep : Ratchet::Lose
+          entry.new(call:, input: field, values: numbers(values, "#{key}:"), because: text(keys.fetch("because"), "because:"), line: line(node))
         end
 
-        def numbers(node)
+        def numbers(node, key)
           unless node.is_a?(Psych::Nodes::Sequence) && node.children.any?
-            wrong node, "lose: holds #{written(node)}, and no list of values", "list them in brackets, such as lose: [9, 10]."
+            wrong node, "#{key} holds #{written(node)}, and no list of values", "list them in brackets, such as #{key} [9, 10]."
           end
           node.children.map do |value|
             number = plain(value)
             next number.delete("_").to_i if number&.match?(/\A-?\d(_?\d)*\z/)
 
-            wrong value, "lose: has #{written(value)}, and only whole numbers are remembered", "write whole numbers, such as lose: [9, 10]."
+            wrong value, "#{key} has #{written(value)}, and only whole numbers are tried", "write whole numbers, such as #{key} [9, 10]."
           end
         end
 

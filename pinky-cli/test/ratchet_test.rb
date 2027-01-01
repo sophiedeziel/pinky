@@ -95,7 +95,7 @@ class RatchetTest < Minitest::Test
     save(contract(inputs: [rides(max: 20)]))
     commit("a widened limit")
     said = judged(1)
-    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow\n  This may leave 1 rule weaker: .*\n#{BACKWARDS}\n  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, .*: tried_values: \[\{ input: use_rides\.rides, lose: \[9, 10\], because: "…" \}\]\. Else change the code back\.$/, said)
+    assert_match(/^weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow\n  This may leave 1 rule weaker: .*\n#{BACKWARDS}\n  Next: to go on trying them, a change of its own adds this under ratchet: Passes: in pinky.yml, .*: tried_values: \[\{ input: use_rides\.rides, keep: \[9, 10\], because: "…" \}\]\. If this is meant, the same with lose: \[9, 10\] in place of keep: lets them go\. Else change the code back\.$/, said)
     assert_match(/^The ratchet fails: 1 weakening that no entry in pinky.yml lets go, listed above\. .*\nNext: do what the Next: line of each one says, from the first\.\n\z/, said)
   end
 
@@ -158,6 +158,27 @@ class RatchetTest < Minitest::Test
 
     allow("retire:\n  - { rule: \"never negative\", of: Pass }\n")
     assert_match(/\Apinky\.yml, line 4: an entry under retire: has no because:\.\nNext: say why/, judged(2))
+  end
+
+  # keep: names an input of BASE, and one list: it is no permission, so its work is never done (RFC 0016).
+  def test_keep_entries
+    allow("tried_values:\n  - { input: use_rides.ride, keep: [9, 10], because: \"a group of 9 still comes\" }\n")
+    assert_match(/\Apinky\.yml, line 4: main \(\h{7}\) has no input ride of use_rides in Passes with values that the search tried\.\nNext: write the call/, judged(2))
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [9], lose: [10], because: \"both\" }\n")
+    assert_match(/\Apinky\.yml, line 4: an entry under tried_values: has both lose: and keep:\.\nNext: write one entry/, judged(2))
+    allow("tried_values:\n  - { input: Cards.make.n, keep: [9], because: \"theirs\" }\n")
+    assert_match(/\Apinky\.yml, line 4: keep: names Cards\.make, a call of another module\.\nNext: write the entry under ratchet: for the module that exposes make\./, judged(2))
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [] , because: \"none\" }\n")
+    assert_match(/\Apinky\.yml, line 4: keep: holds .*, and no list of values\.\nNext: list them in brackets, such as keep: \[9, 10\]\./, judged(2))
+
+    # The twin: an entry that fits, and stays.
+    allow("tried_values:\n  - { input: use_rides.rides, keep: [9, 10], because: \"a group of 9 still comes\" }\n")
+    land("keep 9 and 10")
+    save(contract(inputs: [rides(max: 20, tried: [1, 2, 9, 10, 19, 20])]))
+    commit("a widened limit")
+    said = judged(0)
+    refute_match(/^done /, said)
+    assert_match(/^Nothing goes backwards/, said)
   end
 
   # RFC 0016: the contract file that lands has to be the one that was checked.
