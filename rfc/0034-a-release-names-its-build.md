@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#501
 - **Amends:** RFC 0016 ("Checking a spec": which build of Pinky a saved result of `pnk spec` belongs to)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review: a release counts
-  only with proof that it came from rubygems.org)
+  only with proof that it came from rubygems.org; revised 2027-01-01, after the second review: only the gem of the
+  `ruby` platform)
 
 ## Summary
 
@@ -14,7 +15,8 @@ A saved result of `pnk spec` counts only for the exact build of Pinky that made 
 revision alone, and says that the version is never used instead. So a Pinky installed from RubyGems, which has no Git
 revision, could never pass `pnk check --strict`. This RFC lets the version of a release stand for its build, **but only
 with proof that the gems came from rubygems.org:** the app's `Gemfile.lock` locks them there with a checksum, and the
-gems that run have that checksum. Any other gem with a release version, such as one built and installed by hand, is
+gems that run have that checksum. Only the gem of the plain `ruby` platform counts, since Pinky's gems are pure Ruby.
+Any other gem with a release version, such as one built and installed by hand or one built for another platform, is
 treated like a build with no revision: its result never counts. A `.dev` version still needs its Git revision.
 
 ## Motivation
@@ -47,6 +49,8 @@ accepted RFC changes only through a new RFC (RFC 0001), so this one puts it to t
 - **Installed files that someone changed after the install.** Pinky checks the `.gem` file that RubyGems kept, not each
   file unpacked from it. It trusts the unpacking, as it trusts Z3 and its own translation of Ruby (RFC 0007). Checking
   every installed file would cost a read of each one on every `pnk check`, against a risk that the app takes on itself.
+- **Gems of Pinky for another platform.** Pinky has no native code, so nothing needs one. If it ever does, a new RFC
+  puts the platform into the name of the build.
 - **Gem servers other than rubygems.org,** such as a mirror or a company's own. Pinky can't tell whether such a server
   would take a version twice. An app that needs one installs Pinky from Git instead, which has a revision.
 - **Where the result is kept.** RFC 0016 keeps it in the contract file. That doesn't change.
@@ -109,6 +113,7 @@ small Ruby script, on a spec of one empty module. No call is worth drawing: one 
 | A Git checkout, with nothing changed in its libraries | the Git revision, such as `8ec84594…` | that revision |
 | A release, with the proof below | the version, `0.1.0` | that version |
 | A release version without that proof: built or installed by hand, from another server, a `path:` source or a copied folder | none | nothing |
+| A gem of that version for another platform or Ruby ABI, such as `pinky-tla-0.1.0-java` | none | nothing |
 | A `.dev` version from a gem | none | nothing |
 | A checkout with a change, a file that Git doesn't track, or libraries from two places | none | nothing |
 
@@ -116,12 +121,12 @@ small Ruby script, on a spec of one empty module. No call is worth drawing: one 
 
 1. **Pinky runs under Bundler,** with the app's `Gemfile.lock`: the one that Bundler reads for the `Gemfile` it was
    started with.
-2. **Each Pinky library that runs is locked there at that version,** in a `GEM` section whose only remote is
-   `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pinky-cli` when `pnk` runs. All of them have the
-   same version, as today.
+2. **Each Pinky library that runs is locked there at that version, for the `ruby` platform,** in a `GEM` section whose
+   only remote is `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pinky-cli` when `pnk` runs. All of
+   them have the same version, as today. The line is exactly `pinky-tla (0.1.0)`: nothing after the version.
 3. **The `CHECKSUMS` section has a `sha256` for each of them.**
-4. **Each of them runs from the install of that gem,** and the `.gem` file that RubyGems kept for it in its cache has
-   that `sha256`.
+4. **Each of them runs from the install of that gem,** whose folder is exactly `pinky-tla-0.1.0`, and the `.gem` file
+   that RubyGems kept for it in its cache has that `sha256`.
 
 Anything else gets no name, and its result never counts. **Without a `Gemfile.lock`,** for example after
 `gem install pinky-cli` and `pnk` run without Bundler, there is nothing to show, so a release never counts. The
@@ -137,10 +142,23 @@ the [changelog](https://github.com/ruby/rubygems/blob/6e815f1b96af93a5c21e39f875
 on 2027-01-01). So an app on an older `Gemfile.lock` runs `bundle lock --add-checksums` once. Pinky reads the file
 itself, and needs no Bundler version of its own.
 
-**Why a release's version is then enough.** rubygems.org refuses to take a version number a second time, even once it
-has been yanked ([`app/models/pusher.rb`](https://github.com/rubygems/rubygems.org/blob/537429e0af365728ca670e71b4ff402c5f4f17e1/app/models/pusher.rb#L150-L156),
-read on 2027-01-01). So a version from there names exactly one `.gem` file, and the checksum shows that it is the one
-that runs.
+**Why only the `ruby` platform.** rubygems.org can hold several gems of one version: one for each platform and Ruby
+ABI, such as `pinky-tla-0.1.0.gem` beside `pinky-tla-0.1.0-java.gem`. Each would meet the other conditions, and both
+would save `"pinky": "0.1.0"`. Pinky's gems are pure Ruby: none of the three gemspecs sets a `platform` or has an
+extension, so `gem build` makes the gem of the `ruby` platform, and that is the one that a release publishes. So only
+that one counts, and any other is refused. Bundler and RubyGems show which one it is in two places, both read on
+2027-01-01 at the same commit as above:
+- **In `Gemfile.lock`,** a gem of the `ruby` platform is locked as `name (version)`, and any other as
+  `name (version-platform)` ([`rubygems_ext.rb`](https://github.com/ruby/rubygems/blob/6e815f1b96af93a5c21e39f875bf1091811da74b/lib/bundler/rubygems_ext.rb#L539-L545)).
+  The `PLATFORMS` section lists where the lockfile is used, not which gem was taken, so Pinky reads the gem's own line
+  ([`Gemfile(5)`, "PLATFORMS"](https://github.com/ruby/rubygems/blob/6e815f1b96af93a5c21e39f875bf1091811da74b/lib/bundler/man/gemfile.5.ronn)).
+- **In the gem's folder,** RubyGems writes `name-version` for the `ruby` platform, and adds `-platform`, or the content
+  address of a gem built for one Ruby ABI, for any other ([`basic_specification.rb`](https://github.com/ruby/rubygems/blob/6e815f1b96af93a5c21e39f875bf1091811da74b/lib/rubygems/basic_specification.rb#L146-L157)).
+
+**Why a release's version is then enough.** rubygems.org refuses to take a version a second time for the same platform
+and Ruby ABI, even once it has been yanked ([`app/models/pusher.rb`](https://github.com/rubygems/rubygems.org/blob/537429e0af365728ca670e71b4ff402c5f4f17e1/app/models/pusher.rb#L150-L156),
+read on 2027-01-01). So a version of the `ruby` platform from there names exactly one `.gem` file, and the checksum
+shows that it is the one that runs.
 
 **What is still trusted:** rubygems.org itself, its index and the files that it serves, and Bundler, which took each
 checksum from that index. Pinky can't check those without the network. It also trusts that what RubyGems unpacked from
@@ -208,9 +226,12 @@ it runs `pnk spec` once with that release.
    would count for the real release.
 3. **Trust a gem built by hand, and say so.** The first review offered it, with a `Next:` that says not to set a release
    version by hand. Declined: a rule that a person has to remember is what Pinky checks for them.
-4. **A fingerprint of every installed file,** in place of the checksum. It would see a changed unpacked gem too. It
+4. **Put the platform and the Ruby ABI, or the gem's checksum, into the saved name.** The second review offered it.
+   Declined for now: Pinky publishes one gem per version, so that would only add a form that nothing makes. A new RFC
+   can add it if Pinky ever has native code.
+5. **A fingerprint of every installed file,** in place of the checksum. It would see a changed unpacked gem too. It
    costs a read of the 423 files of the three gems on each `pnk check`, against three.
-5. **Write the Git revision into the gem when it is built.** Pinky would believe what the gem says of itself. A gem built
+6. **Write the Git revision into the gem when it is built.** Pinky would believe what the gem says of itself. A gem built
    from a revision with a local patch would then count for that revision. RFC 0016 ruled that out, and #454 and #472 kept
    it so.
 
@@ -231,3 +252,12 @@ None.
   trusting such a gem and saying so, is under Alternatives.
 - **A git source pinned to a tag** is fine: Bundler's checkout takes the revision path. No change needed.
 - **Non-blocker:** say that every library that runs must be at that version. **Taken**, in point 2 of the rule.
+
+### Second round
+
+**tickoff (lead), requested changes at `5896387`:**
+- **Blocker:** one version can be on rubygems.org for several platforms or Ruby ABIs, as `pusher.rb` looks a version up
+  by number, platform and ABI. Two official builds would then both save `"pinky": "0.1.0"`. **Taken:** only the gem of
+  the `ruby` platform counts, read from its line in `Gemfile.lock` and from its folder, and any other is refused ("Why
+  only the `ruby` platform"). tickoff's other option, the platform and ABI or the checksum in the saved name, is
+  Alternative 4.
