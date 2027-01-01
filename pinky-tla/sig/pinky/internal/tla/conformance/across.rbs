@@ -1,0 +1,87 @@
+module Pinky
+  module Internal
+    module TLA
+      module Conformance
+        class Across
+          type holds = ^(Evaluator::state before, Evaluator::state after, Step? step) -> Evaluator::Values::value
+
+          class Asked < Data
+            attr_reader item: Contents::Item
+            attr_reader form: Symbol
+            attr_reader holds: holds
+            attr_reader flow: singleton(Pinky::Flow)?
+
+            def self.new: (item: Contents::Item, form: Symbol, holds: holds, flow: singleton(Pinky::Flow)?) -> instance
+          end
+
+          class Broke < Data
+            attr_reader what: String
+            attr_reader run: Run?
+
+            def self.new: (what: String, run: Run?) -> instance
+          end
+
+          class Step < Data
+            attr_reader called: untyped # escape: an operation or a flow, which share no type.
+            attr_reader played: Tries::Played
+            attr_reader after: Hash[Id, Aggregate]?
+            attr_reader fresh: Hash[Symbol, Id]
+
+            def self.new: (called: untyped, played: Tries::Played, after: Hash[Id, Aggregate]?, fresh: Hash[Symbol, Id]) -> instance
+            def with: (?after: Hash[Id, Aggregate]?, ?fresh: Hash[Symbol, Id]) -> instance
+          end
+
+          UNCONFIRMED: String
+          NEXT: String
+          UNTOLD: String
+
+          @spec: Spec
+          @text: Contents::Text
+          @code: Code
+          @tries: Tries
+          @evaluator: Evaluator
+          @variables: Array[String]
+          @asked: Array[Asked]
+          @rows: Array[Rules::Row]
+          @starts: Array[Tries::Start]
+          @place: Hash[Tries::Start, Integer]
+          @broke: Hash[Integer, Hash[Integer, Broke]]
+          @failed: Hash[Integer, String]
+          @tried: Hash[Integer, Integer]
+          @accepted: Hash[Integer, Integer]
+          @truths: Hash[Array[untyped], bool] # escape: a key of several kinds of value.
+          @capped: bool
+          @every: bool
+          @bounds: Array[Tries::Bound]
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Tries tries) -> void
+          def self.read: (Contents::Text text, Spec::Definition definition) -> Array[String]
+          def state: (Contents::Item item, Spec::Definition definition) -> ^() -> Rules::Row
+          def step: (Contents::Item item, Spec::Definition definition) -> ^() -> Rules::Row
+          def ensures: (Contents::Item item, Spec::Definition definition, singleton(Pinky::Flow) flow) -> ^() -> Rules::Row
+
+          private
+
+          def ask: (Contents::Item item, Symbol form, singleton(Pinky::Flow)? flow) { (Evaluator::state before, Evaluator::state after, Step? step) -> Evaluator::Values::value } -> ^() -> Rules::Row
+          def actions: (Spec::Expression expression, Spec::Unit unit, Array[Spec::Definition] from) -> Array[[Spec::Expression, String]]
+          def rows: () -> Array[Rules::Row]
+          def play: () -> void
+          def take: (Step step) -> void
+          def played: (Step step) -> Step?
+          def flow: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for Step#called.
+          def operation: (untyped called, Whole::Kept kept, Hash[Symbol, field_value] values) -> bool # escape: as for Step#called.
+          def fresh: (untyped called, Hash[Id, Aggregate] system) -> Hash[Symbol, Id] # escape: as for Step#called.
+          def holds?: (Integer at, Hash[Id, Aggregate] before, Hash[Id, Aggregate] after, Step? step) -> bool
+          def before?: (Integer at, Tries::Start start) -> bool
+          def stores: (Hash[Id, Aggregate] system) -> Evaluator::state
+          def broke: (String what, Tries::Played played) -> Broke
+          def from: (Integer at, Array[Integer] compared) -> Array[Integer]
+          def breaks: (Integer at, Array[Integer] compared) -> Array[Broke]
+          def row: (Integer at, Array[Integer] compared) -> Rules::Row
+          def rests_on: (Integer at, Array[Integer] compared) -> Array[String]
+          def said: (Tries::Bound bound) -> String
+        end
+      end
+    end
+  end
+end

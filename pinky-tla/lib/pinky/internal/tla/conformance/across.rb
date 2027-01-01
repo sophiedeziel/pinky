@@ -63,6 +63,7 @@ module Pinky
           def ensures(item, definition, flow)
             unit = @text.unit(definition).name
             ask(item, :ensures, flow) do |before, after, step|
+              step or raise ArgumentError, "a postcondition is asked of a call"
               given = definition.parameters.to_h do |name|
                 plain = name.sub(/__\d+\z/, "")
                 variable, time = plain.match(/\A(.+)_(before|after)\z/)&.captures
@@ -94,6 +95,8 @@ module Pinky
             raise RuleForm::Unlisted.new("it isn't [][…]_v", unit: unit.name, line: expression.line) unless expression.form == :always
 
             action, kept = expression.parts
+            raise ArgumentError, "[][…]_v without its parts" unless action && kept
+
             unchanged = Spec::Expression.new(form: :unchanged, value: nil, parts: [kept], definitions: [], line: expression.line)
             [[Spec::Expression.new(form: :operator, value: "\\/", parts: [action, unchanged], definitions: [], line: expression.line), unit.name]]
           end
@@ -140,18 +143,19 @@ module Pinky
             start = @place.fetch(step.played.start)
             @tried[start] += 1
             done = played(step)
-            return unless done
+            after = done&.after or return
 
             @accepted[start] += 1
             @asked.each_with_index do |asked, at|
               next if asked.flow && asked.flow != done.called
               next if @broke[at].key?(start) || @failed.key?(at)
 
-              @broke[at][start] = broke("an accepted call of #{done.called} breaks it", done.played) unless holds?(at, done.played.start.system, done.after, done)
+              @broke[at][start] = broke("an accepted call of #{done.called} breaks it", done.played) unless holds?(at, done.played.start.system, after, done)
             end
           rescue Violation, Run::Failure => e
             what = Said.outcome(Prover::Raised.new(e, nil))
-            @asked.each_index { |at| @broke[at][start] ||= broke(what, step.played) if !@asked.fetch(at).flow || @asked.fetch(at).flow == step.called }
+            place = @place.fetch(step.played.start)
+            @asked.each_index { |at| @broke[at][place] ||= broke(what, step.played) if !@asked.fetch(at).flow || @asked.fetch(at).flow == step.called }
           end
 
           # The step once the code played it, with the state after, or nil for a call that is refused.
@@ -237,8 +241,12 @@ module Pinky
           # doesn't hold where a run of the search gets is broken there.
           def breaks(at, compared)
             starts = from(at, compared)
-            reached = @asked.fetch(at).form == :state ? starts.select { |one| (start = @starts.fetch(one)).steps && !before?(at, start) } : []
-            found = reached.map { |one| Broke.new(what: "a run of the search reaches a state that breaks it", run: Run.new(steps: @starts.fetch(one).steps || [])) }
+            state = @asked.fetch(at).form == :state
+            found = starts.filter_map do |one|
+              start = @starts.fetch(one)
+              steps = start.steps
+              Broke.new(what: "a run of the search reaches a state that breaks it", run: Run.new(steps:)) if state && steps && !before?(at, start)
+            end
             found += starts.filter_map { |one| @broke[at][one] }
             found.sort_by { |one| one.run ? 0 : 1 }.uniq(&:what)
           end
@@ -246,22 +254,23 @@ module Pinky
           def row(at, compared)
             asked = @asked.fetch(at)
             item = asked.item
-            open = ->(reasons, **more) { Rules::Row.new(name: item.name, unit: item.unit, status: :open, reasons:, notes: [], checks_nothing: :untold, rests_on: [], line: item.line, paths: 0, **more) }
+            open = Rules::Row.new(name: item.name, unit: item.unit, status: :open, reasons: [], notes: [], checks_nothing: :untold, rests_on: [], line: item.line, paths: 0)
             failed = @failed[at]
-            return open.call([failed]) if failed
+            return open.with(reasons: [failed]) if failed
 
             starts = from(at, compared)
             tried = starts.sum { |one| @tried[one] }
             made = starts.count { |one| !@starts.fetch(one).steps }
             bound = Tries::Bound.new(tried:, calls: tried, search: @tries.search, reached: starts.size - made, made:)
             found = breaks(at, compared)
-            return open.call(found.map(&:what), searched: bound, run: found.filter_map(&:run).first) if found.any?
-            return open.call(["none of the calls tried got through, so nothing was compared"], searched: bound) if starts.sum { |one| @accepted[one] }.zero?
+            return open.with(reasons: found.map(&:what), searched: bound, run: found.filter_map(&:run).first) if found.any?
+            return open.with(reasons: ["none of the calls tried got through, so nothing was compared"], searched: bound) if starts.sum { |one| @accepted[one] }.zero?
 
             rests = rests_on(at, compared)
-            notes = [said(bound), *("it rests on #{rests.join(", ")}, which #{rests.one? ? "was" : "were"} taken as true of each state made from the rules" if rests.any?), UNTOLD]
-            rules = made.positive? ? @code.starts.flat_map(&:invariants).uniq : []
-            Rules::Row.new(name: item.name, unit: item.unit, status: :searched, reasons: [], notes:, checks_nothing: :untold, rests_on: rules, line: item.line, paths: 0, searched: bound)
+            rested = "it rests on #{rests.join(", ")}, which #{rests.one? ? "was" : "were"} taken as true of each state made from the rules" if rests.any?
+            # The rules of the code that each state made from the rules keeps.
+            rules = made.positive? ? @code.starts.flat_map(&:invariants).uniq : open.rests_on
+            open.with(status: :searched, notes: [said(bound), *rested, UNTOLD], rests_on: rules, searched: bound)
           end
 
           # The other rules that left out a state made from the rules for this one.

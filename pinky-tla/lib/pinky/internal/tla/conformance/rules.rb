@@ -155,7 +155,8 @@ module Pinky
               checks << [kind, check]
             end
             # A flow that changes a record in two parts is one step too: with real calls, the whole rule is asked of each step.
-            whole = @across.step(item, definition) if @across && checks.any? { |kind, _| @code.twice(kind).any? }
+            across = @across
+            whole = across.step(item, definition) if across && checks.any? { |kind, _| @code.twice(kind).any? }
             -> { found(item, checks, whole) }
           end
 
