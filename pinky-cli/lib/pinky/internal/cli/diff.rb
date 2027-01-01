@@ -90,6 +90,11 @@ module Pinky
                               shared ? "merge #{revision} into this branch first, then run pnk check and this again." : "fetch the whole history, for example with git fetch --unshallow, then run this again.")
           end
 
+          unseen, next_step = revision.unseen(Settings::FILE)
+          if unseen && next_step
+            raise Failure.new("#{Settings::FILE} is in this folder, and #{unseen}. So Git doesn't show a change to it, yet its entries under ratchet: would count here.", next_step)
+          end
+
           names = (was.keys | now.keys).sort
           based = begin
             Settings.ratchet_of(revision.text(Settings::FILE) || "", names)
