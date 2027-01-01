@@ -42,6 +42,8 @@ module Pinky
         fail_with "has no part", "add part, with each operation it runs in order." if @flow.parts.empty?
 
         @flow.parts.each { |part| check_part(part) }
+        # For a flow that load_app didn't load, or that got a part since (RFC 0036).
+        Circle.check(Circle.named_flows, Layout.loaded || Dir.pwd, around: @flow)
         plan = Plan.new(input: Input.of(@flow, input_fields), sights: sights.freeze)
         @flow.postconditions.each { |rule| check_rule(rule, plan) }
         plan
