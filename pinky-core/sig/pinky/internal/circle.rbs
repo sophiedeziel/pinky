@@ -1,0 +1,36 @@
+module Pinky
+  module Internal
+    class Circle
+      class Closing < Data
+        attr_reader flow: singleton(Flow)
+        attr_reader parts: Array[singleton(Operation)]
+        attr_reader line: String?
+
+        def self.new: (flow: singleton(Flow), parts: Array[singleton(Operation)], line: String?) -> instance
+      end
+
+      @flows: Array[singleton(Flow)]
+      @modules: Array[String]?
+      @uses: Hash[String, Array[String]]
+
+      def self.check: (Array[singleton(Flow)] flows, String folder, ?around: singleton(Flow)?) -> void
+      def self.flows_of: (Array[::Module & Pinky::Module] modules) -> Array[singleton(Flow)]
+      def self.named_flows: () -> Array[singleton(Flow)]
+      def self.home: (::Module named) -> String
+      def self.listed: (Array[String] names) -> String
+
+      def initialize: (Array[singleton(Flow)] flows, ?Array[String]? modules) -> void
+      def first: (?singleton(Flow)? around) -> Circle?
+      def refuse: (String folder) -> bot
+
+      private
+
+      def pinky_module?: (String name) -> bool
+      def circle_of: (String home) -> Array[String]
+      def reached: (String start) -> Array[String]
+      def closing: (Array[String] modules) -> Array[Closing]
+      def next_step: (Array[String] modules, Array[Closing] closing) -> String
+      def unexposed: (singleton(Flow) flow) -> Array[String]
+    end
+  end
+end

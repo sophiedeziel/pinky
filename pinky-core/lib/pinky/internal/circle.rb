@@ -20,19 +20,23 @@ module Pinky
 
       # Every flow that a module defines, private ones too.
       def self.flows_of(modules)
-        modules.flat_map do |mod|
+        found = modules.flat_map do |mod|
           # escape: only a private method of the module knows its private constants.
           names = mod.__send__(:_inside) #: Array[Symbol]
           names.select { |name| mod.const_defined?(name, false) && !mod.autoload?(name, false) }.map { |name| mod.const_get(name, false) }
-        end.grep(Class).select { |found| found < Flow }.uniq
+        end
+        # escape: Steep doesn't narrow a class by the class it inherits from.
+        _ = found.grep(Class).select { |one| one < Flow }.uniq
       end
 
       # The flows that a constant leads to, whatever defined them. A class that a test took out of its module is left out.
       def self.named_flows
-        Flow.subclasses.select do |flow|
+        found = Flow.subclasses.select do |flow|
           name = flow.name
           name && !name.include?("#") && Object.const_defined?(name) && Object.const_get(name).equal?(flow)
         end
+        # escape: Ruby's own signatures give the subclasses of any class as Class.
+        _ = found
       end
 
       def self.home(named) = named.name.to_s.rpartition("::").first
@@ -109,7 +113,9 @@ module Pinky
       def next_step(modules, closing)
         takes = modules.filter_map do |home|
           moved = closing.reject { |one| Circle.home(one.flow) == home }
-          [home, moved] if moved.all? { |one| one.parts.any? { |operation| Circle.home(operation) == home } }
+          # escape: Steep takes a pair for an Array of either.
+          pair = [home, moved] #: [String, Array[Closing]]
+          pair if moved.all? { |one| one.parts.any? { |operation| Circle.home(operation) == home } }
         end
         home, moved = takes.min_by { |each_home, each_moved| [each_moved.size, each_home] }
         unless home && moved

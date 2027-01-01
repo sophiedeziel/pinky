@@ -14,8 +14,7 @@ module Pinky
             @beside = beside
           end
 
-          # The export that the block writes with these specs, as Used. Each copy that one of them, or the export, has of what another spec
-          # says is compared with that one.
+          # The export that the block writes with these specs, as Used.
           def export
             java = Java.find
             reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::LIBRARY)))
@@ -45,9 +44,7 @@ module Pinky
 
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
           def problems(export, reader, listed)
-            # The .cfg that the export writes, and those that are there.
-            configs = ->(name) { name == @name ? Settings.new("#{@name}.cfg", export.cfg) : (@beside.values(name) if @beside.file(name)) }
-            @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules, listed, reader:, configs:).problems(File.dirname(path)) }.fetch(@name)
+            @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules, listed, reader:).problems(File.dirname(path)) }.fetch(@name)
           rescue NoAnswer => e
             said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
@@ -60,10 +57,6 @@ module Pinky
           def refuse(problems)
             theirs = problems.reject { |unit, *| unit == @name }
             lines = (theirs.any? ? theirs : problems).map { |unit, line, problem| "  #{"#{@beside.file(unit)}:#{line}: " unless unit == @name}#{problem}." }.uniq.first(5).join("\n")
-            if problems.all? { |_, _, problem| problem.include?(Connection::Copies::DIFFERENT) }
-              raise NoAnswer.new("#{@name} can't be exported, since a copy of what one spec says, in another one, says something else:\n#{lines}",
-                                 "make the spec and the code say the same, then export again. The export writes each copy from the code.")
-            end
             if theirs.any?
               raise NoAnswer.new("#{@name} can't be connected, since something in the specs that it uses is wrong or in a form that Pinky doesn't know:\n#{lines}",
                                  "correct that there, then run this again. If nobody changed those files, tell Pinky's maintainers.")
