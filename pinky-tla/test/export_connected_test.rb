@@ -66,6 +66,48 @@ class ExportConnectedTest < Minitest::Test
     end
   end
 
+  # Gate reaches Desk two ways: through Mall, which gives it no passes, and through Shop, which gives it Gate's.
+  DIAMOND = GATE.merge(/\z/ => <<~RUBY + GATE.fetch(/\z/).sub("    part Mall::EndVisit\n", "    part Mall::EndVisit\n    part Shop::OpenStall\n"))
+    module Shop
+      extend Pinky::Module
+      exposes :buy
+      exposes :open_stall, to: :flows
+      class StallOpened < Pinky::Event; end
+      class Stall < Pinky::Aggregate
+        evolve { creates(StallOpened) { |_event| new } }
+        machine(:status, refusal: :shut, next: "Pick another one.") { on StallOpened, to: :open }
+      end
+      class OpenStall < Pinky::Operation
+        creates Stall
+        emits StallOpened
+        def decide(_input) = [StallOpened.new]
+      end
+      class Buy < Pinky::Flow
+        part OpenStall
+        part Desk::CloseTill
+        part Passes::UseRide
+      end
+    end
+  RUBY
+
+  # Desk's start of the passes is compared on the way through Shop, though Mall comes first and gives them as empty.
+  def test_a_start_that_one_of_two_ways_gives_as_empty
+    java = real_java
+    gate = exports("Passes::Pass", "Desk::Till", "Mall::Visit", "Shop::Stall", "Gate::Turnstile", changes: DIAMOND)
+
+    assert_equal %w[spec/Mall.tla spec/Passes.tla spec/Shop.tla], gate.uses
+    assert_match(/^Mall == INSTANCE Mall WITH desk_till <- <<>>,$/, gate.tla)
+    assert_match(/^  passes_pass <- <<>>,$/, File.read(path("spec/Mall.tla")))
+    assert_match(/^  passes_pass <- passes_pass,$/, File.read(path("spec/Shop.tla")))
+    reader = TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java)))
+    checked = -> { TLA::Connection.new(reader.read(path("spec/Gate.tla")), @apps.map { |name| Object.const_get(name) }, reader:).check(path("spec")) }
+
+    assert_nil checked.call
+    desk = File.read(path("spec/Desk.tla"))
+    write("spec/Desk.tla", desk.sub("/\\ passes_pass = <<>>", "/\\ passes_pass = (1 :> [rides |-> 1])").tap { |changed| refute_equal desk, changed })
+    assert_no_answer(/Gate\.tla:\d+: Init says something else of passes_pass than the Init of Desk\./) { checked.call }
+  end
+
   def test_a_spec_that_uses_one_which_uses_a_third
     real_java
     export = exports("Passes::Pass", "Desk::Till", "Mall::Visit")

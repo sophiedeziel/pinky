@@ -188,10 +188,11 @@ module Pinky
           end
 
           # The records of another module start as its own spec says. What this module's own start as is for conformance to compare.
-          # Only those that reach it are compared: a spec between them may give it some as empty, since that one has none (#493).
+          # Only those that reach it are compared: a spec between them may give it some as empty, since that one has none (#493). So
+          # a spec that is reached in more than one way is compared on each of them.
           def compare_starts
             here = starts(@whole.root)
-            used.each do |unit, place|
+            every_way.each do |unit, place|
               given = unit.variables.keys.reject { |name| given_as_empty?(name, place) }
               variables = given.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
               theirs = starts(place).reject { |one| @whole.missing(one).any? }
@@ -266,6 +267,21 @@ module Pinky
               end
               found.to_h { |name, place| [@spec.modules.fetch(name), place] }
             end
+          end
+
+          # Every way to each spec that this one uses, directly or not. TLA+ has no circles, so there are few.
+          def every_way
+            # escape: Steep has to be told what an empty list is for.
+            found = [] #: Array[[Spec::Unit, Expansion::Place]]
+            places = [@whole.root]
+            places.each do |place|
+              place.unit.instances.reject { |instance| @links.requirements?(instance.of) }.each do |instance|
+                inner = @whole.inside(instance, place)
+                found << [@spec.modules.fetch(instance.of), inner]
+                places << inner
+              end
+            end
+            found
           end
 
           def named(unit, called)
