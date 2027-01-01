@@ -111,6 +111,10 @@ The issue that asked for this RFC also counted two other costs. Neither comes fr
 
 **Follow up:** None. Building what this RFC decides is its implementation, not a follow up.
 
+**Build issue:** #512. The build also fixes one link the codemod breaks. In `docs/reference/keywords.md`, the table
+links to `#extend-pinkymodule`. The codemod renames the heading to `extend Pinky::BoundedContext`, so that anchor no
+longer exists. The build changes the link to `#extend-pinkyboundedcontext`.
+
 ## Design
 
 ### Example
@@ -350,9 +354,12 @@ The copy shows that the rename works. It isn't the implementation, and the whole
 
 ## Unresolved questions
 
-1. **Is the trap worth the rename,** now that it is known to touch only Pinky's own code and not the apps'? This RFC
-   says yes, because the cost only grows after v0.1.0. Alternative 1 is the other answer.
+None.
 
 ## Discussion
 
-None yet.
+- **Sophie Déziel, the decider, on the question "Is the trap worth the rename?"** (2027-01-01): "yes it is". The
+  question asked whether the rename is worth it, now that it is known to touch only Pinky's own code and not the
+  apps'. It is settled, so "Unresolved questions" says "None."
+- **printfarm** approved at `b0f2ff4`, with one fix: the link `#extend-pinkymodule` in `docs/reference/keywords.md`
+  points nowhere once the codemod renames its heading. **Taken:** the build changes it, as Scope says under #512.
