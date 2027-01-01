@@ -25,7 +25,7 @@ module Pinky
           def places: () -> Array[Expansion::Place]
           def compare: (Expansion::Place place, Spec::Definition copy, Spec::Unit theirs, String name) -> Array[problem]
           def rules: (Expansion::Place place, Spec::Definition copy, Spec::Unit theirs, String kind) -> Array[problem]
-          def record: (Array[Expansion::Node] every, Expansion::Place there) -> Integer
+          def expression: (Symbol form, String value, ?Array[Spec::Expression] parts) -> Spec::Expression
           def as_used: (Spec::Unit unit, Spec::Unit theirs) -> Spec::Instance
           def union: (Array[String] sets) -> Spec::Expression
           def constant: (Spec::Unit unit, Spec::Unit theirs, String name) -> String

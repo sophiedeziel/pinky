@@ -196,6 +196,17 @@ class ExportCirclesTest < Minitest::Test
     write("spec/Passes.tla", passes.sub("\\A pass_id \\in DOMAIN pass : pass[pass_id].rides >= 0", "\\A pass_id \\in {} : pass[pass_id].rides >= 0").tap { |changed| refute_equal passes, changed })
 
     assert_no_answer(/Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass/) { connection("Desk", RICH).check(path("spec")) }
+    # Each rule of Passes is about some of the passes, and Desk's copy says it of every pass, which is stricter.
+    some = passes.gsub("\\A pass_id \\in DOMAIN pass :", "\\A pass_id \\in DOMAIN pass \\ PassIds_elsewhere :")
+    write("spec/Passes.tla", some.tap { |changed| assert_equal 3, changed.scan("PassIds_elsewhere :").size })
+
+    assert_no_answer(%r{spec/Desk\.tla:\d+: Passes_Pass_rules is a copy of the rules that Passes\.tla has for Pass, and Pass_1 is about only some of the records of Pass: write it as \\A pass_id \\in DOMAIN pass : …}) do
+      connection("Desk", RICH).check(path("spec"))
+    end
+    # The same rule, about every pass.
+    write("spec/Passes.tla", passes.sub("\\A pass_id \\in DOMAIN pass : pass[pass_id].rides >= 0", "\\A id \\in DOMAIN pass : pass[id].rides >= 0").tap { |changed| refute_equal passes, changed })
+
+    assert_nil connection("Desk", RICH).check(path("spec"))
     # The rules run with the number that each .cfg puts in the place of a limit.
     write("spec/Passes.tla", passes)
     write("spec/Passes.cfg", File.read(path("spec/Passes.cfg")).sub(/^  Limit_80 = \d+$/, "  Limit_80 = 4"))

@@ -91,31 +91,35 @@ module Pinky
 
           # The other spec has no such definition: each of its rules of the records, such as Pass_1, says it of every record instead, as
           # \A pass_id \in DOMAIN pass : …. The copy has to say what all of those say, in their order, of the record that it is given, with
-          # the same limits. A spec without these records has nothing to compare it with.
+          # the same limits. A rule about some of the records only says less than the copy. A spec without these records has nothing to
+          # compare it with.
           def rules(place, copy, theirs, kind)
-            return [] unless theirs.definitions.any? { |one| one.name == kind }
+            variable = Links.snake(kind)
+            return [] unless theirs.variables.key?(variable)
 
             there = @expansion.inside(as_used(place.unit, theirs), place)
             originals = theirs.definitions.select { |one| one.name.match?(/\A#{kind}_\d+\z/) }.sort_by { |one| one.name.delete_prefix("#{kind}_").to_i }
             said = originals.map { |one| @expansion.of(one.body, there) }
-            every = said.map { |one| @expansion.node(one) }.select { |one| one.form == :all }
+            every = @expansion.of(expression(:operator, "DOMAIN", [expression(:variable, variable)]), there)
+            about = "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind}"
+            some = said.index { |one| @expansion.node(one).form == :all && @expansion.node(one).parts.fetch(0) != every }&.then { |at| originals.fetch(at) }
+            if some
+              id = some.body.then { |body| body.value if body.form == :all } || "#{variable}_id"
+              return [[place.unit.name, copy.line, "#{about}, and #{some.name} is about only some of the records of #{kind}: write it as \\A #{id} \\in DOMAIN #{variable} : …"]]
+            end
+
+            record = @expansion.number(:apply, nil, [@expansion.node(every).parts.fetch(0), @expansion.number(:bound, there.depth, [every])])
             its = @expansion.all_of(said.map { |one| @expansion.node(one).form == :all ? @expansion.node(one).parts.fetch(1) : one })
-            ours = @expansion.of(copy.body, place.with(names: { copy.parameters.fetch(0) => record(every, there) }, depth: place.depth + 1))
+            ours = @expansion.of(copy.body, place.with(names: { copy.parameters.fetch(0) => record }, depth: place.depth + 1))
             if originals.empty? || ours != its
               names = originals.empty? ? "none" : originals.map(&:name).join(", ")
-              return [[place.unit.name, copy.line, "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind} (#{names}), and says something else: make the two the same"]]
+              return [[place.unit.name, copy.line, "#{about} (#{names}), and says something else: make the two the same"]]
             end
 
             originals.flat_map { |one| limits(place, copy, there, one) }.uniq
           end
 
-          # What the rules read as the record of the id that they are about, as pass[pass_id]. Rules that read no record stand for it with nothing.
-          def record(every, there)
-            bound = every.first&.then { |one| @expansion.number(:bound, there.depth, [one.parts.fetch(0)]) }
-            found = every.flat_map { |one| @expansion.all(one.parts.fetch(1)) }
-                         .find { |node| node.parts.size == 2 && node.parts.last == bound && %i[variable missing].include?(@expansion.node(node.parts.fetch(0)).form) }
-            found ? @expansion.number(found.form, found.value, found.parts) : @expansion.number(:absent, "record")
-          end
+          def expression(form, value, parts = []) = Spec::Expression.new(form:, value:, parts:, definitions: [], line: 0)
 
           # The other spec as if this module used it: each name of it has the one that this module has for it, or none. Its OtherKinds are the
           # ids that it has no name for, as Links wants them.
