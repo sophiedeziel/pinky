@@ -175,7 +175,7 @@ class EnsuresTest < Minitest::Test
 
   def test_a_flow_and_what_the_app_does_not_have
     rows = compare("BoardWithPass_ensures__flow", "Fly_ensures__unknown")
-    assert_equal [:open, ["Pinky can't compare the postcondition of a flow yet (#182)"]], rows.fetch("BoardWithPass_ensures").then { |row| [row.status, row.reasons] }
+    assert_equal [:open, ["Pinky compares the postcondition of a flow by real calls only, and none were given"]], rows.fetch("BoardWithPass_ensures").then { |row| [row.status, row.reasons] }
     assert_equal [:not_built, ["no operation and no flow Fly in the app"]], rows.fetch("Fly_ensures").then { |row| [row.status, row.reasons] }
   end
 
@@ -409,12 +409,17 @@ class EnsuresTest < Minitest::Test
     assert_match(/\APinky can't follow it/, compare("Step__grows").fetch("Step").reasons.first)
   end
 
-  # Nothing compares two right steps of one flow together yet (#182), real calls neither.
-  def test_a_flow_that_changes_a_record_in_two_parts_stays_open
+  # Two right steps of one flow can break a rule about a step together. With real calls, each call of the whole flow is one step (#182).
+  # Without them, it stays open.
+  def test_a_flow_that_changes_a_record_in_two_parts_is_one_step
     twice = { "  class BoardWithPass < Pinky::Flow" => "  class BoardTwice < Pinky::Flow\n    part Board\n    part Board, passengers: :others\n  end\n  class BoardWithPass < Pinky::Flow" }
     row = compare("Step__sets", changes: twice, tries: {}).fetch("Step")
+    assert_equal [:searched, []], [row.status, row.reasons]
+    # This search found all its states.
+    assert_equal "every run within these limits: 1 of each kind and a few sample values per field. The search found all its 17 states, and from each one every call of this module was tried", row.notes.first
+    row = compare("Step__sets", changes: twice).fetch("Step")
     assert_equal [:open, nil], [row.status, row.searched]
-    assert_match(/BoardTwice changes a Sailing in two parts/, row.reasons.join)
+    assert_match(/BoardTwice changes a Sailing in two parts, and two right steps can break it together\. Pinky compares that by real calls only, and none were given/, row.reasons.join)
   end
 
   def test_no_call_that_gets_through_is_open

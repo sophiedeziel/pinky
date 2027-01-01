@@ -85,6 +85,16 @@ module Pinky
           @failure ||= NoTranslation.new(reason:, location: app_location, kind:, next_step:, unsteady: unsteady || !here?)
         end
 
+        # Settles how this path ends when it ran for longer than it may, from the thread of its clock (Watch). A real path took
+        # at most 0.17 s in four apps, so the stop is steady: only code that never ends, maybe for a value that no real state
+        # has, meets it (#175).
+        def out_of_time(seconds)
+          @ended_elsewhere = true # So that the code is stopped again where it waits, as after a stop of another thread.
+          @failure ||= NoTranslation.new(reason: "it ran for more than #{seconds} seconds, maybe only for an unknown value",
+                                         next_step: "make it end for every value, also one that no real state has",
+                                         location: app_location(@thread.backtrace_locations.to_a))
+        end
+
         # Whether another thread ended this walk, so that the code may be waiting for an answer that never comes.
         def ended_elsewhere? = @ended_elsewhere
 
@@ -145,8 +155,8 @@ module Pinky
           stop(CHANGING, next_step: PURE)
         end
 
-        def app_location
-          frame = caller_locations.find { |location| OWN_FRAMES.none? { |own| location.path.to_s.start_with?(own) } }
+        def app_location(frames = caller_locations.to_a)
+          frame = frames.find { |location| OWN_FRAMES.none? { |own| location.path.to_s.start_with?(own) } }
           frame ? "#{frame.path}:#{frame.lineno}" : "an unknown place"
         end
       end

@@ -210,7 +210,7 @@ class DiffTest < Minitest::Test
   # The words are on standard error too, as without --json.
   def test_no_answer_is_a_document_too
     [[%w[--json], "pnk diff takes one commit to compare with."], [%w[main --json --json], "pnk diff takes one commit to compare with."],
-     [%w[nope --json], "Git knows no commit nope here."], [%w[main --ratchet --json], "pnk diff --ratchet isn't built yet."]].each do |arguments, words|
+     [%w[nope --json], "Git knows no commit nope here."], [%w[main --ratchet --ratchet --json], "pnk diff takes --ratchet once."]].each do |arguments, words|
       found, err = document(2, *arguments)
       assert_equal words, found["error"]
       refute_nil found["next"]
@@ -292,7 +292,8 @@ class DiffTest < Minitest::Test
     ["HEAD^{/one..two}", "main@{0}^{/one..two}"].each { |base| says(0, /^No contract differs/, base) }
     ["--output=#{@app}/written", "-h", "--all", "", "--"].each { |base| says(2, /\Apnk diff takes one commit to compare with\.$/, base) }
     [[], %w[main main]].each { |arguments| says(2, /\Apnk diff takes one commit/, *arguments) }
-    says(2, /\Apnk diff --ratchet isn't built yet\.$/, "main", "--ratchet")
+    says(2, /\Apnk diff takes --ratchet once\.$/, "main", "--ratchet", "--ratchet")
+    says(2, /\Apnk diff takes one commit/, "--ratchet")
     refute_path_exists "#{@app}/written"
   end
 

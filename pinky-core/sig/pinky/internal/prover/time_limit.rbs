@@ -2,13 +2,30 @@ module Pinky
   module Internal
     module Prover
       class TimeLimit
-        class Interrupted < Interrupt
-          def initialize: () -> void
+        module AfterTheHooks : Exception
           def backtrace: () -> Array[String]?
+        end
+
+        class Interrupted < Interrupt
+          include AfterTheHooks
+
+          def initialize: () -> void
+        end
+
+        class LateStop < Walk::Stopped
+          include AfterTheHooks
+        end
+
+        class Late < Data
+          attr_reader failure: NoTranslation
+          attr_reader frames: Array[[String, Integer]]
+
+          def self.new: (failure: NoTranslation, frames: Array[[String, Integer]]) -> instance
         end
 
         FIRST_PAUSE: Float
         LONGEST_PAUSE: Float
+        GRACE: Integer
         LOCK: Mutex
         NO_ANSWER: Integer
         PINKY: String
@@ -19,20 +36,26 @@ module Pinky
 
         self.@interrupted: bool
         self.@hearing: TimeLimit?
+        self.@stopped: Array[Late]
+
+        def self.stopped: () -> Array[Late]
 
         def self.held: [T] () { () -> T } -> T
+        def self.held_while_stopping: () -> nil
         def self.interrupted?: () -> bool
         def self.interrupt: () -> Thread
         def self.listening: () -> TimeLimit?
         def self.listening=: (TimeLimit? limit) -> TimeLimit?
-        def self.hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
+        def self.hearing: [T] (Array[Watch::Hook] hooks) { (TimeLimit) -> T } -> T
         def self.with_hooks_on: [T] () { () -> T } -> T
         def self.own: [T] () { () -> T } -> T
         def self.own?: () -> bool
 
         def initialize: (Float deadline) -> void
         def run: [T] () { () -> T } -> T?
-        def hearing: [T] (Array[Watch::Hook] hooks) { () -> T } -> T
+        def hearing: [T] (Array[Watch::Hook] hooks) { (TimeLimit) -> T } -> T
+        def stop_walk: () { () -> NoTranslation? } -> bool
+        def held_off: () -> bot
 
         private
 
@@ -46,8 +69,9 @@ module Pinky
         def ended: (Integer pid) -> void
         def here: [T] () { () -> T } -> T
         def out_of_time: (Thread code) -> bot
+        def no_answer: (String what, String next_step, ?Thread code) -> bot
         def stop: () -> void
-        def wait: () { () -> boolish } -> void
+        def wait: (?Float | Integer seconds) { () -> boolish } -> bool
         def now: () -> Float
       end
     end

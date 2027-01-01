@@ -193,10 +193,111 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
+  # The rule of #175. A walk gives the revision a value that no real note has, and the rule never ends for it. No call with a
+  # time limit runs it: the prover follows it into the loop (Assumed.gap), so it is the walk that is stopped.
+  NOTES = <<~'RUBY'
+    require "pinky"
+    module Notes
+      extend Pinky::Module
+      exposes :write
+      class Written < Pinky::Event; end
+      class Note < Pinky::Aggregate
+        field :revision, Integer
+        invariant("the note is numbered") do |n|
+          %s if n.revision.to_s != "1"
+          true
+        rescue %s
+          retry
+        end
+        evolve { creates(Written) { |_| new(revision: 1) } }
+      end
+      class Write < Pinky::Operation
+        creates Note
+        emits Written
+        def decide(_input) = [Written.new]
+      end
+    end
+  RUBY
+
+  # The check of the rule that doesn't end ends too, with no answer: the walk that was stopped may have changed anything.
+  # Its twin that ends is searched.
+  def test_a_rule_that_never_ends_for_an_unknown_value_leaves_no_answer
+    runs = { "loops" => "loop { }", "twin" => "nil" }.transform_values { |code| Thread.new { check_app(format(NOTES, code, "Interrupt")) } }
+
+    runs.each do |kind, running|
+      out, status, = running.value
+
+      refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
+      refute_predicate status, :signaled?, kind
+    end
+    out, status, = runs["loops"].value
+
+    assert_equal 2, status.exitstatus, out
+    assert_match(/^No level in this report can be trusted: the code of "the note is numbered" at app\.rb:\d+ ran for more than 10 seconds in a walk/, out)
+    assert_match(/^Next: make that code end for every value, also one that no real state has\.$/, out)
+    assert_match(/^Notes: 1 rule, 1 searched$/, runs["twin"].value.first)
+  end
+
+  # A walk that only the prover takes sets a global and never ends, and is stopped. In production Zed's rule breaks, but
+  # after the stop its decide reads the global as the walk left it (the review of #474). So the check has no answer, and writes
+  # no contract, also when Bank accepts :searched. The twin, with no stop, finds the break.
+  STOPS = <<~'RUBY'
+    require "pinky"
+    $off = false
+    module Bank
+      extend Pinky::Module
+      exposes :open, :move
+      class Opened < Pinky::Event; end
+      class Moved < Pinky::Event; field :amount, Integer; end
+      class Account < Pinky::Aggregate
+        field :balance, Integer
+        invariant("the balance is never negative"%s) { |a| if a.balance > 1_000_000_000 then %s end; a.balance >= 0 }
+        evolve { creates(Opened) { |_| new(balance: 0) }; on(Moved) { |a, e| a.with(balance: a.balance + e.amount) } }
+      end
+      class Open < Pinky::Operation; creates Account; emits Opened; def decide(_) = [Opened.new]; end
+      class Move < Pinky::Operation; changes Account; emits Moved; def decide(_, _i) = [Moved.new(amount: 0)]; end
+    end
+  RUBY
+
+  # With its cleanup, the stop lands there and $off is put back: the break is found, and stays, beside the lack of an answer.
+  def test_what_a_stopped_walk_left_behind_leaves_no_answer
+    accepted = ", accept: :searched, because: \"only the prover reaches the loop\""
+    runs = {
+      "stopped" => ["", "$off = true; nil while true", 2],
+      "stopped, accepted as searched" => [accepted, "$off = true; nil while true", 2],
+      "stopped, with its cleanup" => ["", "$off = true; begin; nil while true; ensure; $off = false; end", 1],
+      "twin" => ["", "nil", 1],
+      "twin, accepted as searched" => [accepted, "nil", 1]
+    }.transform_values { |accept, body, code| [body, code, Thread.new { check_app(format(STOPS, accept, body) + AFTER) }] }
+
+    runs.each do |kind, (body, code, running)|
+      out, status, contracts = running.value
+
+      assert_equal code, status&.exitstatus, "#{kind}: #{out}"
+      assert_empty contracts, kind
+      assert_equal code == 1, out.include?("A rule breaks"), kind
+      stopped = /^No level in this report can be trusted: the code of "the balance is never negative" at app\.rb:10 /
+      body == "nil" ? refute_match(stopped, out, kind) : assert_match(stopped, out, kind)
+      # Zed was checked after the stop, in a proof of its own.
+      assert_match(/^Zed: 1 rule, 1 checked at runtime only$/, out, kind) unless body == "nil"
+    end
+  end
+
+  # It rescues the stop too, and nothing else can end it in the same process: the check ends, with no answer.
+  def test_a_walk_that_rescues_its_stop_ends_the_check
+    out, status, = check_app(format(NOTES, "loop { }", "Exception"))
+
+    assert_equal 2, status&.exitstatus, out
+    assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 5 seconds after Pinky stopped it/, out)
+    assert_match(/^Next: make that code end for every value/, out)
+  end
+
   # What it wrote and how it ended, or nil when it had to be stopped.
-  def check(code, after = "")
+  def check(code, after = "") = check_app(format(APP, code) + after)
+
+  def check_app(app)
     Dir.mktmpdir("pnk-stopped") do |folder|
-      File.write("#{folder}/app.rb", format(APP, code) + after)
+      File.write("#{folder}/app.rb", app)
       File.write("#{folder}/pinky.yml", "search:\n  steps: 2\n  per_kind: 1\n")
       Open3.popen2e({ "HOME" => folder }, *PNK, chdir: folder) do |input, output, running|
         input.close

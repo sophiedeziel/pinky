@@ -8,7 +8,7 @@ it through Bundler: `bundle exec pnk`.
 | [`pnk new NAME`](#pnk-new-name) | Creates an app with one small module. |
 | [`pnk check [MODULE]`](#pnk-check-module) | Searches and proves the app's rules, says what it found, and writes the app's contracts and signatures. |
 | [`pnk explain [MODULE]`](#pnk-explain-module) | Says what a module does, what it refuses, and how strongly its rules hold. |
-| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. |
+| [`pnk diff BASE`](#pnk-diff-base) | Compares the app's contracts with those of another commit, and says what is breaking or weaker. With [`--ratchet`](#pnk-diff-base---ratchet), fails when something goes backwards without a reason. |
 | [`pnk console`](#pnk-console) | Opens a Ruby prompt with the app loaded, on an empty store. |
 | [`pnk export tla AGGREGATE`](#pnk-export-tla-aggregate) | Writes the first spec of an aggregate, from the code. |
 | [`pnk help`](#pnk-help) | Lists the commands. |
@@ -278,6 +278,26 @@ answer, as below.
 **On a Ruby without `fork`,** such as on Windows or JRuby, the call runs in the check's own process. When its time runs
 out, the check ends at once with exit code 2 and no answer, and names the code that was running.
 
+**The prover's walks get 10 seconds each.** A walk runs the code with values that may be unknown, and no real state may
+have them, so code that ends in production can loop for ever there. A walk that runs for more than 10 seconds is stopped
+([#175](https://github.com/sophiedeziel/pinky/issues/175)). The walk runs in the check's own process, so what the code
+changed before the stop, such as a global, stays there, and the stop can cut the code's own `ensure` short. So the check
+then has no answer: it ends with exit code 2, writes no contract, and names the rule whose walk was stopped. A rule that
+a run broke is still listed.
+
+```text
+No level in this report can be trusted: the code of "the note is numbered" at app/note.rb:9 ran for more than 10 seconds in a walk, maybe only for a value that no real state has, so Pinky stopped it, and what it changed may reach the rest of the check.
+Next: make that code end for every value, also one that no real state has.
+```
+
+Code that rescues the stop, as with `rescue Exception`, and still runs 5 seconds later, ends the check at once, also with
+exit code 2 and no answer:
+
+```text
+No answer: the app's code at app/note.rb:9:in 'block in <class:Note>' ran for more than 5 seconds after Pinky stopped it, in a walk with a value that may be unknown.
+Next: make that code end for every value, also one that no real state has, and don't rescue Exception there.
+```
+
 ### A file read while the check runs
 
 The app's code may load a file while it runs, by `require`, `autoload` or `load`. Such a file can change anything that
@@ -440,6 +460,59 @@ Next: make sure that every caller can take what is breaking. Say why in the pull
 **Decided in:** [RFC 0008](../../rfc/0008-public-surface.md), [RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md),
 [RFC 0022](../../rfc/0022-what-a-contract-file-holds.md), [RFC 0024](../../rfc/0024-when-a-new-order-of-parts-breaks.md)
 
+### `pnk diff BASE --ratchet`
+
+Fails when something goes backwards and `pinky.yml` doesn't allow it. Backwards is what `pnk diff` calls a weakening: a
+rule is gone or has a new sentence, a rule's level is lower, the search covers less, or it no longer tries a value that
+is still allowed. A person allows one with an entry under [`ratchet:`](settings.md#ratchet), with a reason, in a change
+of its own. Run it after `pnk check`, and before the change lands:
+
+```sh
+bundle exec pnk check && bundle exec pnk diff origin/main --ratchet
+```
+
+**Example:** the limit of `use_rides` went from `max: 10` to `max: 20`, so the search tries 19 and 20, and no longer 9
+and 10:
+
+```text
+weakening  Passes: use_rides: the search no longer tries 9, 10 for the input rides, which its limits allow
+  This may leave 1 rule weaker: "a pass never has fewer than zero rides left" of Passes::Pass.
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+  Next: if this is meant, a change of its own adds this under ratchet: Passes: in pinky.yml, and a person approves it: tried_values: [{ input: use_rides.rides, lose: [9, 10], because: "…" }]. Else change the code back.
+```
+
+With that entry merged first, the same line says `Allowed by pinky.yml, at line 4: …`, and the exit code is 0.
+
+**It also fails,** with a line under "The ratchet" and its own `Next:`, when:
+
+- **a change touches both sides:** what is checked (`pinky.yml`, `spec/`, `Gemfile`, `Gemfile.lock`, `Rakefile`, `bin/`,
+  `.github/`, and the paths under [`defining:`](settings.md#defining)) and the code (every other file). `contracts/`,
+  `sig/pinky/` and Markdown files may be on either side. The files under `defining:` are read from `BASE`;
+- **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
+- **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
+  tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
+- **an entry is used a second time:** while it is in `pinky.yml`, a change that brings its rule back, raises the level or
+  the bound again, or tries a lost value again.
+
+**It doesn't judge a breaking change.** Breaking changes are listed first, and the verdict says how many there are. To
+have them fail too, run `pnk diff BASE` without `--ratchet`.
+
+**It says more, and fails nothing,** for a defining change, with who approves it, and for an entry whose work is done:
+delete it, in a change of its own.
+
+**A constant, a field, a move or an event** that changed is shown, and never judged.
+
+| Exit code | When |
+|---|---|
+| 0 | Nothing goes backwards without an entry, and none of the cases above |
+| 1 | Something does, or one of the cases above |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, or a `BASE` with commits that yours doesn't have. Merge it first |
+
+**Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
+`accept:`, `keep:` under `tried_values:`, and `pnk check` saying that an entry's work is done.
+
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
+
 ## `--json`
 
 `pnk check`, `pnk explain` and `pnk diff` take `--json`, before or after their argument. Each then prints one JSON document
@@ -503,6 +576,7 @@ on one line, and nothing else on standard output. The exit code is the same as w
 | | `moved_on` | `null`, unless `BASE` has commits that yours doesn't have. It then has the last commit that both have (`shared`, or `null` for none), a message and a next step |
 | | `changes` | Each change, in the order of the report. `related` has every rule that it may leave weaker, and not only three |
 | | `not_shown`, `compares` | What a comparison can't see, and what it compares. Show both beside a verdict |
+| | `ratchet` | `null` without `--ratchet`. Else its `findings`, each with its `kind` (`refused`, `done` or `defining`), `where`, `message` and `next`. A weakening then also has `backwards`, `allowed_by` (the entry's `line`, `entry` and `because`, or `null`) and `ratchet_next` |
 
 - **`level` is `null` when the check has no answer.** How strongly a rule holds isn't known then, which
   isn't the same as checked at runtime only.
@@ -775,7 +849,7 @@ Next: correct it, then run this again.
 | Code | Meaning |
 |---|---|
 | 0 | The command did what you asked. |
-| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker. `pnk spec` found a broken rule, or an action that never ran. |
+| 1 | `pnk check` found a problem, or signatures that were out of date. `pnk diff` found a change that is breaking or weaker, or with `--ratchet`, something that goes backwards. `pnk spec` found a broken rule, or an action that never ran. |
 | 2 | There is no answer: a wrong argument, an app that doesn't load, or a check that can't be trusted. |
 
 - **Failures go to standard error,** and end with a `Next:` line that says what to do. The wording may change in any
