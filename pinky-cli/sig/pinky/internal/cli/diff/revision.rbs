@@ -16,6 +16,9 @@ module Pinky
           def initialize: (String folder, String base) -> void
           def to_s: () -> String
           def texts: (String inside) -> Hash[String, String?]
+          def text: (String path) -> String?
+          def changed: () -> Array[String]
+          def uncommitted: (String inside) -> Array[String]
           def links: (String inside) -> Array[String]
           def left_out: (String inside) -> Array[String]
           def shared: () -> (String | false | nil)

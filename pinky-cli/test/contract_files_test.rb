@@ -187,8 +187,13 @@ class ContractFilesTest < Minitest::Test
     check(0)
     change(USE, "max: 9", "max: 5")
     check(0)
-    rides = Contract.read(read(FILE), "Passes").calls.find { |call| call.name == "use_rides" }.inputs.find { |input| input.name == "rides" }
-    assert_equal [5, [8, 9]], [rides.max, rides.not_allowed]
+    rides = -> { Contract.read(read(FILE), "Passes").calls.find { |call| call.name == "use_rides" }.inputs.find { |input| input.name == "rides" } }
+    assert_equal [5, [8, 9]], [rides.call.max, rides.call.not_allowed]
+
+    # Until a lose: in pinky.yml lets one go, and only that one.
+    write("pinky.yml", "ratchet:\n  Passes:\n    tried_values:\n      - { input: use_rides.rides, lose: [9], because: \"no group is that large\" }\n")
+    check(0)
+    assert_equal [8], rides.call.not_allowed
   end
 
   # A search that stopped is never recorded as one that finished (RFC 0012).

@@ -7,6 +7,7 @@ module Pinky
           WRITTEN: String
 
           @compared: Compared
+          @ratchet: Ratchet::Judged?
 
           def initialize: (Compared compared) -> void
           def to_s: () -> String
@@ -20,7 +21,11 @@ module Pinky
           def moved_on: () -> String?
           def sorted: () -> Array[Array[Contract::Comparison::Change]]
           def sections: () -> Array[String]
+          def judged: (Contract::Comparison::Change change) -> Document::document
           def lines: (Array[Contract::Comparison::Change] changes) -> Array[String]
+          def ratcheted: (Contract::Comparison::Change change) -> Array[String]
+          def ratchet: () -> String?
+          def ratchet_verdict: (Ratchet::Judged judged) -> String
           def rules: (Array[Contract::Comparison::Related] related, Integer changes) -> String
           def verdict: () -> String
           def list: (Array[String] names) -> String

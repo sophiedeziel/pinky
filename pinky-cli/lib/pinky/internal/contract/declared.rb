@@ -13,12 +13,14 @@ module Pinky
         Written = Data.define(:on, :kind, :rule)
         private_constant :VALUES, :NUMBERS, :Written
 
-        # `before` is the module's contract from the file there is, or nil, and `folder` the app's.
-        def initialize(mod, check, before, folder: Dir.pwd)
+        # `before` is the module's contract from the file there is, or nil, and `folder` the app's. `lose` are the values that
+        # the file may forget, by the call and the input.
+        def initialize(mod, check, before, folder: Dir.pwd, lose: nil)
           @module = mod
           @check = check
           @written_out = WrittenOut.new(folder)
           @remembered = (before&.calls || []).to_h { |call| [call.name, call.inputs] }
+          @lose = lose || nothing
         end
 
         def contract
@@ -29,6 +31,8 @@ module Pinky
         end
 
         private
+
+        def nothing = {}
 
         # The module's classes under `base`, by name, so that the order files were loaded in doesn't matter. Another name
         # for a class adds nothing.
@@ -217,7 +221,8 @@ module Pinky
         def kinds(called) = @check.search.coverage.tried.key?(called) ? @check.search.coverage.kinds.map(&:to_s) : []
 
         # The inputs with what the search tried for each, and what it remembers: a value that was tried once and that the
-        # limits no longer allow stays, so that it is missed if they allow it again (RFC 0016, "The ratchet").
+        # limits no longer allow stays, so that it is missed if they allow it again, until a `lose:` drops it (RFC 0016, "The
+        # ratchet").
         def inputs(name, called, fields)
           tried = @check.search.coverage.tried[called]
           fields.map do |field|
@@ -226,7 +231,7 @@ module Pinky
             values = (tried&.fetch(field.name) || []).map { |value| value.is_a?(Integer) ? value : value.to_s }
             known = @remembered.fetch(name, []).find { |input| input.name == field.name.name && input.type == field.type.to_s }
             # Only an Integer field has limits.
-            kept = ([*known&.tried, *known&.not_allowed] - values).select { |value| field.problem(value) }
+            kept = ([*known&.tried, *known&.not_allowed] - values - @lose.fetch([name, field.name.name.to_s], [])).select { |value| field.problem(value) }
             field(field).with(tried: values, not_allowed: (kept.grep(Integer).uniq.sort if kept.any?),
                               given: (@check.search.bounds.tries(field).size if in_part(called)))
           end

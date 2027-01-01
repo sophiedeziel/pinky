@@ -36,6 +36,26 @@ module Pinky
             listed(inside).select { |mode, _, path| FILES.include?(mode) && path.end_with?(".json") }.to_h { |_, object, path| [path, ask("cat-file", "blob", object)] }
           end
 
+          # The text of one file of the app in it, or nil when it has no such plain file.
+          def text(path)
+            found = listed(path).find { |mode, _, at| at == path && FILES.include?(mode) }
+            ask("cat-file", "blob", found[1]).force_encoding(Encoding::UTF_8) if found
+          end
+
+          # The files of the app that differ from it, committed or not, and the new ones that Git doesn't ignore, by their paths
+          # from the app. A file that was renamed is there by both names.
+          def changed
+            differ = ask("diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "--relative", @commit, "--", ".").split("\0")
+            (differ + ask("ls-files", "--others", "--exclude-standard", "-z", "--", ".").split("\0")).uniq.sort
+          end
+
+          # The .json files of this folder that the current commit doesn't have as they are in the folder: changed, removed,
+          # or not added, ignored or not.
+          def uncommitted(inside)
+            differ = ask("diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "--relative", "HEAD", "--", inside).split("\0")
+            (differ + ask("ls-files", "--others", "-z", "--", inside).split("\0")).select { |path| path.end_with?(".json") }.uniq.sort
+          end
+
           # What is no file in it: a link, whose target isn't in the listing, or another repository. One in place of the folder
           # is listed by the folder's own path.
           def links(inside) = listed(inside).filter_map { |mode, _, path| path unless FILES.include?(mode) }
