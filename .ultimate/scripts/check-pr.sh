@@ -14,7 +14,8 @@
 # the PR's, and compares their contracts with pnk diff (RFC 0009). A PR that changes a library and an existing example fails
 # at once: the example goes in a PR of its own (RFC 0005).
 # A failure is never erased (RFC 0005): every result is kept in ~/.local/share/pinky-check-pr/runs.tsv, and a later run of
-# the same head names the earlier failures, on its RESULT line too.
+# the same head names the earlier failures, just above its RESULT line.
+# A fix that lowers a wrong level (RFC 0018) names each weaker line in examples/WEAKER: see check-examples.rb.
 # The last line always starts with "RESULT PASS" or "RESULT FAIL: <why>". Read it, and the exit code, before saying anything.
 # Read the PR's diff before running it. Prints the result; post it on the PR before merging.
 set -euo pipefail
@@ -97,7 +98,7 @@ done
 if [ -z "$quick" ]; then
   work="$dir/examples-run"; mkdir "$work"
   from=$SECONDS
-  if PINKY_SANDBOX="$profile" ruby "$(dirname "$self")/check-examples.rb" "$dir" "$base" "$work" > "$dir/check-examples.log" 2>&1; then result=0; else result=$?; code=1; fi
+  if PINKY_SANDBOX="$profile" PINKY_GH="$HOME/.ultimate/bin/gh-as ${PINKY_BOT:-maintainer}" ruby "$(dirname "$self")/check-examples.rb" "$dir" "$base" "$work" > "$dir/check-examples.log" 2>&1; then result=0; else result=$?; code=1; fi
   cat "$dir/check-examples.log"
   echo "The examples took $((SECONDS - from)) s."
   echo
@@ -111,9 +112,12 @@ if [ "$earlier" -gt 0 ]; then
   echo "Next: explain each on the PR before the merge. A check that fails now and then may have found a real race."
 fi
 echo "PR #$n at $head, merged with main at $base: $summary (sandboxed, no network${local_dir:+; head taken from $local_dir}). Logs: $dir/check-*.log"
+# What the PR lowers on purpose, and the earlier failures, stand just above the verdict, where whoever merges reads them.
+# The verdict itself stays a plain line, which merge scripts compare whole.
+if [ -z "$quick" ]; then grep -E '^(Weaker on purpose, accepted|.*accepted in examples/WEAKER)' "$dir/check-examples.log" || true; fi
+if [ "$earlier" -gt 0 ]; then echo "This head failed $earlier earlier $([ "$earlier" -eq 1 ] && echo time || echo times): listed above."; fi
 done=1
 if [ $code -eq 0 ]; then verdict="RESULT ${quick:+QUICK }PASS"; else verdict="RESULT FAIL: $summary"; fi
 record "$verdict"
-if [ "$earlier" -gt 0 ]; then verdict="$verdict (and $earlier earlier failed $([ "$earlier" -eq 1 ] && echo run || echo runs) of this head, listed above)"; fi
 echo "$verdict"
 exit $code

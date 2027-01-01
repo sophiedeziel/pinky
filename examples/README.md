@@ -21,5 +21,20 @@ runs it once, with the pull request's libraries.
 changes. For example: `Lists: search: steps: went from 5 to 4`. The RFC must be accepted, and on `main`, before the
 pull request's check.
 
+**A fix that lowers a level that was wrong** (RFC 0018) needs no RFC. Its pull request names each weaker line in
+`examples/WEAKER`, one per line: the example, the bug issue it fixes, then the line as `pnk diff` prints it, without
+the kind:
+
+```text
+getting-started #123 Lists: the invariant "a list never has more tasks than its limit" was proved, and is now ...
+```
+
+- The check accepts a line only when the issue exists and has the label `bug`. It accepts a weakening only, never a
+  breaking change.
+- Only the lines that the pull request adds count. A line that is already on `main` accepts nothing, so the file may stay.
+- A line that matches no weakening fails the check, as does a line whose issue isn't a bug.
+- The check prints the accepted lines just above its RESULT line. Whoever merges reads them, and the tests that show
+  why each old level was wrong.
+
 **Run one yourself:** in its folder, `bundle install`, then `bundle exec pnk check`, then `bundle exec rake test`. Don't
 commit what these write (`Gemfile.lock`, `contracts/`, `sig/pinky/`): each check makes them again.

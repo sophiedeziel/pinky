@@ -30,6 +30,9 @@ class CheckExamplesTest < Minitest::Test
     None.
   MARKDOWN
 
+  # The four weaker lines that 4 steps in place of 5 give the getting-started example.
+  WEAKER = %w[Lists Passes].flat_map { |name| ["#{name}: search: steps: went from 5 to 4", "#{name}: search: steps covered went from 5 to 4"] }.freeze
+
   def setup
     @dir = File.realpath(Dir.mktmpdir("pinky-check-examples-"))
     @repo = File.join(@dir, "repo")
@@ -41,6 +44,13 @@ class CheckExamplesTest < Minitest::Test
     commit "main"
     @base = git("rev-parse", "HEAD").strip
     git "checkout", "-q", "-b", "pr"
+    # Stands for gh as the bot: #7 is a bug, #8 an issue with another label, and no other issue exists.
+    @gh = File.join(@dir, "gh")
+    File.write(@gh, <<~SH)
+      #!/bin/sh
+      case "$3" in 7) echo bug; echo prover;; 8) echo enhancement;; *) echo "no issue $3" >&2; exit 1;; esac
+    SH
+    File.chmod(0o755, @gh)
   end
 
   def teardown = FileUtils.rm_rf(@dir)
@@ -151,7 +161,94 @@ class CheckExamplesTest < Minitest::Test
     assert_match(/^Examples: passed, 1 compared with main, 1 new\.$/, said)
   end
 
+  def test_a_fix_names_what_it_lowers_with_its_bug
+    weaker WEAKER.map { |line| "getting-started #7 #{line}" }
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    assert passed, said
+    assert_includes said, "getting-started: weakening  Passes: search: steps covered went from 5 to 4 (accepted in examples/WEAKER, as the fix of bug #7)"
+    assert_match(/^Weaker on purpose, accepted: 4 lines, for #7\.\nExamples: passed, 1 compared with main\.$/, said)
+  end
+
+  def test_an_issue_that_isnt_a_bug_accepts_nothing
+    weaker WEAKER.map { |line| "getting-started #8 #{line}" }
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "examples/WEAKER: FAILED: #8 isn't an issue labelled bug."
+    assert_includes said, "(no accepted RFC lists it)"
+  end
+
+  def test_an_issue_that_doesnt_exist_accepts_nothing
+    weaker WEAKER.map { |line| "getting-started #9 #{line}" }
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "examples/WEAKER: FAILED: #9 isn't an issue labelled bug."
+  end
+
+  def test_a_line_that_matches_no_weakening_fails
+    weaker [*WEAKER, "Lists: search: values: went from 3 to 2"].map { |line| "getting-started #7 #{line}" }
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, 'examples/WEAKER: FAILED: no weakening of getting-started is "Lists: search: values: went from 3 to 2".'
+    assert_match(/^Examples: failed, examples\/WEAKER\.$/, said)
+  end
+
+  def test_a_line_for_another_example_accepts_nothing
+    weaker WEAKER.map { |line| "concert-tickets #7 #{line}" }
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    refute passed, said
+    assert_match(/^Examples: failed, getting-started, examples\/WEAKER\.$/, said)
+  end
+
+  # A new refusal code is breaking, and examples/WEAKER is for weaker levels only: those lines match nothing it accepts.
+  def test_a_breaking_change_is_never_accepted_as_weaker
+    change "pinky-cli/lib/pinky/internal/contract/declared.rb", ':creates ? [] : ["not_found"]), *codes(operation)])', ':creates ? [] : ["not_found"]), *codes(operation), "surprise"])'
+    said, = check
+    breaking = said.scan(/^getting-started: breaking  (.+) \(no accepted RFC lists it\)$/).flatten
+    refute_empty breaking, said
+    weaker breaking.map { |line| "getting-started #7 #{line}" }
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "getting-started: breaking  #{breaking.first} (no accepted RFC lists it)"
+    assert_includes said, "examples/WEAKER: FAILED: no weakening of getting-started is #{breaking.first.inspect}."
+  end
+
+  def test_the_lines_on_main_accept_nothing
+    git "checkout", "-q", "main"
+    weaker WEAKER.map { |line| "getting-started #7 #{line}" }
+    @base = git("rev-parse", "HEAD").strip
+    git "checkout", "-q", "pr"
+    git "merge", "-q", "main"
+    change SEARCH, *STEPS
+
+    said, passed = check
+
+    refute passed, said
+    assert_includes said, "getting-started: weakening  Lists: search: steps: went from 5 to 4 (no accepted RFC lists it)"
+  end
+
   private
+
+  def weaker(lines)
+    File.write(File.join(@repo, "examples", "WEAKER"), lines.map { |line| "#{line}\n" }.join)
+    commit "examples/WEAKER"
+  end
 
   def git(*args)
     out, status = Open3.capture2e("git", "-C", @repo, "-c", "user.name=test", "-c", "user.email=test@localhost", *args)
@@ -177,9 +274,10 @@ class CheckExamplesTest < Minitest::Test
   # Runs the script outside this test's Bundler, as check-pr.sh does. Returns what it said, and whether it passed.
   def check
     work = File.join(@dir, "work")
+    FileUtils.rm_rf(work)
     FileUtils.mkdir_p(work)
     env = ENV.keys.grep(/\A(BUNDLE|BUNDLER|RUBY|GEM)/).to_h { |key| [key, nil] }
-    env["PINKY_SANDBOX"] = SANDBOX
+    env.merge!("PINKY_SANDBOX" => SANDBOX, "PINKY_GH" => @gh)
     said, status = Open3.capture2e(env, RbConfig.ruby, SCRIPT, @repo, @base, work)
     [said, status.success?]
   end

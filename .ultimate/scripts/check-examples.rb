@@ -10,6 +10,11 @@
 # Each run of the PR's libraries must load them from the PR's folder: a file of Pinky from anywhere else fails it.
 # Every command runs in the sandbox that PINKY_SANDBOX names, with no network. bundle install takes the gems that check-pr.sh
 # installed already (--local). An empty PINKY_SANDBOX means the sandbox that this script already runs in, as in plant.sh.
+# A fix that lowers a wrong level (RFC 0018) names each weaker line in examples/WEAKER instead, one per line:
+#   getting-started #123 Lists: the invariant "a list never has more tasks than its limit" was proved, and is now ...
+# the example, the bug issue it fixes, and the line as pnk diff prints it, without the kind. Only the lines that the PR adds
+# count, so a line on main permits nothing. Each must be a weakening of that example, and its issue must exist with the
+# label bug (PINKY_GH, as the bot). A line that matches no weakening fails, as does one whose issue isn't a bug.
 # It reads no app's repository: only this clone. The last line starts with "Examples: passed" or "Examples: failed".
 require "fileutils"
 require "json"
@@ -82,7 +87,30 @@ def listed(change)
   LISTED.find { |_, text| text.include?(line) }&.first
 end
 
+# The lines that the PR adds to examples/WEAKER, each with the issue it names. A line it can't read fails.
+GH = ENV.fetch("PINKY_GH", "#{Dir.home}/.ultimate/bin/gh-as maintainer").split
+def bug?(number)
+  labels = IO.popen([*GH, "issue", "view", number, "--repo", "sophiedeziel/pinky", "--json", "labels", "--jq", ".labels[].name"], err: File::NULL, &:read)
+  $?.success? && labels.split("\n").include?("bug")
+end
+added = git("diff", "--no-color", "--no-ext-diff", "-U0", BASE, "HEAD", "--", "examples/WEAKER").lines.grep(/^\+(?!\+\+ )/).map { |line| line[1..].chomp }
 failed = []
+refuse = lambda do |why|
+  failed << "examples/WEAKER"
+  puts "examples/WEAKER: FAILED: #{why}"
+end
+weaker_on_purpose = added.reject { |line| line.strip.empty? || line.start_with?("#") }.filter_map do |line|
+  example, number, said = line.match(/\A(\S+) #(\d+) (.+)\z/)&.captures
+  next refuse.("can't read #{line.inspect}. Next: write the example, #issue, then the line.") unless said
+  next refuse.("##{number} isn't an issue labelled bug. Next: name the bug that the fix corrects, or write an RFC.") unless bug?(number)
+
+  { example:, number:, line: said.split.join(" "), used: false }
+end
+# Only a weakening: a breaking change always needs an RFC.
+accepted = lambda do |name, change|
+  line = "#{change["where"]}: #{change["message"]}".split.join(" ")
+  weaker_on_purpose.find { |one| one[:example] == name && one[:line] == line } if change.fetch("kind") == "weakening"
+end
 timings = []
 (ours + theirs).each do |name|
   log = ->(step) { File.join(WORK, "#{name}-#{step}.log") }
@@ -135,9 +163,11 @@ timings = []
   next fail.("pnk diff exited #{code}, and #{json} with --json", "diff") unless document && [0, 1].include?(code) && code == json
 
   weaker = document.fetch("changes").select { |change| %w[breaking weakening].include?(change.fetch("kind")) }
-  unlisted = weaker.reject { |change| listed(change) }
+  unlisted = weaker.reject { |change| listed(change) || accepted.(name, change) }
   weaker.each do |change|
-    said.("#{change["kind"]}  #{change["where"]}: #{change["message"]} (#{listed(change)&.then { "listed in rfc/#{_1}" } || "no accepted RFC lists it"})")
+    fix = accepted.(name, change)&.tap { |one| one[:used] = true }
+    why = listed(change)&.then { "listed in rfc/#{_1}" } || fix&.then { "accepted in examples/WEAKER, as the fix of bug ##{_1[:number]}" } || "no accepted RFC lists it"
+    said.("#{change["kind"]}  #{change["where"]}: #{change["message"]} (#{why})")
   end
   others = document.fetch("changes").size - weaker.size
   summary = "#{weaker.size} breaking or weaker, #{others} other #{others == 1 ? "change" : "changes"}"
@@ -146,11 +176,16 @@ timings = []
   said.("pnk check passed in #{took} s and rake test in #{tests} s, with the PR's libraries, which it loaded. pnk diff with main's contracts: #{summary}.")
 end
 
+weaker_on_purpose.reject { |one| one[:used] }.each do |one|
+  refuse.("no weakening of #{one[:example]} is #{one[:line].inspect}. Next: copy the line from pnk diff, or remove it.")
+end
 puts "Time of pnk check: #{timings.join(", ")}." if timings.any?
 if failed.empty?
+  used = weaker_on_purpose.select { |one| one[:used] }
+  puts "Weaker on purpose, accepted: #{used.size} #{used.size == 1 ? "line" : "lines"}, for #{used.map { "##{_1[:number]}" }.uniq.join(", ")}." if used.any?
   puts "Examples: passed, #{ours.size} compared with main#{", #{theirs.size} new" if theirs.any?}."
 else
   puts "Next: read the log of each, and fix the PR. A breaking or weaker change needs an accepted RFC that lists it, or a change back."
-  puts "Examples: failed, #{failed.join(", ")}."
+  puts "Examples: failed, #{failed.uniq.join(", ")}."
   exit 1
 end
