@@ -99,10 +99,9 @@ module Pinky
             originals = theirs.definitions.select { |one| one.name.match?(/\A#{kind}_\d+\z/) }.sort_by { |one| one.name.delete_prefix("#{kind}_").to_i }
             said = originals.map { |one| @expansion.of(one.body, there) }
             every = said.map { |one| @expansion.node(one) }.select { |one| one.form == :all }
-            sets = every.map { |one| one.parts.fetch(0) }.uniq
             its = @expansion.all_of(said.map { |one| @expansion.node(one).form == :all ? @expansion.node(one).parts.fetch(1) : one })
             ours = @expansion.of(copy.body, place.with(names: { copy.parameters.fetch(0) => record(every, there) }, depth: place.depth + 1))
-            if originals.empty? || sets.size > 1 || ours != its
+            if originals.empty? || ours != its
               names = originals.empty? ? "none" : originals.map(&:name).join(", ")
               return [[place.unit.name, copy.line, "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind} (#{names}), and says something else: make the two the same"]]
             end
