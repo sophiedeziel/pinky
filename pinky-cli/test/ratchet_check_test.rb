@@ -152,6 +152,10 @@ class RatchetCheckTest < Minitest::Test
     assert_match(/^defining  the change: it is a defining change: pinky\.yml$/, step("keep 8 and 9") {})
     assert_match(/^Nothing goes backwards/, step("a wider limit") { change(USE, "max: 9", "max: 20") })
     assert_equal [1, 2, 8, 9, 19, 20], rides.tried
+
+    # A kept value that the limits don't allow isn't given: a call with it would be refused before any guard.
+    step("a narrower limit") { change(USE, "max: 20", "max: 8") }
+    assert_equal [[1, 2, 7, 8], [9, 19, 20]], [rides.tried, rides.not_allowed]
   end
 
   # RFC 0023: a kept value counts as tried only when a chosen input has it. Of the 6 inputs once the limit is 20, the search
