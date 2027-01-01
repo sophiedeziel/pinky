@@ -60,7 +60,11 @@ module Pinky
           allowed.check
           connection = Connection.new(read, @modules, listed(read, folder), reader: @reader)
           connection.check(folder)
-          judge(spec, config, read, allowed, files, apart(read, connection))
+          begin
+            judge(spec, config, read, allowed, files, apart(read, connection))
+          rescue TLC::OutOfTime => e
+            raise out_of_time(spec, config, read, settings, allowed, e)
+          end
         end
 
         private
@@ -107,6 +111,8 @@ module Pinky
             File.write(config_file, settings)
             begin
               yield module_file, config_file
+            rescue TLC::OutOfTime
+              raise
             rescue NoAnswer => e
               found = assumed(spec, config, checks, e) and raise found
               problem, next_step = e.message.gsub(module_file, spec).gsub("#{scratch}/", "#{File.dirname(spec)}/").split("\nNext: ", 2)
@@ -114,6 +120,59 @@ module Pinky
               raise NoAnswer.new("#{problem}#{ours}", next_step.to_s.delete_suffix("."))
             end
           end
+        end
+
+        # TLC ran out of time: how far it got, which actions made the most moves, and which values to lower first (#498). A busy machine
+        # gives TLC less of its time, so this says how much it got.
+        def out_of_time(spec, config, read, settings, allowed, stopped)
+          runs = Runs.new(read)
+          lines = ["#{spec}: TLC was stopped after #{stopped.timeout} s, before it had an answer. It got #{stopped.processor.round} s of processor time in those #{stopped.timeout} s."]
+          lines << "Other programs had the rest of the processor, so TLC got less done than it could." if stopped.processor * 2 < stopped.timeout
+          bound = allowed.bound
+          if (progress = stopped.progress)
+            of = " of the #{bound} that #{allowed.constraint} allows" if bound
+            lines << "At its last count, it had reached step #{progress.step}#{of}, with #{Search::Result.grouped(progress.states)} states found, and #{Search::Result.grouped(progress.left)} " \
+                     "whose moves it hadn't tried yet."
+          end
+          moves = runs.moves(stopped.messages)
+          most = busiest(moves)
+          lines << "The actions that made the most moves: #{most.map { |name, share| "#{name} (#{share}%)" }.join(", ")}." if most.any?
+          NoAnswer.new(lines.join("\n"), out_of_time_next(spec, config, read, settings, allowed, weighed(runs, most)))
+        end
+
+        # How much fewer values of each constant would save: how many \E take their values from it in each action, by the action's share
+        # of the moves. Without a coverage yet, each action counts the same.
+        def weighed(runs, most)
+          scores = Hash.new(0) #: Hash[String, Integer] # escape: Steep has to be told what the counts are of.
+          weights = most.any? ? most : runs.actions.map { |name| [name, 1] } #: Array[[String, Integer]] # escape: Steep reads a list of lists.
+          weights.each do |name, share|
+            runs.constants([name]).each { |constant, count| scores[constant] += count * share }
+          end
+          scores
+        end
+
+        # The actions with the most moves, with their share in percent: the first, and up to two more that made a tenth of them or more.
+        def busiest(moves)
+          all = moves.values.sum
+          return [] unless all.positive?
+
+          moves.sort_by { |name, count| [-count, name] }.first(3).each_with_index.filter_map do |(name, count), at|
+            [name, (100.0 * count / all).round] if at.zero? || count * 10 >= all
+          end
+        end
+
+        # Fewer values first, for the constants that would save the most moves, and fewer steps last.
+        def out_of_time_next(spec, config, read, settings, allowed, counts)
+          sets = settings.given.each_value.select { |given| !given.arrow && given.of.nil? && given.value.is_a?(Array) && given.value.size > 1 && counts[given.name].positive? }
+          lower = sets.sort_by { |given| [-counts[given.name], -given.value.size, given.line] }.first(3).map { |given| "#{given.name} (#{config}:#{given.line})" }
+          values = "give fewer values to #{lower.size > 1 ? "#{lower.take(lower.size - 1).join(", ")} or #{lower.last}" : lower.first}" if lower.any?
+          constraint = allowed.constraint
+          line = read.root.definitions.find { |one| one.name == constraint }&.line
+          steps = "lower the bound on steps in #{constraint} (#{spec}:#{line})" if constraint && line
+          said = [values, steps].compact
+          return "give TLC fewer values to try in #{config}. Then run pnk spec again." if said.empty?
+
+          "#{said.join(", or ")}. Then run pnk spec again."
         end
 
         # A false ASSUME of a spec that this one uses, by its own place.

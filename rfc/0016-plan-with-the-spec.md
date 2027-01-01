@@ -15,6 +15,7 @@
   #193) · amended 2026-12-29 by RFC 0022 (a constant's value is recorded only when the code writes it out) ·
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
   corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
+  amended 2026-12-31 by RFC 0030 (fairness is only about a step that `Next` has, and a rule assumes nothing) ·
   amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change) ·
   amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name exports every module)
 
@@ -439,7 +440,7 @@ TLA+ can say far more than a Pinky module can do. Pinky reads this much:
 with a range or a listed set, records, `DOMAIN`, `\`, `SUBSET`, `\cup`, `\cap`, `\subseteq`, `\notin`, `@@` and `:>`,
 functions such as `[ids -> …]`, `EXCEPT` and `@`, `UNCHANGED`, texts compared with `=`, `Len`, `Blank`, `Sum`, `Count`,
 `TRUE`, `FALSE` and `<<>>`, and definitions made of these. Around them: `EXTENDS`, `CONSTANTS`, `VARIABLES`, `ASSUME`,
-`INSTANCE … WITH`, and for rules, `[][…]_vars`, `<>` and fairness. A set of yes-or-no values, such as the materials that
+`INSTANCE … WITH`, and for rules, `[][…]_vars`, `<>`, `[]<>`, `<>[]`, `~>` and fairness (RFC 0030). A set of yes-or-no values, such as the materials that
 a printer takes, is written as a number, and read with `\div` and `%`.
 
 **`\div` and `%` need a divisor above 0.** With one below 0, Ruby answers and TLC stops: `5 % -2` is -1 in Ruby, and an
@@ -932,7 +933,12 @@ narrower one hides mistakes. Say that `Deposit` adds 1 or 2, and that a requirem
 `Init` and `Next`, TLC finds it broken. With a `Spec` made of `Next /\ balance' <= 1`, it finds nothing, and `Deposit`
 did run. Conformance wouldn't show it, since it reads `Next`. **In the same way, `Next` is exactly `Operations \/
 Environment`.** A filter beside them, `(Operations \/ Environment) /\ …`, hides the same mistake, and is exit code 2
-too.
+too. **The fairness is only about a step that `Next` has:** its action is `Next`, `Operations` or `Environment`, or a
+conjunction with one of them. Fairness stands in `Spec` only, and a rule assumes nothing: it is made of `<>P`, `[]<>P`,
+`<>[]P`, `P ~> Q` and `[][…]_v`, with `P` and `Q` each about one state, and only `/\` and `\A` around them. Anything else
+is exit code 2 (RFC 0030).
+Each result of a rule about a run names the fairness it holds under, and says that Pinky hasn't checked it against the
+app. A `P ~> Q` whose `P` no run reaches is exit code 1, as an action that never ran (RFC 0030).
 
 **"Eventually" needs every state, and never a bound on steps.** A payment either settles at once, or waits five times
 and is then stuck forever. With a bound of five steps, TLC says that every payment settles, because it never sees the

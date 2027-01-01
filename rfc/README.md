@@ -33,5 +33,6 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0025](0025-deprecated-by.md) | Renaming an input or an operation without breaking its callers | accepted |
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
 | [0029](0029-check-without-the-search.md) | A faster check while you work, without the search | discussion |
+| [0030](0030-fairness-a-spec-may-assume.md) | Fairness is only about a step that `Next` has | discussion |
 | [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | discussion |
 | [0035](0035-export-every-module.md) | Export the spec of every module at once | discussion |
