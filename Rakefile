@@ -33,7 +33,7 @@ task(test: :alone) { Tests.new(*libraries).run }
 desc "Ask the real Java and the real prover again for what the tests have recorded, and compare. It needs a Java, 11 or later"
 task :recorded do
   ENV["RECORDED"] = "compare"
-  ENV["TEST"] ||= "pinky-tla/test/**/*_test.rb,pinky-cli/test/{contract,export,spec,check_conformance}_test.rb"
+  ENV["TEST"] ||= "pinky-tla/test/**/*_test.rb,pinky-cli/test/{contract,export,spec,spec_fairness,check_conformance}_test.rb"
   Tests.new(*libraries).run
 end
 

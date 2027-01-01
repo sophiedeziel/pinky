@@ -206,7 +206,10 @@ module Pinky
           Given = Data.define(:expression, :scope)
           private_constant :Scope, :Given
 
+          # A formula about one state claims it of the first state, and assumes nothing either.
           def claims?(expression, scope)
+            return true if state?(expression, scope)
+
             parts = expression.parts
             return parts.all? { |one| state?(one, scope) } if CLAIMS.include?(expression.form)
 
