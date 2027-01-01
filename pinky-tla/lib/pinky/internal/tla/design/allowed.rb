@@ -64,8 +64,15 @@ module Pinky
           # The .cfg without its bound, for a run that checks only these rules.
           def unbounded(rules) = config(bound: false, invariants: [], properties: rules)
 
-          # The .cfg with these invariants too, and without the rules in `without`, for the run with the checks (Checks).
-          def checked(invariants, without:) = config(bound: true, invariants: [*@settings.rules.keys, *invariants], properties: listed - @settings.rules.keys - without)
+          # The .cfg for the run with the checks (Checks): INIT Init and NEXT `next_action`, these invariants too, and no rule about "eventually". Those
+          # are checked with Spec and its fairness, in a run of their own.
+          def checked(invariants, next_action:)
+            start = [["INIT", "Init", 0], ["NEXT", next_action, 0]]
+            config(bound: true, invariants: [*@settings.rules.keys, *invariants], properties: listed - @settings.rules.keys - eventually, start:)
+          end
+
+          # Whether TLC is to report a state from which no step can be taken.
+          def deadlock? = @settings.said.none? { |keyword, name, _| keyword == "CHECK_DEADLOCK" && name == "FALSE" }
 
           # The rules of the spec's own file that the .cfg lists as invariants: those of its aggregates, and not the requirements.
           def own_rules = @settings.rules.keys.select { |name| @items.any? { |item| item.name == name && item.unit == @spec.name && item.uses.include?(:rule) } }
@@ -179,8 +186,9 @@ module Pinky
           def listed = @settings.rules.keys + @settings.said.filter_map { |keyword, name, _| name if PROPERTIES.include?(keyword) }
           def uses(name) = @items.find { |item| item.name == name }&.uses || []
 
-          def config(bound:, invariants:, properties:)
-            kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) }
+          def config(bound:, invariants:, properties:, start: nil)
+            kept = @settings.said.reject { |keyword, *| (keyword.start_with?("CONSTRAINT") && !bound) || PROPERTIES.include?(keyword) || (start && %w[INIT NEXT SPECIFICATION].include?(keyword)) }
+            kept = [*start, *kept] if start
             lines = kept.map { |keyword, name, _| [keyword, name].join(" ").strip }
             lines += ["INVARIANTS", *invariants.map { |name| "  #{name}" }] if invariants.any?
             lines += ["PROPERTIES", *properties.map { |name| "  #{name}" }] if properties.any?

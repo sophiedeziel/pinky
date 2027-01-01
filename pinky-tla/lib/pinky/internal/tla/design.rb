@@ -68,10 +68,11 @@ module Pinky
           runs = Runs.new(read)
           steps = allowed.bound
           within = steps ? ", within #{Search::Result.counted(steps, "step")}" : ""
-          # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles.
-          eventually = steps ? allowed.eventually : Array.new
-          checks = Checks.new(read, rules: allowed.own_rules, bound: steps)
-          bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, without: eventually)) do |file, settings|
+          # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles. It
+          # is checked in a run of its own, with Spec, and no bound.
+          eventually = allowed.eventually
+          checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?)
+          bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, next_action: checks.next)) do |file, settings|
             @tlc.check(file, config: settings, timeout: @timeout, coverage: true)
           end
           states = TLC.states(bounded.messages)
@@ -87,7 +88,7 @@ module Pinky
             return stuck(spec, unbounded, runs, eventually, saved) unless unbounded.pass?
           end
 
-          seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any?}."
+          seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any? && steps}."
           lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *noted(config, notes), *uncounted]
           Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved, notes))
         end
@@ -225,6 +226,8 @@ module Pinky
         def without_bound(spec, config, allowed, eventually)
           run(config, allowed.unbounded(eventually)) { |file| @tlc.check(spec, config: file, timeout: @timeout) }
         rescue NoAnswer => e
+          raise unless allowed.bound
+
           problem, = e.message.split("\nNext: ", 2)
           raise NoAnswer.new("Pinky can't tell whether #{eventually.join(", ")} #{eventually.one? ? "holds" : "hold"}: #{config} has a bound on steps, and these need every state. " \
                              "Without the bound, TLC had no answer:\n#{problem.to_s.gsub(/^/, "  ")}",

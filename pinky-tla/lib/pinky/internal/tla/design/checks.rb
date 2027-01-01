@@ -11,8 +11,9 @@ module Pinky
         #   as a part of a flow is allowed, its _ensures holds of the state after it, and so do the rules of the spec's own file that read
         #   that state. Then the _ensures of the operation or the flow itself, for every call that is accepted, also one that changes nothing.
         #   A state between two parts is nobody's to see, so the requirements aren't checked there.
-        # - **Each condition with a label that refuses a call.** A probe says whether the conditions before it held and it didn't, for some
-        #   call from some state. TLC's coverage says which probes were ever true.
+        # - **Each condition with a label that refuses a call.** A probe is an action that changes nothing, and can be taken where the
+        #   conditions before it hold and it doesn't, for some call. TLC's coverage says which probes were ever taken. They are in Next, so
+        #   the checks are run with INIT and NEXT: they add no state, and no step that changes something.
         # - **The ASSUMEs of the specs that this one uses,** with the values given here. TLC checks only those of the spec that it runs and of
         #   what it EXTENDS.
         #
@@ -34,21 +35,24 @@ module Pinky
           # What the checks module brings besides the spec's own names.
           STANDARD = %w[Int Nat Len Append Head Tail SubSeq Seq Cardinality IsFiniteSet Print PrintT Assert JavaTime TLCGet TLCSet Permutations SortSeq
                         RandomElement Any ToString TLCEval Blank Sum Count NotCompared NotFollowed BOOLEAN STRING TRUE FALSE].freeze
-          # TLC's coverage of an expression: line 8, col 26 to line 8, col 29 of module Pinky_Ferry: 2
-          COVERED = /\A\s*\|*line (\d+), col (\d+) to line \d+, col \d+ of module (\w+): (\d+)\z/
+          # TLC's coverage of an action: <Pinky_probe_3 line 40, col 1 to line 40, col 13 of module Pinky_Bank>: 0:6
+          COVERED = /\A<(\w+) line \d+, col \d+ to line \d+, col \d+ of module (\w+)>: \d+:(\d+)\z/
           COVERAGE_STARTS = 2201
+          COVERAGE_OF_NEXT = 2772
           # Assumption line 7, col 8 to line 7, col 40 of module Pinky_Ferry is false.
           FALSE_ASSUMPTION = /Assumption line (\d+), col \d+ to line \d+, col \d+ of module (\w+) is false/
-          private_constant :STANDARD, :COVERED, :COVERAGE_STARTS, :FALSE_ASSUMPTION
+          private_constant :STANDARD, :COVERED, :COVERAGE_STARTS, :COVERAGE_OF_NEXT, :FALSE_ASSUMPTION
 
           attr_reader :name
 
-          # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil.
-          def initialize(spec, rules:, bound:)
+          # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil. With
+          # `deadlock`, TLC reports a state from which no step can be taken, and a probe is only taken where Next can be too.
+          def initialize(spec, rules:, bound:, deadlock: false)
             @spec = spec
             @root = spec.root
             @rules = rules
             @bound = bound
+            @deadlock = deadlock
             taken = spec.modules.values.flat_map { |unit| [*unit.definitions.map(&:name), *unit.constants.keys, *unit.variables.keys, *unit.instances.filter_map(&:name)] }
             @prefix = (0..).lazy.map { |n| n.zero? ? "Pinky_" : "Pinky#{n}_" }.find { |prefix| taken.none? { |one| one.start_with?(prefix) } && !spec.modules.key?("#{prefix}#{@root.name}") }
             @name = "#{@prefix}#{@root.name}"
@@ -67,7 +71,10 @@ module Pinky
           def text = "#{@lines.join("\n")}\n====\n"
 
           # The invariants to list in the .cfg, in the order in which they are to be checked.
-          def invariants = [*@calls.keys, *(@probes.any? ? ["#{@prefix}refusals"] : [])]
+          def invariants = @calls.keys
+
+          # What TLC takes as Next: the spec's own, with the probes.
+          def next = @probes.any? ? "#{@prefix}next" : "Next"
 
           # What the invariant `name` checks, or nil when it isn't one of these.
           def call(name) = @calls[name]
@@ -75,9 +82,9 @@ module Pinky
           # Each condition that no call ever refused, by TLC's last coverage, in the order of the spec.
           def never_refused(messages)
             last = messages.all.rindex { |message| message.code == COVERAGE_STARTS } or return []
-            seen = messages.all.drop(last).filter_map { |message| message.text.match(COVERED) }
-                           .select { |found| found[3] == @name && found[4].to_i.positive? }.to_set { |found| [found[1].to_i, found[2].to_i] }
-            refused = @probes.select { |probe| seen.include?(probe.last) }.map(&:first).to_set
+            taken = messages.all.drop(last).select { |message| message.code == COVERAGE_OF_NEXT }.filter_map { |message| message.text.match(COVERED) }
+                            .select { |found| found[2] == @name && found[3].to_i.positive? }.to_set { |found| found[1] }
+            refused = @probes.select { |_, probe| taken.include?(probe) }.map(&:first).to_set
             @probes.map(&:first).uniq.reject { |condition| refused.include?(condition) }
           end
 
@@ -285,18 +292,44 @@ module Pinky
             end
           end
 
-          # Its own X_ensures, for every call that is accepted: also one that changes nothing, which no step shows.
+          # The action's own X_ensures, for every call that it accepts: also one that changes nothing, which no step shows. So is that of another
+          # module's action that it takes whole, such as Passes!Cancel in Passes_Cancel == Passes!Cancel(pass_id) /\ UNCHANGED sailing.
           def ensures(branch, inner, found)
             action = inner.value.to_s
-            ensures = resolve("#{action}_ensures", @root, Printer::ROOT) or return
-            states = states(ensures, inner.parts.size, found)
-            name = fresh("call")
-            add("#{name} == #{guard}#{around(branch, :all, {}) do |locals|
-              given = [*states, *inner.parts.map { |part| write(part, Printer::ROOT, locals) }]
-              "~ENABLED ((#{write(inner, Printer::ROOT, locals)}) /\\ ~#{action}_ensures(#{given.join(", ")}))"
-            end}")
-            @calls[name] = Call.new(action:, check: "#{action}_ensures", part: nil)
+            _, atoms = split(found.definition.body)
+            whole = atoms.filter_map do |atom|
+              next unless atom.form == :call && (callee = called(atom, found)) && !changed(callee.definition, callee.unit, callee.scope, Set.new).empty?
+
+              name = "#{atom.value}_ensures"
+              resolve(name, found.unit, found.scope)&.then { |ensures| [name, ensures, atom, callee] }
+            end
+            own = own_ensures(action, found)
+            own = nil if own && whole.any? { |_, ensures, *| ensures.definition.equal?(own.last.definition) }
+            [*(own ? [[*own, nil, found]] : []), *whole].each do |label, ensures, atom, acting|
+              states = states(ensures, (atom || inner).parts.size, acting)
+              at = helper(found) do |locals|
+                given = [*states, *(atom ? atom.parts.map { |part| write(part, found.scope, locals) } : found.definition.parameters.map { |name| locals.fetch(name) })]
+                "~ENABLED ((#{write(itself(found), found.scope, locals)}) /\\ ~(#{write(made(:call, ensures.definition.name, [], 0), ensures.scope, {})}(#{given.join(", ")})))"
+              end
+              name = fresh("call")
+              add("#{name} == #{guard}#{around(branch, :all, {}) { |locals| "#{at}(#{arguments(inner, Printer::ROOT, locals)})" }}")
+              @calls[name] = Call.new(action:, check: label, part: nil)
+            end
           end
+
+          # Action_ensures beside the action, or X_ensures of the module M for an action M_X that the spec writes out, by the name that the spec
+          # has for it.
+          def own_ensures(action, found)
+            name = "#{action}_ensures"
+            resolve(name, found.unit, found.scope)&.then { |ensures| return [name, ensures] }
+            @root.instances.filter_map(&:name).select { |one| action.start_with?("#{one}_") }.lazy.filter_map do |instance|
+              name = "#{instance}!#{action.delete_prefix("#{instance}_")}_ensures"
+              resolve(name, @root, Printer::ROOT)&.then { |ensures| [name, ensures] }
+            end.first
+          end
+
+          # A call of the definition with its own parameters.
+          def itself(found) = made(:call, found.definition.name, found.definition.parameters.map { |name| made(:parameter, name, [], 0) }, found.definition.line)
 
           # The states that an X_ensures takes before the values of X: the one before and the one after of each variable that X changes,
           # by their names, such as sailing_before and sailing_after. Or the one variable that X changes, as before and after.
@@ -376,17 +409,17 @@ module Pinky
 
           def made(form, value, parts, line) = Spec::Expression.new(form:, value:, parts:, definitions: [], line:)
 
-          # One invariant for all the probes: each line says "TRUE" only when its probe held, and TLC's coverage counts it.
+          # Each probe is an action that changes nothing, and Next has them too.
           def refusals_line
             return if @probes.empty?
 
-            add("#{@prefix}refusals ==\n  #{guard}(")
-            @probes.map! do |condition, probe|
-              line = "    /\\ (#{probe} => TRUE)"
-              add(line)
-              [condition, [@lines.size, line.index("TRUE").to_i + 1]]
+            variables = "<<#{@root.variables.keys.join(", ")}>>"
+            @probes.map! do |condition, refusal|
+              probe = fresh("probe")
+              add("#{probe} == #{@bound ? "TLCGet(\"level\") < #{@bound} /\\ " : ""}#{refusal} /\\ UNCHANGED #{variables}#{" /\\ ENABLED Next" if @deadlock}")
+              [condition, probe]
             end
-            add("  )")
+            add("#{@prefix}next == Next \\/ #{@probes.map(&:last).join(" \\/ ")}")
           end
         end
       end
