@@ -132,7 +132,7 @@ commit checked out, from the copy of the commit before, so a change can't edit t
 #!/bin/sh
 # script/side COMMIT, with COMMIT checked out: 0, it implements and may land. 1, it mixes both sides, or fails its checks.
 # 2, a person decides. Run the copy of the commit before: git show COMMIT~1:script/side | sh -s COMMIT
-changed=$(git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md')
+changed=$(git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':(exclude,glob)*.md')
 defining=$(echo "$changed" | grep -E '^(spec/|pinky\.yml$|Gemfile|Rakefile$|bin/|\.github/|script/)')
 if [ -n "$defining" ] && [ "$defining" != "$changed" ]; then echo "$1 mixes both sides: split it into two changes."; exit 1; fi
 if [ -n "$defining" ]; then echo "$1 defines: it waits until a person approves it."; exit 2; fi
@@ -144,6 +144,9 @@ fi
 if git diff "$1~1" "$1" -- test/ | grep -q '^-[^-]'; then echo "$1 implements, and changes or removes lines of tests: it is held for a person."; exit 2; fi
 echo "$1 implements: it lands, since its checks pass and nothing went backwards."
 ```
+
+The line `changed=` leaves out what Pinky writes, and the `.md` files at the top of the app, such as `README.md`.
+A `.md` file in `spec/` still counts as defining. Plain `:!*.md` would leave it out too: there, `*` also matches a `/`.
 
 **An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
 see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
