@@ -192,7 +192,7 @@ module Pinky
           def compare_starts
             here = starts(@whole.root)
             used.each do |unit, place|
-              given = unit.variables.keys.reject { |name| empty?(name, place) }
+              given = unit.variables.keys.reject { |name| given_as_empty?(name, place) }
               variables = given.map { |name| @links.called(@root, @links.owner(unit, name)) } & @root.variables.keys
               theirs = starts(place).reject { |one| @whole.missing(one).any? }
               next if theirs.sort == here.select { |one| @whole.all(one).any? { |node| node.form == :variable && variables.include?(node.value) } }.sort
@@ -202,7 +202,7 @@ module Pinky
           end
 
           # Whether a variable of another spec is given as empty where it is read, by this spec or one between them.
-          def empty?(name, place)
+          def given_as_empty?(name, place)
             @whole.node(@whole.of(Spec::Expression.new(form: :variable, value: name, parts: [], definitions: [], line: 0), place)).form == :missing
           end
 
