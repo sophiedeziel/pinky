@@ -304,8 +304,8 @@ renamed, and the `const_missing` of "The old name" was added. 134 files changed.
 |---|---|
 | The script of the Motivation | the output under Example |
 | `pinky-core`: `module_test`, `load_app_test`, `module_inputs_test`, `flow_declaration_test` | 122 runs, 0 failures |
-| TRIAL-CLI | TRIAL-CLI-RESULT |
-| `bundle exec rake types` | TRIAL-TYPES |
+| `pinky-cli`: `settings_test`, `contract_files_test`, `check_test` | 111 runs, 0 failures |
+| `bundle exec rake types` | passes, with no error |
 
 **The codemod was also tried on a copy of one of the four apps.** It changed 18 lines in 18 files, and left no
 `Pinky::Module`. On a copy with an uncommitted change, it said "Not run" and exited with 1.
