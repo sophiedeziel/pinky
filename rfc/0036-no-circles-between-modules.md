@@ -293,6 +293,9 @@ is refused.
 - Every caller, test and doc that named `People.sign_up` or `Sections.add_section` was changed by search and replace.
 - The circle is gone: the throwaway script finds none, and rule 4's `Next:` line for the original is exactly this move.
 - `rake test`: 248 runs, 651 assertions, 0 failures, as before the move.
+- Every aggregate of the moved copy exported in two orders, each beside the specs exported before it, with Pinky's
+  `main` at `a824306`: 24 exports, none refused, none with a copy of a spec or `NOT CONNECTED`. 11 use a spec written
+  before them.
 - `pnk check` with Pinky's `main` at `a824306`, before and after the move: "58 rules, 29 proved, 29 searched", and "The
   check passed", the same on both. Both then end with exit code 2 for the same reason: the app's own
   `spec/Attachments.tla` has lines that `pnk spec` asks to correct. That spec doesn't touch the circle.
