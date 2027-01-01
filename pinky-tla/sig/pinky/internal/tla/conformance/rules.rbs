@@ -39,7 +39,9 @@ module Pinky
           @steps: Steps
           @rests_on: Array[Rule]
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps) -> void
+          @across: Across?
+
+          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps, ?across: Across?) -> void
           def asked: () -> Array[asked]
 
           private
@@ -50,8 +52,9 @@ module Pinky
           def other_requirements: () -> String?
           def records?: (Spec::Definition definition) -> bool
           def compare: (Contents::Item item, Array[RuleForm::Each] rules) -> Row
-          def ask: (Contents::Item item, Array[RuleForm::Each] rules) -> ^() -> Row
-          def found: (Contents::Item item, Array[[kind, Steps::Check]] checks) -> Row
+          def ask: (Contents::Item item, Array[RuleForm::Each] rules, Spec::Definition definition) -> ^() -> Row
+          def found: (Contents::Item item, Array[[kind, Steps::Check]] checks, ?(^() -> Row)? whole) -> Row
+          def several: (Contents::Item item, Spec::Definition definition, RuleForm::Unlisted error) -> asked?
           def checks_nothing: (Array[[kind, Steps::Check]] checks) -> [Array[String], Symbol?]
           def search: (Array[[kind, Steps::Check]] checks) -> Steps::Searched?
           def each: (RuleForm::Each one) -> Symbol?

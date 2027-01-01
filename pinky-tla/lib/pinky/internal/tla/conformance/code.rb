@@ -64,6 +64,19 @@ module Pinky
             instance ? "#{instance.name}!#{name.delete_prefix("#{instance.of}_")}" : name
           end
 
+          # Every call that anyone may make and that writes a record of the spec: the branches of Operations, and the operations and flows of
+          # other modules that write one (RFC 0016, "Conformance").
+          def writers
+            @writers ||= @modules.flat_map { |mod| mod.exposes.map { |name| mod.__send__(:_operation, name) } }
+                                 .select { |one| (one < Pinky::Operation || one < Pinky::Flow) && written(one).intersect?(held) }
+          end
+
+          # The aggregates that the start states of this module have records of: those of the spec, and those that its writers touch. One
+          # set for the module, so that every row is tried from the same states.
+          def starts
+            @starts ||= [*held, *writers.flat_map { |one| one < Pinky::Flow ? one.parts.map { |part| part.operation.aggregate } : [one.aggregate] }].uniq
+          end
+
           # The aggregates that a call changes.
           def written(call)
             return [] if call < Pinky::Listing

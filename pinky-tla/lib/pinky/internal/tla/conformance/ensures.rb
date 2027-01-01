@@ -18,7 +18,9 @@ module Pinky
           }.freeze
           private_constant :STATES, :NOTES
 
-          def initialize(spec, modules, solver, steps)
+          # With `across` (Across), the postcondition of a flow is compared one step at a time by real calls. Without it, it is open.
+          def initialize(spec, modules, solver, steps, across: nil)
+            @across = across
             @root = spec.root
             @contents = Contents.of(spec)
             @text = Contents::Text.new(spec)
@@ -55,7 +57,7 @@ module Pinky
             return row(item, :open, ["it is a value, and neither true nor false"]) if @text.truth?(definition) == false
 
             name = item.name.delete_suffix("_ensures")
-            return row(item, :open, ["Pinky can't compare the postcondition of a flow yet (#182)"]) if @code.flows.include?(name)
+            return flow(item, definition, name) if @code.flows.include?(name)
 
             operation = @code.operations[name] or return row(item, :not_built, ["no operation and no flow #{name} in the app"])
             other = other_parameters(definition, operation) and return row(item, :open, [other])
@@ -68,6 +70,14 @@ module Pinky
             -> { found(item, operation, check) }
           rescue RuleForm::Unlisted => e
             row(item, e.status, ["#{e.message} (#{e.unit}.tla:#{e.line})"])
+          end
+
+          # A flow's postcondition, asked of each call of the flow that gets through, from each start state of the module.
+          def flow(item, definition, name)
+            across = @across or return row(item, :open, ["Pinky compares the postcondition of a flow by real calls only, and none were given"])
+            flow = @code.writers.find { |one| one < Pinky::Flow && @code.called(one) == name } or return row(item, :open, ["nobody can call #{name}, so no call of it was tried"])
+
+            across.ensures(item, definition, flow)
           end
 
           def found(item, operation, check)
