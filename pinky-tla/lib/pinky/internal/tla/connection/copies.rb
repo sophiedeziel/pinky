@@ -92,16 +92,18 @@ module Pinky
           # The other spec has no such definition: each of its rules of the records, such as Pass_1, says it of every record instead, as
           # \A pass_id \in DOMAIN pass : …. The copy has to say what all of those say, in their order, of the record that it is given, with
           # the same limits. A rule about some of the records only says less than the copy. A spec without these records has nothing to
-          # compare it with.
+          # compare it with, so the copy is refused: else it would say unchecked which records Neighbours_change may make (#480).
           def rules(place, copy, theirs, kind)
             variable = Links.snake(kind)
-            return [] unless theirs.variables.key?(variable)
+            about = "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind}"
+            unless theirs.variables.key?(variable)
+              return [[place.unit.name, copy.line, "#{about}, and #{theirs.name}.tla has no records of #{kind}, so the copy can't be checked: export #{theirs.name}.tla again with those records, or take the copy out"]]
+            end
 
             there = @expansion.inside(as_used(place.unit, theirs), place)
             originals = theirs.definitions.select { |one| one.name.match?(/\A#{kind}_\d+\z/) }.sort_by { |one| one.name.delete_prefix("#{kind}_").to_i }
             said = originals.map { |one| @expansion.of(one.body, there) }
             every = @expansion.of(expression(:operator, "DOMAIN", [expression(:variable, variable)]), there)
-            about = "#{copy.name} is a copy of the rules that #{theirs.name}.tla has for #{kind}"
             some = said.index { |one| @expansion.node(one).form == :all && @expansion.node(one).parts.fetch(0) != every }&.then { |at| originals.fetch(at) }
             if some
               id = some.body.then { |body| body.value if body.form == :all } || "#{variable}_id"

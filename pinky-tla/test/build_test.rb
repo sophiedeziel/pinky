@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "bundler"
 require "open3"
 require_relative "support/programs"
 
@@ -17,15 +18,42 @@ class BuildTest < Minitest::Test
     out
   end
 
-  # A checkout of Pinky, with the first file of each library committed.
+  # A checkout of Pinky, with the first file and the gemspec of each library committed.
   def checkout
     @root = path("pinky")
     FIRST.each { |library, file| write("pinky/#{library}/lib/#{file}", "# #{library}\n") }
+    FIRST.each_key { |library| write("pinky/#{library}/#{library}.gemspec", gemspec(library)) }
     write("pinky/.gitignore", "*.log\n")
     git("init", "-q")
     git("add", ".")
     git("-c", "user.name=Pinky", "-c", "user.email=pinky@example.com", "commit", "-qm", "Pinky")
     @root
+  end
+
+  def gemspec(library)
+    <<~RUBY
+      # frozen_string_literal: true
+
+      Gem::Specification.new do |spec|
+        spec.name = "#{library}"
+        spec.version = "0.1.0.dev"
+        spec.authors = ["Pinky"]
+        spec.summary = "#{library}"
+        spec.files = Dir["lib/**/*", base: __dir__]
+        spec.add_dependency "prism", ">= 0.19"
+      end
+    RUBY
+  end
+
+  # What Bundler writes over each gemspec in its checkout of a git source (Bundler::Source::Git#serialize_gemspecs_in).
+  def stubs
+    FIRST.each_key do |library|
+      file = File.join(@root, library, "#{library}.gemspec")
+      spec = Bundler.load_gemspec(file)
+      spec.installed_by_version = Gem::VERSION
+      Bundler.rubygems.validate(spec)
+      File.binwrite(file, spec.to_ruby)
+    end
   end
 
   def loaded(root = @root) = FIRST.map { |library, file| File.join(root, library, "lib", file) }
@@ -44,6 +72,31 @@ class BuildTest < Minitest::Test
       "a file that Git ignores" => ["pinky-tla/lib/checked.log", "x\n"] }.each do |what, (file, text)|
       checkout
       write("pinky/#{file}", text)
+
+      assert_nil revision, what
+      FileUtils.remove_entry(@root)
+    end
+  end
+
+  # An app installs Pinky from a git source, and Bundler writes its own stub over each gemspec (#479).
+  def test_the_gemspecs_that_bundler_writes_are_no_change
+    checkout
+    stubs
+
+    assert_match(/\A# -\*- encoding: utf-8 -\*-\n# stub: pinky-tla 0\.1\.0\.dev ruby lib\n/, File.read(File.join(@root, "pinky-tla/pinky-tla.gemspec")))
+    assert_equal 3, git("status", "--porcelain").lines.size
+    assert_equal git("rev-parse", "HEAD").strip, revision
+  end
+
+  # Beside those stubs, a change to a library, or a stub that says something else than the gemspec of the commit, is a change.
+  def test_a_change_beside_the_gemspecs_that_bundler_writes_leaves_no_revision
+    { "a changed file" => ["pinky-tla/lib/pinky-tla.rb", ->(text) { "#{text}# patched\n" }],
+      "a stub with another dependency" => ["pinky-cli/pinky-cli.gemspec", ->(text) { text.sub('">= 0.19"', '">= 1.0"') }],
+      "a stub of another version" => ["pinky-core/pinky-core.gemspec", ->(text) { text.gsub("0.1.0.dev", "0.1.0") }] }.each do |what, (file, change)|
+      checkout
+      stubs
+      text = File.read(File.join(@root, file))
+      write("pinky/#{file}", change.call(text).tap { |changed| refute_equal text, changed, what })
 
       assert_nil revision, what
       FileUtils.remove_entry(@root)
