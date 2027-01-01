@@ -5,16 +5,18 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#470
 - **Amends:** RFC 0016 (specs that use each other, and a spec that has another module's records without using its spec)
-- **History:** draft 2026-12-31 · discussion 2026-12-31
+- **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review)
 
 ## Summary
 
 When two modules use each other, each one's spec has its own copy of what it needs from the other spec. Pinky compares
 each copy with the spec it came from, in the names of the spec that has the copy, and with the numbers that the `.cfg`
-puts in the place of its limits. A copy that says something else is exit code 2. The same holds for any spec that has
+puts in the place of its limits. The copy of the other module's rules is compared with its invariants. A copy that
+says something else is exit code 2. The same holds for any spec that has
 another module's records and doesn't use that module's spec, such as one exported before the other: it is accepted when
-its copies agree, and the other module's own calls are then one action, `Neighbours_change`. This RFC records what is
-built, and why.
+its copies agree, and the other module's own calls are then one action, `Neighbours_change`. Outside a circle, the
+export uses the other spec whenever it exists. This RFC records what is built, and why; comparing the rules is built
+by #471.
 
 ## Motivation
 
@@ -41,7 +43,8 @@ another app did.
 - **A copy that the export keeps up to date.** The export writes a spec once (RFC 0016). A copy is written by the
   export, and after that by a person.
 
-**Follow up:** None.
+**Follow up:** comparing the copy of another module's rules with that module's invariants (#471), which this RFC
+decides and `main` doesn't do yet.
 
 ## Design
 
@@ -117,10 +120,17 @@ sequenceDiagram
 - **Both sides are compared.** The spec that isn't used is read apart, and its copies of the checked spec are compared
   too, since either side can change.
 - **A part without an original is refused:** a copy `Passes_Ghost_allowed` when `Passes.tla` has no `Ghost_allowed`.
-  Any other definition without an original is the spec's own, such as `Passes_Pass_rules`.
+  Any other definition without an original is the spec's own.
+- **The copy of the other module's rules is compared too.** `Passes_Pass_rules` in `Desk` says what a pass has to
+  keep, and `Neighbours_change` keeps it. It has to say what the invariants of `Passes.tla` say about one pass. A
+  difference is exit code 2, as for every other copy. Without this, a copy that stays at `rides <= 3` after `Passes`
+  allows 5 makes `Neighbours_change` narrower than the app, and a rule of `Desk` can pass falsely. This isn't built yet
+  (2026-12-31): `main` takes it as the spec's own, since `Passes.tla` has no `Pass_rules`. Issue #471 builds it.
 - **These aren't copies:** an action, such as a flow of the other module or half of one, which RFC 0016 judges as
   actions; the values that a spec tries, `…_tried`, which are its own as its `.cfg` is; and a definition in a spec that
   uses the other module's spec, which takes its parts from there.
+- **Outside a circle, the export uses the other spec when it exists,** with `INSTANCE` and its real actions (RFC 0016).
+  Copies outside a circle come only from a spec exported before the other one.
 - **A spec that has another module's records and doesn't use its spec is accepted** when its copies agree, also outside
   a circle. What the other module's own calls do to those records is `Neighbours_change`, as for a module without a
   spec (RFC 0016).
@@ -132,11 +142,12 @@ sequenceDiagram
 
 - **A rule of one module is written twice.** Whoever changes it changes both files. `pnk spec` refuses until they agree.
 - **`Neighbours_change` allows more than the other spec does.** It lets the other module's records change to anything
-  that keeps their rules. A check can then find a rule broken that the whole app keeps. RFC 0016 says the same of a
+  that keeps their rules, whose copy is compared with the other spec. A check can then find a rule broken that the whole app keeps. RFC 0016 says the same of a
   module without a spec, and a person then writes the real actions. It also costs states: on one app's spec, changing
   several records at once generated 29% more states than one at a time (RFC 0016).
-- **The rules that `Neighbours_change` keeps aren't compared.** `Passes_Pass_rules` has no original in `Passes.tla`, so
-  it is the spec's own.
+- **Outside a circle, copies check less than `INSTANCE`.** A spec exported before the other one keeps
+  `Neighbours_change` in place of the other module's real actions. Exporting it again with `--to` gives the `INSTANCE`,
+  and a person copies it in (RFC 0016).
 
 ## Contract changes
 
@@ -145,7 +156,8 @@ since RFC 0016 already says "Every copy is compared with the operation, so it ca
 
 ## Rule changes
 
-- **Added:** a copy is compared with the other spec, and with its limits in the `.cfg`.
+- **Added:** a copy is compared with the other spec, and with its limits in the `.cfg`. The copy of the other module's
+  rules is compared with its invariants (#471).
 - **Changed:** a spec with another module's records and no `INSTANCE` of its spec was refused. It is now accepted when
   its copies agree, and that module's other calls are `Neighbours_change`, which is looser than its spec.
 
@@ -174,14 +186,18 @@ that are new copied in (RFC 0016).
 
 ## Alternatives
 
-1. **Do nothing: one spec writes, the other uses it.** The result depends on the order of export. The spec that uses the
-   other is then checked through a copy of its own parts.
+1. **Do nothing: one spec writes, the other uses it.** In a circle, the result depends on the order of export, and the
+   spec that uses the other is checked through a copy of its own parts. **Outside a circle, `INSTANCE` is stronger:** the
+   real actions of the other module, no `Neighbours_change`, no extra states, and its rules from its own spec. So the
+   export uses it there whenever the other spec exists. Copies are only for a circle, where TLA+ allows nothing else,
+   and for a spec written first.
 2. **A third file with the shared parts, used by both.** TLA+ allows it. But those parts belong to neither module, and a
    file appears that no export and no person wrote for a module.
 3. **Refuse circles,** as before. The 13 exports of Motivation would stay `NOT CONNECTED`.
 4. **One spec for both modules.** No copies. But the spec crosses a module's boundary, which RFC 0016 avoids.
-5. **Require `INSTANCE` whenever the other spec exists.** That is the earlier refusal. It can't be met in a circle, and
-   forces an export again when a spec was written first.
+5. **Require `INSTANCE` whenever the other spec exists.** That is the earlier refusal. It can't be met in a circle.
+   Outside one, it is stronger, as in alternative 1, but it refuses a spec written first until it is exported again.
+   Accepting it, with its copies compared, keeps that spec usable, and `--to` gives the stronger form.
 
 ## Unresolved questions
 
@@ -189,4 +205,10 @@ None.
 
 ## Discussion
 
-None yet.
+- **The copy of the rules could be narrower than the other spec** (first review, blocker). A stale or hand-edited
+  `Passes_Pass_rules` would make `Neighbours_change` allow fewer records than the app has, so a rule could pass falsely.
+  The RFC now says that this copy is compared with the other spec's invariants, and #471 builds it.
+- **Outside a circle, `INSTANCE` is stronger** (first review). Alternatives 1 and 5 and "What it costs" now say so,
+  and the rules say that the export uses `INSTANCE` there. The review also suggested a note from `pnk export tla` when
+  it copies where `INSTANCE` was possible. The export never does: outside a circle it copies only when the other spec
+  doesn't exist yet.
