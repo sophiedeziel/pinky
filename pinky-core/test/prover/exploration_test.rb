@@ -467,16 +467,22 @@ class ExplorationTest < Minitest::Test
   end
 
   # A loop that calls nothing, and that rescues Interrupt, is stopped by the walk's clock (#175). The other path is still
-  # followed, and code that ends isn't stopped.
+  # followed, and code that ends isn't stopped. In a thread, so that a walk that is never stopped fails the test and doesn't
+  # hang it.
   def test_a_walk_that_never_ends_is_stopped_and_the_others_go_on
-    paths = Exploration.paths(:a) do |a|
-      begin
-        nil while a > 0
-      rescue Interrupt
-        retry
+    walking = Thread.new do
+      Exploration.paths(:a) do |a|
+        begin
+          nil while a > 0
+        rescue Interrupt
+          retry
+        end
+        :ended
       end
-      :ended
     end
+    paths = walking.join(60)&.value
+
+    refute_nil paths, "the walk was still running after 60 seconds"
     stopped, ended = paths.partition { |path| path.outcome.is_a?(NoTranslation) }
 
     assert_equal ["it ran for more than 10 seconds, maybe only for an unknown value"], stopped.map { |path| path.outcome.reason }
