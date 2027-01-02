@@ -156,7 +156,7 @@ sequenceDiagram
 
 | Name | Meaning | Source |
 |---|---|---|
-| **uses** | Module A uses module B when a flow of A has a part that is an operation of B. | RFC 0004: "A flow's part is the only place where one module names another, so the flows show every dependency between modules." |
+| **uses** | Module A uses module B when a flow of A has a part that is an operation of B. | RFC 0004: "A flow's part is the only place where one module names another, so the flows show every dependency between modules." That holds for a Pinky declaration: plain Ruby, such as a method of the module that a rule calls, can still call another module, and isn't a use. |
 | **circle** | Two or more modules that each use the others, directly or through other modules. | The dependency cycle of the acyclic dependencies principle (Martin, *Clean Architecture*). "Circle" is the plain word, and RFC 0016 already uses "use each other". |
 
 ### The rules
@@ -403,7 +403,7 @@ is refused.
 - **A spec written by hand is refused the same way.** The social network's own `spec/Posts.tla` has the records of
   `Accounts`, and no `INSTANCE`. It stays accepted while `Accounts` has no spec (rule 8). Once `spec/Accounts.tla` is
   there, the person replaces its connection to `Accounts` by hand: the `INSTANCE`, the calls of `Accounts!` parts and
-  the actions of `Accounts` in `Environment`, in the place of its copies and `Neighbours_change`. A fresh export of
+  the actions of `Accounts` in `Environment`, in the place of its copies and its own `Environment` actions. A fresh export of
   `Posts` into another folder shows what to write.
 - **A spec first, code later:** a person who writes two specs that have each other's records, before the code, gets the
   refusal of rule 7 on both. That is the same design problem, found earlier.
