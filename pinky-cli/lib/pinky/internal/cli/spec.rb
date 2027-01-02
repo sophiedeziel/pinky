@@ -7,26 +7,24 @@ module Pinky
       # spec"). It saves the result beside the spec, where pnk check reads it, since pnk check never runs TLC on a design.
       module Spec
         FOLDER = "spec"
-        USAGE = "write pnk spec, or pnk spec MODULE such as pnk spec Crossings, with --fetch-java to fetch a Java first."
+        USAGE = "write pnk spec, or pnk spec MODULE such as pnk spec Crossings."
         private_constant :FOLDER, :USAGE
 
         # The exit code: the highest of all the specs that were checked.
         def self.run(arguments)
-          name, fetch = read(arguments)
+          name = read(arguments)
           Export.require_tla
           App.load
           specs = specs(name)
-          java = Export.written_by_pinky { fetch ? TLA::Runtime.fetch : TLA::Java.find }
+          java = Export.written_by_pinky { TLA::Java.find }
           design = TLA::Design.new(java, Export.modules)
           specs.map { |spec| check(design, spec) }.max || DONE
         end
 
         def self.read(arguments)
-          fetch = arguments.include?("--fetch-java")
-          rest = arguments - ["--fetch-java"]
-          raise Failure.new("pnk spec takes the name of one module at most, and --fetch-java.", USAGE) if rest.size > 1 || rest.any? { |one| one.start_with?("-") }
+          raise Failure.new("pnk spec takes the name of one module at most.", USAGE) if arguments.size > 1 || arguments.any? { |one| one.start_with?("-") }
 
-          [rest.first, fetch]
+          arguments.first
         end
 
         # The specs to check, as paths from the app's folder. A nested module, Harbour::Crossings, is spec/Harbour_Crossings.tla.

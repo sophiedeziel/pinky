@@ -255,8 +255,11 @@ module RecordedJava
       scratch = arguments.grep(/\A-Djava\.io\.tmpdir=/).fetch(0).split("=", 2).last
       library = arguments.grep(/\A-DTLA-Library=/).first&.split("=", 2)&.last
       config = arguments[arguments.index("-config") + 1] if arguments.include?("-config")
-      { "{FOLDER}" => folder, "{CONFIG}" => config && File.dirname(config), "{LIBRARY}" => library, "{SCRATCH}" => scratch, "{REPOSITORY}" => REPOSITORY }
-        .compact.flat_map { |name, path| [path, File.realpath(path)].uniq.map { |one| [one.b, name.b] } }
+      # The jar is where each machine installed it, outside the repository. A replay has none.
+      jar = arguments[arguments.index("-cp") + 1] if arguments.include?("-cp")
+      { "{FOLDER}" => folder, "{CONFIG}" => config && File.dirname(config), "{LIBRARY}" => library, "{SCRATCH}" => scratch, "{JAR}" => jar,
+        "{REPOSITORY}" => REPOSITORY }
+        .compact.flat_map { |name, path| [path, *(File.realpath(path) if File.exist?(path))].uniq.map { |one| [one.b, name.b] } }
         .uniq(&:first).sort_by { |path, _| -path.size }
     end
 
@@ -346,6 +349,15 @@ module RecordedJava
 
       MODE == :replay ? new(program: PROGRAM, version: 21) : RecordedJava.real(super)
     end
+  end)
+
+  # A replay runs no Java, so it needs no jar, and a machine without one runs every test. ToolsTest gives a file and a
+  # fingerprint of its own, which are checked in a replay too. Recording and `rake recorded` run the real Java, so they check the
+  # jar before each run, as pnk does: a wrong one records nothing (tickoff, on #546).
+  TLA::Tools.prepend(Module.new do
+    private
+
+    def check_jar = (super unless MODE == :replay && @sha256 == TLA::Tools::SHA256)
   end)
 
   TLA::Command.singleton_class.prepend(Module.new do

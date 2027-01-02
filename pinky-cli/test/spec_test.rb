@@ -92,8 +92,9 @@ class PnkSpecTest < Minitest::Test
   def test_what_it_refuses_before_any_check
     { %w[spec Nowhere] => %r{\AThere is no spec/Nowhere\.tla, so the module Nowhere has no spec\.\nNext: .+\.\n\z},
       %w[spec] => %r{\AThere is no spec in spec/\.\nNext: .+\.\n\z},
-      %w[spec Crossings Passes] => /\Apnk spec takes the name of one module at most, and --fetch-java\.\nNext: write pnk spec/,
-      %w[spec --all] => /\Apnk spec takes the name of one module at most/ }.each do |arguments, words|
+      %w[spec Crossings Passes] => /\Apnk spec takes the name of one module at most\.\nNext: write pnk spec/,
+      %w[spec --all] => /\Apnk spec takes the name of one module at most/,
+      %w[spec --fetch-java] => /\Apnk spec takes the name of one module at most/ }.each do |arguments, words|
       out, err, code = pnk(*arguments)
 
       assert_equal [2, ""], [code, out], arguments.join(" ")

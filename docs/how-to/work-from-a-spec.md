@@ -13,9 +13,9 @@ that mirror each other, and how to hold a change to the spec until a person appr
 
 ## Before you start
 
-**You need Java 11 or later,** for TLC, the model checker of TLA+. Check it with `java -version`. Without one,
-`bundle exec pnk spec --fetch-java` fetches Pinky's pinned Java, about 48 MB, once per machine. Production never needs
-Java.
+**You need Java 11 or later and TLA+ Tools 1.8.0,** for TLC, the model checker of TLA+, and SANY, its parser. The
+[installation guide](../tutorials/getting-started.md#before-you-start) says how to check and install each one. Production
+never needs either.
 
 **You need the app of the getting-started guide,** at the end of the guide. A copy is in
 [`examples/getting-started/`](../../examples/getting-started/) of Pinky's repository. Add `pinky-tla` to its `Gemfile`,

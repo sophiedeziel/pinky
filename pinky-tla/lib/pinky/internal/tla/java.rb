@@ -7,11 +7,11 @@ module Pinky
       Java = Data.define(:program, :version) do
         # @implements Java
 
-        # The first Java that works and is new enough: the one JAVA_HOME names, then those on the PATH, then the one that
-        # Pinky fetched. Raises NoAnswer, with what is wrong with each, when there is none.
-        def self.find(env: ENV, fetched: Runtime.fetched)
+        # The first Java that works and is new enough: the one JAVA_HOME names, then those on the PATH. No gem holds one: each
+        # machine installs it (RFC 0031). Raises NoAnswer, with what is wrong with each, when there is none.
+        def self.find(env: ENV)
           home = env.fetch("JAVA_HOME", "")
-          refused = candidates(env, home, fetched).map do |program|
+          refused = candidates(env, home).map do |program|
             java = try(program)
             return java if java.is_a?(Java)
 
@@ -19,7 +19,7 @@ module Pinky
           end
           refused.unshift("\n  JAVA_HOME is #{home}, #{unusable(home)}") unless home.empty?
           raise NoAnswer.new("TLC needs Java #{Java::OLDEST} or later, and there is none here#{":" if refused.any?}#{refused.join}",
-                             "run pnk spec --fetch-java, which fetches one for Pinky alone, or #{Java::INSTALL}.")
+                             "#{Java::INSTALL}.")
         end
 
         # The Java at `program`, or why it can't be used.
@@ -39,10 +39,10 @@ module Pinky
         end
 
         # A folder of the PATH that isn't a full path, such as ".", depends on where the check runs, so it is left out.
-        def self.candidates(env, home, fetched)
+        def self.candidates(env, home)
           folders = env.fetch("PATH", "").split(File::PATH_SEPARATOR).select { |folder| File.absolute_path?(folder) }
           folders.unshift(File.join(home, "bin")) if File.absolute_path?(home)
-          [*folders.map { |folder| File.join(folder, "java") }, *fetched].uniq.select { |file| File.file?(file) && File.executable?(file) }
+          folders.map { |folder| File.join(folder, "java") }.uniq.select { |file| File.file?(file) && File.executable?(file) }
         end
 
         def self.unusable(home)
@@ -56,7 +56,8 @@ module Pinky
       class Java
         # RFC 0016: "TLC needs Java 11 or later".
         OLDEST = 11
-        INSTALL = "install Java #{OLDEST} or later yourself, for example from https://adoptium.net"
+        INSTALL = "install Java #{OLDEST} or later, with brew install --cask temurin@21, apt-get install openjdk-21-jre-headless, or from https://adoptium.net. " \
+                  "Then set JAVA_HOME to its folder, or put its java on the PATH"
         # In seconds. A machine that is busy can take several to start Java.
         PATIENCE = 60
       end

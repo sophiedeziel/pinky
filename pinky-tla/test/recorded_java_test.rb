@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "digest"
 require "open3"
 require_relative "support/programs"
 
@@ -11,6 +12,9 @@ class RecordedJavaTest < Minitest::Test
   ASKING = <<~RUBY
     require "minitest/autorun"
     require "%<support>s/programs"
+    # The jar that these tests accept: a small file of their own, with its fingerprint.
+    Pinky::Internal::TLA::Tools.send(:remove_const, :SHA256)
+    Pinky::Internal::TLA::Tools.const_set(:SHA256, ENV.fetch("TOOLS_SHA256"))
     class AskingTest < Minitest::Test
       include Programs
       def ask(body) = TLA::SANY.new(real_java).xml(write("Ferry.tla", "---- MODULE Ferry ----\\n\#{body}\\n====\\n"))
@@ -19,7 +23,8 @@ class RecordedJavaTest < Minitest::Test
       # As pnk does: a program of its own, which looks for a Java.
       def test_across
         spec = write("Ferry.tla", "---- MODULE Ferry ----\n\#{ENV.fetch("ACROSS")}\n====\n")
-        code = "require 'pinky-tla'; tla = Pinky::Internal::TLA; print tla::SANY.new(tla::Java.find).xml(ARGV[0])"
+        code = "require 'pinky-tla'; tla = Pinky::Internal::TLA; tla::Tools.send(:remove_const, :SHA256); tla::Tools.const_set(:SHA256, ENV.fetch('TOOLS_SHA256')); " \\
+               "print tla::SANY.new(tla::Java.find).xml(ARGV[0])"
         out = RecordedJava.across { |option, env| IO.popen([env, RbConfig.ruby, *$LOAD_PATH.grep(/pinky/).map { |one| "-I\#{one}" }, option, "-e", code, spec, { err: File::NULL }], &:read) }
         assert_includes out, "in \#{@folder}"
       end if ENV["ACROSS"]
@@ -27,8 +32,12 @@ class RecordedJavaTest < Minitest::Test
     end
   RUBY
 
-  # Runs that file, and gives whether it passed and what it said. The Java says its version, and `says` as SANY's XML.
-  def asking(*options, says: "one", **env)
+  JAR = "a jar"
+
+  # Runs that file, and gives whether it passed and what it said. The Java says its version, and `says` as SANY's XML. The jar
+  # holds `jar`, and only JAR is accepted.
+  def asking(*options, says: "one", jar: JAR, **env)
+    jar ? write("tools/tla2tools.jar", jar) : FileUtils.rm_f(path("tools/tla2tools.jar"))
     write("asking_test.rb", format(ASKING, support: File.join(__dir__, "support")))
     program("jdk/bin/java", <<~SH)
       case "$*" in
@@ -36,7 +45,8 @@ class RecordedJavaTest < Minitest::Test
         *XMLExporter*) echo x >> '#{path("asked")}'; echo "<modules>#{says} in $PWD</modules>" ;;
       esac
     SH
-    env = { "RECORD" => nil, "RECORDED" => nil, "JAVA_HOME" => path("jdk"), "RECORDED_ANSWERS" => path("answers"), **env.transform_keys(&:to_s) }
+    env = { "RECORD" => nil, "RECORDED" => nil, "JAVA_HOME" => path("jdk"), "RECORDED_ANSWERS" => path("answers"), "PINKY_TLA2TOOLS" => path("tools/tla2tools.jar"),
+            "TOOLS_SHA256" => Digest::SHA256.hexdigest(JAR), **env.transform_keys(&:to_s) }
     said, status = Open3.capture2e(env, RbConfig.ruby, *$LOAD_PATH.grep(/pinky/).map { |folder| "-I#{folder}" }, path("asking_test.rb"), *options)
     [status.success?, said]
   end
@@ -51,6 +61,22 @@ class RecordedJavaTest < Minitest::Test
     assert_match(/There is no recorded answer of tla2sany\.xml\.XMLExporter of Ferry\.tla.*\nNext: read what changed in the spec first\..* RECORD=1 bundle exec ruby .*asking_test\.rb/, said)
     assert_match(/2 runs, .* 2 failures, 0 errors, 0 skips/, said)
     assert_equal 0, asked
+  end
+
+  # A wrong or missing jar records nothing, and the Java isn't asked. A replay needs no jar.
+  def test_recording_and_comparing_check_the_jar_and_a_replay_needs_none
+    [[{ RECORD: "1" }, "a changed jar"], [{ RECORD: "1" }, nil], [{ RECORDED: "compare" }, "a changed jar"]].each do |mode, jar|
+      passed, said = asking(jar:, **mode)
+
+      refute passed, "#{mode} with #{jar.inspect}"
+      assert_match(jar ? /isn't the TLA\+ Tools 1\.8\.0 that Pinky supports, so it wasn't run\./ : /pnk needs TLA\+ Tools 1\.8\.0, and there is no /, said)
+      refute_path_exists path("answers/asking_test.gz")
+      assert_equal 0, asked
+    end
+
+    assert asking(RECORD: "1").first
+    assert_path_exists path("answers/asking_test.gz")
+    assert_equal [true, 2], [asking(jar: nil).first, asked]
   end
 
   def test_what_is_recorded_is_replayed_in_another_folder_without_java

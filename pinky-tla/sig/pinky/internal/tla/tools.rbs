@@ -10,8 +10,10 @@ module Pinky
           def initialize: (String problem, String next_step, out: String, processor: Float, timeout: Integer | Float) -> void
         end
 
-        JAR: String
+        RELEASE: String
+        FROM: String
         SHA256: String
+        ISSUES: String
         STANDARD: Array[String]
         PINKYS: String
         LIBRARY: String
@@ -20,15 +22,19 @@ module Pinky
 
         @java: Java
         @jar: String
+        @sha256: String
 
         attr_reader library: String?
 
-        def initialize: (Java java, ?jar: String, ?library: String?) -> void
+        def self.jar: (?env: Java::_Environment) -> String
+
+        def initialize: (Java java, ?jar: String, ?library: String?, ?sha256: String) -> void
         def run: (String program, String spec, timeout: Integer | Float) { (String scratch) -> Array[String] } -> Command::Done
 
         private
 
         def check_jar: () -> void
+        def download: (*String options) -> String
         def check_spec: (String spec) -> void
         def takes_a_name?: (String file) -> bool
       end

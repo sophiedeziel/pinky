@@ -2,8 +2,8 @@
 
 module Pinky
   module Internal
-    # Runs TLC and SANY on an app's spec, with a Java that is there or that Pinky fetched (RFC 0016, "Java, for the checks
-    # only"). Only the checks of an app that has a spec load this.
+    # Runs TLC and SANY on an app's spec, with the Java and the jar that the machine has (RFC 0016, "Java, for the checks
+    # only", and RFC 0031). Only the checks of an app that has a spec load this.
     #
     #   java = TLA::Java.find
     #   TLA::TLC.new(java).check("spec/Crossings.tla", config: "spec/Crossings.cfg", timeout: 600)
@@ -22,8 +22,6 @@ end
 
 require_relative "tla/command"
 require_relative "tla/java"
-require_relative "tla/download"
-require_relative "tla/runtime"
 require_relative "tla/tools"
 require_relative "tla/sany"
 require_relative "tla/messages"
