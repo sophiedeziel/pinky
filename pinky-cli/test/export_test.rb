@@ -209,24 +209,6 @@ class PnkExportTest < Minitest::Test
     File.write(path("app/berths/flows/#{flow}.rb"), "module Berths\n  class #{flow.split("_").map(&:capitalize).join} < Pinky::Flow\n#{parts}  end\nend\n")
   end
 
-  # Berths also has a flow that uses rides, so the export of Crossings reads spec/Berths.tla to compare it. What can't be read there is
-  # named there, and not in the spec that Crossings uses (#518).
-  def test_a_spec_that_is_read_to_compare_is_named_there
-    add_berths("open_with_pass", "    part Passes::UseRides, rides: :length\n    part OpenBerth\n")
-    assert_equal 0, pnk("export", "tla", "Passes::Pass").last
-    assert_equal 0, pnk("export", "tla", "Berths::Berth", java: true).last
-    berths = File.read(path("spec/Berths.tla"))
-    File.write(path("spec/Berths.tla"), berths.sub("EXTENDS Integers, TLC\n", "EXTENDS Integers, Sequences, TLC\nSome == SubSeq(<<1, 2>>, 1, 1)\n"))
-
-    err = assert_no_answer(%r{\ACrossings can't be connected, since spec/Berths\.tla can't be read\. .*\n  Pinky doesn't read this part of TLA\+:\n    spec/Berths\.tla:\d+: SubSeq\n},
-                           "export", "tla", "Crossings::Sailing", java: true)
-    assert_match(%r{^Next: correct that in spec/Berths\.tla, then run this again\.$}, err)
-    refute_includes err, "spec/Passes.tla"
-    # Its twin: as it was exported, it is read.
-    File.write(path("spec/Berths.tla"), berths)
-    assert_equal 0, pnk("export", "tla", "Crossings::Sailing", java: true).last
-  end
-
   # Runs `code` once the app's export is made, just before the files are written, and has it in `@folder` as `folder`.
   def meanwhile(code, *arguments)
     probe = path("meanwhile.rb")
@@ -826,7 +808,7 @@ class PnkExportTest < Minitest::Test
     assert_equal 2, code
     assert_equal "Berths: TLA+ can't write the name \"l\u00e4ngd\".\n  Next: give it a name of ASCII letters, digits and _, with a letter in it.\n", err
     assert_equal ["Passes", "Crossings"], out.scan(/^(\w+): created/).flatten
-    assert_match(/^Created 2 specs, and 1 export failed\. .*\n1 aggregate is in no spec: Berths::Berth\.\nNext: do what the Next: line of the failure says, then run pnk export tla again\.\n\z/, out)
+    assert_match(/^Created 2 specs, and 1 export failed\. .*\n1 aggregate is in no spec: Berths::Berth\.\nNext: do what the Next: line of Berths says, on standard error, then run pnk export tla again\.\n\z/, out)
     assert_equal %w[spec/Crossings.cfg spec/Crossings.tla spec/Passes.cfg spec/Passes.tla], files
   end
 

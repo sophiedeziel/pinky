@@ -42,9 +42,6 @@ module Pinky
             end
           end
 
-          # The files of the specs there that a text names.
-          def named(text) = @files.values.select { |file| text.match?(/#{Regexp.escape(file)}(?![\w.])/) }
-
           # The file that has a module's name but for its case, or nil.
           def misnamed(name) = @files.find { |one, _| one != name && one.casecmp?(name) }&.last
 
