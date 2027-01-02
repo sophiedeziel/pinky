@@ -1232,7 +1232,7 @@ class CheckTest < Minitest::Test
     write("contracts/port.json", read_support("port.format1.json"))
     assert_code(0, %r{Updated contracts/port\.json\. Review what changed there}, "Port")
     now = Internal::Contract.read(read("contracts/port.json"), "Port")
-    assert_equal [2, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
+    assert_equal [Internal::Contract::FORMAT, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
     refute_match(/contracts/, assert_code(0, /^The check passed/, "Port").lines.last.sub(/The files of .*/, ""))
   end
 

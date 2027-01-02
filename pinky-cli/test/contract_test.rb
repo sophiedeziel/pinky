@@ -870,7 +870,7 @@ class ContractTest < Minitest::Test
     end
   end
 
-  # The file as #298 writes it (format 1): what it remembers isn't lost, and the new one is of format 2.
+  # The file as #298 writes it (format 1): what it remembers isn't lost, and the new one is of the current format.
   def test_a_file_of_format_1_gives_the_values_it_remembers
     old = File.read("#{SUPPORT}/port.format1.json").gsub(/"Port(?=[":])/, "\"#{Port.name}")
     assert_equal 1, Contract.read(old, Port.name).format
@@ -879,7 +879,7 @@ class ContractTest < Minitest::Test
     bounds = Internal::Search::BOUNDS
     now = contract(Port, bounds:, before: { Port.name => old })
     assert_equal [Contract::FORMAT, [1, 2, 4, 5], [8, 9]], [now.format, *now.calls.first.inputs.first.then { |seats| [seats.tried, seats.not_allowed] }]
-    # And a file of format 2 goes on remembering.
+    # And a file of the current format goes on remembering.
     assert_equal [8, 9], contract(Port, bounds:, before: { Port.name => now.to_s }).calls.first.inputs.first.not_allowed
 
     changes = Contract::Comparison.new(Contract.read(old, Port.name), now).changes
