@@ -206,7 +206,7 @@ class ReaderTest < Minitest::Test
   end
 
   def test_xml_that_is_not_as_expected_is_no_answer
-    assert_no_answer(/couldn't be read \(exit code 1\)/) { TLA::Reader.new(pretend("echo '<a></b></modules>'")).read("#{SPECS}/Forms.tla") }
+    assert_no_answer(/couldn't be read: the end of b is inside a\./) { TLA::Reader.new(pretend("echo '<a></b></modules>'")).read("#{SPECS}/Forms.tla") }
     assert_no_answer(/isn't what Pinky expects: no context in modules/) { TLA::Reader.new(pretend("echo '<modules></modules>'")).read("#{SPECS}/Forms.tla") }
   end
 
@@ -254,7 +254,7 @@ class ReaderTest < Minitest::Test
     refute defined?(REXML), "Ruby's XML library is loaded here"
   end
 
-  # Why the XML is read in another process, and what the test above would show if it weren't.
+  # Why the XML isn't read with Ruby's own XML library, and what the test above would show if it were.
   def test_nothing_is_proved_where_rubys_xml_library_is_loaded
     script = write("both.rb", "require 'pinky-tla'\nrequire 'pinky/internal/proof'\nrequire 'rexml/document'\n#{TALLY}\n" \
                               "print Pinky::Internal::Proof.run(Tally).claims.map(&:proved?).uniq")

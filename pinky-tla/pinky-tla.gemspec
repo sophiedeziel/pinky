@@ -15,7 +15,8 @@ Gem::Specification.new do |spec|
 
   # Every library has the same version (RFC 0005).
   spec.add_dependency "pinky-core", Pinky::VERSION
-  # The source of a guard, to see which fields it may read, and SANY's XML. Ruby comes with both, and Bundler gives only what is declared.
+  # prism reads the source of a guard, to see which fields it may read. Ruby comes with both, and Bundler gives only what is
+  # declared. Pinky doesn't load rexml any more (#547): only a test does, to show what it would break.
   spec.add_dependency "prism", ">= 0.19"
   spec.add_dependency "rexml", ">= 3.3.9"
 end

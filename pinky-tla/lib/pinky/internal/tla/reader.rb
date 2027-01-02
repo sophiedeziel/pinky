@@ -22,7 +22,7 @@ module Pinky
         end
 
         def read(spec, timeout: 120)
-          xml = XML.read(@sany.xml(spec, timeout:), timeout:)
+          xml = XML.read(@sany.xml(spec, timeout:))
           entries = xml.child("context").children.to_h do |entry|
             [entry.uid, entry.children.find { |child| child.name != "UID" } || raise(XML::Unexpected, "an empty entry")]
           end
