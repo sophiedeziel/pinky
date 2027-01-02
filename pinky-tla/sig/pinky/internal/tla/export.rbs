@@ -17,7 +17,7 @@ module Pinky
         attr_reader uses: Array[String]
 
         def self.new: (name: String, tla: String, cfg: String, gaps: Array[Scope::Gap], remarks: Array[String], untried: Array[String], notes: Array[String], uses: Array[String]) -> instance
-        def self.of: (kind aggregate, Array[::Module & Pinky::Module] modules, folder: String, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }, ?specs: Array[String]) -> Export
+        def self.of: (kind aggregate, Array[Module & Pinky::BoundedContext] modules, folder: String, ?bounds: Search::Bounds, ?solver: { ?command: String, ?max_work: Integer, ?timeout: Numeric }, ?specs: Array[String]) -> Export
         def self.followed: (kind aggregate) { () -> Export } -> Export
         def self.notes: (Others others, Array[String] there, Beside beside) -> Array[String]
       end

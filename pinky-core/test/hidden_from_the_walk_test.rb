@@ -258,7 +258,7 @@ class HiddenFromTheWalkTest < Minitest::Test
       require "pinky"
       #{COMPILED}#{made}
       module Shop
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :open
         class Opened < Pinky::Event; field :score, Integer; end
         class Box < Pinky::Aggregate

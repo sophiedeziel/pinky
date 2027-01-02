@@ -25,7 +25,7 @@ class CheckInterruptedTest < Minitest::Test
   APP = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :move
       class Opened < Pinky::Event; end
       class Moved < Pinky::Event
@@ -68,7 +68,7 @@ class CheckInterruptedTest < Minitest::Test
   LOADS = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate
@@ -89,7 +89,7 @@ class CheckInterruptedTest < Minitest::Test
   TWO = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate
@@ -103,7 +103,7 @@ class CheckInterruptedTest < Minitest::Test
       end
     end
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate

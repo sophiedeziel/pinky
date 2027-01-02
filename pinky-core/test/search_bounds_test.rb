@@ -9,7 +9,7 @@ class SearchBoundsTest < Minitest::Test
 
   # RFC 0012's print farm: a printer has at most one active job, and the guard forgets that `copies` can be more than 1.
   module PrintFarm
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :install, :queue
 
     class PrinterInstalled < Pinky::Event; end
@@ -50,7 +50,7 @@ class SearchBoundsTest < Minitest::Test
   # RFC 0012's ferry company: only the flow in Crossings uses Passes::UseRides. Depot keeps the id of a pass, and no flow
   # joins it to Passes.
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue
     exposes :use_rides, to: :flows
 
@@ -91,7 +91,7 @@ class SearchBoundsTest < Minitest::Test
   end
 
   module Crossings
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :schedule, :board_with_pass
     exposes :board, to: :flows
 
@@ -128,7 +128,7 @@ class SearchBoundsTest < Minitest::Test
   end
 
   module Depot
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :store
 
     class PassStored < Pinky::Event
@@ -152,7 +152,7 @@ class SearchBoundsTest < Minitest::Test
 
   # A third module, linked to Passes only through Crossings.
   module Tours
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :tour
 
     class Tour < Pinky::Flow
@@ -210,7 +210,7 @@ class SearchBoundsTest < Minitest::Test
   # RFC 0017's shop: the reserve guard compares the order with all the units, not with those still free. An item is
   # stocked with 0 or the most it can hold, so with field limits only, the oversell first needs a restock of 1.
   module Shop
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :stock, :restock, :reserve
 
     class Stocked < Pinky::Event
@@ -298,7 +298,7 @@ class SearchBoundsTest < Minitest::Test
         })
         const_set(name, Class.new(Pinky::Flow) { part make })
       end
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes(*names)
     end
   end
@@ -324,7 +324,7 @@ class SearchBoundsTest < Minitest::Test
   def test_the_constants_that_a_module_had_before_it_was_one_are_in_one_order
     mod = Module.new
     %i[Prize Gift Award Grant].each { |name| mod.const_set(name, Module.new) }
-    mod.extend(Pinky::Module)
+    mod.extend(Pinky::BoundedContext)
 
     assert_equal %i[Award Gift Grant Prize], mod.__send__(:_inside)
   end

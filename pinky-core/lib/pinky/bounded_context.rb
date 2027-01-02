@@ -2,14 +2,14 @@
 
 module Pinky
   # A bounded context: one model, one vocabulary, and the only boundary between parts of an app (RFC 0004). A Ruby
-  # module becomes one with `extend Pinky::Module`.
+  # module becomes one with `extend Pinky::BoundedContext`.
   #
   # Every constant defined in it is private, so code outside can't name its aggregates, its events or anything else.
   # The operations it exposes, to everyone or to flows, stay public, because another module's flow names them.
   #
   # A call that the app exposes is a method of the module, and would replace one of Pinky's here. No call starts with `_`, so
   # each private method does, and Ruby's own are called on Kernel (#287).
-  module Module
+  module BoundedContext
     include Internal::Keywords
 
     # The private methods of a module that Ruby calls itself, as the app's lines run. They can't have another name.
@@ -17,8 +17,8 @@ module Pinky
     private_constant :RUBYS
 
     def self.extended(mod)
-      if !mod.is_a?(::Module) || mod.is_a?(::Class)
-        Internal.misdeclared "#{mod} is not a Ruby module", "write module Name, and extend Pinky::Module inside it."
+      if !mod.is_a?(Module) || mod.is_a?(::Class)
+        Internal.misdeclared "#{mod} is not a Ruby module", "write module Name, and extend Pinky::BoundedContext inside it."
       end
       # Saying it again of a module that load_app has checked changes nothing.
       return if mod.instance_variable_defined?(:@loaded_from)
@@ -31,7 +31,7 @@ module Pinky
     end
 
     def self.included(mod)
-      Internal.misdeclared "#{mod} includes Pinky::Module", "write extend Pinky::Module."
+      Internal.misdeclared "#{mod} includes Pinky::BoundedContext", "write extend Pinky::BoundedContext."
     end
 
     # Names the operations, flows and listings that anyone may call: `exposes :board` makes `Crossings.board(…)` run
@@ -80,7 +80,7 @@ module Pinky
       names.each do |name|
         define_singleton_method(name) do |*unnamed, **values, &block|
           # escape: Ruby's own signature forgets that self is still this module, and what the block is given.
-          # @type self: ::Module & Module
+          # @type self: Module & BoundedContext
           # @type var values: Internal::given
           # Ruby calls these itself, with a name first. A caller gives every value by name.
           # escape: Steep looks for the super of the method around this block, and not of the one it defines.
@@ -144,7 +144,7 @@ module Pinky
         Internal.misdeclared "#{self} exposes #{name} both to everyone and to flows",
                              "keep one: an operation exposed to flows is never called alone."
       end
-      return unless ::Module.method_defined?(name) || Module.method_defined?(name)
+      return unless Module.method_defined?(name) || BoundedContext.method_defined?(name)
 
       Internal.misdeclared "#{self} #{says} #{name}, which is already a method of every module",
                            "give the operation another name."
@@ -199,5 +199,15 @@ module Pinky
       Kernel.raise NoMethodError.new("#{self} exposes #{name} to flows only, so nobody can call it alone.\n" \
                               "Next: call a flow that uses it, or write it in exposes without to:.", name, receiver: self)
     end
+  end
+end
+
+module Pinky
+  # Its name before v0.1.0 (RFC 0037), which the example apps still write until they move to the new one. Only
+  # Pinky::Module, written in full, reaches here: a bare Module is Ruby's. Once they have moved, it raises instead.
+  def self.const_missing(name)
+    return super unless name == :Module
+
+    BoundedContext
   end
 end

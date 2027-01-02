@@ -18,7 +18,7 @@ module Pinky
         end
 
         def to_s
-          parts = [["extend Pinky::Module", *calls],
+          parts = [["extend Pinky::BoundedContext", *calls],
                    *kind(Event).map { |event| event(event) },
                    *kind(Aggregate).map { |aggregate| aggregate(aggregate) },
                    *kind(Operation).map { |operation| operation(operation) },

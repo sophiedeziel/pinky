@@ -4,16 +4,16 @@ module Pinky
       class Export < Data
         class Others
           @slice: Slice
-          @modules: Array[::Module & Pinky::Module]
+          @modules: Array[Module & Pinky::BoundedContext]
           @home: String
           @flows: Array[flow]
 
           def self.written: (String name) -> String
-          def self.home: (::Module named) -> String
+          def self.home: (Module named) -> String
           def self.away?: (singleton(Pinky::Flow) flow) -> bool
           def self.touched: (flow flow) -> Array[kind]
 
-          def initialize: (Slice slice, Array[::Module & Pinky::Module] modules) -> void
+          def initialize: (Slice slice, Array[Module & Pinky::BoundedContext] modules) -> void
           def names: () -> Array[String]
           def obstacle: (Array[String] there) -> String?
           def connected: (Array[String] there) -> Slice

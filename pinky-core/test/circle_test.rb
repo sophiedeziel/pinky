@@ -37,7 +37,7 @@ class CircleTest < Minitest::Test
     calls = [*operations.keys.reject { |one| hidden.include?(one) }.map { |one| ":#{snake(one)}" }]
     write "app/#{snake(name)}.rb", <<~RUBY
       module #{name}
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         #{"exposes #{flows.keys.map { |one| ":#{snake(one)}" }.join(", ")}" if flows.any?}
         #{"exposes #{calls.join(", ")}, to: :flows" if calls.any?}
       end
@@ -159,7 +159,7 @@ class CircleTest < Minitest::Test
   def test_a_circle_without_load_app_raises_at_a_flow_s_first_use
     ruby = <<~RUBY
       module TestsDesk
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :sell
         exposes :open_till, to: :flows
         class Opened < Pinky::Event; end
@@ -173,7 +173,7 @@ class CircleTest < Minitest::Test
         end
       end
       module TestsPasses
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :sell_pass, to: :flows
         class Sold < Pinky::Event; end
         class Pass < Pinky::Aggregate

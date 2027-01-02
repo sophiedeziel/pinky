@@ -16,7 +16,7 @@ class ProofOfManyTextsTest < Minitest::Test
   # A note that stores any text, with this rule.
   def self.notes(&rule)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {
@@ -96,7 +96,7 @@ class ProofOfManyTextsTest < Minitest::Test
 
   # Join is only a part of SignUp, after Reserve, which refuses "a": the first text that the prover makes for a letter.
   module Members
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :sign_up
     exposes :reserve, :join, to: :flows
 
@@ -171,7 +171,7 @@ class ProofOfManyTextsTest < Minitest::Test
   # Book is only a part of Visit, after Check, which refuses a name of fewer than two letters (#437). A rule broken by an
   # empty tag needs the tag kept and the name changed: leaving out both texts at once leaves no input.
   module Visits
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :visit
     exposes :check_name, :book, to: :flows
 
@@ -240,7 +240,7 @@ class ProofOfManyTextsTest < Minitest::Test
 
   # Three texts: the one in the middle is the one to change, and the other two are kept empty.
   module Codes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :register
     exposes :check_tag, :give, to: :flows
 
@@ -311,7 +311,7 @@ class ProofOfManyTextsTest < Minitest::Test
 
   # Pair refuses an empty name and an empty tag: only an input with both texts changed gets through.
   module Pairs
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :pair
     exposes :check_both, :make_match, to: :flows
 

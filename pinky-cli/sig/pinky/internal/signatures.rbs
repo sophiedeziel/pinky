@@ -5,9 +5,9 @@ module Pinky
       MARK: String
 
       def self.write: (String folder) -> ModuleFiles::Written
-      def self.update: (String folder, Array[Pinky::Module] modules, ?removed: Array[String]) -> ModuleFiles::Written
-      def self.check: (String folder, Array[Pinky::Module] modules) -> void
-      def self.gone: (String folder, Array[Pinky::Module] modules) -> Array[String]
+      def self.update: (String folder, Array[Pinky::BoundedContext] modules, ?removed: Array[String]) -> ModuleFiles::Written
+      def self.check: (String folder, Array[Pinky::BoundedContext] modules) -> void
+      def self.gone: (String folder, Array[Pinky::BoundedContext] modules) -> Array[String]
       def self.files: (String folder) -> ModuleFiles
       private def self.ours?: (ModuleFiles files, String path) -> bool
     end

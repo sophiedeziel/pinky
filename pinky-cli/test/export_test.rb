@@ -166,7 +166,7 @@ class PnkExportTest < Minitest::Test
     FileUtils.mkdir_p(path("app/passes/flows"))
     File.write(path("app/passes/flows/use_and_board.rb"), "module Passes\n  class UseAndBoard < Pinky::Flow\n    part UseRides, rides: :passengers\n    part Crossings::Board\n  end\nend\n")
     File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :use_and_board, :issue"))
-    File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::Module\n", "\\0  exposes :board, to: :flows\n"))
+    File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::BoundedContext\n", "\\0  exposes :board, to: :flows\n"))
     said = "The app doesn't load: Crossings and Passes use each other: a flow of each one has a part of another one. Pinky refuses that. (ArgumentError, at app.rb:7)\n" \
            "  Crossings::BoardWithPass (app/crossings/flows/board_with_pass.rb:5) has a part of Passes: Passes::UseRides.\n" \
            "  Crossings::OpenWithPass (app/crossings/flows/open_with_pass.rb:7) has a part of Passes: Passes::UseRides.\n" \

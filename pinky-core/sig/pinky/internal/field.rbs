@@ -13,7 +13,7 @@ module Pinky
       def self.own_id: (kind aggregate) -> Field
       def self.declare: (Symbol name, field_type `type`, ?min: Integer?, ?max: Integer?) -> Field
 
-      def to_caller: () -> Pinky::Module::input
+      def to_caller: () -> Pinky::BoundedContext::input
 
       # escape: the value is judged against a type that is only known when the app has loaded.
       def wrong: (untyped value) -> (:type | :encoding | :kind | :min | :max)?

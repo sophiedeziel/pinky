@@ -18,7 +18,7 @@ class ReadByAnyWalkTest < Minitest::Test
     JOBS = Queue.new
 
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
 
       class Opened < Pinky::Event
@@ -235,7 +235,7 @@ class ReadByAnyWalkTest < Minitest::Test
   def test_another_modules_read_in_a_flow_with_no_ensures
     assert_no_answer(check(<<~RUBY))
       module Other
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :look
         exposes :swing, to: :flows
 
@@ -415,7 +415,7 @@ class ReadByAnyWalkTest < Minitest::Test
   def test_what_another_modules_read_answers_from_each_status
     assert_no_answer(check(<<~RUBY))
       module Other
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :look
         exposes :swing, to: :flows
 

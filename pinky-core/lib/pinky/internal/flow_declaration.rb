@@ -60,7 +60,7 @@ module Pinky
 
         home = pinky_module(operation) or
           fail_with "has a part #{operation}, of #{home_of(operation)}, which is not a Pinky module",
-                    "put #{operation} in a module with extend Pinky::Module, and expose it to flows."
+                    "put #{operation} in a module with extend Pinky::BoundedContext, and expose it to flows."
         name = Names.snake(short(operation))
         return if home.exposes(to: :flows).include?(name)
 
@@ -285,7 +285,7 @@ module Pinky
       def pinky_module(named)
         home = home_of(named)
         # escape: Steep doesn't narrow a Ruby module by the module it extends.
-        home.is_a?(Pinky::Module) ? (_ = home) : nil
+        home.is_a?(Pinky::BoundedContext) ? (_ = home) : nil
       end
 
       # The Ruby module that a class is defined in, by its name.

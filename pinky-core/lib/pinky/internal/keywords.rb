@@ -8,7 +8,7 @@ module Pinky
     module Keywords
       # Whether Ruby's errors take back the places they give, without which they lose the excerpt of the line.
       KEEPS_LOCATIONS = RUBY_VERSION >= "3.4"
-      # Pinky's own files. One of them may have passed the call on, as Pinky::Module does.
+      # Pinky's own files. One of them may have passed the call on, as Pinky::BoundedContext does.
       OWN = "#{File.dirname(__dir__.to_s)}/".freeze
       private_constant :KEEPS_LOCATIONS, :OWN
 

@@ -55,7 +55,7 @@ class CheckStoppedCodeTest < Minitest::Test
       end
     end
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :move
       class Opened < Pinky::Event; end
       class Moved < Pinky::Event
@@ -115,7 +115,7 @@ class CheckStoppedCodeTest < Minitest::Test
   AFTER = <<~'RUBY'
     $off = false
     module Zed
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :move
       class Opened < Pinky::Event; end
       class Moved < Pinky::Event
@@ -199,7 +199,7 @@ class CheckStoppedCodeTest < Minitest::Test
   NOTES = <<~'RUBY'
     require "pinky"
     module Notes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       class Written < Pinky::Event; end
       class Note < Pinky::Aggregate
@@ -247,7 +247,7 @@ class CheckStoppedCodeTest < Minitest::Test
     require "pinky"
     $off = false
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :move
       class Opened < Pinky::Event; end
       class Moved < Pinky::Event; field :amount, Integer; end
@@ -301,7 +301,7 @@ class CheckStoppedCodeTest < Minitest::Test
   COUNTER = <<~'RUBY'
     require "pinky"
     module Counter
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       %s
       class Opened < Pinky::Event; end
       class Counted < Pinky::Event; field :n, Integer; end
@@ -369,7 +369,7 @@ class CheckStoppedCodeTest < Minitest::Test
   REPLAYED = <<~'RUBY'
     require "pinky"
     module Counter
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       %s
       class Opened < Pinky::Event; field :n, Integer; end
       class Counted < Pinky::Event; field :n, Integer; end

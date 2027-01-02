@@ -135,7 +135,7 @@ Put this in `app/lists.rb`. The `exposes` line names the calls that anyone may m
 
 ```ruby
 module Lists
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   exposes :start, :add_task, :change_limit
 end
 ```

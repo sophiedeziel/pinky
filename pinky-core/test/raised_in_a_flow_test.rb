@@ -16,7 +16,7 @@ class RaisedInAFlowTest < Minitest::Test
   # raises, and `parts` lists the parts. The search doesn't try 19.
   def shop(early: NEVER, make: NEVER, rule: nil, parts: %i[Early Make], renames: {}, accept: {}, late: false, alone: false)
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, (alone ? :make : :go), *(:open_late if late)
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })
@@ -400,7 +400,7 @@ class RaisedInAFlowTest < Minitest::Test
   def across(bad:, rule: false)
     raises = ->(tier) { raise(ArgumentError, "retired tier") if tier == bad }
     stock = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :show
       exposes :add, to: :flows
       added = const_set(:Added, Class.new(Pinky::Event) { field :tier, Integer })
@@ -419,7 +419,7 @@ class RaisedInAFlowTest < Minitest::Test
     end
     self.class.const_set("Stock#{stock.object_id}", stock)
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :sell
       opened = const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })
       made = const_set(:Made, Class.new(Pinky::Event) { field :tier, Integer })

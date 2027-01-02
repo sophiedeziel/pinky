@@ -9,7 +9,7 @@ module Connected
   # Mall uses Desk and Passes, and Desk uses Passes. A pass has rides, and Passes sells more of them by itself.
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :top_up
       exposes :sell_pass, :use_ride, :check_pass, to: :flows
       class PassSold < Pinky::Event; end
@@ -47,7 +47,7 @@ module Connected
       end
     end
     module Desk
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :sell, :ride
       exposes :close_till, :check_till, to: :flows
       class TillOpened < Pinky::Event; end
@@ -86,7 +86,7 @@ module Connected
       end
     end
     module Mall
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :leave
       class Left < Pinky::Event; end
       class Visit < Pinky::Aggregate

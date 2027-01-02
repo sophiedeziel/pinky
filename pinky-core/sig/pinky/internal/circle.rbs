@@ -14,7 +14,7 @@ module Pinky
       @uses: Hash[String, Array[String]]
 
       def self.check: (Array[singleton(Flow)] flows, String folder, ?around: singleton(Flow)?) -> void
-      def self.flows_of: (Array[::Module & Pinky::Module] modules) -> Array[singleton(Flow)]
+      def self.flows_of: (Array[Module & Pinky::BoundedContext] modules) -> Array[singleton(Flow)]
       def self.named_flows: () -> Array[singleton(Flow)]
       def self.home: (::Module named) -> String
       def self.listed: (Array[String] names) -> String

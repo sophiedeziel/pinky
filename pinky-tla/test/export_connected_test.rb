@@ -38,7 +38,7 @@ class ExportConnectedTest < Minitest::Test
     "exposes :leave\n" => "exposes :leave\n  exposes :end_visit, to: :flows\n",
     /\z/ => <<~RUBY
       module Gate
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :enter
         class Opened < Pinky::Event; end
         class Turnstile < Pinky::Aggregate
@@ -79,7 +79,7 @@ class ExportConnectedTest < Minitest::Test
   # Gate reaches Desk two ways: through Mall, which gives it no passes, and through Shop, which gives it Gate's.
   DIAMOND = GATE.merge(/\z/ => <<~RUBY + GATE.fetch(/\z/).sub("    part Mall::EndVisit\n", "    part Mall::EndVisit\n    part Shop::OpenStall\n"))
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :buy
       exposes :open_stall, to: :flows
       class StallOpened < Pinky::Event; end
@@ -242,7 +242,7 @@ class ExportConnectedTest < Minitest::Test
   # beside the note ids: Lists moves notes too, and Boards has no records of them.
   BOARDS = <<~'RUBY'
     module Entries
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Kept < Pinky::Event; end
@@ -264,7 +264,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Tags
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Tag < Pinky::Aggregate
@@ -285,7 +285,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Notes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Note < Pinky::Aggregate
@@ -306,7 +306,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Lists
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Started < Pinky::Event
         field :entry_id, Pinky::Id
       end
@@ -344,7 +344,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :start, :find_list, to: :flows
     end
     module Boards
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event
         field :tag_id, Pinky::Id
         field :entry_id, Pinky::Id

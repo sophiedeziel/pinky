@@ -79,7 +79,7 @@ module Pinky
 
       private
 
-      def pinky_module?(name) = !name.empty? && Object.const_defined?(name) && Object.const_get(name).is_a?(Pinky::Module)
+      def pinky_module?(name) = !name.empty? && Object.const_defined?(name) && Object.const_get(name).is_a?(Pinky::BoundedContext)
 
       # The modules that reach `home` and that it reaches, with it, in the order of their names.
       def circle_of(home)
