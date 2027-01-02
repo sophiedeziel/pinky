@@ -297,7 +297,7 @@ answered `unsat` to each of the 4 questions of the concert-tickets example.
 
 ### What it costs
 
-Measured with the trial's scripts on the questions of the runs of Motivation. The trial starts a new `z3` for each
+Measured with the trial's scripts (linked from the pull request) on the questions of the runs of Motivation. The trial starts a new `z3` for each
 question, on a machine whose load was between 40 and 160, so its times are an upper bound. In the check itself, Pinky's
 questions took 7 ms each on average in the shop (3,059 questions in 21.7 s), on one `z3` that stays open.
 
