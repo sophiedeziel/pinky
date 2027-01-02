@@ -34,5 +34,9 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
 | [0029](0029-check-without-the-search.md) | A faster check while you work, without the search | discussion |
 | [0030](0030-fairness-a-spec-may-assume.md) | Fairness is only about a step that `Next` has | discussion |
+| [0031](0031-pinky-on-rubygems.md) | Releases are published on RubyGems | draft |
+| 0032 | Two specs that use each other each have a copy of what they need | withdrawn: [PR #470](https://github.com/sophiedeziel/pinky/pull/470); replaced by RFC 0036, [PR #523](https://github.com/sophiedeziel/pinky/pull/523) |
 | [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | discussion |
 | [0035](0035-export-every-module.md) | Export the spec of every module at once | discussion |
+| [0036](0036-no-circles-between-modules.md) | Pinky refuses modules that use each other | discussion |
+| [0037](0037-pinky-bounded-context.md) | `Pinky::Module` becomes `Pinky::BoundedContext` | discussion |

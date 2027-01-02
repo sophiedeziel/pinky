@@ -64,13 +64,18 @@ module Pinky
 
           # What isn't tried, since there would be too much, and what is still too much, as lines.
           def left_out
+            # A value that says nothing of what it misses, such as an id of another kind, is named itself.
+            plain = [] #: Array[String] # escape: Steep has to be told what an empty list is for.
             never = @left_out.group_by(&:first).filter_map do |name, all|
               constant = @scope.constants.find { |one| one.name == name }
               missed = constant ? @chooser.no_other(constant, @values.fetch(name)) : Array.new
               missed = all.filter_map(&:last).reverse.flat_map(&:missed) if missed.empty?
+              itself = all.filter_map(&:last).reverse.select { |one| one.missed.empty? }
+              plain << "  #{name}: #{written(itself)}" if itself.any? && (constant.nil? || missed.empty?)
               "  #{name}: #{missed.join(", ")}" if missed.any?
             end
             never.unshift("The code has a limit at these values or compares with them, and they aren't tried, since there would be too many calls:") if never.any?
+            never += ["These values aren't tried, since there would be too many calls:", *plain] if plain.any?
             never += never_refuse
             few = @fewer.map { |kind| "  #{kind.ids}: #{at_once(kind)}" }
             few.unshift("Fewer ids than of the others, since other modules could change too much at once:") if few.any?
@@ -197,7 +202,7 @@ module Pinky
             end
           end
 
-          def calls_of(branch) = branch.takes.map { |take| count(take.size) }.reduce(1, :*)
+          def calls_of(branch) = [*branch.takes, *branch.opens].map { |take| count(take.size) }.reduce(1, :*)
           def records_of(fields) = fields.map { |size| count(size) }.reduce(1, :*)
 
           # Takes out the values that are needed the least, one at a time, until no action has too many calls. The environment comes
@@ -208,7 +213,7 @@ module Pinky
             # With fewer ids, fewer records change at once. That is said, and it is the last thing to give up.
             @fewer = @any.keys.select { |kind| at_once(kind) < @bounds.per_kind } if changes > MOST_CHANGES
             @branches.each do |branch|
-              names = branch.takes.filter_map { |take| constant(take.size) }
+              names = [*branch.takes, *branch.opens].filter_map { |take| constant(take.size) }
               nil while calls_of(branch) > MOST && leave_one_out(names)
             end
           end

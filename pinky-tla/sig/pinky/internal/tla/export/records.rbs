@@ -16,6 +16,7 @@ module Pinky
           def write_sets: () -> void
           def write_invariants: () -> Array[String]
           def values: (kind aggregate, Field field) -> String
+          def constant: (kind aggregate, Field field) -> String
           def rule: (kind aggregate, Rule rule, String record) -> String
           def rules: (kind aggregate) -> String?
           def write_neighbours: (Hash[Rule, bool] levels) -> Hash[Scope::Kind, Array[Config::size]]
