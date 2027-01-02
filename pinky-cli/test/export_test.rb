@@ -34,7 +34,9 @@ class PnkExportTest < Minitest::Test
   end
 
   # Pinky reads every spec in the folder back, and TLC finds no broken rule in it. The same text, beside the
-  # same specs, is checked once.
+  # same specs, is checked once. Only three tests do this: one spec alone, one that uses another, and one that was moved
+  # beside the one it uses. What a spec says is tested in pinky-tla, and the other tests here look at the files and the
+  # words of pnk (#547).
   def assert_checked
     tla = Pinky::Internal::TLA
     java = RecordedJava.java
@@ -102,7 +104,6 @@ class PnkExportTest < Minitest::Test
       assert_equal [0, ""], [code, err]
       assert_includes files, "tmp/spec/Crossings.tla"
       FileUtils.rm_r(path("spec"))
-      assert_checked
       FileUtils.rm_r(path("tmp"))
     end
   end
@@ -325,7 +326,6 @@ class PnkExportTest < Minitest::Test
     out, err, code = meanwhile(stays, "export", "tla", "Passes::Pass")
     assert_equal ["", 0], [err, code]
     assert_match(%r{\ACreated .*\nThis run couldn't remove spec/Passes\.tla\.\h+\.new and spec/Passes\.cfg\.\h+\.new: remove them by hand\.\nNext: }, out)
-    assert_checked
   end
 
   # A text that is gone by then didn't stay.
@@ -434,7 +434,6 @@ class PnkExportTest < Minitest::Test
       assert_equal 0, pnk(*err[/pnk (export .*)\.$/, 1].split).last
       FileUtils.rm_r(path("tmp/spec3"))
     end
-    assert_checked
   end
 
   # A folder that can't be searched may hold a spec, and one that can't be written takes none: neither is suggested, and the
@@ -486,7 +485,6 @@ class PnkExportTest < Minitest::Test
     # A name that only starts the same is another folder, and the app still loads.
     assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "app2/app").last
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
-    assert_checked
   end
 
   def test_what_stops_the_export_has_a_next_step
@@ -568,7 +566,6 @@ class PnkExportTest < Minitest::Test
     assert_match(%r{^In spec/Passes\.cfg:$}, out)
     assert_match(/^ +Issue_n1: .*any above 9/, out)
     out[/^In spec.*?(?=^(?:Next|Not followed))/m].lines.drop(1).each { |line| assert_includes File.read(path("spec/Passes.cfg")), line.strip }
-    assert_checked
   end
 
   # A link to nothing is a file that someone put there, in the folder that is asked for and in the one that is suggested.
@@ -595,7 +592,6 @@ class PnkExportTest < Minitest::Test
     assert_equal %w[spec/Passes.cfg spec/Passes.tla], files
     assert_match(%r{ at app/passes/aggregates/pass\.rb:\d+: }, out)
     assert_no_answer(%r{\Aspec/Passes\.tla exists already}, "export", "tla", "Passes::Pass")
-    assert_checked
   end
 
   # The same app with all its modules in app.rb, without load_app, as pnk check takes it (#360). Its spec is the one of the
@@ -619,7 +615,6 @@ class PnkExportTest < Minitest::Test
       assert_match(%r{\ACreated spec/#{home}\.tla and spec/#{home}\.cfg\.}, out)
       %w[tla cfg].each { |type| assert_equal File.read(path("under_app/#{home}.#{type}")), File.read(path("spec/#{home}.#{type}")) }
     end
-    assert_checked
   end
 
   # A run that was killed between the two files.
@@ -635,7 +630,6 @@ class PnkExportTest < Minitest::Test
     assert_equal 0, pnk("export", "tla", "--to", "a/b", "Crossings::Sailing").last
     assert_equal 0, pnk("export", "tla", "Passes::Pass", "--to", "c").last
     assert_equal %w[a/b/Crossings.cfg a/b/Crossings.tla c/Passes.cfg c/Passes.tla], files
-    assert_checked
   end
 
   def test_what_was_not_followed_is_listed_with_its_line
@@ -647,7 +641,6 @@ class PnkExportTest < Minitest::Test
     assert_equal 0, code
     assert_match(%r{^  a rule of Passes::Pass: "a pass never has fewer than zero rides left", at app/passes/aggregates/pass\.rb:#{line}: Integer#digits}, out)
     assert_match(/^Next: write each of these by hand/, out)
-    assert_checked
   end
 
   # The prover stops it there, as it does any code that fails, so it decides neither the exit code nor what is written.
@@ -663,7 +656,6 @@ class PnkExportTest < Minitest::Test
       assert_match(%r{^  what Passes::Issue does to rides_left, at app/passes/operations/issue\.rb:#{line}: it (?:fails there|ends the program)}, out, ending)
       assert_match(/^Next: write each of these by hand/, out)
     end
-    assert_checked
   end
 
   # `pinky.yml` says how far the module is searched, and the spec is tried as far.
@@ -675,7 +667,6 @@ class PnkExportTest < Minitest::Test
     assert_match(/^  PassIds = \{pass_id_1\}$/, File.read(path("spec/Passes.cfg")))
     File.write(path("pinky.yml"), "search:\n  step: 3\n")
     assert_no_answer(/Pinky knows no key step/, "export", "tla", "Crossings::Sailing")
-    assert_checked
   end
 
   def test_what_it_does_not_take
