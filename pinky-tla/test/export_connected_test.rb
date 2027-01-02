@@ -7,19 +7,36 @@ require_relative "support/connected"
 class ExportConnectedTest < Minitest::Test
   include Connected
 
-  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Mall compares the two.
-  def test_a_used_spec_that_was_exported_too_early
-    real_java
-    mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit")
+  # RFC 0036, Motivation: Desk was exported before Passes was there, so it has its own copy of passes. A rule of the desk that the app breaks, a
+  # pass sold with 1 ride and topped up with 2, passes in that copy. So the copy is refused once Passes.tla is there, and Mall, which uses
+  # both, can't be exported beside it.
+  UNDER_THREE = "Under_three == \\A pass_id \\in DOMAIN passes_pass : passes_pass[pass_id].rides < 3"
 
+  def test_a_spec_exported_before_the_spec_that_it_needs_is_refused
+    java = real_java
+    early = exports("Desk::Till")
+    exports("Passes::Pass")
+
+    assert_nil broken(java, early, more: UNDER_THREE, rules: ["Under_three"], steps: 5)
+    reader = TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java)))
+    connection = TLA::Connection.new(reader.read(path("spec/Desk.tla")), app(APP), reader:)
+    error = assert_raises(TLA::NoAnswer) { connection.check(path("spec")) }
+    assert_match(%r{\A\S*spec/Desk\.tla has records or parts of Passes, and doesn't use \S*spec/Passes\.tla, so it checks its own copy of passes instead of what Passes does\.\n  \S*spec/Desk\.tla:\d+: passes_pass, the records of Passes::Pass\.\n(?:  \S*spec/Desk\.tla:\d+: Passes_\w+_(?:allowed|after), a part of Passes written out\.\n)+Next: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec\. }, error.message)
+    error = assert_raises(TLA::NoAnswer) { exports("Mall::Visit") }
+    assert_match(%r{\Aspec/Desk\.tla has records or parts of Passes, and doesn't use spec/Passes\.tla}, error.message)
+    refute_path_exists path("spec/Mall.tla")
+  end
+
+  # Exported again beside Passes.tla, Desk uses it, and TLC finds the rule broken.
+  def test_a_spec_exported_after_the_spec_that_it_needs_uses_it
+    java = real_java
+    desk = exports("Passes::Pass", "Desk::Till")
+
+    assert_match(/^Passes == INSTANCE Passes WITH/, desk.tla)
+    # Without Under_three, the rules of this export hold, as the other tests here check. So the one broken is Under_three.
+    assert_equal :invariant, broken(java, desk, more: UNDER_THREE, rules: ["Under_three"], steps: 5)
+    mall = exports("Mall::Visit")
     assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
-    assert_nil check(mall, steps: 3)
-    # The same, with Desk's copy changed by hand.
-    edits = { "Desk.tla" => { "before[pass_id].rides > 0" => "before[pass_id].rides >= 0" } }
-    FileUtils.rm_rf(path("spec"))
-    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", "Passes::Pass", "Mall::Visit", edits:) }
-
-    assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
   end
 
   # Gate uses Mall, which uses Desk, which uses Passes. Mall has no passes, so it gives Desk's as empty (#493).

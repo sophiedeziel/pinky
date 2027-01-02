@@ -44,11 +44,18 @@ module Pinky
 
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there.
           def problems(export, reader, listed)
-            @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules, listed, reader:).problems(File.dirname(path)) }.fetch(@name)
+            copied, problems = @beside.read([@name], { @name => export.tla }) do |path|
+              connection = Connection.new(reader.read(path), @modules, listed, reader:)
+              [connection.copied(File.dirname(path)), connection.problems(File.dirname(path))]
+            end.fetch(@name)
           rescue NoAnswer => e
             said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
                                "run this again. If it happens again, take back what was changed by hand in #{files}, or tell Pinky's maintainers if nothing was.")
+          else
+            # A spec that it uses may have its own copy of another one (RFC 0036, rule 7): that is a mistake there, which a person corrects.
+            Connection.refuse_copies(copied, ->(name) { @beside.file(name).to_s }, @modules)
+            problems
           end
 
           def files = @there.empty? ? "the specs beside it" : @there.map { |name| @beside.file(name) }.join(", ")

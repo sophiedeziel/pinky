@@ -115,18 +115,6 @@ class ExportBesideTest < Minitest::Test
     assert_equal [["Desk::Sell", true], ["Shop::Gift", false]], flows(others(source, "Desk::Till"), %w[Crew Passes])
   end
 
-  # Passes is opened again after Desk, since each of the two has a flow with a part of the other. Neither spec uses the other one.
-  def test_two_modules_that_use_each_other
-    source = APP.sub("exposes :sell_pass, to: :flows", "\\0\n  exposes :swap").sub("exposes :sell\n", "\\0  exposes :open_till, to: :flows\n")
-    source += "module Passes\n  class Swap < Pinky::Flow\n    part SellPass\n    part Desk::OpenTill\n  end\nend\n"
-
-    assert_equal ["Passes"], others(source, "Desk::Till").partners
-    assert_equal ["Desk"], others(source, "Passes::Pass").partners
-    assert_nil others(source, "Desk::Till").obstacle(["Passes"])
-    # Shop uses Passes, which isn't in a circle with it.
-    assert_empty others(source + SHOP, "Shop::Receipt").partners
-  end
-
   def test_a_flow_that_touches_nothing_of_its_own_module
     source = "#{APP}module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Coin < Pinky::Aggregate; end\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
 

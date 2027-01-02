@@ -45,13 +45,40 @@ module Pinky
           raise NoAnswer.new("The specs connect in another way than Pinky works out:\n#{lines.join("\n")}#{more}", next_step(problems))
         end
 
+        # What this spec, or one that it uses, has of a module whose spec is in `folder` and that it doesn't use (RFC 0036, rule 7).
+        def copied(folder) = @links.problems.any? ? [] : @links.copied(folder)
+
+        # Raises NoAnswer for a spec, or one that it uses, with its own copy of what another spec says: it checks that copy, not what the other
+        # module does (RFC 0036, rule 7).
+        def refuse_copies(folder) = Connection.refuse_copies(copied(folder), ->(name) { File.join(folder, "#{name}.tla") }, @modules)
+
+        # `file` gives the path of a module's spec.
+        def self.refuse_copies(copied, file, modules)
+          return if copied.empty?
+
+          unit = copied.first&.first.to_s
+          found = copied.select { |one, *| one == unit }
+          homes = found.map { |_, _, home, _| home }.uniq
+          path = file.call(unit)
+          copy = homes.size > 1 ? "copies of #{Circle.listed(homes.map { |home| Links.snake(home) })}" : "copy of #{Links.snake(homes.first.to_s)}"
+          lines = found.map { |_, line, _, what| "  #{path}:#{line}: #{what}." }
+          has = found.all? { |_, _, _, what| what.include?(", the records of ") } ? "records" : "records or parts"
+          raise NoAnswer.new("#{path} has #{has} of #{Circle.listed(homes)}, and doesn't use #{homes.map { |home| file.call(home) }.join(" or ")}, so it checks its own #{copy} " \
+                             "instead of what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
+                             "export #{unit} again into another folder#{export_command(unit, modules)}. Then put that file in the place of #{path}, with what you changed there by hand.")
+        end
+
+        # The command that exports a module's spec, when its code is there.
+        def self.export_command(unit, modules)
+          mod = modules.find { |one| Connection.written(one) == unit }
+          kind = Connection.classes(mod).find { |one| one < Pinky::Aggregate } if mod
+          ", pnk export tla #{kind} --to tmp/spec" if kind
+        end
+
         # What is wrong, each with its module and its line.
         def problems(folder)
           problems = @links.problems
           return problems if problems.any?
-
-          copied = @links.copied(folder)
-          return copied.map { |unit, line, home, what| [unit, line, "#{what}, and it doesn't use #{home}.tla, which is there: export it again"] } if copied.any?
 
           # The calls are read through the links.
           reader = @reader
@@ -128,33 +155,6 @@ module Pinky
         end
 
         private
-
-        # A spec with its own copy of what another spec says checks that copy, not what the other module does (RFC 0036, rule 7).
-        def refuse_copies(folder)
-          return if @links.problems.any?
-
-          copied = @links.copied(folder)
-          return if copied.empty?
-
-          unit = copied.first&.first.to_s
-          found = copied.select { |one, *| one == unit }
-          homes = found.map { |_, _, home, _| home }.uniq
-          file = File.join(folder, "#{unit}.tla")
-          files = homes.map { |home| File.join(folder, "#{home}.tla") }
-          copy = homes.size > 1 ? "copies of #{Circle.listed(homes.map { |home| Links.snake(home) })}" : "copy of #{Links.snake(homes.first.to_s)}"
-          lines = found.map { |_, line, _, what| "  #{file}:#{line}: #{what}." }
-          has = found.all? { |_, _, _, what| what.include?(", the records of ") } ? "records" : "records or parts"
-          raise NoAnswer.new("#{file} has #{has} of #{Circle.listed(homes)}, and doesn't use #{files.join(" or ")}, so it checks its own #{copy} " \
-                             "instead of what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
-                             "export #{unit} again into another folder#{export_command(unit)}. Then put that file in the place of #{file}, with what you changed there by hand.")
-        end
-
-        # The command that exports a module's spec, when its code is there.
-        def export_command(unit)
-          mod = @modules.find { |one| Connection.written(one) == unit }
-          kind = Connection.classes(mod).find { |one| one < Pinky::Aggregate } if mod
-          ", pnk export tla #{kind} --to tmp/spec" if kind
-        end
 
         def next_step(problems)
           said = problems.map { |_, _, problem| problem }
