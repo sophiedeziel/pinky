@@ -789,7 +789,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   (see [How `pnk` finds the app](#how-pnk-finds-the-app)).
 - **Export the specs that others use first.** A spec of `Crossings` exported before `spec/Passes.tla` is there has its own
   copy of passes. Once `spec/Passes.tla` is there, `pnk spec` refuses that copy: export `Crossings` again into another
-  folder, and put the new file in the place of the old one. `pnk export tla` without a name writes them in that order.
+  folder, and put the new file in the place of the old one.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 

@@ -237,8 +237,7 @@ List_1 == \A list_id \in DOMAIN list : list[list_id].limit >= list[list_id].task
 requirements file.
 
 **With several modules, export a spec after those that it uses.** A flow of one module that has a part of another one
-makes the first use the second, and its spec then uses the other spec with `INSTANCE`. `pnk export tla` without a name
-writes them in that order. A spec exported too early has its own copy of the other module, and `pnk spec` refuses it
+makes the first use the second, and its spec then uses the other spec with `INSTANCE`. A spec exported too early has its own copy of the other module, and `pnk spec` refuses it
 once the other spec is there: export it again into another folder, and put the new file in its place. Two modules that
 use each other, directly or through others, are refused as the app loads, so the order always exists
 ([RFC 0036](../../rfc/0036-no-circles-between-modules.md)).
