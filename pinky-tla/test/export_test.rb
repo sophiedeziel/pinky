@@ -9,7 +9,7 @@ class ExportTest < Minitest::Test
 
   SHOP = <<~'RUBY'
     module Quotes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Quoted < Pinky::Event
         field :rate, Integer
       end
@@ -97,7 +97,7 @@ class ExportTest < Minitest::Test
 
   BLOCKS = <<~'RUBY'
     module Accounts
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event
         field :rank, Integer
       end
@@ -164,7 +164,7 @@ class ExportTest < Minitest::Test
   # A bookmark is on a post or on a page, and a reply is stored before its post is looked for.
   POSTS = <<~'RUBY'
     module Posts
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Written < Pinky::Event
       end
       class Removed < Pinky::Event
@@ -259,7 +259,7 @@ class ExportTest < Minitest::Test
   # Another spec that uses this one gives the ids of its own aggregates as OtherKinds. Written by hand here: #186 will write it.
   PAYMENTS = <<~'RUBY'
     module Payments
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Held < Pinky::Event
         field :for_id, Pinky::Id
       end

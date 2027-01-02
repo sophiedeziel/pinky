@@ -9,7 +9,7 @@ class ExportValuesTest < Minitest::Test
 
   FERRY = <<~'RUBY'
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Issued < Pinky::Event
         field :rides, Integer
       end
@@ -41,7 +41,7 @@ class ExportValuesTest < Minitest::Test
       exposes :use_rides, to: :flows
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Scheduled < Pinky::Event
         field :capacity, Integer
       end
@@ -314,7 +314,7 @@ class ExportValuesTest < Minitest::Test
   # A letter is never for the one who wrote it.
   LETTERS = <<~'RUBY'
     module Letters
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Sent < Pinky::Event
         field :from, String
         field :to, String
@@ -384,7 +384,7 @@ class ExportValuesTest < Minitest::Test
     java = real_java
     counter = <<~'RUBY'
       module Counters
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         class Started < Pinky::Event
         end
         class Raised < Pinky::Event
@@ -423,7 +423,7 @@ class ExportValuesTest < Minitest::Test
   # A flow of Lists takes its list from what an entry answers, so a field of an entry has list ids (#282).
   ENTRIES = <<~'RUBY'
     module Entries
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event
         field :list_id, Pinky::Id
       end
@@ -445,7 +445,7 @@ class ExportValuesTest < Minitest::Test
       exposes :find_entry, to: :flows
     end
     module Lists
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Started < Pinky::Event
       end
       class Checked < Pinky::Event
@@ -490,7 +490,7 @@ class ExportValuesTest < Minitest::Test
   # entries at once, so the spec has one entry id: Relink, which the prover can't follow, tries only ids that the .cfg declares (#404).
   LINKS = <<~'RUBY'
     module Entries
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event
       end
       STEPS = (1..10).map { |at| const_set(:"Step#{at}", Class.new(Pinky::Event)) }
@@ -516,7 +516,7 @@ class ExportValuesTest < Minitest::Test
       exposes :take_step, to: :flows
     end
     module Lists
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Started < Pinky::Event
         field :entry_id, Pinky::Id
       end

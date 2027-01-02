@@ -445,6 +445,9 @@ proof there brings proved back.
 - **Listings.** They change nothing, so no rule is checked against them. A `where` that raises shows only when it is
   called.
 
+**Known holes:** [What a pass rests on](../explanation/what-a-pass-rests-on.md) lists what a pass trusts, and every known
+way in which a pass was false, or still can be, with its date, its issue and its status.
+
 **For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
@@ -752,7 +755,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 | File | What it holds |
 |---|---|
 | `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
-| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that the code compares with and that isn't tried, since there would be too many calls. How far it goes comes from `pinky.yml`. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that isn't tried, since there would be too many calls. It counts the calls of each action from one state, at most 4,096: the values in front of the action, and those that it takes inside, with `\E`, such as the `any_…` of a `NotFollowed` and what a flow leaves open. How far it goes comes from `pinky.yml`. |
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.
@@ -881,6 +884,21 @@ that changes nothing, pass there. With a bound on steps, a call is tried only wh
   rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
 - **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
   gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
+- **A run of TLC that ran out of time,** after 600 seconds. Exit code 2, and nothing saved. The report says how far TLC
+  got by its last count, which it makes every minute: the step, the states it found, and the states whose moves it hadn't
+  tried yet. It names the actions that made the most moves, and says how much processor time TLC got in those 600
+  seconds. On a busy machine, that can be a third of it, and then the report says that other programs had the rest.
+  The `Next:` line names the values to lower first, by their line in the `.cfg`, and then the bound on steps:
+
+  ```text
+  spec/Likes.tla: TLC was stopped after 600 s, before it had an answer. It got 335 s of processor time in those 600 s.
+  At its last count, it had reached step 5 of the 5 that Within_steps allows, with 35,481 states found, and 23,768 whose moves it hadn't tried yet.
+  The actions that made the most moves: Blocks_Block (37%), Blocks_Unblock (37%), Neighbours_change (22%).
+  Next: give fewer values to Accounts_BlockList_handle (spec/Likes.cfg:49), Accounts_BlockList_blocking (spec/Likes.cfg:50) or Accounts_BlockList_blocked_by (spec/Likes.cfg:51), or lower the bound on steps in Within_steps (spec/Likes.tla:357). Then run pnk spec again.
+  ```
+
+  The values come first because each `\E` of an action multiplies its moves by the number of values it takes. See
+  [Choosing bounds that finish](../how-to/work-from-a-spec.md#choosing-bounds-that-finish).
 
 **The saved result:** `spec/Crossings.result.json`, after exit code 0 or 1. It names every file that the result depends
 on, with its SHA-256: the spec, the specs that it uses, the requirements and the `.cfg`. It also names Pinky's
@@ -903,13 +921,21 @@ spec.
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
   another way than Pinky works out;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
+- fairness about a step that `Next` may not have, and fairness outside `Spec`. The action in each `WF_vars(…)` and
+  `SF_vars(…)` has to be `Next`, `Operations` or `Environment`, or a step joined to one of them with `/\`, directly or
+  through a definition, such as `WF_vars(Settle(id) /\ Next)`. A branch by its name, `\/`, `\E`, `IF` or `LET` on the way,
+  or a parameter that stands for `Next`, is refused;
+- a rule about a run that isn't made of claims, with only `/\` and `\A` around them. A claim is `<>P`, `[]<>P`, `<>[]P`,
+  `P ~> Q` or `[][A]_v`, and `P` and `Q` are each about one state. Such a rule, as `~<>(pass = 1) => <>(pass = 0)`, could
+  hold with nothing checked. The check follows each definition that the rule calls, with its arguments, its `LET`s, and
+  another module's definitions through `INSTANCE`;
 - in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
-- a machine without Java, and a run of TLC that was stopped or has no answer.
+- a machine without Java, and a run of TLC that has no answer.
 
-**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md)
 
 ## `pnk help`
 

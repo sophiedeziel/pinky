@@ -18,11 +18,11 @@ module Pinky
           TYPES: Hash[String, String]
           INVALID: String
 
-          @module: Pinky::Module
+          @module: Pinky::BoundedContext
           @check: Check::Checked
           @contract: Contract
 
-          def initialize: (Pinky::Module mod, Check::Checked check) -> void
+          def initialize: (Pinky::BoundedContext mod, Check::Checked check) -> void
           def to_s: () -> String
           def to_h: () -> Document::document
 

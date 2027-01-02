@@ -53,4 +53,8 @@ vars == <<sailing, passes_pass>>
 Fairness == WF_vars(Same) /\ SF_vars(Same)
 Spec == Required /\ [][Same]_vars /\ Fairness
 Ends == \A id \in SailingIds : <>(id \in DOMAIN sailing)
+Leads == \A id \in SailingIds : (id \in DOMAIN sailing) ~> (sailing = <<>>)
+Often == []<>(sailing = <<>>)
+Settles == <>[](sailing = <<>>)
+Stops == <>[][Same]_vars
 ====

@@ -21,7 +21,7 @@ class LeftoverObjectsTest < Minitest::Test
     require "pinky/internal/proof"
 
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :add
       class Opened < Pinky::Event; end
       class Added < Pinky::Event

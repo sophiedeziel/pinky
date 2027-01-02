@@ -132,7 +132,7 @@ commit checked out, from the copy of the commit before, so a change can't edit t
 #!/bin/sh
 # script/side COMMIT, with COMMIT checked out: 0, it implements and may land. 1, it mixes both sides, or fails its checks.
 # 2, a person decides. Run the copy of the commit before: git show COMMIT~1:script/side | sh -s COMMIT
-changed=$(git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md')
+changed=$( { git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md'; git diff --name-only "$1~1" "$1" -- 'spec/*.md'; } )
 defining=$(echo "$changed" | grep -E '^(spec/|pinky\.yml$|Gemfile|Rakefile$|bin/|\.github/|script/)')
 if [ -n "$defining" ] && [ "$defining" != "$changed" ]; then echo "$1 mixes both sides: split it into two changes."; exit 1; fi
 if [ -n "$defining" ]; then echo "$1 defines: it waits until a person approves it."; exit 2; fi
@@ -144,6 +144,10 @@ fi
 if git diff "$1~1" "$1" -- test/ | grep -q '^-[^-]'; then echo "$1 implements, and changes or removes lines of tests: it is held for a person."; exit 2; fi
 echo "$1 implements: it lands, since its checks pass and nothing went backwards."
 ```
+
+The line `changed=` leaves out what Pinky writes, and every `.md` file outside `spec/`, such as `README.md` or
+`docs/x.md`. Those are on neither side. Its second `git diff` adds back the `.md` files in `spec/`, at any depth, since
+they are part of the spec: a change to one is defining.
 
 **An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
 see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
@@ -467,7 +471,7 @@ And the call, in `app/lists.rb`:
 # frozen_string_literal: true
 
 module Lists
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   exposes :start, :add_task, :finish_task, :change_limit
 end
 ```
@@ -1030,6 +1034,38 @@ current and passed. An app runs it before a release. See [the progress report](.
 > or gone, or the search covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both
 > sides. An agent that implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
 
+## Rules about "eventually", and fairness
+
+**A rule about a run is made of claims.** Each claim is about every run, and `P` and `Q` are each about one state:
+
+| Claim | Means |
+|---|---|
+| `<>P` | Eventually `P`. |
+| `[]<>P` | `P` again and again. |
+| `<>[]P` | From some point on, always `P`. |
+| `P ~> Q` | Each time that `P` is true, `Q` is true then or later. |
+| `[][A]_v` | Each step is an `A` step, or leaves `v` as it is. |
+
+Only `/\` and `\A` may stand around the claims. For "one or the other", write `<>(A \/ B)`, and not `<>A \/ <>B`.
+A rule that assumes something, such as `~<>(pass = 1) => <>(pass = 0)`, is exit code 2: it can hold with nothing
+checked.
+
+**A run can stop,** so no "eventually" holds without fairness. Fairness stands in `Spec` alone, and every rule assumes
+it. The action in each `WF_vars(…)` or `SF_vars(…)` is `Next`, `Operations` or `Environment`, or a step joined to one of
+them with `/\`, such as `WF_vars(Settle(id) /\ Next)`. Any other is exit code 2. A step that `Next` doesn't have would
+drop the runs that break a rule.
+
+- **`WF_vars(Next)` doesn't make each operation run.** It says only that some step happens while one is possible. One
+  operation can then run forever, and another never.
+- **Add the weakest fairness that the app really gives,** on the one step that a rule needs: `WF`, and not `SF`.
+  Fairness added for one rule can make another one hold that is broken without it.
+- **Pinky doesn't compare fairness with the code.** A rule about "eventually" stays "design only".
+
+> **Not built yet** ([#445](https://github.com/sophiedeziel/pinky/issues/445)): each result naming the fairness that it
+> holds under, and a `P ~> Q` whose `P` no run reaches counting as checking nothing.
+
+See [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md).
+
 ## The bound on steps, in short
 
 - **Count the calls of the longest run that the requirements speak of,** and set `Within_steps` to at least that. Write
@@ -1047,6 +1083,37 @@ current and passed. An app runs it before a release. See [the progress report](.
 
 The search of `pnk check` has bounds of its own, in `pinky.yml`: see [Choose the bounds of the
 search](choose-the-bounds.md).
+
+## Choosing bounds that finish
+
+**Lower the values first, and the steps last.** `pnk spec` gives each run of TLC 600 seconds. A run that is still going
+then has no answer: exit code 2, and nothing is saved. `pnk spec` then says how far TLC got, which actions made the most
+moves, and which values to lower. This is what it said of a spec of chirp, one of Pinky's example apps:
+
+```text
+spec/Likes.tla: TLC was stopped after 600 s, before it had an answer. It got 335 s of processor time in those 600 s.
+At its last count, it had reached step 5 of the 5 that Within_steps allows, with 35,481 states found, and 23,768 whose moves it hadn't tried yet.
+The actions that made the most moves: Blocks_Block (37%), Blocks_Unblock (37%), Neighbours_change (22%).
+Next: give fewer values to Accounts_BlockList_handle (spec/Likes.cfg:49), Accounts_BlockList_blocking (spec/Likes.cfg:50) or Accounts_BlockList_blocked_by (spec/Likes.cfg:51), or lower the bound on steps in Within_steps (spec/Likes.tla:357). Then run pnk spec again.
+```
+
+Read it in this order:
+
+- **Which values to lower.** The `Next:` line names the constants that cost the most, with their line in the `.cfg`.
+  Each `\E` in an action tries each of its values. So an action that takes three values for each of six fields tries
+  3 × 3 × 3 × 3 × 3 × 3 = 729 calls, and 1 call with one value for each. Give a field one value when nothing in the
+  spec asks about it. Keep both sides of each limit, as in the section above.
+- **Where the moves went.** One action often makes most of them. Its values are the ones to lower. If that action is in
+  `Environment`, it stands for another module: its own spec tries it with more values.
+- **Which step TLC had reached.** TLC looks at all the runs of 1 step, then all those of 2, and so on. The last step costs the
+  most: in Pinky's example apps, the 5th step had from 1.2 to 490 times as many states as the first 4 together. Lower
+  the bound only to what the requirements need, as [Choose a bound on steps](#choose-a-bound-on-steps) says. With fewer
+  steps, TLC misses every run that is longer.
+- **How much processor time TLC got.** The 600 seconds are measured by the clock. On a busy machine, TLC gets only part of
+  that time. Then it says so, and running `pnk spec` again on a quieter machine may be enough.
+
+**Each value that you leave out is one that TLC never tries.** Write in a comment in the `.cfg` which values you left out,
+and why. The export does the same for the values that it leaves out.
 
 ## Two fields that mirror each other
 

@@ -108,6 +108,9 @@ Followed(a) == NotFollowed("board.rb:12", a)
 Level == TLCGet("level") <= 5
 Always == [][Kept]_vars
 Ends == <>(pass = 0)
+Leads == (pass = 1) ~> (pass = 0)
+Often == []<>(pass = 0)
+Settles == <>[](pass = 0)
 Weak == WF_vars(Kept)
 Strong == SF_vars(Kept)
 Theirs == Other!UseRides_after(pass, 1, 1)

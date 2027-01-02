@@ -32,20 +32,24 @@ module Pinky
 
         @reader: Reader
         @tlc: TLC
-        @modules: Array[::Module & Pinky::Module]
+        @modules: Array[Module & Pinky::BoundedContext]
         @timeout: Integer
         @more_steps_timeout: Integer
         @revision: String?
 
         type note = Checks::Condition | Allowed::Untried
 
-        def initialize: (Java java, Array[::Module & Pinky::Module] modules, ?timeout: Integer, ?more_steps_timeout: Integer, ?revision: String?) -> void
+        def initialize: (Java java, Array[Module & Pinky::BoundedContext] modules, ?timeout: Integer, ?more_steps_timeout: Integer, ?revision: String?) -> void
         def check: (String spec) -> Result
 
         private
 
         def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files, Array[String] apart) -> Result
         def with_checks: (String spec, String config, Array[String] files, Checks checks, String settings) { (String file, String settings) -> TLC::Result } -> TLC::Result
+        def out_of_time: (String spec, String config, Spec read, Export::Settings settings, Allowed allowed, TLC::OutOfTime stopped) -> NoAnswer
+        def weighed: (Runs runs, Array[[String, Integer]] most) -> Hash[String, Integer]
+        def busiest: (Hash[String, Integer] moves) -> Array[[String, Integer]]
+        def out_of_time_next: (String spec, String config, Spec read, Export::Settings settings, Allowed allowed, Hash[String, Integer] counts) -> String
         def assumed: (String spec, String config, Checks checks, NoAnswer error) -> NoAnswer?
         def noted: (String config, Array[note] notes) -> Array[String]
         def apart: (Spec read, Connection connection) -> Array[String]

@@ -13,7 +13,7 @@ class RulesTest < Minitest::Test
   RECORDED = "#{SPECS}/Crossings.xml.gz"
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :use_rides, to: :flows
       class Issued < Pinky::Event; field :rides, Integer; end
       class Used < Pinky::Event; field :rides, Integer; end
@@ -34,7 +34,7 @@ class RulesTest < Minitest::Test
       end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :board_with_pass, :depart
       class Scheduled < Pinky::Event; field :capacity, Integer; field :name, String; end
       class Boarded < Pinky::Event; field :passengers, Integer; end
@@ -246,7 +246,7 @@ class RulesTest < Minitest::Test
   STEPS_OFF = {
     "whole" => /sailing', the state after a step, isn't one of the forms/, "domain" => /it uses the id by itself|DOMAIN isn't one of the forms/, "other" => /something else than sailing\[id\] or sailing'\[id\]/,
     "two" => /\\A inside a rule isn't/, "after" => /it isn't \\A id \\in DOMAIN of one variable/, "let_through" => /a step that changes only sailing is let through: write sailing after the \]_/,
-    "nothing" => /a step that changes only sailing is let through/, "first" => /it isn't \[\]\[/, "not" => /it isn't \[\]\[/, "constant" => /the constant Schedule_capacity/,
+    "nothing" => /a step that changes only sailing is let through/, "first" => /it isn't \[\]\[/, "constant" => /the constant Schedule_capacity/,
     "divides" => /the spec has no value there: \\div by a number that isn't above 0/, "unwritten" => /still has to write NotFollowed/
   }.freeze
 

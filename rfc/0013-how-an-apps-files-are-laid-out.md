@@ -11,7 +11,8 @@
   amended 2026-12-25 by RFC 0014 (a Pinky module outside `app/`) ·
   amended 2026-12-25 by RFC 0015 (the established names, PR #109) ·
   amended 2026-12-28 by RFC 0016 (the folder `spec/`) ·
-  amended 2026-12-29 by RFC 0021 (a shared constant left in one class's file) · corrected that row (PR #286)
+  amended 2026-12-29 by RFC 0021 (a shared constant left in one class's file) · corrected that row (PR #286) ·
+  amended 2027-01-01 by RFC 0036 (two modules that use each other don't load)
 
 ## Summary
 
@@ -194,7 +195,8 @@ sequenceDiagram
 ```
 
 **So modules need no order between them.** When the flow in `Crossings` loads, every operation of `Passes` is already there.
-Two modules can even use each other's operations, which no list of whole modules could order.
+Two modules could load with each other's operations, which no list of whole modules could order, but Pinky bans
+two modules that use each other (RFC 0036).
 
 **Within one place, order never matters today:** no aggregate names another aggregate while it loads, no operation names
 another operation, and so on. Pinky still fixes one, so that every machine does the same: the files' paths, compared

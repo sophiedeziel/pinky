@@ -29,6 +29,24 @@ module Programs
   # A Java that runs `script`, whatever it is asked.
   def pretend(script) = TLA::Java.new(program: program("pretend", script), version: 21)
 
+  # Each program that the block runs is stopped as if its time was up, having written `out` (Command::TookTooLong). So a test
+  # of what Pinky makes of a stop waits for no real limit (#526). CommandTest stops a real program.
+  def stopped_at_once(out = "")
+    Thread.current[:stopped_at_once] = out
+    yield
+  ensure
+    Thread.current[:stopped_at_once] = nil
+  end
+
+  # A module, since RecordedJava puts one before Command.run too.
+  module StoppedAtOnce
+    def run(...)
+      out = Thread.current[:stopped_at_once] or return super
+      raise TLA::Command::TookTooLong.new(out, 0.0)
+    end
+  end
+  TLA::Command.singleton_class.prepend(StoppedAtOnce)
+
   # What a real Java answered, recorded (RecordedJava). `rake recorded` and RECORD=1 ask the Java of this machine: `as_it_is`
   # starts it as Pinky does, and otherwise it starts faster (QuickJava).
   def real_java(as_it_is: false) = RecordedJava.java(as_it_is:)

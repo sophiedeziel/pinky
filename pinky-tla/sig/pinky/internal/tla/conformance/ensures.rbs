@@ -16,7 +16,7 @@ module Pinky
 
           @across: Across?
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Prover::Solver solver, Steps steps, ?across: Across?) -> void
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, Prover::Solver solver, Steps steps, ?across: Across?) -> void
           def asked: () -> Array[Rules::asked]
 
           private

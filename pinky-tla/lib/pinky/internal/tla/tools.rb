@@ -7,6 +7,18 @@ module Pinky
     module TLA
       # The jar with TLC and SANY that comes with Pinky: an unchanged copy of the release that tla2tools/README.md names.
       class Tools
+        # A program that was stopped when its time was up: no answer, with what it wrote until then (Command::TookTooLong).
+        class Stopped < NoAnswer
+          attr_reader :out, :processor, :timeout
+
+          def initialize(problem, next_step, out:, processor:, timeout:)
+            super(problem, next_step)
+            @out = out
+            @processor = processor
+            @timeout = timeout
+          end
+        end
+
         JAR = File.expand_path("../../../../tla2tools/tla2tools.jar", __dir__.to_s)
         SHA256 = "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8"
 
@@ -48,9 +60,9 @@ module Pinky
             Command.run(@java.program, *options, "-Djava.io.tmpdir=#{scratch}", "-XX:+UseParallelGC", "-cp", @jar, program,
                         *yield(scratch), File.basename(spec), timeout:, folder: File.dirname(spec))
           end
-        rescue Command::TookTooLong
-          raise NoAnswer.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.",
-                             "give it fewer values to try in the .cfg, or more time.")
+        rescue Command::TookTooLong => e
+          raise Stopped.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.",
+                            "give it fewer values to try in the .cfg, or more time.", out: e.out, processor: e.processor, timeout:)
         rescue SystemCallError => e
           raise NoAnswer.new("#{program} couldn't be run on #{spec}: #{e.message}.", "correct that, then run this again.")
         end

@@ -5,6 +5,8 @@ module Pinky
         class Finder
           FIXED: Hash[String, purpose]
           FAIRNESS: Array[Symbol]
+          CLAIMS: Array[Symbol]
+          NOT_STATE: Array[Symbol]
           RULES: Array[purpose]
           COMPARED: Array[purpose]
           NOT_YET: String
@@ -38,6 +40,30 @@ module Pinky
           def called_by: (Spec::Expression expression, Spec::Unit unit) -> Spec::Definition?
           def listed: (Spec::Expression expression, Spec::Unit unit) -> Array[String]
           def fairness?: (Spec::Expression expression, Spec::Unit unit) -> bool
+          def fairness: (Spec::Expression expression, Spec::Unit unit) -> Array[[Spec::Expression, Spec::Unit]]?
+          def check_step: (Spec::Expression fairness, Spec::Unit unit) -> void
+          def step_of_next?: (Spec::Expression action, Spec::Unit unit) -> bool
+          def check_rules: (Array[Array[purpose]] own) -> void
+
+          class Scope < Data
+            attr_reader unit: Spec::Unit
+            attr_reader given: Hash[String, Given]
+            attr_reader locals: Hash[String, Spec::Definition]
+            def self.new: (unit: Spec::Unit, given: Hash[String, Given], locals: Hash[String, Spec::Definition]) -> Scope
+            def with: (?unit: Spec::Unit, ?given: Hash[String, Given], ?locals: Hash[String, Spec::Definition]) -> Scope
+          end
+
+          class Given < Data
+            attr_reader expression: Spec::Expression
+            attr_reader scope: Scope
+            def self.new: (expression: Spec::Expression, scope: Scope) -> Given
+          end
+
+          def claims?: (Spec::Expression expression, Scope scope) -> bool
+          def state?: (Spec::Expression expression, Scope scope) -> bool
+          def bound: (Spec::Expression expression, Scope scope) -> Scope
+          def inside_let: (Spec::Expression expression, Scope scope) -> Scope
+          def followed: (Spec::Expression call, Scope scope) { (Spec::Expression, Scope) -> bool } -> bool
           def own_uses: (Spec::Definition definition) -> Array[purpose]
           def of_spec?: (Spec::Definition definition) -> bool
           def shape: (Spec::Definition definition) -> Array[purpose]

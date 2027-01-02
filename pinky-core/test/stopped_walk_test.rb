@@ -11,7 +11,7 @@ class StoppedWalkTest < Minitest::Test
 
   # A module with a rule that is proved, and what `more` adds to it.
   def app(&more)
-    mod = Module.new { extend Pinky::Module }
+    mod = Module.new { extend Pinky::BoundedContext }
     self.class.const_set(:"App#{mod.object_id}", mod)
     mod.module_eval do
       const_set(:Opened, Class.new(Pinky::Event) { field :n, Integer })

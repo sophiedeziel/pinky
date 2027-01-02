@@ -122,7 +122,7 @@ module Pinky
 
           from, name = place(above, home)
           inside = from.const_get(name, false) if from && name && !from.autoload?(name, false)
-          owner(inside.ancestors, last.to_sym) if ::Module === inside
+          owner(inside.ancestors, last.to_sym) if Module === inside
         end
 
         def seen_from(home)

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "unwatched"
+require_relative "clock"
 
 module Pinky
   module Internal
@@ -41,7 +41,7 @@ module Pinky
       # Runs one call of the app's code on the clock. `run` is the run of the call, or a text that says what it was given.
       # No timed call may run inside another: the inner one's `ensure` would take the outer one off the clock.
       def timed(run)
-        @calling = [Unwatched.now + SECONDS, run]
+        @calling = [Clock.now + SECONDS, run]
         yield
       ensure
         @calling = nil
@@ -50,10 +50,10 @@ module Pinky
       def stop_late
         loop do
           calling = @calling
-          next sleep(1) unless calling
+          next Clock.sleep(1) unless calling
 
-          left = calling.first - Unwatched.now
-          next sleep(left) if left.positive?
+          left = calling.first - Clock.now
+          next Clock.sleep(left) if left.positive?
 
           out_of_time(calling.last) if @calling.equal?(calling)
         end

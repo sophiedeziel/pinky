@@ -1,6 +1,6 @@
 # Written by Pinky from what the module declares. Don't edit it: Pinky writes over it.
 module Passes
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   def self.issue: (rides: Integer) -> Pinky::Internal::Answer
   def self.use_rides: (pass_id: Pinky::Id, rides: Integer) -> Pinky::Internal::Answer
   def self.show_pass: (pass_id: Pinky::Id) -> Pinky::Internal::Answer

@@ -7,8 +7,9 @@ module Pinky
         # Writes the operations. One that is a part of a flow is written as definitions that take the state they start from, so
         # that a flow can put them together (RFC 0016, "Flows"). So is one with an effect that couldn't be followed.
         class Operations
-          # One value that couldn't be followed: the parameter that stands for it, and the set that it is in.
-          Open = Data.define(:parameter, :set)
+          # One value that couldn't be followed: the parameter that stands for it, and the set that it is in. `size` says how many
+          # values the set has, as in Actions::Take.
+          Open = Data.define(:parameter, :set, :size)
 
           # What an operation answers, as a definition, and what stands for it when it couldn't be followed.
           Answer = Data.define(:definition, :open)
@@ -205,16 +206,22 @@ module Pinky
           # `Board_any_aboard == NotFollowed("app/…:12", …)`: any value that the field may have.
           def opening(operation, inside, name, called, tree)
             gap = Tree.leaves(tree).grep(Unfollowed).fetch(0)
-            Open.new(parameter: inside.names.take("any_#{called}"), set: write_any(operation, name, called, gap.where))
+            set, size = write_any(operation, name, called, gap.where)
+            Open.new(parameter: inside.names.take("any_#{called}"), set:, size:)
           end
 
+          # The definition of the set, and how many values it has.
           def write_any(operation, name, called, where)
             machine = operation.aggregate.machine
-            values = if called != name.name && (answer = Operations.answer(operation, name)) then any_answer(operation, name, answer)
-                     elsif (field = operation.aggregate.fields.find { |one| one.name == name }) then @records.values(operation.aggregate, field)
-                     else Records.statuses(machine || raise(ArgumentError, "#{operation} has no #{name}"))
-                     end
-            @scope.define(@scope.names.take("#{@scope.called(operation)}_any_#{called}"), [], "#{Formula.not_followed(where)}, #{values})")
+            values, size = if called != name.name && (answer = Operations.answer(operation, name))
+                             any_answer(operation, name, answer).then { |set| [set, (set unless set == "AnyId_given")] }
+                           elsif (field = operation.aggregate.fields.find { |one| one.name == name })
+                             [@records.values(operation.aggregate, field), @records.constant(operation.aggregate, field)]
+                           else
+                             statuses = (machine || raise(ArgumentError, "#{operation} has no #{name}")).statuses
+                             [Records.statuses(machine), statuses.size]
+                           end
+            [@scope.define(@scope.names.take("#{@scope.called(operation)}_any_#{called}"), [], "#{Formula.not_followed(where)}, #{values})"), size]
           end
 
           # Any value that an answer may have: of its type, as its declaration has no limits that a call looks at.

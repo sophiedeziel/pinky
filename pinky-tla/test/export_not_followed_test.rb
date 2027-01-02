@@ -11,7 +11,7 @@ class ExportNotFollowedTest < Minitest::Test
   # A box with a label. `include?` is a question that the prover can't follow.
   BOXES = <<~'RUBY'
     module Boxes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Packed < Pinky::Event
         field :label, String
         field :weight, Integer
@@ -380,7 +380,7 @@ class ExportNotFollowedTest < Minitest::Test
   def test_a_status_that_a_flow_sees_through_a_read_is_followed
     desks = <<~'RUBY'
       module Desks
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         class Opened < Pinky::Event; end
         class Closed < Pinky::Event; end
         class Desk < Pinky::Aggregate
@@ -424,6 +424,11 @@ class ExportNotFollowedTest < Minitest::Test
     assert_gap(/what Boxes::Weigh does to label, weight, at app/, wrong)
     assert_match(%r{\AWeigh_any_weight == NotFollowed\("app/boxes\.rb:\d+", Box_weight \\cap 0\.\.50\)\z}, definition(wrong, "Weigh_any_weight"))
     assert_match(/Box_weight = \{.*\b41\b.*\}/, wrong.cfg)
+    # Each call of Weigh tries every label and weight that it may leave, so the calls to try count them too (#498). The export counts 3
+    # ids of boxes for each action, then each value asked for, and for Weigh each label and each weight left.
+    size = ->(name) { tried(wrong, name).size }
+    calls = (3 * size.call("Pack_label") * size.call("Pack_weight")) + (3 * size.call("Weigh_weight") * size.call("Box_label") * size.call("Box_weight"))
+    assert_includes wrong.cfg, "\\* Each state has at most #{Pinky::Internal::Search::Result.grouped(calls)} calls to try.\n"
     assert_nil broken(real_java, wrong)
     # It can really be another one than what was asked.
     java = real_java

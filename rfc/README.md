@@ -32,6 +32,12 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0024](0024-when-a-new-order-of-parts-breaks.md) | A new order of a flow's parts is breaking when two of their refusals change places | accepted |
 | [0025](0025-deprecated-by.md) | Renaming an input or an operation without breaking its callers | accepted |
 | [0026](0026-scope-section.md) | An RFC says what is in scope, out of scope and to follow up | accepted |
-| [0029](0029-check-without-the-search.md) | A faster check while you work, without the search | discussion |
-| [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | discussion |
+| [0029](0029-check-without-the-search.md) | A faster check while you work, without the search | accepted |
+| [0030](0030-fairness-a-spec-may-assume.md) | Fairness is only about a step that `Next` has | accepted |
+| [0031](0031-pinky-on-rubygems.md) | Releases are published on RubyGems | accepted |
+| 0032 | Two specs that use each other each have a copy of what they need | withdrawn: [PR #470](https://github.com/sophiedeziel/pinky/pull/470); replaced by RFC 0036, [PR #523](https://github.com/sophiedeziel/pinky/pull/523) |
+| [0033](0033-the-ratchet-fails-on-a-breaking-change.md) | The ratchet also fails on a breaking change | accepted |
 | [0034](0034-a-release-names-its-build.md) | A release's version names the build that checked a spec | discussion |
+| [0035](0035-export-every-module.md) | Export the spec of every module at once | accepted |
+| [0036](0036-no-circles-between-modules.md) | Pinky refuses modules that use each other | accepted |
+| [0037](0037-pinky-bounded-context.md) | `Pinky::Module` becomes `Pinky::BoundedContext` | accepted |

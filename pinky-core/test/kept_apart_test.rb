@@ -12,7 +12,7 @@ class KeptApartTest < Minitest::Test
   # An app with these events, where the block declares the rest.
   def app(*exposes, events:, &declare)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       made = events.to_h { |name, fields| [name, const_set(name, Class.new(Pinky::Event) { fields.each { |field| field(*field) } })] }
       define_singleton_method(:an_aggregate) { |name, &body| const_set(name, Class.new(Pinky::Aggregate, &body)) }
       define_singleton_method(:an_operation) { |name, &body| const_set(name, Class.new(Pinky::Operation, &body)) }
@@ -146,7 +146,7 @@ class KeptApartTest < Minitest::Test
         define_method(:decide) { |_, _| [bumped.new] }
       })
       const_set(:Both, Class.new(Pinky::Flow) { part low, counter_id: :low_id; part high, counter_id: :high_id })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :both, :bump
       exposes :low, :high, to: :flows
     end
@@ -216,7 +216,7 @@ class KeptApartTest < Minitest::Test
 
   # The other part refuses what breaks the rule, so a run made for it shows nothing. Two states allow two runs.
   module Pages
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :both
 
     class Written < Pinky::Event
@@ -345,7 +345,7 @@ class KeptApartTest < Minitest::Test
   # A flow makes a Tag and then a Thing, and its own rule raises. The run ended there, so it says nothing of the Thing's rule.
   # The prover can't follow that rule, so it rests on the search alone.
   module Parcels
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :make, :both, :other
 
     class Made < Pinky::Event

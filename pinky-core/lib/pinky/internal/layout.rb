@@ -49,7 +49,7 @@ module Pinky
       # them, to know which modules an app has (RFC 0012).
       def self.modules = @modules ||= []
 
-      # What `extend Pinky::Module` runs: load_app checks the module at its end, and once it has, it is checked here.
+      # What `extend Pinky::BoundedContext` runs: load_app checks the module at its end, and once it has, it is checked here.
       def self.made(mod, file)
         file = utf8(file)
         folder = loaded
@@ -83,7 +83,7 @@ module Pinky
                                "with its classes in app/#{home}/. #{tests}"
         end
         Internal.misdeclared "#{file} makes #{name} a Pinky module, and #{name}'s file is app/#{home}.rb",
-                             "write module #{name} in app/#{home}.rb, with extend Pinky::Module, " \
+                             "write module #{name} in app/#{home}.rb, with extend Pinky::BoundedContext, " \
                              "and put its classes in app/#{home}/. #{tests}"
       end
 
@@ -414,7 +414,7 @@ module Pinky
 
           found = Object.const_get(name)
           # escape: Steep doesn't narrow a Ruby module by the module it extends.
-          return _ = found if found.is_a?(Pinky::Module)
+          return _ = found if found.is_a?(Pinky::BoundedContext)
         end
         nil
       end
@@ -443,11 +443,11 @@ module Pinky
 
       def check_limits
         limits = Object.const_get(:Limits) if Object.const_defined?(:Limits, false)
-        if limits.is_a?(Pinky::Module)
+        if limits.is_a?(Pinky::BoundedContext)
           Internal.misdeclared "app/limits.rb makes Limits a Pinky module, and no module can be called Limits",
                                "make it a plain Ruby module, or give the module another name and a file of its own under app/."
         end
-        return if limits.instance_of?(::Module)
+        return if limits.instance_of?(Module)
 
         Internal.misdeclared "app/limits.rb doesn't define the module Limits", "define it, or remove the file."
       end
@@ -461,7 +461,7 @@ module Pinky
           Internal.misdeclared "#{source.path} is a module's file, and its name is written in small letters",
                                "name the file #{small}.rb."
         end
-        Internal.misdeclared("#{source.path} doesn't define the module #{camel(source.home)}, with extend Pinky::Module",
+        Internal.misdeclared("#{source.path} doesn't define the module #{camel(source.home)}, with extend Pinky::BoundedContext",
                                "define it, or move the file out of app/, such as to lib/.")
       end
 

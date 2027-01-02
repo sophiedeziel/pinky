@@ -25,7 +25,7 @@ class CheckInterruptedTest < Minitest::Test
   APP = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :move
       class Opened < Pinky::Event; end
       class Moved < Pinky::Event
@@ -68,7 +68,7 @@ class CheckInterruptedTest < Minitest::Test
   LOADS = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate
@@ -89,7 +89,7 @@ class CheckInterruptedTest < Minitest::Test
   TWO = <<~'RUBY'
     require "pinky"
     module Bank
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate
@@ -103,7 +103,7 @@ class CheckInterruptedTest < Minitest::Test
       end
     end
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
       class Opened < Pinky::Event; end
       class Account < Pinky::Aggregate
@@ -125,6 +125,8 @@ class CheckInterruptedTest < Minitest::Test
   )
   # Before pnk, so that it leaves a file "asking" once the proof first asks Z3 (support/z3_asked.rb).
   Z3_ASKED = ["-r#{__dir__}/support/z3_asked"].freeze
+  # Before pnk, so that it says how far it is at once, as on a busy machine (support/progress_at_once.rb).
+  AT_ONCE = ["-r#{__dir__}/support/progress_at_once"].freeze
   # Before pnk, so that it waits once it has put its first contract in place (support/slow_writes.rb).
   SLOW = ["-r#{__dir__}/support/slow_writes"].freeze
   # The same, for the report (support/slow_report.rb).
@@ -133,6 +135,9 @@ class CheckInterruptedTest < Minitest::Test
   OLD_SIGNATURES = "# Written by Pinky\nmodule Bank\nend\n"
   STOPPED = "The check was stopped with Ctrl-C, so it has no answer, and wrote no contract and no signatures.\n" \
             "Next: run pnk check again, and let it end.\n"
+  # How far a long check is, on standard error, after a few seconds. A busy machine gets there before the Ctrl-C, so the
+  # tests leave these lines out, and only these (#503).
+  PROGRESS = /\A(?:Searching \w[\w:, ]*: [\d,]+ states so far, \d+ of \d+ steps covered\.|Proving \w[\w:, ]*: \d+ of \d+ steps, each an operation against a rule\.|Looking for checks that check nothing in \w[\w:, ]*\.)\n\z/
 
   # All at once, since they mostly wait. Each run waits a little longer after the code started.
   def test_ctrl_c_ends_the_check_with_a_short_message_and_no_answer
@@ -280,6 +285,22 @@ class CheckInterruptedTest < Minitest::Test
     end
   end
 
+  # As on a busy machine: the check says how far it is before the Ctrl-C lands.
+  def test_ctrl_c_that_also_ends_z3_after_the_progress_lines_ends_the_check_with_a_short_message
+    runs = Array.new(RUNS) { |run| ["run #{run + 1}", Thread.new { check(nil, app: SLOW_PROOF, before: Z3_ASKED + AT_ONCE, group: true, after: 0.2 * run, started: "asking", all: true) }] }
+
+    runs.each do |run, running|
+      out, status, contracts, _, signalled = running.value
+      progress, rest = out.lines.partition { |line| line.match?(PROGRESS) }
+
+      assert signalled, "#{run}: the check ended before the proof asked Z3, or before the stop. It wrote:\n#{out}"
+      assert_equal "INT", Signal.signame(status.termsig.to_i), "#{run}: #{status.inspect}\n#{out}"
+      refute_empty progress, "#{run}: the check said nothing of how far it was. It wrote:\n#{out}"
+      assert_equal STOPPED, rest.join, run
+      assert_empty contracts, run
+    end
+  end
+
   def test_a_check_whose_proof_asks_z3_for_seconds_and_nobody_stops_passes
     out, status, contracts, _, _, left = check(nil, app: SLOW_PROOF, before: Z3_ASKED, group: true)
 
@@ -293,8 +314,9 @@ class CheckInterruptedTest < Minitest::Test
   # the first SIGINT was sent after the file `started` was there, and the names of what it left in the app's folder.
   # With `after`, a SIGINT that many seconds after the file `started` is there, and with `again` another one that many
   # seconds later. `before` goes to Ruby before pnk, and `signatures` is the first text of sig/pinky/bank.rbs. With `group`,
-  # pnk has a process group of its own, and the SIGINT goes to all of it, as Ctrl-C does in a terminal.
-  def check(code, app: format(APP, code), before: [], env: {}, signatures: nil, after: nil, again: nil, started: "started", group: false)
+  # pnk has a process group of its own, and the SIGINT goes to all of it, as Ctrl-C does in a terminal. What it wrote leaves
+  # out the lines that say how far it is, unless `all`.
+  def check(code, app: format(APP, code), before: [], env: {}, signatures: nil, after: nil, again: nil, started: "started", group: false, all: false)
     Dir.mktmpdir("pnk-interrupted") do |folder|
       File.write("#{folder}/app.rb", app)
       if signatures
@@ -313,7 +335,8 @@ class CheckInterruptedTest < Minitest::Test
         Process.kill(:KILL, running.pid) unless ended
         signed = File.read("#{folder}/sig/pinky/bank.rbs") if File.exist?("#{folder}/sig/pinky/bank.rbs")
         left = Dir.children(folder)
-        [text.value, (running.value if ended), left.include?("contracts") ? Dir.children("#{folder}/contracts") : [], signed, signalled, left]
+        out = all ? text.value : text.value.lines.grep_v(PROGRESS).join
+        [out, (running.value if ended), left.include?("contracts") ? Dir.children("#{folder}/contracts") : [], signed, signalled, left]
       end
     end
   end

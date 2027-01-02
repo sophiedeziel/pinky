@@ -66,9 +66,9 @@ the new `Gemfile.lock`. It has a line for each gem, of this shape:
 
 ```text
 CHECKSUMS
-  pinky-cli (0.1.0) sha256=…
   pinky-core (0.1.0) sha256=…
   pinky-tla (0.1.0) sha256=…
+  pnk (0.1.0) sha256=…
 ```
 
 The app checks its spec:
@@ -122,14 +122,14 @@ small Ruby script, on a spec of one empty module. No call is worth drawing: one 
 1. **Pinky runs under Bundler,** with the app's `Gemfile.lock`: the one that Bundler reads for the `Gemfile` it was
    started with.
 2. **Each Pinky library that runs is locked there at that version, for the `ruby` platform,** in a `GEM` section whose
-   only remote is `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pinky-cli` when `pnk` runs. All of
+   only remote is `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pnk`, the command's gem (RFC 0031), when the command runs. All of
    them have the same version, as today. The line is exactly `pinky-tla (0.1.0)`: nothing after the version.
 3. **The `CHECKSUMS` section has a `sha256` for each of them.**
 4. **Each of them runs from the install of that gem,** whose folder is exactly `pinky-tla-0.1.0`, and the `.gem` file
    that RubyGems kept for it in its cache has that `sha256`.
 
 Anything else gets no name, and its result never counts. **Without a `Gemfile.lock`,** for example after
-`gem install pinky-cli` and `pnk` run without Bundler, there is nothing to show, so a release never counts. The
+`gem install pnk` and `pnk` run without Bundler, there is nothing to show, so a release never counts. The
 `Next:` says to add Pinky to the app's `Gemfile`. **Without its `.gem` file in the cache,** as in an image that deletes
 the cache to save space, there is nothing to compare, and the result never counts either.
 
@@ -145,8 +145,9 @@ itself, and needs no Bundler version of its own.
 **Why only the `ruby` platform.** rubygems.org can hold several gems of one version: one for each platform and Ruby
 ABI, such as `pinky-tla-0.1.0.gem` beside `pinky-tla-0.1.0-java.gem`. Each would meet the other conditions, and both
 would save `"pinky": "0.1.0"`. Pinky's gems are pure Ruby: none of the three gemspecs sets a `platform` or has an
-extension, so `gem build` makes the gem of the `ruby` platform, and that is the one that a release publishes. So only
-that one counts, and any other is refused. Bundler and RubyGems show which one it is in two places, both read on
+extension, so `gem build` makes the gem of the `ruby` platform. RFC 0031 publishes the three gems that `rake publish`
+builds from them, so a release has only that one.
+So only that one counts, and any other is refused. Bundler and RubyGems show which one it is in two places, both read on
 2027-01-01 at the same commit as above:
 - **In `Gemfile.lock`,** a gem of the `ruby` platform is locked as `name (version)`, and any other as
   `name (version-platform)` ([`rubygems_ext.rb`](https://github.com/ruby/rubygems/blob/6e815f1b96af93a5c21e39f875bf1091811da74b/lib/bundler/rubygems_ext.rb#L539-L545)).

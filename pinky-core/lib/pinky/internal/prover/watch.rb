@@ -86,7 +86,7 @@ module Pinky
                    singleton_method_added singleton_method_removed singleton_method_undefined].freeze
         # Ruby has one C function for all six. RubysOwn::IDENTITY says why a hash tells it.
         ADDED_HASH = BasicObject.instance_method(:singleton_method_added).hash
-        REFINE_HASH = ::Module.instance_method(:refine).hash
+        REFINE_HASH = Module.instance_method(:refine).hash
         CHANGES = [*ADDED, :include, :prepend, :extend, :public, :private, :protected].freeze
         PATIENCE = 1_000
         LONGEST_WAIT = 5
@@ -123,7 +123,7 @@ module Pinky
             next if !%i[eql? equal? ===].include?(method.original_name) || method.owner.name.to_s.start_with?("Pinky::")
 
             kept = method.receiver
-            value?(kept) || (::Module === kept && RubysOwn.mistakes?(kept))
+            value?(kept) || (Module === kept && RubysOwn.mistakes?(kept))
           end
           return unless kept
 
@@ -235,10 +235,11 @@ module Pinky
         private_class_method :hooks_on, :without_coverage
 
         # Runs the code of one walk.
+        # Its deadlines are set before the walk is: its clock, in another thread, would otherwise read those of the walk before.
         def over(walk)
-          @walk = walk
           @deadline = now + LONGEST_WAIT
           @late_at = now + WALK_SECONDS
+          @walk = walk
           @calls_since = 0
           @stopped = false
           @raising_at = nil
@@ -266,13 +267,13 @@ module Pinky
         def stop_late(limit)
           loop do
             walk = @walk
-            next sleep(WALK_SECONDS) unless walk
+            next Clock.sleep(WALK_SECONDS) unless walk
 
             left = @late_at - now
-            next sleep(left) if left.positive?
+            next Clock.sleep(left) if left.positive?
             next unless limit.stop_walk { walk.out_of_time(WALK_SECONDS) if @walk.equal?(walk) }
 
-            sleep TimeLimit::GRACE
+            Clock.sleep(TimeLimit::GRACE)
             limit.held_off if @walk.equal?(walk)
           end
         end
@@ -368,7 +369,7 @@ module Pinky
           walk.stop("it waited for more than #{LONGEST_WAIT} seconds, maybe for a thread that ended", next_step: PURE, unsteady: true)
         end
 
-        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        def now = Clock.now
 
         # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
         # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
@@ -436,7 +437,7 @@ module Pinky
 
         # Whether this changes the methods of what a value may be. A refinement says nothing of what it refines when it is made.
         def changes?(name, owner, object, called)
-          return false unless ::Module === object
+          return false unless Module === object
           return RubysOwn.copy?(owner, called, REFINE_HASH) if name == :refine
           return false unless CHANGES.include?(name)
 
@@ -453,7 +454,7 @@ module Pinky
 
           case name
           when :eql?, :equal? then (called != name || !SILENT_IN.include?(owner)) && Watch.value?(object)
-          when :=== then called != name && ::Module === object && RubysOwn.mistakes?(object)
+          when :=== then called != name && Module === object && RubysOwn.mistakes?(object)
           # RubysOwn has asked about the ones that Integer and String have under its own name.
           when :== then (called != name || ![Integer, String].include?(owner)) && Watch.value?(object) && RubysOwn.copy?(owner, called, RubysOwn::IDENTITY)
           else false

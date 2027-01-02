@@ -2,6 +2,14 @@ module Pinky
   module Internal
     module TLA
       class Tools
+        class Stopped < NoAnswer
+          attr_reader out: String
+          attr_reader processor: Float
+          attr_reader timeout: Integer | Float
+
+          def initialize: (String problem, String next_step, out: String, processor: Float, timeout: Integer | Float) -> void
+        end
+
         JAR: String
         SHA256: String
         STANDARD: Array[String]

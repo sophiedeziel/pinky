@@ -18,7 +18,7 @@ module Pinky
         def self.run: (Array[String] arguments) -> void
         private def self.read: (Array[String] arguments) -> [String, String]
         def self.require_tla: () -> void
-        def self.modules: () -> Array[::Module & Pinky::Module]
+        def self.modules: () -> Array[Module & Pinky::BoundedContext]
         private def self.find: (String name) -> kind
         private def self.refuse_inside_app: (String folder, String name, String home) -> void
         private def self.inside_app?: (String folder) -> bool

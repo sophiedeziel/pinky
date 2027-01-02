@@ -111,10 +111,10 @@ module Pinky
       @record: Recorder
       @accepted: Set[singleton(Flow)]
 
-      def self.run: (*Pinky::Module modules, ?bounds: Bounds, ?watch: _Watch) ?{ (system, Array[Run::Step]) -> void } -> Result
-      def self.linked: (Array[Pinky::Module] modules) -> Array[Array[Pinky::Module]]
-      private def self.shown: (Pinky::Module mod, singleton(Operation) kind) -> Array[singleton(Operation)]
-                            | (Pinky::Module mod, singleton(Flow) kind) -> Array[singleton(Flow)]
+      def self.run: (*Pinky::BoundedContext modules, ?bounds: Bounds, ?watch: _Watch) ?{ (system, Array[Run::Step]) -> void } -> Result
+      def self.linked: (Array[Pinky::BoundedContext] modules) -> Array[Array[Pinky::BoundedContext]]
+      private def self.shown: (Pinky::BoundedContext mod, singleton(Operation) kind) -> Array[singleton(Operation)]
+                            | (Pinky::BoundedContext mod, singleton(Flow) kind) -> Array[singleton(Flow)]
 
       def initialize: (Array[singleton(Operation)] operations, Array[singleton(Flow)] flows, Bounds bounds, ?watch: _Watch) -> void
       def run: () ?{ (system, Array[Run::Step]) -> void } -> Result

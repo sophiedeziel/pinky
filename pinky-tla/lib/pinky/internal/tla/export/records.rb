@@ -37,6 +37,9 @@ module Pinky
             @scope.tried(constant, field)
           end
 
+          # The constant of `values`, once it is written.
+          def constant(aggregate, field) = @values.fetch([aggregate, field])
+
           # Whether a rule reads this field. `status` is the name of the status.
           def self.reads?(tree, field, status)
             Tree.conditions(tree).any? do |asked|

@@ -12,7 +12,7 @@ class SearchReadsTest < Minitest::Test
   def self.posts(rules = [], shown: proc { |post| post.status == :live }, author: false)
     @posts = (@posts || 0) + 1
     const_set(:"Posts#{@posts}", Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write_post, :delete_post, :show_post, :reply_to_post, *(author ? [:sign_up] : [])
       exposes :write_reply, :check_parent, *(author ? [:check_author] : []), to: :flows
 

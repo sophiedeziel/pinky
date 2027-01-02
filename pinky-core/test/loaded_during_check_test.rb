@@ -17,7 +17,7 @@ class LoadedDuringCheckTest < Minitest::Test
     %<load>s
 
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open
 
       def self.score(given) = %<score>s
@@ -200,7 +200,7 @@ class LoadedDuringCheckTest < Minitest::Test
       app = <<~RUBY
         require "pinky/internal/proof"
         module Shop
-          extend Pinky::Module
+          extend Pinky::BoundedContext
           exposes :open, :move
           class Opened < Pinky::Event; end
           class Moved < Pinky::Event; field :n, Integer; end

@@ -71,18 +71,20 @@ module Pinky
                              "give each its own name, or take one out.")
         end
 
-        # SANY names what an INSTANCE doesn't say, and not what to write.
+        # SANY names what an INSTANCE doesn't say, and not what to write. What OtherKinds takes depends on the modules of the app,
+        # which only the connection knows: so {} stands for it, and the next run names its sets of ids.
         def unconnected(spec, said)
           missing = said.scrub.scan(MISSING).uniq
           return if missing.empty?
 
           root = File.basename(spec, ".tla")
           lines = missing.group_by { |_, of, _| of }.map do |of, all|
-            given = all.map { |name, _, _| "#{name} <- #{SANY.given(name.to_s, of.to_s, root)}" }
+            given = all.map { |name, _, _| "#{name} <- #{name == Connection::Links::OTHERS ? "{}" : SANY.given(name.to_s, of.to_s, root)}" }
             "  #{of} == INSTANCE #{of} WITH #{given.join(", ")}"
           end
+          others = " For OtherKinds, the next run names the sets of ids that it takes." if missing.any? { |name, _, _| name == Connection::Links::OTHERS }
           NoAnswer.new("#{spec} isn't connected to every spec that it uses. An INSTANCE doesn't say what to take for #{missing.map { |name, of, _| "#{name} of #{of}" }.join(", ")}. By the names, that is:\n#{lines.join("\n")}",
-                       "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.")
+                       "write that beside what is there. For an aggregate that this spec doesn't have, give <<>>, and {} for its ids.#{others}")
         end
 
         def whole(xml, spec)
