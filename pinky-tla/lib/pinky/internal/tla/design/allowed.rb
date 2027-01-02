@@ -64,6 +64,16 @@ module Pinky
           # The .cfg without its bound, for a run that checks only these rules.
           def unbounded(rules) = config(bound: false, invariants: [], properties: rules)
 
+          # Whether TLC runs Spec, with its fairness, and not Init and Next alone.
+          def whole? = @settings.said.any? { |keyword, name, _| keyword == "SPECIFICATION" && name == "Spec" }
+
+          # The .cfg for a run that looks for a state that breaks `invariant` alone: INIT Init and NEXT Next, without the bound, as a rule about
+          # "eventually" was checked.
+          def reach(invariant)
+            start = [["INIT", "Init", 0], ["NEXT", "Next", 0]] #: Array[[String, String, Integer]] # escape: Steep reads a list of lists, and not of three.
+            config(bound: false, invariants: [invariant], properties: [], start:)
+          end
+
           # The .cfg for the run with the checks (Checks): INIT Init and NEXT `next_action`, these invariants too, and no rule about "eventually". Those
           # are checked with Spec and its fairness, in a run of their own.
           def checked(invariants, next_action:)

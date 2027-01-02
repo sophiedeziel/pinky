@@ -56,8 +56,20 @@ module Pinky
           attr_reader parts: Array[Expression]
           attr_reader definitions: Array[Definition]
           attr_reader line: Integer
+          attr_reader place: Place?
 
-          def self.new: (form: Symbol, value: value, parts: Array[Expression], definitions: Array[Definition], line: Integer) -> instance
+          def self.new: (form: Symbol, value: value, parts: Array[Expression], definitions: Array[Definition], line: Integer, ?place: Place?) -> instance
+          def initialize: (form: Symbol, value: value, parts: Array[Expression], definitions: Array[Definition], line: Integer, ?place: Place?) -> void
+        end
+
+        class Place < Data
+          attr_reader unit: String
+          attr_reader line: Integer
+          attr_reader column: Integer
+          attr_reader last_line: Integer
+          attr_reader last_column: Integer
+
+          def self.new: (unit: String, line: Integer, column: Integer, last_line: Integer, last_column: Integer) -> instance
         end
       end
     end

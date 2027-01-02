@@ -26,6 +26,7 @@ module Pinky
 
           NOTES: Hash[Symbol, String]
           STEP_NOTES: Hash[Symbol, String]
+          ABOUT_A_RUN: String
 
           @spec: Spec
           @root: Spec::Unit

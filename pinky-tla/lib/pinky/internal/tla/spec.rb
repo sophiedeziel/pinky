@@ -55,7 +55,16 @@ module Pinky
         #   :eventually_always                parts: P of <>[]P
         #   :leads_to                         parts: P and Q of P ~> Q
         #   :weak_fairness, :strong_fairness  parts: v and A of WF_v(A)
-        Expression = Data.define(:form, :value, :parts, :definitions, :line)
+        #
+        # `place` says where SANY found it, so that a result can name it as the spec writes it. One that Pinky makes has none.
+        Expression = Data.define(:form, :value, :parts, :definitions, :line, :place) do
+          # @implements Expression
+
+          def initialize(form:, value:, parts:, definitions:, line:, place: nil) = super
+        end
+
+        # Where an expression is written: the module, and its first and last line and column, as SANY counts them from 1.
+        Place = Data.define(:unit, :line, :column, :last_line, :last_column)
       end
     end
   end

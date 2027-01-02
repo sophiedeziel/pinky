@@ -45,6 +45,11 @@ class FairnessTest < Minitest::Test
     assert_equal 10, wrong.size
     wrong.each do |name|
       message = refused(spec: name, rules: HELPERS)
+      if name == "Spec_parameter"
+        assert_equal "Fares.tla:#{line(name)}: the fairness is about a step that Next may not have, so a false \"eventually\" could hold.\n" \
+                     "Next: write Next in the body of Fair_with, as in Fair_with(…) == … /\\ Next: a parameter that stands for Next isn't its name.", message
+        next
+      end
       assert_match FAIRNESS, message, name
       assert_equal line(name == "Spec_branch_named" ? "Fair_branch" : name), Integer(message[FAIRNESS, 1]), name
     end
@@ -52,6 +57,13 @@ class FairnessTest < Minitest::Test
 
   def test_fairness_about_a_step_of_next_is_taken
     TWINS.each { |name| assert_equal [:spec], contents(spec: name, rules: name == "Spec_named" ? ["Fair"] : []).items.find { |one| one.name == "Spec" }.uses, name }
+  end
+
+  # RFC 0030: a result names each fairness that Spec assumes, with the \A right around it, also through a definition.
+  def test_the_fairness_of_spec_is_each_wf_and_sf_with_its_forall
+    listed = ->(spec, rules = []) { contents(spec:, rules:).fairness.map { |one| [one.form, one.line] } }
+    assert_equal [[:weak_fairness, line("Spec_one_next")], [:all, line("Spec_one_next")]], listed.("Spec_one_next")
+    assert_equal [[:weak_fairness, line("Fair")]], listed.("Spec_named", ["Fair"])
   end
 
   def test_fairness_outside_spec_is_no_answer
@@ -66,9 +78,17 @@ class FairnessTest < Minitest::Test
 
   # Each passed in TLC, as the RFC says. The check follows a definition with its arguments, a LET and another module's definition.
   def test_a_rule_that_assumes_something_is_no_answer
-    wrong = cases("Rule_") - RULES
+    wrong = cases("Rule_") - RULES - ["Rule_hidden"]
     assert_equal 14, wrong.size
     wrong.each { |name| assert_equal "Fares.tla:#{line(name)}: #{name} #{ASSUMES}", refused(spec: "Spec_next", rules: [name]), name }
+  end
+
+  # chirp on #528: <>(<>P) says the same as <>P, so the way out is to write the formula out. Its twin is Rule_wrapped_claim, whose
+  # definition stands around a claim.
+  def test_a_claim_named_inside_a_claim_says_to_write_it_out
+    assert_equal "Fares.tla:#{line("Rule_hidden")}: Rule_hidden assumes something of the run, so it could hold with nothing checked.\n" \
+                 "Next: write out the formula of Hidden in Rule_hidden, so that no claim stands inside another: <>(<>P) says the same as <>P.",
+                 refused(spec: "Spec_next", rules: %w[Rule_hidden Hidden])
   end
 
   def test_a_rule_made_of_claims_is_a_rule_about_a_run

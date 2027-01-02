@@ -17,9 +17,11 @@ module Pinky
           @called: Hash[Spec::Definition, bool]?
           @others: Hash[Spec::Unit, Connection::Expansion::Place]?
           @whole: Connection::Expansion?
+          @fairness: Array[Spec::Expression]
 
           def initialize: (Spec spec, ?connected: bool) -> void
           def items: () -> Array[Item]
+          attr_reader fairness: Array[Spec::Expression]
 
           private
 
@@ -40,9 +42,11 @@ module Pinky
           def called_by: (Spec::Expression expression, Spec::Unit unit) -> Spec::Definition?
           def listed: (Spec::Expression expression, Spec::Unit unit) -> Array[String]
           def fairness?: (Spec::Expression expression, Spec::Unit unit) -> bool
-          def fairness: (Spec::Expression expression, Spec::Unit unit) -> Array[[Spec::Expression, Spec::Unit]]?
+          def fairness_of: (Spec::Expression expression, Spec::Unit unit) -> Array[[Spec::Expression, Spec::Unit]]?
+          def written_fairness: (Spec::Expression expression, Spec::Unit unit) -> Array[Spec::Expression]
           def check_step: (Spec::Expression fairness, Spec::Unit unit) -> void
           def step_of_next?: (Spec::Expression action, Spec::Unit unit) -> bool
+          def given_next: (Spec::Expression action, Spec::Unit unit) -> String?
           def check_rules: (Array[Array[purpose]] own) -> void
 
           class Scope < Data
@@ -59,6 +63,7 @@ module Pinky
             def self.new: (expression: Spec::Expression, scope: Scope) -> Given
           end
 
+          def inner_claim: (Spec::Expression expression, Scope scope) -> String?
           def claims?: (Spec::Expression expression, Scope scope) -> bool
           def state?: (Spec::Expression expression, Scope scope) -> bool
           def bound: (Spec::Expression expression, Scope scope) -> Scope

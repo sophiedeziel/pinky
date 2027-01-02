@@ -17,9 +17,9 @@ class SavedTest < Minitest::Test
     write("spec/Crossings.tla", "---- MODULE Crossings ----\n====\n")
   end
 
-  def save(spec, exit_code: 0, revision: REVISION, broken: [], never_ran: [])
+  def save(spec, exit_code: 0, revision: REVISION, broken: [], never_ran: [], **)
     files = %w[Crossings.tla Passes.tla Crossings.cfg].map { |name| File.join(File.dirname(spec), name) }
-    TLA::Saved.write(spec, TLA::Saved.text(spec, exit_code:, broken:, never_ran:, steps: 5, states: 49, files:, revision:))
+    TLA::Saved.write(spec, TLA::Saved.text(spec, exit_code:, broken:, never_ran:, steps: 5, states: 49, files:, revision:, **))
   end
 
   def test_a_current_result_with_exit_code_0_is_a_pass
@@ -91,12 +91,35 @@ class SavedTest < Minitest::Test
     assert_match(/doesn't hold: Sailing_1, Board never ran\./, state.problem)
   end
 
+  # RFC 0030: each rule about a run keeps the fairness that it holds under, for the progress report. A P ~> Q whose P no run reaches
+  # is no pass, in --strict either. Its twin is the pass above, which has neither.
+  def test_the_fairness_of_each_rule_about_a_run_is_kept_and_a_rule_that_checked_nothing_is_no_pass
+    save(spec, fairness: { "Settles" => ["WF_vars(Settle /\\ Next)"], "Ticks" => [] })
+    state = TLA::Saved.of(path("spec/Crossings.tla"), revision: REVISION)
+    assert_predicate state, :pass?
+    assert_equal({ "Settles" => ["WF_vars(Settle /\\ Next)"], "Ticks" => [] }, state.fairness)
+
+    save(spec, exit_code: 1, checked_nothing: ["RefundSettles"])
+    state = TLA::Saved.of(path("spec/Crossings.tla"), revision: REVISION)
+    refute_predicate state, :pass?
+    assert_match(/doesn't hold: RefundSettles checked nothing\./, state.problem)
+  end
+
+  # A result written before RFC 0030 has neither list. It is read, and stale anyway, since another build wrote it.
+  def test_a_result_without_fairness_is_read
+    file = save(spec)
+    File.write(file, File.read(file).sub(/  "checked_nothing": \[\],\n  "fairness": \{\},\n/, "").tap { |older| refute_includes older, "fairness" })
+
+    assert_equal [:current, {}], TLA::Saved.of(path("spec/Crossings.tla"), revision: REVISION).then { |state| [state.state, state.fairness] }
+  end
+
   # Nobody edits it: a file that pnk spec didn't write could say anything.
   def test_a_result_that_pinky_did_not_write_is_unreadable
     file = save(spec)
     text = File.read(file)
     ["", "{", "[]", text.sub('"format": 1', '"format": 2'), text.sub('"exit_code": 0', '"exit_code": 2'), text.sub('"Passes.tla"', '"../Passes.tla"'), text.sub('"Passes.tla"', '"other/Passes.tla"'),
-     text.sub(/"files": \{.*?\}/m, '"files": {}'), text.sub('"broken": []', '"broken": "none"')].each do |wrong|
+     text.sub(/"files": \{.*?\}/m, '"files": {}'), text.sub('"broken": []', '"broken": "none"'), text.sub('"checked_nothing": []', '"checked_nothing": [1]'),
+     text.sub('"fairness": {}', '"fairness": {"Settles": "WF_vars(Next)"}')].each do |wrong|
       File.write(file, wrong)
       state = TLA::Saved.of(path("spec/Crossings.tla"), revision: REVISION)
 

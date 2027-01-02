@@ -154,10 +154,21 @@ class PnkSpecTest < Minitest::Test
     rule = "(\\A id \\in PassIds : (id \\in DOMAIN pass) ~> (id \\in DOMAIN pass /\\ pass[id].rides_left = 1)) /\\ []<>All_at(1) /\\ <>[]All_at(1)"
     out, err, code = fares(rule)
     assert_equal [0, ""], [code, err], out
-    assert_match(%r{\Aspec/Fares\.tla: no rule is broken, and every action ran\. TLC saw \d+ states\.\n}, out)
+    assert_match(%r{\Aspec/Fares\.tla: no rule is broken, and every action ran\. TLC saw \d+ states\.\nEnds holds, under WF_vars\(Next\)\. Pinky hasn't checked that fairness against the app\.\n}, out)
+    assert_equal({ "Ends" => ["WF_vars(Next)"] }, JSON.parse(File.read(path("spec/Fares.result.json")))["fairness"])
 
     out, err, code = fares("[]<>All_at(0)")
     assert_equal [1, ""], [code, err]
     assert_match(%r{\Aspec/Fares\.tla: Ends is broken, with every state: this run never gets there\.\n}, out)
+  end
+
+  # A pass never has 0 rides, so this P ~> Q holds in TLC and checks nothing. Its twin is the P ~> Q above, whose P is reached.
+  def test_a_p_that_no_run_reaches_is_exit_code_1
+    out, err, code = fares("\\A id \\in PassIds : (id \\in DOMAIN pass /\\ pass[id].rides_left = 0) ~> All_at(0)")
+
+    assert_equal [1, ""], [code, err]
+    assert_match(%r{\Aspec/Fares\.tla:21: Ends checked nothing: no run of the design reaches id \\in DOMAIN pass /\\ pass\[id\]\.rides_left = 0\.\n}, out)
+    assert_match(/\nNext: make sure an action can reach it, or give spec\/Fares\.cfg values that do\. If it can never happen, remove the rule\.\n\z/, out)
+    assert_equal [1, ["Ends"]], JSON.parse(File.read(path("spec/Fares.result.json"))).values_at("exit_code", "checked_nothing")
   end
 end

@@ -44,7 +44,10 @@ module Pinky
 
         private
 
-        def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files, Array[String] apart) -> Result
+        def judge: (String spec, String config, Spec read, Allowed allowed, Array[String] files, Array[String] apart, Array[String] fairness) -> Result
+        def shown: (Spec::Expression expression, String folder) -> String
+        def reached?: (String spec, String config, Array[String] files, Checks checks, Allowed allowed, Checks::Reach reach) -> bool
+        def checked_nothing: (String spec, String config, Array[Checks::Reach] unreached, saved saved) -> Result
         def with_checks: (String spec, String config, Array[String] files, Checks checks, String settings) { (String file, String settings) -> TLC::Result } -> TLC::Result
         def out_of_time: (String spec, String config, Spec read, Export::Settings settings, Allowed allowed, TLC::OutOfTime stopped) -> NoAnswer
         def weighed: (Runs runs, Array[[String, Integer]] most) -> Hash[String, Integer]
@@ -64,7 +67,7 @@ module Pinky
         def more_steps: (String spec, String config, Spec read, Allowed allowed, Array[String] never) -> [Array[String]?, Array[String]?]
         def broken_rule: (TLC::Result result) -> String
         def without_bound: (String spec, String config, Allowed allowed, Array[String] eventually) -> TLC::Result
-        def save: (String spec, Integer exit_code, Array[String] broken, Array[String] never_ran, Facts facts, ?Array[note] notes) -> String
+        def save: (String spec, Integer exit_code, Array[String] broken, Array[String] never_ran, Facts facts, ?Array[note] notes, ?fairness: Hash[String, Array[String]], ?checked_nothing: Array[String]) -> String
         def listed: (Spec read, String folder) -> Hash[String, Array[String]]
         def refuse_wide: (Array[String] files) -> void
       end

@@ -6,9 +6,10 @@ module Pinky
         type purpose = Symbol
 
         attr_reader items: Array[Item]
+        attr_reader fairness: Array[Spec::Expression]
 
         def self.of: (Spec spec, ?connected: bool) -> Contents
-        def self.new: (items: Array[Item]) -> instance
+        def self.new: (items: Array[Item], fairness: Array[Spec::Expression]) -> instance
         def open: () -> Array[Item]
 
         class Item < Data

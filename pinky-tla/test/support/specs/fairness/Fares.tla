@@ -26,6 +26,7 @@ Wrap(F) == F
 Part(n) == ~<>Some_at(n) => <>All_at(0)
 Fair_with(id, N) == UseReturn(id) /\ N
 Step(id) == UseReturn(id) /\ Next
+Hidden == <>All_at(1)
 
 \* Fairness that only some cases use.
 Fair(id) == WF_vars(UseReturn(id) /\ Next)
@@ -65,6 +66,7 @@ Rule_wrapped == Wrap(~<>Some_at(1) => <>All_at(0))
 Rule_part == Part(1) /\ <>All_at(1)
 Rule_let == LET Live == ~<>Some_at(1) => <>All_at(0) IN Live
 Rule_instance == Other!If_so(~<>Some_at(1), <>All_at(0))
+Rule_hidden == <>Hidden
 \* Their twins: claims, with /\ and \A around them.
 Rule_both == <>All_at(1) /\ \A id \in PassIds : <>(id \in DOMAIN pass)
 Rule_step == [][\A id \in DOMAIN pass : pass'[id].rides_left <= pass[id].rides_left]_pass

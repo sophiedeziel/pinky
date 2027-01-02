@@ -58,7 +58,7 @@ class PrinterTest < Minitest::Test
     parts = expression.parts.map { |part| plain(part) }
     joined = expression.form == :operator && ["/\\", "\\/"].include?(expression.value)
     parts = parts.flat_map { |part| part.form == :operator && part.value == expression.value ? part.parts : [part] } if joined
-    expression.with(line: 0, parts:,
+    expression.with(line: 0, place: nil, parts:,
                     definitions: expression.definitions.map { |one| one.with(line: 0, comment: "", body: plain(one.body)) })
   end
 

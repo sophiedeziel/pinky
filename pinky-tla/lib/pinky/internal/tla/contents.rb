@@ -19,13 +19,20 @@ module Pinky
       #
       # It reads the spec alone, and not the code. It says nothing of the variables, what the ASSUMEs say and the sets that a branch takes
       # its values from: what is wrong there is no answer, and never an open item (#186).
-      Contents = Data.define(:items) do
+      #
+      # `fairness` has each WF_v(…) and SF_v(…) that Spec assumes, with the \A right around it, in its order: every rule about a run holds
+      # only under them (RFC 0030).
+      Contents = Data.define(:items, :fairness) do
         # @implements Contents
 
         # Raises NoAnswer for requirements that use another module's spec, for a spec that leaves out its requirements file, and for what RFC 0016
         # refuses in a definition. With `connected`, the requirements may use another module's spec too: pnk spec reads only the items of the
         # spec and of its requirements then, since what the others are for is said in their own spec.
-        def self.of(spec, connected: false) = new(items: Contents::Finder.new(spec, connected:).items)
+        def self.of(spec, connected: false)
+          finder = Contents::Finder.new(spec, connected:)
+          items = finder.items
+          new(items:, fairness: finder.fairness)
+        end
 
         def open = items.select(&:reason)
       end
@@ -36,7 +43,7 @@ module Pinky
         #   :start, :next, :operations, :environment, :spec, :outside  the definitions that have these names in RFC 0016
         #   :action, :part             what a branch calls, directly or not: it says what happens to a variable, or it doesn't
         #   :rule, :step_rule          true or false of each state; of each step, with [][…]_v
-        #   :run_rule                  about a whole run, such as <>: only TLC checks it. With :spec, a requirement that Spec takes for granted.
+        #   :run_rule                  about a whole run, such as <>: only TLC checks it
         #   :postcondition             …_ensures, with parameters
         #   :of_rule, :of_assumption   what a rule, a postcondition or Init uses; what an ASSUME uses
         #   :records, :variables       a set of records, also inside a LET, an IF or a NotCompared; a list of variables

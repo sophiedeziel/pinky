@@ -81,7 +81,7 @@ module Pinky
 
         private
 
-        def made(node, form, value = nil, parts = [], definitions: []) = Spec::Expression.new(form:, value:, parts:, definitions:, line: node.line)
+        def made(node, form, value = nil, parts = [], definitions: []) = Spec::Expression.new(form:, value:, parts:, definitions:, line: node.line, place: node.place)
 
         def label(node)
           unread("a label with parameters", node) unless node.child("params").children.empty?

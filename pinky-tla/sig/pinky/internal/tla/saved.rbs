@@ -9,8 +9,10 @@ module Pinky
           attr_reader exit_code: Integer?
           attr_reader problem: String?
           attr_reader next_step: String?
+          attr_reader fairness: Hash[String, Array[String]]
 
-          def self.new: (state: Symbol, exit_code: Integer?, problem: String?, next_step: String?) -> instance
+          def self.new: (state: Symbol, exit_code: Integer?, problem: String?, next_step: String?, ?fairness: Hash[String, Array[String]]) -> instance
+          def initialize: (state: Symbol, exit_code: Integer?, problem: String?, next_step: String?, ?fairness: Hash[String, Array[String]]) -> void
           def pass?: () -> bool
         end
 
@@ -18,13 +20,13 @@ module Pinky
         type read = Hash[String, untyped]
 
         def self.file: (String spec) -> String
-        def self.text: (String spec, exit_code: Integer, broken: Array[String], never_ran: Array[String], steps: Integer?, states: Integer?, files: Array[String], revision: String?, ?never_refused: Array[String], ?untried: Array[String]) -> String
+        def self.text: (String spec, exit_code: Integer, broken: Array[String], never_ran: Array[String], steps: Integer?, states: Integer?, files: Array[String], revision: String?, ?never_refused: Array[String], ?untried: Array[String], ?fairness: Hash[String, Array[String]], ?checked_nothing: Array[String]) -> String
         def self.write: (String spec, String text) -> String
         def self.of: (String spec, ?revision: String?) -> State
 
         private
 
-        def self.state: (Symbol state, Integer? exit_code, ?String? problem, ?String? next_step) -> State
+        def self.state: (Symbol state, Integer? exit_code, ?String? problem, ?String? next_step, ?fairness: Hash[String, Array[String]]) -> State
         def self.missing: (String spec) -> State
         def self.unreadable: (String file) -> State
         def self.without_revision: (String file, Integer? code, String? saved) -> State
