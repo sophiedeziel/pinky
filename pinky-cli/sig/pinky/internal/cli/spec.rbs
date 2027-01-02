@@ -21,7 +21,7 @@ module Pinky
 
         private
 
-        def self.read: (Array[String] arguments) -> [String?, bool]
+        def self.read: (Array[String] arguments) -> String?
         def self.specs: (String? name) -> Array[String]
         def self.check: (_Design design, String spec) -> Integer
       end

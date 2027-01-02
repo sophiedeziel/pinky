@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "digest/sha2" # Digest loads it only once it is asked for, which could be while the app's code is followed.
+require "shellwords"
 
 module Pinky
   module Internal
     module TLA
-      # The jar with TLC and SANY that comes with Pinky: an unchanged copy of the release that tla2tools/README.md names.
+      # The jar with TLC and SANY: the one file of TLA+ Tools 1.8.0 that Pinky supports. No gem holds it: each machine installs it
+      # apart, as the installation guide says (RFC 0031, "How pnk finds TLC and SANY").
       class Tools
         # A program that was stopped when its time was up: no answer, with what it wrote until then (Command::TookTooLong).
         class Stopped < NoAnswer
@@ -19,8 +21,23 @@ module Pinky
           end
         end
 
-        JAR = File.expand_path("../../../../tla2tools/tla2tools.jar", __dir__.to_s)
-        SHA256 = "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8"
+        RELEASE = "1.8.0"
+        FROM = "https://github.com/tlaplus/tlaplus/releases/download/v#{RELEASE}/tla2tools.jar"
+        # The file that GitHub gives for the release since it was published again, on 2026-12-31: 4,516,775 bytes.
+        SHA256 = "31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c"
+        ISSUES = "https://github.com/sophiedeziel/pinky/issues"
+        private_constant :ISSUES
+
+        # Where the jar is: the path that PINKY_TLA2TOOLS gives, and only there, when it is set. Otherwise a folder of the release's
+        # own, in the data folder of the person who runs the check.
+        def self.jar(env: ENV)
+          given = env.fetch("PINKY_TLA2TOOLS", "")
+          return File.expand_path(given) unless given.empty?
+
+          data = env.fetch("XDG_DATA_HOME", "")
+          data = File.join(Dir.home, ".local", "share") unless File.absolute_path?(data)
+          File.join(data, "pinky", "tla2tools-#{RELEASE}", "tla2tools.jar")
+        end
 
         # What the jar's own modules are called. TLC takes a file of the spec's folder first, so one with such a name would
         # give `+` or `Nat` another meaning.
@@ -44,10 +61,13 @@ module Pinky
         # The folder of the module that comes with Pinky, or nil.
         attr_reader :library
 
-        def initialize(java, jar: JAR, library: nil)
+        # `sha256` is the fingerprint of the one file that is accepted.
+        def initialize(java, jar: Tools.jar, library: nil, sha256: SHA256)
           @java = java
           @library = library
-          @jar = jar
+          # Java starts in the spec's folder: a relative path would name another file there than the one that was checked (tickoff, on #546).
+          @jar = File.expand_path(jar)
+          @sha256 = sha256
         end
 
         # Runs one of the jar's programs in the folder of `spec`, a .tla file, and gives what it wrote. The block gives its
@@ -71,16 +91,21 @@ module Pinky
         private
 
         def check_jar
-          if File.file?(@jar) && Digest::SHA256.file(@jar).hexdigest == SHA256
-            # The jar names two others, CommunityModules.jar and CommunityModules-deps.jar, and Java loads them from beside it.
-            other = Dir.children(File.dirname(@jar)).find { |file| file.downcase.end_with?(".jar") && file != File.basename(@jar) }
-            return unless other
-
-            raise NoAnswer.new("#{File.join(File.dirname(@jar), other)} is beside TLC, and could change what it checks.", "remove that file.")
+          unless File.file?(@jar)
+            raise NoAnswer.new("pnk needs TLA+ Tools #{RELEASE}, and there is no #{@jar}.",
+                               "run #{download("--create-dirs")}, or set PINKY_TLA2TOOLS to where the jar is.")
           end
-
-          raise NoAnswer.new("#{@jar} isn't the TLC that came with Pinky, so it wasn't run.", "run bundle pristine pinky-tla, which puts the gem's own files back.")
+          found = Digest::SHA256.file(@jar).hexdigest
+          unless found == @sha256
+            raise NoAnswer.new("#{@jar} isn't the TLA+ Tools #{RELEASE} that Pinky supports, so it wasn't run. Its SHA-256 is #{found}, and Pinky needs #{@sha256}.",
+                               "download it again with #{download}. If it is refused again, the release changed: look for a newer Pinky, or report it at #{ISSUES}.")
+          end
+          # The jar names two others, CommunityModules.jar and CommunityModules-deps.jar, and Java loads them from beside it.
+          other = Dir.children(File.dirname(@jar)).find { |file| file.downcase.end_with?(".jar") && file != File.basename(@jar) }
+          raise NoAnswer.new("#{File.join(File.dirname(@jar), other)} is beside TLC, and could change what it checks.", "remove that file.") if other
         end
+
+        def download(*options) = ["curl", "--fail", "--location", *options, "--output", @jar, FROM].shelljoin
 
         def check_spec(spec)
           raise NoAnswer.new("There is no spec #{spec}.", "correct the name, or write that file.") unless File.file?(spec) && spec.end_with?(".tla")
