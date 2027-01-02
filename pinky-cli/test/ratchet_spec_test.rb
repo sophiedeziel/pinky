@@ -128,6 +128,14 @@ class RatchetSpecTest < Minitest::Test
                           "  Next: run pnk check, and commit what it writes. Then run this again."
     assert_equal 1, judged(contract, contract, exists: false).first
     assert_equal 0, judged(contract, contract).first
+    # A spec with another text is shown, in the defining change that edits it, and its rows count.
+    code, said = judged(contract, contract(spec(sha: "b" * 64)), changed: SPEC, disk: "b" * 64)
+    assert_equal 0, code, said
+    assert_includes said, "shown  Passes: spec: spec/Passes.tla has another text of Passes.tla, so a row may ask for something else now. A person approves that\n"
+    # The first contract with rows.
+    code, said = judged(contract(nil), contract)
+    assert_equal 0, code, said
+    assert_includes said, "compatible  Passes: spec: it is compared with spec/Passes.tla now: 2 of 2 rows done\n"
   end
 
   # A spec whose contract has no rows, such as after a check without Java, shows nothing of how far it is built.

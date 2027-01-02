@@ -962,7 +962,10 @@ module Pinky
           (now&.not_compared.to_a - was.not_compared).each { |name| add(:shown, name, "#{where} marks it as not compared now, and says why there") unless was.rows.any? { |row| row.name == name } }
           (was.not_compared - now&.not_compared.to_a).each { |name| add(:compatible, name, "#{where} no longer marks it as not compared") }
           changed = [*was.files.map(&:name), *now&.files&.map(&:name)].uniq.sort.reject { |name| was.files.find { |one| one.name == name } == now&.files&.find { |one| one.name == name } }
-          add(:shown, "spec", "#{changed.join(", ")} of #{where} changed since, so each row may ask for something else: a person approves that") if now && changed.any?
+          if now && changed.any?
+            *first, last = changed
+            add(:shown, "spec", "#{where} has another text of #{first.empty? ? last : "#{first.join(", ")} and #{last}"}, so a row may ask for something else now. A person approves that")
+          end
           gone, added, both = match(was.rows, now&.rows || []) { |row| [row.group, row.name] }
           gone.each do |row|
             if now&.not_compared&.include?(row.name)
