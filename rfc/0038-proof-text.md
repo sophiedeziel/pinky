@@ -6,7 +6,7 @@
 - **Pull request:** sophiedeziel/pinky#550
 - **Amends:** RFC 0008 ("What is public": the proof text is added, and its form is provisional)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review) ·
-  accepted by Sophie's merge of #550, 2027-01-01 (in 787e1ff) · corrected the fingerprint of a skip (PR #575)
+  accepted by Sophie's merge of #550, 2027-01-01 (in 787e1ff) · what a skip must meet, corrected (PR #575)
 
 ## Summary
 
@@ -341,35 +341,31 @@ So skipping the proof would save about a fifth of the first two checks, and thre
 fingerprint, the search would give the same answer too, so the whole check could be skipped. But then nothing at all has
 changed, which is rare while someone works.
 
-**What the fingerprint must cover, or a skip would be a false pass.** A skip reuses the result of the whole app, since a
-module's proof can depend on any file of the app:
+**This RFC builds no skip, and doesn't say how one hears what a check read.** That is #569's own design, with an RFC of
+its own. Two rounds of review each found a new kind of read that a list of Ruby's methods missed, so a list is the wrong
+shape for this RFC. It sets only what any skip must meet:
 
-| What | Why it counts |
-|---|---|
-| Every file in the app's folder, of any kind, except the files that `pnk check` writes (`contracts/`, `proofs/`, `sig/pinky/`) | Ruby files: in the shop, `Sales` reads `Limits::MAX_PRICE_CENTS` from `app/limits.rb`, and in the social network a flow of `Posts` has parts of `Accounts`. Data files too: an app can set a limit from `config/max.json` while it loads, and Pinky reads no such file as code (`proof.rb:70`, "What isn't seen"). So `pinky.yml` and `Gemfile.lock` are in this row as well. |
-| Each file outside the app's folder that the check read, with its contents | Heard by Pinky, from before the app starts to load (below). The gems of `Gemfile.lock` and Ruby's own library count by their versions instead. |
-| Each environment variable that the check read, with its value | A constant set from `ENV` while the app loads is allowed, and Pinky proves the guards that use it. So a new value can change a proof. |
-| Ruby's exact version and platform | The prover follows Ruby's own methods, such as `String#strip`. |
-| Pinky's exact build, its Git revision | A new prover gives other questions and other levels. Without a revision, nothing is reused, as for the saved result of `pnk spec` (RFC 0016). |
-| Z3's version | Another version may answer `unknown` where this one answered `unsat`. |
+1. **It never reads the committed `proofs/`,** nor a fingerprint that anyone could write into the repository. A file in
+   the repository can be edited, and an agent that writes a fingerprint that matches the current files would get a pass
+   with no proof. So a skip comes only from what `pnk check` saved itself on the same machine, and `--strict`,
+   `--ratchet` and Pinky's own check never skip. The contract file and the ratchet don't change this: the contract
+   records levels and the values of constants, the ratchet compares two contracts, and neither says that the code is the
+   code that was proved.
+2. **It fails closed.** A skip reuses the result of the whole app, since a module's proof can depend on any file of the
+   app. It needs everything that the check depended on to be the same: every file and environment variable that the check
+   read, Ruby's exact version, Pinky's Git revision and Z3's version. Any read that Pinky can't show it saw means no skip.
+   So does an unknown revision, a last check that didn't pass, or one of a single module.
+3. **It passes the cases that reviews found, as tests of its build.** Each gives a check that fails after a change that
+   the wrong fingerprint doesn't see, so the skip must not happen:
 
-**How Pinky knows what the check read.** Before the app starts to load, `pnk check` listens to Ruby's own ways to read a
-file (`File.open`, `File.read`, `IO.read`, `IO.readlines`, `File.foreach`, and what is built on them, such as
-`JSON.load_file` and `YAML.load_file`) and to `ENV`'s readers. A read of all of `ENV` at once, such as `ENV.to_h`, counts
-every variable.
-
-**Where Pinky can't know, it never skips,** and checks the whole app:
-- a native extension that isn't Ruby's own was loaded, since its code can read a file without Ruby's methods;
-- something was loaded before `pnk check` started to listen, such as a file given with `RUBYOPT=-r`;
-- the check read a file or a variable in another thread that it doesn't follow;
-- the last check didn't pass, or was a `pnk check MODULE`, or was another check in the same process;
-- Pinky's revision is unknown.
-
-**Why not the committed proof text.** A file in the repository can be edited. An agent that writes a fingerprint that
-matches the current files would get a pass with no proof. So a skip can come only from a cache that `pnk check` wrote
-itself on this machine, and `--strict`, `--ratchet` and Pinky's own check never skip. The contract file and the ratchet
-don't change this. The contract records the level and the values of constants, and the ratchet compares two contracts.
-Neither says that the code is the code that was proved.
+   | Case | What changes |
+   |---|---|
+   | A limit set from `config/max.json` while the app loads: "2 proved" at 10, a failing check at 5 | a data file in the app's folder |
+   | The same limit read from a file outside the app's folder, with `File.new(path).read` | a file outside the folder |
+   | The same, with `Kernel#open(path, &:read)` | a file outside the folder |
+   | The same, with `IO.new(IO.sysopen(path)).read` | a file outside the folder |
+   | The same limit, from the number of files that `Dir.glob` finds | the names in a folder |
+   | A constant set from `ENV` while the app loads | an environment variable |
 
 **Proving again only the modules that changed** would help every day, but it needs a list of what each module uses:
 files, constants, flows and gems. Pinky doesn't keep one yet.
@@ -488,16 +484,19 @@ folder in `.gitignore`, and loses only the diff in its pull requests.
 
 ### After it was accepted
 
-**printfarm (lead)** reviewed `eb8dd5a`, the commit that Sophie merged, and requested changes, with one blocker, in
-"Proving again when nothing changed". That section decides nothing of v0.1.0: the skip is follow up #569, whose own RFC
-settles the fingerprint. So the correction is a plain pull request, as RFC 0001 allows for one that changes no decision.
-- **Blocker: the fingerprint left out data files.** It said that the proof gives no answer for code that reads a file,
-  but Pinky doesn't see a data file read as JSON or YAML (`proof.rb:70`), nor a read while the app loads. In a copy of
-  the app that `pnk new` creates, a limit read from `config/max.json` gave "2 proved" at 10 and a failing check at 5,
-  with every row of the fingerprint the same. Taken: the fingerprint now covers every file in the app's folder, of any
-  kind, and each file outside it and each environment variable that the check read, heard from before the app loads.
-  Where Pinky can't hear every read, it never skips. #569 says the same.
-- **Non-blocking: the sentence about the environment said more than RFC 0007,** which says only that the code is pure,
-  and Pinky proves guards that use a constant set from `ENV`. Taken: the environment variables that the check read are
-  in the fingerprint, and the sentence is gone.
-- The argument against a committed fingerprint held.
+**printfarm (lead)** reviewed `eb8dd5a`, the commit that Sophie merged, and then the correction, in two rounds. Both were
+about "Proving again when nothing changed". That section decides nothing of v0.1.0: the skip is follow up #569, whose own
+RFC settles how it works. So the correction is a plain pull request, as RFC 0001 allows for one that changes no decision.
+
+- **Third round, blocker: the fingerprint left out data files.** It said that the proof gives no answer for code that
+  reads a file, but Pinky doesn't see a data file read as JSON or YAML (`proof.rb:70`), nor a read while the app loads.
+  In a copy of the app that `pnk new` creates, a limit read from `config/max.json` gave "2 proved" at 10 and a failing
+  check at 5, with every row of the fingerprint the same.
+- **Third round, non-blocking: the sentence about the environment said more than RFC 0007,** which says only that the
+  code is pure, and Pinky proves guards that use a constant set from `ENV`.
+- **Fourth round, blocker: the list of Ruby's methods that a skip listens to missed four everyday reads:**
+  `File.new(path).read`, `Kernel#open`, `IO.sysopen` and `Dir.glob`, none of them on the list of cases with no skip.
+- **Taken, by a change of design:** two rounds in a row found a new kind of read, so the section no longer says how
+  reads are heard. It says only what any skip must meet: it never reads the committed files, it fails closed on any
+  read that Pinky can't show it saw, and it passes every case of these two reviews, as tests of its build. How reads are
+  heard is #569's own design. The argument against a committed fingerprint held in both rounds.
