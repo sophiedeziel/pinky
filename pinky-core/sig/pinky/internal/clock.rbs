@@ -4,20 +4,20 @@ module Pinky
       interface _Time
         def now: () -> Float
         def sleep: (Float | Integer seconds) -> void
-        def wait_readable: (IO io, Float | Integer seconds) -> IO?
+        def wait_readable: (IO io, Float | Integer seconds) -> boolish
       end
 
       module Real
         def self.now: () -> Float
         def self.sleep: (Float | Integer seconds) -> void
-        def self.wait_readable: (IO io, Float | Integer seconds) -> IO?
+        def self.wait_readable: (IO io, Float | Integer seconds) -> boolish
       end
 
       self.@time: _Time
 
       def self.now: () -> Float
       def self.sleep: (Float | Integer seconds) -> void
-      def self.wait_readable: (IO io, Float | Integer seconds) -> IO?
+      def self.wait_readable: (IO io, Float | Integer seconds) -> boolish
       def self.use: [T] (_Time time) { () -> T } -> T
     end
   end

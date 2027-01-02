@@ -19,16 +19,18 @@ module Pinky
       def self.now = @time.now
       # Waits until this many seconds have passed on the clock.
       def self.sleep(seconds) = @time.sleep(seconds)
-      # Waits until `io` can be read, and gives it, or nil once this many seconds have passed on the clock.
+      # Waits until `io` can be read, and says so, or gives nil once this many seconds have passed on the clock.
       def self.wait_readable(io, seconds) = @time.wait_readable(io, seconds)
 
       # Runs the block with `time` as the clock: an object with the three methods above.
       def self.use(time)
         outer = @time
         @time = time
-        yield
-      ensure
-        @time = outer
+        begin
+          yield
+        ensure
+          @time = outer
+        end
       end
     end
   end

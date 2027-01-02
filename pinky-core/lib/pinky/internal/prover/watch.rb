@@ -235,7 +235,7 @@ module Pinky
         private_class_method :hooks_on, :without_coverage
 
         # Runs the code of one walk.
-        # Its time is set before the walk, so that the clock never reads the time of the walk before it.
+        # Its deadlines are set before the walk is: its clock, in another thread, would otherwise read those of the walk before.
         def over(walk)
           @deadline = now + LONGEST_WAIT
           @late_at = now + WALK_SECONDS
