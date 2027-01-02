@@ -1,6 +1,6 @@
 # RFC 0031: Releases are published on RubyGems
 
-- **Status:** draft
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#446
@@ -8,7 +8,7 @@
   0016 ("Java, for the checks only": no gem holds TLC, SANY or Java, and `pnk spec --fetch-java` goes), RFC 0008 (the
   gem of `pnk` is called `pnk`)
 - **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2027-01-01, after Sophie's review; revised 2027-01-01:
-  the command's gem is called `pnk`)
+  the command's gem is called `pnk`) · accepted 2027-01-01 (merged as PR #446)
 
 ## Summary
 

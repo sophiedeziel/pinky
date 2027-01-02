@@ -12,7 +12,7 @@ class FlowSharedIdTest < Minitest::Test
   Search = Pinky::Internal::Search
 
   module Customers
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :join, :close, :show_customer
     exposes :may_order, to: :flows
 
@@ -63,7 +63,7 @@ class FlowSharedIdTest < Minitest::Test
   end
 
   module Regions
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :open_region
     exposes :current_rate, to: :flows
 
@@ -91,7 +91,7 @@ class FlowSharedIdTest < Minitest::Test
   end
 
   module Orders
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :checkout
 
     class Placed < Pinky::Event
@@ -132,7 +132,7 @@ class FlowSharedIdTest < Minitest::Test
   # A refund spread over two payments, and stock moved between two locations: two records of one kind, each part
   # given both ids.
   module Books
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :pay, :stock, :refund_across, :move
 
     class Paid < Pinky::Event
@@ -247,7 +247,7 @@ class FlowSharedIdTest < Minitest::Test
 
   # tickoff's shape: a part that only reads another record, then a part that records its id.
   module Projects
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :archive, :add_task, :add_unchecked
 
     class Started < Pinky::Event
@@ -428,7 +428,7 @@ class FlowSharedIdTest < Minitest::Test
   # A rule of the flow that one payment given twice breaks: the run that the search finds gives it twice.
   def test_a_finding_names_the_shared_values
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :pay, :spread
 
       paid = const_set(:Paid, Class.new(Pinky::Event) { field :cents, Integer })
@@ -474,7 +474,7 @@ class FlowSharedIdTest < Minitest::Test
   # replay did (#127).
   def test_a_counterexample_through_a_flow_names_the_shared_id
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :join, :sign_up
       exposes :record, to: :flows
 

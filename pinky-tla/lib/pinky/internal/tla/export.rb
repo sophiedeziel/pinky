@@ -19,8 +19,7 @@ module Pinky
       # too much of to try. All of them are in the files too.
       #
       # It connects to the specs that are there of the modules whose records it has (RFC 0016, "Flows"), and only then needs Java. Where
-      # Pinky can't work that out yet, it writes their parts in this spec, and `notes` says so (#186). `uses` are the files of those that it
-      # connects to.
+      # Pinky can't work that out yet, it writes no file (#186, RFC 0036). `uses` are the files of those that it connects to.
       Export = Data.define(:name, :tla, :cfg, :gaps, :remarks, :untried, :notes, :uses) do
         # @implements Export
 
@@ -30,16 +29,21 @@ module Pinky
           slice = Slice.of(aggregate, modules)
           others = Export::Others.new(slice, modules)
           beside = Export::Beside.new(specs, app: folder)
-          specs = others.names.select { |name| beside.file(Export::Others.written(name)) }
-          there = specs - others.partners
+          there = others.names.select { |name| beside.file(Export::Others.written(name)) }
           obstacle = others.obstacle(modules.map { |mod| mod.name.to_s }.select { |name| beside.file(Export::Others.written(name)) }) if there.any?
-          notes = Export.notes(others, there, obstacle, beside) + Export.partners(Export::Others.home(aggregate), specs - there, beside)
+          if obstacle
+            raise NoAnswer.new("#{Export::Others.home(aggregate)} can't be connected to #{there.map { |name| beside.file(Export::Others.written(name)) }.join(", ")}: " \
+                               "#{obstacle}. Pinky can't work that out yet (#186), so it wrote no file.",
+                               "give that flow a part of its own module, or move it into a module that it has a part of. Then run this again.")
+          end
+
+          notes = Export.notes(others, there, beside)
           write = lambda do |used, read, more = []|
             Export.followed(aggregate) do
               Prover::Solver.open(**solver) { |z3| Export::Writer.new(used.any? ? others.connected(there) : slice, modules, Export::Code.new(z3, folder), bounds, used, more + notes, read).export }
             end
           end
-          return write.call([], nil) if obstacle || specs.empty?
+          return write.call([], nil) if there.empty?
 
           Export::Connecting.new(Export::Others.home(aggregate), modules, there, beside).export(&write)
         end
@@ -55,28 +59,13 @@ module Pinky
           end
         end
 
-        # The specs of modules that use this one, and that it uses: it has its own copy of what it needs from them.
-        def self.partners(home, names, beside)
-          names.map do |name|
-            file = beside.file(Export::Others.written(name))
-            "#{home} and #{name} use each other, and TLA+ lets no two files use each other. So this file doesn't use #{file}: it has its own copy of what it " \
-              "needs from there, and Pinky compares each copy with #{file}."
-          end
-        end
-
         # What a person has to know of the other modules' specs, beside what is in this one.
-        def self.notes(others, there, obstacle, beside)
-          files = there.map { |name| beside.file(Export::Others.written(name)) }
+        def self.notes(others, there, beside)
           notes = others.nowhere.map { |flow| "#{flow} touches nothing of its own module, so no spec has it whole, and its own rules are checked in none." }
-          notes += others.names.filter_map do |name|
+          notes + others.names.filter_map do |name|
             file = beside.misnamed(Export::Others.written(name)) unless there.include?(name)
             "#{file} isn't used: the spec of #{name} has to be called #{Export::Others.written(name)}.tla, in that case." if file
           end
-          return notes unless obstacle
-
-          ["NOT CONNECTED to #{files.join(", ")}: #{obstacle}. Pinky can't work that out yet (#186), and refuses the",
-           "connection until then. This file has its own copy of what it needs from there, and won't be updated by itself.",
-           "Export it again into another folder once Pinky can connect it."].join(" ").then { |note| [note, *notes] }
         end
       end
     end

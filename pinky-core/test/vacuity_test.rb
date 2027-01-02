@@ -14,7 +14,7 @@ class VacuityTest < Minitest::Test
   def self.bank(rules: { "the balance is never negative" => SOUND }, guard: proc { |a, i| i.amount <= a.balance },
                 ensure_that: proc { |before, after, i| after.balance == before.balance - i.amount }, min: nil)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
       account = const_set(:Account, Class.new(Pinky::Aggregate) {
         field :balance, Integer, min: min

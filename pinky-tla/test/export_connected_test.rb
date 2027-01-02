@@ -10,18 +10,29 @@ require_relative "support/connected"
 class ExportConnectedTest < Minitest::Test
   include Connected
 
-  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Mall compares the two.
-  def test_a_used_spec_that_was_exported_too_early
+  # RFC 0036, Motivation: Desk was exported before Passes was there, so it has its own copy of passes, where a rule of the desk that the app
+  # breaks passed. Once Passes.tla is there, that copy is refused, and Mall, which uses both, can't be exported beside it.
+  def test_a_spec_exported_before_the_spec_that_it_needs_is_refused
     real_java
-    mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit")
+    early = exports("Desk::Till")
+    exports("Passes::Pass")
 
-    assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
-    # The same, with Desk's copy changed by hand.
-    edits = { "Desk.tla" => { "before[pass_id].rides > 0" => "before[pass_id].rides >= 0" } }
-    FileUtils.rm_rf(path("spec"))
-    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", "Passes::Pass", "Mall::Visit", edits:) }
+    assert_empty early.uses
+    assert_match(/^VARIABLES till, passes_pass$/, early.tla)
+    error = assert_raises(TLA::NoAnswer) { exports("Mall::Visit") }
+    assert_match(%r{\Aspec/Desk\.tla has records or parts of Passes, and doesn't use spec/Passes\.tla, so it checks its own copy of passes instead of what Passes does\.\n  spec/Desk\.tla:\d+: passes_pass, the records of Passes::Pass\.\n}, error.message)
+    assert_match(%r{\nNext: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec\. Then put that file in the place of spec/Desk\.tla, with what you changed there by hand\.\z}, error.message)
+    refute_path_exists path("spec/Mall.tla")
+  end
 
-    assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
+  # Exported again beside Passes.tla, Desk uses it, and so does Mall.
+  def test_a_spec_exported_after_the_spec_that_it_needs_uses_it
+    real_java
+    desk = exports("Passes::Pass", "Desk::Till")
+
+    assert_equal ["spec/Passes.tla"], desk.uses
+    assert_match(/^Passes == INSTANCE Passes WITH/, desk.tla)
+    assert_equal %w[spec/Desk.tla spec/Passes.tla], exports("Mall::Visit").uses
   end
 
   # Gate uses Mall, which uses Desk, which uses Passes. Mall has no passes, so it gives Desk's as empty (#493).
@@ -30,7 +41,7 @@ class ExportConnectedTest < Minitest::Test
     "exposes :leave\n" => "exposes :leave\n  exposes :end_visit, to: :flows\n",
     /\z/ => <<~RUBY
       module Gate
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :enter
         class Opened < Pinky::Event; end
         class Turnstile < Pinky::Aggregate
@@ -71,7 +82,7 @@ class ExportConnectedTest < Minitest::Test
   # Gate reaches Desk two ways: through Mall, which gives it no passes, and through Shop, which gives it Gate's.
   DIAMOND = GATE.merge(/\z/ => <<~RUBY + GATE.fetch(/\z/).sub("    part Mall::EndVisit\n", "    part Mall::EndVisit\n    part Shop::OpenStall\n"))
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :buy
       exposes :open_stall, to: :flows
       class StallOpened < Pinky::Event; end
@@ -224,7 +235,7 @@ class ExportConnectedTest < Minitest::Test
       assert_equal per_kind == 2, desk.cfg.include?("\\*   Passes_Pass_about_id: till_id_1\n"), per_kind
       # Desk has as many pass ids as Passes, so only the holder is left out of what Passes tries there (#430).
       assert_match(/^\\\*   Passes_Pass_about_id: passes_holder_id_1$/, desk.cfg, per_kind)
-      # This check stays until the answers are recorded again: it writes Desk.tla, which the next export reads beside Passes.tla (#547).
+      # The only TLC run of a connected export with two ids of each kind (per_kind 2), so it stays (#547).
       assert_nil check(desk, steps: 2), per_kind
     end
   end
@@ -235,7 +246,7 @@ class ExportConnectedTest < Minitest::Test
   # beside the note ids: Lists moves notes too, and Boards has no records of them.
   BOARDS = <<~'RUBY'
     module Entries
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Kept < Pinky::Event; end
@@ -257,7 +268,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Tags
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Tag < Pinky::Aggregate
@@ -278,7 +289,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Notes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Made < Pinky::Event; end
       class Moved < Pinky::Event; end
       class Note < Pinky::Aggregate
@@ -299,7 +310,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :move, to: :flows
     end
     module Lists
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Started < Pinky::Event
         field :entry_id, Pinky::Id
       end
@@ -337,7 +348,7 @@ class ExportConnectedTest < Minitest::Test
       exposes :start, :find_list, to: :flows
     end
     module Boards
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event
         field :tag_id, Pinky::Id
         field :entry_id, Pinky::Id

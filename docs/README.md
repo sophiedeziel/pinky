@@ -33,6 +33,7 @@ Each page does one job, and its folder says which ([Diátaxis](https://diataxis.
 **Explanation**
 - [Every operation is a contract](explanation/every-operation-is-a-contract.md)
 - [How strongly a rule holds](explanation/how-strongly-a-rule-holds.md)
+- [What a pass rests on, and its known holes](explanation/what-a-pass-rests-on.md)
 - [Why Pinky declares with a DSL](explanation/why-a-dsl.md)
 - [Why apps pin Pinky's version](explanation/why-apps-pin-pinky.md)
 

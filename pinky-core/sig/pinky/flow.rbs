@@ -5,6 +5,7 @@ module Pinky
     self.@parts: Array[Internal::Part]?
     self.@postconditions: Array[Internal::Rule]?
     self.@plan: Internal::FlowDeclaration::Plan?
+    self.@part_lines: Array[String?]?
 
     def self.part: (singleton(Operation) operation, **Symbol renames) -> void
     # escape: the block gets the app's own aggregates and input, which only the app's generated signatures can name (#49).
@@ -14,6 +15,7 @@ module Pinky
     def self.plan: () -> Internal::FlowDeclaration::Plan
 
     private def self.forget: () -> void
+    private def self._part_lines: () -> Array[String?]
     private def self._pinky_keywords: () -> Array[Symbol]
     private def self.inherited: (Class kind) -> void
   end

@@ -5,7 +5,6 @@ require_relative "connection/expansion"
 require_relative "connection/shapes"
 require_relative "connection/keeping"
 require_relative "connection/calls"
-require_relative "connection/copies"
 
 module Pinky
   module Internal
@@ -16,7 +15,7 @@ module Pinky
       #
       #   TLA::Connection.new(TLA::Reader.new(java).read("spec/Sales.tla"), modules).check("spec")
       #
-      # What it can't work out is refused too. For now that is two specs that would need each other.
+      # What it can't work out is refused too. So is a spec that has its own copy of another module whose spec is there (RFC 0036).
       class Connection
         # How many problems one message names.
         MOST = 10
@@ -25,11 +24,10 @@ module Pinky
         # `modules` are those of the app's code: any of them may have a call that changes the records of the spec. It says nothing of
         # a module that isn't built yet and has no spec. `listed` are the rules that the .cfg of a spec lists, by its name, where that is known.
         # `reader` is the Reader that read the spec. Without one, a call that the spec writes from its parts is refused.
-        def initialize(spec, modules, listed = {}, reader: nil, configs: nil)
+        def initialize(spec, modules, listed = {}, reader: nil)
           @spec = spec
           @modules = modules
           @reader = reader
-          @configs = configs
           homes = modules.map { |mod| Connection.written(mod) }
           @homes = (homes | spec.modules.keys).sort_by { |home| [-home.size, home] }
           @links = Links.new(spec, homes, Connection.kinds(modules))
@@ -38,6 +36,7 @@ module Pinky
 
         # Raises NoAnswer unless the specs in `folder` connect as Pinky works it out.
         def check(folder)
+          refuse_copies(folder)
           problems = problems(folder)
           return if problems.empty?
 
@@ -46,26 +45,49 @@ module Pinky
           raise NoAnswer.new("The specs connect in another way than Pinky works out:\n#{lines.join("\n")}#{more}", next_step(problems))
         end
 
+        # What this spec, or one that it uses, has of a module whose spec is in `folder` and that it doesn't use (RFC 0036, rule 7).
+        def copied(folder) = @links.problems.any? ? [] : @links.copied(folder)
+
+        # Raises NoAnswer for a spec, or one that it uses, with its own copy of what another spec says: it checks that copy, not what the other
+        # module does (RFC 0036, rule 7).
+        def refuse_copies(folder) = Connection.refuse_copies(copied(folder), ->(name) { File.join(folder, "#{name}.tla") }, @modules)
+
+        # `file` gives the path of a module's spec.
+        def self.refuse_copies(copied, file, modules)
+          return if copied.empty?
+
+          unit = copied.first&.first.to_s
+          found = copied.select { |one, *| one == unit }
+          homes = found.map { |_, _, home, _| home }.uniq
+          path = file.call(unit)
+          copy = homes.size > 1 ? "copies of #{Circle.listed(homes.map { |home| Links.snake(home) })}" : "copy of #{Links.snake(homes.first.to_s)}"
+          lines = found.map { |_, line, _, what| "  #{path}:#{line}: #{what}." }
+          has = found.all? { |_, _, _, what| what.include?(", the records of ") } ? "records" : "records or parts"
+          if found.all? { |_, _, _, what| what.include?(", beside what ") }
+            raise NoAnswer.new("#{path} uses #{homes.map { |home| file.call(home) }.join(" and ")}, and still has its own copy of parts of #{Circle.listed(homes)}, " \
+                               "which can say something else than what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
+                               "export #{unit} again into another folder#{export_command(unit, modules)}. Then put that file in the place of #{path}, with what you changed there by hand.")
+          end
+          raise NoAnswer.new("#{path} has #{has} of #{Circle.listed(homes)}, and doesn't use #{homes.map { |home| file.call(home) }.join(" or ")}, so it checks its own #{copy} " \
+                             "instead of what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
+                             "export #{unit} again into another folder#{export_command(unit, modules)}. Then put that file in the place of #{path}, with what you changed there by hand.")
+        end
+
+        # The command that exports a module's spec, when its code is there.
+        def self.export_command(unit, modules)
+          mod = modules.find { |one| Connection.written(one) == unit }
+          kind = Connection.classes(mod).find { |one| one < Pinky::Aggregate } if mod
+          ", pnk export tla #{kind} --to tmp/spec" if kind
+        end
+
         # What is wrong, each with its module and its line.
         def problems(folder)
           problems = @links.problems
           return problems if problems.any?
 
-          reader = @reader
-          apart = (@links.unused(folder) | Copies.homes(@spec.modules, @homes)).select { |home| File.file?(File.join(folder, "#{home}.tla")) }
-          if apart.any? && !reader
-            return apart.map { |home| [@spec.name, 1, "it has records or parts of #{home}, and doesn't use #{home}.tla, so its own copy of those has nothing to compare it with here. #{Calls::LATER}"] }
-          end
-
-          # escape: Steep has to be told what an empty hash is for.
-          specs = {} #: Hash[String, Spec]
-          apart.each { |home| specs[home] = reader.read(File.join(folder, "#{home}.tla")) } if reader
-          configs = @configs || ->(name) { File.join(folder, "#{name}.cfg").then { |path| Export::Settings.new(path, File.read(path, encoding: "UTF-8")) if File.file?(path) } }
-          copies = Copies.new(@spec, @links, @homes, specs, configs).problems
-          # What those have copied from this one is compared too: either one can have changed since.
-          copies += specs.values.flat_map { |one| Copies.new(one, Links.new(one, @homes, Connection.kinds(@modules)), @homes, { @spec.name => @spec }, configs).problems }
           # The calls are read through the links.
-          copies + @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder))
+          reader = @reader
+          @calls.problems(reader && Export::Halves.new(@spec, @modules, reader, folder))
         end
 
         # The rules of other specs that this one doesn't check, since they read records that it doesn't have.

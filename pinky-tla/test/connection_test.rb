@@ -12,16 +12,16 @@ class ConnectionTest < Minitest::Test
   # What the code of the app says. Crew has no spec.
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Pass < Pinky::Aggregate; end
       class Holder < Pinky::Aggregate; end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Sailing < Pinky::Aggregate; end
     end
     module Crew
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Joined < Pinky::Event; end
       class Left < Pinky::Event; end
       class Member < Pinky::Aggregate
@@ -334,7 +334,7 @@ class ConnectionTest < Minitest::Test
     read = TLA::Reader.new(real_java).read(write("Desk.tla", text))
     modules = app(<<~RUBY)
       module Passes
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :lose_pass
         class PassLost < Pinky::Event; end
         class Pass < Pinky::Aggregate; end
@@ -345,7 +345,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Desk
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :take_back
         class Till < Pinky::Aggregate; end
         class TakeBack < Pinky::Flow
@@ -417,7 +417,7 @@ class ConnectionTest < Minitest::Test
   # Desks uses Crossings, which uses Passes: a mistake in between, or about the last one, is named where it is.
   def test_a_chain_of_three
     read = chain
-    modules = app("#{APP}module Desks\n  extend Pinky::Module\n  class Desk < Pinky::Aggregate; end\nend\n")
+    modules = app("#{APP}module Desks\n  extend Pinky::BoundedContext\n  class Desk < Pinky::Aggregate; end\nend\n")
     desks, crossings = read.modules.values_at("Desks", "Crossings")
     checked = ->(**changed) { TLA::Connection.new(read.with(modules: read.modules.merge(changed.transform_keys(&:to_s))), modules).check("spec") }
 
@@ -445,20 +445,21 @@ class ConnectionTest < Minitest::Test
     assert_match(/passes_card is no aggregate of Passes/, message)
   end
 
-  # Passes has its half of Board, and records of Desks, whose spec is beside it. Without a Reader, neither can be compared, so neither passes.
+  # Passes has its half of Board, and records of Desks. Without a Reader, the half can't be compared. Once Desks.tla is beside it, its copy of desks is refused.
   def test_half_of_a_flow_and_a_copy_are_refused_without_a_reader
     text = File.read("#{SPECS}/Passes.tla").sub("Operations ==", "Crossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n" \
                                                                 "  /\\ UNCHANGED <<holder, desks_desk>>\nOperations ==")
     text = text.sub("VARIABLES pass, holder", "VARIABLES pass, holder, desks_desk").sub("Environment == FALSE", "Environment == \\E pass_id \\in PassIds : Crossings_Board(pass_id)")
     read = TLA::Reader.new(real_java).read(write("spec/Passes.tla", text))
-    modules = app("#{APP}module Desks\n  extend Pinky::Module\n  class Desk < Pinky::Aggregate; end\nend\n")
+    modules = app("#{APP}module Desks\n  extend Pinky::BoundedContext\n  class Desk < Pinky::Aggregate; end\nend\n")
     refused = ->(words) { assert_no_answer(words) { TLA::Connection.new(read, modules).check(path("spec")) } }
 
     refused.call(/Crossings!Board is a call of Crossings, whose spec this one doesn't use/)
     refused.call(/Crossings!Board takes pass_id from PassIds, which has ids that aren't made yet/)
     refute_match(/doesn't use Desks\.tla/, refused.call(/nothing says what else changes desks_desk/))
     write("spec/Desks.tla", "")
-    refused.call(/it has records or parts of Desks, and doesn't use Desks\.tla, so its own copy of those has nothing to compare it with here/)
+    # A copy of a spec that is there checks the copy, not what Desks does (RFC 0036, rule 7).
+    refused.call(%r{\A\S*spec/Passes\.tla has records of Desks, and doesn't use \S*spec/Desks\.tla, so it checks its own copy of desks instead of what Desks does\.\n  \S*spec/Passes\.tla:6: desks_desk, the records of Desks::Desk\.\nNext: export Passes again into another folder, pnk export tla Passes::Pass --to tmp/spec\. Then put that file in the place of \S*spec/Passes\.tla, with what you changed there by hand\.\z})
   end
 
   # tickoff's RemoveFile: its code looks up the owner in other modules, and a spec written by hand has a constant in that place.
@@ -477,7 +478,7 @@ class ConnectionTest < Minitest::Test
     TLA
     source = <<~RUBY
       module Tasks
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :owner_of_task, to: :flows
         class Task < Pinky::Aggregate; field :owner, String; end
         class OwnerOfTask < Pinky::Operation
@@ -486,7 +487,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Files
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :remove
         class FileRemoved < Pinky::Event; end
         class File < Pinky::Aggregate; end
@@ -518,7 +519,7 @@ class ConnectionTest < Minitest::Test
     read = TLA::Reader.new(real_java).read("#{SPECS}/Passes.tla")
     modules = app(<<~RUBY)
       module Passes
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :lose_pass
         class PassLost < Pinky::Event; end
         class Pass < Pinky::Aggregate; end
@@ -529,7 +530,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Repairs
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :close
         class Close < Pinky::Flow
           part Passes::LosePass
@@ -549,11 +550,37 @@ class ConnectionTest < Minitest::Test
     message = assert_no_answer(/isn't connected to every spec that it uses/) { TLA::Reader.new(java).read(spec) }
 
     assert_includes message, "Passes == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass"
-    # A spec with plain ids needs its OtherKinds line too, also in a spec that has none of its own.
+    # A spec with plain ids needs its OtherKinds line too. Only the connection knows the modules of the app, so the message gives {}
+    # for it, and the next run names the line. Each step follows the message of the one before, to the end: no problem.
     write("Passes.tla", "---- MODULE Passes ----\nCONSTANTS PassIds, OtherKinds\nVARIABLE pass\n====\n")
-    write("Crossings.tla", "---- MODULE Crossings ----\nCONSTANT Passes_PassIds\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH PassIds <- Passes_PassIds, pass <- passes_pass\n====\n")
+    crossings = ->(constants, with) { write("Crossings.tla", "---- MODULE Crossings ----\n#{constants}\nVARIABLES sailing, passes_pass\nPasses == INSTANCE Passes WITH #{with}\n====\n") }
+    problems = ->(homes = []) { TLA::Connection::Links.new(TLA::Reader.new(java).read(spec), homes, []).problems.map(&:last) }
+    connected = "PassIds <- Passes_PassIds, pass <- passes_pass"
+    # A spec that declares no OtherKinds, without ids of its own, and with them.
+    { "CONSTANT Passes_PassIds" => "{}", "CONSTANTS SailingIds, Passes_PassIds" => "SailingIds" }.each do |constants, others|
+      crossings.call(constants, connected)
+      message = assert_no_answer(/An INSTANCE doesn't say what to take for OtherKinds of Passes\./) { TLA::Reader.new(java).read(spec) }
 
-    assert_no_answer(/An INSTANCE doesn't say what to take for OtherKinds of Passes\./) { TLA::Reader.new(java).read(spec) }
+      assert_includes message, "  Passes == INSTANCE Passes WITH OtherKinds <- {}\nNext: "
+      assert_match(/For OtherKinds, the next run names the sets of ids that it takes\.\z/, message)
+      crossings.call(constants, "#{connected}, OtherKinds <- {}")
+      assert_equal(others == "{}" ? [] : ["Passes is given {} for OtherKinds, and the ids that it has no name for are #{others}: write OtherKinds <- #{others}"], problems.call)
+      crossings.call(constants, "#{connected}, OtherKinds <- #{others}")
+      assert_empty problems.call
+    end
+    # A spec that declares OtherKinds gives it by its name, so SANY misses something else, and the connection names the line. The
+    # set named after the module Accounts is one that Passes has a name for.
+    constants = "CONSTANTS SailingIds, Accounts_UserIds, Passes_PassIds, OtherKinds"
+    write("Passes.tla", "---- MODULE Passes ----\nCONSTANTS PassIds, Accounts_UserIds, OtherKinds\nVARIABLE pass\n====\n")
+    crossings.call(constants, "PassIds <- Passes_PassIds")
+    message = assert_no_answer(/An INSTANCE doesn't say what to take for pass of Passes\./) { TLA::Reader.new(java).read(spec) }
+
+    assert_includes message, "  Passes == INSTANCE Passes WITH pass <- passes_pass\nNext: "
+    refute_match(/OtherKinds/, message)
+    crossings.call(constants, connected)
+    assert_equal ["Passes is given OtherKinds for OtherKinds, and the ids that it has no name for are SailingIds \\cup OtherKinds: write OtherKinds <- SailingIds \\cup OtherKinds"], problems.call(["Accounts"])
+    crossings.call(constants, "#{connected}, OtherKinds <- SailingIds \\cup OtherKinds")
+    assert_empty problems.call(["Accounts"])
   end
 
   private

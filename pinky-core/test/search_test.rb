@@ -26,7 +26,7 @@ class SearchTest < Minitest::Test
 
   def self.ferry(guard)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :board, :depart
 
       events = {
@@ -177,7 +177,7 @@ class SearchTest < Minitest::Test
 
   # A counter that adds 1 or 2, and may never go past 3: adding 1 four times breaks it too, but later.
   module Counting
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :add
 
     class Started < Pinky::Event; end
@@ -221,7 +221,7 @@ class SearchTest < Minitest::Test
 
   # tickoff's projects, where renaming forgets to come back from the archive.
   module Projects
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :create, :archive, :rename
 
     class Created < Pinky::Event; end
@@ -299,7 +299,7 @@ class SearchTest < Minitest::Test
     # A flow is found through its module's name, so each one gets a constant.
     @inboxes = (@inboxes || 0) + 1
     const_set(:"Inbox#{@inboxes}", Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :create, flow ? :rename_in_flow : :rename
 
       created = const_set(:Created, Class.new(Pinky::Event) { field :inbox, Integer })
@@ -389,7 +389,7 @@ class SearchTest < Minitest::Test
   # A meter that fails on its own code: Read raises for a reading of 2, Reset gives an event that isn't in a list, and
   # Guarded would raise but a guard keeps every call out.
   module Metering
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :install, :read, :reset, :guarded
 
     class Installed < Pinky::Event; end
@@ -471,7 +471,7 @@ class SearchTest < Minitest::Test
 
   # A module may expose a listing beside its operations. It decides nothing, so the search doesn't call it.
   module Listed
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :install, :meters
 
     class Installed < Pinky::Event; end
@@ -504,7 +504,7 @@ class SearchTest < Minitest::Test
 
   # Each call makes a new tally from four counts, so the first level alone has hundreds of states.
   module Tallies
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :count
 
     class Counted < Pinky::Event
@@ -530,7 +530,7 @@ class SearchTest < Minitest::Test
   # reads. `played` keeps every call of Rename's decide, and `flows` every time UseAndClear got to its rule.
   def self.lists(ids, played: [], flows: [], wrong: false)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :sign_up, :use, :add, :add_item, :rename, :use_and_clear
 
       signed_up = const_set(:SignedUp, Class.new(Pinky::Event))
@@ -688,7 +688,7 @@ class SearchTest < Minitest::Test
   # printfarm's shape (#131): every state differs from every other, so no call is ever known when it is tried again,
   # and remembering each one would only fill memory. A dial is turned to a number that no other run gives it.
   module Dials
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :fit, :turn
 
     class Fitted < Pinky::Event; end

@@ -4,7 +4,7 @@ module Pinky
       module Check
         class ContractFiles
           @whole: bool
-          @modules: Array[Pinky::Module]
+          @modules: Array[Pinky::BoundedContext]
           @files: Contract::Files
 
           def initialize: (String? name) -> void

@@ -25,7 +25,7 @@ class LoadAppTest < Minitest::Test
   def open_module(path, home, body) = write(path, "module #{home}\n#{body}end\n")
 
   def module_file(home, lines = "", path: "app/#{home.downcase}.rb")
-    write(path, "module #{home}\n  extend Pinky::Module\n#{lines}end\n")
+    write(path, "module #{home}\n  extend Pinky::BoundedContext\n#{lines}end\n")
   end
 
   # Passes, with one file of each kind that it needs. Crossings uses it, and it uses Crossings.
@@ -103,17 +103,17 @@ class LoadAppTest < Minitest::Test
   def test_the_modules_of_a_loaded_app_are_known_in_the_order_of_their_files
     ferry
     module_file "Crossings"
-    write "test/elsewhere.rb", "module Elsewhere\n  extend Pinky::Module\nend\n"
+    write "test/elsewhere.rb", "module Elsewhere\n  extend Pinky::BoundedContext\nend\n"
     before = "require_relative \"test/elsewhere\"\np Pinky::Internal::Layout.modules"
 
     assert_equal "[]\n[Crossings, Passes]\n", run_app("p Pinky::Internal::Layout.modules", before:, bundler: true)
   end
 
-  def test_a_flow_runs_across_modules_and_two_modules_use_each_other
+  # Crossings's flow uses an operation of Passes, which is loaded after it: kinds load across modules. Passes using Crossings back would be
+  # refused (RFC 0036, CircleTest).
+  def test_a_flow_runs_across_modules
     ferry
-    # Passes uses an operation of Crossings, and Crossings one of Passes: no order of whole modules loads both.
     module_file "Crossings", "  exposes :board_with_pass, :show_sailing, :open_sailing\n  exposes :count_boarding, to: :flows\n"
-    module_file "Passes", "  exposes :issue, :show_pass, :ride_free\n  exposes :use_rides, to: :flows\n"
     open_module "app/crossings/events.rb", "Crossings", <<~RUBY
       class SailingOpened < Pinky::Event
       end
@@ -141,21 +141,15 @@ class LoadAppTest < Minitest::Test
         part CountBoarding
       end
     RUBY
-    open_module "app/passes/flows/ride_free.rb", "Passes", <<~RUBY
-      class RideFree < Pinky::Flow
-        part Crossings::CountBoarding
-      end
-    RUBY
-
     out = run_app(<<~'RUBY')
       pass = Passes.issue(rides: 3).value[:pass_id]
       sailing = Crossings.open_sailing.value[:sailing_id]
       Crossings.board_with_pass(pass_id: pass, rides: 2, sailing_id: sailing)
-      Passes.ride_free(sailing_id: sailing)
+      Crossings.board_with_pass(pass_id: pass, rides: 1, sailing_id: sailing)
       p Passes.show_pass(pass_id: pass).value[:rides_left], Crossings.show_sailing(sailing_id: sailing).value[:aboard]
     RUBY
 
-    assert_equal "1\n2\n", out
+    assert_equal "0\n2\n", out
   end
 
   def test_kinds_load_in_order_across_modules_and_paths_byte_by_byte
@@ -654,7 +648,7 @@ class LoadAppTest < Minitest::Test
     assert_equal "2\n", out
   end
 
-  SHIPPING = "module Shipping\n  extend Pinky::Module\nend\n"
+  SHIPPING = "module Shipping\n  extend Pinky::BoundedContext\nend\n"
 
   # Shared code goes in lib/ at first, and a module's rules would go there with it (#90).
   def test_a_module_outside_app_is_refused
@@ -663,19 +657,19 @@ class LoadAppTest < Minitest::Test
     ["app/passes.rb", "app/shipping.rb"].each do |path|
       # Required by the file of Passes, then by a file of its own that leaves the module to lib/.
       write path, "#{File.read("#{@folder}/#{path}") if path == "app/passes.rb"}require_relative \"../lib/shipping\"\n"
-      assert_refused(%r{\Alib/shipping\.rb makes Shipping a Pinky module}, "write module Shipping in app/shipping.rb, with extend Pinky::Module, and put its classes in app/shipping/.")
+      assert_refused(%r{\Alib/shipping\.rb makes Shipping a Pinky module}, "write module Shipping in app/shipping.rb, with extend Pinky::BoundedContext, and put its classes in app/shipping/.")
     end
   end
 
   def test_a_module_inside_another_is_refused
-    module_file "Passes", "  module Rides\n    extend Pinky::Module\n  end\n"
+    module_file "Passes", "  module Rides\n    extend Pinky::BoundedContext\n  end\n"
     assert_refused(%r{\Aapp/passes\.rb makes Passes::Rides a Pinky module, and Pinky modules can't be nested in another module yet\.},
                    "make it a module of its own: module Rides at the top level, in app/rides.rb, with its classes in app/rides/.")
   end
 
   def test_a_module_without_a_name_is_refused
     ferry
-    _, err, status = run_after("Module.new { extend Pinky::Module }\n")
+    _, err, status = run_after("Module.new { extend Pinky::BoundedContext }\n")
 
     refute_predicate status, :success?
     assert_match(%r{lib/more\.rb makes a module without a name a Pinky module.*^Next: write it as module Name, in app/<name>\.rb\.}m, err)
@@ -684,7 +678,7 @@ class LoadAppTest < Minitest::Test
   def test_the_file_named_is_the_one_that_extends_the_module
     ferry
     write "lib/shipping.rb", "module Shipping\nend\n"
-    _, err, status = run_after("require_relative \"shipping\"\nShipping.extend(Pinky::Module)\n")
+    _, err, status = run_after("require_relative \"shipping\"\nShipping.extend(Pinky::BoundedContext)\n")
 
     refute_predicate status, :success?
     assert_match(%r{lib/more\.rb makes Shipping a Pinky module, and Shipping's file is app/shipping\.rb\.}, err)
@@ -705,7 +699,7 @@ class LoadAppTest < Minitest::Test
 
   def test_code_outside_app_may_open_a_module_that_has_its_page
     ferry
-    write "lib/again.rb", "module Passes\n  extend Pinky::Module\nend\n"
+    write "lib/again.rb", "module Passes\n  extend Pinky::BoundedContext\nend\n"
 
     run_app("load './lib/again.rb'", before: "require_relative \"lib/again\"")
   end
@@ -714,7 +708,7 @@ class LoadAppTest < Minitest::Test
   def test_a_test_may_make_a_module_of_its_own
     ferry
     write "test/early.rb", SHIPPING
-    write "test/late.rb", "class LateTest\n  module Seeded\n    extend Pinky::Module\n  end\n  Module.new { extend Pinky::Module }\nend\n"
+    write "test/late.rb", "class LateTest\n  module Seeded\n    extend Pinky::BoundedContext\n  end\n  Module.new { extend Pinky::BoundedContext }\nend\n"
 
     run_app("require './test/late'", before: "require_relative \"test/early\"")
   end
@@ -722,7 +716,7 @@ class LoadAppTest < Minitest::Test
   # The module is in lib/, though the line that extends it is in test/.
   def test_a_helper_under_test_does_not_exempt_a_module_defined_elsewhere
     ferry
-    write "test/helper.rb", "module Helper\n  def self.pinky(mod) = mod.extend(Pinky::Module)\nend\n"
+    write "test/helper.rb", "module Helper\n  def self.pinky(mod) = mod.extend(Pinky::BoundedContext)\nend\n"
     ship = "require_relative \"../test/helper\"\nmodule Ship\n  Helper.pinky(self)\nend\n"
     _, err, status = run_after(ship)
     refute_predicate status, :success?
@@ -774,7 +768,7 @@ class LoadAppTest < Minitest::Test
   def test_of_modules_that_have_one_file_the_same_one_is_found
     names = %w[ABTest AB_Test AbTest Ab_Test]
     found = names.permutation.first(12).map do |order|
-      write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::Module\nend\n" }.join)
+      write("app/ab_test.rb", order.map { |name| "module #{name}\n  extend Pinky::BoundedContext\nend\n" }.join)
       out, = Open3.capture2e(PlainRuby::ENVIRONMENT, RbConfig.ruby, "-I", LIB, "-e", "require 'pinky'; Pinky.load_app(ARGV[0]); print Pinky::Internal::Layout.modules.first", @folder)
       out
     end
@@ -783,7 +777,7 @@ class LoadAppTest < Minitest::Test
   end
 
   def test_limits_are_a_plain_module
-    write "app/limits.rb", "module Limits\n  extend Pinky::Module\nend\n"
+    write "app/limits.rb", "module Limits\n  extend Pinky::BoundedContext\nend\n"
     assert_refused(/no module can be called Limits/, "make it a plain Ruby module")
     write "app/limits.rb", ""
     assert_refused(/doesn't define the module Limits/, "define it, or remove the file.")

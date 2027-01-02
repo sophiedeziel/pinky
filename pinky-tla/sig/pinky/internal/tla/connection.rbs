@@ -10,25 +10,28 @@ module Pinky
         @links: Links
         @calls: Calls
         @spec: Spec
-        @modules: Array[::Module & Pinky::Module]
+        @modules: Array[Module & Pinky::BoundedContext]
         @reader: Reader?
-        @configs: (^(String name) -> Export::Settings?)?
         @homes: Array[String]
 
-        def self.written: (::Module & Pinky::Module mod) -> String
+        def self.written: (Module & Pinky::BoundedContext mod) -> String
         def self.owned: (singleton(Pinky::Aggregate) kind) -> Links::Owned
-        def self.kinds: (Array[::Module & Pinky::Module] modules) -> Array[Links::Owned]
-        def self.aggregates: (Array[::Module & Pinky::Module] modules) -> Array[singleton(Pinky::Aggregate)]
-        def self.statuses: (Array[::Module & Pinky::Module] modules) -> Hash[Links::Owned, [String, Array[String]]]
-        def self.classes: (::Module & Pinky::Module mod) -> Array[untyped] # escape: an aggregate, an operation, a flow or anything else.
-        def self.changed: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
+        def self.kinds: (Array[Module & Pinky::BoundedContext] modules) -> Array[Links::Owned]
+        def self.aggregates: (Array[Module & Pinky::BoundedContext] modules) -> Array[singleton(Pinky::Aggregate)]
+        def self.statuses: (Array[Module & Pinky::BoundedContext] modules) -> Hash[Links::Owned, [String, Array[String]]]
+        def self.classes: (Module & Pinky::BoundedContext mod) -> Array[untyped] # escape: an aggregate, an operation, a flow or anything else.
+        def self.changed: (Array[Module & Pinky::BoundedContext] modules) -> Hash[Calls::Named, Array[Links::Owned]]
 
-        def self.touched: (Array[::Module & Pinky::Module] modules) -> Hash[Calls::Named, Array[Links::Owned]]
-        def self.calls: (Array[::Module & Pinky::Module] modules) { (Array[singleton(Pinky::Operation)] operations) -> Array[singleton(Pinky::Operation)] } -> Hash[Calls::Named, Array[Links::Owned]]
+        def self.touched: (Array[Module & Pinky::BoundedContext] modules) -> Hash[Calls::Named, Array[Links::Owned]]
+        def self.calls: (Array[Module & Pinky::BoundedContext] modules) { (Array[singleton(Pinky::Operation)] operations) -> Array[singleton(Pinky::Operation)] } -> Hash[Calls::Named, Array[Links::Owned]]
         def self.operations: (untyped call) -> Array[singleton(Pinky::Operation)] # escape: an operation, a flow or a listing, which share no type.
 
-        def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, ?Hash[String, Array[String]] listed, ?reader: Reader?, ?configs: (^(String name) -> Export::Settings?)?) -> void
+        def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, ?Hash[String, Array[String]] listed, ?reader: Reader?) -> void
         def check: (String folder) -> void
+        def copied: (String folder) -> Array[[String, Integer, String, String]]
+        def refuse_copies: (String folder) -> void
+        def self.refuse_copies: (Array[[String, Integer, String, String]] copied, ^(String name) -> String file, Array[Module & Pinky::BoundedContext] modules) -> void
+        def self.export_command: (String unit, Array[Module & Pinky::BoundedContext] modules) -> String?
         def problems: (String folder) -> Array[problem]
         def unchecked: () -> Array[String]
         def remarks: () -> Array[String]

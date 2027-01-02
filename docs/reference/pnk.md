@@ -445,6 +445,9 @@ proof there brings proved back.
 - **Listings.** They change nothing, so no rule is checked against them. A `where` that raises shows only when it is
   called.
 
+**Known holes:** [What a pass rests on](../explanation/what-a-pass-rests-on.md) lists what a pass trusts, and every known
+way in which a pass was false, or still can be, with its date, its issue and its status.
+
 **For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),
@@ -785,15 +788,11 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
   refuse. The top of the file names each such flow. Fewer texts of other modules are tried in such a spec, and the top of
   the `.cfg` names those left out. A text that nothing asks about is tried with one value. Pinky doesn't see it when a
   method of the app reads that text from somewhere else than what it is given: add values to the `.cfg` then.
-- **Two modules that use each other** each have their own copy of what they need from the other one, since TLA+ lets no
-  two files use each other. The command and the top of the file say so. The same goes for a spec that was exported before
-  the one that it needs. Pinky compares each copy with the spec that it was copied from, and with the number that each
-  `.cfg` puts in the place of a limit. When the two say something else, the export stops with exit code 2 and names both.
-  Make the spec and the code say the same, then export again: the export writes each copy from the code.
-- **Some specs can't be connected yet** ([#186](https://github.com/sophiedeziel/pinky/issues/186)): when a flow of
-  `Crossings` has only parts of other modules. The command and the top of the file then say `NOT CONNECTED to
-  spec/Passes.tla`, and why. The new spec has its own copy of what it needs, and it isn't updated by itself. Export it
-  again into another folder once Pinky can connect it.
+- **Two modules that use each other** don't load, so nothing is exported until one of them no longer uses the other
+  (see [How `pnk` finds the app](#how-pnk-finds-the-app)).
+- **Export the specs that others use first.** A spec of `Crossings` exported before `spec/Passes.tla` is there has its own
+  copy of passes. Once `spec/Passes.tla` is there, `pnk spec` refuses that copy: export `Crossings` again into another
+  folder, and put the new file in the place of the old one.
 - **A flow that touches nothing of its own module** is named: no spec has it whole.
 - **A spec with `NotFollowed` or `Blank` is checked with `pnk spec`,** which brings their meaning.
 
@@ -814,11 +813,15 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 - a bundle without `pinky-tla`, or a machine without Z3;
 - another module's spec that it would use and can't: one that TLA+ can't read, that lacks what this spec needs, or that
   has a form Pinky doesn't know. The message names that file, and the line when it knows it;
+- a spec that it would use, and that has its own copy of a spec which is there (see `pnk spec`);
+- a spec that Pinky can't connect to one that is there yet ([#186](https://github.com/sophiedeziel/pinky/issues/186)):
+  when a flow has only parts of other modules and changes records of that spec. Give the flow a part of its own module,
+  or move it into a module that it has a part of;
 - a machine without Java, when there is a spec to connect to;
 - a name that TLA+ can't write, such as a field called `é`;
 - a folder without an app, or an app that doesn't load: see below.
 
-**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0036](../../rfc/0036-no-circles-between-modules.md)
 
 ## `pnk spec [MODULE]`
 
@@ -917,14 +920,33 @@ spec.
   spec that it runs. With the same id in `Passes_PassIds` and `Passes_PassIds_elsewhere`, no id would be unknown;
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
   another way than Pinky works out;
+- a spec that has another module's records, or one of its parts written out (`Passes_UseRide_allowed`), and doesn't use
+  that module's spec, when it is there. It would check its own copy instead of what that module does. `pnk check` says the
+  same. A spec exported before the one that it needs is in that case:
+
+  ```text
+  spec/Desk.tla has records or parts of Passes, and doesn't use spec/Passes.tla, so it checks its own copy of passes instead of what Passes does.
+    spec/Desk.tla:17: passes_pass, the records of Passes::Pass.
+  Next: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec. Then put that file in the place of spec/Desk.tla, with what you changed there by hand.
+  ```
+
+  Adding only the `INSTANCE` isn't enough: a part written out, such as `Passes_UseRide_allowed`, is refused beside it too;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
+- fairness about a step that `Next` may not have, and fairness outside `Spec`. The action in each `WF_vars(…)` and
+  `SF_vars(…)` has to be `Next`, `Operations` or `Environment`, or a step joined to one of them with `/\`, directly or
+  through a definition, such as `WF_vars(Settle(id) /\ Next)`. A branch by its name, `\/`, `\E`, `IF` or `LET` on the way,
+  or a parameter that stands for `Next`, is refused;
+- a rule about a run that isn't made of claims, with only `/\` and `\A` around them. A claim is `<>P`, `[]<>P`, `<>[]P`,
+  `P ~> Q` or `[][A]_v`, and `P` and `Q` are each about one state. Such a rule, as `~<>(pass = 1) => <>(pass = 0)`, could
+  hold with nothing checked. The check follows each definition that the rule calls, with its arguments, its `LET`s, and
+  another module's definitions through `INSTANCE`;
 - in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
 - a machine without Java, and a run of TLC that has no answer.
 
-**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md), [RFC 0036](../../rfc/0036-no-circles-between-modules.md)
 
 ## `pnk help`
 
@@ -954,6 +976,7 @@ pnk help                  List the commands. Also -h and --help.
 | Loading raises an error | The error, and the app's own file and line |
 | The app calls `exit` or `abort` while it loads | That it ends the program, and where |
 | The app calls `exit` or `abort` later, from a thread | `The program was ended while pnk was running.` |
+| Two modules use each other: a flow of each has a part of the other, directly or through other modules | The modules, each flow that closes the circle with its file and line, and which flows to move |
 
 Each is exit code 2, and ends with a `Next:` line. For example, with `raise "no database"` at the end of `app.rb`:
 
@@ -962,7 +985,20 @@ The app doesn't load: no database (RuntimeError, at app.rb:8)
 Next: correct it, then run this again.
 ```
 
-**Decided in:** [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md)
+With two modules that use each other, `pnk check`, `pnk explain`, `pnk console`, `pnk export tla` and `pnk spec` all
+stop there. No setting turns it off, and the app doesn't load in its tests or in production either:
+
+```text
+The app doesn't load: Desk and Passes use each other: a flow of each one has a part of another one. Pinky refuses that. (ArgumentError, at app.rb:5)
+  Desk::Ride (app/desk/flows/ride.rb:4) has a part of Passes: Passes::UseRide.
+  Desk::Sell (app/desk/flows/sell.rb:4) has a part of Passes: Passes::SellPass.
+  Passes::OpenDesk (app/passes/flows/open_desk.rb:4) has a part of Desk: Desk::OpenTill.
+Next: move Passes::OpenDesk into Desk, so that Desk uses the others and none of them uses Desk. Then run this again.
+```
+
+[RFC 0036, "What to do instead"](../../rfc/0036-no-circles-between-modules.md#what-to-do-instead) shows the other ways.
+
+**Decided in:** [RFC 0011](../../rfc/0011-how-pnk-finds-an-app.md), [RFC 0036](../../rfc/0036-no-circles-between-modules.md)
 
 ## Exit codes
 

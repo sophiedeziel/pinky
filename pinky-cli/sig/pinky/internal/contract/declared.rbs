@@ -15,13 +15,13 @@ module Pinky
         VALUES: String
         NUMBERS: Array[String]
 
-        @module: ::Module & Pinky::Module
+        @module: Module & Pinky::BoundedContext
         @check: Check
         @written_out: WrittenOut
         @remembered: Hash[String, Array[Field]]
         @lose: lost
 
-        def initialize: (::Module & Pinky::Module mod, Check check, Contract? before, ?folder: String, ?lose: lost?) -> void
+        def initialize: (Module & Pinky::BoundedContext mod, Check check, Contract? before, ?folder: String, ?lose: lost?) -> void
         private def nothing: () -> lost
         def contract: () -> Contract
 
@@ -59,10 +59,10 @@ module Pinky
         def linked_in_part: () -> Array[Linked]?
         def aggregate: (kind kind) -> Aggregate
         def machine: (Internal::Machine machine) -> Machine
-        def constants: (::Module home, Array[Symbol] names) -> Array[Constant]
+        def constants: (Module home, Array[Symbol] names) -> Array[Constant]
         def constant: (Object value) -> String?
         def single: (Object value) -> String?
-        def short: (::Module named) -> String
+        def short: (Module named) -> String
       end
     end
   end

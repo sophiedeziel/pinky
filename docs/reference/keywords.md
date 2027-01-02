@@ -4,7 +4,7 @@ This page lists every keyword that an app writes: what it is, its arguments, an 
 
 | In | Keywords |
 |---|---|
-| [A module](#a-module) | [`extend Pinky::Module`](#extend-pinkymodule), [`exposes`](#exposes) |
+| [A module](#a-module) | [`extend Pinky::BoundedContext`](#extend-pinkyboundedcontext), [`exposes`](#exposes) |
 | [An event](#an-event) | [`field`](#field) |
 | [An aggregate](#an-aggregate) | [`field`](#field), [`invariant`](#invariant), [`machine`](#machine) with [`on`](#on-in-a-machine), [`evolve`](#evolve) with [`creates`](#creates-in-evolve) and [`on`](#on-in-evolve) |
 | [An operation](#an-operation) | [`creates`, `changes`, `reads`](#creates-changes-reads), [`input`](#input) with [`field`](#field), [`requires`](#requires), [`emits`](#emits), [`decide`](#decide), [`ensures`](#ensures), [`answers`](#answers) |
@@ -34,7 +34,7 @@ stored then.
 
 ## A module
 
-### `extend Pinky::Module`
+### `extend Pinky::BoundedContext`
 
 Makes a Ruby module one of the app's modules. Its classes and other constants are private, except the operations, flows and
 listings that it exposes. A method of the module itself, written with `def self.`, stays public.
@@ -65,7 +65,7 @@ Without names, it returns those declared: `Passes.exposes` gives `[:issue, :show
 
 ```ruby
 module Passes
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   exposes :issue, :show_pass
   exposes :use_rides, to: :flows
 end
@@ -554,10 +554,13 @@ end
 - (first use) another module's operation that isn't exposed to flows;
 - (first use) two parts that ask for one name with different types or limits;
 - (first use) two parts that create an aggregate under the same id name. Rename one, such as
-  `pass_id: :second_pass_id`.
+  `pass_id: :second_pass_id`;
+- two modules that use each other, as the app loads: a flow of each one has a part of the other, directly or through
+  other modules. The message names each flow that closes the circle, and which to move. A flow that the app didn't load,
+  or that got a part later, is checked at its first use.
 
 **Decided in:** [RFC 0004](../../rfc/0004-domain-model.md), [RFC 0008](../../rfc/0008-public-surface.md),
-[RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md)
+[RFC 0019](../../rfc/0019-where-a-flows-values-come-from.md), [RFC 0036](../../rfc/0036-no-circles-between-modules.md)
 
 ### `ensures`, in a flow
 

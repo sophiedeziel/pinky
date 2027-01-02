@@ -235,7 +235,6 @@ Step_off_after == [][\A id \in DOMAIN sailing' : sailing'[id].capacity >= 10]_sa
 Step_off_let_through == [][\A id \in DOMAIN sailing : Same_places(id)]_passes_pass
 Step_off_nothing == [][\A id \in DOMAIN sailing : Same_places(id)]_<<>>
 Step_off_first == Sailing_1 /\ Step_kept
-Step_off_not == ~Step_kept
 Step_off_action == [][Depart("a")]_sailing
 Step_off_unchanged == [][UNCHANGED sailing]_sailing
 Step_off_constant == [][\A id \in DOMAIN sailing : sailing'[id].capacity \in Schedule_capacity]_sailing

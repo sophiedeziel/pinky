@@ -52,7 +52,7 @@ module Pinky
         end
 
         # The same modules as pnk check: an app.rb may define them itself, without load_app (#360).
-        # escape: Steep doesn't know that what extends Pinky::Module is a Ruby module.
+        # escape: Steep doesn't know that what extends Pinky::BoundedContext is a Ruby module.
         def self.modules = (_ = App.modules)
 
         def self.find(name)

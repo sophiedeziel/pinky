@@ -28,7 +28,7 @@ class ProofStatusTest < Minitest::Test
       })
       build = const_set(:Build, Class.new(Pinky::Operation) { creates door; emits built; define_method(:decide) { |_| [built.new] } })
       open = const_set(:Open, Class.new(Pinky::Operation) { changes door; emits opened; define_method(:decide) { |_, _| [opened.new] } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       if through_a_flow
         const_set(:BuildOpen, Class.new(Pinky::Flow) { part build; part open })
         exposes :build_open
@@ -136,7 +136,7 @@ class ProofStatusTest < Minitest::Test
         emits bumped
         define_method(:decide) { |one, _| [bumped.new(n: one.instance_variable_get(:@status) == :closed ? 9 : 1)] }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :close, :bump
     end
   end
@@ -210,7 +210,7 @@ class ProofStatusTest < Minitest::Test
         ensures("a closed box is not pushed") { |before, _, _| before.instance_variable_get(:@status) != :closed }
         define_method(:decide) { |_, _| [pushed.new] }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :close, :push
     end
   end
@@ -237,7 +237,7 @@ class ProofStatusTest < Minitest::Test
       }
     })
     module Wrapped
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event; field :n, Integer; end
       class Closed < Pinky::Event; end
       class Pushed < Pinky::Event; end
@@ -315,7 +315,7 @@ class ProofStatusTest < Minitest::Test
         ensures("never pushed to 12") { |_, after, _| after.pushes != 12 }
         define_method(:decide) { |_, _| [pushed.new] }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :build, :shutter, :push
     end
   end

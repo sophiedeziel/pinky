@@ -18,7 +18,7 @@ class ProofTest < Minitest::Test
   # One module with an account whose balance is never negative. `parts` replaces what a test is about.
   def self.bank(rule: proc { |a| a.balance >= 0 }, guard: proc { |a, i| i.amount <= a.balance }, decide: nil, exposes: %i[open deposit withdraw], more: nil)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       opened = const_set(:Opened, Class.new(Pinky::Event))
       moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
       account = const_set(:Account, Class.new(Pinky::Aggregate) {
@@ -115,7 +115,7 @@ class ProofTest < Minitest::Test
 
   # Balances only grow by the hundred, so 50 is never reached, but no invariant says so.
   module Hundreds
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :open, :grow, :spend
 
     class Opened < Pinky::Event; end
@@ -230,7 +230,7 @@ class ProofTest < Minitest::Test
         define_method(:decide) { |_input| [noted.new] }
       })
       const_set(:Reserve, Class.new(Pinky::Flow) { part write; part book })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :reserve
       exposes :write, :book, to: :flows
     end
@@ -239,7 +239,7 @@ class ProofTest < Minitest::Test
 
   def dial(bad)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       installed = const_set(:Installed, Class.new(Pinky::Event))
       turned = const_set(:Turned, Class.new(Pinky::Event) { field :to, Integer })
       dial = const_set(:Dial, Class.new(Pinky::Aggregate) {
@@ -341,7 +341,7 @@ class ProofTest < Minitest::Test
   # chirp's Write is only a part of a flow. There is no state before it, so no invariant can be missing.
   def test_a_creation_that_is_only_exposed_to_flows_is_told_to_refuse_the_input
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write, to: :flows
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String })
       post = const_set(:Post, Class.new(Pinky::Aggregate) {
@@ -371,7 +371,7 @@ class ProofTest < Minitest::Test
   def self.posting(order: %i[write check], guard: proc { |input| input.text.length <= 281 }, check: nil, shown: %i[write_post], also: [],
                    marked: false, fails: false, answered: 0)
     accounts = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, *also.map { |name| :"open_#{name.downcase}" }
       exposes :check_account, *also.map { |name| :"check_#{name.downcase}" }, to: :flows
       also.each do |name|
@@ -391,7 +391,7 @@ class ProofTest < Minitest::Test
       })
     end
     posts = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write, to: :flows unless shown.include?(:write)
       exposes(*shown)
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String; field :author_id, Pinky::Id })
@@ -525,7 +525,7 @@ class ProofTest < Minitest::Test
   # Two aggregates in one module, with a field of the same name. The first is always 0, and the second counts.
   def self.counters(guard: nil)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :start_still, :touch_still, :start_count, :step
       stilled = const_set(:Stilled, Class.new(Pinky::Event))
       counted = const_set(:Counted, Class.new(Pinky::Event))
@@ -585,7 +585,7 @@ class ProofTest < Minitest::Test
 
   def test_without_an_operation_that_creates_nothing_is_proved
     mod = Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       made = const_set(:Made, Class.new(Pinky::Event))
       const_set(:Lonely, Class.new(Pinky::Aggregate) {
         field :size, Integer
@@ -637,7 +637,7 @@ class ProofTest < Minitest::Test
     code = <<~RUBY
       require "pinky/internal/proof"
       module Shop
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :open
         class Opened < Pinky::Event; end
         class Till < Pinky::Aggregate
@@ -657,17 +657,28 @@ class ProofTest < Minitest::Test
     assert_equal "[false]\n", out
   end
 
-  # The rule is slow only while the prover walks through it, so the limit runs out there. It once passed for an error of the
-  # rule: the limit was lost, and the state counted as impossible.
+  # The rule waits only while the prover walks through it, so the limit runs out there. It once passed for an error of the
+  # rule: the limit was lost, and the state counted as impossible. The caller's limit is a thread that raises as Timeout
+  # does, once the rule is reached, and the rule goes on once the error is there: a walk holds it back until it ends. The rule
+  # says that it is reached in a global: the walk would be stopped at a call that hands something over.
   def test_a_time_limit_around_the_check_is_never_taken_for_an_error_of_the_code
+    $waiting = false
     slow = bank(more: proc {
       invariant("slow") do |_|
-        sleep(1) if caller.any? { |line| line.include?("prover/exploration.rb") }
+        ($waiting = true) && (nil until Thread.pending_interrupt?) if caller.any? { |line| line.include?("prover/exploration.rb") }
         true
       end
     })
+    checking = Thread.current
+    caller_limit = Thread.new do
+      Kernel.sleep(0.001) until $waiting
+      checking.raise(Timeout::Error)
+    end
 
-    assert_raises(Timeout::Error) { Timeout.timeout(0.5) { claims(slow) } }
+    assert_raises(Timeout::Error) { claims(slow) }
+  ensure
+    $waiting = nil
+    caller_limit&.kill
   end
 
   def test_code_cannot_hide_that_it_ends_the_process
@@ -723,7 +734,7 @@ class ProofTest < Minitest::Test
   # can define a further module.
   def test_what_is_not_loaded_yet_is_loaded
     Dir.mktmpdir do |folder|
-      File.write("#{folder}/late.rb", "module ProofTest::Late\n  extend Pinky::Module\n  autoload :Drain, '#{folder}/drain.rb'\nend\nclass ProofTest::Early::Extra; end\n")
+      File.write("#{folder}/late.rb", "module ProofTest::Late\n  extend Pinky::BoundedContext\n  autoload :Drain, '#{folder}/drain.rb'\nend\nclass ProofTest::Early::Extra; end\n")
       File.write("#{folder}/drain.rb", <<~RUBY)
         class ProofTest::Late::Drain < Pinky::Operation
           changes ProofTest::DRAINED.const_get(:Account)
@@ -732,7 +743,7 @@ class ProofTest < Minitest::Test
         end
       RUBY
       self.class.const_set(:DRAINED, bank)
-      self.class.const_set(:Early, Module.new { extend Pinky::Module; autoload :Extra, "#{folder}/late.rb" })
+      self.class.const_set(:Early, Module.new { extend Pinky::BoundedContext; autoload :Extra, "#{folder}/late.rb" })
 
       # A check that read a file gives no answer, so that the rule isn't proved says nothing here (#229).
       steps = claim(self.class.const_get(:DRAINED)).steps
@@ -752,7 +763,7 @@ class ProofTest < Minitest::Test
   # A door that is opened, closed and locked. Locking is only right when it is closed.
   def self.door(locking)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :hang, :close, :lock
       hung, closed, locked = %i[Hung Closed Locked].map { |name| const_set(name, Class.new(Pinky::Event)) }
       door = const_set(:Door, Class.new(Pinky::Aggregate) {
@@ -955,7 +966,7 @@ class ProofTest < Minitest::Test
 
   # Proving a flow is a later RFC's, so the gap is Pinky's.
   module Pairs
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :open_two
 
     class Opened < Pinky::Event; end
@@ -979,7 +990,7 @@ class ProofTest < Minitest::Test
 
   # Take is only exposed to flows, and takes one box too many. The search reaches it through the flow.
   module Shelves
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :stock, :take_two
     exposes :take, to: :flows
 

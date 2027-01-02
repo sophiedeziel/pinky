@@ -1,12 +1,13 @@
 # RFC 0033: The ratchet also fails on a breaking change
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#485
 - **Amends:** RFC 0016 ("The ratchet", "Loosening it", and the exit codes of `pnk diff BASE --ratchet`), RFC 0019
   ("`--ratchet` doesn't fail on a moved value")
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review)
+  · accepted 2027-01-01 (merged as PR #485)
 
 ## Summary
 
