@@ -1,11 +1,12 @@
 # RFC 0038: The text of each proof, to read and to run again
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#550
 - **Amends:** RFC 0008 ("What is public": the proof text is added, and its form is provisional)
-- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-02, after the first review)
+- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review) ·
+  accepted by Sophie's merge of #550, 2027-01-01 (in 787e1ff) · corrected the fingerprint of a skip (PR #575)
 
 ## Summary
 
