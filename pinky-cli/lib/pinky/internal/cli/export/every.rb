@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "strscan"
-require "tsort"
 
 module Pinky
   module Internal
@@ -44,17 +43,23 @@ module Pinky
             end
           end
 
-          # A module after those whose records its spec has, and modules that use each other by name. Sorted by name at each step, so
-          # the order in which the app's files load doesn't show.
+          # A module after those whose records its spec has, and modules that use each other by name: each time, the first by name of those
+          # whose specs it needs are written, or use it in turn. So the order in which the app's files load doesn't show.
           def self.ordered(homes)
             named = homes.to_h { |home| [home.name, home] }
-            uses = lambda do |name|
-              named.fetch(name).slice.outside.select(&:held).map { |one| one.aggregate.name.to_s.rpartition("::").first }.uniq.sort & named.keys
+            uses = named.transform_values do |home|
+              home.slice.outside.select(&:held).map { |one| one.aggregate.name.to_s.rpartition("::").first }.uniq & named.keys
             end
-            each_name = ->(&each) { named.keys.sort.each(&each) }
-            each_used = ->(name, &each) { uses.call(name).each(&each) }
-            # escape: the signature of TSort doesn't take a lambda with a block.
-            (_ = TSort).strongly_connected_components(each_name, each_used).flat_map(&:sort).map { |name| named.fetch(name) }
+            reached = named.keys.to_h { |name| [name, [name].tap { |seen| seen.each { |one| seen.concat(uses.fetch(one) - seen) } }] }
+            # escape: an empty list doesn't say what it will hold.
+            done = [] #: Array[String]
+            left = named.keys.sort
+            until left.empty?
+              # There is always one: the modules that use each other and no module that is left.
+              ready = left.find { |name| uses.fetch(name).all? { |one| done.include?(one) || reached.fetch(one).include?(name) } } || left.fetch(0)
+              done << left.delete(ready).to_s
+            end
+            done.map { |name| named.fetch(name) }
           end
 
           # Writes the spec of one module, unless one is there, and says what became of it. A failure is said on its own, and
