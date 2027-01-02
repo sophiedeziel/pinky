@@ -135,7 +135,8 @@ the card had another rule, that rule would read as searched too, and so would th
 
 ## What Pinky trusts
 
-Even "proved" rests on a few things that Pinky doesn't check:
+Even "proved" rests on a few things that Pinky doesn't check. [What a pass rests on](what-a-pass-rests-on.md) has the
+whole list, and every known way in which a pass was false, or still can be, each with its date and issue.
 
 - **Your code has no side effects.** Guards, `decide`, `evolve`, rules and the methods they use must depend only on what
   they are given. The search and the proof run that code before any user calls, and take for granted that it does the same
@@ -165,6 +166,7 @@ production the guard lets the second call through, and the rule raises `Pinky::V
 
 ## Read more
 
+- [What a pass rests on, and its known holes](what-a-pass-rests-on.md)
 - [`accept:` and `because:`](../reference/keywords.md#accept-and-because), in the reference
 - [Choose the bounds of the search](../how-to/choose-the-bounds.md)
 - [RFC 0004](../../rfc/0004-domain-model.md): the levels
