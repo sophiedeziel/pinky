@@ -18,7 +18,9 @@
   amended 2026-12-31 by RFC 0030 (fairness is only about a step that `Next` has, and a rule assumes nothing) ·
   amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change) ·
   amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name exports every module) ·
-  amended 2027-01-01 by RFC 0031 (no gem holds TLC, SANY or Java, and `--fetch-java` goes)
+  amended 2027-01-01 by RFC 0031 (no gem holds TLC, SANY or Java, and `--fetch-java` goes) ·
+  amended 2027-01-01 by RFC 0036 (Pinky refuses modules that use each other, and a spec uses the spec of a module whose
+  records it has)
 
 ## Summary
 
@@ -694,8 +696,8 @@ doesn't: it checks only those of the spec that it runs. Give the same id to `Pas
 exit code 2 instead, and names the `ASSUME`.
 
 The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
-parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
-writes the parts it needs. Every copy is compared with the operation, so it can't drift.
+parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other, and Pinky refuses
+two modules that use each other (RFC 0036). Every copy is compared with the operation, so it can't drift.
 
 #### What is checked on the spec, and what is compared with the code
 
@@ -782,7 +784,8 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 **At the boundary, there are two cases:**
 
 - **The other module has a spec.** This one uses it, and what else changes its records is in `Environment`, by the rule
-  in "Flows": the other module's own operations and flows, and those of a third module.
+  in "Flows": the other module's own operations and flows, and those of a third module. A spec that has the other
+  module's records and doesn't use its spec is refused (RFC 0036).
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 

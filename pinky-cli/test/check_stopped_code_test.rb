@@ -6,11 +6,12 @@ require "rbconfig"
 require "tmpdir"
 
 # `pnk check` on code that runs out of time and then waits for ever, or starts a thread that does (#220). A guard keeps the
-# endless code out of every real call, so the check has to end, with its report. In a file of its own, since each case takes
-# the whole time that Pinky gives a rule.
+# endless code out of every real call, so the check has to end, with its report. Each check runs with a tenth of Pinky's
+# time limits (support/short_limits.rb), so no case waits for the real ones (#526).
 class CheckStoppedCodeTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
-  PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
+  PNK = [RbConfig.ruby, "-I#{ROOT}/pinky-core/lib", "-I#{ROOT}/pinky-cli/lib", "-r#{__dir__}/support/short_limits.rb",
+         "#{ROOT}/pinky-cli/exe/pnk", "check"].freeze
   # In seconds. Only a check that hangs comes near it.
   LONGEST = 180
   STOPPED = {
@@ -31,7 +32,7 @@ class CheckStoppedCodeTest < Minitest::Test
     "a join in a fiber" => "#{NEVER} { Fiber.new { #{THERE}WORKER.join }.resume }",
     "a new thread in a fiber" => "#{NEVER} { Fiber.new { #{THERE}Thread.new { sleep } }.resume }",
     "a pop in an enumerator" => "#{NEVER} { Enumerator.new { |all| #{THERE}all << Queue.new.pop }.next }",
-    "a pop after an enumerator that yielded" => "Enumerator.new { |all| #{NEVER} { all << 1 } }.next; sleep 6; Queue.new.pop",
+    "a pop after an enumerator that yielded" => "Enumerator.new { |all| #{NEVER} { all << 1 } }.next; sleep 0.6; Queue.new.pop",
     "a pop after a fiber that yielded" => "Fiber.new { #{NEVER} { Fiber.yield } }.resume; #{THERE}Queue.new.pop",
     "a new thread after a fiber that yielded" => "Fiber.new { #{NEVER} { Fiber.yield } }.resume; #{THERE}Thread.new { sleep }",
     "a pop after a fiber in a fiber that yielded" => "Fiber.new { Fiber.new { #{NEVER} { Fiber.yield } }.resume }.resume; #{THERE}Queue.new.pop"
@@ -107,8 +108,8 @@ class CheckStoppedCodeTest < Minitest::Test
   # unless `$off` leaked out of the child.
   CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
   CUT = {
-    "a global that is put back after 3 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 3; $off = false",
-    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.1 }; " \
+    "a global that is put back after 0.3 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 0.3; $off = false",
+    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.01 }; " \
                                "File.write('marker', ''); $off = false"
   }.freeze
   AFTER = <<~'RUBY'
@@ -153,7 +154,7 @@ class CheckStoppedCodeTest < Minitest::Test
 
   # A cleanup that would finish changes nothing either.
   def test_a_short_cleanup_leaves_nothing_behind
-    { "at once" => "$off = false", "after 4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 4; $off = false" }.each do |kind, code|
+    { "at once" => "$off = false", "after 0.4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 0.4; $off = false" }.each do |kind, code|
       out, status, = check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER)
 
       assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
@@ -165,7 +166,7 @@ class CheckStoppedCodeTest < Minitest::Test
   # still seen to break its rule. Each twin has a module after it that keeps its rule, and passes.
   LEFT = {
     "a global, then a loop" => "$off = true; nil while true; $off = false",
-    "a cleanup that would put the global back" => "$off = true; begin; nil; ensure; from = #{CLOCK}; nil while #{CLOCK} - from < 12; $off = false; end",
+    "a cleanup that would put the global back" => "$off = true; begin; nil; ensure; from = #{CLOCK}; nil while #{CLOCK} - from < 1.2; $off = false; end",
     "the stop held back, and let in in a backtrace" =>
       "$off = true; Thread.handle_interrupt(Interrupt => :never) { nil until Thread.pending_interrupt?; begin; raise LetIn; rescue LetIn; end; $off = false }",
     "a constant's contents" => "SWITCH[:off] = true; nil while true"
@@ -233,7 +234,7 @@ class CheckStoppedCodeTest < Minitest::Test
     out, status, = runs["loops"].value
 
     assert_equal 2, status.exitstatus, out
-    assert_match(/^No level in this report can be trusted: the code of "the note is numbered" at app\.rb:\d+ ran for more than 10 seconds in a walk/, out)
+    assert_match(/^No level in this report can be trusted: the code of "the note is numbered" at app\.rb:\d+ ran for more than 1 seconds in a walk/, out)
     assert_match(/^Next: make that code end for every value, also one that no real state has\.$/, out)
     assert_match(/A very busy machine can also cause this\. If so, run the check again when the machine is less busy\.$/, out)
     assert_match(/^Notes: 1 rule, 1 searched$/, runs["twin"].value.first)
@@ -289,7 +290,7 @@ class CheckStoppedCodeTest < Minitest::Test
     out, status, = check_app(format(NOTES, "loop { }", "Exception"))
 
     assert_equal 2, status&.exitstatus, out
-    assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 5 seconds after Pinky stopped it/, out)
+    assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 0.5 seconds after Pinky stopped it/, out)
     assert_match(/^Next: make that code end for every value/, out)
   end
 
@@ -324,10 +325,6 @@ class CheckStoppedCodeTest < Minitest::Test
       class Step < Pinky::Flow; part Set; end
     end
   RUBY
-  # In seconds. Each twin's loop costs the prover about 37 seconds on its own, and ten checks run at once.
-  SEARCHED = 360
-  # In seconds: the check of a loop that never ends is stopped after 10, well before this.
-  STOPPED_BY = 120
   ENDLESS = "n -= 1 until n == 0"
   ENDS = "n -= 1 until n <= 0"
 
@@ -341,16 +338,16 @@ class CheckStoppedCodeTest < Minitest::Test
       "decide in a flow" => ["exposes :open, :step; exposes :set, to: :flows", "nil", "nil", "%s"]
     }
     runs = places.flat_map do |place, codes|
-      { place => [ENDLESS, STOPPED_BY], "#{place}, twin" => [ENDS, SEARCHED] }.map do |kind, (code, longest)|
-        [kind, Thread.new { check_app(format(COUNTER, *codes.map { |one| one.sub("%s", code) }), longest) }]
+      { place => ENDLESS, "#{place}, twin" => ENDS }.map do |kind, code|
+        [kind, Thread.new { check_app(format(COUNTER, *codes.map { |one| one.sub("%s", code) })) }]
       end
     end
 
     hung = runs.filter_map { |kind, running| kind if running.value[1].nil? }
-    assert_empty hung, "still running after #{STOPPED_BY} seconds, or #{SEARCHED} for a twin"
+    assert_empty hung, "still running after #{LONGEST} seconds"
     runs.each do |kind, running|
       out, status, contracts = running.value
-      stopped = /^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds in the search, in this run: /
+      stopped = /^No answer: the app's code at .*app\.rb:\d+.* ran for more than 1 seconds in the search, in this run: /
       if kind.end_with?("twin")
         refute_match(stopped, out, kind)
         next
@@ -408,14 +405,14 @@ class CheckStoppedCodeTest < Minitest::Test
     runs = places.flat_map do |place, codes|
       { place => "nil while n > 100", "#{place}, twin" => "n -= 1 while n > 100" }.map do |kind, code|
         app = format(REPLAYED, *codes.map { |one| one.sub("%s", rule.call(code)) })
-        [kind, Thread.new { check_app(app, STOPPED_BY) }]
+        [kind, Thread.new { check_app(app) }]
       end
     end
 
     runs.each do |kind, running|
       out, status, contracts = running.value
 
-      refute_nil status, "#{kind}: the check was still running after #{STOPPED_BY} seconds. It wrote:\n#{out}"
+      refute_nil status, "#{kind}: the check was still running after #{LONGEST} seconds. It wrote:\n#{out}"
       if kind.end_with?("twin")
         assert_equal 1, status.exitstatus, "#{kind}: #{out}"
         assert_includes out, "A rule breaks", kind
@@ -423,7 +420,7 @@ class CheckStoppedCodeTest < Minitest::Test
       end
 
       assert_equal 2, status.exitstatus, "#{kind}: #{out}"
-      assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 10 seconds when the proof played again values that Z3 found, in this run: .*n: 101/, out, kind)
+      assert_match(/^No answer: the app's code at .*app\.rb:\d+.* ran for more than 1 seconds when the proof played again values that Z3 found, in this run: .*n: 101/, out, kind)
       assert_match(/A very busy machine can also cause this/, out, kind)
       assert_match(/^Next: make that code end for every value that reaches it\.$/, out, kind)
       assert_empty contracts, kind
