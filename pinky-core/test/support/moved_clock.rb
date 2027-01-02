@@ -15,6 +15,7 @@ class MovedClock
     @file = Tempfile.new("moved-clock")
     @pid = Process.pid
     @here = 0.0
+    @there = 0.0
     @sleeps = 0
     @lock = Mutex.new
     @moved = ConditionVariable.new
@@ -24,8 +25,10 @@ class MovedClock
   # Uses the clock for the block.
   def self.use(&) = new.then { |clock| Pinky::Internal::Clock.use(clock) { yield clock } }
 
-  # What this process moved, before any fork too, and what its child processes moved.
-  def now = @lock.synchronize { @here + moved_there }
+  # What this process moved, before any fork too, and what its child processes moved. This process reads the file only while
+  # it waits for a child (`wait_readable`), which is when a child runs: a read lets code in a loop in another thread take
+  # Ruby's lock, for a tenth of a second at each turn.
+  def now = @lock.synchronize { passed }
 
   def move(seconds)
     @lock.synchronize do
@@ -48,14 +51,13 @@ class MovedClock
     end
   end
 
-  # It waits for a move in this process, which wakes it, and never looks again before one: code in a loop in another thread
-  # keeps Ruby's lock for a tenth of a second at each turn.
+  # It waits for a move in this process, which wakes it.
   def sleep(seconds)
     @lock.synchronize do
       @sleeps += 1
       @slept.broadcast
-      until_then = @here + moved_there + seconds
-      @moved.wait(@lock) while @here + moved_there < until_then
+      until_then = passed + seconds
+      @moved.wait(@lock) while passed < until_then
     end
   end
 
@@ -63,12 +65,19 @@ class MovedClock
   def wait_readable(io, seconds)
     until_then = now + seconds
     loop do
-      return io if io.wait_readable(LOOK)
+      answered = io.wait_readable(LOOK)
+      @lock.synchronize do
+        @there = moved_there
+        @moved.broadcast
+      end
+      return io if answered
       return if now >= until_then
     end
   end
 
   private
+
+  def passed = Process.pid == @pid ? @here + @there : @here + moved_there
 
   def moved_there = File.binread(@file.path).unpack("E*").sum(0.0)
 end
