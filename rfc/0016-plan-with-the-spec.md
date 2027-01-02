@@ -20,7 +20,8 @@
   amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name exports every module) ·
   amended 2027-01-01 by RFC 0031 (no gem holds TLC, SANY or Java, and `--fetch-java` goes) ·
   amended 2027-01-01 by RFC 0036 (Pinky refuses modules that use each other, and a spec uses the spec of a module whose
-  records it has)
+  records it has) ·
+  amended 2027-01-01 by RFC 0034 (a release's version names the build that checked a spec)
 
 ## Summary
 
@@ -953,10 +954,14 @@ with exit code 2. Even a full answer only covers the values of the `.cfg`, and t
 **A spec is checked again only when it changes.** The result depends on the spec, its values and Pinky itself, and not
 on the code. So `pnk check` never runs `pnk spec`. The contract file keeps the result, with a fingerprint of all three.
 **For Pinky, that is the exact build, and not only its version.** An app that follows `main` can get a new checker while
-the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **Without a revision that Pinky can establish,
-the saved result never counts** for `--strict` or `--ratchet`. That is so for a local checkout, and for a packaged gem
-that doesn't say which commit it was built from. The version is never used instead. Running `pnk spec` again on such a
-build can't help, so the next step is to install a build that has a revision.
+the version stays `0.1.0.dev`, so the fingerprint has the Git revision. **A release from rubygems.org has its version
+instead,** when the app's `Gemfile.lock` locks its gems of the `ruby` platform there, with a checksum that the gems
+that run have (RFC 0034).
+**Without a revision, or a release version from rubygems.org that Pinky can establish, the saved result never counts**
+for `--strict` or `--ratchet`. That is so for a local checkout with a change, for a gem of a `.dev` version, and for a
+gem with a release version that was built or installed by hand. Such a version is never used instead. Running
+`pnk spec` again on such a build can't help, so the next step is to install a release from rubygems.org with Bundler,
+or Pinky from Git, unchanged.
 
 **The fingerprint covers every spec that this one uses,** through `INSTANCE` or `EXTENDS`, directly or not. When
 `Passes` changes what using a ride does, `Crossings` can break without a change to its own files. Its saved result then
