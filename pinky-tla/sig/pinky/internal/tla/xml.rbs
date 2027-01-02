@@ -2,13 +2,43 @@ module Pinky
   module Internal
     module TLA
       class XML < Data
-        # An element as the other process writes it: its name, its text and its children.
+        # An element as the Scanner reads it: its name, its text and its children.
         type plain = [String, String, Array[plain]]
 
         class Unexpected < StandardError
         end
 
-        SCRIPT: String
+        class Refused < StandardError
+        end
+
+        class Scanner
+          NAME: Regexp
+          DECLARATION: Regexp
+          SAID: Regexp
+          BLANK: Regexp
+          ENTITIES: Hash[String, String]
+
+          @scanner: StringScanner
+          @roots: Array[plain]
+          @open: Array[plain]
+
+          def initialize: (String text) -> void
+          def root: () -> plain
+
+          private
+
+          def declaration: () -> void
+          def open: () -> void
+          def kind: () -> String
+          def close: () -> void
+          def cdata: () -> void
+          def text: () -> void
+          def into: (String what, String text) -> void
+          def decoded: (String text) -> String
+          def character: (Integer code) -> String
+          def refuse: (String problem) -> bot
+        end
+
         ABOUT: Array[String]
         AGAIN: String
 
@@ -17,7 +47,7 @@ module Pinky
         attr_reader children: Array[XML]
 
         def self.new: (name: String, text: String, children: Array[XML]) -> instance
-        def self.read: (String text, timeout: Integer | Float) -> XML
+        def self.read: (String text) -> XML
         def self.from: (plain plain) -> XML
         def child?: (String name) -> bool
         def child: (String name) -> XML
