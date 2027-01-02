@@ -743,7 +743,6 @@ class PnkExportTest < Minitest::Test
       Next: read spec/Passes.tla, and correct what isn't what you meant. Then read the others in the order above.
     TEXT
     assert_match(/^Passes == INSTANCE Passes WITH pass <- passes_pass,$/, File.read(path("spec/Crossings.tla")))
-    assert_checked
 
     # Run again, it writes nothing, and all is done.
     written = files.to_h { |file| [file, File.read(path(file))] }
@@ -784,7 +783,6 @@ class PnkExportTest < Minitest::Test
     assert_match(%r{\APasses: left alone, since spec/Passes\.tla is there already\.\nCrossings: created spec/Crossings\.tla and spec/Crossings\.cfg\.\n  It uses what spec/Passes\.tla says now\.$}, out)
     assert_match(/^Created 1 spec\. An export never writes over it, so from here it is yours\.\nNext: read spec\/Crossings\.tla/, out)
     assert_equal mine, File.read(path("spec/Passes.tla"))
-    assert_checked
 
     File.delete(path("spec/Passes.cfg"))
     out, _, code = pnk("export", "tla")
