@@ -7,7 +7,7 @@
 - **Amends:** RFC 0016 ("Checking a spec": which build of Pinky a saved result of `pnk spec` belongs to)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review: a release counts
   only with proof that it came from rubygems.org; revised 2027-01-01, after the second review: only the gem of the
-  `ruby` platform)
+  `ruby` platform; revised 2027-01-01, after the third review: a `Next:` for a deleted `.gem` file, and mirrors)
 
 ## Summary
 
@@ -132,7 +132,10 @@ small Ruby script, on a spec of one empty module. No call is worth drawing: one 
 Anything else gets no name, and its result never counts. **Without a `Gemfile.lock`,** for example after
 `gem install pnk` and `pnk` run without Bundler, there is nothing to show, so a release never counts. The
 `Next:` says to add Pinky to the app's `Gemfile`. **Without its `.gem` file in the cache,** as in an image that deletes
-the cache to save space, there is nothing to compare, and the result never counts either.
+the cache to save space, there is nothing to compare, and the result never counts either. `bundle install` doesn't
+bring the file back while the gem is installed, even with `--force`. So the `Next:` says to remove the installed gem,
+its folder and its `.gemspec`, and then to run `bundle install`, which fetches the `.gem` file again. An image without
+its gems' `.gem` files can't pass `--strict`.
 
 **Where the checksum comes from.** Bundler 2.5.0 (2023-12-15) added the `CHECKSUMS` section, written only when the
 setting `lockfile_checksums` is on, or by `bundle lock --add-checksums`. Since Bundler 4.0.0 (2025-12-03, [#8981](https://github.com/ruby/rubygems/pull/8981)),
@@ -163,7 +166,9 @@ read on 2027-01-01). So a version of the `ruby` platform from there names exactl
 shows that it is the one that runs.
 
 **What is still trusted:** rubygems.org itself, its index and the files that it serves, and Bundler, which took each
-checksum from that index. Pinky can't check those without the network. It also trusts that what RubyGems unpacked from
+checksum from that index. **A mirror set in Bundler's configuration is trusted the same way:** `Gemfile.lock` still
+says `https://rubygems.org/`, so Pinky can't tell the two apart. A mirror that serves the same files gives the same
+build, and one that serves other files with its own checksums would pass. Pinky can't check those without the network. It also trusts that what RubyGems unpacked from
 the `.gem` file is what runs (Out of scope).
 
 **This changes one paragraph of RFC 0016,** in "Checking a spec", and this pull request edits it there:
@@ -263,3 +268,12 @@ None.
   the `ruby` platform counts, read from its line in `Gemfile.lock` and from its folder, and any other is refused ("Why
   only the `ruby` platform"). tickoff's other option, the platform and ABI or the checksum in the saved name, is
   Alternative 4.
+
+### Third round
+
+**tickoff (lead), approved at `f78e20d`,** with two non-blockers, both taken:
+- **A deleted `.gem` file in the cache had no `Next:` that works.** `bundle install`, even with `--force`, leaves it
+  missing while the gem is installed. The rule now says what the `Next:` names: remove the installed gem, then run
+  `bundle install`.
+- **A mirror set in Bundler's configuration** leaves `https://rubygems.org/` in `Gemfile.lock`. "What is still trusted"
+  now says that it is trusted like rubygems.org.
