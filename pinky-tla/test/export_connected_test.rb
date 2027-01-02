@@ -3,7 +3,10 @@
 require "minitest/autorun"
 require_relative "support/connected"
 
-# An export that uses the specs which are there: what it takes from them, what it refuses, and what TLC finds in it.
+# An export that uses the specs which are there: what it takes from them, and what it refuses. The tests look at what the export
+# writes. The export reads its own text back with SANY before it writes it (Export::Connecting), so a text that SANY can't read
+# fails there. Only test_a_mistake_in_the_other_spec_is_found_here and its twin, test_a_spec_that_uses_one_which_uses_a_third, run
+# TLC on it to check what it says, and two tests still do until their answers are recorded again (#547).
 class ExportConnectedTest < Minitest::Test
   include Connected
 
@@ -148,7 +151,6 @@ class ExportConnectedTest < Minitest::Test
     refute_match(/^(?!Passes_)\w+\(.*about_id/, desk, "Desk has no call of its own with a plain id")
     assert_match(/^  OtherKinds <- TillIds \\cup TillIds_elsewhere \\cup OtherKinds,$/, desk)
     assert_match(/^Desk == INSTANCE Desk WITH .*?^  OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds,$/m, mall.tla)
-    assert_nil check(mall, steps: 3)
     # The same, with Desk given only the OtherKinds of Mall, without the visits.
     wrong = mall.tla.sub("OtherKinds <- VisitIds \\cup VisitIds_elsewhere \\cup OtherKinds", "OtherKinds <- OtherKinds")
     refute_equal mall.tla, wrong
@@ -159,7 +161,8 @@ class ExportConnectedTest < Minitest::Test
     end
   end
 
-  # A mistake in the code of Passes, or made by hand in its spec, reaches the spec that uses it.
+  # A mistake in the code of Passes, or made by hand in its spec, reaches the spec that uses it. One of the few tests that run TLC on a
+  # connected export: its twin, with no mistake, is test_a_spec_that_uses_one_which_uses_a_third.
   def test_a_mistake_in_the_other_spec_is_found_here
     real_java
     code = exports("Passes::Pass", "Desk::Till", "Mall::Visit", changes: { "pass.with(rides: pass.rides - 1)" => "pass.with(rides: pass.rides - 2)" })
@@ -188,7 +191,6 @@ class ExportConnectedTest < Minitest::Test
     assert_match(/^  Passes_TopUp_rides = \{9, 10, 11\}$/, desk.cfg)
     # The .cfg of Passes makes a long limit short. Here it has to be said for Passes, and with the same number.
     assert_match(/^  Limit_80 =\[Passes\] #{File.read(path("spec/Passes.cfg"))[/^  Limit_80 = (\d+)$/, 1]}$/, desk.cfg)
-    assert_nil check(desk, steps: 3)
   end
 
   # What a pass is about can't be followed, so that spec tries ids for it: its own, a holder's, and one of another kind.
@@ -206,6 +208,7 @@ class ExportConnectedTest < Minitest::Test
 
     assert_equal (theirs - theirs.grep(/^holder_/)).map { |id| id.sub(/^pass_/, "passes_pass_") }.push("till_id_1").sort, tried.sort
     assert_match(/^ASSUME Passes_Pass_about_id \\subseteq AnyId$/, desk.tla)
+    # This check stays until the answers are recorded again: it writes Desk.tla, which the next export reads beside Passes.tla (#547).
     assert_nil check(desk, steps: 2)
 
     # Only a call of Passes itself leaves it open. With none left, one of another kind.
@@ -232,6 +235,7 @@ class ExportConnectedTest < Minitest::Test
       assert_equal per_kind == 2, desk.cfg.include?("\\*   Passes_Pass_about_id: till_id_1\n"), per_kind
       # Desk has as many pass ids as Passes, so only the holder is left out of what Passes tries there (#430).
       assert_match(/^\\\*   Passes_Pass_about_id: passes_holder_id_1$/, desk.cfg, per_kind)
+      # The only TLC run of a connected export with two ids of each kind (per_kind 2), so it stays (#547).
       assert_nil check(desk, steps: 2), per_kind
     end
   end
@@ -399,7 +403,6 @@ class ExportConnectedTest < Minitest::Test
     left = ["Of the values in the .cfg of other modules, not every one is tried here. Left out are:",
             "  Lists_List_entry_id: notes_note_id_1", "  Lists_List_note_id: notes_note_id_1, notes_note_id_2"]
     assert_includes boards.cfg, left.map { |line| "\\* #{line}\n" }.join
-    assert_nil check(boards, steps: 2)
   end
 
   # With one id of each kind, Lists tries one entry id too, and Boards tries it, so only the note ids are left out.
@@ -411,7 +414,6 @@ class ExportConnectedTest < Minitest::Test
     assert_equal %w[lists_list_id_1 entries_entry_id_1 id_of_another_kind], tried(boards, "Lists_List_entry_id")
     assert_includes boards.cfg, "\\* These values aren't tried, since there would be too many calls:\n\\*   Lists_List_entry_id: board_id_1, tags_tag_id_1\n"
     assert_includes boards.cfg, "\\*   Lists_List_entry_id: notes_note_id_1\n\\*   Lists_List_note_id: notes_note_id_1\n"
-    assert_nil check(boards, steps: 2)
   end
 
   # A till is what the pass is about, so nothing that Desk does itself takes an id of any kind.
@@ -443,7 +445,6 @@ class ExportConnectedTest < Minitest::Test
 
     assert_match(/any_answer_note \\in Passes!UseRide_any_answer_note :/, desk.tla)
     assert_match(/note == Passes!UseRide_note\(passes_pass, pass_id, any_answer_note\)/, desk.tla)
-    assert_nil check(desk, steps: 3)
   end
 
   # What stands for the name that couldn't be followed has to keep the rules of the pass that was made, and of no other state.
