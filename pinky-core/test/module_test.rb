@@ -184,11 +184,12 @@ class ModuleTest < Minitest::Test
     assert error.backtrace.first.start_with?("#{__FILE__}:"), error.backtrace.first
   end
 
-  # RFC 0037: until the example apps move, the old name, written in full, still names the new one. It is no constant
-  # of Pinky's, so it hides nothing.
-  def test_the_old_name_still_names_the_new_one_for_now
-    assert_same Pinky::BoundedContext, Pinky::Module
-    refute Pinky.const_defined?(:Module, false)
+  # RFC 0037: the old name raises, and says what to write.
+  def test_the_old_name_says_what_to_write_instead
+    error = assert_raises(NameError) { Module.new { extend Pinky::Module } }
+
+    assert_equal "Pinky::Module is now Pinky::BoundedContext.\nNext: write extend Pinky::BoundedContext.", error.message
+    assert error.backtrace.first.start_with?("#{__FILE__}:#{__LINE__ - 3}:"), error.backtrace.first
   end
 
   def test_the_new_name_makes_a_module

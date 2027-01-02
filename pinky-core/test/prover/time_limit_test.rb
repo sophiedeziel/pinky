@@ -24,7 +24,7 @@ class TimeLimitTest < Minitest::Test
   # What a Ruby of its own wrote and how it ended, with nil for one that was still running after `longest` seconds, and was
   # killed: a time limit that never ends the code must fail a test, and not hang the tests.
   def ruby(code, longest: 60)
-    Open3.popen3(RbConfig.ruby, "-W0", "-I", LIB, "-e", code, pgroup: true) do |input, out, err, running|
+    Open3.popen3(RbConfig.ruby, "-W0", "-I", LIB, "-I", File.expand_path("..", __dir__), "-e", code, pgroup: true) do |input, out, err, running|
       input.close
       said = [Thread.new { out.read }, Thread.new { err.read }]
       ended = running.join(longest)
@@ -51,7 +51,9 @@ class TimeLimitTest < Minitest::Test
     $changed = nil
   end
 
-  # In a Ruby of its own: a limit that didn't end the code would hang the tests, or end them.
+  # In a Ruby of its own: a limit that didn't end the code would hang the tests, or end them. The one test of a real limit,
+  # on the computer's own clock (#526): what ends the child is a SIGKILL at a real deadline, and a moved clock would only
+  # show that the parent reads its time. The limit is 0.2 seconds, so the seven kinds take about 1.4 s.
   def test_code_that_doesnt_end_in_time_gives_no_answer_and_leaves_no_child
     kinds = {
       "a loop" => "nil while true",
@@ -175,9 +177,10 @@ class TimeLimitTest < Minitest::Test
       require "pinky/internal/proof"
       limit = Pinky::Internal::Prover::TimeLimit
       trap("INT") { limit.interrupt }
-      Thread.new { sleep 0.5; Process.kill(:INT, Process.pid) }
+      started, running = IO.pipe
+      Thread.new { started.gets; Process.kill(:INT, Process.pid) }
       begin
-        limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run { nil while true }
+        limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run { running.puts(:running); nil while true }
         puts "went on"
       rescue Interrupt => e
         puts e.message
@@ -195,12 +198,15 @@ class TimeLimitTest < Minitest::Test
     out, err, status = ruby(<<~RUBY)
       Process.singleton_class.send(:undef_method, :fork)
       require "pinky/internal/proof"
+      require "support/moved_clock"
       limit = Pinky::Internal::Prover::TimeLimit
       $changed = false
-      p limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 600).run { ($changed = true) && :quick }
-      $stdout.flush
-      Pinky::Internal::Proof::Ending.refused do
-        limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.2).run { nil while true }
+      MovedClock.use do |time|
+        p limit.new(time.now + 600).run { ($changed = true) && :quick }
+        $stdout.flush
+        Pinky::Internal::Proof::Ending.refused do
+          limit.new(time.now + 0.2).run { time.move(1); nil while true }
+        end
       end
       puts "went on"
     RUBY
@@ -211,13 +217,17 @@ class TimeLimitTest < Minitest::Test
   end
 
   # A busy machine may let the time run out before the timer starts: it still ends the check, and doesn't wait for ever.
+  # Here the clock moves past the deadline between the look in `run` and the timer.
   def test_without_fork_a_time_that_ran_out_before_the_timer_started_still_ends_the_check
     _, err, status = ruby(<<~RUBY)
       Process.singleton_class.send(:undef_method, :fork)
       require "pinky/internal/proof"
+      require "support/moved_clock"
       limit = Pinky::Internal::Prover::TimeLimit
-      limit.prepend(Module.new { private def here(&) = sleep(0.05) && super })
-      limit.new(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01).run { nil while true }
+      MovedClock.use do |time|
+        limit.prepend(Module.new { private define_method(:here) { |&code| time.move(0.05) && super(&code) } })
+        limit.new(time.now + 0.01).run { nil while true }
+      end
     RUBY
 
     assert_equal 2, status&.exitstatus, err

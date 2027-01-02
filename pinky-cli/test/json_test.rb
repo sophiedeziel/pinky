@@ -201,7 +201,8 @@ class JsonTest < Minitest::Test
     whole = File.read("#{@folder}/app.rb")
     File.write("#{@folder}/app.rb", "#{whole}exit 0\n")
     assert_match(/ends the program with exit code 0/, document(2, "check", "--json")["error"])
-    File.write("#{@folder}/app.rb", "#{whole}Thread.new { sleep 0.2; exit 0 }\nsleep 2\n")
+    # A thread ends it while the app loads. The app waits for that: 60 seconds only if it never comes.
+    File.write("#{@folder}/app.rb", "#{whole}$loading = Queue.new\nThread.new { $loading.pop; exit 0 }\n$loading << 1\nsleep 60\n")
     assert_match(/ends the program/, document(2, "check", "--json")["error"])
     # While the search runs: Ruby raises it in the thread that prints.
     File.write("#{@folder}/app.rb", "#{whole}$go = Queue.new\nThread.new { $go.pop; exit 0 }\n")

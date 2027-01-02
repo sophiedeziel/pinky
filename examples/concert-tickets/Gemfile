@@ -2,9 +2,10 @@
 
 source "https://rubygems.org"
 
-# Pinky's libraries from this repository, by path: the check runs this app with the libraries beside it.
+# Pinky's libraries from this repository, by path: the check runs this app with the libraries beside it. pnk comes from the
+# gemspec of its folder, whatever that gem is called: its name changes from pinky-cli to pnk (RFC 0031).
 gem "pinky-core", path: "../../pinky-core"
-gem "pinky-cli", path: "../../pinky-cli", group: :development, require: false
+gemspec path: "../../pinky-cli", development_group: :development
 
 gem "minitest"
 gem "rake"

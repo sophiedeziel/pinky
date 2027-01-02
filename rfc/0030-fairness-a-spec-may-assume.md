@@ -1,12 +1,12 @@
 # RFC 0030: Fairness is only about a step that Next has
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#444
 - **Amends:** RFC 0016 (what the fairness in a spec may be about, and what a rule about a run may assume)
 - **History:** draft 2026-12-31 · discussion 2026-12-31 (revised 2026-12-31, after the first review; revised 2026-12-31,
-  after the second review; revised 2027-01-01, after the decider's review)
+  after the second review; revised 2027-01-01, after the decider's review) · accepted 2027-01-01 (merged as PR #444)
 
 ## Summary
 

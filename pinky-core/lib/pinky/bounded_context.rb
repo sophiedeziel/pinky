@@ -203,11 +203,13 @@ module Pinky
 end
 
 module Pinky
-  # Its name before v0.1.0 (RFC 0037), which the example apps still write until they move to the new one. Only
-  # Pinky::Module, written in full, reaches here: a bare Module is Ruby's. Once they have moved, it raises instead.
+  # Its name before v0.1.0 (RFC 0037). Only Pinky::Module, written in full, reaches here: a bare Module is Ruby's.
   def self.const_missing(name)
     return super unless name == :Module
 
-    BoundedContext
+    error = NameError.new("Pinky::Module is now Pinky::BoundedContext.\nNext: write extend Pinky::BoundedContext.")
+    # It points at the app's line that names it, not at this one.
+    error.set_backtrace(Kernel.caller(1))
+    Kernel.raise error, cause: nil
   end
 end
