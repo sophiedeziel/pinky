@@ -900,26 +900,18 @@ class PnkExportTest < Minitest::Test
     File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :give_card, :issue"))
   end
 
-  # Only the declarations count: a name in a comment, a string or another line doesn't. What can't be told apart is refused, with the file.
-  def test_only_a_declared_variable_counts
+  # A spec whose variables Pinky can't tell apart is a failure of its module, with the file named, and the others go on. The forms are
+  # tested in export_declared_test.rb.
+  def test_a_spec_whose_variables_can_not_be_read_is_named
     add_a_card
     assert_equal 1, pnk("export", "tla", java: true).last
     spec = File.read(path("spec/Passes.tla"))
-    ["VARIABLES pass \\* punchcard", "VARIABLES pass (* , punchcard *)", "VARIABLES pass\nPunch == \"VARIABLE punchcard\"", "VARIABLES pass\npunchcard == 1"].each do |declared|
-      File.write(path("spec/Passes.tla"), spec.sub("VARIABLES pass", declared))
-      out, err, code = pnk("export", "tla")
-      assert_equal [1, ""], [code, err], declared
-      assert_match(/^1 aggregate is in no spec: Passes::Punchcard\.$/, out, declared)
-    end
-    { spec.sub("====", "---- MODULE Inner ----\nVARIABLE punchcard\n====\n====") => "a module inside it", spec.sub(/\A.*?----\n/m, "") => "no line that starts its module",
-      spec.sub("====", "") => "no line of ==== that ends its module", spec.sub("VARIABLES pass", "VARIABLES pass (* punchcard") => "a comment that never ends",
-      spec.sub("VARIABLES pass", "VARIABLES pass\nTHEOREM ASSUME NEW VARIABLE punchcard PROVE TRUE") => "a VARIABLE in a proof" }.each do |text, words|
-      File.write(path("spec/Passes.tla"), text)
-      out, err, code = pnk("export", "tla")
-      assert_equal 2, code, words
-      assert_match(/\APasses: Pinky can't read which variables spec\/Passes\.tla declares: it has #{words}[^\n]*\.\n  Next: correct that in spec\/Passes\.tla, then run pnk export tla again\.\n\z/, err)
-      assert_match(/^Crossings: left alone/, out)
-    end
+    File.write(path("spec/Passes.tla"), spec.sub("====", "---- MODULE Inner ----\nVARIABLE punchcard\n====\n===="))
+    out, err, code = pnk("export", "tla")
+
+    assert_equal 2, code
+    assert_equal "Passes: Pinky can't read which variables spec/Passes.tla declares: it has a module inside it.\n  Next: correct that in spec/Passes.tla, then run pnk export tla again.\n", err
+    assert_match(/^Crossings: left alone/, out)
   end
 
   # Every spec goes in that folder, and the specs of spec/ are used from there, as with a name.
