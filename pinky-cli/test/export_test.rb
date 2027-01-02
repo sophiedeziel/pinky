@@ -9,7 +9,8 @@ require_relative "../../pinky-core/test/support/plain_ruby"
 require_relative "../../pinky-tla/test/support/recorded_java"
 
 # `pnk export tla`, run as a person does in a copy of the ferry company's app (RFC 0016, "Exporting a slice", #178). What the
-# files say is tested in pinky-tla.
+# files say is tested in pinky-tla, and how they are written, with someone saving or a disk failing meanwhile, in
+# export_files_test.rb.
 class PnkExportTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   PNK = "#{ROOT}/pinky-cli/exe/pnk"
@@ -195,191 +196,6 @@ class PnkExportTest < Minitest::Test
   # Every file in spec/, also one that is neither a .tla nor a .cfg.
   def left = Dir.glob("spec/*", File::FNM_DOTMATCH, base: @folder).select { |file| File.file?(path(file)) }.sort
 
-  # What the next step tells a person to remove.
-  def removed(err) = err[/^Next: .*/].to_s[/remove (.*?), and/, 1].to_s
-
-  # The export takes a while, and a person can save the spec meanwhile (found by printfarm on #247).
-  def test_a_spec_that_is_saved_while_the_export_runs_is_kept
-    %w[tla cfg].each do |type|
-      theirs = "spec/Passes.#{type}"
-      out, err, code = meanwhile("FileUtils.mkdir_p('spec'); File.write('#{theirs}', 'mine')", "export", "tla", "Passes::Pass")
-
-      assert_equal [2, ""], [code, out]
-      assert_match(%r{\A#{theirs} exists already, and an export never writes over a spec\.}, err)
-      assert_match(/^Next: change that file by hand\. .*--to tmp\/spec\.$/, err)
-      assert_equal "", removed(err)
-      assert_equal "mine", File.read(path(theirs))
-      # The .tla that this run had made by then stays, and is named.
-      assert_equal type == "cfg", err.lines.first.end_with?(" This run made spec/Passes.tla, and left it there.\n")
-      assert_equal ["spec/Passes.tla", theirs].uniq.sort, left
-      FileUtils.rm_r(path("spec"))
-    end
-  end
-
-  SAVES = { "in place" => "File.write('spec/Passes.tla', 'mine')",
-            "by a rename" => "(File.write('spec/theirs~', 'mine'); File.rename('spec/theirs~', 'spec/Passes.tla'))" }.freeze
-
-  # A person saves at the moment that `hook` names, in Ruby's own File. No path of the command deletes or writes over a file
-  # under the spec's name (found by chirp and printfarm on #247).
-  def saved(save, hook, taken: false)
-    cfg = "Dir.mkdir('spec'); File.write('spec/Passes.cfg', 'theirs'); " if taken
-    out, err, code = meanwhile("#{cfg}#{format(hook, save)}", "export", "tla", "Passes::Pass")
-    assert_equal [2, ""], [code, out]
-    assert_equal "mine", File.read(path("spec/Passes.tla"))
-    assert_equal ["spec/Passes.cfg", "spec/Passes.tla"].last(taken ? 2 : 1), left
-    err
-  ensure
-    FileUtils.rm_rf(path("spec"))
-  end
-
-  def test_a_spec_that_is_saved_just_before_this_run_makes_it_is_kept
-    writing = "File.prepend(Module.new { def write(...) = (%s; super) })"
-    naming = "File.singleton_class.prepend(Module.new { def link(...) = (%s; super) })"
-    SAVES.each_value do |save|
-      [writing, naming].each { |hook| assert_match(%r{\Aspec/Passes\.tla exists already}, saved(save, hook)) }
-    end
-  end
-
-  # A name that appeared before its text would be a file that someone could read, or save, half written.
-  def test_a_name_appears_with_its_whole_text
-    sizes = path("sizes")
-    naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (File.write('#{sizes}', \"\#{File.size(from)}\\n\", mode: 'a'); super) })"
-    _, err, code = meanwhile(naming, "export", "tla", "Passes::Pass")
-
-    assert_equal [0, ""], [code, err]
-    assert_equal %w[tla cfg].map { |type| File.size(path("spec/Passes.#{type}")) }, File.readlines(sizes).map(&:to_i)
-  end
-
-  # The .cfg is someone's, so the run ends once the .tla is there.
-  def test_a_spec_that_is_saved_after_this_run_made_it_is_kept
-    deleting = "File.singleton_class.prepend(Module.new { def delete(...) = (%s; super) })"
-    naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.cfg') && %s; super) })"
-    SAVES.each_value do |save|
-      [deleting, naming].each { |hook| assert_match(/This run made spec\/Passes\.tla, and left it there\./, saved(save, hook, taken: true)) }
-    end
-  end
-
-  # Emptied, as an editor does before it writes, or with its end taken out by a person.
-  def test_a_spec_that_was_cut_short_since_is_kept
-    [0, 20].each do |size|
-      naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.cfg') && File.truncate('spec/Passes.tla', #{size}); super) })"
-      _, err, code = meanwhile("Dir.mkdir('spec'); File.write('spec/Passes.cfg', 'theirs'); #{naming}", "export", "tla", "Passes::Pass")
-
-      assert_equal 2, code
-      assert_equal size, File.size(path("spec/Passes.tla"))
-      assert_match(/This run made/, err)
-      FileUtils.rm_r(path("spec"))
-    end
-  end
-
-  def test_a_disk_that_is_full
-    full = "File.prepend(Module.new { def write(text) = path.include?('Passes.%s') ? (super(text[0, 20]); flush; raise Errno::ENOSPC) : super })"
-    _, err, code = meanwhile(format(full, "tla"), "export", "tla", "Passes::Pass")
-    assert_equal [2, []], [code, left]
-    assert_equal "The spec can't be written: No space left on device.\nNext: correct that, and try again.\n", err
-
-    _, err, code = meanwhile(format(full, "cfg"), "export", "tla", "Passes::Pass")
-    assert_equal [2, ["spec/Passes.tla"]], [code, left]
-    assert_match(/No space left on device\. This run made spec\/Passes\.tla, and left it there\.$/, err)
-    # Trying the same again would be refused, so the next step is one that works.
-    assert_equal 0, pnk(*err[/^Next: correct that, .*pnk (export .*)\.$/, 1].split).last
-  end
-
-  def test_a_folder_that_turns_read_only
-    skip "root can write anywhere" if Process.uid.zero?
-    _, err, code = meanwhile("File.singleton_class.prepend(Module.new { def open(name, ...) = (name.to_s.include?('Passes.cfg') && File.chmod(0o555, 'spec'); super) })", "export", "tla", "Passes::Pass")
-
-    assert_equal [2, ["spec/Passes.tla"]], [code, left]
-    assert_match(/Permission denied.* This run made spec\/Passes\.tla, and left it there\.$/, err)
-  ensure
-    File.chmod(0o755, path("spec")) if File.directory?(path("spec"))
-  end
-
-  # The folder turns read-only once the text is there, so its file can't be removed either (#273). The first error stays the main one.
-  def test_a_text_that_stays_beside_the_spec_is_named
-    skip "root can write anywhere" if Process.uid.zero?
-    %w[tla cfg].each do |type|
-      naming = "File.singleton_class.prepend(Module.new { def link(from, to) = (to.end_with?('.#{type}') && File.chmod(0o555, 'spec'); super) })"
-      _, err, code = meanwhile(naming, "export", "tla", "Passes::Pass")
-      stayed = left.grep(/\.new\z/)
-
-      assert_equal [2, 1], [code, stayed.size]
-      assert_match(%r{\Aspec/Passes\.#{type}\.\h{16}\.new\z}, stayed.first)
-      assert_match(/\AThe spec can't be written: Permission denied @ rb_file_s_link /, err)
-      assert_includes err.lines.first, " This run couldn't remove #{stayed.first}: remove it by hand."
-      assert_equal type == "cfg", err.include?("This run made spec/Passes.tla, and left it there.")
-      assert_equal 1, err.scan("Next: ").size
-    ensure
-      File.chmod(0o755, path("spec"))
-      FileUtils.rm_r(path("spec"))
-    end
-  end
-
-  # What someone saved meanwhile is still what stops the run, and a spec that is whole is still written.
-  def test_a_text_that_stays_hides_nothing_else
-    stays = "File.singleton_class.prepend(Module.new { def delete(file) = file.end_with?('.new') ? raise(Errno::EACCES) : super })"
-    out, err, code = meanwhile("#{stays}; Dir.mkdir('spec'); File.write('spec/Passes.tla', 'mine')", "export", "tla", "Passes::Pass")
-    assert_equal ["", 2, "mine"], [out, code, File.read(path("spec/Passes.tla"))]
-    assert_match(%r{\Aspec/Passes\.tla exists already, .* This run couldn't remove spec/Passes\.tla\.\h+\.new: remove it by hand\.$}, err)
-    FileUtils.rm_r(path("spec"))
-
-    out, err, code = meanwhile(stays, "export", "tla", "Passes::Pass")
-    assert_equal ["", 0], [err, code]
-    assert_match(%r{\ACreated .*\nThis run couldn't remove spec/Passes\.tla\.\h+\.new and spec/Passes\.cfg\.\h+\.new: remove them by hand\.\nNext: }, out)
-  end
-
-  # A text that is gone by then didn't stay.
-  def test_a_text_that_someone_else_removed_is_not_named
-    gone = "File.singleton_class.prepend(Module.new { def delete(file) = (File.unlink(file); super) })"
-    out, err, code = meanwhile(gone, "export", "tla", "Passes::Pass")
-
-    assert_equal ["", 0], [err, code]
-    assert_match(/\ACreated /, out)
-    refute_includes out, "couldn't remove"
-  end
-
-  # Runs an export in which `code` runs right after the file of this type got its name.
-  def once_made(type, code)
-    meanwhile("File.singleton_class.prepend(Module.new { def link(from, to) = super.tap { (#{code}) if to.end_with?('.#{type}') } })", "export", "tla", "Passes::Pass")
-  end
-
-  # "Created" is only said of files that are there (found by chirp on #339).
-  def test_a_spec_that_is_removed_while_the_export_runs_is_not_called_created
-    both = "spec/Passes.tla and spec/Passes.cfg"
-    { ["cfg", "FileUtils.rm_rf('spec')"] => both, ["cfg", "File.rename('spec', 'moved')"] => both, ["cfg", "File.unlink(to)"] => "spec/Passes.cfg",
-      ["tla", "FileUtils.rm_rf('spec')"] => "", ["cfg", "FileUtils.rm_rf('spec'); File.write('spec', 'mine')"] => both }.each do |(type, code), gone|
-      out, err, status = once_made(type, code)
-
-      assert_equal ["", 2], [out, status], code
-      assert_match(/\AThe spec can't be written: No such file or directory.*#{Regexp.escape(gone)}\./, err)
-      refute_includes err, "couldn't remove"
-      # What this run left there is named, and only that.
-      assert_equal files.include?("spec/Passes.tla"), err.include?("This run made spec/Passes.tla, and left it there.")
-      assert_equal files.include?("spec/Passes.tla"), err.include?("write both files in a folder")
-      assert_equal 1, err.scan("Next: ").size
-    ensure
-      %w[spec moved].each { |one| FileUtils.rm_rf(path(one)) }
-    end
-  end
-
-  # Files in a folder that turned unreadable are still there (found by tickoff on #364).
-  def test_a_spec_in_a_folder_that_is_locked_while_the_export_runs_is_not_called_gone
-    skip "root can look in every folder" if Process.uid.zero?
-    out, err, code = once_made("cfg", "File.chmod(0o600, 'spec')")
-    File.chmod(0o755, path("spec"))
-
-    assert_equal ["", 0], [err, code]
-    assert_match(/\ACreated spec\/Passes\.tla and spec\/Passes\.cfg\./, out)
-    assert_equal ["spec/Passes.cfg", "spec/Passes.tla"], files
-
-    # What this run left there is named, also when nobody can look at it.
-    FileUtils.rm_r(path("spec"))
-    _, err, code = once_made("tla", "File.chmod(0o600, 'spec')")
-    File.chmod(0o755, path("spec"))
-    assert_equal [2, ["spec/Passes.tla"]], [code, files]
-    assert_match(/\AThe spec can't be written: Permission denied .*This run made spec\/Passes\.tla, and left it there\./, err)
-  end
-
   # Whether a spec is there isn't known then, so it isn't said.
   def test_a_folder_that_was_locked_before_the_export_says_so
     skip "root can look in every folder" if Process.uid.zero?
@@ -408,17 +224,6 @@ class PnkExportTest < Minitest::Test
     _, err, code = pnk("export", "tla", "Passes::Pass")
     assert_equal [0, ""], [code, err]
     assert_equal [*stayed, "spec/Passes.cfg", "spec/Passes.tla"].sort, left
-  end
-
-  # It never writes in place instead.
-  def test_a_disk_without_hard_links
-    %w[ENOTSUP EPERM].each do |error|
-      _, err, code = meanwhile("File.define_singleton_method(:link) { |*| raise Errno::#{error} }", "export", "tla", "Passes::Pass")
-
-      assert_equal [2, []], [code, left]
-      assert_match(/\AThe spec can't be written: spec is on a disk that can't make hard links/, err)
-      assert_match(/^Next: .*--to FOLDER/, err)
-    end
   end
 
   def test_the_next_step_names_a_folder_that_is_free
