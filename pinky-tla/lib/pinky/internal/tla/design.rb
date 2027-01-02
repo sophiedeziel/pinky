@@ -64,7 +64,7 @@ module Pinky
           connection = Connection.new(read, @modules, listed(read, folder), reader: @reader)
           connection.check(folder)
           # TLC runs Init and Next alone, without fairness, unless the .cfg says SPECIFICATION Spec.
-          fairness = contents.fairness.select { allowed.whole? }.map { |one| shown(one, folder) }
+          fairness = allowed.whole? ? contents.fairness.map { |one| shown(one, folder) } : Array.new
           begin
             judge(spec, config, read, allowed, files, apart(read, connection), fairness)
           rescue TLC::OutOfTime => e

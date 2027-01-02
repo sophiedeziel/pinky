@@ -52,7 +52,8 @@ module Pinky
 
           # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil. With
           # `deadlock`, TLC reports a state from which no step can be taken, and a probe is only taken where Next can be too.
-          # `folder` is that of the spec, for the places that a refusal names.
+          # `folder` is that of the spec, for the places that a refusal names. `leads_to` are the rules about a run that the .cfg lists: each P ~> Q
+          # in them gets a Reach.
           def initialize(spec, rules:, bound:, deadlock: false, folder: ".", leads_to: [])
             @folder = folder
             @spec = spec
