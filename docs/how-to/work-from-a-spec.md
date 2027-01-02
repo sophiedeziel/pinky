@@ -65,7 +65,7 @@ git add -A && git commit -qm "The to-do app, before its spec"
 | Step | Who | With what |
 |---|---|---|
 | 1. Write what the business needs: the **requirements** | a person | `spec/ListsRequirements.tla` |
-| 2. Get the spec of the code that exists, once | Pinky | `pnk export tla Lists::List` |
+| 2. Get the spec of the code that exists, once | Pinky | `pnk export tla Lists::List`, or `pnk export tla` for every module |
 | 3. See which actions break a requirement | Pinky | `pnk spec Lists` |
 | 4. Change the actions, or add some, until none does | a person, or an agent that drafts it | `spec/Lists.tla` |
 | 5. **Approve the spec, and merge it** | **a person** | the change, and what `pnk spec` says |
@@ -176,6 +176,10 @@ bundle exec pnk export tla Lists::List
 Created spec/Lists.tla and spec/Lists.cfg. An export never writes over them, so from here they are yours.
 Next: read spec/Lists.tla, and correct what isn't what you meant.
 ```
+
+In an app with more modules, `pnk export tla` without a name writes the first spec of each module that has none yet.
+The specs that others use come first, so that a later spec uses them. Each run names every aggregate that no spec has,
+with the command for it. See [every module at once](../reference/pnk.md#every-module-at-once).
 
 It wrote this `spec/Lists.tla`:
 

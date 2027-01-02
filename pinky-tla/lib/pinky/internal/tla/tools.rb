@@ -81,8 +81,9 @@ module Pinky
                         *yield(scratch), File.basename(spec), timeout:, folder: File.dirname(spec))
           end
         rescue Command::TookTooLong => e
-          raise Stopped.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.",
-                            "give it fewer values to try in the .cfg, or more time.", out: e.out, processor: e.processor, timeout:)
+          # SANY reads no .cfg: on a spec of the size that an export writes, it is slow only on a busy machine.
+          next_step = program.start_with?("tla2sany.") ? "run this again when the machine is less busy." : "give it fewer values to try in the .cfg, or more time."
+          raise Stopped.new("#{program} was stopped after #{timeout} s, before it had an answer about #{spec}.", next_step, out: e.out, processor: e.processor, timeout:)
         rescue SystemCallError => e
           raise NoAnswer.new("#{program} couldn't be run on #{spec}: #{e.message}.", "correct that, then run this again.")
         end

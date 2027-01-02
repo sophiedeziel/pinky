@@ -1,0 +1,66 @@
+module Pinky
+  module Internal
+    module CLI
+      module Export
+        module Every
+          type state = :created | :there | :failed
+
+          class Home < Data
+            attr_reader name: String
+            attr_reader aggregates: Array[kind]
+            attr_reader slice: Slice
+            attr_reader needed: Hash[kind, Array[String]]
+            attr_reader chosen: bool
+
+            def self.new: (name: String, aggregates: Array[kind], slice: Slice, needed: Hash[kind, Array[String]], chosen: bool) -> instance
+            def written: () -> String
+          end
+
+          class Done < Data
+            attr_reader home: Home
+            attr_reader state: state
+            attr_reader missing: Array[kind]
+            attr_reader export: _Exported?
+            attr_reader files: Array[String]
+
+            def self.new: (home: Home, state: state, missing: Array[kind], export: _Exported?, files: Array[String]) -> instance
+          end
+
+          def self.run: (String folder) -> Integer
+          private def self.homes: (String folder) -> Array[Home]
+          private def self.needed: (Hash[String, Slice] chosen, Array[String] written) -> Hash[String, Hash[kind, Array[String]]]
+          private def self.needs: (Hash[String, Hash[kind, Array[String]]] needed, String name) -> Array[kind]
+          private def self.refuse_apart: (Hash[String, Hash[kind, Array[String]]] needed, Hash[String, Slice] chosen, Array[String] written) -> void
+          private def self.ordered: (Array[Home] homes) -> Array[Home]
+          private def self.uses: (Home home) -> Array[String]
+          private def self.one: (Home home, String folder, Array[Home] all) -> Done
+          private def self.lacking: (Home home, String folder, Array[Home] all) -> void
+          private def self.left_alone: (Home home, String folder, Array[String] files, Array[String] there) -> Done
+          private def self.failed: (Home home, String folder, Failure error) -> Done
+          private def self.judged: (Home home, String folder) -> Array[kind]
+          private def self.missing: (Home home, String folder) -> Array[kind]
+          private def self.spec: (Home home, String folder) -> String?
+          private def self.missing_here: (Home home, Array[kind] missing) -> Array[String]
+          private def self.missing_there: (Home home, String folder, Array[kind] missing) -> Array[String]
+          private def self.add: (Array[kind] missing) -> String
+          private def self.summary: (Array[Done] done, String folder) -> Integer
+          private def self.counts: (Integer created, Integer failed) -> String?
+          private def self.next_step: (Array[Done] done, Array[Done] created, Integer failed, Array[kind] missing, String folder) -> String
+          private def self.home: (kind kind) -> String
+          private def self.names: (Array[kind | String] items, String word) -> String
+
+          module Declared
+            START: Regexp
+            THE_END: Regexp
+            NAME: Regexp
+
+            def self.in: (String file, String text) -> Array[String]
+            private def self.words: (String file, String text) -> Array[String]
+            private def self.comment: (StringScanner scanner, String file) -> void
+            private def self.unread: (String file, String what) -> Failure
+          end
+        end
+      end
+    end
+  end
+end

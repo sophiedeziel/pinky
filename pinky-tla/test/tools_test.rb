@@ -117,7 +117,16 @@ class ToolsTest < Minitest::Test
   def test_a_program_that_takes_too_long_is_no_answer
     tools = tools(java: pretend("exit 1"))
 
-    assert_no_answer(/was stopped after 1 s,/) { stopped_at_once { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } } }
+    assert_no_answer(/was stopped after 1 s,.*\nNext: give it fewer values to try in the \.cfg, or more time\.\z/) { stopped_at_once { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } } }
+  end
+
+  # SANY reads no .cfg, so fewer values wouldn't help it: it is slow on a busy machine.
+  def test_sany_that_takes_too_long_says_the_machine_may_be_busy
+    tools = TLA::Tools.new(pretend("exit 1"))
+
+    assert_no_answer(/\Atla2sany\.SANY was stopped after 1 s,.*\nNext: run this again when the machine is less busy\.\z/) do
+      stopped_at_once { tools.run("tla2sany.SANY", write("A.tla", ""), timeout: 1) { [] } }
+    end
   end
 
   # RFC 0031: no gem holds a program that RubyGems can't install.
