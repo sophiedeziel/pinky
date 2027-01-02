@@ -6,7 +6,8 @@
 - **Pull request:** sophiedeziel/pinky#8
 - **History:** draft 2026-12-24 · discussion 2026-12-24 (revised after the first round of comments,
   2026-12-24) · accepted 2026-12-24 (merged in e140702, PR #8) ·
-  amended 2026-12-24 by RFC 0009 (no cross-app gate)
+  amended 2026-12-24 by RFC 0009 (no cross-app gate) ·
+  amended 2026-12-31 by RFC 0031 (releases are published on RubyGems)
 
 ## Summary
 
@@ -49,6 +50,9 @@ Every library has the same version, and depends on the others at exactly that ve
 on a commit of `main` that passed Pinky's CI. A tag is never moved: a bad release is followed by a new one.
 
 ### How an app depends on Pinky
+
+**Amended by RFC 0031:** a release is installed from RubyGems. The block below stays the way to use code that isn't
+released yet.
 
 ```ruby
 git "https://github.com/sophiedeziel/pinky.git", tag: "v0.1.0" do

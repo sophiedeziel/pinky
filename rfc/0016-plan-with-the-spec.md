@@ -16,7 +16,11 @@
   amended 2026-12-29 by RFC 0023 (`inputs:` under `ratchet:`) · corrected which flows a slice has (issue #186) ·
   corrected when an export needs Java (issue #186) · corrected what conformance can't see (issue #181) ·
   amended 2026-12-31 by RFC 0030 (fairness is only about a step that `Next` has, and a rule assumes nothing) ·
-  amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change)
+  amended 2027-01-01 by RFC 0033 (`--ratchet` also fails on a breaking change) ·
+  amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name exports every module) ·
+  amended 2027-01-01 by RFC 0031 (no gem holds TLC, SANY or Java, and `--fetch-java` goes) ·
+  amended 2027-01-01 by RFC 0036 (Pinky refuses modules that use each other, and a spec uses the spec of a module whose
+  records it has)
 
 ## Summary
 
@@ -692,8 +696,8 @@ doesn't: it checks only those of the spec that it runs. Give the same id to `Pas
 exit code 2 instead, and names the `ASSUME`.
 
 The other module's report says where the flow is, and doesn't call it "outside". If the other module has no spec, its
-parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other: then one of them
-writes the parts it needs. Every copy is compared with the operation, so it can't drift.
+parts are written in this one, as `Passes_UseRides_after`. TLA+ doesn't let two files use each other, and Pinky refuses
+two modules that use each other (RFC 0036). Every copy is compared with the operation, so it can't drift.
 
 #### What is checked on the spec, and what is compared with the code
 
@@ -755,7 +759,8 @@ nor in `Outside`, is exit code 2, with the line. Pinky never says "no error" abo
 ### Exporting a slice
 
 `pnk export tla Crossings::Sailing` writes `spec/Crossings.tla` and its `.cfg`. It loads the app and runs none of its
-calls. The state is named by its aggregate.
+calls. The state is named by its aggregate. Without a name, it writes the spec of each module that has none, the
+specs that others use first (RFC 0035).
 
 **What goes in:**
 
@@ -779,7 +784,8 @@ After v0.1.0, `--depth 1` goes one module further, and `--depth 2` two.
 **At the boundary, there are two cases:**
 
 - **The other module has a spec.** This one uses it, and what else changes its records is in `Environment`, by the rule
-  in "Flows": the other module's own operations and flows, and those of a third module.
+  in "Flows": the other module's own operations and flows, and those of a third module. A spec that has the other
+  module's records and doesn't use its spec is refused (RFC 0036).
 - **It has none.** The parts that belong to this module's flows are exported as they are. Whatever else the other
   modules do becomes one action of the environment, for all their records together:
 
@@ -970,15 +976,15 @@ TLC's own parser. So Java is on the machines that check the app, such as the one
 it, and an app without a spec never does. **`pnk export tla` needs it only to connect the new spec to one that is
 there,** since it reads that spec the same way.
 
-- **Nothing to install by hand.** Pinky uses the Java that is there. Without one, a command that needs it stops with
-  exit code 2, and names the command that fetches one: `pnk spec --fetch-java`. It keeps a pinned version in a folder of
-  its own, after checking its fingerprint. That is a download of about 48 MB, once per machine.
+- **Java and TLA+ Tools are installed by hand, since RFC 0031.** The installation guide lists both, for an app with a
+  spec. Pinky uses the Java that is there, and the jar of TLC and SANY in a known folder, after checking its
+  fingerprint. Without one, a command that needs it stops with exit code 2, and its `Next:` line says how to install it.
 - **TLC stops at numbers above 32 bits,** even one that nothing uses. A larger limit is a definition of its own, written
   as a product, such as `MaxKey == 67108864 * 134217728 - 1`. The `.cfg` puts a small one in its place, `MaxKey = 3`,
   for TLC only. So a shop's real amounts aren't tried on the design. They are proved on the code, and the report says so
   on each row.
-- **A new library, `pinky-tla`,** holds the export, `pnk spec` and conformance, with TLC inside. An app adds it for
-  development only.
+- **A new library, `pinky-tla`,** holds the export, `pnk spec` and conformance. It runs TLC, which no gem holds since
+  RFC 0031. An app adds it for development only.
 
 ### Conformance
 
@@ -1455,7 +1461,7 @@ Each is one issue for one person, after those that it needs.
 |---|---|---|
 | 1 | **The slice:** what it holds, from the declarations, with its boundary | — |
 | 2 | **The export:** from the prover's terms to TLA+, with the answers that later parts use, the postconditions, a constant for each input, and the `.cfg` | 1 |
-| 3 | **`pinky-tla`:** TLC and SANY, finding Java and `--fetch-java`, and reading SANY's XML into plain data, with an error and its line for anything outside the part that Pinky reads | — |
+| 3 | **`pinky-tla`:** TLC and SANY, finding Java (and `--fetch-java`, which RFC 0031 removes), and reading SANY's XML into plain data, with an error and its line for anything outside the part that Pinky reads | — |
 | 4 | **`pnk spec`:** the requirements, the actions that never ran, the conditions that never refused, the checks on each call, "eventually" with every state, the saved result with its fingerprint, and `Blank`, `Sum`, `Count` and `NotCompared` | 3, 10, #135 |
 | 5 | **Conformance of operations and requirements,** by proof: `Init`, each call with its own branch of `Operations`, for every value that can be asked, what is exposed, each `_ensures`, and rules about a step, with the round trip as its test | 2, 3 |
 | 6 | **Conformance of flows:** their parts, then one step from the states that the rules allow. The same steps check the environment and the requirements about several aggregates. | 5 |
@@ -1514,7 +1520,8 @@ along a chain, and a link that is added through a spec in between. Each comes wi
 All are *compatible*: nothing here is built or released.
 
 - `pnk export tla AGGREGATE`, with `--to`: new — a spec can start from what exists.
-- `pnk spec [MODULE]`, with `--fetch-java`: new — a design is checked against the requirements, before its code.
+- `pnk spec [MODULE]`: new — a design is checked against the requirements, before its code. (It had `--fetch-java`
+  until RFC 0031.)
 - `spec/<Module>Requirements.tla`, `spec/<Module>.tla` and its `.cfg`, the names that link them to a module, and the
   part of TLA+ that Pinky reads: new, public — people write them.
 - `pnk check`: compares a module with its spec and prints the progress report — people and agents see what is left.

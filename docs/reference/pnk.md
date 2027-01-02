@@ -752,7 +752,7 @@ Next: read spec/Crossings.tla, and correct what isn't what you meant.
 | File | What it holds |
 |---|---|
 | `spec/Crossings.tla` | The aggregate and its rules, each operation and flow that changes it, and the other aggregates that those flows touch. |
-| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that the code compares with and that isn't tried, since there would be too many calls. How far it goes comes from `pinky.yml`. |
+| `spec/Crossings.cfg` | The values that TLC, the checker of TLA+, tries for each input: a few, on both sides of each limit. Its top names each value that isn't tried, since there would be too many calls. It counts the calls of each action from one state, at most 4,096: the values in front of the action, and those that it takes inside, with `\E`, such as the `any_…` of a `NotFollowed` and what a flow leaves open. How far it goes comes from `pinky.yml`. |
 
 - **What Pinky can't follow is marked, never left out.** The spec has `NotFollowed("file:line", …)` there, and allows
   more than the code does. The command lists each one, and so does the top of the file.

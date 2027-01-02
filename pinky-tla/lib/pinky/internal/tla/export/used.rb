@@ -127,6 +127,29 @@ module Pinky
             end
           end
 
+          # The values that one of its actions takes inside its body, with \E, each with the size of its set: what couldn't be followed,
+          # by the set in its NotFollowed, and anything else by what the block says of the set, as this spec writes it. A set that
+          # this spec can't write counts as one value. A call of the action tries each of them.
+          def inner(action)
+            found = [] #: Array[Actions::Take] # escape: Steep has to be told what an empty list is for.
+            each_part(@definitions.fetch(action).body) do |part|
+              next unless part.form == :exists
+
+              set = part.parts.fetch(0)
+              any = @definitions[set.value.to_s]&.body if set.form == :call && set.parts.empty?
+              size = if any && any.value == "NotFollowed" then size_of(any.parts.fetch(1))
+                     else
+                       begin
+                         yield written(set)
+                       rescue NoAnswer
+                         1
+                       end
+                     end
+              found << Actions::Take.new(parameter: part.value.to_s, set: set.value.to_s, size:)
+            end
+            found
+          end
+
           # The values that this spec has to give, without those that only say what other modules do to it: here they do it themselves.
           # What this spec's own flows leave open is tried with every value that is tried there: a later part may need any of them. So
           # `parts` comes first, for each part of theirs.
@@ -394,7 +417,16 @@ module Pinky
               body = @definitions.fetch("#{called}_#{parameter}").body
               unknown(body, "#{called}_#{parameter} isn't NotFollowed with every value that it may be") unless body.value == "NotFollowed" && yield(body.parts.fetch(1), parameter.delete_prefix("any_"))
 
-              Operations::Open.new(parameter:, set:)
+              Operations::Open.new(parameter:, set:, size: size_of(body.parts.fetch(1)))
+            end
+          end
+
+          # How many values a set of that spec has, as Actions::Take says it: a constant's, by its name here, a number, or nil for any ids.
+          def size_of(set)
+            set = set.parts.fetch(0) if set.form == :operator && set.value == "\\cap"
+            case set.form
+            when :constant then here(set.value.to_s)
+            when :set then set.parts.size
             end
           end
 

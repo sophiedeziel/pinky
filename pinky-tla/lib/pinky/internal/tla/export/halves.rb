@@ -86,8 +86,8 @@ module Pinky
             def opens(operation, definition, given)
               definition.parameters.drop(given.size).map do |one|
                 called = one.sub(/__\d+\z/, "").delete_prefix("any_")
-                write_any(operation, called.delete_prefix("answer_").to_sym, called, "the app")
-                Open.new(parameter: one, set: "#{@scope.called(operation)}_any_#{called}")
+                _, size = write_any(operation, called.delete_prefix("answer_").to_sym, called, "the app")
+                Open.new(parameter: one, set: "#{@scope.called(operation)}_any_#{called}", size:)
               end
             end
           end

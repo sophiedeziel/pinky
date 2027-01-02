@@ -111,7 +111,7 @@ module Pinky
                 rest = used.silent(variables)
                 given = takes.map(&:first)
                 name = @scope.define(@scope.names.take("#{used.name}_#{action}"), given, "#{used.word(action)}#{"(#{given.join(", ")})" if given.any?} /\\ UNCHANGED <<#{rest.join(", ")}>>")
-                Actions::Branch.new(action: name, takes: takes.map { |parameter, set| Actions::Take.new(parameter:, set:, size: size(set)) })
+                Actions::Branch.new(action: name, takes: takes.map { |parameter, set| Actions::Take.new(parameter:, set:, size: size(set)) }, opens: used.inner(action) { |set| size(set) })
               end
             end
           end

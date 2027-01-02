@@ -8,8 +8,9 @@ module Pinky
         # `Environment`. An operation that is written apart is put together as a flow of one part.
         class Actions
           # A branch: the action, and each value that it takes with its set. `size` says how many a set has: a constant's
-          # name, an aggregate, or nil for the ids of any kind.
-          Branch = Data.define(:action, :takes)
+          # name, an aggregate, a number, or nil for the ids of any kind. `opens` are the values that the action takes inside its
+          # body, with \E: what couldn't be followed, and what a flow leaves open. They aren't in the branch, and they count as much.
+          Branch = Data.define(:action, :takes, :opens)
           Take = Data.define(:parameter, :set, :size)
 
           def initialize(scope, operations)
@@ -33,7 +34,7 @@ module Pinky
             set = operation.verb == :creates ? "#{kind.ids} \\ DOMAIN #{kind.variable}" : kind.given
             id = Take.new(parameter: parameters.fetch(0), set:, size: kind.aggregate)
             inputs = operation.input.fields.each_with_index.map { |field, at| Actions.take(@scope, name, field, parameters.fetch(at + 1), @operations.hints(operation, field)) }
-            Branch.new(action: name, takes: [id, *inputs])
+            Branch.new(action: name, takes: [id, *inputs], opens: [])
           end
 
           def flow(found)
@@ -112,6 +113,7 @@ module Pinky
             @given = {}
             @lets = []
             @opens = []
+            @inner = []
             @conditions = []
             @answers = {}
             @played = {}
@@ -145,7 +147,7 @@ module Pinky
             all = here.group_by { |at| @parts.fetch(at).part.aggregate_name }.transform_values { |same| same.map { |at| @played.fetch(at).arguments.fetch(1) }.uniq }
             @ids = all.transform_values(&:first)
             @split = all.select { |_, names| names.size > 1 || names.intersect?(@unsure) }.keys
-            Actions::Branch.new(action: @name, takes: created + fields.map { |field| taken(field, here) })
+            Actions::Branch.new(action: @name, takes: created + fields.map { |field| taken(field, here) }, opens: @inner)
           end
 
           private
@@ -173,7 +175,12 @@ module Pinky
             @states[operation.aggregate] = after
           end
 
-          def open(open) = @names.take(open.parameter).tap { |name| @opens << "#{name} \\in #{open.set}" }
+          def open(open) = @names.take(open.parameter).tap { |name| opened(name, open.set, open.size) }
+
+          def opened(name, set, size)
+            @opens << "#{name} \\in #{set}"
+            @inner << Actions::Take.new(parameter: name, set:, size:)
+          end
 
           # What a part takes, as an expression.
           def value(part, name, source)
@@ -217,13 +224,15 @@ module Pinky
           # Any value: the part that takes it judges it. An id can be one that this flow made before.
           def left_open(called, source, wanted)
             name = @names.take(called)
-            set = if wanted.type == Id
-                    kinds = @parts.flat_map { |one| one.part.needs.select { |field| one.takes[field.name] == source }.map(&:kind) }.uniq
-                    made = @new_ids.select { |at, _| at < source.at }.values
-                    "#{@scope.given(kinds.size == 1 ? wanted : wanted.with(kind: nil))}#{" \\cup {#{made.join(", ")}}" if made.any?}"
-                  else @scope.constant("#{@name}_#{called}", wanted, Values::NONE)
-                  end
-            @opens << "#{name} \\in #{set}"
+            if wanted.type == Id
+              kinds = @parts.flat_map { |one| one.part.needs.select { |field| one.takes[field.name] == source }.map(&:kind) }.uniq
+              made = @new_ids.select { |at, _| at < source.at }.values
+              # The ids that the flow made before are among those of their kind already, but for an id of any kind.
+              opened(name, "#{@scope.given(kinds.size == 1 ? wanted : wanted.with(kind: nil))}#{" \\cup {#{made.join(", ")}}" if made.any?}", (wanted.kind if kinds.size == 1))
+            else
+              constant = @scope.constant("#{@name}_#{called}", wanted, Values::NONE)
+              opened(name, constant, constant)
+            end
             name
           end
 

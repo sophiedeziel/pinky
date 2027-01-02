@@ -20,7 +20,10 @@
   amended 2026-12-29 by RFC 0023 (a call that is tried in part) ·
   amended 2026-12-29 by RFC 0024 (when a new order of a flow's parts is breaking) ·
   amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name) ·
-  amended 2026-12-30 by RFC 0029 (`pnk check --no-search`)
+  amended 2026-12-30 by RFC 0029 (`pnk check --no-search`) ·
+  amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name) ·
+  amended 2027-01-01 by RFC 0031 (the gem of `pnk` is called `pnk`) ·
+  amended 2027-01-01 by RFC 0037 (`Pinky::Module` becomes `Pinky::BoundedContext`)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
@@ -354,8 +357,8 @@ With `--ratchet`, it is a verdict: no rule may be dropped or lowered, and nothin
 
 ### The command line
 
-`pnk` comes in its own library, `pinky-cli`. An app adds it for development only, so production loads neither the
-checks nor the solver.
+`pnk` comes in its own library, `pinky-cli`, whose gem is called `pnk` since RFC 0031. An app adds it for development
+only, so production loads neither the checks nor the solver.
 
 | Command | What it does |
 |---|---|
@@ -364,7 +367,7 @@ checks nor the solver.
 | `pnk explain [MODULE]` | Says in plain language what a module does, what it refuses, and how strongly each rule holds. |
 | `pnk diff BASE` | Compares the contract files with those of another commit, and sorts each change into the three kinds. With `--ratchet`, fails when a guarantee goes backwards (RFC 0016). |
 | `pnk console` | Opens a Ruby prompt with the app loaded, on an empty store. |
-| `pnk export tla AGGREGATE` | Writes the first version of a spec, from the code (RFC 0016). |
+| `pnk export tla [AGGREGATE]` | Writes the first version of a spec, from the code (RFC 0016). Without a name, one for each module that has none (RFC 0035). |
 | `pnk spec [MODULE]` | Checks a spec, before or after its code exists (RFC 0016). |
 | `pnk help` | Lists the commands, with exit code 0. Also `pnk -h` and `pnk --help` (RFC 0021). |
 
@@ -414,7 +417,7 @@ All are new, so all are *compatible*.
 - `pinky:` in a call: reserved — call options can come later without clashing with an app's inputs.
 - Answers, `Pinky::Violation`, `Pinky.from_empty`, `:invalid_input`, `:not_found`: new — how an app is called.
 - The contract file: new, its format provisional — what `pnk diff` compares.
-- `pinky-cli`, `pnk` with its five commands, `--json` (its output provisional) and exit codes: new — the command line.
+- `pinky-cli` (the gem `pnk` since RFC 0031), `pnk` with its five commands, `--json` (its output provisional) and exit codes: new — the command line.
 
 ## Rule changes
 
