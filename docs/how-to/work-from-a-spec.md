@@ -132,7 +132,7 @@ commit checked out, from the copy of the commit before, so a change can't edit t
 #!/bin/sh
 # script/side COMMIT, with COMMIT checked out: 0, it implements and may land. 1, it mixes both sides, or fails its checks.
 # 2, a person decides. Run the copy of the commit before: git show COMMIT~1:script/side | sh -s COMMIT
-changed=$(git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md')
+changed=$( { git diff --name-only "$1~1" "$1" -- . ':!contracts/' ':!sig/' ':!*.md'; git diff --name-only "$1~1" "$1" -- 'spec/*.md'; } )
 defining=$(echo "$changed" | grep -E '^(spec/|pinky\.yml$|Gemfile|Rakefile$|bin/|\.github/|script/)')
 if [ -n "$defining" ] && [ "$defining" != "$changed" ]; then echo "$1 mixes both sides: split it into two changes."; exit 1; fi
 if [ -n "$defining" ]; then echo "$1 defines: it waits until a person approves it."; exit 2; fi
@@ -144,6 +144,10 @@ fi
 if git diff "$1~1" "$1" -- test/ | grep -q '^-[^-]'; then echo "$1 implements, and changes or removes lines of tests: it is held for a person."; exit 2; fi
 echo "$1 implements: it lands, since its checks pass and nothing went backwards."
 ```
+
+The line `changed=` leaves out what Pinky writes, and every `.md` file outside `spec/`, such as `README.md` or
+`docs/x.md`. Those are on neither side. Its second `git diff` adds back the `.md` files in `spec/`, at any depth, since
+they are part of the spec: a change to one is defining.
 
 **An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
 see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
@@ -1035,6 +1039,38 @@ current and passed. An app runs it before a release. See [the progress report](.
 > spec, such as a row that was done and is open again. It already fails, for modules without a spec, when a rule is lower
 > or gone, or the search covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both
 > sides. An agent that implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
+
+## Rules about "eventually", and fairness
+
+**A rule about a run is made of claims.** Each claim is about every run, and `P` and `Q` are each about one state:
+
+| Claim | Means |
+|---|---|
+| `<>P` | Eventually `P`. |
+| `[]<>P` | `P` again and again. |
+| `<>[]P` | From some point on, always `P`. |
+| `P ~> Q` | Each time that `P` is true, `Q` is true then or later. |
+| `[][A]_v` | Each step is an `A` step, or leaves `v` as it is. |
+
+Only `/\` and `\A` may stand around the claims. For "one or the other", write `<>(A \/ B)`, and not `<>A \/ <>B`.
+A rule that assumes something, such as `~<>(pass = 1) => <>(pass = 0)`, is exit code 2: it can hold with nothing
+checked.
+
+**A run can stop,** so no "eventually" holds without fairness. Fairness stands in `Spec` alone, and every rule assumes
+it. The action in each `WF_vars(…)` or `SF_vars(…)` is `Next`, `Operations` or `Environment`, or a step joined to one of
+them with `/\`, such as `WF_vars(Settle(id) /\ Next)`. Any other is exit code 2. A step that `Next` doesn't have would
+drop the runs that break a rule.
+
+- **`WF_vars(Next)` doesn't make each operation run.** It says only that some step happens while one is possible. One
+  operation can then run forever, and another never.
+- **Add the weakest fairness that the app really gives,** on the one step that a rule needs: `WF`, and not `SF`.
+  Fairness added for one rule can make another one hold that is broken without it.
+- **Pinky doesn't compare fairness with the code.** A rule about "eventually" stays "design only".
+
+> **Not built yet** ([#445](https://github.com/sophiedeziel/pinky/issues/445)): each result naming the fairness that it
+> holds under, and a `P ~> Q` whose `P` no run reaches counting as checking nothing.
+
+See [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md).
 
 ## The bound on steps, in short
 

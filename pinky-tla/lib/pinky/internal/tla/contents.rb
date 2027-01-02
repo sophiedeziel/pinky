@@ -14,8 +14,8 @@ module Pinky
       # A use comes from what a definition says and from what calls it. Its name counts only where RFC 0016 gives the name: Init,
       # Next, Operations, Environment, Spec, Outside and …_ensures.
       #
-      # Two limits. It doesn't check what the fairness in Spec is about: on a step that Next doesn't have, it can make a false "eventually"
-      # hold. And a variable that is true or false, under a name that is also used as a list of variables, isn't open.
+      # Fairness stands in Spec alone, about a step of Next, and a rule about a run is made of claims (RFC 0030): anything else raises
+      # NoAnswer. One limit: a variable that is true or false, under a name that is also used as a list of variables, isn't open.
       #
       # It reads the spec alone, and not the code. It says nothing of the variables, what the ASSUMEs say and the sets that a branch takes
       # its values from: what is wrong there is no answer, and never an open item (#186).
