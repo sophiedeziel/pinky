@@ -46,7 +46,9 @@ module Pinky
           def problems(export, reader, listed)
             copied, problems = @beside.read([@name], { @name => export.tla }) do |path|
               connection = Connection.new(reader.read(path), @modules, listed, reader:)
-              [connection.copied(File.dirname(path)), connection.problems(File.dirname(path))]
+              # escape: Steep takes a pair for an Array of either.
+              found = [connection.copied(File.dirname(path)), connection.problems(File.dirname(path))] #: [Array[[String, Integer, String, String]], Array[Connection::problem]]
+              found
             end.fetch(@name)
           rescue NoAnswer => e
             said = e.message.split("\nNext: ").first.to_s.lines(chomp: true).map { |line| "  #{line}" }.join("\n")

@@ -363,17 +363,14 @@ class SliceTest < Minitest::Test
   end
 
   # tickoff's People and Projects.
+  # Two modules that use each other are refused (RFC 0036), so no slice is made. Its twin is the next test.
   def test_two_modules_that_use_each_other
-    (people, person, use_person), (projects, project, use_project) = one_each(:Person, :Project)
-    signs_up = @app.flow(people, :SignUp, use_person, use_project)
-    creates = @app.flow(projects, :Create, use_project, use_person)
+    (people, person, use_person), (projects, _, use_project) = one_each(:Person, :Project)
+    @app.flow(people, :SignUp, use_person, use_project)
+    @app.flow(projects, :Create, use_project, use_person)
 
-    of_person = @app.slice(person)
-    of_project = @app.slice(project)
-    assert_equal({ creates => false, signs_up => true }, of_person.flows.to_h { |flow| [flow.flow, flow.own] })
-    assert_equal({ creates => true, signs_up => false }, of_project.flows.to_h { |flow| [flow.flow, flow.own] })
-    assert_equal [{ project => true }, { person => true }], [of_person, of_project].map { |slice| outside(slice) }
-    assert_equal [[person], [project]], [of_person, of_project].map(&:aggregates)
+    error = assert_raises(ArgumentError) { @app.slice(person) }
+    assert_match(/\A\S+::Persons and \S+::Projects use each other: /, error.message)
   end
 
   def test_only_one_of_two_modules_uses_the_other

@@ -28,21 +28,23 @@ class ConformanceRoundTripTest < Minitest::Test
   end
 
   # Each row of every comparison, as its status and reasons, by the part of conformance and the name. `edits` are planted in the export.
+  # Each spec is in a folder of its own: Crossings.tla, exported before Passes.tla, has its own copy of passes, which is refused beside
+  # Passes.tla (RFC 0036, rule 7).
   def rows(edits = {})
     java = real_java
     reader = TLA::Reader.new(java, sany: TLA::SANY.new(java, tools: tools(java)))
     [[Crossings, :Sailing], [Passes, :Pass]].each do |home, name|
-      export = TLA::Export.of(home.const_get(name), modules, folder: @folder, specs: ["spec"])
+      export = TLA::Export.of(home.const_get(name), modules, folder: @folder, specs: ["spec/#{home}"])
       tla = edits.fetch(export.name, {}).reduce(export.tla) { |text, (right, wrong)| text.sub(right) { wrong }.tap { |changed| refute_equal text, changed, right } }
-      write("spec/#{export.name}.tla", tla)
-      write("spec/#{export.name}.cfg", export.cfg)
+      write("spec/#{export.name}/#{export.name}.tla", tla)
+      write("spec/#{export.name}/#{export.name}.cfg", export.cfg)
     end
     %w[Crossings Passes].to_h do |name|
-      spec = reader.read(path("spec/#{name}.tla"))
-      declared = Conformance::Declared.of(spec, modules, folder: path("spec"), reader:).rows.map { |row| ["Declared #{row.name}", [row.status, [row.reason]]] }
+      spec = reader.read(path("spec/#{name}/#{name}.tla"))
+      declared = Conformance::Declared.of(spec, modules, folder: path("spec/#{name}"), reader:).rows.map { |row| ["Declared #{row.name}", [row.status, [row.reason]]] }
       compared = Pinky::Internal::Prover::Solver.open do |solver|
         [Conformance::Calls, Conformance::Parts, Conformance::Promises].flat_map do |one|
-          one.of(spec, modules, folder: path("spec"), solver:, reader:, tries:).map { |row| ["#{one.name.split("::").last} #{row.name}", [row.status, row.reasons]] }
+          one.of(spec, modules, folder: path("spec/#{name}"), solver:, reader:, tries:).map { |row| ["#{one.name.split("::").last} #{row.name}", [row.status, row.reasons]] }
         end
       end
       [name, (declared + compared).to_h]
