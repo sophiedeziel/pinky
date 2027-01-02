@@ -77,6 +77,8 @@ All of it is for v0.1.0, built in #530.
 - Pinky's own check asks the example apps' proof text again with a second solver, cvc5: #531.
 - A proof that a checker outside Z3 checks, or an RFC that says none is worth it yet: #532. Today only Z3 checks its
   own log, and it writes none for many questions (Alternatives, 4).
+- `pnk check` skips the proof when nothing it depends on has changed, from a cache of its own and never from the
+  committed proof text: #569 (see "Proving again when nothing changed").
 
 ## Design
 
@@ -315,6 +317,52 @@ questions took 7 ms each on average in the shop (3,059 questions in 21.7 s), on 
 - **The comments name lines of the app's code,** so moving a guard changes the file too.
 - **It is more to commit and to review.** A reviewer may skip the `.smt2` file and read the `.md`.
 
+### Proving again when nothing changed
+
+Sophie asked on the pull request: "When nothing have changed and the proof is commited, can this make the checks faster?
+No need to prove again if it's already proven and nothing changed". **Not from the proof text, and not in v0.1.0.** A check
+could skip the proof safely, from a cache of its own, with a fingerprint of everything that the proof depends on. That is
+follow up #569.
+
+**What the proof takes, and what a skip would save.** `pnk check` on copies of the four apps, with each app's own
+`pinky.yml`, on the Pinky they use (`f11011c`), on a machine whose load was about 45. The search and the proof are the sums
+of the cost lines that `pnk check` prints. The rest of each check is loading the app and the checks for a rule that
+checks nothing.
+
+| App | Whole check | Search | Proof |
+|---|---|---|---|
+| a social network | 237 s | 145.1 s | 38.5 s |
+| a to-do app | 210 s | 141.6 s | 48.4 s |
+| a shop | 599 s | 34.9 s | 444.6 s |
+| a print farm, one module | 6 s | 1.5 s | 3.2 s |
+
+So skipping the proof would save about a fifth of the first two checks, and three quarters of the shop's. With the same
+fingerprint, the search would give the same answer too, so the whole check could be skipped. But then nothing at all has
+changed, which is rare while someone works.
+
+**What the fingerprint must cover, or a skip would be a false pass:**
+
+| What | Why it counts |
+|---|---|
+| Every file of the app that Ruby loaded, not only the module's own | In the shop, `Sales` reads `Limits::MAX_PRICE_CENTS` from `app/limits.rb`. In the social network, a flow of `Posts` has parts of `Accounts`. A change there changes the proof of a module whose files didn't change. |
+| `Gemfile.lock` | The app's code may call a gem. |
+| Ruby's exact version and platform | The prover follows Ruby's own methods, such as `String#strip`. |
+| Pinky's exact build, its Git revision | A new prover gives other questions and other levels. Without a revision, nothing is reused, as for the saved result of `pnk spec` (RFC 0016). |
+| Z3's version | Another version may answer `unknown` where this one answered `unsat`. |
+| `pinky.yml` | The bounds of the search, and what the app accepts. |
+
+A file that the code reads while it runs isn't on the list, since the proof already gives no answer for such code. Neither
+is the environment, since the proof already trusts that the code reads none of it (RFC 0007).
+
+**Why not the committed proof text.** A file in the repository can be edited. An agent that writes a fingerprint that
+matches the current files would get a pass with no proof. So a skip can come only from a cache that `pnk check` wrote
+itself on this machine, and `--strict`, `--ratchet` and Pinky's own check never skip. The contract file and the ratchet
+don't change this. The contract records the level and the values of constants, and the ratchet compares two contracts.
+Neither says that the code is the code that was proved.
+
+**Proving again only the modules that changed** would help every day, but it needs a list of what each module uses:
+files, constants, flows and gems. Pinky doesn't keep one yet.
+
 ## Contract changes
 
 - `pnk check`: writes `proofs/<module>.smt2` and `proofs/<module>.md` when it passes, and says so — compatible: new
@@ -393,9 +441,17 @@ folder in `.gitignore`, and loses only the diff in its pull requests.
 
 - **Commit `proofs/`, or not?** This RFC says commit it, for the diff. In the shop it is 2.19 MB of questions and
   717 KB of reasons in the trial, less once grouped. An app that finds it too much can ignore the folder in
-  `.gitignore`, and nothing else changes.
+  `.gitignore`, and nothing else changes. A faster check is no reason to commit it: a skip never reads the committed
+  files ("Proving again when nothing changed").
 
 ## Discussion
+
+### Sophie, on the pull request
+
+- **"When nothing have changed and the proof is commited, can this make the checks faster?"** Answered in "Proving again
+  when nothing changed": yes, from a cache of the check's own, with a fingerprint of everything that the proof depends
+  on, but never from the committed files, which anyone can edit. The proof is a fifth of two apps' checks and three
+  quarters of the shop's. It is follow up #569, after v0.1.0.
 
 ### First round
 
