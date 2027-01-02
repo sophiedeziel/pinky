@@ -51,11 +51,13 @@ class ExportOpenValuesTest < Minitest::Test
   def test_a_flow_with_parts_of_another_module_only
     real_java
     renew = { "exposes :sell, :ride" => "exposes :sell, :ride, :renew", "  class Sell < Pinky::Flow" => "  class Renew < Pinky::Flow\n    part Passes::UseRide\n  end\n  class Sell < Pinky::Flow" }
-    alone = desk(renew)
+    # No spec has Desk::Renew whole, so Pinky can't connect Desk to Passes.tla, and writes no file (RFC 0036, rule 6).
+    error = assert_raises(TLA::NoAnswer) { desk(renew) }
 
-    assert_empty alone.uses
-    assert_match(%r{\ANOT CONNECTED to spec/Passes\.tla: Desk::Renew changes records that this spec has, and touches nothing of its own module}, alone.notes.first)
-    assert_nil check(alone, steps: 3)
+    assert_equal "Desk can't be connected to spec/Passes.tla: Desk::Renew changes records that this spec has, and touches nothing of its own module, so no spec " \
+                 "has it whole. Pinky can't work that out yet (#186), so it wrote no file.\n" \
+                 "Next: give that flow a part of its own module, or move it into a module that it has a part of. Then run this again.", error.message
+    refute_path_exists path("spec/Desk.tla")
     assert_equal ["spec/Passes.tla"], desk({ **renew, "    part Passes::UseRide\n  end\n  class Sell" => "    part CloseTill\n    part Passes::UseRide\n  end\n  class Sell" }).uses
   end
 end
