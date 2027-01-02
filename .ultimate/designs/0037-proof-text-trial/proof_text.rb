@@ -73,8 +73,12 @@ steps.group_by { |r, _| r["operation"].split("::").first }.each do |mod, list|
         labels = asserts.each_index.map { |k| label(app, q["where"][k], asserts[k], k == asserts.size - 1) }
         key = q["smt"]
         unless numbers[key]
-          kept = asserts.dup
-          asserts.each { |a| kept.delete(a) if unsat?(kept - [a], decls) }
+          # Z3's own core first, then one line at a time out of it, so that what is left is needed.
+          named = asserts.each_with_index.map { |a, k| "(assert (! #{a.delete_prefix("(assert ").delete_suffix(")")} :named a#{k}))" }
+          o, = Open3.capture2e("z3", "-in", stdin_data: (["(set-option :produce-unsat-cores true)"] + decls + named + ["(check-sat)", "(get-unsat-core)"]).join("\n"))
+          core = o.lines.drop(1).join.scan(/a(\d+)/).flatten.map(&:to_i)
+          kept = core.empty? ? asserts.dup : core.sort.map { asserts[_1] }
+          kept.dup.each { |a| kept.delete(a) if unsat?(kept - [a], decls) }
           numbers[key] = [numbers.size + 1, asserts.each_index.select { kept.include?(asserts[_1]) }]
           smt << "" << "(reset)" << "(echo \"#{numbers[key][0]}. #{name} keeps \"\"#{rule}\"\":\")" << "(set-logic ALL)"
           body.each do |line|
