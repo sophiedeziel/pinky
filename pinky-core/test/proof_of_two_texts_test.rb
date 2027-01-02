@@ -11,7 +11,7 @@ class ProofOfTwoTextsTest < Minitest::Test
   # A letter with a sender and a receiver, who are never the same person.
   def self.post(send: proc { |i| i.from != i.to }, forward: proc { |letter, i| i.to != letter.from }, moved: proc { |_letter, i| i.to }, rule: proc { |letter| letter.from != letter.to })
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :send_letter, :forward
       sent = const_set(:Sent, Class.new(Pinky::Event) { field :from, String; field :to, String })
       forwarded = const_set(:Forwarded, Class.new(Pinky::Event) { field :to, String })
@@ -111,7 +111,7 @@ class ProofOfTwoTextsTest < Minitest::Test
   def self.chain(guard)
     names = %i[first second third fourth last]
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :link
       linked = const_set(:Linked, Class.new(Pinky::Event) { names.each { |name| field name, String } })
       chain = const_set(:Chain, Class.new(Pinky::Aggregate) {

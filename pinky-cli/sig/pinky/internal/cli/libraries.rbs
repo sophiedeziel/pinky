@@ -31,19 +31,19 @@ module Pinky
           def places: () -> Hash[Symbol, String]
         end
 
-        self.@newest: Hash[::Module, Integer]
-        self.@mine: Hash[::Module, UnboundMethod]
+        self.@newest: Hash[Module, Integer]
+        self.@mine: Hash[Module, UnboundMethod]
         self.@wrapping: bool
 
-        def self.wrap: (::Module owner) -> void
-        def self.newest?: (::Module owner, Integer number) -> bool
+        def self.wrap: (Module owner) -> void
+        def self.newest?: (Module owner, Integer number) -> bool
 
         # BasicObject's hook, which Ruby's signatures leave out.
         interface _SingletonMethodAdded
           def singleton_method_added: (Symbol name) -> void
         end
 
-        module Rewrap : ::Module, _SingletonMethodAdded
+        module Rewrap : Module, _SingletonMethodAdded
           private
 
           def method_added: (Symbol name) -> void

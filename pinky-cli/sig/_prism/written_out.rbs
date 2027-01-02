@@ -8,14 +8,14 @@ module Pinky
 
         private
 
-        def assigned: (::Module home, Symbol name) -> Prism::ConstantWriteNode?
+        def assigned: (Module home, Symbol name) -> Prism::ConstantWriteNode?
         def lines: (String file) -> Array[Prism::ConstantWriteNode]
         def bodies: (Prism::Node? statements) -> Array[Prism::Node]
-        def read: (Prism::Node node, ::Module home) -> said
+        def read: (Prism::Node node, Module home) -> said
         def joined: (Array[Prism::Node] parts) -> said
-        def alone: (Prism::Node? body, ::Module home) -> said
-        def all: (Array[Prism::Node] nodes, ::Module home) -> said
-        def call: (Prism::CallNode node, ::Module home) -> said
+        def alone: (Prism::Node? body, Module home) -> said
+        def all: (Array[Prism::Node] nodes, Module home) -> said
+        def call: (Prism::CallNode node, Module home) -> said
       end
     end
   end

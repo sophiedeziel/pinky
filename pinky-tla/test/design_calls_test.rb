@@ -329,7 +329,7 @@ class DesignCallsTest < Minitest::Test
 
   SHOP = <<~RUBY
     module Payments
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :authorize
       exposes :capture, to: :flows
       class Authorized < Pinky::Event; end
@@ -355,7 +355,7 @@ class DesignCallsTest < Minitest::Test
       end
     end
     module Sales
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :pay
       class Pay < Pinky::Flow
         part Payments::Capture

@@ -39,9 +39,9 @@ module Pinky
         def integer?: () -> bool
         def coerce: (Object other) -> [SymbolicInteger, SymbolicInteger]
         def class: () -> singleton(Integer)
-        def is_a?: (::Module `type`) -> bool
+        def is_a?: (Module `type`) -> bool
         alias kind_of? is_a?
-        def instance_of?: (::Module `type`) -> bool
+        def instance_of?: (Module `type`) -> bool
         def respond_to?: (interned name, ?bool include_all) -> bool
         def to_s: (*Integer) -> String
         def inspect: () -> String

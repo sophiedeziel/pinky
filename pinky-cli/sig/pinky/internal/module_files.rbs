@@ -28,7 +28,7 @@ module Pinky
       def read: (String path) -> String
       def there?: (String path) -> bool
       def plain?: (String path) -> bool
-      def check_names: (Array[Pinky::Module] modules) -> void
+      def check_names: (Array[Pinky::BoundedContext] modules) -> void
       def check_folders: (Array[String] paths) -> void
       def update: (Hash[String, String] texts, ?removed: Array[String]) -> Written
 

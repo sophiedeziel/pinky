@@ -94,7 +94,7 @@ class SendTest < Minitest::Test
 
   def app(how, long)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
 
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :text, String })

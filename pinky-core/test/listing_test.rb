@@ -10,7 +10,7 @@ class ListingTest < Minitest::Test
   include Misdeclared
 
   module Crossings
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :schedule, :board, :sailings_with_room, :all_sailings, :while_boarding
 
     class SailingScheduled < Pinky::Event

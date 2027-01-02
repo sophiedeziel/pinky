@@ -7,7 +7,7 @@ module Pinky
 
           @spec: Spec
           @root: Spec::Unit
-          @modules: Array[::Module & Pinky::Module]
+          @modules: Array[Module & Pinky::BoundedContext]
           @asked: Array[Connection::Calls::Asked]
           @solver: Prover::Solver
           @tries: Tries?
@@ -16,8 +16,8 @@ module Pinky
           @links: Hash[singleton(Operation), Slice::Link]
           @halves: Array[Connection::Calls::Named]
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries, ?Array[Connection::Calls::Named] halves) -> void
+          def self.of: (Spec spec, Array[Module & Pinky::BoundedContext] modules, folder: String, solver: Prover::Solver, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, Array[Connection::Calls::Asked] asked, Prover::Solver solver, Tries? tries, ?Array[Connection::Calls::Named] halves) -> void
           def rows: () -> Array[Calls::Row]
 
           private

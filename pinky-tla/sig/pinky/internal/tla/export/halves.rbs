@@ -36,7 +36,7 @@ module Pinky
 
           @spec: Spec
           @root: Spec::Unit
-          @modules: Array[::Module & Pinky::Module]
+          @modules: Array[Module & Pinky::BoundedContext]
           @reader: Reader
           @folder: String
           @scope: There
@@ -46,7 +46,7 @@ module Pinky
           @named: Hash[String, Spec::Definition]
           @operations: Parts
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Reader reader, String folder) -> void
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, Reader reader, String folder) -> void
           def problems: (Array[Connection::Calls::Branch] branches) -> Hash[Connection::Calls::Named, [Integer, String]]
 
           private

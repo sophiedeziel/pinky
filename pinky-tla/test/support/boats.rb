@@ -2,7 +2,7 @@
 
 # What the actions of support/specs/Values.tla are compared with.
 module Boats
-  extend Pinky::Module
+  extend Pinky::BoundedContext
 
   class Sailed < Pinky::Event
     field :capacity, Integer
