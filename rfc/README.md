@@ -41,4 +41,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0035](0035-export-every-module.md) | Export the spec of every module at once | accepted |
 | [0036](0036-no-circles-between-modules.md) | Pinky refuses modules that use each other | accepted |
 | [0037](0037-pinky-bounded-context.md) | `Pinky::Module` becomes `Pinky::BoundedContext` | accepted |
-| [0038](0038-proof-text.md) | The text of each proof, to read and to run again | discussion |
+| [0038](0038-proof-text.md) | The text of each proof, to read and to run again | accepted |
