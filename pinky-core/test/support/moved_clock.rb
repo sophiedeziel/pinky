@@ -4,49 +4,95 @@ require "tempfile"
 require "pinky/internal/clock"
 
 # A clock for Pinky's time limits that moves only when a test says so (Pinky::Internal::Clock.use), so that no test waits
-# for a real limit (#526). How far it moved is kept in a file: a child process that moves it (Prover::TimeLimit) moves it
-# for its parent too.
+# for a real limit (#526). A child process (Prover::TimeLimit) that moves it writes how far in a file, so that its parent
+# sees it too. This process keeps its own moves in memory: a Mutex or a file in a walk of the prover would change the walk.
 class MovedClock
-  # In seconds: how often a wait looks whether the clock moved, or an answer came. It waits for that, never for a time.
+  # In seconds: how often a wait for a child process looks whether the child moved the clock, or answered. It waits for
+  # that, never for a time.
   LOOK = 0.001
 
   def initialize
     @file = Tempfile.new("moved-clock")
+    @pid = Process.pid
+    @here = 0.0
     @sleeps = 0
     @lock = Mutex.new
+    @moved = ConditionVariable.new
     @slept = ConditionVariable.new
   end
 
   # Uses the clock for the block.
   def self.use(&) = new.then { |clock| Pinky::Internal::Clock.use(clock) { yield clock } }
 
-  def now = File.binread(@file.path).unpack("E*").sum(0.0)
-  def move(seconds) = File.open(@file.path, "ab") { |file| file.write([seconds].pack("E")) }
+  # What this process moved, before any fork too, and what its child processes moved.
+  def now = @lock.synchronize { @here + moved_there }
+
+  def move(seconds)
+    @lock.synchronize do
+      if Process.pid == @pid
+        @here += seconds
+      else
+        File.open(@file.path, "ab") { |file| file.write([seconds].pack("E")) }
+      end
+      @moved.broadcast
+    end
+  end
 
   # Moves the clock, and waits until a clock's thread in this process starts its next wait: it has looked at the time.
   def move_and_wait(seconds)
     @lock.synchronize do
       waits = @sleeps
-      move(seconds)
+      @here += seconds
+      @moved.broadcast
       @slept.wait(@lock) until @sleeps > waits
     end
   end
 
-  # The end of the wait is read with the lock held, so a move by `move_and_wait` comes after it.
+  # It waits for a move in this process, which wakes it, and never looks again before one: code in a loop in another thread
+  # keeps Ruby's lock for a tenth of a second at each turn.
   def sleep(seconds)
-    until_then = @lock.synchronize do
+    @lock.synchronize do
       @sleeps += 1
       @slept.broadcast
-      now + seconds
+      until_then = @here + moved_there + seconds
+      @moved.wait(@lock) while @here + moved_there < until_then
     end
-    Kernel.sleep(LOOK) while now < until_then
   end
 
+  # A child process's answer, or nil once the clock passed `seconds`, as the child may move it.
   def wait_readable(io, seconds)
     until_then = now + seconds
     loop do
       return io if io.wait_readable(LOOK)
       return if now >= until_then
     end
+  end
+
+  private
+
+  def moved_there = File.binread(@file.path).unpack("E*").sum(0.0)
+end
+
+# For a test class whose every test runs on a moved clock, `@time`.
+module OnAMovedClock
+  # In seconds: more than any of Pinky's limits.
+  DAY = 86_400
+
+  def run = MovedClock.use { |time| (@time = time).then { super() } }
+
+  # Code that takes this many seconds: it moves the clock. Only in a child process, where Pinky runs the app's code on a
+  # time limit (Prover::TimeLimit). A walk of the prover in this process has limits of its own, which only a wait that
+  # lasts for seconds reaches, so there it takes no time.
+  def taking(seconds)
+    time = @time
+    tests = Process.pid
+    -> { time.move(seconds) unless Process.pid == tests }
+  end
+
+  # Code that runs past every limit of Pinky's: in a child process, it moves the clock by a day, and then waits until it is
+  # stopped. In a walk of this process, it makes the same call as a real wait of a second, and goes on at once.
+  def late(seconds = DAY)
+    moved = taking(seconds)
+    -> { moved.call ? sleep : sleep(0) }
   end
 end

@@ -235,10 +235,11 @@ module Pinky
         private_class_method :hooks_on, :without_coverage
 
         # Runs the code of one walk.
+        # Its time is set before the walk, so that the clock never reads the time of the walk before it.
         def over(walk)
-          @walk = walk
           @deadline = now + LONGEST_WAIT
           @late_at = now + WALK_SECONDS
+          @walk = walk
           @calls_since = 0
           @stopped = false
           @raising_at = nil
@@ -266,13 +267,13 @@ module Pinky
         def stop_late(limit)
           loop do
             walk = @walk
-            next sleep(WALK_SECONDS) unless walk
+            next Clock.sleep(WALK_SECONDS) unless walk
 
             left = @late_at - now
-            next sleep(left) if left.positive?
+            next Clock.sleep(left) if left.positive?
             next unless limit.stop_walk { walk.out_of_time(WALK_SECONDS) if @walk.equal?(walk) }
 
-            sleep TimeLimit::GRACE
+            Clock.sleep(TimeLimit::GRACE)
             limit.held_off if @walk.equal?(walk)
           end
         end
@@ -368,7 +369,7 @@ module Pinky
           walk.stop("it waited for more than #{LONGEST_WAIT} seconds, maybe for a thread that ended", next_step: PURE, unsteady: true)
         end
 
-        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        def now = Clock.now
 
         # Ruby doesn't say what another thread was given, so one that has nothing to do with the walk counts too: a proof may be
         # missed, and never wrong. The walk only takes note, since stopping would end that thread, and leave the code waiting
