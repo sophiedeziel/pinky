@@ -152,7 +152,7 @@ module Pinky
             return "#{instance.of} is given something else than sets of ids for #{OTHERS}: write #{OTHERS} <- #{listed(rest)}" unless given
             return if given.sort == rest.sort
 
-            "#{instance.of} is given #{listed(given)} for #{OTHERS}, and the ids that it has no name for are #{listed(rest)}"
+            "#{instance.of} is given #{listed(given)} for #{OTHERS}, and the ids that it has no name for are #{listed(rest)}: write #{OTHERS} <- #{listed(rest)}"
           end
 
           def union(value)
