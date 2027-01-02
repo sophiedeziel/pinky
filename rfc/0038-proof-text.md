@@ -237,7 +237,7 @@ sequenceDiagram
      |---|---|
      | the state has a value that no field allows | `Induction#step`, `induction.rb:73` (`Unknowns#allowed?`, `unknowns.rb:288`) |
      | the status guard refuses the call | `induction.rb:80`, and `Transition#judge`, `transition.rb:63` |
-     | the state breaks a rule that the proof assumes (its sentence) | `induction.rb:81` (`Assumed#allow?`, `assumed.rb:13`) |
+     | the state breaks a rule that the proof assumes (its sentence) | `induction.rb:81` (`Assumed#allow?`, `assumed.rb:14`) |
      | the input has a value that no input field allows | `induction.rb:84` |
      | the guard refuses the call (its sentence) | `transition.rb:67` |
      | the machine stops the call, which breaks only the machine's rule | `transition.rb:140`, then `induction.rb:87` |
