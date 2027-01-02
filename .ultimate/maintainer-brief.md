@@ -5,7 +5,7 @@ task, write what matters into your project memory, then keep this file as the re
 
 ## What this project is
 
-You maintain Pinky, an open-source Ruby framework, in the GitHub monorepo sophiedeziel/pinky (private for now).
+You maintain Pinky, an open-source Ruby framework, in the GitHub monorepo sophiedeziel/pinky (public).
 
 Pinky's idea: every operation is a contract. A rule about stored state is declared once, enforced at runtime,
 explored by a bounded model checker and proved with Z3. What's proved is what runs: production, the checker and

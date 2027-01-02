@@ -1,11 +1,11 @@
 # RFC 0029: A faster check while you work, without the search
 
-- **Status:** draft
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#385
 - **Amends:** RFC 0008 (the options of `pnk check`, and what exit code 0 means)
-- **History:** draft 2026-12-30 · discussion 2026-12-30
+- **History:** draft 2026-12-30 · discussion 2026-12-30 · accepted 2026-12-31 (merged as PR #385)
 
 ## Summary
 
