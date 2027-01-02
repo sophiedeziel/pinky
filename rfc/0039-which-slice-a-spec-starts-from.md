@@ -3,7 +3,7 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#PR_NUMBER
+- **Pull request:** sophiedeziel/pinky#582
 - **Amends:** RFC 0035 (rule 2: the aggregate that a module's spec starts from)
 - **History:** draft 2027-01-02 · discussion 2027-01-02
 
