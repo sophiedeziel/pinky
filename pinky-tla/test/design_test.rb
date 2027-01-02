@@ -92,7 +92,7 @@ class DesignTest < Minitest::Test
     assert_equal 0, result.exit_code
     assert_match(/\A#{Regexp.escape(path("spec/Ferry.tla"))}: no rule is broken, and every action ran, within 4 steps\. TLC saw \d+ states\.\z/, result.lines.join("\n"))
     assert_equal "commit #{path("spec/Ferry.result.json")} with the spec.", result.next_step
-    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "never_refused" => [], "untried" => [], "steps" => 4,
+    assert_equal({ "format" => 1, "spec" => "Ferry", "exit_code" => 0, "broken" => [], "never_ran" => [], "never_refused" => [], "untried" => [], "checked_nothing" => [], "fairness" => {}, "steps" => 4,
                    "pinky" => "1111111111111111111111111111111111111111" },
                  saved(result).except("states", "files"))
     assert_equal %w[Ferry.cfg Ferry.tla FerryRequirements.tla], saved(result)["files"].keys
@@ -198,7 +198,8 @@ class DesignTest < Minitest::Test
 
     fair = check(ferry(required: DEPARTS, config: CONFIG.sub("INIT Init\nNEXT Next\n", "SPECIFICATION Spec\n"), with: listed, more: "Spec == Init /\\ [][Next]_sailing /\\ WF_sailing(Next)\n"))
     assert_equal 0, fair.exit_code, fair.lines.join("\n")
-    assert_match(/, and every state for Departs\.\z/, fair.lines.join)
+    assert_equal [", and every state for Departs.", "Departs holds, under WF_sailing(Next). Pinky hasn't checked that fairness against the app."],
+                 [fair.lines.first[/, and every state for Departs\.\z/], fair.lines.last]
   end
 
   # A payment waits at most five times, and then nothing can settle it. With a bound of five steps, TLC finds no run that is stuck, since

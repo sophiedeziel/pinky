@@ -74,6 +74,20 @@ class ProgressTest < Minitest::Test
     refute found.complete?
   end
 
+  # RFC 0030: a rule about a run holds in the design under the fairness of Spec, which Pinky doesn't compare with the code. Its row says
+  # so once pnk spec passed. A rule that the saved result has no fairness for, as Later above, keeps its reasons.
+  def test_a_design_only_rule_about_a_run_names_its_fairness
+    run = Conformance::Rules::ABOUT_A_RUN
+    saved = PASS.with(fairness: { "Settles" => ["WF_vars(Settle /\\ Next)"], "Ticks" => [], "Marked" => ["WF_vars(Next)"] })
+    found = progress(promises: [rule("Settles", :design_only, reasons: [run]), rule("Ticks", :design_only, reasons: [run]),
+                                rule("Marked", :design_only, reasons: ["NotCompared: a reason (Crossings.tla:3)", run]), rule("Unsaved", :design_only, reasons: [run])], saved:)
+    notes = found.items.to_h { |item| [item.name, item.notes] }
+    assert_equal({ "Settles" => ["holds in the design, under WF_vars(Settle /\\ Next), not checked against the app"],
+                   "Ticks" => ["holds in the design, with no fairness, not checked against the app"],
+                   "Marked" => ["holds in the design, under WF_vars(Next), not checked against the app", "NotCompared: a reason (Crossings.tla:3)"],
+                   "Unsaved" => [run] }, notes)
+  end
+
   # A row of Declared joins the row of the same action, and the worse status wins. What is outside the spec isn't counted, and --strict
   # needs it gone.
   def test_declared_rows_join_and_what_is_outside_fails_strict

@@ -59,6 +59,13 @@ class FairnessTest < Minitest::Test
     TWINS.each { |name| assert_equal [:spec], contents(spec: name, rules: name == "Spec_named" ? ["Fair"] : []).items.find { |one| one.name == "Spec" }.uses, name }
   end
 
+  # RFC 0030: a result names each fairness that Spec assumes, with the \A right around it, also through a definition.
+  def test_the_fairness_of_spec_is_each_wf_and_sf_with_its_forall
+    listed = ->(spec, rules = []) { contents(spec:, rules:).fairness.map { |one| [one.form, one.line] } }
+    assert_equal [[:weak_fairness, line("Spec_one_next")], [:all, line("Spec_one_next")]], listed.("Spec_one_next")
+    assert_equal [[:weak_fairness, line("Fair")]], listed.("Spec_named", ["Fair"])
+  end
+
   def test_fairness_outside_spec_is_no_answer
     assert_equal "Fares.tla:#{line("Unused")}: Unused has fairness outside Spec, and fairness stands in Spec only.\n" \
                  "Next: move it to Spec, only if the app gives that step its turn, on the one step that a rule needs, with /\\ Next. Every rule assumes it there.",
