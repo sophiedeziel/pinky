@@ -89,7 +89,7 @@ module Pinky
           case value
           when Hash then value.to_h { |name, held| [name.to_sym, plain(held)] }
           when Array then value.map { |held| plain(held) }
-          when Symbol, ::Module then plain(value.to_s)
+          when Symbol, Module then plain(value.to_s)
           when String then Check.short(Value.utf8?(value) ? Value.plain(value).encode(Encoding::UTF_8) : value.dup.force_encoding(Encoding::UTF_8).scrub)
           when Integer, Float, true, false, nil then value
           else raise ArgumentError, "a document holds plain values only, got #{value.class}"

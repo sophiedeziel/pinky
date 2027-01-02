@@ -13,7 +13,7 @@ module Pinky
       attr_reader links: Hash[singleton(Pinky::Operation), Link]
 
       def self.new: (aggregate: kind, aggregates: Array[kind], operations: Array[Operation], flows: Array[Flow], outside: Array[Outside], links: Hash[singleton(Pinky::Operation), Link]) -> instance
-      def self.of: (kind aggregate, Array[::Module & Pinky::Module] modules) -> Slice
+      def self.of: (kind aggregate, Array[Module & Pinky::BoundedContext] modules) -> Slice
       def holds?: (kind kind) -> bool
       def whole?: (Flow flow) -> bool
       def rules: () -> Hash[declaring, Array[Rule | Machine]]
@@ -71,18 +71,18 @@ module Pinky
 
       class Finder
         @links: Hash[singleton(Pinky::Operation), Link]?
-        @modules: Array[::Module & Pinky::Module]
+        @modules: Array[Module & Pinky::BoundedContext]
         @operations: Array[singleton(Pinky::Operation)]
         @flows: Array[singleton(Pinky::Flow)]
         @callable: Array[singleton(Pinky::Operation) | singleton(Pinky::Flow) | singleton(Listing)]
 
-        def initialize: (Array[::Module & Pinky::Module] modules) -> void
+        def initialize: (Array[Module & Pinky::BoundedContext] modules) -> void
         def slice: (kind aggregate) -> Slice
 
         private
 
-        def grow: (Array[kind] inside, ::Module home) -> Array[kind]
-        def concerning: (Array[kind] inside, ::Module home) -> Array[singleton(Pinky::Flow)]
+        def grow: (Array[kind] inside, Module home) -> Array[kind]
+        def concerning: (Array[kind] inside, Module home) -> Array[singleton(Pinky::Flow)]
         def writes?: (singleton(Pinky::Operation) operation, Array[kind] kinds) -> bool
         def touched: (Array[singleton(Pinky::Flow)] flows) -> Array[kind]
         def operations: (Array[kind] inside) -> Array[Operation]
@@ -92,7 +92,7 @@ module Pinky
         def answer: (Internal::Part part, Symbol name) -> Symbol?
         def defined: [T < ::Class] (T base) -> Array[T]
         def check_parts: (singleton(Pinky::Flow) flow) -> void
-        def home_of: (::Module kind) -> ::Module
+        def home_of: (Module kind) -> Module
         def sorted: (Array[kind] kinds) -> Array[kind]
       end
     end

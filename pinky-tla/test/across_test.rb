@@ -16,7 +16,7 @@ class AcrossTest < Minitest::Test
   RECORDED = "#{SPECS}/Crossings.xml.gz"
   APP = <<~RUBY
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :sell, :refund
       exposes :board, :issue, :see_ticket, :land, :tear, to: :flows
       class Scheduled < Pinky::Event; field :capacity, Integer; end

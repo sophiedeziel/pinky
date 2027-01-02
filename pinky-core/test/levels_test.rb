@@ -117,7 +117,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Pairs
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :open_two
 
     class Opened < Pinky::Event; end
@@ -237,7 +237,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Doors
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build
 
     class Built < Pinky::Event; end
@@ -356,7 +356,7 @@ class LevelsTest < Minitest::Test
     def self.with(again: nil, &rules)
       @count = (@count || 0) + 1
       LevelsTest.const_set(:"Boxes#{@count}", Module.new do
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :open_two, *(:open_again if again)
         opened = const_set(:Opened, Class.new(Pinky::Event) { field :items, Integer })
         box = const_set(:Box, Class.new(Pinky::Aggregate) {
@@ -384,7 +384,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Painted
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build, :paint
 
     class Built < Pinky::Event; end
@@ -439,7 +439,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Through
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build_and_close
 
     class Built < Pinky::Event; end
@@ -485,7 +485,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Posts
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :write
 
     class Written < Pinky::Event
@@ -562,7 +562,7 @@ class LevelsTest < Minitest::Test
   # every finding about it.
   def attachments(guard: proc { |i| %w[text/plain image/png].include?(i.type) }, more: proc {}, exposes: %i[attach rename])
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       attached = const_set(:Attached, Class.new(Pinky::Event) { field :type, String })
       renamed = const_set(:Renamed, Class.new(Pinky::Event) { field :type, String })
       attachment = const_set(:Attachment, Class.new(Pinky::Aggregate) {
@@ -653,7 +653,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Labels
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :print, :given, :answered
 
     class Printed < Pinky::Event
@@ -711,7 +711,7 @@ class LevelsTest < Minitest::Test
   end
 
   module Versions
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :write, :bump
 
     class Written < Pinky::Event; end
@@ -776,7 +776,7 @@ class LevelsTest < Minitest::Test
 
   # A subtask is added under a task, by a flow that needs one to exist: 2 steps at least.
   module Tasks
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :add, :add_subtask
     exposes :use_parent, :create_under, to: :flows
 
@@ -980,7 +980,7 @@ class LevelsTest < Minitest::Test
   # invariant, with the same code. The limits are those of a second field that no rule reads.
   def counter(min: nil, max: nil, &predicate)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :increment
       opened = const_set(:Opened, Class.new(Pinky::Event))
       added = const_set(:Added, Class.new(Pinky::Event))
@@ -1011,7 +1011,7 @@ class LevelsTest < Minitest::Test
   def stock(refusal:, min: 0, &predicate)
     predicate ||= proc { |i| i.reserved >= 0 }
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :ship, :release
       opened = const_set(:Opened, Class.new(Pinky::Event))
       taken = const_set(:Taken, Class.new(Pinky::Event))

@@ -4,7 +4,7 @@ module Pinky
       module Check
         class SignatureFiles
           @whole: bool
-          @modules: Array[Pinky::Module]
+          @modules: Array[Pinky::BoundedContext]
 
           def initialize: (String? name) -> void
           def update: (Verdict verdict) -> void

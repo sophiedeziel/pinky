@@ -22,7 +22,7 @@ module Pinky
 
       def self.write: (Array[Check] checks, ?before: Hash[String, String], ?folder: String, ?lose: Hash[String, lost]) -> Hash[String, Contract]
       def self.read: (String text, String name) -> Contract
-      def self.in?: (::Module declared, Pinky::Module mod) -> bool
+      def self.in?: (Module declared, Pinky::BoundedContext mod) -> bool
       def to_s: () -> String
 
       class Call < Data
@@ -173,11 +173,11 @@ module Pinky
       end
 
       class Check < Data
-        attr_reader modules: Array[::Module & Pinky::Module]
+        attr_reader modules: Array[Module & Pinky::BoundedContext]
         attr_reader search: Internal::Search::Result
         attr_reader proof: Proof::Result
 
-        def self.new: (modules: Array[::Module & Pinky::Module], search: Internal::Search::Result, proof: Proof::Result) -> instance
+        def self.new: (modules: Array[Module & Pinky::BoundedContext], search: Internal::Search::Result, proof: Proof::Result) -> instance
       end
 
       class NotPassed < StandardError

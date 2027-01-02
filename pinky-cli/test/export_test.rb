@@ -166,7 +166,7 @@ class PnkExportTest < Minitest::Test
     FileUtils.mkdir_p(path("app/passes/flows"))
     File.write(path("app/passes/flows/use_and_board.rb"), "module Passes\n  class UseAndBoard < Pinky::Flow\n    part UseRides, rides: :passengers\n    part Crossings::Board\n  end\nend\n")
     File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :use_and_board, :issue"))
-    File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::Module\n", "\\0  exposes :board, to: :flows\n"))
+    File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::BoundedContext\n", "\\0  exposes :board, to: :flows\n"))
     out, err, code = pnk("export", "tla", "Crossings::Sailing", java: true)
 
     assert_equal [0, ""], [code, err]

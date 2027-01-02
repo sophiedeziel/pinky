@@ -45,14 +45,14 @@ A rule moves with the class it is written in. So do the comment above the class,
 uses. If your files start with `# frozen_string_literal: true`, repeat that line at the top of each new file: Ruby
 applies it to one file at a time.
 
-**What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::Module`, `exposes` (what
+**What stays is the module's file,** such as `app/crossings.rb`. It keeps `extend Pinky::BoundedContext`, `exposes` (what
 anyone may call), `exposes …, to: :flows` (what only flows may use), and the plain Ruby that several of the module's
 classes share. Any module's flow may use an operation exposed to flows, and calling it on its own is refused:
 
 ```ruby
 # The same company boards passengers on sailings.
 module Crossings
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   exposes :schedule, :board_with_pass, :show_sailing, :sailings_with_room
 
   PLACES = { min: 1, max: Limits::MOST_PASSENGERS } # the limits of a field, in Schedule and in Board

@@ -12,16 +12,16 @@ class ConnectionTest < Minitest::Test
   # What the code of the app says. Crew has no spec.
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Pass < Pinky::Aggregate; end
       class Holder < Pinky::Aggregate; end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Sailing < Pinky::Aggregate; end
     end
     module Crew
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Joined < Pinky::Event; end
       class Left < Pinky::Event; end
       class Member < Pinky::Aggregate
@@ -334,7 +334,7 @@ class ConnectionTest < Minitest::Test
     read = TLA::Reader.new(real_java).read(write("Desk.tla", text))
     modules = app(<<~RUBY)
       module Passes
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :lose_pass
         class PassLost < Pinky::Event; end
         class Pass < Pinky::Aggregate; end
@@ -345,7 +345,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Desk
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :take_back
         class Till < Pinky::Aggregate; end
         class TakeBack < Pinky::Flow
@@ -417,7 +417,7 @@ class ConnectionTest < Minitest::Test
   # Desks uses Crossings, which uses Passes: a mistake in between, or about the last one, is named where it is.
   def test_a_chain_of_three
     read = chain
-    modules = app("#{APP}module Desks\n  extend Pinky::Module\n  class Desk < Pinky::Aggregate; end\nend\n")
+    modules = app("#{APP}module Desks\n  extend Pinky::BoundedContext\n  class Desk < Pinky::Aggregate; end\nend\n")
     desks, crossings = read.modules.values_at("Desks", "Crossings")
     checked = ->(**changed) { TLA::Connection.new(read.with(modules: read.modules.merge(changed.transform_keys(&:to_s))), modules).check("spec") }
 
@@ -451,7 +451,7 @@ class ConnectionTest < Minitest::Test
                                                                 "  /\\ UNCHANGED <<holder, desks_desk>>\nOperations ==")
     text = text.sub("VARIABLES pass, holder", "VARIABLES pass, holder, desks_desk").sub("Environment == FALSE", "Environment == \\E pass_id \\in PassIds : Crossings_Board(pass_id)")
     read = TLA::Reader.new(real_java).read(write("spec/Passes.tla", text))
-    modules = app("#{APP}module Desks\n  extend Pinky::Module\n  class Desk < Pinky::Aggregate; end\nend\n")
+    modules = app("#{APP}module Desks\n  extend Pinky::BoundedContext\n  class Desk < Pinky::Aggregate; end\nend\n")
     refused = ->(words) { assert_no_answer(words) { TLA::Connection.new(read, modules).check(path("spec")) } }
 
     refused.call(/Crossings!Board is a call of Crossings, whose spec this one doesn't use/)
@@ -477,7 +477,7 @@ class ConnectionTest < Minitest::Test
     TLA
     source = <<~RUBY
       module Tasks
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :owner_of_task, to: :flows
         class Task < Pinky::Aggregate; field :owner, String; end
         class OwnerOfTask < Pinky::Operation
@@ -486,7 +486,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Files
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :remove
         class FileRemoved < Pinky::Event; end
         class File < Pinky::Aggregate; end
@@ -518,7 +518,7 @@ class ConnectionTest < Minitest::Test
     read = TLA::Reader.new(real_java).read("#{SPECS}/Passes.tla")
     modules = app(<<~RUBY)
       module Passes
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :lose_pass
         class PassLost < Pinky::Event; end
         class Pass < Pinky::Aggregate; end
@@ -529,7 +529,7 @@ class ConnectionTest < Minitest::Test
         end
       end
       module Repairs
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :close
         class Close < Pinky::Flow
           part Passes::LosePass

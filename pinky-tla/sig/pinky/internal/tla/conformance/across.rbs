@@ -54,7 +54,7 @@ module Pinky
           @every: bool
           @bounds: Array[Tries::Bound]
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Tries tries) -> void
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, Tries tries) -> void
           def self.read: (Contents::Text text, Spec::Definition definition) -> Array[String]
           def state: (Contents::Item item, Spec::Definition definition) -> ^() -> Rules::Row
           def step: (Contents::Item item, Spec::Definition definition) -> ^() -> Rules::Row

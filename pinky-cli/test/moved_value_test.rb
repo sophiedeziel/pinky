@@ -19,7 +19,7 @@ class MovedValueTest < Minitest::Test
   def setup
     @app = File.realpath(Dir.mktmpdir("pnk-moved"))
     write("app.rb", "require \"pinky\"\nPinky.load_app(__dir__)\n")
-    write("app/shop.rb", "module Shop\n  extend Pinky::Module\n  exposes :offer, :checkout\nend\n")
+    write("app/shop.rb", "module Shop\n  extend Pinky::BoundedContext\n  exposes :offer, :checkout\nend\n")
     write("app/shop/events.rb", "module Shop\n  class Offered < Pinky::Event; field :price, Integer; end\n  class Placed < Pinky::Event; field :price, Integer; end\nend\n")
     aggregate("quote", "field :price, Integer\n    def taxed = price\n    evolve { creates(Offered) { |event| new(price: event.price) } }")
     aggregate("order", "field :price, Integer\n    evolve { creates(Placed) { |event| new(price: event.price) } }")
