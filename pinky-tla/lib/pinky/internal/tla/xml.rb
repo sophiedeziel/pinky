@@ -62,7 +62,8 @@ module Pinky
         class Scanner
           NAME = /[A-Za-z_][A-Za-z0-9_.-]*/
           DECLARATION = /<\?xml((?:\s+\w+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\?>/
-          SAID = /\A(?:\s+(?:version\s*=\s*(["'])1\.\d+\1|encoding\s*=\s*(["'])UTF-8\2|standalone\s*=\s*(["'])(?:yes|no)\3))*\z/i
+          # XML's own order: the version, which has to be there, then the encoding and standalone, each of them or neither.
+          SAID = /\A\s+version\s*=\s*(["'])1\.\d+\1(?:\s+encoding\s*=\s*(["'])UTF-8\2)?(?:\s+standalone\s*=\s*(["'])(?:yes|no)\3)?\z/i
           BLANK = /\A[ \t\r\n]*\z/
           ENTITIES = { "lt" => "<", "gt" => ">", "amp" => "&", "quot" => '"', "apos" => "'" }.freeze
           private_constant :NAME, :DECLARATION, :SAID, :BLANK, :ENTITIES
@@ -97,7 +98,7 @@ module Pinky
 
           def declaration
             said = @scanner.scan(DECLARATION) or return
-            refuse "its declaration says more than a version, UTF-8 and standalone: #{said}" unless @scanner[1].to_s.match?(SAID)
+            refuse "its declaration isn't a version, then UTF-8 and standalone: #{said}" unless @scanner[1].to_s.match?(SAID)
           end
 
           def open

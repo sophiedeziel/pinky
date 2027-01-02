@@ -52,7 +52,8 @@ class XMLTest < Minitest::Test
     "the entity &nbsp;, which XML doesn't define" => ["<modules>&nbsp;</modules>", "<modules>&amp;</modules>"],
     "an & that starts no entity" => ["<modules>a & b</modules>", "<modules>a &amp; b</modules>"],
     "the character &#0;" => ["<modules>&#0;</modules>", "<modules>&#48;</modules>"],
-    "more than a version, UTF-8 and standalone" => ["<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><modules/>", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><modules/>"],
+    "isn't a version, then UTF-8 and standalone" => ["<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><modules/>", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><modules/>"],
+    "isn't a version, then" => ["<?xml encoding=\"UTF-8\"?><modules/>", "<?xml version=\"1.0\"?><modules/>"],
     "it isn't UTF-8" => ["<modules>\xE9</modules>".b, "<modules>\u00E9</modules>"],
     "]]> in a text" => ["<modules>a]]>b</modules>", "<modules>a]]&gt;b</modules>"],
     "a text outside its element" => ["\uFEFF<modules/>", " \n<modules/>\n"]
