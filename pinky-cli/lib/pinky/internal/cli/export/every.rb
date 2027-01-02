@@ -86,8 +86,8 @@ module Pinky
                               "Then run pnk export tla again.")
           end
 
-          # A module after those whose records its spec has, and modules that use each other by name: each time, the first by name of those
-          # whose specs it needs are written, or use it in turn. So the order in which the app's files load doesn't show.
+          # A module after those whose records its spec has: each time, the first by name of those whose specs it needs are written. No two
+          # modules use each other (RFC 0036), so there is always one. The order in which the app's files load doesn't show.
           def self.ordered(homes)
             named = homes.to_h { |home| [home.name, home] }
             uses = named.transform_values { |home| uses(home) & named.keys }
@@ -95,8 +95,7 @@ module Pinky
             done = [] #: Array[String]
             left = named.keys.sort
             until left.empty?
-              # There is always one: the modules that use each other and no module that is left.
-              ready = left.find { |name| uses.fetch(name).all? { |one| done.include?(one) || reached(uses, one).include?(name) } } || left.fetch(0)
+              ready = left.find { |name| (uses.fetch(name) - done).empty? } || left.fetch(0)
               done << left.delete(ready).to_s
             end
             done.map { |name| named.fetch(name) }
@@ -104,9 +103,6 @@ module Pinky
 
           # The modules whose records a module's spec has.
           def self.uses(home) = home.slice.outside.select(&:held).map { |one| one.aggregate.name.to_s.rpartition("::").first }.uniq
-
-          # The modules that a module uses, itself included, and those that they use, and so on.
-          def self.reached(uses, name) = [name].tap { |seen| seen.each { |one| seen.concat(uses.fetch(one, []) - seen) } }
 
           # Writes the spec of one module, unless one is there, and says what became of it. A failure is said on its own, and
           # stops none of the others. Only a missing Z3 stops them all.
@@ -130,11 +126,9 @@ module Pinky
           end
 
           # A spec that is there, and that this one would use, lacks an aggregate that this one needs: the export would stop there on every run.
-          # Modules that use each other are left out, since neither uses the other's spec.
           def self.lacking(home, folder, all)
-            graph = all.to_h { |one| [one.name, uses(one)] }
             all.each do |other|
-              next if other == home || !graph.fetch(home.name).include?(other.name) || reached(graph, other.name).include?(home.name)
+              next unless uses(home).include?(other.name)
 
               file = spec(other, folder) or next
               held = home.slice.outside.select(&:held).map(&:aggregate)
@@ -243,7 +237,7 @@ module Pinky
           def self.home(kind) = kind.name.to_s.rpartition("::").first.gsub("::", "_")
 
           def self.names(items, word) = items.size < 3 ? items.join(" #{word} ") : "#{items.take(items.size - 1).join(", ")} #{word} #{items.last}"
-          private_class_method :homes, :needed, :needs, :refuse_apart, :ordered, :uses, :reached, :one, :lacking, :left_alone, :failed, :judged, :missing, :spec, :missing_here, :missing_there, :add, :summary, :counts, :next_step, :home, :names
+          private_class_method :homes, :needed, :needs, :refuse_apart, :ordered, :uses, :one, :lacking, :left_alone, :failed, :judged, :missing, :spec, :missing_here, :missing_there, :add, :summary, :counts, :next_step, :home, :names
 
           # The variables that a spec declares, read from its text alone, since Pinky may not read the rest of it: every VARIABLE and
           # VARIABLES of its module, each over as many lines as it takes. What it can't tell apart is refused, and never taken as missing.

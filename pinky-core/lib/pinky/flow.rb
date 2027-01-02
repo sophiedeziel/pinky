@@ -33,6 +33,8 @@ module Pinky
 
         forget
         @parts = [*parts, Internal::Part.new(operation:, renames: renames.freeze)].freeze
+        # The file and line that declare it, which a circle between modules names (RFC 0036).
+        @part_lines = [*_part_lines, caller_locations(1, 1)&.first&.then { |at| "#{at.absolute_path || at.path}:#{at.lineno}" }].freeze
       end
 
       # Declares a postcondition of the whole flow, checked after the last part and before anything is kept. Its block is
@@ -66,6 +68,8 @@ module Pinky
       def _pinky_keywords = %i[part ensures]
 
       def forget = @plan = nil
+
+      def _part_lines = @part_lines || []
 
       # A subclass would have the parts without the rules, so there is none.
       def inherited(kind)

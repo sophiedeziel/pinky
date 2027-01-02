@@ -33,7 +33,6 @@ module Pinky
           private def self.refuse_apart: (Hash[String, Hash[kind, Array[String]]] needed, Hash[String, Slice] chosen, Array[String] written) -> void
           private def self.ordered: (Array[Home] homes) -> Array[Home]
           private def self.uses: (Home home) -> Array[String]
-          private def self.reached: (Hash[String, Array[String]] uses, String name) -> Array[String]
           private def self.one: (Home home, String folder, Array[Home] all) -> Done
           private def self.lacking: (Home home, String folder, Array[Home] all) -> void
           private def self.left_alone: (Home home, String folder, Array[String] files, Array[String] there) -> Done

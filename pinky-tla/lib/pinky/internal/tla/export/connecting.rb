@@ -14,8 +14,7 @@ module Pinky
             @beside = beside
           end
 
-          # The export that the block writes with these specs, as Used. Each copy that one of them, or the export, has of what another spec
-          # says is compared with that one.
+          # The export that the block writes with these specs, as Used.
           def export
             java = Java.find
             reader = Reader.new(java, sany: SANY.new(java, tools: Tools.new(java, library: Tools::LIBRARY)))
@@ -46,9 +45,12 @@ module Pinky
           # Nobody has this text yet, so what SANY says of it is no mistake that a person can correct there. What it says of another spec, which
           # is read to be compared with it, is (#518).
           def problems(export, reader, listed)
-            # The .cfg that the export writes, and those that are there.
-            configs = ->(name) { name == @name ? Settings.new("#{@name}.cfg", export.cfg) : (@beside.values(name) if @beside.file(name)) }
-            @beside.read([@name], { @name => export.tla }) { |path| Connection.new(reader.read(path), @modules, listed, reader:, configs:).problems(File.dirname(path)) }.fetch(@name)
+            copied, problems = @beside.read([@name], { @name => export.tla }) do |path|
+              connection = Connection.new(reader.read(path), @modules, listed, reader:)
+              # escape: Steep takes a pair for an Array of either.
+              found = [connection.copied(File.dirname(path)), connection.problems(File.dirname(path))] #: [Array[[String, Integer, String, String]], Array[Connection::problem]]
+              found
+            end.fetch(@name)
           rescue NoAnswer => e
             problem = e.message.split("\nNext: ").first.to_s
             said = problem.lines(chomp: true).map { |line| "  #{line}" }.join("\n")
@@ -60,6 +62,10 @@ module Pinky
 
             raise NoAnswer.new("#{@name} can't be connected to #{files}. Pinky made a text for it that it can't read back, and wrote no file:\n#{said}",
                                "run this again. If it happens again, take back what was changed by hand in #{files}, or tell Pinky's maintainers if nothing was.")
+          else
+            # A spec that it uses may have its own copy of another one (RFC 0036, rule 7): that is a mistake there, which a person corrects.
+            Connection.refuse_copies(copied, ->(name) { @beside.file(name).to_s }, @modules)
+            problems
           end
 
           def files = @there.empty? ? "the specs beside it" : @there.map { |name| @beside.file(name) }.join(", ")
@@ -68,10 +74,6 @@ module Pinky
           def refuse(problems)
             theirs = problems.reject { |unit, *| unit == @name }
             lines = (theirs.any? ? theirs : problems).map { |unit, line, problem| "  #{"#{@beside.file(unit)}:#{line}: " unless unit == @name}#{problem}." }.uniq.first(5).join("\n")
-            if problems.all? { |_, _, problem| problem.include?(Connection::Copies::DIFFERENT) }
-              raise NoAnswer.new("#{@name} can't be exported, since a copy of what one spec says, in another one, says something else:\n#{lines}",
-                                 "make the spec and the code say the same, then export again. The export writes each copy from the code.")
-            end
             if theirs.any?
               raise NoAnswer.new("#{@name} can't be connected, since something in the specs that it uses is wrong or in a form that Pinky doesn't know:\n#{lines}",
                                  "correct that there, then run this again. If nobody changed those files, tell Pinky's maintainers.")

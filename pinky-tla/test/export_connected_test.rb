@@ -7,19 +7,29 @@ require_relative "support/connected"
 class ExportConnectedTest < Minitest::Test
   include Connected
 
-  # Desk was exported before Passes was there, so it has its own copy of what it needs from Passes. Mall compares the two.
-  def test_a_used_spec_that_was_exported_too_early
+  # RFC 0036, Motivation: Desk was exported before Passes was there, so it has its own copy of passes, where a rule of the desk that the app
+  # breaks passed. Once Passes.tla is there, that copy is refused, and Mall, which uses both, can't be exported beside it.
+  def test_a_spec_exported_before_the_spec_that_it_needs_is_refused
     real_java
-    mall = exports("Desk::Till", "Passes::Pass", "Mall::Visit")
+    early = exports("Desk::Till")
+    exports("Passes::Pass")
 
-    assert_equal %w[spec/Desk.tla spec/Passes.tla], mall.uses
-    assert_nil check(mall, steps: 3)
-    # The same, with Desk's copy changed by hand.
-    edits = { "Desk.tla" => { "before[pass_id].rides > 0" => "before[pass_id].rides >= 0" } }
-    FileUtils.rm_rf(path("spec"))
-    error = assert_raises(TLA::NoAnswer) { exports("Desk::Till", "Passes::Pass", "Mall::Visit", edits:) }
+    assert_empty early.uses
+    assert_match(/^VARIABLES till, passes_pass$/, early.tla)
+    error = assert_raises(TLA::NoAnswer) { exports("Mall::Visit") }
+    assert_match(%r{\Aspec/Desk\.tla has records or parts of Passes, and doesn't use spec/Passes\.tla, so it checks its own copy of passes instead of what Passes does\.\n  spec/Desk\.tla:\d+: passes_pass, the records of Passes::Pass\.\n}, error.message)
+    assert_match(%r{\nNext: export Desk again into another folder, pnk export tla Desk::Till --to tmp/spec\. Then put that file in the place of spec/Desk\.tla, with what you changed there by hand\.\z}, error.message)
+    refute_path_exists path("spec/Mall.tla")
+  end
 
-    assert_match(%r{^  spec/Desk\.tla:\d+: Passes_UseRide_allowed is a copy of Passes!UseRide_allowed, and says something else than Passes\.tla: make the two the same\.$}, error.message)
+  # Exported again beside Passes.tla, Desk uses it, and so does Mall.
+  def test_a_spec_exported_after_the_spec_that_it_needs_uses_it
+    real_java
+    desk = exports("Passes::Pass", "Desk::Till")
+
+    assert_equal ["spec/Passes.tla"], desk.uses
+    assert_match(/^Passes == INSTANCE Passes WITH/, desk.tla)
+    assert_equal %w[spec/Desk.tla spec/Passes.tla], exports("Mall::Visit").uses
   end
 
   # Gate uses Mall, which uses Desk, which uses Passes. Mall has no passes, so it gives Desk's as empty (#493).

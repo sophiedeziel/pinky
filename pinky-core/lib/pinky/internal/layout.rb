@@ -137,6 +137,8 @@ module Pinky
         sources.each_with_index { |source, before| run(source, sources.take(before)) }
         folder = File.realpath(@folder)
         modules = check(sources, folder)
+        # Once every file has run, every flow and every part is known, so the message names all that close a circle (RFC 0036).
+        Circle.check(Circle.flows_of(modules), folder)
         Layout.unchecked.clear
         Layout.loaded = folder
         Layout.modules.concat(modules - Layout.modules)
