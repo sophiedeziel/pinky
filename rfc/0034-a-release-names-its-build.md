@@ -21,7 +21,7 @@ treated like a build with no revision: its result never counts. A `.dev` version
 
 ## Motivation
 
-**An app on the released gem could never pass `--strict`.** Pinky v0.1.0 is to be published on RubyGems. A gem from
+**An app on the released gem could never pass `--strict`.** Pinky v0.1.0 is to be published on RubyGems (RFC 0031). A gem from
 RubyGems has no Git revision that Pinky can establish. RFC 0016 says: "Without a revision that Pinky can establish, the
 saved result never counts for `--strict` or `--ratchet`. [...] The version is never used instead." So on every app that
 installs Pinky the usual way, a spec could be checked, and its result would never count.
@@ -122,7 +122,8 @@ small Ruby script, on a spec of one empty module. No call is worth drawing: one 
 1. **Pinky runs under Bundler,** with the app's `Gemfile.lock`: the one that Bundler reads for the `Gemfile` it was
    started with.
 2. **Each Pinky library that runs is locked there at that version, for the `ruby` platform,** in a `GEM` section whose
-   only remote is `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pnk`, the command's gem (RFC 0031), when the command runs. All of
+   only remote is `https://rubygems.org/`. That is `pinky-core` and `pinky-tla`, and `pnk`, the command's gem
+   (RFC 0031), when the command runs. All of
    them have the same version, as today. The line is exactly `pinky-tla (0.1.0)`: nothing after the version.
 3. **The `CHECKSUMS` section has a `sha256` for each of them.**
 4. **Each of them runs from the install of that gem,** whose folder is exactly `pinky-tla-0.1.0`, and the `.gem` file
