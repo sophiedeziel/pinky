@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../clock"
 require_relative "walk"
 
 module Pinky
@@ -240,7 +241,7 @@ module Pinky
           loop do
             left = @deadline - now
             return if left <= 0
-            return unless answers.wait_readable(left)
+            return unless Clock.wait_readable(answers, left)
 
             part = answers.read_nonblock(1 << 16, exception: false)
             break if part.nil?
@@ -268,7 +269,7 @@ module Pinky
           code = Thread.current
           timer = Thread.new do
             # A busy machine may have let the time run out already, and a sleep of less than nothing raises.
-            sleep([@deadline - now, 0].max)
+            Clock.sleep([@deadline - now, 0].max)
             out_of_time(code)
           end
           begin
@@ -312,7 +313,7 @@ module Pinky
           true
         end
 
-        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        def now = Clock.now
       end
     end
   end

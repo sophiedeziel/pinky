@@ -51,6 +51,9 @@ module Pinky
         #   :at                               @: in a new value, what was at that path. In a path, that of the EXCEPT around.
         #   :unchanged                        parts: what doesn't change
         #   :always, :eventually              parts: A and v of [][A]_v; the formula of <>
+        #   :infinitely_often                 parts: P of []<>P
+        #   :eventually_always                parts: P of <>[]P
+        #   :leads_to                         parts: P and Q of P ~> Q
         #   :weak_fairness, :strong_fairness  parts: v and A of WF_v(A)
         Expression = Data.define(:form, :value, :parts, :definitions, :line)
       end

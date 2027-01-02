@@ -1,6 +1,6 @@
 # RFC 0036: Pinky refuses modules that use each other
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#523
@@ -8,7 +8,7 @@
   each other; "At the boundary": a spec that doesn't use the other module's spec), RFC 0035 (rule 5: modules that use
   each other)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review; revised
-  2027-01-01, after Sophie's review)
+  2027-01-01, after Sophie's review) · accepted 2027-01-01 (merged as PR #523)
 
 ## Summary
 

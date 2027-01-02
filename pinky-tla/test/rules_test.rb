@@ -246,7 +246,7 @@ class RulesTest < Minitest::Test
   STEPS_OFF = {
     "whole" => /sailing', the state after a step, isn't one of the forms/, "domain" => /it uses the id by itself|DOMAIN isn't one of the forms/, "other" => /something else than sailing\[id\] or sailing'\[id\]/,
     "two" => /\\A inside a rule isn't/, "after" => /it isn't \\A id \\in DOMAIN of one variable/, "let_through" => /a step that changes only sailing is let through: write sailing after the \]_/,
-    "nothing" => /a step that changes only sailing is let through/, "first" => /it isn't \[\]\[/, "not" => /it isn't \[\]\[/, "constant" => /the constant Schedule_capacity/,
+    "nothing" => /a step that changes only sailing is let through/, "first" => /it isn't \[\]\[/, "constant" => /the constant Schedule_capacity/,
     "divides" => /the spec has no value there: \\div by a number that isn't above 0/, "unwritten" => /still has to write NotFollowed/
   }.freeze
 

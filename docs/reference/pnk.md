@@ -939,13 +939,21 @@ spec.
 - a `…Requirements.tla` that the spec doesn't use, a rule that the `.cfg` doesn't list, and specs that connect in
   another way than Pinky works out;
 - a `Spec` other than `Init /\ [][Next]_vars` with all the variables, and then fairness;
+- fairness about a step that `Next` may not have, and fairness outside `Spec`. The action in each `WF_vars(…)` and
+  `SF_vars(…)` has to be `Next`, `Operations` or `Environment`, or a step joined to one of them with `/\`, directly or
+  through a definition, such as `WF_vars(Settle(id) /\ Next)`. A branch by its name, `\/`, `\E`, `IF` or `LET` on the way,
+  or a parameter that stands for `Next`, is refused;
+- a rule about a run that isn't made of claims, with only `/\` and `\A` around them. A claim is `<>P`, `[]<>P`, `<>[]P`,
+  `P ~> Q` or `[][A]_v`, and `P` and `Q` are each about one state. Such a rule, as `~<>(pass = 1) => <>(pass = 0)`, could
+  hold with nothing checked. The check follows each definition that the rule calls, with its arguments, its `LET`s, and
+  another module's definitions through `INSTANCE`;
 - in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
 - a text with a character above U+FFFF, such as an emoji: TLC counts it as two characters, and Ruby as one;
 - a machine without Java, and a run of TLC that has no answer.
 
-**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md)
+**Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md)
 
 ## `pnk help`
 
