@@ -76,9 +76,9 @@ class ToolsTest < Minitest::Test
   end
 
   def test_a_program_that_takes_too_long_is_no_answer
-    tools = TLA::Tools.new(pretend("sleep 60"))
+    tools = TLA::Tools.new(pretend("exit 1"))
 
-    assert_no_answer(/was stopped after 1 s,/) { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } }
+    assert_no_answer(/was stopped after 1 s,/) { stopped_at_once { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } } }
   end
 
   def test_the_gem_ships_the_jar_with_its_licences_and_needs_the_core_at_its_own_version

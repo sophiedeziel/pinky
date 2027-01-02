@@ -5,21 +5,21 @@ require "open3"
 require "timeout"
 require "pinky/internal/proof"
 require_relative "support/levels"
+require_relative "support/moved_clock"
 
 # The levels of rules and guards that take too long: those that loop, and those that outlast the time that Pinky gives a
-# rule. In a file of their own, since they mostly wait, and can do so beside the others.
+# rule. The time is a clock that the app's code moves (support/moved_clock.rb), so no test waits for a real limit (#526):
+# code that is too slow moves it past the limit, and then waits until Pinky ends it.
 class LevelsInTimeTest < Minitest::Test
   include LevelsHelp
-
-  # In seconds, the limit for a twin that answers at once. A sample runs in a child process, and a fork answers in tens of
-  # milliseconds even on a busy machine, so only a twin that hangs comes near it.
-  TWIN_SECONDS = 10
+  include OnAMovedClock
 
   # Without its guard, the loop runs for as long as the input says: the proof must still end.
   def test_a_guard_that_bounds_a_loop_doesnt_hang_the_proof
     mod = bank(exposes: %i[open deposit withdraw repeat])
     account = mod.const_get(:Account)
     moved = mod.const_get(:Moved)
+    second = taking(1)
     mod.const_set(:Repeat, Class.new(Pinky::Operation) {
       changes account
       emits moved
@@ -27,7 +27,7 @@ class LevelsInTimeTest < Minitest::Test
       requires("at most a trillion times", refusal: :too_many, next: "Ask for less.") { |_a, i| i.times <= 1_000_000_000_000 }
       define_method(:decide) do |_account, input|
         done = 0
-        done += 1 until done == input.times
+        (done += 1) && second.call until done == input.times
         [moved.new(amount: 0)]
       end
     })
@@ -40,6 +40,7 @@ class LevelsInTimeTest < Minitest::Test
     mod = bank(exposes: %i[open deposit withdraw spread])
     account = mod.const_get(:Account)
     moved = mod.const_get(:Moved)
+    second = taking(1)
     mod.const_set(:Spread, Class.new(Pinky::Operation) {
       changes account
       emits moved
@@ -48,7 +49,7 @@ class LevelsInTimeTest < Minitest::Test
       define_method(:decide) do |_account, input|
         rate = input.size > 1000 ? 0 : 5
         left = 10
-        left -= rate while left > 0
+        (left -= rate) && second.call while left > 0
         [moved.new(amount: 0)]
       end
     })
@@ -69,10 +70,9 @@ class LevelsInTimeTest < Minitest::Test
   IN_A_HOOK = <<~'RUBY'
     require "pinky/internal/proof"
     require "support/levels"
+    require "support/moved_clock"
     include LevelsHelp
-    vacuity = Pinky::Internal::Proof::Vacuity
-    vacuity.send(:remove_const, :GUARD_SECONDS)
-    vacuity.const_set(:GUARD_SECONDS, 0.2)
+    time = MovedClock.new
     mod = bank(exposes: %i[open deposit withdraw spread])
     account = mod.const_get(:Account)
     moved = mod.const_get(:Moved)
@@ -82,6 +82,7 @@ class LevelsInTimeTest < Minitest::Test
       input { field :size, Integer, min: 0 }
       requires("the size is at most 1000", refusal: :too_big, next: "Ask for less.") { |_a, i| i.size <= 1000 }
       define_method(:decide) do |_account, input|
+        time.move(OnAMovedClock::DAY) if input.size > 1000
         while input.size > 1000
           begin
             raise ArgumentError
@@ -92,7 +93,7 @@ class LevelsInTimeTest < Minitest::Test
         [moved.new(amount: 0)]
       end
     })
-    found = levels(mod).vacuous.map(&:what)
+    found = Pinky::Internal::Clock.use(time) { levels(mod).vacuous.map(&:what) }
     hooks = ObjectSpace.each_object(TracePoint).count(&:enabled?)
     puts "#{found.uniq.join(" ")}, #{hooks} hooks on"
   RUBY
@@ -130,7 +131,8 @@ class LevelsInTimeTest < Minitest::Test
   # A rule that took too long to try says so, and doesn't claim that no state breaks it: a faster machine may find one.
   def test_a_rule_whose_samples_ran_out_of_time_says_so
     reason = with_guard_seconds(0.2) do
-      levels(notes { |n| sleep(0.05).then { n.revision.to_s != "-100000" } }).rules.first.reason
+      tried = taking(0.05)
+      levels(notes { |n| tried.call.then { n.revision.to_s != "-100000" } }).rules.first.reason
     end
 
     assert_match(/\ANot proved: .* ran past the 0\.2 seconds .* the level may differ\.\nNext: make the rule quicker/, reason)
@@ -141,8 +143,9 @@ class LevelsInTimeTest < Minitest::Test
   # time ran out shows nothing, or a busy machine would raise a level.
   def test_a_rule_that_rescues_the_timeout_is_not_proved_by_what_it_says_then
     { Interrupt => nil, Exception => nil }.each_key do |rescued|
+      stalled = late
       slow = proc do |n|
-        sleep(1) if n.revision.to_s != "1"
+        stalled.call if n.revision.to_s != "1"
         true
       rescue rescued
         false
@@ -156,14 +159,15 @@ class LevelsInTimeTest < Minitest::Test
       rescue rescued
         false
       end
-      assert_equal :proved, with_guard_seconds(TWIN_SECONDS) { levels(notes(&quick)).rules.first.level }, rescued.name
+      assert_equal :proved, levels(notes(&quick)).rules.first.level, rescued.name
     end
   end
 
   # However the rule gets to answer after its time ran out, the answer counts for nothing. Each of these holds in every
   # state that can be, and says false only once it was stopped.
   def test_a_rule_that_answers_after_the_timeout_in_any_other_way_is_not_proved
-    slow = ->(n) { sleep(1) if n.revision.to_s != "1" }
+    stalled = late
+    slow = ->(n) { stalled.call if n.revision.to_s != "1" }
     ensured = proc do |n|
       late = true
       begin
@@ -224,8 +228,8 @@ class LevelsInTimeTest < Minitest::Test
   # with SIGKILL, so the check goes on. The prover stops at the thread before the loop: a walk has no time limit. Its twin
   # answers false for revision 0 instead. In a process of its own, so that a check that hangs fails the test.
   def test_a_rule_that_retries_an_endless_loop_when_stopped_doesnt_hang_the_check
-    endless, twin = [[0.2, "loop { }"], [TWIN_SECONDS, "next n.revision.to_s != '0'"]].map do |seconds, code|
-      script = format(RETRIED, seconds, code)
+    endless, twin = ["time.move(OnAMovedClock::DAY); loop { }", "next n.revision.to_s != '0'"].map do |code|
+      script = format(RETRIED, code)
       Open3.popen2e(RbConfig.ruby, "-W0", "-I", File.expand_path("../lib", __dir__), "-I", __dir__, "-e", script) do |input, output, running|
         input.close
         said = Thread.new { output.read }
@@ -241,11 +245,13 @@ class LevelsInTimeTest < Minitest::Test
   RETRIED = <<~'RUBY'
     require "pinky/internal/proof"
     require "support/levels"
+    require "support/moved_clock"
     include LevelsHelp
     vacuity = Pinky::Internal::Proof::Vacuity
     vacuity.send(:remove_const, :GUARD_SECONDS)
-    vacuity.const_set(:GUARD_SECONDS, %s)
-    rule = levels(notes do |n|
+    vacuity.const_set(:GUARD_SECONDS, 0.2)
+    time = MovedClock.new
+    Pinky::Internal::Clock.use(time) { rule = levels(notes do |n|
       if n.revision.to_s != "1"
         Thread.new { }.join
         %s
@@ -254,34 +260,46 @@ class LevelsInTimeTest < Minitest::Test
     rescue Interrupt
       retry
     end).rules.first
-    p [rule.level, rule.pass?, rule.reason]
+    p [rule.level, rule.pass?, rule.reason] }
   RUBY
 
   # A time limit of the caller's own around the check (#202). It lands in the parent, while a sample waits in its child
   # process, so the rule never sees it, and the caller gets its error. Without it, the rule reads searched: it is true in
   # every state, and says false only when it is stopped.
+  # Here the caller's limit is a thread that raises once a sample has started to wait: it moved the clock by a second.
   def test_a_time_limit_around_the_check_raises_for_the_caller_and_proves_no_rule
     some = Class.new(StandardError)
-    rule = proc do |n|
-      n.revision.to_s == "1" || Thread.new { sleep(1) }.value || true
-    rescue Exception # rubocop:disable Lint/RescueException
-      false
+    time = @time
+    rule = lambda do |waits|
+      proc do |n|
+        n.revision.to_s == "1" || Thread.new { time.move(1) && (waits ? sleep : 1) }.value || true
+      rescue Exception # rubocop:disable Lint/RescueException
+        false
+      end
     end
 
     [Timeout::Error, some].each do |error|
-      assert_raises(error) { Timeout.timeout(1.5, error) { levels(notes(&rule)) } }
+      checking = Thread.current
+      caller_limit = Thread.new do
+        from = time.now
+        Kernel.sleep(MovedClock::LOOK) until time.now > from
+        checking.raise(error)
+      end
+      assert_raises(error) { levels(notes(&rule.call(true))) }
+      caller_limit.join
     end
-    assert_equal [:searched, false], levels(notes(&rule)).rules.first.then { |found| [found.level, found.pass?] }
+    assert_equal [:searched, false], levels(notes(&rule.call(false))).rules.first.then { |found| [found.level, found.pass?] }
   end
 
   # Rules that keep what they answer between calls (#194). Each holds in every state that can be. Stopped in the middle, it
   # would keep a wrong answer for revision 0, and a later try would read it. A stopped try runs in a child process of its
   # own, so what it kept stays there. Each twin keeps a right answer, in time, that is false for revision 0.
   def test_a_rule_that_keeps_its_answers_is_not_proved_by_one_kept_from_a_stopped_try
+    stalled = late
     validator = lambda do |stopped|
       cache = {}
       valid = lambda do |key|
-        sleep(1) if stopped && key == "0"
+        stalled.call if stopped && key == "0"
         stopped || key != "0"
       rescue Exception # rubocop:disable Lint/RescueException
         false
@@ -294,14 +312,14 @@ class LevelsInTimeTest < Minitest::Test
         return unless rows.empty?
 
         rows["-1"] = "-1"
-        sleep(1) if stopped
+        stalled.call if stopped
         rows["0"] = stopped ? "0" : "zero"
       end
       proc { |n| %w[0 -1].include?(n.revision.to_s) ? build.call.then { rows[n.revision.to_s] == n.revision.to_s } : true }
     end
 
     { "a memoized validator that rescues Exception" => validator, "a table filled one row at a time" => table }.each do |way, rule|
-      kept, twin = [true, false].map { |stopped| with_guard_seconds(stopped ? 0.2 : TWIN_SECONDS) { levels(notes(&rule.call(stopped))).rules.first } }
+      kept, twin = [true, false].map { |stopped| levels(notes(&rule.call(stopped))).rules.first }
 
       assert_equal [:searched, false], [kept.level, kept.pass?], way
       assert_equal [:proved, true], [twin.level, twin.pass?], "#{way}, twin"
@@ -310,10 +328,10 @@ class LevelsInTimeTest < Minitest::Test
 
   # The same, when a guard that was stopped while Pinky asked whether it can refuse writes the cache that a rule reads.
   def test_a_rule_is_not_proved_by_what_a_stopped_guard_left_in_a_cache
-    kept, twin = [[1, true, 0.3], [0, false, TWIN_SECONDS]].map do |seconds, answer, limit|
+    kept, twin = [[1, true], [0, false]].map do |seconds, answer|
       cache = {}
       reader = notes { |n| cache.fetch(n.revision.to_s, true) }
-      found = with_guard_seconds(limit) { Pinky::Internal::Proof.run(guard_writing(cache, seconds, answer), reader).levels }
+      found = with_guard_seconds(0.3) { Pinky::Internal::Proof.run(guard_writing(cache, seconds, answer), reader).levels }
       found.rules.find { |rule| rule.on == reader.const_get(:Note) }
     end
 
@@ -321,8 +339,10 @@ class LevelsInTimeTest < Minitest::Test
     assert_equal [:proved, true], [twin.level, twin.pass?], "twin"
   end
 
-  # As rarely_refusing, with a guard that says in `cache` whether it ended, after `seconds`, and then what it answers.
+  # As rarely_refusing, with a guard that says in `cache` whether it ended, after `seconds`, and then what it answers. One that
+  # takes any time at all waits until it is stopped.
   def guard_writing(cache, seconds, answer)
+    slow = late(seconds)
     Module.new do
       extend Pinky::BoundedContext
       exposes :write
@@ -340,7 +360,7 @@ class LevelsInTimeTest < Minitest::Test
 
           done = false
           begin
-            sleep(seconds)
+            slow.call if seconds.positive?
             done = answer
           ensure
             cache["0"] = done
@@ -364,6 +384,7 @@ class LevelsInTimeTest < Minitest::Test
 
   # A guard that only an input no search tries gets past, and a postcondition that takes this long to say no to it.
   def rarely_refusing(seconds)
+    took = taking(seconds)
     Module.new do
       extend Pinky::BoundedContext
       exposes :write
@@ -380,7 +401,7 @@ class LevelsInTimeTest < Minitest::Test
         ensures("the times are not that many", refusal: :too_many) do |made, _|
           next true unless made.times == 123_456
 
-          sleep(seconds)
+          took.call if seconds.positive?
           false
         rescue Interrupt
           false
