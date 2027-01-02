@@ -1,4 +1,4 @@
-# RFC 0037: The text of each proof, to read and to run again
+# RFC 0038: The text of each proof, to read and to run again
 
 - **Status:** discussion
 - **Author:** Pinky maintainer

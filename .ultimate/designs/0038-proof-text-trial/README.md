@@ -1,4 +1,4 @@
-# The trial of RFC 0037
+# The trial of RFC 0038
 
 Throwaway scripts that measured what proof text would cost, on copies of the apps. Nothing in Pinky loads them.
 
@@ -11,4 +11,4 @@ Throwaway scripts that measured what proof text would cost, on copies of the app
 - `proof_text.rb LOG APP OUT` writes the trial's `proofs/<module>.smt2` and `.md`. Its labels guess where a line comes from
   by its place in the question; the build takes them from the prover instead.
 
-For an example app: `cd examples/concert-tickets && Z3LOG=/some/file.jsonl RUBYOPT=-r$PWD/../../.ultimate/designs/0037-proof-text-trial/log_z3.rb bundle exec pnk check`.
+For an example app: `cd examples/concert-tickets && Z3LOG=/some/file.jsonl RUBYOPT=-r$PWD/../../.ultimate/designs/0038-proof-text-trial/log_z3.rb bundle exec pnk check`.

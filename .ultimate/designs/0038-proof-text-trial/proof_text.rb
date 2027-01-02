@@ -1,4 +1,4 @@
-# proof_text.rb LOG.jsonl APP_DIR OUT_DIR : a trial of RFC 0037's proof text, made from one check's questions (log_z3.rb).
+# proof_text.rb LOG.jsonl APP_DIR OUT_DIR : a trial of RFC 0038's proof text, made from one check's questions (log_z3.rb).
 # For each module: OUT_DIR/<module>.smt2, every question that a proved rule rests on, once each, which plain z3 reruns,
 # and OUT_DIR/<module>.md, why each proved rule holds. The needed lines are found by leaving out one line at a time, in
 # order, and asking again. Rules that aren't proved are listed with their level (from the .rules.json of run_app.rb).
