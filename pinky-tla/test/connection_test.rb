@@ -445,7 +445,7 @@ class ConnectionTest < Minitest::Test
     assert_match(/passes_card is no aggregate of Passes/, message)
   end
 
-  # Passes has its half of Board, and records of Desks, whose spec is beside it. Without a Reader, neither can be compared, so neither passes.
+  # Passes has its half of Board, and records of Desks. Without a Reader, the half can't be compared. Once Desks.tla is beside it, its copy of desks is refused.
   def test_half_of_a_flow_and_a_copy_are_refused_without_a_reader
     text = File.read("#{SPECS}/Passes.tla").sub("Operations ==", "Crossings_Board(pass_id) ==\n  /\\ UseRide_allowed(pass, pass_id)\n  /\\ pass' = UseRide_after(pass, pass_id)\n" \
                                                                 "  /\\ UNCHANGED <<holder, desks_desk>>\nOperations ==")
@@ -458,7 +458,8 @@ class ConnectionTest < Minitest::Test
     refused.call(/Crossings!Board takes pass_id from PassIds, which has ids that aren't made yet/)
     refute_match(/doesn't use Desks\.tla/, refused.call(/nothing says what else changes desks_desk/))
     write("spec/Desks.tla", "")
-    refused.call(/it has records or parts of Desks, and doesn't use Desks\.tla, so its own copy of those has nothing to compare it with here/)
+    # A copy of a spec that is there checks the copy, not what Desks does (RFC 0036, rule 7).
+    refused.call(%r{\A\S*spec/Passes\.tla has records of Desks, and doesn't use \S*spec/Desks\.tla, so it checks its own copy of desks instead of what Desks does\.\n  \S*spec/Passes\.tla:6: desks_desk, the records of Desks::Desk\.\nNext: export Passes again into another folder, pnk export tla Passes::Pass --to tmp/spec\. Then put that file in the place of \S*spec/Passes\.tla, with what you changed there by hand\.\z})
   end
 
   # tickoff's RemoveFile: its code looks up the owner in other modules, and a spec written by hand has a constant in that place.

@@ -159,24 +159,24 @@ class PnkExportTest < Minitest::Test
     end
   end
 
-  # Passes also changes a sailing now, so each of the two needs the other. TLA+ lets no two files use each other, so Crossings has its own copy of
-  # what it needs from Passes, and Pinky compares it with Passes.tla.
+  # Passes also boards a sailing now, so Crossings and Passes use each other. The app doesn't load, and nothing is written (RFC 0036). Its
+  # twin is test_it_connects_to_the_spec_that_is_there: with the flow in Crossings, as BoardWithPass is, the spec uses Passes.tla.
   def test_two_modules_that_use_each_other
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
     FileUtils.mkdir_p(path("app/passes/flows"))
     File.write(path("app/passes/flows/use_and_board.rb"), "module Passes\n  class UseAndBoard < Pinky::Flow\n    part UseRides, rides: :passengers\n    part Crossings::Board\n  end\nend\n")
     File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :use_and_board, :issue"))
     File.write(path("app/crossings.rb"), File.read(path("app/crossings.rb")).sub("extend Pinky::BoundedContext\n", "\\0  exposes :board, to: :flows\n"))
-    out, err, code = pnk("export", "tla", "Crossings::Sailing", java: true)
+    said = "The app doesn't load: Crossings and Passes use each other: a flow of each one has a part of another one. Pinky refuses that. (ArgumentError, at app.rb:7)\n" \
+           "  Crossings::BoardWithPass (app/crossings/flows/board_with_pass.rb:5) has a part of Passes: Passes::UseRides.\n" \
+           "  Crossings::OpenWithPass (app/crossings/flows/open_with_pass.rb:7) has a part of Passes: Passes::UseRides.\n" \
+           "  Passes::UseAndBoard (app/passes/flows/use_and_board.rb:4) has a part of Crossings: Crossings::Board.\n" \
+           "Next: move Passes::UseAndBoard into Crossings, so that Crossings uses the others and none of them uses Crossings. Then run this again.\n"
 
-    assert_equal [0, ""], [code, err]
-    said = "Crossings and Passes use each other, and TLA+ lets no two files use each other. So this file doesn't use spec/Passes.tla: " \
-           "it has its own copy of what it needs from there, and Pinky compares each copy with spec/Passes.tla."
-    assert_includes out, said
-    refute_match(/NOT CONNECTED|It uses/, out)
-    top = File.read(path("spec/Crossings.tla"))[/\A.*?(?=^EXTENDS)/m].gsub(/\n\\\* /, " ")
-    assert_includes top, said
-    refute_match(/INSTANCE/, File.read(path("spec/Crossings.tla")))
+    # Every command that loads the app stops there.
+    [%w[export tla Crossings::Sailing], %w[check], %w[explain], %w[console], %w[spec spec/Passes.tla]].each do |command|
+      assert_equal said, assert_no_answer(/\AThe app doesn't load: /, *command), command.join(" ")
+    end
   end
 
   # Runs `code` once the app's export is made, just before the files are written, and has it in `@folder` as `folder`.
