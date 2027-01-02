@@ -7,9 +7,9 @@ module Pinky
         SENTENCE: String
         RULE: String
 
-        @module: ::Module & Pinky::Module
+        @module: Module & Pinky::BoundedContext
 
-        def initialize: (::Module & Pinky::Module mod) -> void
+        def initialize: (Module & Pinky::BoundedContext mod) -> void
         def to_s: () -> String
 
         private
@@ -35,8 +35,8 @@ module Pinky
         def record: (Hash[Symbol, String] types) -> String
         def literal: (Symbol symbol) -> String
         def plain?: (Symbol symbol) -> bool
-        def sight_name: (::Module kind) -> String
-        def short: (::Module named) -> String
+        def sight_name: (Module kind) -> String
+        def short: (Module named) -> String
         def block: (String opening, Array[String] lines) -> Array[String]
       end
     end

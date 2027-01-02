@@ -10,7 +10,7 @@ module LevelsHelp
     # keywords, `name` the label's rule, and `more` adds to the aggregate.
     def bank(rule: proc { |a| a.balance >= 0 }, accept: {}, guard: proc { |a, i| i.amount <= a.balance }, exposes: %i[open deposit withdraw], more: nil)
       Module.new do
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         opened = const_set(:Opened, Class.new(Pinky::Event) { field :label, String })
         moved = const_set(:Moved, Class.new(Pinky::Event) { field :amount, Integer })
         account = const_set(:Account, Class.new(Pinky::Aggregate) {
@@ -53,7 +53,7 @@ module LevelsHelp
   # A note that is only created, with a revision of 1. The block is its invariant.
   def notes(ensure_that: nil, revision: 1, title: nil, &predicate)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :title, String })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {

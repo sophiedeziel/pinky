@@ -324,7 +324,7 @@ class LevelsInTimeTest < Minitest::Test
   # As rarely_refusing, with a guard that says in `cache` whether it ended, after `seconds`, and then what it answers.
   def guard_writing(cache, seconds, answer)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :times, Integer })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {
@@ -365,7 +365,7 @@ class LevelsInTimeTest < Minitest::Test
   # A guard that only an input no search tries gets past, and a postcondition that takes this long to say no to it.
   def rarely_refusing(seconds)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :times, Integer })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {

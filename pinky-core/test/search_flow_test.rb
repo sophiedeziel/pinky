@@ -19,7 +19,7 @@ class SearchFlowTest < Minitest::Test
   Pinky::Internal::STORE.singleton_class.prepend(Touched)
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :show_pass
     exposes :use_rides, to: :flows
 
@@ -73,7 +73,7 @@ class SearchFlowTest < Minitest::Test
   # BoardTwice is exposed instead of BoardWithPass.
   def self.crossings(guard, rule = RIDES, twice: false)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, twice ? :board_twice : :board_with_pass
 
       scheduled = const_set(:SailingScheduled, Class.new(Pinky::Event) { field :capacity, Integer })
@@ -214,7 +214,7 @@ class SearchFlowTest < Minitest::Test
 
   # A counter whose evolve fails on its second count, which only a flow that counts twice reaches.
   module Counting
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :count_twice
     exposes :count, to: :flows
 
@@ -268,7 +268,7 @@ class SearchFlowTest < Minitest::Test
   # CountThenRefuse or CountThenRaise kept the Counted of its first part, CountOnce would see a total of 1 right after
   # Start, and break the rule one step early. If CountOnce kept its own, CountOnceMore would.
   module Leaking
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start
     exposes :count, :refuse, :raise_up, to: :flows
 
@@ -354,7 +354,7 @@ class SearchFlowTest < Minitest::Test
   # A tag whose event can't be built again from its fields, which the search does when it seeds a flow's store with an
   # event that names an aggregate (#77). Seeding is part of the flow step, so the step is a finding and the search goes on.
   module Unseedable
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :tag, :touch
 
     class Started < Pinky::Event; end

@@ -32,7 +32,7 @@ class ContractUnsteadyTest < Minitest::Test
         ensures("the count changes", **ensured_level, &ensured) if ensured
         define_method(:decide) { |_counter, _input| [bumped.new] }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :start, :bump
     end
   end

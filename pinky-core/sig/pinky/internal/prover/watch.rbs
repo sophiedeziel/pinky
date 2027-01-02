@@ -10,15 +10,15 @@ module Pinky
           attr_accessor watched: UnboundMethod
         end
 
-        HOOKS: Hash[::Module, Array[Symbol]?]
+        HOOKS: Hash[Module, Array[Symbol]?]
         HOOK_NAMES: Array[Symbol]
         HOOKED: String
         OFF: String
         PURE: String
-        HANDS_OVER: Hash[::Module, Array[Symbol]?]
+        HANDS_OVER: Hash[Module, Array[Symbol]?]
         IN_RUBY: Array[UnboundMethod]
         WAITS: Array[Symbol]
-        SILENT_IN: Array[::Module]
+        SILENT_IN: Array[Module]
         ADDED: Array[Symbol]
         ADDED_HASH: Integer
         REFINE_HASH: Integer
@@ -31,12 +31,12 @@ module Pinky
         PINKY: String
         ENDS: Array[Symbol]
         BINDS: Array[Symbol]
-        STARTS: Hash[Symbol, Array[::Module]]
-        PROGRAMS: Hash[Symbol, Array[::Module]]
+        STARTS: Hash[Symbol, Array[Module]]
+        PROGRAMS: Hash[Symbol, Array[Module]]
         IN_PTY: Array[Symbol]
         RAISES: Array[Symbol]
-        KERNEL: Array[::Module]
-        EXCEPTION: Array[::Module]
+        KERNEL: Array[Module]
+        EXCEPTION: Array[Module]
 
         @walk: Walk?
         @hooked: bool
@@ -68,7 +68,7 @@ module Pinky
 
         private
 
-        def hook?: (Symbol? name, ::Module? owner, top object) -> bool
+        def hook?: (Symbol? name, Module? owner, top object) -> bool
         def listening: () -> Array[Hook]
         def timed: [T] (TimeLimit limit) { () -> T } -> T
         def stop_late: (TimeLimit limit) -> bot
@@ -77,15 +77,15 @@ module Pinky
         def too_long: (Walk walk) -> void
         def now: () -> Float
         def tell: (Walk walk, Symbol? name) -> void
-        def matters?: (Walk walk, Symbol? name, ::Module? owner, top object, ?Symbol? called) -> bool
+        def matters?: (Walk walk, Symbol? name, Module? owner, top object, ?Symbol? called) -> bool
         def called_elsewhere: (Walk walk, TracePoint event, Symbol? name) -> void
-        def hands_over?: (Symbol? name, ::Module? owner) -> bool
-        def answers_without_asking: (Symbol? name, ::Module? owner, top object, Symbol? called) -> [String, String]?
-        def own_program?: (Symbol? name, ::Module? owner, TracePoint event) -> bool
-        def program?: (Symbol? name, ::Module? owner) -> bool
-        def changes?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
-        def silent?: (Symbol? name, ::Module? owner, top object, Symbol? called) -> bool
-        def weak?: (Symbol? name, ::Module? owner, top object) -> bool
+        def hands_over?: (Symbol? name, Module? owner) -> bool
+        def answers_without_asking: (Symbol? name, Module? owner, top object, Symbol? called) -> [String, String]?
+        def own_program?: (Symbol? name, Module? owner, TracePoint event) -> bool
+        def program?: (Symbol? name, Module? owner) -> bool
+        def changes?: (Symbol? name, Module? owner, top object, Symbol? called) -> bool
+        def silent?: (Symbol? name, Module? owner, top object, Symbol? called) -> bool
+        def weak?: (Symbol? name, Module? owner, top object) -> bool
         def unsized?: (top object) -> bool
         def by_identity?: (top object) -> bool
         def raised: (Exception error) -> void

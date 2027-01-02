@@ -211,7 +211,7 @@ class ReaderTest < Minitest::Test
   # A module whose rule is proved: the total is never negative.
   TALLY = <<~'RUBY'
     module Tally
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event; end
       class Added < Pinky::Event
         field :amount, Integer

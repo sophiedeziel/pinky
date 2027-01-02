@@ -29,7 +29,7 @@ class KeywordsTest < Minitest::Test
 
   def test_a_module_names_its_closest_keyword
     { "expose" => "exposes", "exposs" => "exposes" }.each do |typo, meant|
-      error = assert_raises(ArgumentError) { declare("module Typo#{typo}\n  extend Pinky::Module\n  #{typo} :add\nend\n") }
+      error = assert_raises(ArgumentError) { declare("module Typo#{typo}\n  extend Pinky::BoundedContext\n  #{typo} :add\nend\n") }
       assert_match(/Typo#{typo} has no keyword #{typo}, at app\.rb:3\. Did you mean #{meant}\?\nNext: write #{meant}\.\z/,
                    error.message)
       assert error.backtrace.first.start_with?("app.rb:3:"), error.backtrace.first
@@ -41,7 +41,7 @@ class KeywordsTest < Minitest::Test
   def test_what_is_no_typo_in_a_module_stays_as_it_was
     declare(<<~RUBY)
       module Kept
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         def self.newest_first(rows) = rows.reverse
         @ordered = newest_first([1, 2])
       end
@@ -116,7 +116,7 @@ class KeywordsTest < Minitest::Test
   def test_plain_ruby_prints_the_same_message_for_a_module_s_file
     Dir.mktmpdir("pinky-typo") do |folder|
       app = "#{File.realpath(folder)}/app.rb"
-      File.write(app, "require \"pinky\"\nmodule Tasks\n  extend Pinky::Module\n  expose :add_task\nend\n")
+      File.write(app, "require \"pinky\"\nmodule Tasks\n  extend Pinky::BoundedContext\n  expose :add_task\nend\n")
       _, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), app)
 
       refute status.success?

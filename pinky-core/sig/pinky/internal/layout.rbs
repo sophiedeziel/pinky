@@ -21,26 +21,26 @@ module Pinky
       KINDS: Array[Kind]
       ORDER: Array[Symbol | Kind]
 
-      self.@unchecked: Hash[::Module, Array[String]]
+      self.@unchecked: Hash[Module, Array[String]]
 
       @folder: String
 
-      self.@modules: Array[Pinky::Module]?
+      self.@modules: Array[Pinky::BoundedContext]?
 
-      attr_reader self.unchecked: Hash[::Module, Array[String]]
+      attr_reader self.unchecked: Hash[Module, Array[String]]
       attr_accessor self.loaded: String?
 
       def self.utf8: (String path) -> String
-      def self.made: (::Module mod, String file) -> void
-      def self.check_module: (::Module mod, Array[String] files, String folder) -> void
-      def self.defining_file: (::Module found) -> String?
+      def self.made: (Module mod, String file) -> void
+      def self.check_module: (Module mod, Array[String] files, String folder) -> void
+      def self.defining_file: (Module found) -> String?
 
-      def self.modules: () -> Array[Pinky::Module]
-      def self.refuse_later: (::Module & Pinky::Module mod, Symbol constant, String folder) -> void
+      def self.modules: () -> Array[Pinky::BoundedContext]
+      def self.refuse_later: (Module & Pinky::BoundedContext mod, Symbol constant, String folder) -> void
       def self.place: (Kind kind, String home, String name) -> String
 
       def initialize: (String folder) -> void
-      def load: () -> Array[::Module & Pinky::Module]
+      def load: () -> Array[Module & Pinky::BoundedContext]
 
       private
 
@@ -55,15 +55,15 @@ module Pinky
       def in_module_file: (Source source, String path, String missing) -> String?
       def shared_constant: (Source source, String path, String missing) -> String?
       def own_constant: (Source source, String path, String missing, NameError[top] error) -> String?
-      def method_for: (String name, ::Module? mod) -> String
+      def method_for: (String name, Module? mod) -> String
       def written_in?: (String constant, String path) -> bool
       def share: (String name, String what, String home, Array[String] classes) -> String
-      def class_of?: (::Module? mod, String name, String folder) -> bool
-      def module_of: (String home) -> (::Module & Pinky::Module)?
-      def check: (Array[Source] sources, String folder) -> Array[::Module & Pinky::Module]
-      def check_autoloads: (::Module & Pinky::Module mod) -> void
+      def class_of?: (Module? mod, String name, String folder) -> bool
+      def module_of: (String home) -> (Module & Pinky::BoundedContext)?
+      def check: (Array[Source] sources, String folder) -> Array[Module & Pinky::BoundedContext]
+      def check_autoloads: (Module & Pinky::BoundedContext mod) -> void
       def check_limits: () -> void
-      def module_in: (Source source) -> (::Module & Pinky::Module)
+      def module_in: (Source source) -> (Module & Pinky::BoundedContext)
       def check_classes: (Array[Source] sources, Array[String] modules) -> Array[String]
       def check_place: (Kind kind, Array[String] parts, String path, loaded: bool) -> void
       def classes: (Class base) -> Array[[String, String]]

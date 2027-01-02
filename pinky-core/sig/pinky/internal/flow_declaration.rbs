@@ -43,11 +43,11 @@ module Pinky
       def sight: (kind kind) -> Sight
       def shape: (kind kind, Array[singleton(Operation)] reads, Array[Symbol] names) -> singleton(Data)
       def answer_step: (kind kind, Symbol name, String reads) -> String
-      def exposed_reads: ((::Module & Pinky::Module)? home, kind kind) -> Array[singleton(Operation)]
-      def pinky_module: (::Module named) -> (::Module & Pinky::Module)?
-      def home_of: (::Module named) -> ::Module
-      def short: (::Module named) -> String
-      def named_of: (::Module named) -> String
+      def exposed_reads: ((Module & Pinky::BoundedContext)? home, kind kind) -> Array[singleton(Operation)]
+      def pinky_module: (Module named) -> (Module & Pinky::BoundedContext)?
+      def home_of: (Module named) -> Module
+      def short: (Module named) -> String
+      def named_of: (Module named) -> String
       def fail_with: (String problem, String next_step) -> bot
     end
   end

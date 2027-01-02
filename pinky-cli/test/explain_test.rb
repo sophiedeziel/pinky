@@ -246,7 +246,7 @@ class ExplainTest < Minitest::Test
 
   def test_a_module_that_exposes_nothing_is_explained
     app("template")
-    write("app/other.rb", "module Other\n  extend Pinky::Module\nend\n")
+    write("app/other.rb", "module Other\n  extend Pinky::BoundedContext\nend\n")
     out, _, code = explain("Other")
 
     assert_equal 0, code
@@ -291,7 +291,7 @@ class ExplainTest < Minitest::Test
     app("template")
     FileUtils.mkdir_p(File.join(@folder, "lib"))
     FileUtils.mv(File.join(@folder, "app/passes/operations/use_rides.rb"), File.join(@folder, "lib/use_rides.rb"))
-    change("app/passes.rb", "  extend Pinky::Module\n", "  extend Pinky::Module\n  autoload :UseRides, File.expand_path(\"../lib/use_rides.rb\", __dir__)\n")
+    change("app/passes.rb", "  extend Pinky::BoundedContext\n", "  extend Pinky::BoundedContext\n  autoload :UseRides, File.expand_path(\"../lib/use_rides.rb\", __dir__)\n")
     files = %w[passes passes/events passes/aggregates/pass] + Dir.glob("passes/operations/*.rb", base: File.join(@folder, "app"))
     write("app.rb", ["require \"pinky\"", *files.map { |file| "require_relative \"app/#{file}\"" }].join("\n"))
     out, err, code = explain

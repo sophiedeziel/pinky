@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
 module Cards
-  extend Pinky::Module
+  extend Pinky::BoundedContext
   exposes :register
 end

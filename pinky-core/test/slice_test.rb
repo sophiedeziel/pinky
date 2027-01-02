@@ -33,7 +33,7 @@ class SliceTest < Minitest::Test
     def mod(name, exposes: [], to_flows: [])
       @modules << @home.const_set(name, Module.new)
       @modules.last.module_eval do
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes(*exposes) if exposes.any?
         exposes(*to_flows, to: :flows) if to_flows.any?
       end
@@ -436,7 +436,7 @@ class SliceTest < Minitest::Test
   # A constant stays once it is defined, so each order is loaded in a Ruby of its own.
   BODY = <<~RUBY
     module %<mod>s
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       %<exposes>s
       class %<kind>sUsed < Pinky::Event; end
       class %<kind>s < Pinky::Aggregate
@@ -458,7 +458,7 @@ class SliceTest < Minitest::Test
         File.write("#{folder}/#{file}.rb", "module Crossings\n  class #{name} < Pinky::Flow\n#{parts.map { |part| "    part #{part}\n" }.join}  end\nend\n")
       end
       script = "ARGV.each { |file| require file }\n" \
-               "modules = ObjectSpace.each_object(Module).grep(Pinky::Module)\n" \
+               "modules = ObjectSpace.each_object(Module).grep(Pinky::BoundedContext)\n" \
                "modules.each { |mod| mod.send(:_inside).map { |name| mod.const_get(name) }.select { |kind| kind < Pinky::Aggregate }.sort_by(&:name)" \
                ".each { |kind| puts Pinky::Internal::Slice.of(kind, modules).inspect } if mod == Crossings }"
       out, status = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-rpinky", "-rpinky/internal/slice",

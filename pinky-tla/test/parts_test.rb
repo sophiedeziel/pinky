@@ -13,7 +13,7 @@ class PartsTest < Minitest::Test
   RECORDED = "#{SPECS}/Crossings.xml.gz"
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :issue
       exposes :use_rides, :see_pass, to: :flows
       class Issued < Pinky::Event; field :rides, Integer; end
@@ -44,7 +44,7 @@ class PartsTest < Minitest::Test
       end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :board_with_pass, :fill, :board_twice
       class Scheduled < Pinky::Event; field :capacity, Integer; end
       class Boarded < Pinky::Event; field :passengers, Integer; end
@@ -308,7 +308,7 @@ class PartsTest < Minitest::Test
   # export leaves it out, and nothing compares what it does, so the flow says so and stays open. Its twin, without that part, is searched
   # above.
   def test_a_flow_that_writes_a_record_the_spec_does_not_have_says_so
-    logs = "module Logs\n  extend Pinky::Module\n  exposes :note, to: :flows\n  class Noted < Pinky::Event; end\n  class Entry < Pinky::Aggregate\n    evolve { creates(Noted) { |_event| new } }\n  end\n" \
+    logs = "module Logs\n  extend Pinky::BoundedContext\n  exposes :note, to: :flows\n  class Noted < Pinky::Event; end\n  class Entry < Pinky::Aggregate\n    evolve { creates(Noted) { |_event| new } }\n  end\n" \
            "  class Note < Pinky::Operation\n    creates Entry\n    emits Noted\n    def decide(_input) = [Noted.new]\n  end\nend\nmodule Crossings\n"
     row = compare(changes: { "module Crossings\n" => logs, "  part Board\n  end\n  class BoardTwice" => "  part Board\n    part Logs::Note\n  end\n  class BoardTwice" }).fetch("BoardWithPass")
 

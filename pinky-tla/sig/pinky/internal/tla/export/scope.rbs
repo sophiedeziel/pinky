@@ -65,9 +65,9 @@ module Pinky
           def initialize: (Slice slice, Code code, ?Array[Used] used) -> void
           def outside: () -> Array[kind]
           def neighbours: () -> Array[kind]
-          def used_for: (::Module named) -> Used?
-          def called: (::Module named) -> String
-          def name_for: (::Module named) -> String
+          def used_for: (Module named) -> Used?
+          def called: (Module named) -> String
+          def name_for: (Module named) -> String
           def origin: (Array[_Taking] parts, Slice::source source) -> (Slice::source | Origin | nil)
           def define: (String name, Array[String] parameters, String body, ?comment: Array[String]) -> String
           def given: (Field field) -> String

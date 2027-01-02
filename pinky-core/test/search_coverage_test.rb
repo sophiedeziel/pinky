@@ -8,7 +8,7 @@ class SearchCoverageTest < Minitest::Test
   # A door that opens and shuts, is never bricked up since no operation does it, and jams behind a guard that always
   # says no. A Key can be sharpened, but no operation creates one. Enter's second part refuses a full room, after the first is accepted.
   module House
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build, :open, :shut, :look, :jam, :enter, :sharpen
     exposes :step_in, to: :flows
 
@@ -113,7 +113,7 @@ class SearchCoverageTest < Minitest::Test
 
   # Its flow is always refused by its second part, so neither part is ever accepted.
   module Barred
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build, :enter
     exposes :open, :step_in, to: :flows
 
@@ -166,7 +166,7 @@ class SearchCoverageTest < Minitest::Test
   GLOWS = []
 
   module Lamps
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :make, :nap, :dim, :flash, :burn
     exposes :glow, to: :flows
 

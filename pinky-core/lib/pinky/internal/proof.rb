@@ -356,9 +356,9 @@ module Pinky
       def load_whole
         # escape: what is loaded already, so that the proof reads every module once. An empty list doesn't say what it will
         # hold.
-        loaded = [] #: Array[::Module]
+        loaded = [] #: Array[Module]
         # Loading one module can define another.
-        while (mod = ObjectSpace.each_object(::Module).find { |one| one.is_a?(Pinky::Module) && !loaded.include?(one) })
+        while (mod = ObjectSpace.each_object(Module).find { |one| one.is_a?(Pinky::BoundedContext) && !loaded.include?(one) })
           loaded << mod
           # escape: the proof finds the modules among all of Ruby's, by what they extend, which Steep doesn't follow.
           constants_of(_ = mod)

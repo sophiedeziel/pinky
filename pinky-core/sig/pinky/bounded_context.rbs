@@ -1,6 +1,6 @@
 module Pinky
-  # What `extend Pinky::Module` gives a Ruby module.
-  module Module : ::Module
+  # What `extend Pinky::BoundedContext` gives a Ruby module.
+  module BoundedContext : Module
     include Internal::Keywords
 
     # What `inputs` says of one input. A key may be added later (RFC 0020).
@@ -13,8 +13,8 @@ module Pinky
     @inside: Array[Symbol]?
     @loaded_from: String?
 
-    def self.extended: (::Module mod) -> void
-    def self.included: (::Module mod) -> void
+    def self.extended: (Module mod) -> void
+    def self.included: (Module mod) -> void
 
     def exposes: (*Symbol names, ?to: Symbol?) -> Array[Symbol]
     def inputs: (Symbol name) -> Hash[Symbol, input]

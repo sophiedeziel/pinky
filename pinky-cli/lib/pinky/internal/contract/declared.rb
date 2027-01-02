@@ -301,7 +301,7 @@ module Pinky
             next [] if home.autoload?(name, false) || !home.const_defined?(name, false)
 
             value = home.const_get(name, false)
-            if ::Module === value
+            if Module === value
               # Another name for a module is followed where it is defined.
               next value.name == "#{home.name}::#{name}" ? constants(value, value.constants(false)) : []
             end

@@ -33,7 +33,7 @@ class SearchInputsTest < Minitest::Test
         part book
         ensures("a cabin has someone in it", refusal: :nobody) { |_before, after, _input| after.booking.people.positive? }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :reserve
       exposes :book, to: :flows
     end
@@ -110,7 +110,7 @@ class SearchInputsTest < Minitest::Test
       part Rate
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :launch, :rate, :dock, :pair, :tour
   end
 
@@ -172,7 +172,7 @@ class SearchInputsTest < Minitest::Test
       ensures("only the right dials open a box", refusal: :wrong_dials) { |_before, _after, input| [input.a, input.b] == [0, 2] }
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :cut_key, :open_box
     exposes :read_key, :turn_dials, :open, to: :flows
   end
@@ -497,7 +497,7 @@ class SearchInputsTest < Minitest::Test
       part Guide
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :moor, :leave
     exposes :guide, to: :flows
   end
