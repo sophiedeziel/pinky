@@ -42,3 +42,4 @@ The index also lists declined and withdrawn RFCs, one row each, with a link to t
 | [0036](0036-no-circles-between-modules.md) | Pinky refuses modules that use each other | accepted |
 | [0037](0037-pinky-bounded-context.md) | `Pinky::Module` becomes `Pinky::BoundedContext` | accepted |
 | [0038](0038-proof-text.md) | The text of each proof, to read and to run again | accepted |
+| [0039](0039-which-slice-a-spec-starts-from.md) | Which slice a module's spec starts from | discussion |
