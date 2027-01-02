@@ -1,11 +1,11 @@
 # RFC 0037: The text of each proof, to read and to run again
 
-- **Status:** draft
+- **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#
 - **Amends:** RFC 0008 ("What is public": the proof text is added, and its form is provisional)
-- **History:** draft 2027-01-01
+- **History:** draft 2027-01-01 · discussion 2027-01-01
 
 ## Summary
 
@@ -14,7 +14,7 @@ When `pnk check` passes, it writes two files for each module, beside its contrac
 standard language of solvers. Anyone can run it again with plain `z3`, or with another solver, and each question must
 answer `unsat`. The second says in plain words why each proved rule holds: for each operation, which guards and which
 limits of its input the proof needs, and which steps Pinky settled without asking Z3. Both are written from the same
-walk through the code as the proof, so they add no new way to be wrong. They are committed with the code, so a pull
+walk through the code as the proof, and change nothing that the check decides. They are committed with the code, so a pull
 request shows when a rule starts to rest on a different guard.
 
 ## Motivation
@@ -26,7 +26,7 @@ at either. Sophie asked on 2027-01-01, on issue #525, about the line "Z3, with n
 
 **Each question is already there, for a moment.** The proof follows each operation's code with unknown values, one
 path at a time (RFC 0007). On each path where the rule could break, it asks Z3 whether any values take that path. This
-is the question for `UseRides` in the ferry company's `Passes` (RFC 0008), as Pinky sent it on `main` at `324fd0c`, with
+is the question for `UseRides` in the ferry company's `Passes` (RFC 0008), as Pinky sent it on `main` at `f11011c`, with
 Z3 4.15.4:
 
 ```text
@@ -44,15 +44,15 @@ Z3 answered `unsat`, and Pinky threw the text away.
 **Most steps ask Z3 nothing.** A step is one operation, from one status, against one rule. Pinky settles many of them
 by itself: a path where the guard refuses, or where the rule gives `true` with what the path already asked. So a file
 of Z3's questions alone would leave most of the proof out. Each app's check was run with its own `pinky.yml`, with
-every question to Z3 written down, on `main` at `324fd0c` (a print farm without its module of printers, which takes
-more than an hour):
+every question to Z3 written down, on `main` at `f11011c` (a print farm without its module of printers, which takes
+more than an hour). The counts of proved rules are those of `main`, so writing the questions down changed no level:
 
 | App | Rules proved | Steps | Steps that asked Z3 | Questions of the proof | Different questions |
 |---|---|---|---|---|---|
 | a social network | 40 of 102 | 127 | 11 | 16 | 3 |
-| a to-do app | TODO | | | | |
-| a shop | TODO | | | | |
-| a print farm | TODO | | | | |
+| a to-do app | 29 of 58 | 253 | 26 | 293 | 64 |
+| a shop | 51 of 73 | 569 | 184 | 2,705 | 272 |
+| a print farm, one of its two modules | 15 of 16 | 53 | 22 | 187 | 36 |
 | the example of concert tickets | 4 of 5 | 14 | 4 | 4 | 4 |
 
 ## Scope
@@ -62,20 +62,18 @@ more than an hour):
 - what `pnk check` says about them;
 - what is public of them (RFC 0008).
 
+All of it is for v0.1.0, built in #530.
+
 **Out of scope:**
-- **A proof that a checker other than a solver checks.** Z3 can write a log of its reasoning, but today only Z3 itself
-  checks that log, and for some questions it writes nothing (see Alternatives). It would take trust from the part
-  that is least in doubt.
 - **The text of a search, or of a flow's postcondition.** They aren't proofs. A rule that is only searched has no proof
   text, and the `.md` file says so.
 - **`pnk explain` and `pnk diff`.** Neither reads the new files. The contract file records promises, and the proof text
   changes with Pinky's translation, even when no promise changes.
 
-**In v0.1.0:** all of the above, built in #530.
-
 **Follow up,** after v0.1.0:
 - Pinky's own check asks the example apps' proof text again with a second solver, cvc5: #531.
-- A proof that a checker outside Z3 checks, or an RFC that says none is worth it yet: #532.
+- A proof that a checker outside Z3 checks, or an RFC that says none is worth it yet: #532. Today only Z3 checks its
+  own log, and it writes none for many questions (Alternatives, 4).
 
 ## Design
 
@@ -91,7 +89,7 @@ Someone runs the check:
 bundle exec pnk check
 ```
 
-It ends as it does today, with one more file to commit. This is what it will say. It isn't built yet (2027-01-01):
+It ends as it does today, with two more files to commit. This is what it will say. It isn't built yet (2027-01-01):
 
 ```text
 The check passed. Created sig/pinky/passes.rbs, for type checkers and editors. Commit sig/pinky/ with your code.
@@ -99,7 +97,7 @@ Created contracts/passes.json, and the proof text proofs/passes.md and proofs/pa
 proofs/ with your code.
 ```
 
-`proofs/passes.md` says why the rule holds. The lines that each step needs are those that the trial below found:
+`proofs/passes.md` says why the rule holds. The lines that each step needs are those that the trial found (What it costs):
 
 ```markdown
 # Why the rules of Passes hold
@@ -227,12 +225,17 @@ sequenceDiagram
      whatever the values.
    - A rule that isn't proved gets one line with its level and its reason, as `pnk check` gives them. It has no proof
      text.
-7. **Which lines are needed is found by Pinky, not by Z3.** Pinky asks the question again without each line in turn, in
-   the order of the file, and leaves out for good each line without which the answer stays `unsat`. The lines that are
-   left are needed: without any one of them, the answer changes. This gives the same lines with any version of Z3, since
-   `unsat` doesn't depend on how a solver finds it. Z3's own unsat core can differ between versions.
-8. **The same code, the same `pinky.yml` and the same build of Pinky give the same two files,** on any machine, as RFC
-   0008 requires of the contract. They hold no time, no path of the machine and no number of seconds.
+   - Steps and questions of one rule that need the same lines share one line, which names each step and each question.
+7. **Which lines are needed: each one that the answer can't do without.** Pinky asks Z3 for its unsat core, the lines
+   its answer used. Then it asks again without each of those lines in turn, in the order of the file, and leaves out
+   for good each line without which the answer stays `unsat`. So each line that is left is needed: without it, the
+   answer changes. Z3's core doesn't promise that: it is only some lines that are enough. In the trial, for 141 of the
+   375 different questions of the four apps, Z3's core wasn't the set that leaving out one line at a time finds from
+   all the lines. Starting from the core costs one question for each line of the core, not for each line of the
+   question: 11,880 lines in the shop, against 867 in its cores.
+8. **The same code, the same `pinky.yml`, the same build of Pinky and the same version of Z3 give the same two files,**
+   on any machine, as RFC 0008 requires of the contract. They hold no time, no path of the machine and no number of
+   seconds. Another version of Z3 may give another core, and so other needed lines, when several sets of lines would do.
 9. **Pinky asks each question of the file once more, as the file has it,** before it writes the file. A question that
    Z3 doesn't answer `unsat` in that form, because it reached its limit of work, keeps Pinky's tactic line in place of
    `(check-sat)`, with a comment that only Z3 reads it. Any other answer is a fault in Pinky: the check has no answer,
@@ -242,9 +245,9 @@ sequenceDiagram
 
 ### Back to the example
 
-`UseRides` has 5 paths against the rule, in the trial. On 4 of them Pinky needs no question: the state breaks the rule
-already, which the proof may exclude (RFC 0007), or the input is below its limit, or the guard refuses the call, or the
-rule gives `true`. On the fourth path, the guard let the call in, and the rule after the call is
+`UseRides` has 5 paths against the rule, in the trial. Pinky needs no question on 4 of them: on one the state breaks the
+rule already, which the proof may exclude (RFC 0007); on one the input is below its limit; on one the guard refuses the
+call; and on one the rule gives `true`. On the last one, the guard lets the call in, and the rule after the call is
 `rides_left - rides < 0`. That is question 2 (rule 3). Left out one at a time (rule 7), the rule from before the call
 and the limit `min: 1` don't change the answer, so they aren't needed. Without the guard, Z3 finds `rides_left = 0` and
 `rides = 1`, so the guard is needed. That is the line of `UseRides` in the `.md` file (rule 6).
@@ -263,15 +266,21 @@ answered `unsat` to each of the 4 questions of the concert-tickets example.
 
 ### What it costs
 
-Measured on the same runs as the table in Motivation. The times are of Z3 alone, on a machine whose load was above 80.
+Measured with the trial's scripts on the questions of the runs of Motivation. The trial starts a new `z3` for each
+question, on a machine whose load was between 40 and 160, so its times are an upper bound. In the check itself, Pinky's
+questions took 7 ms each on average in the shop (3,059 questions in 21.7 s), on one `z3` that stays open.
 
-| App | Size of the `.smt2` files | Size of the `.md` files | Time to find the needed lines | Time to run the files again |
-|---|---|---|---|---|
-| a social network | TODO | | | |
-| a to-do app | | | | |
-| a shop | | | | |
-| a print farm | | | | |
+| App | `.smt2` files | `.md` files | Lines with a reason, then grouped (rule 6) | Questions to find the needed lines | Trial's time for them | `z3` on every file again |
+|---|---|---|---|---|---|---|
+| a social network | 7.5 KB | 9.9 KB | 16, then 16 | 9 | 0.4 s | 3 `unsat` |
+| a to-do app | 136 KB | 69 KB | 293, then 23 | 192 | 10.4 s | 65 `unsat` |
+| a shop | 2.19 MB | 717 KB | 2,579, then 919 | 1,139 | 138 s | 271 `unsat`, and 1 that needs Pinky's tactic (rule 9), in 24.3 s |
+| a print farm, one module | 108 KB | 31 KB | 182, then 47 | 115 | 2.5 s | 36 `unsat` |
 
+- **In the check, finding the needed lines should cost about 8 s in the shop** (1,139 questions at 7 ms), and under
+  2 s in the other apps. This is an estimate from the trial, not a measurement of a build.
+- **The shop's files are large:** 2.19 MB of questions, and 717 KB of reasons before grouping, almost all of it in one
+  module with 2,705 questions. The trial's `.md` file had one line for each question, so it was larger than the build's.
 - **A change to Pinky's translation changes the files,** even when no promise changes. That is why they aren't in the
   contract, and why `pnk diff` doesn't read them.
 - **The comments name lines of the app's code,** so moving a guard changes the file too.
@@ -338,8 +347,10 @@ folder in `.gitignore`, and loses only the diff in its pull requests.
    social network it wrote an empty log, because its simplifier settled the question before any step it logs. Isabelle
    can replay the older `(get-proof)` form, and Carcara checks proofs in the Alethe form, which cvc5 writes and Z3 doesn't.
    cvc5's Alethe proof of question 2 of concert tickets had 6 steps marked `hole` ("untranslated rewrite"), which no
-   checker checks. So this would mean a large new tool for the part of the proof that is least in doubt. It is a follow
-   up.
+   checker checks. Over the four apps, Z3 wrote an empty log for 155 of the 375 different questions (1 of 3, 55 of 64,
+   76 of 272 and 23 of 36). In the shop, it made 14.5 MB of logs, and its own checker could check only part of them:
+   for 113 questions it fell back to asking Z3 again, with 771 `arith` and 319 `nla` steps it couldn't check. So this
+   would mean a large new tool for the part of the proof that is least in doubt. It is a follow up (#532).
 5. **The reasons in the contract file, compared by `pnk diff`.** A rule that starts to rest on another guard would be a
    kind of change. But the reasons change with Pinky's translation, and a kind of change that no promise makes would
    teach apps to ignore `pnk diff`.
@@ -351,8 +362,9 @@ folder in `.gitignore`, and loses only the diff in its pull requests.
 
 ## Unresolved questions
 
-- **Commit `proofs/`, or not?** This RFC says commit it, for the diff. An app that finds it too noisy can ignore it, and
-  nothing else changes.
+- **Commit `proofs/`, or not?** This RFC says commit it, for the diff. In the shop it is 2.19 MB of questions and
+  717 KB of reasons in the trial, less once grouped. An app that finds it too much can ignore the folder in
+  `.gitignore`, and nothing else changes.
 
 ## Discussion
 
