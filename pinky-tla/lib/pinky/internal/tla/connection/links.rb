@@ -32,11 +32,34 @@ module Pinky
           # The requirements of a module are in a file of their own, and about the same variables. It is no module of the app.
           def requirements?(name) = name.end_with?("Requirements") && @spec.modules.key?(name.delete_suffix("Requirements"))
 
-          # The modules that have a spec in `folder` which this one doesn't use, and whose records it has.
-          def unused(folder)
-            unit = @spec.root
-            homes = (unit.variables.keys - outside(unit)).map { |variable| owner(unit, variable).home }.uniq - @spec.modules.keys
-            homes.select { |home| File.file?(File.join(folder, "#{home}.tla")) }
+          # What a spec has of a module whose spec is in `folder`, and that it doesn't use, directly or through another spec (RFC 0036, rule 7): a
+          # variable for its records, or one of its parts written out, which is what an export copies for a module without a spec. Each as the
+          # module that has it, the line, the other module, and what it is. A part written out counts beside an INSTANCE of that spec too. Any
+          # other definition named after that module is the spec's own.
+          def copied(folder)
+            @spec.modules.values.reject { |unit| requirements?(unit.name) }.flat_map do |unit|
+              used = used(unit)
+              there = ->(home) { home != unit.name && !used.include?(home) && File.file?(File.join(folder, "#{home}.tla")) }
+              records = (unit.variables.keys - outside(unit)).filter_map do |variable|
+                owned = owner(unit, variable)
+                next unless there.call(owned.home)
+
+                # escape: Steep takes a list of four for an Array of any of them.
+                found = [unit.name, unit.variables.fetch(variable), owned.home, "#{variable}, the records of #{owned.home}::#{Links.camel(owned.name)}"] #: [String, Integer, String, String]
+                found
+              end
+              # A part written out is a copy also beside the spec that it uses: that spec says what the part does (#552).
+              parts = unit.definitions.filter_map do |one|
+                home = @homes.find { |name| name != unit.name && one.name.start_with?("#{name}_") }
+                next unless home && one.name.end_with?("_allowed", "_after") && File.file?(File.join(folder, "#{home}.tla"))
+
+                beside = ", beside what #{home}.tla says of it" if used.include?(home)
+                # escape: as above.
+                found = [unit.name, one.line, home, "#{one.name}, a part of #{home} written out#{beside}"] #: [String, Integer, String, String]
+                found
+              end
+              records + parts
+            end
           end
 
           # The variables that stand for something outside the app, which a definition called Outside lists.
@@ -70,7 +93,17 @@ module Pinky
 
           def self.snake(name) = name.split("_").map { |part| Internal::Names.snake(part) }.join("_")
 
+          # An aggregate's name from its variable: pass for Pass.
+          def self.camel(name) = name.split("_").map(&:capitalize).join
+
           private
+
+          # The specs that a module uses, directly or through another one.
+          def used(unit)
+            found = [unit.name]
+            found.each { |name| found.concat((@spec.modules[name]&.instances || []).map(&:of) - found) }
+            found.drop(1)
+          end
 
           # Whether its module has this aggregate, by its spec or else by its code.
           def known?(owned)
