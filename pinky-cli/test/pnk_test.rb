@@ -183,11 +183,11 @@ class PnkTest < Minitest::Test
   # It would end a long check with a code of its own (printfarm, on #57).
   def test_a_thread_of_the_app_can_not_decide_the_exit_code
     ["exit 0", "exit 1", "abort"].each do |ending|
-      write("app.rb", "Thread.new { sleep 0.3; #{ending} }")
+      write("app.rb", "$running = Queue.new\nThread.new { $running.pop; #{ending} }")
       _, err, status = Open3.capture3({ **PlainRuby::ENVIRONMENT, "HOME" => @folder }, *RUBY, "-e", <<~'RUBY', "#{ROOT}/pinky-cli/exe/pnk", chdir: @folder)
         require "pinky-cli"
-        # Stands for a command that takes longer than the thread, such as a check.
-        Pinky::Internal::CLI::Console.define_singleton_method(:run) { |_| Pinky::Internal::CLI::App.load; sleep 5 }
+        # Stands for a command that runs until the thread ends the program, such as a check.
+        Pinky::Internal::CLI::Console.define_singleton_method(:run) { |_| Pinky::Internal::CLI::App.load; $running << 1; sleep }
         pnk = ARGV.shift
         ARGV.replace(["console"])
         load pnk

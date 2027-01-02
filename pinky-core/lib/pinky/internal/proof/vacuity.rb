@@ -356,7 +356,7 @@ module Pinky
         # back a small answer, and asks the solver nothing.
         def in_time(deadline, &) = Proof.in_time(deadline, &)
 
-        def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        def now = Clock.now
 
         # The declared limits go with a walk that stops, also when its caller walks without them: no value past them exists
         # in the app, so a stop that only such a value reaches hides nothing (#261).

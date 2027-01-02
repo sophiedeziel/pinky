@@ -222,8 +222,7 @@ class TLCTest < Minitest::Test
   TEXT
 
   def stopped(text)
-    write("said", text)
-    TLA::TLC.new(pretend("cat #{path("said").inspect}\nsleep 60")).check(write("Counter.tla", SPEC), config: write("a.cfg", "INIT Init\nNEXT Next\n"), timeout: 1)
+    stopped_at_once(text) { TLA::TLC.new(pretend("exit 1")).check(write("Counter.tla", SPEC), config: write("a.cfg", "INIT Init\nNEXT Next\n"), timeout: 1) }
   end
 
   def test_a_run_out_of_time_says_how_far_it_got

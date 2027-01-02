@@ -1,12 +1,12 @@
 # RFC 0037: `Pinky::Module` becomes `Pinky::BoundedContext`
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#533
 - **Amends:** RFC 0008 (the public API names `Pinky::Module`), RFC 0015 (row 5: the word "module" stays, and now
   the constant takes the usual term)
-- **History:** draft 2027-01-01 · discussion 2027-01-01
+- **History:** draft 2027-01-01 · discussion 2027-01-01 · accepted 2027-01-01 (merged as PR #533)
 
 ## Summary
 
