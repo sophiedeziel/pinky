@@ -32,7 +32,7 @@ module Pinky
         # own, in the data folder of the person who runs the check.
         def self.jar(env: ENV)
           given = env.fetch("PINKY_TLA2TOOLS", "")
-          return given unless given.empty?
+          return File.expand_path(given) unless given.empty?
 
           data = env.fetch("XDG_DATA_HOME", "")
           data = File.join(Dir.home, ".local", "share") unless File.absolute_path?(data)
@@ -65,7 +65,8 @@ module Pinky
         def initialize(java, jar: Tools.jar, library: nil, sha256: SHA256)
           @java = java
           @library = library
-          @jar = jar
+          # Java starts in the spec's folder: a relative path would name another file there than the one that was checked (tickoff, on #546).
+          @jar = File.expand_path(jar)
           @sha256 = sha256
         end
 

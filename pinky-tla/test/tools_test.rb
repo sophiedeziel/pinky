@@ -43,6 +43,19 @@ class ToolsTest < Minitest::Test
     assert_equal "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar", TLA::Tools::FROM
   end
 
+  # The jar that is checked is the one that Java runs, though Java starts in the spec's folder.
+  def test_a_relative_path_is_the_jar_of_the_folder_it_was_given_in
+    write("spec/tools/tla2tools.jar", "a wrong jar")
+    spec = write("spec/A.tla", "")
+    java = pretend('echo "$*"')
+    ran = ->(jar) { tools(jar:, java:).run("some.Program", spec, timeout: 30) { [] }.out }
+
+    assert_includes Dir.chdir(@folder) { ran.("tools/tla2tools.jar") }, "-cp #{@jar} "
+    assert_includes ran.(@jar), "-cp #{@jar} "
+    Dir.chdir(path("spec")) { assert_no_answer(/isn't the TLA\+ Tools 1\.8\.0 that Pinky supports/) { ran.("tools/tla2tools.jar") } }
+    assert_equal File.join(@folder, "tools/tla2tools.jar"), Dir.chdir(@folder) { TLA::Tools.jar(env: { "PINKY_TLA2TOOLS" => "tools/tla2tools.jar" }) }
+  end
+
   def test_the_jar_is_where_pinky_tla2tools_says_or_in_the_data_folder
     assert_equal "/opt/tla/tla2tools.jar", TLA::Tools.jar(env: { "PINKY_TLA2TOOLS" => "/opt/tla/tla2tools.jar", "XDG_DATA_HOME" => "/data" })
     assert_equal "/data/pinky/tla2tools-1.8.0/tla2tools.jar", TLA::Tools.jar(env: { "PINKY_TLA2TOOLS" => "", "XDG_DATA_HOME" => "/data" })
