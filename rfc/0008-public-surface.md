@@ -22,7 +22,8 @@
   amended 2026-12-29 by RFC 0025 (what is gone from a flow, renames, and what a `part` line may name) ·
   amended 2026-12-30 by RFC 0029 (`pnk check --no-search`) ·
   amended 2027-01-01 by RFC 0035 (`pnk export tla` without a name) ·
-  amended 2027-01-01 by RFC 0031 (the gem of `pnk` is called `pnk`)
+  amended 2027-01-01 by RFC 0031 (the gem of `pnk` is called `pnk`) ·
+  amended 2027-01-01 by RFC 0037 (`Pinky::Module` becomes `Pinky::BoundedContext`)
 - **Amends:** RFC 0004 (a flow's steps are now its parts), RFC 0001 (two formats are provisional in v0.1.0)
 
 ## Summary
