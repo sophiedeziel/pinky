@@ -179,13 +179,12 @@ class PnkExportTest < Minitest::Test
     refute_match(/INSTANCE/, File.read(path("spec/Crossings.tla")))
   end
 
-  # Berths also has a flow that uses rides, so the export of Crossings reads spec/Berths.tla to compare it. What can't be read there is
-  # named there, and not in the spec that Crossings uses (#518).
-  def test_a_spec_that_is_read_to_compare_is_named_there
+  # A module Berths, whose one flow has these parts.
+  def add_berths(flow, parts)
     FileUtils.mkdir_p(path("app/berths/aggregates"))
     FileUtils.mkdir_p(path("app/berths/operations"))
     FileUtils.mkdir_p(path("app/berths/flows"))
-    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::BoundedContext\n  exposes :open_berth, :open_with_pass\nend\n")
+    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::BoundedContext\n  exposes :open_berth, :#{flow}\nend\n")
     File.write(path("app/berths/events.rb"), "module Berths\n  class BerthOpened < Pinky::Event\n    field :length, Integer\n  end\nend\n")
     File.write(path("app/berths/aggregates/berth.rb"), <<~RUBY)
       module Berths
@@ -207,7 +206,13 @@ class PnkExportTest < Minitest::Test
         end
       end
     RUBY
-    File.write(path("app/berths/flows/open_with_pass.rb"), "module Berths\n  class OpenWithPass < Pinky::Flow\n    part Passes::UseRides, rides: :length\n    part OpenBerth\n  end\nend\n")
+    File.write(path("app/berths/flows/#{flow}.rb"), "module Berths\n  class #{flow.split("_").map(&:capitalize).join} < Pinky::Flow\n#{parts}  end\nend\n")
+  end
+
+  # Berths also has a flow that uses rides, so the export of Crossings reads spec/Berths.tla to compare it. What can't be read there is
+  # named there, and not in the spec that Crossings uses (#518).
+  def test_a_spec_that_is_read_to_compare_is_named_there
+    add_berths("open_with_pass", "    part Passes::UseRides, rides: :length\n    part OpenBerth\n")
     assert_equal 0, pnk("export", "tla", "Passes::Pass").last
     assert_equal 0, pnk("export", "tla", "Berths::Berth", java: true).last
     berths = File.read(path("spec/Berths.tla"))
@@ -873,11 +878,11 @@ class PnkExportTest < Minitest::Test
   end
 
   # A second aggregate of Passes, which no flow connects with a pass. It comes after Pass by name.
-  def add_a_card
+  def add_a_card(name = "Punchcard", to_flows: false)
     File.write(path("app/passes/events.rb"), File.read(path("app/passes/events.rb")).sub(/end\n\z/, "\n  class CardGiven < Pinky::Event\n    field :points, Integer\n  end\nend\n"))
-    File.write(path("app/passes/aggregates/punchcard.rb"), <<~RUBY)
+    File.write(path("app/passes/aggregates/#{name.downcase}.rb"), <<~RUBY)
       module Passes
-        class Punchcard < Pinky::Aggregate
+        class #{name} < Pinky::Aggregate
           field :points, Integer
 
           evolve { creates(CardGiven) { |event| new(points: event.points) } }
@@ -887,7 +892,7 @@ class PnkExportTest < Minitest::Test
     File.write(path("app/passes/operations/give_card.rb"), <<~RUBY)
       module Passes
         class GiveCard < Pinky::Operation
-          creates Punchcard
+          creates #{name}
           emits CardGiven
           input { field :points, Integer, min: 0 }
 
@@ -895,7 +900,45 @@ class PnkExportTest < Minitest::Test
         end
       end
     RUBY
-    File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).sub("exposes :issue", "exposes :give_card, :issue"))
+    File.write(path("app/passes.rb"), File.read(path("app/passes.rb")).then { |text| to_flows ? text.sub("exposes :use_rides", "exposes :use_rides, :give_card") : text.sub("exposes :issue", "exposes :give_card, :issue") })
+  end
+
+  # Passes::Card comes before Passes::Pass by name, and each brings in one aggregate. Crossings needs passes, so the spec of Passes starts
+  # from Passes::Pass: one of Card would stop Crossings on every run, and the named export of Crossings too (found in review).
+  def test_a_tie_breaks_for_what_another_module_needs
+    add_a_card("Card")
+    out, err, code = pnk("export", "tla", java: true)
+
+    assert_equal [1, ""], [code, err]
+    assert_match(/\APasses: created spec\/Passes\.tla and spec\/Passes\.cfg, from Passes::Pass, which Crossings needs\.\n  No flow connects Passes::Card with Passes::Pass/, out)
+    assert_match(/^1 aggregate is in no spec: Passes::Card\.$/, out)
+    assert_match(/^VARIABLES pass$/, File.read(path("spec/Passes.tla")))
+    assert_match(/^Passes == INSTANCE Passes WITH pass <- passes_pass,$/, File.read(path("spec/Crossings.tla")))
+    # The named export still works beside it.
+    assert_equal 0, pnk("export", "tla", "Crossings::Sailing", "--to", "tmp/spec", java: true).last
+  end
+
+  # A spec that is there lacks what another module needs: that one isn't written, and the next step says how to add it.
+  def test_a_spec_there_that_lacks_what_is_needed_is_named
+    add_a_card("Card")
+    assert_equal 0, pnk("export", "tla", "Passes::Card").last
+    out, err, code = pnk("export", "tla")
+
+    assert_equal 2, code
+    assert_equal "Crossings: spec/Passes.tla has no variable for Passes::Pass, and the spec of Crossings needs it from there, so it wasn't written.\n" \
+                 "  Next: add Passes::Pass to spec/Passes.tla: export it elsewhere, pnk export tla Passes::Pass --to tmp/spec, then copy in what is missing. " \
+                 "Then run pnk export tla again.\n", err
+    assert_match(/^Next: do what the Next: line of Crossings says, on standard error, then run pnk export tla again\.\n\z/, out)
+    assert_equal %w[spec/Passes.cfg spec/Passes.tla], files
+  end
+
+  # Crossings needs passes and Berths needs cards, and no spec of Passes can have both: nothing is written, and the next step names them.
+  def test_two_aggregates_that_no_spec_can_have_both_write_nothing
+    add_a_card("Card", to_flows: true)
+    add_berths("open_with_card", "    part Passes::GiveCard\n    part OpenBerth\n")
+    err = assert_no_answer(/\ANo spec was written: no spec of Passes can have both Passes::Card, which Berths needs, and Passes::Pass, which Crossings needs, since no flow connects them\.\n/,
+                           "export", "tla")
+    assert_match(/^Next: choose which of them spec\/Passes\.tla has, and export it by name first, such as pnk export tla Passes::Card\. Then run pnk export tla again\.\n\z/, err)
   end
 
   # A spec whose variables Pinky can't tell apart is a failure of its module, with the file named, and the others go on. The forms are

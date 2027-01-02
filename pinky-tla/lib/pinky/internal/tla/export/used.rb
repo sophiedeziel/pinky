@@ -73,7 +73,7 @@ module Pinky
           # How this spec calls one of its aggregates.
           def kind(kind, short)
             variable = @unit.variables.keys.find { |one| here(one) == kind.variable }
-            lacks("the records of #{kind.aggregate}") unless variable
+            lacks("variable for #{kind.aggregate}") unless variable
             kind.with(records: word(short), given: word("#{short}Ids_given"))
           end
 

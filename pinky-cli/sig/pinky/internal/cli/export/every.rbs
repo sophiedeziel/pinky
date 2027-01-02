@@ -9,8 +9,10 @@ module Pinky
             attr_reader name: String
             attr_reader aggregates: Array[kind]
             attr_reader slice: Slice
+            attr_reader needed: Hash[kind, Array[String]]
+            attr_reader chosen: bool
 
-            def self.new: (name: String, aggregates: Array[kind], slice: Slice) -> instance
+            def self.new: (name: String, aggregates: Array[kind], slice: Slice, needed: Hash[kind, Array[String]], chosen: bool) -> instance
             def written: () -> String
           end
 
@@ -25,9 +27,15 @@ module Pinky
           end
 
           def self.run: (String folder) -> Integer
-          private def self.homes: () -> Array[Home]
+          private def self.homes: (String folder) -> Array[Home]
+          private def self.needed: (Hash[String, Slice] chosen, Array[String] written) -> Hash[String, Hash[kind, Array[String]]]
+          private def self.needs: (Hash[String, Hash[kind, Array[String]]] needed, String name) -> Array[kind]
+          private def self.refuse_apart: (Hash[String, Hash[kind, Array[String]]] needed, Hash[String, Slice] chosen, Array[String] written) -> void
           private def self.ordered: (Array[Home] homes) -> Array[Home]
-          private def self.one: (Home home, String folder) -> Done
+          private def self.uses: (Home home) -> Array[String]
+          private def self.reached: (Hash[String, Array[String]] uses, String name) -> Array[String]
+          private def self.one: (Home home, String folder, Array[Home] all) -> Done
+          private def self.lacking: (Home home, String folder, Array[Home] all) -> void
           private def self.left_alone: (Home home, String folder, Array[String] files, Array[String] there) -> Done
           private def self.failed: (Home home, String folder, Failure error) -> Done
           private def self.judged: (Home home, String folder) -> Array[kind]
@@ -40,7 +48,7 @@ module Pinky
           private def self.counts: (Integer created, Integer failed) -> String?
           private def self.next_step: (Array[Done] done, Array[Done] created, Integer failed, Array[kind] missing, String folder) -> String
           private def self.home: (kind kind) -> String
-          private def self.names: (Array[kind] kinds, String word) -> String
+          private def self.names: (Array[kind | String] items, String word) -> String
 
           module Declared
             START: Regexp

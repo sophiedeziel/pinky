@@ -828,7 +828,13 @@ Next: read spec/Vouchers.tla, and correct what isn't what you meant. Then read t
   `spec/Shows.tla` uses it by `INSTANCE`. Two modules that use each other are written by name, and each has its own copy
   of what it needs from the other. The order doesn't depend on how the app's files load.
 - **Each spec is what `pnk export tla AGGREGATE` writes.** It starts from the aggregate that brings in the most of its
-  module, the first by name of those that bring in as many. Its line then says `from` that aggregate.
+  module, the first by name of those that bring in as many. Its line then says `from` that aggregate. When another module
+  needs an aggregate that this spec wouldn't have, it starts from one that brings that in, and the line says which
+  module needs it. Without that, the other module's export would stop on every run.
+- **When no spec of a module can have all that the others need,** because no flow connects those aggregates, nothing
+  is written. The message names the modules and the aggregates. Export the one that the spec should have by name first,
+  then run `pnk export tla` again.
+- **A spec that is there and lacks what a module needs** stops that module's export, and the line says how to add it.
 - **A spec that is there is left alone,** and later specs use it. This holds also for a `.tla` without its `.cfg`, and the
   line says so.
 - **Each run names every aggregate that no spec has.** An aggregate is in a spec when the spec of its own module declares
