@@ -12,6 +12,8 @@ module Pinky
         RATCHET: Array[String]
         LATER: Hash[String, String]
         NAMED_LATER: Array[String]
+        ROWS: Array[String]
+        ROW_LEVELS: Array[String]
 
         class Planned < Data
           attr_reader modules: Array[Pinky::BoundedContext]
@@ -56,7 +58,9 @@ module Pinky
         def later: (Psych::Nodes::Scalar key, String place) -> void
         def listed: [T] (Psych::Nodes::Node node, String place) { (Psych::Nodes::Node) -> T } -> Array[T]
         def keyed: (Psych::Nodes::Node node, String place, Array[String] known) -> Hash[String, Psych::Nodes::Node]
-        def rule: (Psych::Nodes::Node node, String place, lower: bool) -> Ratchet::Rule
+        def rule: (Psych::Nodes::Node node, String place, lower: bool) -> (Ratchet::Rule | Ratchet::Row)
+        def row: (Psych::Nodes::Node node, String place, Hash[String, Psych::Nodes::Node] keys, lower: bool) -> Ratchet::Row
+        def row_level: (Psych::Nodes::Node node) -> String
         def level: (Psych::Nodes::Node node) -> String
         def narrowed: (Psych::Nodes::Node node) -> Ratchet::Bounds
         def tried: (Psych::Nodes::Node node) -> (Ratchet::Lose | Ratchet::Keep)

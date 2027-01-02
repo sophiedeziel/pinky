@@ -32,10 +32,10 @@ module Pinky
         def closed = @files.closed
 
         # Writes the contracts of these checks. With `whole`, the modules are all that the app has, and the file of one that is
-        # gone is removed. `lose` is what Contract.write takes.
-        def update(checks, modules, whole:, lose: {})
+        # gone is removed. `lose` and `specs` are what Contract.write takes.
+        def update(checks, modules, whole:, lose: {}, specs: {})
           before = check(modules)
-          written = Contract.write(checks, before:, folder: @folder, lose:).to_h { |name, contract| [@files.path(name), readable(contract.to_s, name)] }
+          written = Contract.write(checks, before:, folder: @folder, lose:, specs:).to_h { |name, contract| [@files.path(name), readable(contract.to_s, name)] }
           gone = (before.keys - modules.map { |mod| mod.name.to_s }).map { |name| @files.path(name) } if whole
           # A module with another name can have the same file, as PdfExport has after PDFExport.
           @files.update(written, removed: gone.to_a - written.keys)

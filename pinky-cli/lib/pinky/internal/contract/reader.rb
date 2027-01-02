@@ -34,7 +34,7 @@ module Pinky
           top = object(JSON.parse(text, object_class: Keys, allow_duplicate_key: false), "the file")
           format = top["format"]
           unless format.is_a?(Integer) && READ.include?(format)
-            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{READ.join(" and ")}.",
+            raise Unreadable.new("The contract file of #{@name} has the format #{format.inspect}, and this version of Pinky reads #{READ.first(READ.size - 1).join(", ")} and #{READ.last}.",
                                  "use a version of Pinky that reads it, or move one minor release at a time.")
           end
           @format = format
@@ -48,6 +48,9 @@ module Pinky
         # Keys that format 1 doesn't have (RFC 0023).
         def since_2(*keys) = @format == 1 ? [] : keys
 
+        # Keys that formats 1 and 2 don't have (RFC 0016).
+        def since_3(*keys) = @format < 3 ? [] : keys
+
         # Git may have changed the line ends.
         def as_written(contract, text)
           written = contract.to_s
@@ -59,7 +62,7 @@ module Pinky
         end
 
         def read(top)
-          only(top, "the file", %w[format module calls rules search constants aggregates events])
+          only(top, "the file", %w[format module calls rules search constants aggregates events] + since_3("spec"))
           name = text(top, "module")
           wrong "it is of the module #{name}" unless name == @name
 
@@ -70,7 +73,36 @@ module Pinky
                        search: search(object(top["search"], "search"), calls),
                        constants: once(list(top, "constants") { |held| constant(held) }, "constants") { |held| held.name },
                        aggregates: once(list(top, "aggregates") { |held| aggregate(held) }, "aggregates") { |held| held.name },
-                       events: once(list(top, "events") { |held| event(held) }, "events") { |held| held.name })
+                       events: once(list(top, "events") { |held| event(held) }, "events") { |held| held.name },
+                       spec: (spec(object(top["spec"], "spec")) if top.key?("spec")))
+        end
+
+        def spec(held)
+          only(held, "spec", %w[path files rows outside not_compared])
+          files = sorted(list(held, "files") { |file| fingerprint(file) }, "files") { |file| file.name }
+          wrong "spec has no file" if files.empty?
+          Spec.new(path: text(held, "path"), files:, rows: sorted(list(held, "rows") { |row| row(row) }, "rows") { |row| [row.group, row.name] },
+                   outside: sorted(texts(held, "outside"), "outside") { |name| name }, not_compared: sorted(texts(held, "not_compared"), "not_compared") { |name| name })
+        end
+
+        # Pinky writes these in order, so another order is an edit that would read as no difference.
+        def sorted(held, name, &key)
+          once(held, name, &key)
+          held.sort_by(&key) == held ? held : wrong("#{name} isn't in order")
+        end
+
+        def fingerprint(held)
+          only(held, "a file of the spec", %w[name sha256])
+          sha256 = text(held, "sha256")
+          wrong "a file of the spec has a sha256 that isn't one" unless sha256.match?(/\A\h{64}\z/)
+          Fingerprint.new(name: text(held, "name"), sha256:)
+        end
+
+        # A row that is done has a level, which may be one that this version doesn't know, and only such a row has one.
+        def row(held)
+          status = one_of(held, "status", %w[open not_checked not_built done])
+          only(held, "a row", %w[group name status] + (status == "done" ? ["level"] : []))
+          Row.new(group: text(held, "group"), name: text(held, "name"), status:, level: (text(held, "level") if status == "done"))
         end
 
         def call(held)

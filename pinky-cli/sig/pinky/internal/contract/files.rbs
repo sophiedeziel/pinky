@@ -13,7 +13,7 @@ module Pinky
         def path: (String name) -> String
         def links: () -> Array[String]
         def closed: () -> Array[String]
-        def update: (Array[Check] checks, Array[Pinky::BoundedContext] modules, whole: bool, ?lose: Hash[String, lost]) -> ModuleFiles::Written
+        def update: (Array[Check] checks, Array[Pinky::BoundedContext] modules, whole: bool, ?lose: Hash[String, lost], ?specs: Hash[String, Spec]) -> ModuleFiles::Written
 
         private
 

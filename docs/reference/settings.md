@@ -100,17 +100,30 @@ ratchet:
       - { input: issue.rides, keep: [9, 10], because: "a book of 10 rides still sells" }
 ```
 
+A module with a spec names a row of its progress report by its group and its name, as `pnk check` prints them:
+
+```yaml
+ratchet:
+  Passes:
+    retire:
+      - { action: UseRides, because: "rides are used at the gate now" }
+    lower:
+      - { invariant: Passes_1, to: searched, because: "the prover can't follow the fare table" }
+```
+
 | Key | What it lets go | Takes |
 |---|---|---|
 | `retire:` | A rule that is gone, or whose sentence changed | A list of `rule:` (its sentence), `of:` (what declares it) and `because:` |
 | `lower:` | A rule's level, down to `to:` and no lower | The same, with `to:`: `proved`, `searched` or `runtime` |
+| `retire:` of a row | A row of the spec that is gone, and the same name outside the spec, while the module still has it | One of `action:`, `flow:`, `part:`, `requirement:`, `invariant:`, `postcondition:`, `record:`, `start:` or `environment:`, with the row's name, and `because:` |
+| `lower:` of a row | A row's level, down to `to:` and no lower | The same, with `to:`: `proved`, `searched`, `vacuous`, `design_only` or `runtime` |
 | `search:` | A lower bound, down to the number given. `steps:` also covers fewer steps covered. `inputs:` also lets a call that goes over it be [searched in part](pnk.md#a-call-searched-in-part) | `steps:`, `per_kind:`, `states:`, `inputs:`, `values: field_limits`, and `because:` |
 | `tried_values:` | With `lose:`, values of an input that the search no longer tries, and that `pnk check` no longer remembers. With `keep:`, nothing: the search goes on trying those values | A list of `input:` (the call and its input, as `pnk diff` prints them), `lose:` or `keep:` (whole numbers) and `because:` |
 
 - **Write the names as `pnk diff` prints them:** `of: Pass`, and `input: use_rides.rides`.
 - **Write an entry in a change of its own,** which a person approves, before the change that uses it. A change that
   touches `pinky.yml` and the code is refused.
-- **A new entry has to fit exactly one rule, or one input, of `BASE`.** Two aggregates with the same sentence need one
+- **A new entry has to fit exactly one rule, one row, or one input, of `BASE`.** Two aggregates with the same sentence need one
   entry each.
 - **An entry works once.** While it is there, a change that brings back what it let go fails. Delete it when `pnk diff
   --ratchet` says that its work is done.
@@ -124,9 +137,9 @@ ratchet:
 - **A kept value counts as tried only when the search tries it.** When a call has more inputs than `inputs:`, the search
   tries some of them (the chosen inputs), and a kept value may be in none. `pnk diff BASE --ratchet` then says to raise
   `inputs:`.
-- **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, and `retire:` of what a spec
-  declares (`action:`, `field:`, `status:`, `code:`). Each stops the command
-  with exit code 2, so that it never seems to work.
+- **A row that was done and is open again has no entry.** The spec still asks for it, so the code has to do it again.
+- **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): `accept:`, and `retire:` of a declaration
+  of a spec (`field:`, `status:`, `code:`). Each stops the command with exit code 2, so that it never seems to work.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 

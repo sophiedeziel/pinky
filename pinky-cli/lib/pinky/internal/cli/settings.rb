@@ -33,8 +33,10 @@ module Pinky
         # What `ratchet:` can say of a module (RFC 0016, "Loosening it"), and those that come later.
         RATCHET = %w[retire lower search tried_values].freeze
         LATER = { "accept" => "with the part of the ratchet for modules that have a spec" }.freeze
-        # What `retire:` and `lower:` can name. The others are rows and declarations of a spec.
-        NAMED_LATER = %w[action field status code].freeze
+        # What `retire:` and `lower:` name beside a rule: a row of a spec, by its group as the progress report prints it. The
+        # others are declarations of a spec, which come later.
+        ROWS = %w[action flow part requirement invariant postcondition record start environment].freeze
+        NAMED_LATER = %w[field status code].freeze
 
         # Reads the settings file of `folder` for an app that has `modules`. Without the file, every bound is Pinky's.
         def self.read(folder, modules)
@@ -205,8 +207,12 @@ module Pinky
             later(key, place)
             unknown(key, RATCHET, place) unless RATCHET.include?(key.value)
             allowed = case key.value
-                      when "retire" then allowed.with(retire: listed(value, "retire:") { |entry| rule(entry, "retire:", lower: false) })
-                      when "lower" then allowed.with(lower: listed(value, "lower:") { |entry| rule(entry, "lower:", lower: true) })
+                      when "retire", "lower"
+                        lower = key.value == "lower"
+                        found = listed(value, "#{key.value}:") { |entry| rule(entry, "#{key.value}:", lower:) }
+                        rules = found.filter_map { |entry| entry if entry.is_a?(Ratchet::Rule) }
+                        rows = [*allowed.rows, *found.filter_map { |entry| entry if entry.is_a?(Ratchet::Row) }]
+                        lower ? allowed.with(lower: rules, rows:) : allowed.with(retire: rules, rows:)
                       when "search" then allowed.with(search: narrowed(value))
                       else
                         tried = listed(value, "tried_values:") { |entry| tried(entry) }
@@ -244,10 +250,33 @@ module Pinky
         end
 
         def rule(node, place, lower:)
-          keys = keyed(node, place, lower ? %w[rule of to because] : %w[rule of because])
+          keys = keyed(node, place, [*ROWS, *(lower ? %w[rule of to because] : %w[rule of because])])
+          return row(node, place, keys, lower:) if (keys.keys & ROWS).any?
+
           %w[rule of].each { |needed| wrong node, "an entry under #{place} has no #{needed}:", "name the rule by its sentence, with rule:, and by what declares it, with of:." unless keys.key?(needed) }
           to = (level(keys["to"] || wrong(node, "an entry under lower: has no to:", "say down to which level, such as to: searched.")) if lower)
           Ratchet::Rule.new(sentence: text(keys.fetch("rule"), "rule:"), of: name(keys.fetch("of"), "of:"), to:, because: text(keys.fetch("because"), "because:"), line: line(node))
+        end
+
+        # A row of a spec, named by its group and its name (RFC 0016, "Loosening it"), such as { action: Board, because: "…" }.
+        def row(node, place, keys, lower:)
+          groups = keys.keys & ROWS
+          wrong node, "an entry under #{place} names #{groups.map { |group| "#{group}:" }.join(" and ")}", "name one row of the spec in each entry." if groups.size > 1
+          wrong node, "an entry under #{place} names a row of the spec and a rule", "name a row, such as action: Board, or a rule with rule: and of:, in each entry." if keys.key?("rule") || keys.key?("of")
+          group = groups.fetch(0)
+          to = (row_level(keys["to"] || wrong(node, "an entry under lower: has no to:", "say down to which level, such as to: searched.")) if lower)
+          Ratchet::Row.new(group:, name: text(keys.fetch(group), "#{group}:"), to:, because: text(keys.fetch("because"), "because:"), line: line(node))
+        end
+
+        # The levels of a row that is done, as the progress report says them.
+        ROW_LEVELS = %w[proved searched vacuous design_only runtime].freeze
+        private_constant :ROW_LEVELS
+
+        def row_level(node)
+          level = plain(node)
+          return level if level && ROW_LEVELS.include?(level)
+
+          wrong node, "to: is #{written(node)}, and the level of a row is one of #{ROW_LEVELS.join(", ")}", "write the level that the row may go down to, such as to: searched."
         end
 
         def level(node)

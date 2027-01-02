@@ -75,13 +75,13 @@ module Pinky
             starts = operation.verb == :creates ? [From.new(id: own, real: nil, state: nil, ids: strangers, steps: [])] : starts(operation.aggregate, own, elsewhere, other)
             # Where the calls from each start end, in the list of them all.
             total = 0
-            ends = starts.map { |from| total += fields.reduce(1) { |all, field| all * choices(field, from, past).size } }
+            ends = starts.map { |from| total += fields.reduce(1) { |all, field| all * choices(operation, field, from, past).size } }
             places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
             compared = 0
             places.each do |place|
               at = ends.bsearch_index { |last| place < last } || raise(ArgumentError, "no call #{place}")
               from = starts.fetch(at)
-              compared += 1 if yield(try(operation, from, input(fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1)))))
+              compared += 1 if yield(try(operation, from, input(operation, fields, from, past, place - (at.zero? ? 0 : ends.fetch(at - 1)))))
             end
             Bound.new(tried: [total, @most].min, calls: total, compared:, search:)
           end
@@ -96,7 +96,7 @@ module Pinky
             reached, made = starts_of(kinds).partition(&:steps).then { |ran, others| [ran, made ? others : []] }
             compared = 0
             tried = [reached, made].map do |starts|
-              given = starts.map { |start| fields.map { |field| flow_choices(field, start, kinds) } }
+              given = starts.map { |start| fields.map { |field| flow_choices(called, field, start, kinds) } }
               total = 0
               ends = given.map { |lists| total += lists.reduce(1) { |all, list| all * list.size } }
               places = total > @most ? Search::Inputs.places(total, @most) : (0...total)
@@ -172,13 +172,13 @@ module Pinky
           end
 
           # The values that a field of a flow's input is given from a start: the ids there and one in no record, or the values that the search
-          # tries, with one past each limit.
-          def flow_choices(field, start, kinds)
+          # tries, with one past each limit. A value that `keep:` gives back to a field of `called` is tried too.
+          def flow_choices(called, field, start, kinds)
             kind = field.kind
             return [*start.system.keys.select { |id| id.kind == kind }, Run.missing(kind)] if field.type == Id && kind
             return [*start.system.keys, *kinds.map { |one| Run.missing(one) }] if field.type == Id
 
-            tries = search.bounds.tries(field)
+            tries = search.bounds.tries(field, called)
             field.type == Integer ? [*tries, field.min&.pred, field.max&.succ].compact.uniq : tries
           end
 
@@ -194,19 +194,19 @@ module Pinky
           # Two ids that are in no record, since a rule can compare them.
           def strangers = @strangers ||= %w[one two].map { |key| Internal.id(Aggregate, "stranger #{key}") }
 
-          def choices(field, from, past)
+          def choices(operation, field, from, past)
             return from.ids if field.type == Id
 
-            tries = search.bounds.tries(field)
+            tries = search.bounds.tries(field, operation)
             return tries unless field.type == Integer && past.include?(field.name)
 
             [*tries, field.min&.pred, field.max&.succ].compact.uniq
           end
 
           # The input at this place among those of one start. The last field varies fastest.
-          def input(fields, from, past, place)
+          def input(operation, fields, from, past, place)
             fields.reverse.to_h do |field|
-              values = choices(field, from, past)
+              values = choices(operation, field, from, past)
               place, at = place.divmod(values.size)
               [field.name, values.fetch(at)]
             end

@@ -58,8 +58,8 @@ module Pinky
 
             tag = ask("ls-files", "-v", "-z", "--", path).split("\0").first
             if tag&.match?(/\A(S|[a-z]) /)
-              return ["Git is told to take it as unchanged (#{tag.start_with?("S ") ? "skip-worktree" : "assume-unchanged"})",
-                      "run git update-index --no-assume-unchanged --no-skip-worktree #{path}, then run this again."]
+              flag = tag.start_with?("S ") ? "skip-worktree" : "assume-unchanged"
+              return ["Git is told to take it as unchanged (#{flag})", "run #{Revision.unflag([[path, flag]])}, then run this again."]
             end
             return unless tag.nil? && !ask("ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", path).empty?
 
@@ -67,6 +67,22 @@ module Pinky
             ["Git ignores it (#{source.to_s.start_with?("/") ? source : from_app(source.to_s)}, line #{line}: #{pattern})",
              "take it out of what Git ignores, and commit it in a change of its own that a person approves. Or move it out of this folder. Then run this again."]
           end
+
+          # The files of the repository that Git is told to take as unchanged, and that are on disk, by their paths from the app,
+          # each with the flag: Git shows no change to them, so the change that is judged may not be the one on disk (storefront, on
+          # #488). A sparse checkout's files aren't on disk.
+          def hidden
+            ask("ls-files", "-v", "-z", "--full-name", "--", ":/").split("\0").filter_map do |entry|
+              tag, path = entry.split(" ", 2)
+              next unless path && tag.to_s.match?(/\A(S|[a-z])\z/)
+
+              at = from_app(path)
+              [at, tag == "S" ? "skip-worktree" : "assume-unchanged"] if File.exist?("#{@folder}/#{at}")
+            end
+          end
+
+          # The commands that take the flags of `hidden` off. Git applies one such option for each command.
+          def self.unflag(found) = found.group_by(&:last).map { |flag, files| "git update-index --no-#{flag} #{files.map(&:first).join(" ")}" }.join(" and ")
 
           # The .json files of this folder that the current commit doesn't have as they are in the folder: changed, removed,
           # or not added, ignored or not.

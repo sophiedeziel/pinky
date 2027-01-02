@@ -13,6 +13,18 @@ module Pinky
           # who approves the change.
           Finding = Data.define(:kind, :where, :message, :next_step)
 
+          # A module's spec as it is on disk: its path, the fingerprint of each file that its contract names, nil for one that is
+          # gone, and what pnk spec saved for it (TLA::Saved::State, or Unread), or nil when it isn't there. `exists` says whether the
+          # spec itself is there.
+          OnDisk = Data.define(:path, :exists, :files, :saved)
+
+          # What pnk spec saved, when it can't be read.
+          Unread = Data.define(:problem, :next_step) do
+            # @implements Unread
+
+            def pass? = false
+          end
+
           # What a defining change may change (RFC 0016), and what Pinky writes itself, which either side may.
           DEFINING = [Settings::FILE, Settings::MISNAMED, "Gemfile", "Gemfile.lock", "Rakefile"].freeze
           DEFINING_FOLDERS = %w[spec/ bin/ .github/].freeze
@@ -25,8 +37,9 @@ module Pinky
 
           # `was` and `now` are the contracts by module name, `changes` what the comparison found, `written` `pinky.yml` as it
           # is, and `based` as it is at the base commit, which is `base`. `changed` are the files of the change, `uncommitted`
-          # the contract files that the current commit doesn't have as they are, and `paths` each module's contract file.
-          def initialize(was:, now:, changes:, written:, based:, base:, changed:, uncommitted:, paths:)
+          # the contract files that the current commit doesn't have as they are, and `paths` each module's contract file. `specs` has
+          # an OnDisk for each module whose contract or folder has a spec.
+          def initialize(was:, now:, changes:, written:, based:, base:, changed:, uncommitted:, paths:, specs: {})
             @was = was
             @now = now
             @changes = changes
@@ -34,9 +47,12 @@ module Pinky
             @based = based
             @base = base
             @paths = paths
+            @specs = specs
             check_new_entries
             @allowed = changes.filter_map { |change| [change, allowing(change)] if change.kind == :weakening }.to_h
-            @findings = [*sides(changed), *uncommitted.map { |path| committed(path) }, *twice, *worked_out, *done]
+            sides = sides(changed)
+            defining = sides.any? { |finding| finding.kind == :defining }
+            @findings = [*sides, *uncommitted.map { |path| committed(path) }, *compared, *(defining ? designed : []), *twice, *worked_out, *done]
           end
 
           # The entry that lets this change go backwards, or nil.
@@ -59,7 +75,11 @@ module Pinky
                       when :values then "search: { values: #{subject&.name}, because: \"…\" }"
                       when :in_part then "search: { inputs: #{subject&.bound || Search::BOUNDS.inputs}, because: \"…\" }"
                       when :lost then "tried_values: [{ input: #{subject&.on}.#{subject&.name}, lose: [#{subject&.values.to_a.join(", ")}], because: \"…\" }]"
+                      when :row_gone then "retire: [{ #{subject&.on}: #{subject&.name}, because: \"…\" }]"
+                      when :row_lower then "lower: [{ #{subject&.on}: #{subject&.name}, to: #{subject&.level}, because: \"…\" }]"
                       end
+            return outside(change) if subject&.what == :outside
+            return reopened(change) if subject&.what == :row_open
             return "no entry in pinky.yml can let this go: it needs a version of Pinky that knows the level." unless written
             return kept(change) if subject&.what == :lost
 
@@ -68,6 +88,25 @@ module Pinky
           end
 
           private
+
+          # Something new outside the spec: the code gained it, or the spec dropped it. Only a retire: of the row that the spec dropped
+          # lets it stay (RFC 0016, "Loosening it").
+          def outside(change)
+            name = change.subject&.name.to_s
+            spec = @now[change.module]&.spec&.path
+            return "take #{name} out of the module, or have it added to #{spec}, in a change of its own that a person approves." if name.match?(/[ .]/)
+
+            "take #{name} out of the module, or have it added to #{spec}, in a change of its own that a person approves. If the spec dropped it on purpose, " \
+              "a change of its own adds this under ratchet: #{change.module}: in pinky.yml, and a person approves it: retire: [{ action: #{name}, because: \"…\" }]."
+          end
+
+          # A row that was done and isn't: no entry lets that go, since the spec still asks for it (RFC 0016, "The ratchet").
+          def reopened(change)
+            subject = change.subject
+            spec = @now[change.module]&.spec&.path
+            "make the code do what #{subject&.on} #{subject&.name} of #{spec} says again, then run pnk check. If the spec is what's wrong, stop and say so: " \
+              "it changes on its own, with a person's approval. pnk check prints what to do first."
+          end
 
           # RFC 0016 offers keep: first, since it loses nothing. But the search can't try a value that the limits don't allow,
           # and a value that keep: gives back is left out only by a call tried in part (RFC 0023), or by a file that pnk check
@@ -114,8 +153,19 @@ module Pinky
             contract = @was[name] or wrong(entry, "ratchet: #{name}: has a new entry, and #{@base} has no contract of #{name}", "remove it: only what the base commit has can go backwards.")
             case entry
             when Rule then fits_rule(contract, entry)
+            when Row then fits_row(contract, entry)
             when Lose, Keep then fits_input(contract, entry)
             end
+          end
+
+          # A retire: may also name what is outside the spec, since the spec drops it first.
+          def fits_row(contract, entry)
+            spec = contract.spec
+            return if spec&.rows&.any? { |row| [row.group, row.name] == [entry.group, entry.name] }
+            return if entry.to.nil? && spec&.outside&.include?(entry.name)
+
+            wrong(entry, "#{@base} has no row #{entry.group} #{entry.name} in the spec of #{contract.module}",
+                  spec ? "write the row as pnk diff prints it, such as #{spec.rows.first&.group || "action"}: #{spec.rows.first&.name || "Board"}." : "remove it: the contract of #{contract.module} in #{@base} has no spec.")
           end
 
           def fits_rule(contract, entry)
@@ -162,6 +212,57 @@ module Pinky
               number = search&.bounds&.[](:inputs)
               search if number && (subject.bound || number) >= number
             when :lost then allowed.lose.find { |entry| [entry.call, entry.input] == [subject.on, subject.name] && (subject.values.to_a - entry.values).empty? }
+            when :row_gone then allowed.retired_rows.find { |entry| [entry.group, entry.name] == [subject.on, subject.name] }
+            when :outside then allowed.retired_rows.find { |entry| entry.name == subject.name }
+            when :row_lower
+              allowed.lowered_rows.find { |entry| [entry.group, entry.name] == [subject.on, subject.name] && row_at_least?(subject.level.to_s, entry.to.to_s) }
+            end
+          end
+
+          # As Contract::Comparison orders the levels of a row.
+          ROW_LEVELS = %w[proved searched vacuous design_only runtime].freeze
+          private_constant :ROW_LEVELS
+
+          def row_at_least?(level, floor)
+            here = ROW_LEVELS.index(level)
+            there = ROW_LEVELS.index(floor)
+            !here.nil? && !there.nil? && here <= there
+          end
+
+          # RFC 0016: the rows count only if they were compared with the spec as it is. In a change that isn't a defining one, that
+          # is the base commit's: such a change can't touch spec/.
+          def compared
+            @specs.filter_map do |name, disk|
+              spec = @now[name]&.spec
+              file = @paths.fetch(name)
+              if spec.nil? && disk.exists
+                next Finding.new(kind: :refused, where: disk.path, message: "#{file} has no rows of it, so nothing shows how far #{name} does what it asks",
+                                 next_step: "run pnk check where it compares #{name} with its spec, with Java and pinky-tla, and commit what it writes. Then run this again.")
+              end
+              next unless spec
+
+              stale = spec.files.find { |one| disk.files[one.name] != one.sha256 }
+              next unless stale || !disk.exists
+
+              Finding.new(kind: :refused, where: spec.path, message: "#{file} has rows that were compared with another text of #{stale&.name || File.basename(spec.path)} than there is now",
+                          next_step: "run pnk check, and commit what it writes. Then run this again.")
+            end
+          end
+
+          # RFC 0016: a defining change has a pnk spec that passed on every spec as it is now. A new version of Pinky in the Gemfile
+          # is such a change, and its saved results are of another build.
+          def designed
+            @specs.filter_map do |_, disk|
+              saved = disk.saved
+              next unless disk.exists
+              case saved
+              when nil then next
+              when Unread then next Finding.new(kind: :refused, where: disk.path, message: saved.problem, next_step: "#{saved.next_step}. Then run this again.")
+              end
+              next if saved.pass?
+
+              Finding.new(kind: :refused, where: disk.path, message: "this is a defining change, and pnk spec didn't pass on the spec as it is now: #{saved.problem.to_s.delete_suffix(".")}",
+                          next_step: "#{saved.next_step.to_s.delete_suffix(".")}, and commit what it writes. Then run this again.")
             end
           end
 
@@ -218,6 +319,8 @@ module Pinky
 
               entries = allowed.retire.select { |entry| rules(before, entry).empty? && rules(after, entry).any? }
               entries += allowed.lower.select { |entry| raised_again?(entry, before, after) }
+              entries += allowed.retired_rows.select { |entry| row(before, entry).nil? && (!row(after, entry).nil? || outside_again?(entry, before, after)) }
+              entries += allowed.lowered_rows.select { |entry| row_raised_again?(entry, before, after) }
               entries += [allowed.search].compact.select { |entry| searched_again?(entry, before.search, after.search) }
               entries += allowed.lose.select { |entry| tried_again?(entry, before, after) }
               entries.map do |entry|
@@ -226,6 +329,17 @@ module Pinky
                                        "Otherwise one approval could let the same thing go twice.")
               end
             end
+          end
+
+          def row(contract, entry) = contract.spec&.rows&.find { |row| [row.group, row.name] == [entry.group, entry.name] }
+
+          # What a retire: let stay outside the spec, once the code no longer had it.
+          def outside_again?(entry, before, after) = !before.spec&.outside.to_a.include?(entry.name) && after.spec&.outside.to_a.include?(entry.name)
+
+          def row_raised_again?(entry, before, after)
+            was = row(before, entry)&.level.to_s
+            now = row(after, entry)&.level.to_s
+            row_at_least?(entry.to.to_s, was) && was != now && row_at_least?(now, was)
           end
 
           def raised_again?(entry, before, after)
@@ -306,6 +420,11 @@ module Pinky
             case entry
             # It makes the search larger, and stays (RFC 0016).
             when Keep then false
+            when Row
+              found = row(after, entry)
+              return found.nil? && !after.spec&.outside.to_a.include?(entry.name) if entry.to.nil?
+
+              found.nil? || (found.status == "done" && row_at_least?(entry.to.to_s, found.level.to_s))
             when Rule
               rule = rules(after, entry).first
               rule.nil? || (!entry.to.nil? && Levels.at_least?(entry.to.to_s.to_sym, rule.level.to_sym))

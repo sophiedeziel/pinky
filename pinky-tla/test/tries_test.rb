@@ -56,6 +56,20 @@ class TriesTest < Minitest::Test
     assert_operator bound.compared, :>, 0
   end
 
+  # A value that keep: under ratchet: gives back to a field is tried by real calls too, as by the search (chirp, on #490). Its twin keeps
+  # nothing, and never tries it.
+  def test_a_kept_value_is_tried
+    operation = boarding
+    people = lambda do |kept|
+      reached, search = searched(kept:)
+      given = []
+      Conformance::Tries.new(reached, search).each(operation, own: 1, elsewhere: 2, other: 3, past: []) { |try| given << try.values.fetch(:people) }
+      given.uniq
+    end
+    refute_includes people.call({}), 7
+    assert_includes people.call({ operation => { people: [7] } }), 7
+  end
+
   # What the prover can follow stays proved, and no call is made.
   def test_a_proof_is_not_replaced
     found = compare(Boats.const_get(:Board))

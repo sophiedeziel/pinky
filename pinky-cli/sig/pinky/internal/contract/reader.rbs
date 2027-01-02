@@ -18,6 +18,12 @@ module Pinky
         private
 
         def since_2: (*String keys) -> Array[String]
+        def since_3: (*String keys) -> Array[String]
+        def spec: (held held) -> Spec
+        # escape: a key that sorts, a text or a list of texts.
+        def sorted: [T] (Array[T] held, String name) { (T) -> untyped } -> Array[T]
+        def fingerprint: (held held) -> Fingerprint
+        def row: (held held) -> Row
         def as_written: (Contract contract, String text) -> Contract
         def read: (held top) -> Contract
         def check_answers: (Array[Call] calls, String name) -> void

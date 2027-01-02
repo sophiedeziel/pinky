@@ -748,6 +748,11 @@ class ContractComparisonTest < Minitest::Test
     held["calls"].first["inputs"][0] = { "name" => "pass_id", "type" => "Pinky::Id", "kinds" => %w[Crossings::Sailing Passes::Pass] }
     held["calls"].first["inputs"][1]["given"] = 2
     held["search"]["exhausted"] = false
+    # A spec, with rows of each status (RFC 0016).
+    held["spec"] = { "path" => "spec/Crossings.tla", "files" => [{ "name" => "Crossings.tla", "sha256" => "a" * 64 }, { "name" => "Fares.tla", "sha256" => "b" * 64 }],
+                     "rows" => [{ "group" => "action", "name" => "Board", "status" => "done", "level" => "proved" }, { "group" => "action", "name" => "Depart", "status" => "open" },
+                                { "group" => "invariant", "name" => "Sailing_1", "status" => "done", "level" => "searched" }],
+                     "outside" => %w[Cancel Sailing.captain], "not_compared" => %w[Fare Tide] }
     held["search"]["linked_in_part"] = [{ "module" => "Passes", "name" => "swap", "inputs" => [
       { "name" => "rides", "type" => "Integer", "min" => 1, "max" => 9, "tried" => [1, 2, 9], "given" => 4 },
       { "name" => "about", "type" => "Pinky::Id", "kinds" => %w[Crossings::Sailing Passes::Pass] }

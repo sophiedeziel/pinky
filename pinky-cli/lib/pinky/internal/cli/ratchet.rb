@@ -20,13 +20,18 @@ module Pinky
         end
 
         # What one module may lose, and the values that its search keeps trying (`keep`). `search` is nil when it has no
-        # `search:`.
-        Allowed = Data.define(:retire, :lower, :search, :lose, :keep) do
+        # `search:`. `retire` and `lower` are of rules, and `rows` of a spec, under either.
+        Allowed = Data.define(:retire, :lower, :search, :lose, :keep, :rows) do
           # @implements Allowed
+
+          def initialize(retire:, lower:, search:, lose:, keep:, rows: []) = super
 
           def self.none = new(retire: [], lower: [], search: nil, lose: [], keep: [])
 
-          def entries = [*retire, *lower, search, *lose, *keep].compact
+          def entries = [*retire, *lower, *rows, search, *lose, *keep].compact
+
+          def retired_rows = rows.select { |row| row.to.nil? }
+          def lowered_rows = rows.reject { |row| row.to.nil? }
         end
 
         # A rule that may go (`to` is nil), or whose level may go down to `to`. `of` is what declares it, as the contract
@@ -35,6 +40,15 @@ module Pinky
           # @implements Rule
 
           def to_s = "#{to ? "lower:" : "retire:"} the rule #{sentence.inspect} of #{of}#{" to #{to}" if to}"
+        end
+
+        # A row of a spec that may go (`to` is nil), or whose level may go down to `to` (RFC 0016, "Loosening it"). `group` is
+        # the row's group, as the progress report prints it, such as action. Retired, it also covers what the module still has
+        # of it outside the spec.
+        Row = Data.define(:group, :name, :to, :because, :line) do
+          # @implements Row
+
+          def to_s = "#{to ? "lower:" : "retire:"} the #{group} #{name} of the spec#{" to #{to}" if to}"
         end
 
         # How far the search may go down: each bound to its number, and `values` to field_limits.

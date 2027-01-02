@@ -15,6 +15,31 @@ module Pinky
             def self.new: (kind: kind, where: String, message: String, next_step: String) -> instance
           end
 
+          class OnDisk < Data
+            attr_reader path: String
+            attr_reader exists: bool
+            attr_reader files: Hash[String, String?]
+            attr_reader saved: (Unread | _Saved)?
+
+            def self.new: (path: String, exists: bool, files: Hash[String, String?], saved: (Unread | _Saved)?) -> instance
+            def with: (?saved: (Unread | _Saved)?) -> instance
+          end
+
+          # What TLA::Saved::State gives, since pinky-cli doesn't need pinky-tla.
+          interface _Saved
+            def pass?: () -> bool
+            def problem: () -> String?
+            def next_step: () -> String?
+          end
+
+          class Unread < Data
+            attr_reader problem: String
+            attr_reader next_step: String
+
+            def self.new: (problem: String, next_step: String) -> instance
+            def pass?: () -> bool
+          end
+
           DEFINING: Array[String]
           DEFINING_FOLDERS: Array[String]
           EITHER_FOLDERS: Array[String]
@@ -27,13 +52,14 @@ module Pinky
           @based: Written
           @base: String
           @paths: Hash[String, String]
+          @specs: Hash[String, OnDisk]
           @allowed: Hash[Contract::Comparison::Change, entry?]
           @findings: Array[Finding]
 
           attr_reader findings: Array[Finding]
 
           def initialize: (was: Hash[String, Contract], now: Hash[String, Contract], changes: Array[Contract::Comparison::Change], written: Written, based: Written, base: String,
-                           changed: Array[String], uncommitted: Array[String], paths: Hash[String, String]) -> void
+                           changed: Array[String], uncommitted: Array[String], paths: Hash[String, String], ?specs: Hash[String, OnDisk]) -> void
           def allowed: (Contract::Comparison::Change change) -> entry?
           def backwards: () -> Array[Contract::Comparison::Change]
           def refused: () -> Array[Finding]
@@ -42,7 +68,17 @@ module Pinky
 
           private
 
+          def outside: (Contract::Comparison::Change change) -> String
+          def reopened: (Contract::Comparison::Change change) -> String
           def kept: (Contract::Comparison::Change change) -> String
+          def fits_row: (Contract contract, Row entry) -> void
+          ROW_LEVELS: Array[String]
+          def row_at_least?: (String level, String floor) -> bool
+          def compared: () -> Array[Finding]
+          def designed: () -> Array[Finding]
+          def row: (Contract contract, Row entry) -> Contract::Row?
+          def outside_again?: (Row entry, Contract before, Contract after) -> bool
+          def row_raised_again?: (Row entry, Contract before, Contract after) -> bool
           def check_new_entries: () -> void
           def fits: (String name, entry entry) -> void
           def fits_rule: (Contract contract, Rule entry) -> void

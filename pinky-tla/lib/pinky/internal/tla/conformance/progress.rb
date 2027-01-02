@@ -40,7 +40,7 @@ module Pinky
           NOT_FOLLOWED = "a person still has to write"
           private_constant :GROUPS, :NOT_FOLLOWED
 
-          attr_reader :spec, :items, :outside, :not_compared, :saved
+          attr_reader :spec, :items, :outside, :not_compared, :saved, :files
 
           # `spec` is its path from the app's folder. `level_of` gives the level of one of the module's own rules, as the check judged it,
           # and `searched` the check's search in words. `saved` is what TLA::Saved says of the spec. Raises NoAnswer as the comparisons do.
@@ -58,6 +58,8 @@ module Pinky
           def initialize(spec, read, declared, calls, parts, promises, environment = [], level_of:, searched:, saved:)
             @spec = spec
             @root = read.root
+            # The spec's own files that were read, beside it: not those that come with Pinky.
+            @files = read.modules.keys.map { |name| File.join(File.dirname(spec), "#{name}.tla") }.select { |file| File.file?(file) }.sort.freeze
             @definitions = read.modules.values.flat_map(&:definitions).map(&:name)
             contents = Contents.of(read).items
             # A comment of several lines is one sentence, or more, on one line.

@@ -28,7 +28,8 @@ module Pinky
             checks = verdict.checks.map { |check| Contract::Check.new(modules: (_ = check.modules), search: check.search, proof: check.proof) }
             ratchet = App.settings.ratchet
             lose = @modules.to_h { |mod| [mod.name.to_s, ratchet.lost(mod.name.to_s)] }
-            verdict.recorded(@files.update(checks, @modules, whole: @whole, lose:))
+            specs = verdict.conformance.filter_map { |one| one.recorded&.then { |spec| [one.module_name, spec] } }.to_h
+            verdict.recorded(@files.update(checks, @modules, whole: @whole, lose:, specs:))
           rescue Violation, StandardError, ScriptError, SystemStackError => e
             problem, next_step = Check.told(e, "correct that, then run pnk check again.")
             verdict.not_written("Every rule passes, but the contract files in #{Contract::Files::FOLDER}/ can't be written: #{problem.delete_suffix(".")}.\nNext: #{next_step}")

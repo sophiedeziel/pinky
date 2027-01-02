@@ -207,9 +207,13 @@ Next: build action Depart of spec/Crossings.tla:131 (no operation or flow Depart
 A spec that can't be compared is no answer, exit code 2, with or without `--strict`. The module's own rules still have
 their answer, so the check writes its contracts and signatures when they pass.
 
-**Not there yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183), [#184](https://github.com/sophiedeziel/pinky/issues/184)):
-the rows in the contract file and the ratchet; how many states break a rule; one row for the rows that differ by the
-same definition.
+**The contract file records each row,** with its status and the level of one that is done, what is outside the spec, and
+what it doesn't compare. It also records a fingerprint of each file of the spec that was compared. [`pnk diff BASE
+--ratchet`](#pnk-diff-base---ratchet) reads them. How many calls a row tried isn't recorded: that changes with almost any
+edit. A check whose comparison has no answer writes no rows.
+
+**Not there yet** ([#183](https://github.com/sophiedeziel/pinky/issues/183)): how many states break a rule; one row for
+the rows that differ by the same definition.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), "The progress report"
 
@@ -597,8 +601,21 @@ the `lose:` entry, the same line says `Allowed by pinky.yml, at line 4: …`, an
 - **a contract file isn't committed** as it is in the folder: changed, removed, or not added;
 - **a contract file remembers other values** than `BASE` and this check give, for example after a limit that was only
   tried on the way. `Next:` says to take the file from `BASE` and run `pnk check` again;
-- **an entry is used a second time:** while it is in `pinky.yml`, a change that brings its rule back, raises the level or
-  the bound again, or tries a lost value again.
+- **an entry is used a second time:** while it is in `pinky.yml`, a change that brings its rule or its row back, raises the
+  level or the bound again, or tries a lost value again.
+
+**In a module with a spec,** it reads the rows that `pnk check` recorded, and it also fails when:
+
+- **a row that was done is open,** not checked or not built. No entry lets that go: the spec still asks for it;
+- **a row is at a lower level,** or is gone from the spec, unless `lower:` or `retire:` of that row allows it;
+- **something is new outside the spec,** unless `retire:` of a row with that name allows it, after the spec dropped it;
+- **the rows were compared with another text of the spec** than there is now, or the contract file has no rows of a
+  spec that is there. `Next:` says to run `pnk check` and commit what it writes;
+- **a defining change has a spec whose `pnk spec` result isn't a pass** as the spec is now, with this build of Pinky. A
+  new version of Pinky in the `Gemfile` is such a change: run `pnk spec` again. So is a result of a Pinky without a
+  release version or a Git revision, which never counts.
+
+What the spec marks as not compared has its reason there, so it is shown and needs no entry.
 
 **It doesn't judge a breaking change.** Breaking changes are listed first, and the verdict says how many there are. To
 have them fail too, run `pnk diff BASE` without `--ratchet`.
@@ -612,10 +629,11 @@ delete it, in a change of its own.
 |---|---|
 | 0 | Nothing goes backwards without an entry, and none of the cases above |
 | 1 | Something does, or one of the cases above |
-| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores, or is told to take as unchanged), or a `BASE` with commits that yours doesn't have. Merge it first |
+| 2 | No answer: what `pnk diff BASE` refuses, a mistake in `ratchet:` or `defining:`, a new entry that fits no rule, row or input of `BASE`, a `pinky.yml` that Git doesn't see (one that it ignores), any file on disk that Git is told to take as unchanged (assume-unchanged or skip-worktree: the change that is judged wouldn't be the one on disk), or a `BASE` with commits that yours doesn't have. Merge it first |
 
-**Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what a spec adds, such as its rows and
-`accept:`, and `pnk check` saying that an entry's work is done.
+**Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): a breaking change that fails unless
+`breaking:` allows it (RFC 0033), `accept:`, `retire:` of a field, a status or a refusal code, and `pnk check` saying that
+an entry's work is done.
 
 **Decided in:** [RFC 0016](../../rfc/0016-plan-with-the-spec.md), [RFC 0023](../../rfc/0023-inputs-tried-per-call.md)
 

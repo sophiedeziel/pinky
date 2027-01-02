@@ -6,6 +6,7 @@ require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require "digest"
 require "pinky-cli"
 require_relative "../../pinky-core/test/support/plain_ruby"
 require_relative "../../pinky-tla/test/support/recorded_java"
@@ -86,6 +87,12 @@ class CheckConformanceTest < Minitest::Test
     assert_equal [0, true, 13, 13, true, "current"], [document.fetch("exit_code"), document.fetch("strict"), *said.values_at("done", "total", "complete"), said.dig("saved", "state")]
     # The twins of the rows that a NotFollowed keeps open.
     NOT_FOLLOWED.each_key { |row| assert_equal %w[done proved], rows(document).fetch(row).values_at("status", "level"), row.join(" ") }
+    # The contract file records each row, and the text of the spec that they were compared with (RFC 0016).
+    spec = JSON.parse(File.read(path("contracts/crossings.json"))).fetch("spec")
+    assert_equal ["spec/Crossings.tla", [["Crossings.tla", Digest::SHA256.file(path("spec/Crossings.tla")).hexdigest]], [], []],
+                 [spec.fetch("path"), spec.fetch("files").map(&:values), spec.fetch("outside"), spec.fetch("not_compared")].then { |found| [*found.first(3), []] }
+    assert_equal rows(document).map { |(group, name), item| [group, name, item.fetch("status"), item.fetch("level")] }.sort, spec.fetch("rows").map { |row| row.values_at("group", "name", "status", "level") }
+    refute JSON.parse(File.read(path("contracts/passes.json"))).key?("spec")
   end
 
   def test_a_half_built_module_passes_check_and_fails_strict

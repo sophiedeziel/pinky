@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module Pinky
   module Internal
     module CLI
@@ -95,6 +97,7 @@ module Pinky
             raise Failure.new("#{Settings::FILE} is in this folder, and #{unseen}. So Git doesn't show a change to it, yet its entries under ratchet: would count here.", next_step)
           end
 
+          refuse_hidden(revision.hidden)
           names = (was.keys | now.keys).sort
           based = begin
             Settings.ratchet_of(revision.text(Settings::FILE) || "", names)
@@ -103,9 +106,53 @@ module Pinky
             raise Failure.new("#{problem.delete_suffix(".")}. That is in #{Settings::FILE} of #{revision}.", "compare with a commit whose #{Settings::FILE} this version of Pinky reads.")
           end
           Ratchet::Judged.new(was:, now:, changes:, written: Settings.ratchet_in(App.folder, names), based:, base: revision.to_s, changed: revision.changed,
-                              uncommitted: revision.uncommitted(Contract::Files::FOLDER), paths: names.to_h { |name| [name, files.path(name)] })
+                              uncommitted: revision.uncommitted(Contract::Files::FOLDER), paths: names.to_h { |name| [name, files.path(name)] }, specs: specs(now))
         end
         private_class_method :judge
+
+        # Each module's spec as it is on disk, for those that have one there or in their contract (RFC 0016).
+        def self.specs(now)
+          found = now.to_h do |name, contract|
+            path = contract.spec&.path || File.join(Check::Conformance::FOLDER, "#{name.gsub("::", "_")}.tla")
+            exists = File.file?(File.join(App.folder, path))
+            files = contract.spec&.files.to_a.to_h do |file|
+              at = File.join(App.folder, File.dirname(path), file.name)
+              [file.name, (Digest::SHA256.file(at).hexdigest if File.file?(at))]
+            end
+            [name, Ratchet::Judged::OnDisk.new(path:, exists:, files:, saved: nil)]
+          end.select { |name, disk| disk.exists || now.fetch(name).spec }
+          return found if found.none? { |_, disk| disk.exists }
+
+          saved = saved_of(found.values.select(&:exists).map(&:path))
+          found.transform_values { |disk| disk.with(saved: saved[disk.path]) }
+        end
+        private_class_method :specs
+
+        # What pnk spec saved for each of these specs, or an Unread for each when pinky-tla isn't in the bundle.
+        def self.saved_of(paths)
+          begin
+            require "pinky-tla"
+          rescue LoadError => e
+            raise unless e.path == "pinky-tla"
+
+            missing = Ratchet::Judged::Unread.new(problem: "pnk diff --ratchet reads what pnk spec saved only with the gem pinky-tla, which isn't in this app's bundle",
+                                                  next_step: 'add gem "pinky-tla", group: :development, require: false to the Gemfile, in the git block that has pinky-cli, then run bundle install')
+            return paths.to_h { |path| [path, missing] }
+          end
+          Dir.chdir(App.folder) { paths.to_h { |path| [path, TLA::Saved.of(path)] } }
+        end
+        private_class_method :saved_of
+
+        # A file whose change Git doesn't show could be code, or what is checked, that no side of the change names.
+        def self.refuse_hidden(found)
+          return if found.empty?
+
+          paths = found.map(&:first)
+          raise Failure.new("Git is told to take #{paths.first(3).join(", ")}#{" and #{paths.size - 3} more" if paths.size > 3} as unchanged (#{found.map(&:last).uniq.join(", ")}). " \
+                            "So a change to #{paths.one? ? "it" : "them"} isn't seen, and the ratchet would judge another change than the one here.",
+                            "run #{Revision.unflag(found)}, then run this again.")
+        end
+        private_class_method :refuse_hidden
 
         # What is in such a folder would read as gone, or not at all (printfarm, on #322).
         def self.refuse_closed(folders)

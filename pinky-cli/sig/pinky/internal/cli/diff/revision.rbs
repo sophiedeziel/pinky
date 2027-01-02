@@ -20,6 +20,8 @@ module Pinky
           def text: (String path) -> String?
           def changed: () -> Array[String]
           def unseen: (String path) -> [String, String]?
+          def hidden: () -> Array[[String, String]]
+          def self.unflag: (Array[[String, String]] found) -> String
           def uncommitted: (String inside) -> Array[String]
           def links: (String inside) -> Array[String]
           def left_out: (String inside) -> Array[String]

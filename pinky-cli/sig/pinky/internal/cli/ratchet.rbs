@@ -2,7 +2,7 @@ module Pinky
   module Internal
     module CLI
       module Ratchet
-        type entry = Rule | Bounds | Lose | Keep
+        type entry = Rule | Row | Bounds | Lose | Keep
 
         class Written < Data
           attr_reader modules: Hash[String, Allowed]
@@ -19,14 +19,30 @@ module Pinky
         class Allowed < Data
           attr_reader retire: Array[Rule]
           attr_reader lower: Array[Rule]
+          attr_reader rows: Array[Row]
           attr_reader search: Bounds?
           attr_reader lose: Array[Lose]
           attr_reader keep: Array[Keep]
 
-          def self.new: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose], keep: Array[Keep]) -> instance
+          def self.new: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose], keep: Array[Keep], ?rows: Array[Row]) -> instance
+          def initialize: (retire: Array[Rule], lower: Array[Rule], search: Bounds?, lose: Array[Lose], keep: Array[Keep], ?rows: Array[Row]) -> void
+          def retired_rows: () -> Array[Row]
+          def lowered_rows: () -> Array[Row]
           def self.none: () -> Allowed
-          def with: (?retire: Array[Rule], ?lower: Array[Rule], ?search: Bounds?, ?lose: Array[Lose], ?keep: Array[Keep]) -> instance
+          def with: (?retire: Array[Rule], ?lower: Array[Rule], ?rows: Array[Row], ?search: Bounds?, ?lose: Array[Lose], ?keep: Array[Keep]) -> instance
           def entries: () -> Array[entry]
+        end
+
+        class Row < Data
+          attr_reader group: String
+          attr_reader name: String
+          attr_reader to: String?
+          attr_reader because: String
+          attr_reader line: Integer
+
+          def self.new: (group: String, name: String, to: String?, because: String, line: Integer) -> instance
+          def with: (?line: Integer) -> instance
+          def to_s: () -> String
         end
 
         class Rule < Data

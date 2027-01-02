@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module Pinky
   module Internal
     module CLI
@@ -90,6 +92,15 @@ module Pinky
             lines << "pnk spec: #{progress.saved.problem}" unless progress.saved.pass?
             *blocks, last = [lines.join("\n"), *left(progress), *outside(progress), *done(progress), *not_compared(progress)]
             [*blocks, "#{last}\nNext: #{progress.next_step.gsub("\n", "\n      ")}"].join("\n\n")
+          end
+
+          # What the contract file records of it, or nil when the comparison has no answer (RFC 0016).
+          def recorded
+            progress = @progress or return
+
+            files = progress.files.map { |file| Contract::Fingerprint.new(name: File.basename(file), sha256: Digest::SHA256.file(File.join(App.folder, file)).hexdigest) }
+            rows = progress.items.map { |item| Contract::Row.new(group: item.group.to_s, name: item.name, status: item.status.to_s, level: (item.level.to_s if item.done?)) }
+            Contract::Spec.new(path: @spec, files:, rows: rows.sort_by { |row| [row.group, row.name] }, outside: progress.outside.map(&:name).sort, not_compared: progress.not_compared.map(&:name).sort)
           end
 
           # As data, for --json. The format is provisional (RFC 0008).

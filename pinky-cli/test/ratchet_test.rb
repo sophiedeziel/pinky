@@ -6,6 +6,7 @@ require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require "digest"
 require "pinky-cli"
 
 # `pnk diff BASE --ratchet` in the modules without a spec (#184; RFC 0016, "The ratchet", "Loosening it" and "Defining and
@@ -434,9 +435,45 @@ class RatchetTest < Minitest::Test
     allow(LOSE.sub("lose: [9, 10]", "lose: [9, 10, 11]"))
     write("app/passes.rb", "# code\n")
     git("update-index", "--assume-unchanged", "pinky.yml")
-    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged --no-skip-worktree pinky\.yml, then run this again\.\n\z/, judged(2))
+    assert_match(/\Apinky\.yml is in this folder, and Git is told to take it as unchanged \(assume-unchanged\)\. .*\nNext: run git update-index --no-assume-unchanged pinky\.yml, then run this again\.\n\z/, judged(2))
     git("update-index", "--no-assume-unchanged", "pinky.yml")
     assert_match(/^refused  the change: it changes both what is checked \(pinky\.yml\) and the code \(app\/passes\.rb\)/, judged(1))
+  end
+
+  # storefront, on #488: a code file that Git is told to take as unchanged is in no side of the change, so what lands isn't what was judged.
+  # Its twin, once Git sees the file again, is judged as a change of code.
+  def test_a_code_file_that_git_takes_as_unchanged_is_refused
+    write("app/passes.rb", "# code\n")
+    land("the code")
+    write("app/passes.rb", "# other code\n")
+    write("lib/fares.rb", "# more code\n")
+    git("add", "lib/fares.rb")
+    git("update-index", "--assume-unchanged", "app/passes.rb")
+    git("update-index", "--skip-worktree", "lib/fares.rb")
+    assert_equal "Git is told to take app/passes.rb, lib/fares.rb as unchanged (assume-unchanged, skip-worktree). So a change to them isn't seen, and the ratchet would judge another change " \
+                 "than the one here.\nNext: run git update-index --no-assume-unchanged app/passes.rb and git update-index --no-skip-worktree lib/fares.rb, then run this again.\n", judged(2)
+    git("update-index", "--no-assume-unchanged", "app/passes.rb")
+    git("update-index", "--no-skip-worktree", "lib/fares.rb")
+    refute_match(/^refused/, judged(0))
+  end
+
+  # #184: the rows of a spec, as pnk diff reads them from contracts/ and the spec from the folder. A row that was done and is open goes
+  # backwards, and so do rows compared with another text of the spec. The twin is the base itself. ratchet_spec_test.rb has the rest.
+  def test_the_rows_of_a_spec
+    text = "---- MODULE Passes ----\n====\n"
+    write("spec/Passes.tla", text)
+    rows = ->(status) { [Contract::Row.new(group: "action", name: "UseRides", status:, level: ("proved" if status == "done"))] }
+    spec = ->(status, sha = Digest::SHA256.hexdigest(text)) do
+      Contract::Spec.new(path: "spec/Passes.tla", files: [Contract::Fingerprint.new(name: "Passes.tla", sha256: sha)], rows: rows.call(status), outside: [], not_compared: [])
+    end
+    save(contract.with(spec: spec.call("done")))
+    land("the spec, and its rows")
+    refute_match(/^(weakening|refused)/, judged(0))
+
+    save(contract.with(spec: spec.call("open")))
+    assert_match(/^weakening  Passes: action UseRides: it was done, proved, and is now open\n#{BACKWARDS}\n  Next: make the code do what action UseRides of spec\/Passes\.tla says again/, judged(1))
+    save(contract.with(spec: spec.call("done", "b" * 64)))
+    assert_match(%r{^refused  spec/Passes\.tla: contracts/passes\.json has rows that were compared with another text of Passes\.tla than there is now$}, judged(1))
   end
 
   # #486: what the change is reaches outside the app's folder, where its CI and code that it loads can be.

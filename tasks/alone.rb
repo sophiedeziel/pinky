@@ -23,9 +23,11 @@ end
 Bundler.setup(library.to_sym)
 bundled = Bundler.definition.specs_for([library.to_sym]).map(&:name)
 
-# A gem that a file does without: `pnk export` and `pnk check` of an app with a spec tell the app to add pinky-tla.
+# A gem that a file does without: `pnk export`, `pnk check` of an app with a spec and `pnk diff --ratchet` of a defining
+# change tell the app to add pinky-tla.
 OPTIONAL = { "pinky-cli/lib/pinky/internal/cli/export.rb" => ["pinky-tla"],
-             "pinky-cli/lib/pinky/internal/cli/check/conformance.rb" => ["pinky-tla", "pinky/internal/tla/conformance/progress"] }.freeze
+             "pinky-cli/lib/pinky/internal/cli/check/conformance.rb" => ["pinky-tla", "pinky/internal/tla/conformance/progress"],
+             "pinky-cli/lib/pinky/internal/cli/diff.rb" => ["pinky-tla"] }.freeze
 
 problems = []
 at = nil

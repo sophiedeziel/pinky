@@ -28,10 +28,11 @@ module Pinky
           def initialize(kind:, module:, where:, message:, related:, next_step:, subject: nil) = super
         end
 
-        # What a weakening is about. `what` is :rule_gone, :rule_lower, :bound, :values, :in_part or :lost. `on` is what
-        # declares the rule, or the call. `name` is the rule's sentence, the bound (steps, per_kind, states, inputs or
-        # steps_covered), `values:` as it is now, or the input. `level` is the rule's level now, `bound` the bound's value now,
-        # and `values` those that are lost.
+        # What a weakening is about. `what` is :rule_gone, :rule_lower, :bound, :values, :in_part or :lost, or for a row of a
+        # spec :row_gone, :row_open, :row_lower or :outside. `on` is what declares the rule, the call, or the row's group. `name`
+        # is the rule's sentence, the bound (steps, per_kind, states, inputs or steps_covered), `values:` as it is now, the
+        # input, or the row's name. `level` is the rule's or the row's level now, `bound` the bound's value now, and `values`
+        # those that are lost.
         Subject = Data.define(:what, :on, :name, :level, :bound, :values) do
           # @implements Subject
 
@@ -92,6 +93,7 @@ module Pinky
           compare_rules
           compare_search
           compare_shown
+          compare_spec
           @changes.each_with_index.sort_by { |change, at| [KINDS.index(change.kind) || 0, at] }.map(&:first)
         end
 
@@ -947,6 +949,61 @@ module Pinky
         end
 
         # Shown, and never judged.
+        # RFC 0016, "The ratchet": a row that was done and isn't, a lower level, a row that is gone, and something new outside the
+        # spec go backwards. What the spec itself marks as not compared has its reason there, so it is only shown.
+        def compare_spec
+          was = @before.spec
+          now = @after.spec
+          return unless was || now
+          return add(:compatible, "spec", "it is compared with #{now&.path} now: #{now&.rows&.count { |row| row.status == "done" }} of #{now&.rows&.size} rows done") if was.nil?
+
+          where = now&.path || was.path
+          add(:shown, "spec", "it was #{was.path}, and is now #{where}") unless was.path == where
+          (now&.not_compared.to_a - was.not_compared).each { |name| add(:shown, name, "#{where} marks it as not compared now, and says why there") unless was.rows.any? { |row| row.name == name } }
+          (was.not_compared - now&.not_compared.to_a).each { |name| add(:compatible, name, "#{where} no longer marks it as not compared") }
+          changed = [*was.files.map(&:name), *now&.files&.map(&:name)].uniq.sort.reject { |name| was.files.find { |one| one.name == name } == now&.files&.find { |one| one.name == name } }
+          if now && changed.any?
+            *first, last = changed
+            add(:shown, "spec", "#{where} has another text of #{first.empty? ? last : "#{first.join(", ")} and #{last}"}, so a row may ask for something else now. A person approves that")
+          end
+          gone, added, both = match(was.rows, now&.rows || []) { |row| [row.group, row.name] }
+          gone.each do |row|
+            if now&.not_compared&.include?(row.name)
+              add(:shown, row.to_s, "#{where} marks it as not compared now, and says why there")
+            else
+              add(:weakening, row.to_s, "it was #{row_said(row)}, and is gone from #{where}#{" (the file is gone)" unless now}", subject: Subject.new(what: :row_gone, on: row.group, name: row.name))
+            end
+          end
+          added.each { |row| add(:compatible, row.to_s, "it is new in #{where}, and #{row_said(row)}") }
+          both.each { |one, other| compare_row(one, other) }
+          outside_before = was.outside
+          (now&.outside.to_a - outside_before).each { |name| add(:weakening, "outside #{name}", "it is new, and not in #{where}", subject: Subject.new(what: :outside, on: "outside", name:)) }
+          (outside_before - now&.outside.to_a).each { |name| add(:compatible, "outside #{name}", "it is no longer outside #{where}") } if now
+        end
+
+        # The levels of a row that is done, strongest first, as the progress report orders them.
+        ROW_LEVELS = %w[proved searched vacuous design_only runtime].freeze
+        private_constant :ROW_LEVELS
+
+        def compare_row(was, now)
+          return if was == now
+
+          weaker = was.status == "done" && (now.status != "done" || !row_at_least?(now.level, was.level))
+          # escape: Steep reads either symbol as any Symbol.
+          what = now.status == "done" ? :row_lower : :row_open #: Subject::what
+          add(weaker ? :weakening : :compatible, now.to_s, "it was #{row_said(was)}, and is now #{row_said(now)}",
+              subject: (Subject.new(what:, on: now.group, name: now.name, level: now.level) if weaker))
+        end
+
+        # A level that this version doesn't know is never as strong as anything (RFC 0007).
+        def row_at_least?(level, floor)
+          here = ROW_LEVELS.index(level)
+          there = ROW_LEVELS.index(floor)
+          !here.nil? && !there.nil? && here <= there
+        end
+
+        def row_said(row) = row.status == "done" ? "done, #{row.level.to_s.tr("_", " ")}" : row.status.tr("_", " ").sub("not built", "not built yet")
+
         def compare_shown
           compare_listed(@before.constants, @after.constants, "the constant", next_step: NOT_WRITTEN) { |constant| constant.value }
           compare_listed(@before.aggregates, @after.aggregates, "the aggregate") { |_| "" }

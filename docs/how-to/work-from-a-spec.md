@@ -8,9 +8,6 @@ This page shows the whole way on the to-do app of the [getting-started guide](..
 feature, an extension of a feature, and a refactor. It also says how to choose how far TLC looks, how to keep two fields
 that mirror each other, and how to hold a change to the spec until a person approves it.
 
-> **Not built yet.** What `pnk diff --ratchet` says of a spec comes in a later release
-> ([#184](https://github.com/sophiedeziel/pinky/issues/184)). This page marks where it goes.
-
 ## Before you start
 
 **You need Java 11 or later,** for TLC, the model checker of TLA+. Check it with `java -version`. Without one,
@@ -150,8 +147,8 @@ The line `changed=` leaves out what Pinky writes, and every `.md` file outside `
 they are part of the spec: a change to one is defining.
 
 **An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
-see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
-finds the first two, for modules without a spec. It doesn't judge a spec yet, nor a test that the code no longer needs
+see today: a rule that is lower or gone, a search that covers less, a row of the spec that was done and isn't, and a test
+that changes. `pnk diff BASE --ratchet` finds all but the last. It doesn't see a test that the code no longer needs
 ([#184](https://github.com/sophiedeziel/pinky/issues/184)). Until it does, the script only sorts the changes: a person
 still reads each implementing change before it lands, as they read code today.
 
@@ -827,8 +824,10 @@ Compared contracts/ with HEAD (3f937a8).
 breaking  Lists: change_limit: the input limit had no max:, and now has max: 10
 breaking  Lists: start: the input limit had no max:, and now has max: 10
 
+shown  Lists: spec: spec/Lists.tla has another text of Lists.tla and ListsRequirements.tla, so a row may ask for something else now. A person approves that
 compatible  Lists: change_limit: the search now tries 9, 10 for the input limit
 compatible  Lists: start: the search now tries 9, 10 for the input limit
+compatible  Lists: requirement ShortLists: it is new in spec/Lists.tla, and open
 
 Some changes don't show here: a guard made stricter or a rule loosened under the same sentence, what an operation does with its inputs and which events it emits, another where in a listing, a refusal's message or its next step, what a method of the app computes for an answer, and another value of a constant that isn't written out in the code. Only a review of the code can find them.
 
@@ -910,8 +909,8 @@ No contract differs from HEAD (75fd093). This compares contract files, which onl
 **That doesn't show that every call does the same as before.** A spec can leave a choice open, and two versions of the
 code can both follow it. The app's tests cover the rest.
 
-> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): every row of the progress report stays
-> done after a refactor, and `pnk diff main --ratchet` will fail when a change undoes one.
+**Every row of the progress report stays done,** and `script/side` checks it: the contract file records each row, and
+`pnk diff --ratchet` fails when a change undoes one.
 
 ```sh
 git add -A && git commit -qm "Lists: the list says whether it has room"
@@ -965,7 +964,8 @@ The check passed. Updated contracts/lists.json. Review what changed there, and c
 ```
 
 `script/side` runs `pnk diff --ratchet`. It sees both rules go from proved to searched, since a rule that the proof
-can't follow can cost the others their proof. The script holds the change:
+can't follow can cost the others their proof. The rows of the spec that rest on them go down too, and the requirement
+`NoneBelowZero` is open again. The script holds the change:
 
 ```sh
 git add -A && git commit -qm "Lists: the sign of the tasks"
@@ -980,7 +980,17 @@ weakening  Lists: List: the invariant "a list never has fewer than zero tasks" w
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
 weakening  Lists: List: the invariant "a list never has more tasks than its limit" was proved, and is now searched up to 5 steps, with 2 of each kind and a few sample values per field
   This goes backwards, and no entry under ratchet: in pinky.yml lets it.
-The ratchet fails: 2 weakenings that no entry in pinky.yml lets go, listed above. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
+weakening  Lists: action AddTask: it was done, proved, and is now done, searched
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+weakening  Lists: action ChangeLimit: it was done, proved, and is now done, searched
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+weakening  Lists: action FinishTask: it was done, proved, and is now done, searched
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+weakening  Lists: invariant List_1: it was done, proved, and is now done, searched
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+weakening  Lists: requirement NoneBelowZero: it was done, proved, and is now open
+  This goes backwards, and no entry under ratchet: in pinky.yml lets it.
+The ratchet fails: 7 weakenings that no entry in pinky.yml lets go, listed above. This compares contract files, which only a pnk check that passes writes. If the code has changed since, run pnk check first, then this again.
 HEAD implements, and goes backwards: it is held for a person.
 ```
 
@@ -1035,10 +1045,14 @@ asks for, open, not built yet or done, and its `Next:` line as the first task. A
 **`pnk check --strict` fails** until every row is done, nothing is outside the spec, and the saved result of `pnk spec` is
 current and passed. An app runs it before a release. See [the progress report](../reference/pnk.md#the-progress-report-of-a-module-with-a-spec).
 
-> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): what `pnk diff main --ratchet` says of a
-> spec, such as a row that was done and is open again. It already fails, for modules without a spec, when a rule is lower
-> or gone, or the search covers less, unless `ratchet:` in `pinky.yml` allows it. It also refuses a change that mixes both
-> sides. An agent that implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
+**What is done stays done.** The contract file records each row, and `pnk diff main --ratchet` fails when a change
+undoes one: a row that was done and is open, a lower level, a row that is gone, or something new outside the spec. It
+fails too when a rule of the module is lower or gone, or the search covers less, and when a change mixes both sides.
+Above, it held the sign of the tasks. A row at a lower level or gone needs an entry under `ratchet:` in `pinky.yml`, in a
+defining change of its own, such as `lower: [{ action: AddTask, to: searched, because: "…" }]`. A row that is open
+again has none: the code has to do it again. See [`pnk diff BASE --ratchet`](../reference/pnk.md#pnk-diff-base---ratchet).
+
+An agent that implements is done when `pnk check --strict` and `pnk diff main --ratchet` both exit with 0.
 
 ## Rules about "eventually", and fairness
 
