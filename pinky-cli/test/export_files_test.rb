@@ -10,7 +10,6 @@ require "pinky-cli"
 # writes (CLI::Export.write), with the moment that it names hooked into Ruby's own File. export_test.rb runs pnk as a program.
 class ExportFilesTest < Minitest::Test
   Export = Pinky::Internal::CLI::Export
-  Failure = Pinky::Internal::CLI::Failure
   TLA = "---- MODULE Passes ----\n====\n"
   CFG = "INIT Init\nNEXT Next\n"
   # What the report needs of an export that uses nothing and left nothing out.
@@ -39,14 +38,23 @@ class ExportFilesTest < Minitest::Test
   # Writes the spec of Passes::Pass in `folder`, and gives the texts that stayed beside it.
   def write(folder = "spec") = Export.__send__(:write, folder, { "#{folder}/Passes.tla" => TLA, "#{folder}/Passes.cfg" => CFG }, "Passes::Pass")
 
-  # What pnk prints as an error when the files can't be written: exit code 2.
-  def refused = assert_raises(Failure) { write }.message
+  # What pnk prints as an error when the files can't be written. It goes through pnk's own CLI.run, with the export
+  # replaced by the write alone: exit code 2, nothing on the output, and the message as the error.
+  def refused
+    test = self
+    code = nil
+    out, err = capture_io { code = hooked(Export.singleton_class, :run, ->(*) { test.write }) { Pinky::Internal::CLI.run(%w[export tla Passes::Pass]) } }
+
+    assert_equal [2, ""], [code, out]
+    err.delete_suffix("\n")
+  end
 
   # What pnk prints once both files are there.
   def reported(left) = capture_io { Export.__send__(:report, %w[spec/Passes.tla spec/Passes.cfg], Written.new([], [], [], []), "spec", left) }.first
 
   # Runs the block with `name` of `owner` replaced by `hook`, which runs in the object's place and calls the real method with
-  # `original`. It is off again after the block, and inside the hook.
+  # `original`. It is off again after the block, and inside the hook. Ruby can't take a prepended module out again, so each
+  # call leaves one on `owner` for the rest of the file, off: it only calls the real method.
   def hooked(owner, name, hook)
     on = true
     owner.prepend(Module.new do
