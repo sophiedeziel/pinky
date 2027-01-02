@@ -3,18 +3,21 @@
 - **Status:** discussion
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
-- **Pull request:** sophiedeziel/pinky#
+- **Pull request:** sophiedeziel/pinky#550
 - **Amends:** RFC 0008 ("What is public": the proof text is added, and its form is provisional)
-- **History:** draft 2027-01-01 · discussion 2027-01-01
+- **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-02, after the first review)
 
 ## Summary
 
 When `pnk check` passes, it writes two files for each module, beside its contract: `proofs/<module>.smt2` and
-`proofs/<module>.md`. The first holds every question that Pinky asked Z3 to prove the module's rules, in SMT-LIB, the
-standard language of solvers. Anyone can run it again with plain `z3`, or with another solver, and each question must
-answer `unsat`. The second says in plain words why each proved rule holds: for each operation, which guards and which
-limits of its input the proof needs, and which steps Pinky settled without asking Z3. Both are written from the same
-walk through the code as the proof, and change nothing that the check decides. They are committed with the code, so a pull
+`proofs/<module>.md`. The first holds every question that Z3 answered `unsat` for the module's proved rules, in SMT-LIB,
+the standard language of solvers. Anyone can run it again with plain `z3`, and each question must answer `unsat`.
+Another solver can run each question too, except one that only Z3's own tactic settles, which says so (rule 9). The
+second file says in plain words why each proved rule holds: for each operation, which guards and which limits of its
+input the proof needs, and how Pinky settled each step that asked Z3 nothing. Only the second file has those steps. Both
+are written from the same walk through the code as the proof, and change no level. The check gives no answer only when
+a question of the file doesn't answer `unsat` when Pinky asks it again, which is a fault in Pinky (rule 9), or when Z3
+takes too long (rule 10). They are committed with the code, so a pull
 request shows when a rule starts to rest on a different guard.
 
 ## Motivation
@@ -110,16 +113,19 @@ Written by pnk check, from the code as it was then. Run it again with: z3 proofs
   (app/passes/operations/issue.rb:7). Question 1.
 - Passes::UseRides keeps it, because of its guard "the pass has enough rides"
   (app/passes/operations/use_rides.rb:11). Question 2. It doesn't need the rule to hold before the call, nor the
-  limit of its input. Of its other 4 paths, 1 starts from a state that breaks the rule already, 1 has an input below
-  its limit, 1 is refused by the guard, and on 1 the rule gives true.
+  limit of its input. Its other 4 paths asked Z3 nothing: on 1 the state breaks a rule that the proof assumes, on 1 the
+  input is below its limit, on 1 the guard "the pass has enough rides" refuses the call, and on 1 the rule holds after
+  the call.
 ```
 
 `proofs/passes.smt2` holds the two questions, each with a line that names it, and a comment above each line of the
 question that says where it comes from:
 
 ```text
-; The proof of the rules of Passes, written by pnk check, from the code as it was then.
+; The questions that Z3 answered for the proved rules of Passes, written by pnk check, from the code as it was then.
 ; Each question must answer unsat: no values make all of its lines hold.
+; This isn't the whole proof: the steps that Pinky settled without asking Z3, and the proved rules that asked Z3
+; nothing, are only in passes.md.
 
 (reset)
 (echo "1. Passes::Issue keeps ""a pass never has fewer than zero rides left"":")
@@ -205,24 +211,41 @@ sequenceDiagram
 2. **A passing check of the whole app removes the files of a module that is gone,** as it removes its contract
    (RFC 0022). Only `.smt2` and `.md` files count in `proofs/`. Another file there is never removed or overwritten, and
    gives exit code 2, as in `contracts/`.
-3. **The `.smt2` file holds every question that a proved rule rests on, and only those.** They are the questions of
-   the steps (RFC 0007) that Z3 answered `unsat`, in the order the proof asked them. A question asked twice with the
-   same text is written once, and both steps name its number. The questions of a search, of the checks for a rule that
+3. **The `.smt2` file holds the questions of the proved rules' steps (RFC 0007) that Z3 answered `unsat`, and only
+   those,** in the order the proof asked them. A question asked twice with the same text is written once, and both
+   steps name its number. The steps that Pinky settled without Z3, and a proved rule whose steps asked Z3 nothing, are
+   only in the `.md` file. The first lines of the `.smt2` file say so. The questions of a search, of the checks for a rule that
    checks nothing, and those that found a counterexample aren't in it.
-4. **Each question stands alone.** It starts with `(reset)`, an `(echo "…")` that names its number, its operation,
-   its status and its rule, `(set-logic ALL)`, and Pinky's limit of work for Z3 (`:rlimit`), which other solvers
+4. **Each question stands alone.** It starts with `(reset)`, an `(echo "…")` that names its number and each step that
+   asked it (its operation, its status and its rule), `(set-logic ALL)`, and Pinky's limit of work for Z3 (`:rlimit`), which other solvers
    ignore. It ends with `(check-sat)`, which every solver of SMT-LIB 2.6 reads, in place of the tactic that Pinky asks
    with (`check-sat-using`), which only Z3 reads. A tactic changes how Z3 looks for an answer, not what the answer is.
+   The one exception is rule 9: a question that plain `(check-sat)` doesn't settle keeps the tactic, so only Z3 can run
+   it.
 5. **A comment above each line says where it comes from:** a rule that holds before the call, a guard, a limit of the
-   input, what Pinky knows of every value (such as that the length of a text is never below 0), or the rule broken
-   after the call. Each names its sentence, and the file and line of the app's code that asked it. A line that isn't
-   needed says so.
+   input or of a field, what Pinky knows of every value, or the rule broken after the call. A line of the app's code
+   names its sentence, or its field and limit, and the file and line that asked it. What Pinky knows of every value
+   names the fact, such as "the length of a text is never below 0", with "Pinky's own rule" in place of a file and
+   line. A line that isn't needed says so.
 6. **The `.md` file has one section for each rule of the module,** in the order of the contract, with its level.
-   - For a proved rule, each step has one line: the guards, the limits and the rules from before the call that it needs,
-     with their files and lines, and the numbers of its questions.
-   - A step that asked Z3 nothing says why, for each of its paths: a guard refused the call (its sentence), or the
-     rule gave `true` with what the path had already asked (the guard or the rule that asked it), or the rule gave `true`
-     whatever the values.
+   - For a proved rule, each step has one line: every needed line of its questions, in the words of rule 5, and the
+     numbers of its questions.
+   - Each path of a step that asked Z3 nothing is counted under its reason. These are all the ways the proof settles a
+     path without Z3, on `main` at `2507a3c`:
+
+     | Reason, as the `.md` says it | Where the proof settles it |
+     |---|---|
+     | the state has a value that no field allows | `Induction#step`, `induction.rb:73` (`Unknowns#allowed?`, `unknowns.rb:288`) |
+     | the status guard refuses the call | `induction.rb:80`, and `Transition#judge`, `transition.rb:63` |
+     | the state breaks a rule that the proof assumes (its sentence) | `induction.rb:81` (`Assumed#allow?`, `assumed.rb:13`) |
+     | the input has a value that no input field allows | `induction.rb:84` |
+     | the guard refuses the call (its sentence) | `transition.rb:67` |
+     | the machine stops the call, which breaks only the machine's rule | `transition.rb:140`, then `induction.rb:87` |
+     | the rule holds after the call | `transition.rb:145`, then `induction.rb:87` |
+
+   - **A path that the proof settles without Z3 and without one of these reasons is a fault in Pinky.** The check then
+     has no answer, with exit code 2, the step, and a `Next:` line that says to report it. A new way to settle a path
+     needs a new row here first.
    - A rule that isn't proved gets one line with its level and its reason, as `pnk check` gives them. It has no proof
      text.
    - Steps and questions of one rule that need the same lines share one line, which names each step and each question.
@@ -238,16 +261,22 @@ sequenceDiagram
    seconds. Another version of Z3 may give another core, and so other needed lines, when several sets of lines would do.
 9. **Pinky asks each question of the file once more, as the file has it,** before it writes the file. A question that
    Z3 doesn't answer `unsat` in that form, because it reached its limit of work, keeps Pinky's tactic line in place of
-   `(check-sat)`, with a comment that only Z3 reads it. Any other answer is a fault in Pinky: the check has no answer,
-   with exit code 2, the question's number, and a `Next:` line that says to report it.
+   `(check-sat)`, with a comment that only Z3 reads it, so another solver can't run that question. In the trial, that
+   was 1 of the shop's 272 questions. Any other answer is a fault in Pinky: the check has no answer, with exit code 2,
+   the question's number, and a `Next:` line that says to report it.
 10. **A line without which Z3 reaches its limit of work counts as needed.** So a line is left out only when the
-    answer without it is still `unsat`.
+    answer without it is still `unsat`. The limit of work is a count that is the same on every machine. Pinky's clock
+    for one question, 120 s (`Solver::TIMEOUT`, `solver.rb:19`), isn't: it depends on how busy the machine is. So when
+    a question of rule 7 or 9 runs past it, Pinky doesn't guess. The check has no answer, as when a question of the
+    proof runs past it today: exit code 2, "Z3 took more than 120 seconds", and the `Next:` line says to run the check
+    again when the machine is less busy. No proof text is written then.
 
 ### Back to the example
 
-`UseRides` has 5 paths against the rule, in the trial. Pinky needs no question on 4 of them: on one the state breaks the
-rule already, which the proof may exclude (RFC 0007); on one the input is below its limit; on one the guard refuses the
-call; and on one the rule gives `true`. On the last one, the guard lets the call in, and the rule after the call is
+`UseRides` has 5 paths against the rule, in the trial. Pinky needs no question on 4 of them, and each has a row in the
+table of rule 6: on one the state breaks a rule that the proof assumes, which the proof may exclude (RFC 0007,
+`induction.rb:81`); on one the input is below its limit (`induction.rb:84`); on one the guard refuses the call
+(`transition.rb:67`); and on one the rule holds after the call (`transition.rb:145`). On the last one, the guard lets the call in, and the rule after the call is
 `rides_left - rides < 0`. That is question 2 (rule 3). Left out one at a time (rule 7), the rule from before the call
 and the limit `min: 1` don't change the answer, so they aren't needed. Without the guard, Z3 finds `rides_left = 0` and
 `rides = 1`, so the guard is needed. That is the line of `UseRides` in the `.md` file (rule 6).
@@ -368,4 +397,20 @@ folder in `.gitignore`, and loses only the diff in its pull requests.
 
 ## Discussion
 
-None yet.
+### First round
+
+**printfarm (lead)**, at `2993279`, requested changes, with one blocker:
+- **Blocker: rule 6 named three reasons for a path that asks Z3 nothing, and the example gave four.** Two of them, a
+  state that breaks the rule already and an input below its limit, fit none of the three. Taken: rule 6 now has a
+  table of every way the proof settles a path without Z3, taken from `Induction#step` and `Transition#judge`, with the
+  file and line of each. A settled path with no reason in the table is a fault in Pinky, with exit code 2. The example,
+  "Back to the example" and the `.md` use the table's words.
+- The `.smt2` header called itself "the proof", though a rule can be proved with no question in it. Taken: rule 3 and
+  the header say that the file holds only the questions that Z3 answered, and that the rest is in the `.md`.
+- Rules 9 and 10 named the limit of work, but not Pinky's 120 s clock, which depends on the machine's load. Taken:
+  rule 10 says that a question past the clock gives no answer, and no proof text.
+- The Summary said "or with another solver", but rule 9 keeps Z3's tactic in some questions. Taken: the Summary, rule 4
+  and rule 9 say the same thing, and the Summary names rule 9's case with no answer.
+- Pinky's own facts have no line of the app's code, as rule 5 asked of every line. Taken: they name the fact, with
+  "Pinky's own rule" in its place. Rule 6 lists every needed line in the words of rule 5.
+- Rule 4's `echo` named one step when several share a question. Taken: it names each step.
