@@ -4,9 +4,9 @@ module Pinky
       module Conformance
         class Code
           @root: Spec::Unit
-          @modules: Array[::Module & Pinky::Module]
+          @modules: Array[Module & Pinky::BoundedContext]
           @links: Connection::Links
-          @module: (::Module & Pinky::Module)?
+          @module: (Module & Pinky::BoundedContext)?
           @own: Hash[String, untyped] # escape: an operation or a flow, which share no type.
           @exposed: Array[untyped] # escape: the same, or a listing.
           @operations: Hash[String, singleton(Operation)]
@@ -15,7 +15,7 @@ module Pinky
           @writers: Array[untyped] # escape: as for @exposed.
           @starts: Array[kind]
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules) -> void
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules) -> void
           def own: () -> Hash[String, untyped] # escape: as for @own.
           def exposed: () -> Array[untyped] # escape: as for @exposed.
           def operations: () -> Hash[String, singleton(Operation)]

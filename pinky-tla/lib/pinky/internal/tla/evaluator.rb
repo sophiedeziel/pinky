@@ -75,7 +75,8 @@ module Pinky
         TEMPORAL = "it is about a whole run, and not about one state or one step"
         # What isn't evaluated on purpose, by its form or its operator.
         LEFT = {
-          always: "[][…]_v: #{TEMPORAL}", eventually: "<>: #{TEMPORAL}", weak_fairness: "WF_v(…): #{TEMPORAL}", strong_fairness: "SF_v(…): #{TEMPORAL}",
+          always: "[][…]_v: #{TEMPORAL}", eventually: "<>: #{TEMPORAL}", infinitely_often: "[]<>: #{TEMPORAL}", eventually_always: "<>[]: #{TEMPORAL}",
+          leads_to: "~>: #{TEMPORAL}", weak_fairness: "WF_v(…): #{TEMPORAL}", strong_fairness: "SF_v(…): #{TEMPORAL}",
           "TLCGet" => "TLCGet, which depends on how TLC runs", "NotCompared" => "NotCompared", "NotFollowed" => "NotFollowed, which a person still has to write"
         }.freeze
         private_constant :Known, :Local, :Scope, :Later, :TEMPORAL, :LEFT

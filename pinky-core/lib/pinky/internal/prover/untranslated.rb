@@ -17,7 +17,7 @@ module Pinky
         COPIES = %i[marshal_dump _dump].freeze
 
         def self.methods_of(type)
-          ::Module.new do
+          Module.new do
             (type.public_instance_methods - SAFE).each { |name| Untranslated.stopping(self, name) }
 
             # A method that the type doesn't have.

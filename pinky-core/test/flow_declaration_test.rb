@@ -9,7 +9,7 @@ class FlowDeclarationTest < Minitest::Test
   include Misdeclared
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :top_up, :show_pass
     exposes :use_rides, to: :flows
 
@@ -63,7 +63,7 @@ class FlowDeclarationTest < Minitest::Test
 
   # Exposes rides to flows, and exposes a read of the pass, so a flow's rules see what that read answers.
   module Cards
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue_card, :show_card
     exposes :use_card_rides, to: :flows
 
@@ -109,7 +109,7 @@ class FlowDeclarationTest < Minitest::Test
 
   # Exposes a part to flows, and exposes no read: a flow's rules see nothing of its vouchers.
   module Vouchers
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :hand_out
     exposes :redeem, to: :flows
 
@@ -145,7 +145,7 @@ class FlowDeclarationTest < Minitest::Test
 
   # Its gift holds a voucher of its own: a reader named like the Vouchers aggregate it can't see.
   module Gifts
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :wrap
 
     class GiftWrapped < Pinky::Event
@@ -170,7 +170,7 @@ class FlowDeclarationTest < Minitest::Test
   end
 
   module Trips
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :two_passes, :with_card
 
     # Two passes: each part's pass_id is renamed, so the flow asks for both.
@@ -231,7 +231,7 @@ class FlowDeclarationTest < Minitest::Test
   def shop(answers, rule)
     home = Module.new.tap { |mod| self.class.const_set("Shop#{mod.object_id}", mod) }
     home.module_eval(<<~RUBY)
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make, :show_item
       exposes :sell, :find_item, to: :flows
       class Made < Pinky::Event; field :stock, Integer; field :order, Integer; end
@@ -506,7 +506,7 @@ class FlowDeclarationTest < Minitest::Test
     made = Class.new(Pinky::Flow) { part Passes::Issue }
     assert_misdeclared do
       Module.new do
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         const_set(:Both, made)
         exposes :both, to: :flows
       end

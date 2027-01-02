@@ -10,7 +10,7 @@ class ExportBesideTest < Minitest::Test
   # Desk sells a pass and has a till. Shop sells one too, with a receipt that Desk knows nothing of.
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :sell_pass, to: :flows
       class PassSold < Pinky::Event; end
       class Pass < Pinky::Aggregate
@@ -24,7 +24,7 @@ class ExportBesideTest < Minitest::Test
       end
     end
     module Desk
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :sell
       class TillOpened < Pinky::Event; end
       class Till < Pinky::Aggregate
@@ -44,7 +44,7 @@ class ExportBesideTest < Minitest::Test
   RUBY
   SHOP = <<~RUBY
     module Shop
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :gift
       class ReceiptMade < Pinky::Event; end
       class Receipt < Pinky::Aggregate
@@ -98,7 +98,7 @@ class ExportBesideTest < Minitest::Test
 
   # Kiosk sells passes and has nothing else. Desk has all of its flow, and doesn't use Kiosk.
   def test_a_flow_of_a_module_that_the_spec_does_not_use
-    kiosk = "module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
+    kiosk = "module Kiosk\n  extend Pinky::BoundedContext\n  exposes :both\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
     desk = others(APP + kiosk, "Desk::Till")
 
     assert_nil desk.obstacle(["Passes"])
@@ -107,7 +107,7 @@ class ExportBesideTest < Minitest::Test
 
   # Desk also uses Crew, which is the only one with a spec. What Shop does to a pass is in Neighbours_change then.
   def test_a_flow_that_changes_only_what_has_no_spec
-    crew = "module Crew\n  extend Pinky::Module\n  exposes :check_member, to: :flows\n  class Member < Pinky::Aggregate; field :name, String; end\n" \
+    crew = "module Crew\n  extend Pinky::BoundedContext\n  exposes :check_member, to: :flows\n  class Member < Pinky::Aggregate; field :name, String; end\n" \
            "  class CheckMember < Pinky::Operation\n    reads Member\n    answers :name\n  end\nend\n"
     source = crew + APP.sub("    part OpenTill\n", "    part OpenTill\n    part Crew::CheckMember\n") + SHOP
 
@@ -128,7 +128,7 @@ class ExportBesideTest < Minitest::Test
   end
 
   def test_a_flow_that_touches_nothing_of_its_own_module
-    source = "#{APP}module Kiosk\n  extend Pinky::Module\n  exposes :both\n  class Coin < Pinky::Aggregate; end\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
+    source = "#{APP}module Kiosk\n  extend Pinky::BoundedContext\n  exposes :both\n  class Coin < Pinky::Aggregate; end\n  class Both < Pinky::Flow\n    part Passes::SellPass\n  end\nend\n"
 
     assert_equal ["Kiosk::Both"], others(source, "Kiosk::Coin").nowhere.map(&:name)
     assert_empty others(source, "Desk::Till").nowhere

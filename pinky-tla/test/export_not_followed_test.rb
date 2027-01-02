@@ -11,7 +11,7 @@ class ExportNotFollowedTest < Minitest::Test
   # A box with a label. `include?` is a question that the prover can't follow.
   BOXES = <<~'RUBY'
     module Boxes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Packed < Pinky::Event
         field :label, String
         field :weight, Integer
@@ -380,7 +380,7 @@ class ExportNotFollowedTest < Minitest::Test
   def test_a_status_that_a_flow_sees_through_a_read_is_followed
     desks = <<~'RUBY'
       module Desks
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         class Opened < Pinky::Event; end
         class Closed < Pinky::Event; end
         class Desk < Pinky::Aggregate

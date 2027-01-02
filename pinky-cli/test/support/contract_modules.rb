@@ -34,7 +34,7 @@ class ContractTest < Minitest::Test
       })
       lookup, place = const_get(:Lookup), const_get(:Place)
       const_set(:Checkout, Class.new(Pinky::Flow) { part lookup; part place })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make_quote, :checkout
       exposes :lookup, :place, to: :flows
     end
@@ -110,7 +110,7 @@ class ContractTest < Minitest::Test
       renames = { Look: look, Paint: { door_id: :thing }, Clean: { car_id: :thing } }
       all = [:Look, *parts].map { |name| [const_get(name), renames.fetch(name, {})] }
       const_set(:Run, Class.new(Pinky::Flow) { all.each { |one, names| part one, **names } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make_quote, :build_door, :build_car, :close_door, :close_car, :run
     end
   end
@@ -128,7 +128,7 @@ class ContractTest < Minitest::Test
 
   # A door that is shut only while it is open.
   module Doors
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build, :shut
 
     class Built < Pinky::Event; end
@@ -162,7 +162,7 @@ class ContractTest < Minitest::Test
   # Bookmarks name a door by a plain id, which may be of another kind. `Twice` paints the door of a bookmark two times,
   # and `Fresh` one that it builds.
   module Paints
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :keep, :build, :twice, :again, :fresh
     exposes :follow, :paint, to: :flows
 

@@ -10,7 +10,7 @@ module Pinky
           @taken: Array[String]
 
           def self.check: (String name) -> String
-          def self.short: (::Module named) -> String
+          def self.short: (Module named) -> String
           def initialize: (?Array[String] taken) -> void
           def inside: () -> Names
           def take: (String name) -> String

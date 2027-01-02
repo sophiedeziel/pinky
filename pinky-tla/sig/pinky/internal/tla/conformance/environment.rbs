@@ -6,7 +6,7 @@ module Pinky
           NAME: String
           UNCONFIRMED: String
 
-          @modules: Array[::Module & Pinky::Module]
+          @modules: Array[Module & Pinky::BoundedContext]
           @halves: Array[String]
           @narrower: Array[String]
           @tries: Tries?
@@ -20,10 +20,10 @@ module Pinky
           @effects: Hash[String, [String?, String]]
           @starts: Array[kind]
 
-          def self.of: (Spec spec, Array[::Module & Pinky::Module] modules, folder: String, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
+          def self.of: (Spec spec, Array[Module & Pinky::BoundedContext] modules, folder: String, ?tries: Tries?, ?reader: Reader?) -> Array[Calls::Row]
           def self.resting: (Spec spec, Array[Rules::Row] rows, Array[String] narrower) -> Array[Rules::Row]
 
-          def initialize: (Spec spec, Array[::Module & Pinky::Module] modules, Array[String] halves, Array[String] narrower, Tries? tries) -> void
+          def initialize: (Spec spec, Array[Module & Pinky::BoundedContext] modules, Array[String] halves, Array[String] narrower, Tries? tries) -> void
           def rows: () -> Array[Calls::Row]
 
           private

@@ -30,7 +30,9 @@ class ReaderTest < Minitest::Test
     "Part" => "(= passes_pass' (call Passes!UseRides_after passes_pass id 1))", "Required" => "(call CrewSeat)",
     "Within_steps" => '(<= (TLCGet "level") 5)', "vars" => "(tuple sailing passes_pass)",
     "Fairness" => "(/\\ (weak_fairness (call vars) (call Same)) (strong_fairness (call vars) (call Same)))",
-    "Spec" => "(/\\ (/\\ (call Required) (always (call Same) (call vars))) (call Fairness))", "Ends" => "(all id SailingIds (eventually (\\in id (DOMAIN sailing))))"
+    "Spec" => "(/\\ (/\\ (call Required) (always (call Same) (call vars))) (call Fairness))", "Ends" => "(all id SailingIds (eventually (\\in id (DOMAIN sailing))))",
+    "Leads" => "(all id SailingIds (leads_to (\\in id (DOMAIN sailing)) (= sailing (tuple))))", "Often" => "(infinitely_often (= sailing (tuple)))",
+    "Settles" => "(eventually_always (= sailing (tuple)))", "Stops" => "(eventually (always (call Same) (call vars)))"
   }.freeze
 
   def test_each_form_of_the_rfc_is_read
@@ -83,7 +85,7 @@ class ReaderTest < Minitest::Test
     "CHOOSE" => "CHOOSE a \\in {1} : TRUE", "\\A without a set" => "\\A a : a = 1", "\\E without a set" => "\\E a : a = 1",
     "a set with a condition, {x \\in S : …}" => "{a \\in {1} : a > 0}", "a set made from another, {… : x \\in S}" => "{a + 1 : a \\in {1}}",
     "\\X" => "{1} \\X {2}", "UNION" => "UNION {{1}}", "<=>" => "TRUE <=> FALSE", "BOOLEAN" => "BOOLEAN", "ENABLED" => "ENABLED (x' = 1)",
-    "~>" => "x = 1 ~> x = 2", "<<A>>_v" => "<><<x' = 1>>_x", "[] before anything but [A]_v" => "[](x = 1)", "\\AA" => "\\AA q : q = 1",
+    "<<A>>_v" => "<><<x' = 1>>_x", "[] before anything but [A]_v or <>" => "[](x = 1)", "\\AA" => "\\AA q : q = 1",
     "a tuple of anything but variables" => "<<1, 2>>", "<<a, b>> \\in S, which binds two names at once" => "\\A <<a, b>> \\in {} : a = b",
     "a function of more than one value" => "[a \\in {1}, b \\in {2} |-> a]", "a number that isn't whole" => "1.5", "^" => "2^3",
     "Append" => "Append(<<>>, x)", "Cardinality: write Count, which comes with Pinky" => "Cardinality({1})", "PrintT" => "PrintT(x)", "TLCSet" => "TLCSet(1, x)", "TLCGet of anything but \"level\"" => 'TLCGet("generated")',
@@ -211,7 +213,7 @@ class ReaderTest < Minitest::Test
   # A module whose rule is proved: the total is never negative.
   TALLY = <<~'RUBY'
     module Tally
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event; end
       class Added < Pinky::Event
         field :amount, Integer

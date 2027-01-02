@@ -8,7 +8,7 @@ class FromEmptyTest < Minitest::Test
   include Misdeclared
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :show_pass
 
     class PassIssued < Pinky::Event

@@ -101,4 +101,64 @@ class PnkSpecTest < Minitest::Test
       assert_match(words, err)
     end
   end
+
+  # RFC 0030 (#445): a pass has 3 rides, and a return trip uses 2, so it stops at 1 ride. The details are in pinky-tla's FairnessTest.
+  FARES = <<~'TLA'
+    ---- MODULE Fares ----
+    EXTENDS Integers, TLC
+    CONSTANTS PassIds, PassIds_elsewhere
+    ASSUME PassIds \cap PassIds_elsewhere = {}
+    VARIABLES pass
+    vars == <<pass>>
+    PassIds_given == DOMAIN pass \cup PassIds_elsewhere
+    Init == pass = <<>>
+    Issue(id) == pass' = pass @@ (id :> [rides_left |-> 3])
+    UseReturn(id) ==
+      /\ not_found:: id \in DOMAIN pass
+      /\ too_few:: pass[id].rides_left >= 2
+      /\ pass' = [pass EXCEPT ![id].rides_left = @ - 2]
+    Operations ==
+      \/ \E id \in PassIds \ DOMAIN pass : Issue(id)
+      \/ \E id \in PassIds_given : UseReturn(id)
+    Environment == FALSE
+    Next == Operations \/ Environment
+    Spec == Init /\ [][Next]_vars /\ WF_vars(Next) FAIR
+    All_at(n) == \A id \in PassIds : id \in DOMAIN pass /\ pass[id].rides_left = n
+    Ends == RULE
+    ====
+  TLA
+  ONE = "id \\in DOMAIN pass /\\ pass[id].rides_left > 0 /\\ pass' = [pass EXCEPT ![id].rides_left = @ - 1]"
+
+  def fares(rule, fair: "")
+    FileUtils.mkdir_p(path("spec"))
+    File.write(path("spec/Fares.tla"), FARES.sub("FAIR", fair).sub("RULE", rule))
+    File.write(path("spec/Fares.cfg"), "SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nPROPERTIES\n  Ends\nCONSTANTS\n  PassIds = {p1, p2}\n  PassIds_elsewhere = {p0}\n")
+    pnk("spec", "Fares")
+  end
+
+  # On main, TLC found no error, and pnk spec said "no rule is broken". With /\ Next, the step can never happen, and TLC finds the pass
+  # that stops at 1 ride.
+  def test_fairness_on_a_step_that_next_doesnt_have_is_exit_code_2
+    one = "/\\ \\A id \\in PassIds : WF_vars(#{ONE})"
+    out, err, code = fares("<>All_at(0)", fair: one)
+    assert_equal [2, ""], [code, out]
+    assert_match(/\AFares\.tla:19: the fairness is about a step that Next may not have, so a false "eventually" could hold\.\nNext: write the step with \/\\ Next/, err)
+    refute_path_exists path("spec/Fares.result.json")
+
+    out, err, code = fares("<>All_at(0)", fair: one.sub("@ - 1])", "@ - 1] /\\ Next)"))
+    assert_equal [1, ""], [code, err]
+    assert_match(/\Aspec\/Fares\.tla: Ends is broken, with every state: this run never gets there\.\n.*p1 :> \[rides_left \|-> 1\] @@ p2 :> \[rides_left \|-> 1\]\)\n  \d\. Nothing changes from here on\.\n/m, out)
+  end
+
+  # TLC reads P ~> Q, []<>P and <>[]P as pnk spec gives them, and finds a false one broken.
+  def test_the_forms_of_a_rule_about_a_run_go_to_tlc
+    rule = "(\\A id \\in PassIds : (id \\in DOMAIN pass) ~> (id \\in DOMAIN pass /\\ pass[id].rides_left = 1)) /\\ []<>All_at(1) /\\ <>[]All_at(1)"
+    out, err, code = fares(rule)
+    assert_equal [0, ""], [code, err], out
+    assert_match(%r{\Aspec/Fares\.tla: no rule is broken, and every action ran\. TLC saw \d+ states\.\n}, out)
+
+    out, err, code = fares("[]<>All_at(0)")
+    assert_equal [1, ""], [code, err]
+    assert_match(%r{\Aspec/Fares\.tla: Ends is broken, with every state: this run never gets there\.\n}, out)
+  end
 end

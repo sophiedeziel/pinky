@@ -11,11 +11,15 @@ module Pinky
           # The definitions that every spec has, by the names that RFC 0016 gives them.
           FIXED = { "Init" => :start, "Next" => :next, "Operations" => :operations, "Environment" => :environment }.freeze
           FAIRNESS = %i[weak_fairness strong_fairness].freeze
+          # What a rule may claim of every run (RFC 0030). [][A]_v is a claim too.
+          CLAIMS = %i[eventually infinitely_often eventually_always leads_to].freeze
+          # What makes a formula about more than one state.
+          NOT_STATE = [:primed, :unchanged, :always, *CLAIMS, *FAIRNESS].freeze
           RULES = %i[rule step_rule run_rule].freeze
           # What a comparison with the code has to answer for. The others are looked at with what uses them.
           COMPARED = [*RULES, :postcondition, :action, :start, :operations, :environment, :records].freeze
           NOT_YET = "it isn't compared with the code yet"
-          private_constant :FIXED, :FAIRNESS, :RULES, :COMPARED, :NOT_YET
+          private_constant :FIXED, :FAIRNESS, :CLAIMS, :NOT_STATE, :RULES, :COMPARED, :NOT_YET
 
           def initialize(spec, connected: false)
             @spec = spec
@@ -30,6 +34,7 @@ module Pinky
             check_spec
             refuse_actions_in_requirements
             own = @text.definitions.map { |one| others.key?(@text.unit(one)) ? [] : own_uses(one) }
+            check_rules(own)
             ruled = reached(@text.definitions.zip(own).filter_map { |one, uses| one if uses&.intersect?([*RULES, :postcondition, :start]) })
             assumed = set(@text.reach(@text.modules.flat_map { |unit| unit.assumptions.flat_map { |one| @text.called(one.body, unit) } }))
 
@@ -143,16 +148,105 @@ module Pinky
           end
 
           # Any other Spec hides mistakes: Pinky compares Next, and TLC would play something else (RFC 0016, "Checking a spec").
-          # #445 adds RFC 0030's rule here: fairness only about a step of Next, and no rule that assumes something.
           def check_spec
             found = @text.find(@spec.root, "Spec") or return
             unit = @text.unit(found)
             start, steps, *fair = conditions(found.body)
             right = start && steps && found.parameters.empty? && calls?(start, unit, "Init") && steps.form == :always && calls?(steps.parts.fetch(0), unit, "Next") &&
                     listed(steps.parts.fetch(1), unit) == @text.modules.flat_map { |one| one.variables.keys }.uniq.sort && fair.all? { |one| fairness?(one, unit) }
-            return if right
+            refuse(unit, found.line, "Spec isn't Init /\\ [][Next]_vars, with all the variables in vars, and then only fairness", "write it so.") unless right
 
-            refuse(unit, found.line, "Spec isn't Init /\\ [][Next]_vars, with all the variables in vars, and then only fairness", "write it so.")
+            fair.flat_map { |one| fairness(one, unit) || [] }.each { |node, place| check_step(node, place) }
+          end
+
+          # Fairness on a step that Next doesn't have drops the runs where that step stays possible, and those can be the ones that break a
+          # rule (RFC 0030, "Fairness").
+          def check_step(fairness, unit)
+            return if step_of_next?(fairness.parts.fetch(1), unit)
+
+            refuse(unit, fairness.line, "the fairness is about a step that Next may not have, so a false \"eventually\" could hold",
+                   "write the step with /\\ Next, as in WF_vars(… /\\ Next), or use Next, Operations or Environment alone.")
+          end
+
+          # Next, Operations or Environment of this spec by its name, or a conjunction with one of them as a part, directly or through a
+          # definition. A parameter that stands for one isn't its name.
+          def step_of_next?(action, unit)
+            return action.parts.any? { |one| step_of_next?(one, unit) } if and?(action)
+
+            called = called_by(action, unit) or return false
+            return true if %w[Next Operations Environment].any? { |name| called.equal?(@text.find(@spec.root, name)) }
+
+            step_of_next?(called.body, @text.unit(called))
+          end
+
+          # A rule about a run assumes nothing of it: it is made of claims, with only /\ and \A around them (RFC 0030). Fairness stands in Spec
+          # alone, where every rule assumes it.
+          def check_rules(own)
+            spec = @text.find(@spec.root, "Spec")
+            of_spec = set(spec ? @text.reach([spec]) : [])
+            @text.definitions.zip(own).each do |one, uses|
+              next if uses.nil? || uses.include?(:spec) || !uses.intersect?(%i[run_rule step_rule])
+              next if claims?(one.body, Scope.new(unit: @text.unit(one), given: {}, locals: {}))
+              break if fairness?(one.body, @text.unit(one))
+
+              refuse(@text.unit(one), one.line, "#{one.name} assumes something of the run, so it could hold with nothing checked",
+                     "write it as claims, such as <>(…) or P ~> Q, with only /\\ and \\A around them. Fairness in Spec is assumed by every rule: " \
+                     "add only the weakest one the app gives, on the one step it needs.")
+            end
+            apart = @text.definitions.find { |one| !others.key?(@text.unit(one)) && !of_spec.key?(one) && @text.nodes(one).any? { |node| FAIRNESS.include?(node.form) } }
+            return unless apart
+
+            refuse(@text.unit(apart), apart.line, "#{apart.name} has fairness outside Spec, and fairness stands in Spec only",
+                   "move it to Spec, only if the app gives that step its turn, on the one step that a rule needs, with /\\ Next. Every rule assumes it there.")
+          end
+
+          # Where an expression of a rule is read: its module, what each parameter stands for, and the definitions of the LETs around it.
+          Scope = Data.define(:unit, :given, :locals)
+          # What a parameter stands for, in the place of the call.
+          Given = Data.define(:expression, :scope)
+          private_constant :Scope, :Given
+
+          # A formula about one state claims it of the first state, and assumes nothing either.
+          def claims?(expression, scope)
+            return true if state?(expression, scope)
+
+            parts = expression.parts
+            return parts.all? { |one| state?(one, scope) } if CLAIMS.include?(expression.form)
+
+            case expression.form
+            when :operator then and?(expression) && parts.all? { |one| claims?(one, scope) }
+            when :all then state?(parts.fetch(0), scope) && claims?(parts.fetch(1), bound(expression, scope))
+            when :let then claims?(parts.fetch(0), inside_let(expression, scope))
+            when :call then followed(expression, scope) { |body, inner| claims?(body, inner) }
+            when :parameter then scope.given[expression.value.to_s]&.then { |given| claims?(given.expression, given.scope) } || false
+            when :always then true
+            else false
+            end
+          end
+
+          # About one state: no ', no UNCHANGED and no temporal operator, in it or in what it calls.
+          def state?(expression, scope)
+            return false if NOT_STATE.include?(expression.form)
+
+            case expression.form
+            when :let then state?(expression.parts.fetch(0), inside_let(expression, scope))
+            when :call then expression.parts.all? { |one| state?(one, scope) } && followed(expression, scope) { |body, inner| state?(body, inner) }
+            when :parameter then scope.given[expression.value.to_s]&.then { |given| state?(given.expression, given.scope) } != false
+            when :all, :exists, :function then expression.parts.all? { |one| state?(one, bound(expression, scope)) }
+            else expression.parts.all? { |one| state?(one, scope) }
+            end
+          end
+
+          def bound(expression, scope) = scope.with(given: scope.given.except(expression.value.to_s))
+          def inside_let(expression, scope) = scope.with(locals: scope.locals.merge(expression.definitions.to_h { |one| [one.name, one] }))
+
+          # The body of the definition that a call means, with its arguments in place of its parameters.
+          def followed(call, scope)
+            name = call.value.to_s
+            local = scope.locals[name]
+            definition = local || @text.find(scope.unit, name) or return false
+            given = definition.parameters.each_with_index.to_h { |parameter, at| [parameter, Given.new(expression: call.parts.fetch(at), scope:)] }
+            yield definition.body, local ? scope.with(given: scope.given.merge(given)) : Scope.new(unit: @text.unit(definition), given:, locals: {})
           end
 
           def conditions(body) = and?(body) ? body.parts.flat_map { |part| conditions(part) } : [body]
@@ -172,13 +266,16 @@ module Pinky
             called && @text.shares?(unit, expression.value.to_s) && @text.own?(@text.unit(called)) ? listed(called.body, @text.unit(called)) : []
           end
 
-          def fairness?(expression, unit)
-            return true if FAIRNESS.include?(expression.form)
-            return fairness?(expression.parts.fetch(1), unit) if expression.form == :all
-            return expression.parts.all? { |one| fairness?(one, unit) } if and?(expression)
+          def fairness?(expression, unit) = !fairness(expression, unit).nil?
+
+          # Each WF_v(…) and SF_v(…) of an expression that is only fairness, with its module, or nil.
+          def fairness(expression, unit)
+            return [[expression, unit]] if FAIRNESS.include?(expression.form)
+            return fairness(expression.parts.fetch(1), unit) if expression.form == :all
+            return expression.parts.map { |one| fairness(one, unit) }.then { |all| all.all? ? all.flatten(1) : nil } if and?(expression)
 
             called = called_by(expression, unit)
-            called ? fairness?(called.body, @text.unit(called)) : false
+            called ? fairness(called.body, @text.unit(called)) : nil
           end
 
           # What it is for by itself and as what a branch calls. A rule stays one when a guard asks it too.
@@ -231,7 +328,7 @@ module Pinky
 
           def rule(definition)
             forms = @text.reach([definition]).flat_map { |one| @text.nodes(one) }.map(&:form)
-            return :run_rule if forms.intersect?([:eventually, *FAIRNESS])
+            return :run_rule if forms.intersect?([*CLAIMS, *FAIRNESS])
 
             forms.include?(:always) ? :step_rule : :rule
           end
