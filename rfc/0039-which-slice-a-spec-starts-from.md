@@ -5,14 +5,16 @@
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#582
 - **Amends:** RFC 0035 (rule 2: the aggregate that a module's spec starts from)
-- **History:** draft 2027-01-02 · discussion 2027-01-02
+- **History:** draft 2027-01-02 · discussion 2027-01-02 (revised 2027-01-02, after the first review)
 
 ## Summary
 
 `pnk export tla` without a name writes one spec for each module, starting from one aggregate. RFC 0035 picks the aggregate
-that brings in the most of its module, and the first by name on a tie. This RFC adds one condition. When another module
-still to be written needs an aggregate of this module, the spec starts from a slice that has it. When no slice has every
-aggregate that the others need, nothing is written, and the message says which modules need what.
+that brings in the most of its module, and the first by name on a tie. This RFC makes that choice for all the modules at
+once. Pinky tries every choice of a starting aggregate for each module to write, and keeps those in which each spec has
+every aggregate that the other specs need from it. Of those, rule 2's order picks one. When no choice fits, a module that
+can't have what the others need isn't written, nor the modules that need it, and their lines give the named exports in an
+order that works. The other modules are still written, as RFC 0035's rule 6 says.
 
 ## Motivation
 
@@ -79,30 +81,60 @@ The exit code is 1, since `Passes::Card` is in no spec. `spec/Crossings.tla` use
 
 RFC 0035's rule 2 becomes:
 
-2. **It starts from the aggregate that brings in the most of its module, and from the first by name when two bring in as
-   many, unless a module still to be written needs an aggregate that this slice doesn't have.** A module needs an aggregate
-   when its spec has that aggregate's records (RFC 0016, "At the boundary"). The spec then starts from the first slice, in
-   that same order, that has every aggregate the others need. The module's line names the module that needs it. A choice can
-   change what the others need, so the choices are made again until none changes.
+2. **Each module to write starts from one of its slices, chosen for all the modules at once.** A choice fits when the spec
+   of each module has every aggregate of it that another module's spec needs. A spec needs an aggregate when it has that
+   aggregate's records (RFC 0016, "At the boundary"). Pinky tries every choice. Of those that fit, it takes the one with
+   the fewest modules that don't start from rule 2's own pick: the slice that brings in the most of its module, then the
+   first by name. On a tie it takes the first by the modules' names. A module whose line starts from another slice names
+   the module that needs it.
 
-Two cases that follow from it:
+The choice of a module that needs something can change too, not only that of the module it needs. This three-module app
+shows it:
 
-- **No slice has everything the others need.** Then nothing is written, and the exit code is 2. Say that a flow of `Berths`
-  also gives cards:
-  ```text
-  No spec was written: no spec of Passes can have both Passes::Card, which Berths needs, and Passes::Pass, which Crossings needs, since no flow connects them.
-  Next: choose which of them spec/Passes.tla has, and export it by name first, such as pnk export tla Passes::Card. Then run pnk export tla again.
-  ```
-  After that, the module that needs the other aggregate is stopped as in the next case, with a `Next:` that adds it.
-- **A spec that is there lacks what a module needs.** It is left alone, as RFC 0035 says. The module that needs the missing
-  aggregate isn't exported, and its line says how to add it:
-  ```text
-  Crossings: spec/Passes.tla has no variable for Passes::Pass, and the spec of Crossings needs it from there, so it wasn't written.
-    Next: add Passes::Pass to spec/Passes.tla: export it elsewhere, pnk export tla Passes::Pass --to tmp/spec, then copy in what is missing. Then run pnk export tla again.
-  ```
+| Module | Its slices | What each slice's flows need |
+|---|---|---|
+| `A` | `A::P`, `A::Q`, and no flow connects them | nothing |
+| `B` | `B::B1`, `B::B2` | `B::B1` needs `A::P`, `B::B2` needs `A::Q` |
+| `C` | `C::C1` | `A::Q` |
 
-RFC 0035's other rules don't change. This one changes only which aggregate a spec starts from. A slice that brings in fewer
-of its module's aggregates can be picked too, when it is the only one that has what another module needs.
+Rule 2 alone takes `A::P`, `B::B1` and `C::C1`. Then `A`'s spec would need both `A::P` and `A::Q`, and no slice has both.
+The choice `A::Q`, `B::B2` and `C::C1` fits. Pinky takes it, and all three are written: `B` and `C` use `spec/A.tla`
+by `INSTANCE`.
+
+**The search has a limit,** of 10,000 choices. An app beyond it gets a module line that says "Pinky stopped looking after
+10,000 choices of aggregates", never that no flow connects them.
+
+### When no choice fits
+
+Say that a flow of `Berths` gives cards, while `Crossings` needs passes. No spec of `Passes` can have both. Then `Passes`
+isn't written, nor `Berths` and `Crossings`, which need it. Each says why, and gives the same next step, at `6b99afd7`:
+
+```text
+Passes: not written: no spec of Passes can have both Passes::Card, which Berths needs, and Passes::Pass, which Crossings needs, since no flow connects them.
+  Next: export the modules that need it by name first, while there is no spec/Passes.tla: pnk export tla Berths::Berth, then pnk export tla Crossings::Sailing. Then export the aggregate that spec/Passes.tla should have, such as pnk export tla Passes::Card, and run pnk export tla again.
+Berths: not written: it needs spec/Passes.tla, which can't be written now, as the line of Passes says.
+  Next: (the same)
+Crossings: not written: it needs spec/Passes.tla, which can't be written now, as the line of Passes says.
+  Next: (the same)
+```
+
+The exit code is 2. Any other module is still written, as rule 6 says. The order in the `Next:` works: each of the
+modules that need `Passes` is written while there is no spec of `Passes`, so it has its own part of what it needs. Then
+the spec of `Passes` is written last. After that, `pnk export tla` leaves all three alone, and names `Passes::Pass` as in
+no spec, with exit code 1.
+
+### A spec that is there
+
+A spec that is there is left alone, as RFC 0035 says, and is never chosen again. When it lacks an aggregate that a module
+needs, that module isn't exported, and its line says how to add it:
+
+```text
+Crossings: spec/Passes.tla has no variable for Passes::Pass, and the spec of Crossings needs it from there, so it wasn't written.
+  Next: add Passes::Pass to spec/Passes.tla: export it elsewhere, pnk export tla Passes::Pass --to tmp/spec, then copy in what is missing. Then run pnk export tla again.
+```
+
+RFC 0035's other rules don't change. A slice that brings in fewer of its module's aggregates can be picked, when only
+such a choice fits.
 
 ## Contract changes
 
@@ -125,7 +157,12 @@ None.
 
 1. **Keep rule 2, and only refuse when the pick lacks what another module needs.** That is simpler, but it refuses a case
    that has an answer: here, another slice of `Passes` works.
-2. **Write the module that needs it first, with its own copy.** RFC 0036 took out the copies between specs, so this is no
+2. **Fix up rule 2's picks one module at a time, until none changes.** This was the first version of this RFC. It misses
+   choices that fit, as in the three-module app, since it never changes the pick of the module that needs. In tries on
+   random apps, it also stopped before it settled.
+3. **Refuse the whole run when no choice fits.** It says less to read, but it stops modules that have nothing to do with
+   the one that can't be written, against RFC 0035's rule 6.
+4. **Write the module that needs it first, with its own copy.** RFC 0036 took out the copies between specs, so this is no
    longer possible.
 
 ## Unresolved questions
@@ -133,3 +170,14 @@ None.
 None.
 
 ## Discussion
+
+### First round
+
+- **printfarm** (request changes, at `1f991b72`). **Blocker 1:** the rule re-chose only the module that is needed, so it
+  refused the three-module app, where a choice fits. **Taken:** every choice is tried at once (rule 2 above, and
+  Alternative 2). **Blocker 2:** "nothing is written" stopped every module, against rule 6. **Taken:** only the module that
+  no choice fits, and those that need it, aren't written.
+- **tickoff**, on the build (#556, approve with two points). The refusal's `Next:` led back into the trap. **Taken:** it
+  names the modules that need it first, then it. The fix-up loop could stop before it settled. **Taken,** with the search
+  of every choice.
+
