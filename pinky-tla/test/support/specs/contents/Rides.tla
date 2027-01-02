@@ -56,9 +56,12 @@ Step_action == [][UseRides(1, 1)]_vars
 alone == pass
 Keeps_alone == UNCHANGED alone
 Fair_alone == WF_alone(Next)
+Uses_fair_alone == Init /\ [][Next]_vars /\ Fair_alone
 Step_one_variable == [][pass' = pass]_alone
 Run_ends == <>(pass = <<>>)
-Run_fair == WF_vars(Next)
+Run_leads == \A id \in DOMAIN pass : (pass[id].rides > 0) ~> (pass[id].rides = 0)
+Run_often == []<>(pass = <<>>)
+Run_settles == <>[](pass = <<>>)
 
 \* Values, which are neither true nor false.
 Value_number == 5
@@ -109,7 +112,8 @@ Hidden == FALSE /\ NotFollowed("pass.rb:12", TRUE)
 Hidden_helped(a) == FALSE /\ NotFollowed("pass.rb:12", TRUE)
 Uses_hidden == \A id \in DOMAIN pass : Hidden_helped(id)
 Hidden_in_steps == [][NotFollowed("pass.rb:12", TRUE)]_vars
-Hidden_in_fairness == WF_vars(NotFollowed("pass.rb:12", TRUE))
+Hidden_in_fairness == WF_vars(NotFollowed("pass.rb:12", TRUE) /\ Next)
+Uses_hidden_in_fairness == Init /\ [][Next]_vars /\ Hidden_in_fairness
 Hidden_in_let == LET none == FALSE /\ NotFollowed("pass.rb:12", TRUE) IN TRUE
 Hidden_guard(before, pass_id, rides) == not_found:: pass_id \in DOMAIN before \/ (FALSE /\ NotFollowed("pass.rb:12", TRUE))
 Uses_needed == NotFollowed("needs.rb:1", TRUE) /\ Needs!Needed
@@ -154,11 +158,11 @@ Moves_refill == [][Refill_named \/ Refill_not \/ UseRides(1, 1)]_vars
 Moves_fall == [][Never_more]_vars
 Not_a_bound == TLCGet("level") = 5
 Outside == <<pass>>
-Fair_each == \A id \in PassIds : WF_vars(UseRides(id, 1))
+Fair_each == \A id \in PassIds : WF_vars(UseRides(id, 1) /\ Next)
 Fair_unused == SF_vars(Next)
 Fair == WF_vars(Next)
 Spec_right == Init /\ [][Next]_vars /\ Fair
-Spec_fair_each == Init /\ [][Next]_vars /\ \A id \in PassIds : WF_vars(UseRides(id, 1))
+Spec_fair_each == Init /\ [][Next]_vars /\ \A id \in PassIds : WF_vars(UseRides(id, 1) /\ Next)
 Spec_fair_named == Init /\ [][Next]_vars /\ Fair_each
 Spec_with_a_rule_for_each == Init /\ [][Next]_vars /\ \A id \in PassIds : Pass_1
 Spec_fair_with_a_rule == Init /\ [][Next]_vars /\ \A id \in PassIds : (WF_vars(UseRides(id, 1)) /\ Pass_1)

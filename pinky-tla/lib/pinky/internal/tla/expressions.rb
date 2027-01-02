@@ -163,7 +163,8 @@ module Pinky
           when "$SetOfFcns" then made(node, :functions, nil, all(node))
           when "$Except" then except(node)
           when "[]" then always(node)
-          when "<>" then made(node, :eventually, nil, all(node))
+          when "<>" then eventually(node)
+          when "~>" then made(node, :leads_to, nil, all(node))
           when "$WF" then made(node, :weak_fairness, nil, all(node))
           when "$SF" then made(node, :strong_fairness, nil, all(node))
           else unread(WRITTEN.fetch(name, name.delete_prefix("$")), node)
@@ -251,12 +252,24 @@ module Pinky
           made(node, :except, nil, [read(changed), *parts])
         end
 
-        # [][A]_v is the only thing that [] may say here.
+        # [] says [][A]_v here, or []<>P: P again and again (RFC 0030).
         def always(node)
           step = node.child("operands").only
-          square = step.name == "OpApplNode" && entry(step.child("operator").only).called == "$SquareAct"
-          square ? made(node, :always, nil, all(step)) : unread("[] before anything but [A]_v", node)
+          return made(node, :always, nil, all(step)) if operator?(step, "$SquareAct")
+          return made(node, :infinitely_often, nil, all(step)) if operator?(step, "<>")
+
+          unread("[] before anything but [A]_v or <>", node)
         end
+
+        # <>P, or <>[]P: from some point on, always P (RFC 0030).
+        def eventually(node)
+          inner = node.child("operands").only
+          return made(node, :eventually, nil, all(node)) unless operator?(inner, "[]") && !operator?(inner.child("operands").only, "$SquareAct")
+
+          made(node, :eventually_always, nil, all(inner))
+        end
+
+        def operator?(node, name) = node.name == "OpApplNode" && entry(node.child("operator").only).called == name
 
         def parameter(node, place) = node.child("arity").text == "0" ? node.called : unread("a parameter that is an operator, such as Op(_)", place)
       end
