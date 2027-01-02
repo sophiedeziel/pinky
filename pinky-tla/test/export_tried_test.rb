@@ -11,7 +11,7 @@ class ExportTriedTest < Minitest::Test
   # A guard whose number is on no field, and enough texts to choose from that some values are taken out (#246, found by tickoff).
   FILES = <<~'RUBY'
     module Files
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Attached < Pinky::Event
         field :name, String
         field :size, Integer
@@ -95,7 +95,7 @@ class ExportTriedTest < Minitest::Test
   # An order costs its units and 500 for shipping, and only the amount that it owes pays for it (#246, found by storefront).
   ORDERS = <<~'RUBY'
     module Orders
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       class Opened < Pinky::Event
         field :units, Integer
         field :total, Integer

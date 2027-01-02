@@ -9,18 +9,18 @@ module Pinky
         NOT: Object
 
         @inside: String
-        @values: Hash[::Module, Hash[Symbol, said]]
+        @values: Hash[Module, Hash[Symbol, said]]
 
         def initialize: (String folder) -> void
-        def value: (::Module home, Symbol name) -> said
+        def value: (Module home, Symbol name) -> said
 
         private
 
         def nothing_known: () -> Hash[Symbol, said]
-        def worked_out: (::Module home, Symbol name) -> said
-        def place: (String path, ::Module home) -> [::Module, Symbol]?
-        def seen_from: (::Module home) -> Array[::Module]
-        def owner: (Array[::Module] modules, Symbol name) -> [::Module, Symbol]?
+        def worked_out: (Module home, Symbol name) -> said
+        def place: (String path, Module home) -> [Module, Symbol]?
+        def seen_from: (Module home) -> Array[Module]
+        def owner: (Array[Module] modules, Symbol name) -> [Module, Symbol]?
         # escape: a constant may hold anything, also what is no Object.
         def same?: (said said, untyped held) -> bool
       end

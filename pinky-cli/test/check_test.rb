@@ -344,7 +344,7 @@ class CheckTest < Minitest::Test
   # #232). `rule` is what follows its sentence.
   def linked(rule = "", holds: "card.n != 8")
     FileUtils.mkdir_p(%w[aggregates operations].map { |kind| File.join(@folder, "app/cards", kind) } + [File.join(@folder, "app/passes/flows")])
-    write("app/cards.rb", "module Cards\n  extend Pinky::Module\n  exposes :bump\n  exposes :make, to: :flows\nend\n")
+    write("app/cards.rb", "module Cards\n  extend Pinky::BoundedContext\n  exposes :bump\n  exposes :make, to: :flows\nend\n")
     write("app/cards/events.rb", "module Cards\n  class Made < Pinky::Event; field :n, Integer; end\n  class Bumped < Pinky::Event; field :by, Integer; end\nend\n")
     write("app/cards/aggregates/card.rb", <<~RUBY)
       module Cards
@@ -737,7 +737,7 @@ class CheckTest < Minitest::Test
     assert_code(2, /knows no key stats/)
     File.delete(File.join(@folder, "pinky.yml"))
     FileUtils.rm_rf(File.join(@folder, "app/passes"))
-    write(MODULE, "module Passes\n  extend Pinky::Module\nend\n")
+    write(MODULE, "module Passes\n  extend Pinky::BoundedContext\nend\n")
     assert_code(2, /exposes no operation and no flow, so there is nothing to check/)
     File.delete(File.join(@folder, MODULE))
     assert_code(2, /has no module, so there is nothing to check/)
@@ -839,7 +839,7 @@ class CheckTest < Minitest::Test
       require "pinky"
       RIDES = { first: #{first} }
       module Cards
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :open, :make
         autoload :Open, File.join(__dir__, "lib/open.rb")
         class Made < Pinky::Event; field :rides, Integer; end
@@ -882,7 +882,7 @@ class CheckTest < Minitest::Test
     write("app.rb", <<~RUBY)
       #{read("app.rb")}
       module Early
-        extend Pinky::Module
+        extend Pinky::BoundedContext
         exposes :start
         class Started < Pinky::Event; field :rides, Integer; end
         class Trip < Pinky::Aggregate
@@ -965,7 +965,7 @@ class CheckTest < Minitest::Test
   # The rule of the one that read it accepts checking at runtime, which no answer is below too.
   def test_a_file_read_in_one_of_two_checks_never_passes_the_command
     FileUtils.mkdir_p(%w[aggregates operations].map { |kind| File.join(@folder, "app/cards", kind) })
-    write("app/cards.rb", "module Cards\n  extend Pinky::Module\n  exposes :make\nend\n")
+    write("app/cards.rb", "module Cards\n  extend Pinky::BoundedContext\n  exposes :make\nend\n")
     write("app/cards/events.rb", "module Cards\n  class Made < Pinky::Event; end\nend\n")
     write("app/cards/aggregates/card.rb", <<~RUBY)
       module Cards
@@ -1046,7 +1046,7 @@ class CheckTest < Minitest::Test
 
   # RFC 0023's example, and what it says of the two checks.
   CABINS = {
-    "app/cabins.rb" => "module Cabins\n  extend Pinky::Module\n  exposes :reserve\n  exposes :book, to: :flows\nend\n",
+    "app/cabins.rb" => "module Cabins\n  extend Pinky::BoundedContext\n  exposes :reserve\n  exposes :book, to: :flows\nend\n",
     "app/cabins/events.rb" => "module Cabins\n  class CabinBooked < Pinky::Event\n    field :people, Integer\n  end\nend\n",
     "app/cabins/aggregates/booking.rb" => <<~RUBY,
       module Cabins
@@ -1144,7 +1144,7 @@ class CheckTest < Minitest::Test
   # storefront's (#320). Street's flow has a part of Depot, and only Depot has a lower inputs:, so only Depot's search leaves
   # some out. Its rule then rests on less, and once no line of the comparison was a weakening.
   LINKED = {
-    "app/depot.rb" => "module Depot\n  extend Pinky::Module\n  exposes :park, to: :flows\nend\n",
+    "app/depot.rb" => "module Depot\n  extend Pinky::BoundedContext\n  exposes :park, to: :flows\nend\n",
     "app/depot/events.rb" => "module Depot\n  class Parked < Pinky::Event\n    field :row, Integer\n  end\nend\n",
     "app/depot/aggregates/slot.rb" => <<~RUBY,
       module Depot
@@ -1165,7 +1165,7 @@ class CheckTest < Minitest::Test
         end
       end
     RUBY
-    "app/street.rb" => "module Street\n  extend Pinky::Module\n  exposes :arrive\nend\n",
+    "app/street.rb" => "module Street\n  extend Pinky::BoundedContext\n  exposes :arrive\nend\n",
     "app/street/flows/arrive.rb" => "module Street\n  class Arrive < Pinky::Flow\n    part Depot::Park\n  end\nend\n"
   }.freeze
 
@@ -1188,7 +1188,7 @@ class CheckTest < Minitest::Test
   end
 
   PORT = {
-    "app/port.rb" => "module Port\n  extend Pinky::Module\n  exposes :build, :hire\nend\n",
+    "app/port.rb" => "module Port\n  extend Pinky::BoundedContext\n  exposes :build, :hire\nend\n",
     "app/port/events.rb" => "module Port\n  class Built < Pinky::Event\n    field :seats, Integer\n  end\n\n  class Hired < Pinky::Event; end\nend\n",
     "app/port/aggregates/boat.rb" => <<~RUBY,
       module Port
@@ -1239,7 +1239,7 @@ class CheckTest < Minitest::Test
   # chirp's (#289): the search calls the flow with one key at most, and only the proof calls it with two, where it has 225
   # inputs. The one that breaks the rule is left out, and once the check passed with no word of it.
   DESK = {
-    "app/desk.rb" => "module Desk\n  extend Pinky::Module\n  exposes :cut_key, :open_box\n  exposes :read_key, :turn_dials, :open, to: :flows\nend\n",
+    "app/desk.rb" => "module Desk\n  extend Pinky::BoundedContext\n  exposes :cut_key, :open_box\n  exposes :read_key, :turn_dials, :open, to: :flows\nend\n",
     "app/desk/events.rb" => <<~RUBY,
       module Desk
         class Cut < Pinky::Event
@@ -1362,7 +1362,7 @@ class CheckTest < Minitest::Test
   end
 
   module Wide
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :register
 
     class Registered < Pinky::Event; end
@@ -1380,7 +1380,7 @@ class CheckTest < Minitest::Test
   end
 
   module Counted
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :make, :look
 
     class Made < Pinky::Event

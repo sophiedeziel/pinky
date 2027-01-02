@@ -11,7 +11,7 @@ class FlowCreatedIdTest < Minitest::Test
   # one; without it, it only reads an id that a pin kept.
   def self.counters(retire:)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :setup, :open_other, :bumping, :show_pin
 
       started = const_set(:Started, Class.new(Pinky::Event))

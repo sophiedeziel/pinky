@@ -109,7 +109,7 @@ module Pinky
           meta = type.singleton_class
           method = meta.instance_method(:===)
           method = method.super_method || method while [IntegerMeetsSymbolic::Type, StringMeetsSymbolic::Type].include?(method.owner)
-          return true unless method.owner == ::Module && rubys?(method)
+          return true unless method.owner == Module && rubys?(method)
 
           meta.instance_methods.any? { |name| name != :=== && meta.instance_method(name).original_name == :=== }
         end

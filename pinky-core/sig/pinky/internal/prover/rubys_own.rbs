@@ -5,7 +5,7 @@ module Pinky
         type symbolic = singleton(SymbolicInteger) | singleton(SymbolicText)
 
         STANDS_FOR: Hash[symbolic, ::Class]
-        OURS: Array[::Module]
+        OURS: Array[Module]
         PINKYS: Array[Symbol]
         ASKED: Hash[symbolic, Array[Symbol]]
         SILENT: Array[Symbol]
@@ -14,13 +14,13 @@ module Pinky
         REFINEMENT: String
         IDENTITY: Integer
 
-        module MixedIn : ::Module
+        module MixedIn : Module
           def ===: (Object other) -> bool
         end
 
         def self.changed: () -> NoTranslation?
-        def self.mistakes?: (::Module mod) -> bool
-        def self.copy?: (::Module? owner, Symbol? name, Integer hash) -> bool
+        def self.mistakes?: (Module mod) -> bool
+        def self.copy?: (Module? owner, Symbol? name, Integer hash) -> bool
         private def self.recognise: (symbolic symbolic, ::Class `type`) -> void
         private def self.answering: (symbolic symbolic) -> Array[Symbol]
         private def self.redefined: (symbolic symbolic, ::Class `type`) -> Symbol?

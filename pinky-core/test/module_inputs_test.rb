@@ -9,7 +9,7 @@ class ModuleInputsTest < Minitest::Test
   include Misdeclared
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :show_pass, :note, :passes_with
     exposes :use_rides, :see_pass, to: :flows
 
@@ -85,7 +85,7 @@ class ModuleInputsTest < Minitest::Test
   end
 
   module Crossings
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :schedule, :sailings, :board_with_pass, :look_twice
 
     class Scheduled < Pinky::Event
@@ -147,7 +147,7 @@ class ModuleInputsTest < Minitest::Test
 
   # Its first part takes a plain id and answers it, and the next part takes it from that answer.
   module Visits
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :visit_with_pass, :visit_and_board
 
     class Visited < Pinky::Event
@@ -317,13 +317,13 @@ class ModuleInputsTest < Minitest::Test
   end
 
   def test_a_module_that_exposes_nothing_says_so
-    mod = Module.new { extend Pinky::Module }
+    mod = Module.new { extend Pinky::BoundedContext }
 
     assert_match(/exposes no call to everyone\.\nNext: name the calls/, assert_misdeclared { mod.inputs(:board) }.message)
   end
 
   def test_a_call_that_is_not_declared_whole_raises_as_it_does_when_called
-    mod = Module.new { extend Pinky::Module }
+    mod = Module.new { extend Pinky::BoundedContext }
     mod.module_eval do
       exposes :board, :depart, :sailings
       const_set(:Board, Class.new(Pinky::Operation))
@@ -338,7 +338,7 @@ class ModuleInputsTest < Minitest::Test
 
   def test_no_call_may_be_named_inputs
     [{}, { to: :flows }].each do |to|
-      error = assert_misdeclared { Module.new { extend Pinky::Module }.module_eval { exposes :inputs, **to } }
+      error = assert_misdeclared { Module.new { extend Pinky::BoundedContext }.module_eval { exposes :inputs, **to } }
       assert_match(/ inputs, which is already a method of every module\.\nNext: give the operation another name\./, error.message)
     end
   end

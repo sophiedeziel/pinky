@@ -8,7 +8,7 @@ require "pinky/internal/proof"
 # its id and not by the name a part gives it (#146, RFC 0004).
 class FlowIdentityTest < Minitest::Test
   module Counts
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :show_counter, :add_pair, :add_twice, :start_and_add, :add_then_switch, :add_child, :add_both
 
     class Started < Pinky::Event

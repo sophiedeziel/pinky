@@ -13,7 +13,7 @@ class DeclaredTest < Minitest::Test
   FLOWS = %w[BoardNext BoardTwice MoveOver].freeze
   APP = <<~RUBY
     module Ferries
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :build
       class Built < Pinky::Event; end
       class Ferry < Pinky::Aggregate
@@ -27,7 +27,7 @@ class DeclaredTest < Minitest::Test
       end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :board, :depart, :board_twice, :move_over, :board_next
       exposes :unload, to: :flows
       class Scheduled < Pinky::Event

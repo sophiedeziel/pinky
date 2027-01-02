@@ -13,7 +13,7 @@ class RulesTest < Minitest::Test
   RECORDED = "#{SPECS}/Crossings.xml.gz"
   APP = <<~RUBY
     module Passes
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :use_rides, to: :flows
       class Issued < Pinky::Event; field :rides, Integer; end
       class Used < Pinky::Event; field :rides, Integer; end
@@ -34,7 +34,7 @@ class RulesTest < Minitest::Test
       end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :board_with_pass, :depart
       class Scheduled < Pinky::Event; field :capacity, Integer; field :name, String; end
       class Boarded < Pinky::Event; field :passengers, Integer; end
