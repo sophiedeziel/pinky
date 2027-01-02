@@ -185,7 +185,7 @@ class PnkExportTest < Minitest::Test
     FileUtils.mkdir_p(path("app/berths/aggregates"))
     FileUtils.mkdir_p(path("app/berths/operations"))
     FileUtils.mkdir_p(path("app/berths/flows"))
-    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::Module\n  exposes :open_berth, :open_with_pass\nend\n")
+    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::BoundedContext\n  exposes :open_berth, :open_with_pass\nend\n")
     File.write(path("app/berths/events.rb"), "module Berths\n  class BerthOpened < Pinky::Event\n    field :length, Integer\n  end\nend\n")
     File.write(path("app/berths/aggregates/berth.rb"), <<~RUBY)
       module Berths
@@ -794,7 +794,7 @@ class PnkExportTest < Minitest::Test
   def test_one_failure_stops_no_other_export
     FileUtils.mkdir_p(path("app/berths/aggregates"))
     FileUtils.mkdir_p(path("app/berths/operations"))
-    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::Module\n  exposes :open_berth\nend\n")
+    File.write(path("app/berths.rb"), "module Berths\n  extend Pinky::BoundedContext\n  exposes :open_berth\nend\n")
     File.write(path("app/berths/events.rb"), "module Berths\n  class BerthOpened < Pinky::Event\n    field :length, Integer\n  end\nend\n")
     File.write(path("app/berths/aggregates/berth.rb"), <<~RUBY)
       module Berths
