@@ -28,7 +28,11 @@ module Pinky
             refuse_other_specs unless connected
             @fixed = Hash.new.compare_by_identity
             FIXED.each { |name, use| @fixed[fixed(name)] = use }
+            @fairness = [] #: Array[Spec::Expression] # escape: Steep has to be told what an empty list is for.
           end
+
+          # Each WF_v(…) and SF_v(…) that Spec assumes, once `items` has run.
+          attr_reader :fairness
 
           def items
             check_spec
@@ -156,16 +160,31 @@ module Pinky
                     listed(steps.parts.fetch(1), unit) == @text.modules.flat_map { |one| one.variables.keys }.uniq.sort && fair.all? { |one| fairness?(one, unit) }
             refuse(unit, found.line, "Spec isn't Init /\\ [][Next]_vars, with all the variables in vars, and then only fairness", "write it so.") unless right
 
-            fair.flat_map { |one| fairness(one, unit) || [] }.each { |node, place| check_step(node, place) }
+            found = fair.flat_map { |one| fairness_of(one, unit) || [] }
+            found.each { |node, place| check_step(node, place) }
+            @fairness = found.map(&:first)
           end
 
           # Fairness on a step that Next doesn't have drops the runs where that step stays possible, and those can be the ones that break a
           # rule (RFC 0030, "Fairness").
           def check_step(fairness, unit)
-            return if step_of_next?(fairness.parts.fetch(1), unit)
+            action = fairness.parts.fetch(1)
+            return if step_of_next?(action, unit)
 
+            given = given_next(action, unit)
             refuse(unit, fairness.line, "the fairness is about a step that Next may not have, so a false \"eventually\" could hold",
-                   "write the step with /\\ Next, as in WF_vars(… /\\ Next), or use Next, Operations or Environment alone.")
+                   given ? "write Next in the body of #{given}, as in #{given}(…) == … /\\ Next: a parameter that stands for Next isn't its name." \
+                         : "write the step with /\\ Next, as in WF_vars(… /\\ Next), or use Next, Operations or Environment alone.")
+          end
+
+          # The definition that the action gives Next, Operations or Environment to, as Fair_with in Fair_with(id, Next), or nil.
+          def given_next(action, unit)
+            return action.parts.lazy.filter_map { |one| given_next(one, unit) }.first if and?(action)
+
+            called = called_by(action, unit) or return
+            return called.name if action.parts.any? { |one| %w[Next Operations Environment].any? { |name| calls?(one, unit, name) } }
+
+            given_next(called.body, @text.unit(called))
           end
 
           # Next, Operations or Environment of this spec by its name, or a conjunction with one of them as a part, directly or through a
@@ -186,12 +205,18 @@ module Pinky
             of_spec = set(spec ? @text.reach([spec]) : [])
             @text.definitions.zip(own).each do |one, uses|
               next if uses.nil? || uses.include?(:spec) || !uses.intersect?(%i[run_rule step_rule])
-              next if claims?(one.body, Scope.new(unit: @text.unit(one), given: {}, locals: {}))
+              scope = Scope.new(unit: @text.unit(one), given: {}, locals: {})
+              next if claims?(one.body, scope)
               break if fairness?(one.body, @text.unit(one))
 
+              inner = inner_claim(one.body, scope)
               refuse(@text.unit(one), one.line, "#{one.name} assumes something of the run, so it could hold with nothing checked",
-                     "write it as claims, such as <>(…) or P ~> Q, with only /\\ and \\A around them. Fairness in Spec is assumed by every rule: " \
-                     "add only the weakest one the app gives, on the one step it needs.")
+                     if inner
+                       "write out the formula of #{inner} in #{one.name}, so that no claim stands inside another: <>(<>P) says the same as <>P."
+                     else
+                       "write it as claims, such as <>(…) or P ~> Q, with only /\\ and \\A around them. Fairness in Spec is assumed by every rule: " \
+                         "add only the weakest one the app gives, on the one step it needs."
+                     end)
             end
             apart = @text.definitions.find { |one| !others.key?(@text.unit(one)) && !of_spec.key?(one) && @text.nodes(one).any? { |node| FAIRNESS.include?(node.form) } }
             return unless apart
@@ -205,6 +230,14 @@ module Pinky
           # What a parameter stands for, in the place of the call.
           Given = Data.define(:expression, :scope)
           private_constant :Scope, :Given
+
+          # A definition that is a claim, where a claim needs a formula about one state, as Hidden in <>Hidden with Hidden == <>P, or nil.
+          def inner_claim(expression, scope)
+            expression.parts.each { |part| inner_claim(part, scope)&.then { |inner| return inner } }
+            return unless CLAIMS.include?(expression.form)
+
+            expression.parts.find { |part| part.form == :call && !state?(part, scope) && claims?(part, scope) }&.value&.to_s
+          end
 
           # A formula about one state claims it of the first state, and assumes nothing either.
           def claims?(expression, scope)
@@ -266,22 +299,22 @@ module Pinky
             called && @text.shares?(unit, expression.value.to_s) && @text.own?(@text.unit(called)) ? listed(called.body, @text.unit(called)) : []
           end
 
-          def fairness?(expression, unit) = !fairness(expression, unit).nil?
+          def fairness?(expression, unit) = !fairness_of(expression, unit).nil?
 
           # Each WF_v(…) and SF_v(…) of an expression that is only fairness, with its module, or nil.
-          def fairness(expression, unit)
+          def fairness_of(expression, unit)
             return [[expression, unit]] if FAIRNESS.include?(expression.form)
-            return fairness(expression.parts.fetch(1), unit) if expression.form == :all
-            return expression.parts.map { |one| fairness(one, unit) }.then { |all| all.all? ? all.flatten(1) : nil } if and?(expression)
+            return fairness_of(expression.parts.fetch(1), unit) if expression.form == :all
+            return expression.parts.map { |one| fairness_of(one, unit) }.then { |all| all.all? ? all.flatten(1) : nil } if and?(expression)
 
             called = called_by(expression, unit)
-            called ? fairness(called.body, @text.unit(called)) : nil
+            called ? fairness_of(called.body, @text.unit(called)) : nil
           end
 
           # What it is for by itself and as what a branch calls. A rule stays one when a guard asks it too.
           def own_uses(definition)
             fixed = @fixed[definition] and return [fixed]
-            return @text.own?(@text.unit(definition), except: requirements) ? [:spec] : %i[spec run_rule] if of_spec?(definition)
+            return [:spec] if of_spec?(definition)
 
             effect = @text.effect?(definition)
             uses = [*((effect ? :action : :part) if called.key?(definition)), *shape(definition)]
@@ -290,7 +323,7 @@ module Pinky
             uses
           end
 
-          # Spec, and what it says of fairness, which TLC takes for granted. A requirement in it stays a rule about a run, which nobody checks.
+          # Spec, and what it says of fairness, which TLC takes for granted. The requirements can't name Next, so none of it is there.
           def of_spec?(definition)
             spec = @text.find(@spec.root, "Spec") or return false
             definition.equal?(spec) || (@text.reach([spec]).any? { |one| one.equal?(definition) } && fairness?(definition.body, @text.unit(definition)))
@@ -352,7 +385,6 @@ module Pinky
 
           # Why it is open although Pinky can tell what it is for, and all of it is written.
           def kept_open(uses)
-            return "Spec takes it for granted, so nothing checks it: write what Spec assumes in #{@spec.name}.tla, and what has to be true here" if uses.include?(:spec) && uses.include?(:run_rule)
             return "only TLC checks it, since it is about a whole run" if uses.include?(:run_rule)
             return "Pinky can't compare what is outside the app" if uses.include?(:outside)
 

@@ -427,7 +427,7 @@ module Pinky
           end
 
           # An expression without its lines, to compare two.
-          def plain(expression) = expression.with(line: 0, parts: expression.parts.map { |part| plain(part) }, definitions: [])
+          def plain(expression) = expression.with(line: 0, place: nil, parts: expression.parts.map { |part| plain(part) }, definitions: [])
 
           def part_check(found, atoms) = helper(found) { |locals| "(#{all_of(conditions(atoms, found, locals))}) => (#{yield locals})" }
 

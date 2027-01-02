@@ -51,6 +51,14 @@ module Pinky
         # The module it is written in, and its first line.
         def file = child("location").child("filename").text
         def line = child("location").child("line").child("begin").text.to_i
+
+        # Where it is written, or nil when SANY doesn't say.
+        def place
+          return unless child?("location")
+
+          at = ->(name, side) { child("location").child(name).child(side).text.to_i }
+          Spec::Place.new(unit: file, line: at.("line", "begin"), column: at.("column", "begin"), last_line: at.("line", "end"), last_column: at.("column", "end"))
+        end
       end
 
       class XML

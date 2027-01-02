@@ -27,6 +27,7 @@ module Pinky
         def called: () -> String
         def file: () -> String
         def line: () -> Integer
+        def place: () -> Spec::Place?
       end
     end
   end
