@@ -58,7 +58,7 @@ class ExportTextsTest < Minitest::Test
     source = %w[holder salt].each_with_index.map do |field, at|
       <<~RUBY
         module Two#{at}
-          extend Pinky::Module
+          extend Pinky::BoundedContext
           exposes :check_it
           def self.hard?(text) = [text].max_by(&:hash) == text
           class Made < Pinky::Event; end

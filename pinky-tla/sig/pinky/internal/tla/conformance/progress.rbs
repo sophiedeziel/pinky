@@ -54,7 +54,7 @@ module Pinky
           @level_of: ^(Rule) -> Symbol
           @searched: String
 
-          def self.of: (String spec, Array[::Module & Pinky::Module] modules, reader: Reader, solver: Prover::Solver, tries: Tries, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> Progress
+          def self.of: (String spec, Array[Module & Pinky::BoundedContext] modules, reader: Reader, solver: Prover::Solver, tries: Tries, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> Progress
           def initialize: (String spec, Spec read, Declared declared, Array[Calls::Row] calls, Array[Calls::Row] parts, Array[Rules::Row] promises, ?Array[Calls::Row] environment, level_of: ^(Rule) -> Symbol, searched: String, saved: Saved::State) -> void
           def done: () -> Integer
           def total: () -> Integer

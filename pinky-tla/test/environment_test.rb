@@ -15,7 +15,7 @@ class EnvironmentTest < Minitest::Test
   RECORDED = "#{SPECS}/Crossings.xml.gz"
   APP = <<~RUBY
     module Crew
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :join, :rename, :rename_both, :retire
       exposes :leave, to: :flows
       class Joined < Pinky::Event; field :name, String; end
@@ -63,7 +63,7 @@ class EnvironmentTest < Minitest::Test
       end
     end
     module Crossings
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :schedule, :staff
       class Scheduled < Pinky::Event; field :capacity, Integer; end
       class Staffed < Pinky::Event; end

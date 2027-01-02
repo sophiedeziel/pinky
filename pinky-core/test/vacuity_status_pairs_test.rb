@@ -14,7 +14,7 @@ class VacuityStatusPairsTest < Minitest::Test
   def self.orders(rule, lines: [], finish: %i[Finished], flow: false)
     @made = @made.to_i + 1
     const_set(:"Orders#{@made}", Module.new).module_eval do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes(*%i[place finish], *(:shelve if flow))
       events = %i[Placed Finished Archived Noted Reopened].to_h { |name| [name, const_set(name, Class.new(Pinky::Event))] }
       order = const_set(:Order, Class.new(Pinky::Aggregate) {

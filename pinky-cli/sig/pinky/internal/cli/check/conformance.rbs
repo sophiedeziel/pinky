@@ -58,13 +58,13 @@ module Pinky
           attr_reader error: String?
 
           def self.of: (Array[Checked] checks) -> Array[Conformance]
-          def self.spec: (Pinky::Module mod) -> String
+          def self.spec: (Pinky::BoundedContext mod) -> String
           # escape: a Reader of pinky-tla, or why there is none.
           private def self.reader: () -> untyped
           # escape: the same.
-          private def self.compare: (Checked check, Pinky::Module mod, String spec, untyped reader, Prover::Solver solver) -> Conformance
+          private def self.compare: (Checked check, Pinky::BoundedContext mod, String spec, untyped reader, Prover::Solver solver) -> Conformance
 
-          def initialize: (Pinky::Module mod, String spec, _Progress? progress, ?String? error) -> void
+          def initialize: (Pinky::BoundedContext mod, String spec, _Progress? progress, ?String? error) -> void
           def complete?: () -> bool
           def short: () -> String
           def to_s: () -> String

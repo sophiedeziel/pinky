@@ -67,9 +67,9 @@ module Pinky
         # and then only Ruby knows them all. A module that a test made for itself isn't the app's (RFC 0014).
         def self.modules
           tests = "#{folder}/test/"
-          others = ObjectSpace.each_object(::Module).select do |mod|
+          others = ObjectSpace.each_object(Module).select do |mod|
             # escape: Steep doesn't narrow a Ruby module by the module it extends.
-            mod.is_a?(Pinky::Module) && mod.name && !Layout.defining_file(_ = mod).to_s.start_with?(tests)
+            mod.is_a?(Pinky::BoundedContext) && mod.name && !Layout.defining_file(_ = mod).to_s.start_with?(tests)
           end
           # escape: the same.
           Layout.modules | (_ = others.sort_by { |mod| mod.name.to_s })

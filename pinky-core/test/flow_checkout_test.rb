@@ -9,7 +9,7 @@ class FlowCheckoutTest < Minitest::Test
   include Misdeclared
 
   module Shop
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start_counter, :checkout, :checkout_or_break, :show_counter, :show_order
 
     class CounterStarted < Pinky::Event

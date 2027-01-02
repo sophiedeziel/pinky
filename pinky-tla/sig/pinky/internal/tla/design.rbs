@@ -32,14 +32,14 @@ module Pinky
 
         @reader: Reader
         @tlc: TLC
-        @modules: Array[::Module & Pinky::Module]
+        @modules: Array[Module & Pinky::BoundedContext]
         @timeout: Integer
         @more_steps_timeout: Integer
         @revision: String?
 
         type note = Checks::Condition | Allowed::Untried
 
-        def initialize: (Java java, Array[::Module & Pinky::Module] modules, ?timeout: Integer, ?more_steps_timeout: Integer, ?revision: String?) -> void
+        def initialize: (Java java, Array[Module & Pinky::BoundedContext] modules, ?timeout: Integer, ?more_steps_timeout: Integer, ?revision: String?) -> void
         def check: (String spec) -> Result
 
         private

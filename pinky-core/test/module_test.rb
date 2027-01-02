@@ -10,7 +10,7 @@ class ModuleTest < Minitest::Test
   include Misdeclared
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :give, :show_pass, :passes_left
     exposes :use_rides, to: :flows
 
@@ -74,20 +74,20 @@ class ModuleTest < Minitest::Test
 
   # What code of another module gets when it names something of Passes.
   module Crossings
-    extend Pinky::Module
+    extend Pinky::BoundedContext
 
     def self.see(name) = eval("Passes::#{name}", binding, __FILE__, __LINE__)
   end
 
   # A module whose files are loaded when they are first needed.
   module Loading
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     autoload :Late, File.expand_path("support/autoloaded/late.rb", __dir__)
 
     def self.load_it = Late.new
   end
 
-  def pinky_module(&) = Module.new { extend Pinky::Module }.tap { |mod| mod.module_eval(&) }
+  def pinky_module(&) = Module.new { extend Pinky::BoundedContext }.tap { |mod| mod.module_eval(&) }
 
   def operation = Class.new(Pinky::Operation)
 
@@ -152,7 +152,7 @@ class ModuleTest < Minitest::Test
     shown = operation
     mod = Module.new do
       const_set(:EarlyConstant, 1)
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       const_set(:Board, shown)
       const_set(:Hidden, 1)
       exposes :board
@@ -182,6 +182,30 @@ class ModuleTest < Minitest::Test
     assert_match(/has no keyword offers, at #{Regexp.escape(__FILE__)}:#{__LINE__ - 2}: it is now exposes …, to: :flows\.\n/, error.message)
     assert error.message.end_with?("\nNext: write exposes :use_rides, :top_up, to: :flows."), error.message
     assert error.backtrace.first.start_with?("#{__FILE__}:"), error.backtrace.first
+  end
+
+  # RFC 0037: until the example apps move, the old name, written in full, still names the new one. It is no constant
+  # of Pinky's, so it hides nothing.
+  def test_the_old_name_still_names_the_new_one_for_now
+    assert_same Pinky::BoundedContext, Pinky::Module
+    refute Pinky.const_defined?(:Module, false)
+  end
+
+  def test_the_new_name_makes_a_module
+    mod = Module.new { extend Pinky::BoundedContext }
+
+    assert_kind_of Pinky::BoundedContext, mod
+  end
+
+  def test_another_missing_name_gets_rubys_own_error
+    error = assert_raises(NameError) { Pinky.const_get(:Modul) }
+
+    assert_equal "uninitialized constant Pinky::Modul", error.message
+  end
+
+  # The trap RFC 0037 takes away: inside module Pinky, a bare Module is Ruby's.
+  def test_a_bare_module_inside_pinky_is_rubys
+    assert_same ::Module, Pinky.module_eval("Module", __FILE__, __LINE__)
   end
 
   def test_to_takes_only_flows
@@ -225,7 +249,7 @@ class ModuleTest < Minitest::Test
   def exposing(name, flows: false)
     home = Module.new.tap { |mod| self.class.const_set("Exposing#{mod.object_id}", mod) }
     home.module_eval(<<~RUBY, "app.rb", 1)
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :#{name}
       #{"exposes :other, to: :flows" if flows}
       def self.helper = 1
@@ -246,7 +270,7 @@ class ModuleTest < Minitest::Test
 
   # Pinky's own private methods, taken from the module itself so that a new one is tried too, and those of Ruby that they use
   # or that Ruby calls for a line of the app.
-  OWN = Pinky::Module.private_instance_methods.sort.freeze
+  OWN = Pinky::BoundedContext.private_instance_methods.sort.freeze
   RUBYS = %i[raise caller caller_locations method_added singleton_method_added].freeze
 
   # An app's call is a method of the module, so it would replace one of Pinky's of the same name (#287).
@@ -274,11 +298,11 @@ class ModuleTest < Minitest::Test
   # calls the first two, no call ends with `?`, and nothing in Pinky calls `offers`.
   def test_a_private_method_of_pinky_has_a_name_that_no_call_can_have
     assert_equal %i[const_added method_missing offers pinky_declaring?], OWN.reject { |name| name.start_with?("_") }
-    assert_misdeclared { Module.new { extend Pinky::Module; exposes :_show } }
+    assert_misdeclared { Module.new { extend Pinky::BoundedContext; exposes :_show } }
   end
 
   def test_only_a_ruby_module_becomes_one
-    assert_misdeclared { Class.new { extend Pinky::Module } }
-    assert_misdeclared { Module.new { include Pinky::Module } }
+    assert_misdeclared { Class.new { extend Pinky::BoundedContext } }
+    assert_misdeclared { Module.new { include Pinky::BoundedContext } }
   end
 end

@@ -60,6 +60,8 @@ nothing to do with the rule, the rule passes as searched, and the report says wh
 
 **"Proved" has limits.** Pinky can't know about a rule that nobody wrote. It trusts that your code has no side effects, and it
 trusts Z3 and its own translation of Ruby. The proof can't follow all Ruby, nor prove a postcondition of a flow yet.
+[What a pass rests on](docs/explanation/what-a-pass-rests-on.md) lists what a pass trusts, and every known way in which a
+pass was false, or still can be, with its date.
 
 **Next: the spec comes first.** The three checks compare the code with rules written beside it. The plan for v0.1.0 goes
 further: people write what the business needs in a spec, in TLA+, before the code exists. Agents then write the code, and

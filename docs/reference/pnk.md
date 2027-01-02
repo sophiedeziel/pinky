@@ -449,6 +449,9 @@ proof there brings proved back.
 - **Listings.** They change nothing, so no rule is checked against them. A `where` that raises shows only when it is
   called.
 
+**Known holes:** [What a pass rests on](../explanation/what-a-pass-rests-on.md) lists what a pass trusts, and every known
+way in which a pass was false, or still can be, with its date, its issue and its status.
+
 **For a program:** [`--json`](#--json).
 
 **Decided in:** [RFC 0007](../../rfc/0007-verification.md), [RFC 0008](../../rfc/0008-public-surface.md),

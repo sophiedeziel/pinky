@@ -70,7 +70,7 @@ class ContractTest < Minitest::Test
         end
         part place
       end)
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :checkout
       exposes :look, :place, to: :flows
     end
@@ -92,7 +92,7 @@ class ContractTest < Minitest::Test
         names.each { |name| requires(name.name, refusal: GUARDS[name].first, &GUARDS[name].last) }
         define_method(:decide) { |_input| [made.new] }
       })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make
     end
   end
@@ -130,7 +130,7 @@ class ContractTest < Minitest::Test
       const_set(:Stamp, Class.new(Pinky::Operation) { creates region; emits built; define_method(:decide) { |_input| [built.new] } })
       all = parts.map { |name| const_get(name) }
       const_set(:Run, Class.new(Pinky::Flow) { all.each { |one| part one } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :build_shelf, :build_region, :run
     end
   end
@@ -166,7 +166,7 @@ class ContractTest < Minitest::Test
         define_method(:decide) { |_input| [placed.new] }
       })
       const_set(:Checkout, Class.new(Pinky::Flow) { part look; part place })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :checkout
     end
   end
@@ -202,7 +202,7 @@ class ContractTest < Minitest::Test
         })
       end
       const_set(:Checkout, Class.new(Pinky::Flow) { [look, *all].each { |one| part one } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :offer, :checkout
     end
   end
@@ -250,7 +250,7 @@ class ContractTest < Minitest::Test
       const_set(:CheckAccount, Class.new(Pinky::Operation) { reads account; answers :handle })
       all = parts.map { |name, renames| [const_get(name), renames || {}] }
       const_set(:Banning, Class.new(Pinky::Flow) { all.each { |one, renames| part one, **renames } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :open, :write, :banning
     end
   end
@@ -297,7 +297,7 @@ class ContractTest < Minitest::Test
       const_set(:ShowOrder, Class.new(Pinky::Operation) { reads order; answers :rate, :units })
       all = parts.map { |name, renames| [const_get(name), renames || {}] }
       const_set(:Checkout, Class.new(Pinky::Flow) { all.each { |one, renames| part one, **renames } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make_quote, :checkout, :show_order
     end
   end
@@ -332,7 +332,7 @@ class ContractTest < Minitest::Test
       })
       leave = const_set(:Leave, Class.new(Pinky::Operation) { creates other; emits made; define_method(:decide) { |_input| [made.new] } })
       const_set(:Make, Class.new(Pinky::Flow) { part take; part leave })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :make
     end
   end
@@ -341,7 +341,7 @@ class ContractTest < Minitest::Test
 
   # An aggregate of a module inside another one, which breaks no rule.
   module Nesting
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :grow
 
     class Grown < Pinky::Event; end
@@ -371,7 +371,7 @@ class ContractTest < Minitest::Test
         evolve { creates(written) { |_| new(revision: 1) } }
       })
       const_set(:Write, Class.new(Pinky::Operation) { creates note; emits written; define_method(:decide) { |_input| [written.new] } })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
     end
   end
@@ -382,7 +382,7 @@ class ContractTest < Minitest::Test
 
   # Constants of every sort, one in a class inside, one with another name for a module, and one that isn't recorded.
   module Printers
-    extend Pinky::Module
+    extend Pinky::BoundedContext
 
     HOTEND_CAP_C = 500
     NAME = "é\n"
@@ -585,7 +585,7 @@ class ContractTest < Minitest::Test
       part Note
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :pack, :weigh
     exposes :lift, :note, to: :flows
   end
@@ -637,7 +637,7 @@ class ContractTest < Minitest::Test
       def decide(_input) = [Hired.new]
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :build, :hire
   end
 
@@ -701,7 +701,7 @@ class ContractTest < Minitest::Test
       def decide(input) = [Parked.new(row: input.row)]
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :park, to: :flows
   end
 
@@ -710,7 +710,7 @@ class ContractTest < Minitest::Test
       part Depot::Park
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :arrive
   end
 
@@ -783,7 +783,7 @@ class ContractTest < Minitest::Test
       def decide(input) = [Moored.new(row: input.row)]
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :moor, to: :flows
   end
 
@@ -792,7 +792,7 @@ class ContractTest < Minitest::Test
       part Quay::Moor
     end
 
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :land
   end
 
@@ -824,7 +824,7 @@ class ContractTest < Minitest::Test
         def decide(input) = [Tied.new(row: input.row)]
       end
 
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :tie, to: :flows
     end
 
@@ -833,7 +833,7 @@ class ContractTest < Minitest::Test
         part Pier::Tie
       end
 
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :come_in
     end
   end
@@ -1285,7 +1285,7 @@ class ContractTest < Minitest::Test
       const_set(:Show, Class.new(Pinky::Operation) { reads ticket; answers :cost })
       receipt, sell, seal = %i[WriteReceipt Sell Stamp].map { |name| const_get(name) }
       const_set(:SellCrossing, Class.new(Pinky::Flow) { part receipt; part sell, **takes; part seal if stamped })
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :sell_crossing, :show
     end
   end
@@ -1335,7 +1335,7 @@ class ContractTest < Minitest::Test
       const_set(:Show, Class.new(Pinky::Operation) { reads item; answers :held, :taken })
       hold, take = const_set(:Hold, acting[held]), const_set(:Take, acting[taken])
       const_set(:Reserve, kind == :flow ? Class.new(Pinky::Flow) { part hold; part take } : acting[held])
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :add, :reserve, :show
     end
   end

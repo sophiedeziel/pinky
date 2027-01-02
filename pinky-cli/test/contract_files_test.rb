@@ -49,7 +49,7 @@ class ContractFilesTest < Minitest::Test
 
   # A second module that nothing links to the first.
   def cards(name = "Cards")
-    write("app/cards.rb", "module #{name}\n  extend Pinky::Module\n  exposes :make\nend\n")
+    write("app/cards.rb", "module #{name}\n  extend Pinky::BoundedContext\n  exposes :make\nend\n")
     write("app/cards/events.rb", "module #{name}\n  class Made < Pinky::Event; end\nend\n")
     write("app/cards/aggregates/card.rb", "module #{name}\n  class Card < Pinky::Aggregate\n    evolve { creates(Made) { new } }\n  end\nend\n")
     write("app/cards/operations/make.rb", "module #{name}\n  class Make < Pinky::Operation\n    creates Card\n    emits Made\n    def decide(_input) = [Made.new]\n  end\nend\n")

@@ -9,7 +9,7 @@ class FlowTest < Minitest::Test
   include Misdeclared
 
   module Passes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :issue, :show_pass
     exposes :use_rides, to: :flows
 
@@ -58,7 +58,7 @@ class FlowTest < Minitest::Test
   end
 
   module Crossings
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :schedule, :board_with_pass, :board_twice, :show_sailing
 
     class SailingScheduled < Pinky::Event

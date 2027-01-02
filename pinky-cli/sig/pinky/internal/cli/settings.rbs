@@ -16,21 +16,21 @@ module Pinky
         ROW_LEVELS: Array[String]
 
         class Planned < Data
-          attr_reader modules: Array[Pinky::Module]
-          attr_reader together: Array[Pinky::Module]
+          attr_reader modules: Array[Pinky::BoundedContext]
+          attr_reader together: Array[Pinky::BoundedContext]
           attr_reader bounds: Search::Bounds
 
-          def self.new: (modules: Array[Pinky::Module], together: Array[Pinky::Module], bounds: Search::Bounds) -> instance
+          def self.new: (modules: Array[Pinky::BoundedContext], together: Array[Pinky::BoundedContext], bounds: Search::Bounds) -> instance
         end
 
-        @modules: Array[Pinky::Module]
+        @modules: Array[Pinky::BoundedContext]
         @names: Array[String]
         @search: bool
         @ratchet: Ratchet::Written
         @app: set
         @single: Hash[String, set]
 
-        def self.read: (String folder, Array[Pinky::Module] modules) -> Settings
+        def self.read: (String folder, Array[Pinky::BoundedContext] modules) -> Settings
         def self.ratchet_of: (String text, Array[String] names) -> Ratchet::Written
         def self.ratchet_in: (String folder, Array[String] names) -> Ratchet::Written
         private def self.refuse_misnamed: (String folder) -> void
@@ -38,16 +38,16 @@ module Pinky
         private def self.text: (String folder) -> String
         def self.parsed: (String text) -> Array[Psych::Nodes::Node]
 
-        def initialize: (String text, Array[Pinky::Module] modules, ?names: Array[String], ?search: bool) -> void
+        def initialize: (String text, Array[Pinky::BoundedContext] modules, ?names: Array[String], ?search: bool) -> void
         attr_reader ratchet: Ratchet::Written
-        def bounds: (Pinky::Module mod) -> Search::Bounds
+        def bounds: (Pinky::BoundedContext mod) -> Search::Bounds
         def searches: () -> Array[Planned]
 
         private
 
         def no_bounds: () -> set
         def nothing_kept: () -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
-        def kept: (Pinky::Module mod) -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
+        def kept: (Pinky::BoundedContext mod) -> Hash[Search::called, Hash[Symbol, Array[Integer]]]
         def parse: (String text) -> Psych::Nodes::Node?
         def read_top: (Psych::Nodes::Node document) -> void
         def read_search: (Psych::Nodes::Node search) -> void

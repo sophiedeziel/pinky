@@ -21,7 +21,7 @@ module Pinky
           # One for each module of the checks that has a spec, in their order.
           def self.of(checks)
             # escape: Steep reads each pair as a list.
-            found = checks.flat_map { |check| check.modules.filter_map { |mod| [check, mod] if File.file?(File.join(App.folder, spec(mod))) } } #: Array[[Checked, Pinky::Module]]
+            found = checks.flat_map { |check| check.modules.filter_map { |mod| [check, mod] if File.file?(File.join(App.folder, spec(mod))) } } #: Array[[Checked, Pinky::BoundedContext]]
             return [] if found.empty?
 
             reader = reader()

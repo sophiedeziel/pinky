@@ -11,7 +11,7 @@ class ProofOfTextsTest < Minitest::Test
 
   # chirp's first rule: a post has at most 280 characters.
   module Posts
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :write, :edit
 
     class Written < Pinky::Event
@@ -84,7 +84,7 @@ class ProofOfTextsTest < Minitest::Test
   # The tasks of tickoff's app below, on their own: a test about a title has no need to prove its projects too.
   def self.tasks(title:)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :add_task, :rename_task, :file_task
       class_exec(&ProofOfTextsTest.tasks_of(title))
     end
@@ -136,7 +136,7 @@ class ProofOfTextsTest < Minitest::Test
   # guards that a test is about.
   def self.todo(title: proc { |_task, i| i.title.strip != "" }, delete: proc { |project| project.kind != "inbox" })
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :start_inbox, :create_project, :rename_project, :delete_project, :add_task, :rename_task, :file_task
       made = const_set(:ProjectMade, Class.new(Pinky::Event) { field :name, String; field :kind, String })
       renamed = const_set(:ProjectRenamed, Class.new(Pinky::Event) { field :name, String })
@@ -212,7 +212,7 @@ class ProofOfTextsTest < Minitest::Test
   # storefront's "an item has a name" (#135). `guard` is the one the operation has.
   def self.named(guard)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :add_item
       added = const_set(:ItemAdded, Class.new(Pinky::Event) { field :name, String })
       item = const_set(:Item, Class.new(Pinky::Aggregate) {
@@ -269,7 +269,7 @@ class ProofOfTextsTest < Minitest::Test
 
   def flagged(flag)
     Module.new do
-      extend Pinky::Module
+      extend Pinky::BoundedContext
       exposes :write
       written = const_set(:Written, Class.new(Pinky::Event) { field :flag, Integer })
       note = const_set(:Note, Class.new(Pinky::Aggregate) {
@@ -288,7 +288,7 @@ class ProofOfTextsTest < Minitest::Test
 
   # tickoff's way: the title is trimmed before it is stored, and the check asks what will be stored.
   module Trimmed
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :add, :rename
 
     class Added < Pinky::Event
@@ -378,7 +378,7 @@ class ProofOfTextsTest < Minitest::Test
 
   # Every text that would play the path is one that the rule names, so nothing can be played (#130).
   module Notes
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :write
     ONE = ["\0", "\t", "\n", "\v", "\f", "\r", " "].freeze
 
@@ -423,7 +423,7 @@ class ProofOfTextsTest < Minitest::Test
 
   # Join is only a part of a flow, and the run has the text that the solver found.
   module Members
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :sign_up
     exposes :join, to: :flows
 
@@ -470,7 +470,7 @@ class ProofOfTextsTest < Minitest::Test
 
   # The search reached the state, whatever its text says.
   module Drafts
-    extend Pinky::Module
+    extend Pinky::BoundedContext
     exposes :start, :count
 
     class Started < Pinky::Event
