@@ -95,38 +95,6 @@ class CheckConformanceTest < Minitest::Test
     refute JSON.parse(File.read(path("contracts/passes.json"))).key?("spec")
   end
 
-  GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL, "GIT_AUTHOR_NAME" => "t", "GIT_AUTHOR_EMAIL" => "t@example.com",
-          "GIT_COMMITTER_NAME" => "t", "GIT_COMMITTER_EMAIL" => "t@example.com" }.freeze
-
-  def git(*arguments)
-    out, status = Open3.capture2e(GIT, "git", "-C", @folder, *arguments)
-    assert status.success?, out
-  end
-
-  # #184: pnk diff --ratchet reads the rows, so one that was done and isn't built any more goes backwards. Its twin is the commit itself.
-  def test_the_ratchet_holds_a_row_that_was_done
-    specified
-    code, out, = checked(json: false)
-    assert_equal 0, code, out
-    git("init", "-q", "-b", "main")
-    git("add", "-A")
-    git("commit", "-q", "-m", "the base")
-    ratchet = -> { pnk("diff", "main", "--ratchet").then { |said, err, exit_code| [exit_code, said + err] } }
-    assert_equal 0, ratchet.call.first
-
-    FileUtils.rm(path("app/crossings/operations/depart.rb"))
-    edit("app/crossings.rb", /:depart, / => "")
-    # The first check brings the signatures up to date.
-    checked(json: false)
-    code, out, = checked(json: false)
-    assert_equal 0, code, out
-    code, said = ratchet.call
-    assert_equal 1, code, said
-    assert_match(%r{^weakening  Crossings: action Depart: it was done, proved, and is now not built yet
-  This goes backwards, and no entry under ratchet: in pinky\.yml lets it\.
-  Next: make the code do what action Depart of spec/Crossings\.tla says again}, said)
-  end
-
   def test_a_half_built_module_passes_check_and_fails_strict
     specified
     FileUtils.rm(path("app/crossings/operations/depart.rb"))

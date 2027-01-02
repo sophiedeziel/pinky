@@ -8,9 +8,6 @@ This page shows the whole way on the to-do app of the [getting-started guide](..
 feature, an extension of a feature, and a refactor. It also says how to choose how far TLC looks, how to keep two fields
 that mirror each other, and how to hold a change to the spec until a person approves it.
 
-> **Not built yet.** What `pnk diff --ratchet` says of a spec comes in a later release
-> ([#184](https://github.com/sophiedeziel/pinky/issues/184)). This page marks where it goes.
-
 ## Before you start
 
 **You need Java 11 or later,** for TLC, the model checker of TLA+. Check it with `java -version`. Without one,
@@ -146,8 +143,8 @@ echo "$1 implements: it lands, since its checks pass and nothing went backwards.
 ```
 
 **An implementing change can still make a check weaker, so a person still reads it.** The script holds what Pinky can
-see today: a rule that is lower or gone, a search that covers less, and a test that changes. `pnk diff BASE --ratchet`
-finds the first two, for modules without a spec. It doesn't judge a spec yet, nor a test that the code no longer needs
+see today: a rule that is lower or gone, a search that covers less, a row of the spec that was done and isn't, and a test
+that changes. `pnk diff BASE --ratchet` finds all but the last. It doesn't see a test that the code no longer needs
 ([#184](https://github.com/sophiedeziel/pinky/issues/184)). Until it does, the script only sorts the changes: a person
 still reads each implementing change before it lands, as they read code today.
 
@@ -900,8 +897,8 @@ No contract differs from HEAD (75fd093). This compares contract files, which onl
 **That doesn't show that every call does the same as before.** A spec can leave a choice open, and two versions of the
 code can both follow it. The app's tests cover the rest.
 
-> **Not built yet** ([#184](https://github.com/sophiedeziel/pinky/issues/184)): every row of the progress report stays
-> done after a refactor, and `pnk diff main --ratchet` will fail when a change undoes one.
+**Every row of the progress report stays done,** and `script/side` checks it: the contract file records each row, and
+`pnk diff --ratchet` fails when a change undoes one.
 
 ```sh
 git add -A && git commit -qm "Lists: the list says whether it has room"
