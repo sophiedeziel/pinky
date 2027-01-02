@@ -657,17 +657,28 @@ class ProofTest < Minitest::Test
     assert_equal "[false]\n", out
   end
 
-  # The rule is slow only while the prover walks through it, so the limit runs out there. It once passed for an error of the
-  # rule: the limit was lost, and the state counted as impossible.
+  # The rule waits only while the prover walks through it, so the limit runs out there. It once passed for an error of the
+  # rule: the limit was lost, and the state counted as impossible. The caller's limit is a thread that raises as Timeout
+  # does, once the rule is reached, and the rule goes on once the error is there: a walk holds it back until it ends. The rule
+  # says that it is reached in a global: the walk would be stopped at a call that hands something over.
   def test_a_time_limit_around_the_check_is_never_taken_for_an_error_of_the_code
+    $waiting = false
     slow = bank(more: proc {
       invariant("slow") do |_|
-        sleep(1) if caller.any? { |line| line.include?("prover/exploration.rb") }
+        ($waiting = true) && (nil until Thread.pending_interrupt?) if caller.any? { |line| line.include?("prover/exploration.rb") }
         true
       end
     })
+    checking = Thread.current
+    caller_limit = Thread.new do
+      Kernel.sleep(0.001) until $waiting
+      checking.raise(Timeout::Error)
+    end
 
-    assert_raises(Timeout::Error) { Timeout.timeout(0.5) { claims(slow) } }
+    assert_raises(Timeout::Error) { claims(slow) }
+  ensure
+    $waiting = nil
+    caller_limit&.kill
   end
 
   def test_code_cannot_hide_that_it_ends_the_process

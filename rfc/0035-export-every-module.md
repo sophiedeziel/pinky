@@ -1,13 +1,13 @@
 # RFC 0035: Export the spec of every module at once
 
-- **Status:** discussion
+- **Status:** accepted
 - **Author:** Pinky maintainer
 - **Decider:** Sophie Déziel
 - **Pull request:** sophiedeziel/pinky#520
 - **Amends:** RFC 0008 (the command line: `pnk export tla` without a name), RFC 0016 ("Exporting a slice": several
   specs in one run)
 - **History:** draft 2027-01-01 · discussion 2027-01-01 (revised 2027-01-01, after the first review) ·
-  amended 2027-01-01 by RFC 0036 (no two modules use each other)
+  accepted 2027-01-01 (merged as PR #520) · amended 2027-01-01 by RFC 0036 (no two modules use each other)
 
 ## Summary
 

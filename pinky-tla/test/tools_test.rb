@@ -115,9 +115,9 @@ class ToolsTest < Minitest::Test
   end if RecordedJava::MODE != :replay
 
   def test_a_program_that_takes_too_long_is_no_answer
-    tools = tools(java: pretend("sleep 60"))
+    tools = tools(java: pretend("exit 1"))
 
-    assert_no_answer(/was stopped after 1 s,/) { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } }
+    assert_no_answer(/was stopped after 1 s,/) { stopped_at_once { tools.run("some.Program", write("A.tla", ""), timeout: 1) { [] } } }
   end
 
   # RFC 0031: no gem holds a program that RubyGems can't install.

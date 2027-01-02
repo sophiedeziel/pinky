@@ -105,12 +105,13 @@ class CheckStoppedCodeTest < Minitest::Test
   end
 
   # The code runs in a child process, which is ended in the middle of its cleanup (#398). The module after it breaks its rule,
-  # unless `$off` leaked out of the child.
+  # unless `$off` leaked out of the child. The code goes into its cleanup at once: a child is ended with SIGKILL, so a cleanup
+  # after a loop that never ends would never start. Each cleanup leaves a file as it starts, and one more that it never
+  # reaches, so the test sees that the stop came in the middle of it.
   CLOCK = "Process.clock_gettime(Process::CLOCK_MONOTONIC)"
   CUT = {
-    "a global that is put back after 0.3 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 0.3; $off = false",
-    "30 lines and a marker" => "30.times { |i| File.write('lines', i.to_s, mode: 'a'); from = #{CLOCK}; nil while #{CLOCK} - from < 0.01 }; " \
-                               "File.write('marker', ''); $off = false"
+    "a global that is never put back" => "File.write('cleaning', ''); nil while true; $off = false; File.write('cleaned', '')",
+    "lines and a marker" => "File.write('cleaning', ''); loop { File.write('lines', '.', mode: 'a') }; File.write('cleaned', ''); $off = false"
   }.freeze
   AFTER = <<~'RUBY'
     $off = false
@@ -143,22 +144,24 @@ class CheckStoppedCodeTest < Minitest::Test
   RUBY
 
   def test_code_whose_cleanup_was_cut_short_leaves_nothing_behind
-    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER) }] }.each do |kind, running|
-      out, status, contracts = running.value
+    CUT.to_h { |kind, code| [kind, Thread.new { check("$off = true; begin; nil; ensure; #{code}; end", AFTER) }] }.each do |kind, running|
+      out, status, contracts, left = running.value
 
       assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
       assert_includes out, "A rule breaks", kind
       assert_empty contracts, kind
+      assert_equal [true, false], [left.include?("cleaning"), left.include?("cleaned")], kind
     end
   end
 
-  # A cleanup that would finish changes nothing either.
+  # A cleanup that finishes changes nothing either: it leaves its file at its end.
   def test_a_short_cleanup_leaves_nothing_behind
-    { "at once" => "$off = false", "after 0.4 seconds" => "from = #{CLOCK}; nil while #{CLOCK} - from < 0.4; $off = false" }.each do |kind, code|
-      out, status, = check("$off = true; begin; nil while true; ensure; #{code}; end", AFTER)
+    { "at once" => "$off = false", "after 30 lines" => "30.times { File.write('lines', '.', mode: 'a') }; $off = false" }.each do |kind, code|
+      out, status, _, left = check("$off = true; begin; nil; ensure; #{code}; File.write('cleaned', ''); end", AFTER)
 
       assert_equal 1, status&.exitstatus, "#{kind}: #{out}"
       assert_includes out, "A rule breaks", kind
+      assert_includes left, "cleaned", kind
     end
   end
 
@@ -427,7 +430,7 @@ class CheckStoppedCodeTest < Minitest::Test
     end
   end
 
-  # What it wrote and how it ended, or nil when it had to be stopped.
+  # What it wrote and how it ended, or nil when it had to be stopped, its contract files, and the names of what is in its folder.
   def check(code, after = "") = check_app(format(APP, code) + after)
 
   def check_app(app, longest = LONGEST)
@@ -439,7 +442,8 @@ class CheckStoppedCodeTest < Minitest::Test
         text = Thread.new { output.read }
         ended = running.join(longest)
         Process.kill(:KILL, running.pid) unless ended
-        [text.value, (running.value if ended), Dir.children(folder).include?("contracts") ? Dir.children("#{folder}/contracts") : []]
+        left = Dir.children(folder)
+        [text.value, (running.value if ended), left.include?("contracts") ? Dir.children("#{folder}/contracts") : [], left]
       end
     end
   end

@@ -18,7 +18,8 @@ You need four programs. Each command prints a version when the program is there:
 | Git | `git --version` | [git-scm.com](https://git-scm.com/downloads) |
 | Z3, which does the proofs | `z3 --version` | `brew install z3` or `apt-get install z3` |
 
-**You also need access to Pinky's repository** on GitHub, which is private for now. Bundler downloads Pinky from there.
+Bundler downloads Pinky from [its repository on GitHub](https://github.com/sophiedeziel/pinky). The repository is public,
+so you need no GitHub account.
 
 **An app with a TLA+ spec** (see [Work from a spec](../how-to/work-from-a-spec.md)) also needs Java and TLA+ Tools, for
 `pnk spec`, `pnk export tla`, and `pnk check` of that app. This lesson doesn't:
