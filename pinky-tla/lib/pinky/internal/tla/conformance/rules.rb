@@ -50,6 +50,8 @@ module Pinky
             untold: NOTES.fetch(:untold)
           }.freeze
           private_constant :NOTES, :STEP_NOTES
+          # Why a rule about a run is design only. Once pnk spec passes, the progress report names the fairness it holds under instead.
+          ABOUT_A_RUN = "only TLC checks it, since it is about a whole run"
 
           # With `across` (Across), a rule about several aggregates is compared one step at a time by real calls. Without it, it is open.
           def initialize(spec, modules, solver, steps, across: nil)
@@ -84,7 +86,7 @@ module Pinky
             left = item.marks.select { |mark| mark.word == "NotFollowed" }
             return row(item, :open, left.map { |mark| "a person still has to write #{mark}" }) if left.any?
             return row(item, :design_only, item.marks.map(&:to_s)) if item.marks.any?
-            return row(item, :design_only, ["only TLC checks it, since it is about a whole run"]) if item.uses.include?(:run_rule)
+            return row(item, :design_only, [ABOUT_A_RUN]) if item.uses.include?(:run_rule)
 
             given = other_requirements unless @text.own?(@text.unit(definition), except: requirements)
             return row(item, :open, [given]) if given

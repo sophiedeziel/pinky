@@ -29,6 +29,25 @@ module Pinky
             def self.new: (definition: Spec::Definition, unit: Spec::Unit, scope: Printer::Scope) -> instance
           end
 
+          class Reach < Data
+            attr_reader rule: String
+            attr_reader invariant: String
+            attr_reader premise: Spec::Expression
+            attr_reader unit: String
+
+            def self.new: (rule: String, invariant: String, premise: Spec::Expression, unit: String) -> instance
+          end
+
+          class Within < Data
+            attr_reader unit: Spec::Unit
+            attr_reader scope: Printer::Scope
+            attr_reader locals: Hash[String, String?]
+            attr_reader given: Hash[String, [Spec::Expression, Within]]
+            attr_reader lets: Hash[String, Spec::Definition]?
+
+            def self.new: (unit: Spec::Unit, scope: Printer::Scope, locals: Hash[String, String?], given: Hash[String, [Spec::Expression, Within]], lets: Hash[String, Spec::Definition]?) -> instance
+          end
+
           STANDARD: Array[String]
           COVERED: Regexp
           COVERAGE_STARTS: Integer
@@ -63,8 +82,10 @@ module Pinky
           @unprobed: Array[Condition]
           @part_checks: Hash[[String, String, String], Array[[String, String, String]]]
           @ensure_checks: Hash[[String, String, String], Array[[String, String]]]
+          @reaches: Array[Reach]
 
-          def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool, ?folder: String) -> void
+          def initialize: (Spec spec, rules: Array[String], bound: Integer?, ?deadlock: bool, ?folder: String, ?leads_to: Array[String]) -> void
+          attr_reader reaches: Array[Reach]
           def text: () -> String
           def root: () -> String
           def invariants: () -> Array[String]
@@ -76,6 +97,13 @@ module Pinky
           private
 
           def build: () -> void
+          def reach: (String rule) -> void
+          def leads: (Spec::Expression expression, Within within, Array[^() -> String] around, String rule) -> void
+          def followed: (Spec::Expression call, Within within, Array[^() -> String] around, String rule) -> void
+          def leads_to: (Spec::Expression expression, Within within, Array[^() -> String] around, String rule) -> void
+          def argument: (Spec::Expression expression, Within within) -> String?
+          def unwritten: (Spec::Expression expression, Within within) -> Spec::Expression?
+          def written: (Spec::Expression expression, Within within, String rule) -> String
           def free: (Array[String] taken) -> String
           def fresh: (String what) -> String
           def add: (String text) -> void

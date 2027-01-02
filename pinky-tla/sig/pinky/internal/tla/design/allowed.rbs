@@ -35,6 +35,8 @@ module Pinky
           def constraint: () -> String?
           def bound: () -> Integer?
           def unbounded: (Array[String] rules) -> String
+          def whole?: () -> bool
+          def reach: (String invariant) -> String
           def checked: (Array[String] invariants, next_action: String) -> String
           def deadlock?: () -> bool
           def own_rules: () -> Array[String]

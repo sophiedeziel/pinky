@@ -148,9 +148,14 @@ module Pinky
             end
           end
 
-          # What only TLC checks is done while pnk spec passes.
+          # What only TLC checks is done while pnk spec passes. A rule about a run holds under the fairness of Spec, which Pinky doesn't
+          # compare with the code (RFC 0030).
           def design_only(group, row, reasons, unit: @root.name)
-            return item(group, row.name, :done, [], line: row.line, unit:, level: :design_only, notes: reasons) if @saved.pass?
+            if @saved.pass?
+              under = @saved.fairness[row.name]
+              held = "holds in the design, #{under.empty? ? "with no fairness" : "under #{under.join(" and ")}"}, not checked against the app" if under
+              return item(group, row.name, :done, [], line: row.line, unit:, level: :design_only, notes: held ? [held, *reasons - [Rules::ABOUT_A_RUN]] : reasons)
+            end
 
             item(group, row.name, :open, [@saved.problem.to_s], line: row.line, unit:, notes: reasons)
           end

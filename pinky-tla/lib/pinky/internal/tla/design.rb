@@ -13,6 +13,8 @@ module Pinky
       # each call part by part, the ASSUMEs of the specs that this one uses, and which conditions refuse a call (Checks). Pinky names each
       # action that never ran, each condition that never refused and each limit that was never tried. A rule about "eventually" is
       # checked again in a run without the bound on steps, and so is an action that never ran, to tell whether it needs more steps.
+      # A rule about a run that holds is named with the fairness of Spec, which Pinky doesn't compare with the code, and the P of each
+      # P ~> Q has to be true in some state, or the rule checked nothing (RFC 0030).
       #
       #   TLA::Design.new(java, modules).check("spec/Crossings.tla") # => a Design::Result, or raises NoAnswer
       class Design
@@ -56,12 +58,15 @@ module Pinky
           files = [*read.modules.keys.map { |name| File.join(folder, "#{name}.tla") }.select { |file| File.file?(file) }, config]
           refuse_wide(files)
           settings = Export::Settings.new(config, File.read(config, encoding: "UTF-8"))
-          allowed = Allowed.new(read, Contents.of(read, connected: true), settings)
+          contents = Contents.of(read, connected: true)
+          allowed = Allowed.new(read, contents, settings)
           allowed.check
           connection = Connection.new(read, @modules, listed(read, folder), reader: @reader)
           connection.check(folder)
+          # TLC runs Init and Next alone, without fairness, unless the .cfg says SPECIFICATION Spec.
+          fairness = contents.fairness.select { allowed.whole? }.map { |one| shown(one, folder) }
           begin
-            judge(spec, config, read, allowed, files, apart(read, connection))
+            judge(spec, config, read, allowed, files, apart(read, connection), fairness)
           rescue TLC::OutOfTime => e
             raise out_of_time(spec, config, read, settings, allowed, e)
           end
@@ -69,14 +74,14 @@ module Pinky
 
         private
 
-        def judge(spec, config, read, allowed, files, apart)
+        def judge(spec, config, read, allowed, files, apart, fairness)
           runs = Runs.new(read)
           steps = allowed.bound
           within = steps ? ", within #{Search::Result.counted(steps, "step")}" : ""
           # "Eventually" needs every state (RFC 0016): with a bound of five steps, a payment that is stuck after five looks as if it settles. It
           # is checked in a run of its own, with Spec, and no bound.
           eventually = allowed.eventually
-          checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?, folder: File.dirname(spec))
+          checks = Checks.new(read, rules: allowed.own_rules, bound: steps, deadlock: allowed.deadlock?, folder: File.dirname(spec), leads_to: eventually)
           bounded = with_checks(spec, config, files, checks, allowed.checked(checks.invariants, next_action: checks.next_action)) do |file, settings|
             @tlc.check(file, config: settings, timeout: @timeout, coverage: true)
           end
@@ -92,11 +97,43 @@ module Pinky
           if eventually.any?
             unbounded = without_bound(spec, config, allowed, eventually)
             return stuck(spec, unbounded, runs, eventually, saved) unless unbounded.pass?
+
+            unreached = checks.reaches.reject { |one| reached?(spec, config, files, checks, allowed, one) }
+            return checked_nothing(spec, config, unreached, saved) if unreached.any?
           end
 
           seen = "TLC saw #{Search::Result.grouped(states.to_i)} states#{", and every state for #{eventually.join(", ")}" if eventually.any? && steps}."
-          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *noted(config, notes), *apart, *uncounted]
-          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL, saved: save(spec, 0, [], [], saved, notes))
+          # \A reaches as far right as it can, so one of several is in parentheses.
+          under = fairness.map { |one| fairness.size > 1 && one.start_with?("\\A") ? "(#{one})" : one }.join(" and ")
+          held = eventually.map { |rule| "#{rule} holds, #{fairness.empty? ? "with no fairness." : "under #{under}. Pinky hasn't checked that fairness against the app."}" }
+          lines = ["#{spec}: no rule is broken, and every action ran#{within}. #{seen}", *held, *noted(config, notes), *apart, *uncounted]
+          Result.new(exit_code: 0, lines:, next_step: @revision ? "commit #{Saved.file(spec)} with the spec." : INSTALL,
+                     saved: save(spec, 0, [], [], saved, notes, fairness: eventually.to_h { |rule| [rule, fairness] }))
+        end
+
+        # An expression as the spec writes it, on one line.
+        def shown(expression, folder)
+          place = expression.place or raise ArgumentError, "#{expression.form} at line #{expression.line} has no place"
+          lines = File.readlines(File.join(folder, "#{place.unit}.tla"), encoding: "UTF-8").slice((place.line - 1)..(place.last_line - 1)) || []
+          lines[-1] = lines.fetch(-1)[0, place.last_column].to_s
+          lines[0] = lines.fetch(0)[(place.column - 1)..].to_s
+          lines.join(" ").split.join(" ")
+        end
+
+        # Whether TLC finds a state where the P of a P ~> Q holds: a run of the design that reaches it (RFC 0030).
+        def reached?(spec, config, files, checks, allowed, reach)
+          with_checks(spec, config, files, checks, allowed.reach(reach.invariant)) { |file, settings| @tlc.check(file, config: settings, timeout: @timeout) }.broken == :invariant
+        end
+
+        # Its P is never true, so the P ~> Q holds and checks nothing. The cause is the design or the values of the .cfg, as for an action that
+        # never ran.
+        def checked_nothing(spec, config, unreached, saved)
+          folder = File.dirname(spec)
+          lines = unreached.map do |one|
+            "#{File.join(folder, "#{one.unit}.tla")}:#{one.premise.line}: #{one.rule} checked nothing: no run of the design reaches #{shown(one.premise, folder)}."
+          end
+          Result.new(exit_code: 1, lines:, next_step: "make sure an action can reach it, or give #{config} values that do. If it can never happen, remove the rule.",
+                     saved: save(spec, 1, [], [], saved, checked_nothing: unreached.map(&:rule).uniq))
         end
 
         # TLC checks the module of the checks, beside copies of the spec's files, with this text as its .cfg. What it says of them is said
@@ -319,10 +356,10 @@ module Pinky
                              "give TLC fewer values to try in #{config}, so that it can see every state.")
         end
 
-        def save(spec, exit_code, broken, never_ran, facts, notes = [])
+        def save(spec, exit_code, broken, never_ran, facts, notes = [], fairness: {}, checked_nothing: [])
           conditions = notes.filter_map { |note| note.to_s if note.is_a?(Checks::Condition) }
           limits = notes.filter_map { |note| note.name if note.is_a?(Allowed::Untried) }
-          Saved.text(spec, exit_code:, broken:, never_ran:, never_refused: conditions, untried: limits,
+          Saved.text(spec, exit_code:, broken:, never_ran:, never_refused: conditions, untried: limits, fairness:, checked_nothing:,
                            steps: facts.steps, states: facts.states, files: facts.files, revision: facts.revision)
         end
 

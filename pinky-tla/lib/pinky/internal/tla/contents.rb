@@ -20,7 +20,8 @@ module Pinky
       # It reads the spec alone, and not the code. It says nothing of the variables, what the ASSUMEs say and the sets that a branch takes
       # its values from: what is wrong there is no answer, and never an open item (#186).
       #
-      # `fairness` has each WF_v(…) and SF_v(…) that Spec assumes, in its order: every rule about a run holds only under them (RFC 0030).
+      # `fairness` has each WF_v(…) and SF_v(…) that Spec assumes, with the \A right around it, in its order: every rule about a run holds
+      # only under them (RFC 0030).
       Contents = Data.define(:items, :fairness) do
         # @implements Contents
 

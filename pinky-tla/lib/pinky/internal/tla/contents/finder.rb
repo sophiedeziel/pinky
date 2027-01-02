@@ -31,7 +31,7 @@ module Pinky
             @fairness = [] #: Array[Spec::Expression] # escape: Steep has to be told what an empty list is for.
           end
 
-          # Each WF_v(…) and SF_v(…) that Spec assumes, once `items` has run.
+          # Each WF_v(…) and SF_v(…) that Spec assumes, with the \A right around it, once `items` has run.
           attr_reader :fairness
 
           def items
@@ -162,7 +162,21 @@ module Pinky
 
             found = fair.flat_map { |one| fairness_of(one, unit) || [] }
             found.each { |node, place| check_step(node, place) }
-            @fairness = found.map(&:first)
+            @fairness = fair.flat_map { |one| written_fairness(one, unit) }
+          end
+
+          # Each WF_v(…) and SF_v(…) of fairness, with the \A right around it, as the spec writes it.
+          def written_fairness(expression, unit)
+            return [expression] if FAIRNESS.include?(expression.form)
+
+            if expression.form == :all
+              inner = written_fairness(expression.parts.fetch(1), unit)
+              return inner == [expression.parts.fetch(1)] ? [expression] : inner
+            end
+            return expression.parts.flat_map { |one| written_fairness(one, unit) } if and?(expression)
+
+            called = called_by(expression, unit)
+            called ? written_fairness(called.body, @text.unit(called)) : []
           end
 
           # Fairness on a step that Next doesn't have drops the runs where that step stays possible, and those can be the ones that break a

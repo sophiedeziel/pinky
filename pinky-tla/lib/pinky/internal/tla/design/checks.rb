@@ -16,6 +16,8 @@ module Pinky
         #   the checks are run with INIT and NEXT: they add no state, and no step that changes something.
         # - **The ASSUMEs of the specs that this one uses,** with the values given here. TLC checks only those of the spec that it runs and of
         #   what it EXTENDS.
+        # - **For each P ~> Q of a rule about a run,** an invariant that no state has P, under the \A of the rule around it (RFC 0030). A state
+        #   that breaks it is a run that reaches P. These are checked in runs of their own, one each.
         #
         # With a bound on steps, a call is only tried where one more step is within the bound.
         class Checks
@@ -31,6 +33,9 @@ module Pinky
 
           # A definition, the module where it is written, and how the spec sees that module.
           Found = Data.define(:definition, :unit, :scope)
+
+          # The invariant that no state has `premise`, the P of a P ~> Q in `rule`, written in the module `unit`.
+          Reach = Data.define(:rule, :invariant, :premise, :unit)
 
           # What the checks module brings besides the spec's own names.
           STANDARD = %w[Int Nat Len Append Head Tail SubSeq Seq Cardinality IsFiniteSet Print PrintT Assert JavaTime TLCGet TLCSet Permutations SortSeq
@@ -48,7 +53,7 @@ module Pinky
           # `rules` are the rules of the spec's own file that the .cfg lists as invariants, and `bound` the bound on steps, or nil. With
           # `deadlock`, TLC reports a state from which no step can be taken, and a probe is only taken where Next can be too.
           # `folder` is that of the spec, for the places that a refusal names.
-          def initialize(spec, rules:, bound:, deadlock: false, folder: ".")
+          def initialize(spec, rules:, bound:, deadlock: false, folder: ".", leads_to: [])
             @folder = folder
             @spec = spec
             @root = spec.root
@@ -70,8 +75,13 @@ module Pinky
             @part_checks = {} #: Hash[[String, String, String], Array[[String, String, String]]] # escape: Steep has to be told what an empty hash is for.
             @ensure_checks = {} #: Hash[[String, String, String], Array[[String, String]]] # escape: the same.
             @unprobed = [] #: Array[Condition] # escape: Steep has to be told what an empty list is for.
+            @reaches = [] #: Array[Reach] # escape: the same.
             build
+            leads_to.each { |rule| reach(rule) }
           end
+
+          # One Reach for each P ~> Q of the rules about a run that it was given, in their order.
+          attr_reader :reaches
 
           # The text of the module with the checks, which TLC reads through `root`.
           def text = "#{@lines.join("\n")}\n====\n"
@@ -613,6 +623,78 @@ module Pinky
           end
 
           def made(form, value, parts, line) = Spec::Expression.new(form:, value:, parts:, definitions: [], line:)
+
+          # Where a part of a rule is read: how the spec sees its module, the text of each parameter and bound name, or nil when it can't be
+          # written, what each parameter stands for, with where that is read, and the LET definitions around it.
+          Within = Data.define(:unit, :scope, :locals, :given, :lets)
+          private_constant :Within
+
+          def reach(rule)
+            found = resolve(rule, @root, Printer::ROOT) or return
+            leads(found.definition.body, Within.new(unit: found.unit, scope: found.scope, locals: {}, given: {}, lets: nil), [], rule)
+          end
+
+          # The claims of a rule are under /\ and \A alone (Contents::Finder), through definitions, parameters and INSTANCE.
+          def leads(expression, within, around, rule)
+            parts = expression.parts
+            case expression.form
+            when :leads_to then leads_to(expression, within, around, rule)
+            when :operator then parts.each { |part| leads(part, within, around, rule) } if expression.value == "/\\"
+            when :all
+              name, = @printer.bind(expression.value.to_s, within.locals.compact)
+              locals = within.locals.merge(expression.value.to_s => name)
+              set = -> { written(parts.fetch(0), within, rule) }
+              leads(parts.fetch(1), within.with(locals:, given: within.given.except(expression.value.to_s)), [*around, -> { "\\A #{name} \\in #{set.call} : " }], rule)
+            when :let
+              lets = (within.lets || {}).merge(expression.definitions.to_h { |one| [one.name, one] })
+              leads(parts.fetch(0), within.with(lets:), around, rule)
+            when :parameter
+              given, inner = within.given[expression.value.to_s]
+              leads(given, inner, around, rule) if given && inner
+            when :call then followed(expression, within, around, rule)
+            end
+          end
+
+          # The body of what a call means, with the text of each of its arguments, and what each parameter stands for. An argument that the
+          # Printer can't write, such as a claim, has no text: P can't use it.
+          def followed(call, within, around, rule)
+            local = within.lets&.fetch(call.value.to_s, nil)
+            return leads(local.body, within, around, rule) if local
+
+            callee = resolve(call.value.to_s, within.unit, within.scope) or return
+            names = callee.definition.parameters
+            texts = call.parts.map { |part| argument(part, within) }
+            given = names.each_with_index.to_h { |name, at| [name, [call.parts.fetch(at), within]] } #: Hash[String, [Spec::Expression, Within]] # escape: Steep reads a list, and not a pair.
+            leads(callee.definition.body, Within.new(unit: callee.unit, scope: callee.scope, locals: names.zip(texts).to_h, given:, lets: nil), around, rule)
+          end
+
+          def leads_to(expression, within, around, rule)
+            premise = expression.parts.fetch(0)
+            if within.lets
+              raise NoAnswer.new("#{File.join(@folder, within.unit.name)}.tla:#{expression.line}: Pinky can't look for a run that reaches what comes before ~> in #{rule}, " \
+                                 "since it is inside a LET.", "write the definitions of that LET as definitions of the spec, outside #{rule}.")
+            end
+            name = fresh("reach")
+            add("#{name} == #{around.map(&:call).join}~(#{written(premise, within, rule)})")
+            @reaches << Reach.new(rule:, invariant: name, premise:, unit: within.unit.name)
+          end
+
+          def argument(expression, within)
+            "(#{@printer.write(expression, within.scope, within.locals.compact)})" unless unwritten(expression, within)
+          rescue Printer::Unwritten
+            nil
+          end
+
+          # A parameter in it whose argument has no text.
+          def unwritten(expression, within) = nodes(expression).find { |node| node.form == :parameter && within.locals.key?(node.value.to_s) && within.locals[node.value.to_s].nil? }
+
+          # The text of a part of a rule, with the arguments in place of the parameters.
+          def written(expression, within, rule)
+            unwritten = unwritten(expression, within)
+            raise NoAnswer.new("Pinky can't write the checks of #{@root.name}.tla: in #{rule}, it can't write what #{unwritten.value} stands for again.", "tell Pinky's maintainers, with the spec.") if unwritten
+
+            write(expression, within.scope, within.locals.compact)
+          end
 
           # Each probe is an action that changes nothing, and Next has them too.
           def refusals_line
