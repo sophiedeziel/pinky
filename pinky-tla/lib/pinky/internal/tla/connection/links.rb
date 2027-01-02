@@ -34,7 +34,8 @@ module Pinky
 
           # What a spec has of a module whose spec is in `folder`, and that it doesn't use, directly or through another spec (RFC 0036, rule 7): a
           # variable for its records, or one of its parts written out, which is what an export copies for a module without a spec. Each as the
-          # module that has it, the line, the other module, and what it is. Any other definition named after that module is the spec's own.
+          # module that has it, the line, the other module, and what it is. A part written out counts beside an INSTANCE of that spec too. Any
+          # other definition named after that module is the spec's own.
           def copied(folder)
             @spec.modules.values.reject { |unit| requirements?(unit.name) }.flat_map do |unit|
               used = used(unit)
@@ -47,12 +48,14 @@ module Pinky
                 found = [unit.name, unit.variables.fetch(variable), owned.home, "#{variable}, the records of #{owned.home}::#{Links.camel(owned.name)}"] #: [String, Integer, String, String]
                 found
               end
+              # A part written out is a copy also beside the spec that it uses: that spec says what the part does (#552).
               parts = unit.definitions.filter_map do |one|
                 home = @homes.find { |name| name != unit.name && one.name.start_with?("#{name}_") }
-                next unless home && one.name.end_with?("_allowed", "_after") && there.call(home)
+                next unless home && one.name.end_with?("_allowed", "_after") && File.file?(File.join(folder, "#{home}.tla"))
 
+                beside = ", beside what #{home}.tla says of it" if used.include?(home)
                 # escape: as above.
-                found = [unit.name, one.line, home, "#{one.name}, a part of #{home} written out"] #: [String, Integer, String, String]
+                found = [unit.name, one.line, home, "#{one.name}, a part of #{home} written out#{beside}"] #: [String, Integer, String, String]
                 found
               end
               records + parts

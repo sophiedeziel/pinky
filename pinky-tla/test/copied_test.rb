@@ -40,6 +40,16 @@ class CopiedTest < Minitest::Test
     assert_empty copied(desk, unit("Passes", variables: { "pass" => 5 }))
   end
 
+  # Adding only the INSTANCE isn't enough: a copy of a part of Passes, kept beside it, is still refused, whether an action uses it or not.
+  def test_a_copy_of_a_part_kept_beside_the_spec_that_it_uses
+    stale = unit("Desk", variables: { "till" => 16, "passes_pass" => 17 }, definitions: { "Passes_UseRide_allowed" => 40, "Passes_TopUp" => 41 }, uses: ["Passes"])
+    clean = unit("Desk", variables: { "till" => 16, "passes_pass" => 17 }, definitions: { "Passes_TopUp" => 41 }, uses: ["Passes"])
+    passes = unit("Passes", variables: { "pass" => 5 })
+
+    assert_equal [["Desk", 40, "Passes", "Passes_UseRide_allowed, a part of Passes written out, beside what Passes.tla says of it"]], copied(stale, passes)
+    assert_empty copied(clean, passes)
+  end
+
   def test_a_part_written_out_without_the_records
     desk = unit("Desk", variables: { "till" => 16 }, definitions: { "Passes_UseRide_allowed" => 40, "Passes_UseRide_after" => 44 })
 
@@ -95,5 +105,12 @@ class CopiedTest < Minitest::Test
       Next: export Desk again into another folder. Then put that file in the place of spec/Desk.tla, with what you changed there by hand.
     TEXT
     assert_nil TLA::Connection.refuse_copies([], ->(name) { name }, [])
+    beside = [["Desk", 40, "Passes", "Passes_UseRide_allowed, a part of Passes written out, beside what Passes.tla says of it"]]
+    error = assert_raises(TLA::NoAnswer) { TLA::Connection.refuse_copies(beside, ->(name) { "spec/#{name}.tla" }, []) }
+    assert_equal <<~TEXT.chomp, error.message
+      spec/Desk.tla uses spec/Passes.tla, and still has its own copy of parts of Passes, which can say something else than what Passes does.
+        spec/Desk.tla:40: Passes_UseRide_allowed, a part of Passes written out, beside what Passes.tla says of it.
+      Next: export Desk again into another folder. Then put that file in the place of spec/Desk.tla, with what you changed there by hand.
+    TEXT
   end
 end

@@ -63,6 +63,11 @@ module Pinky
           copy = homes.size > 1 ? "copies of #{Circle.listed(homes.map { |home| Links.snake(home) })}" : "copy of #{Links.snake(homes.first.to_s)}"
           lines = found.map { |_, line, _, what| "  #{path}:#{line}: #{what}." }
           has = found.all? { |_, _, _, what| what.include?(", the records of ") } ? "records" : "records or parts"
+          if found.all? { |_, _, _, what| what.include?(", beside what ") }
+            raise NoAnswer.new("#{path} uses #{homes.map { |home| file.call(home) }.join(" and ")}, and still has its own copy of parts of #{Circle.listed(homes)}, " \
+                               "which can say something else than what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
+                               "export #{unit} again into another folder#{export_command(unit, modules)}. Then put that file in the place of #{path}, with what you changed there by hand.")
+          end
           raise NoAnswer.new("#{path} has #{has} of #{Circle.listed(homes)}, and doesn't use #{homes.map { |home| file.call(home) }.join(" or ")}, so it checks its own #{copy} " \
                              "instead of what #{Circle.listed(homes)} #{homes.size > 1 ? "do" : "does"}.\n#{lines.join("\n")}",
                              "export #{unit} again into another folder#{export_command(unit, modules)}. Then put that file in the place of #{path}, with what you changed there by hand.")
