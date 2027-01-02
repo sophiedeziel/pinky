@@ -1055,10 +1055,23 @@ drop the runs that break a rule.
   operation can then run forever, and another never.
 - **Add the weakest fairness that the app really gives,** on the one step that a rule needs: `WF`, and not `SF`.
   Fairness added for one rule can make another one hold that is broken without it.
-- **Pinky doesn't compare fairness with the code.** A rule about "eventually" stays "design only".
+- **Pinky doesn't compare fairness with the code.** A rule about "eventually" stays "design only". So each result of
+  such a rule names the fairness of `Spec` that it holds under, as the spec writes it: the line of `pnk spec`, the row
+  of the progress report, and the saved result.
 
-> **Not built yet** ([#445](https://github.com/sophiedeziel/pinky/issues/445)): each result naming the fairness that it
-> holds under, and a `P ~> Q` whose `P` no run reaches counting as checking nothing.
+  ```text
+  Settles holds, under WF_vars(Settle /\ Next). Pinky hasn't checked that fairness against the app.
+  ```
+
+**A `P ~> Q` whose `P` is never true checks nothing.** If no payment is ever refunded, `refunded ~> settled` holds in
+TLC. So `pnk spec` asks TLC for one more run, with `~P` as an invariant, under the same `\A` as the rule. A state that
+breaks it shows that some run reaches `P`, for some value of the `\A`. With none, the rule is exit code 1, and it never
+counts, in `pnk check --strict` either:
+
+```text
+spec/Payments.tla:22: RefundSettles checked nothing: no run of the design reaches status = "refunded".
+Next: make sure an action can reach it, or give spec/Payments.cfg values that do. If it can never happen, remove the rule.
+```
 
 See [RFC 0030](../../rfc/0030-fairness-a-spec-may-assume.md).
 

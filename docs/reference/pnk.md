@@ -884,6 +884,12 @@ that changes nothing, pass there. With a bound on steps, a call is tried only wh
   rules of other specs that are about records this one doesn't have, and what the connection to them rests on.
 - **A rule about "eventually"** is checked again without the bound on steps, since a bound can hide a run that never
   gets there. When that run has no answer in time, Pinky can't tell: exit code 2.
+- **The fairness that each rule about a run holds under,** as the spec writes it, such as `Settles holds, under
+  WF_vars(Settle /\ Next). Pinky hasn't checked that fairness against the app.` Without fairness in `Spec`, or with
+  `INIT Init` and `NEXT Next` in the `.cfg`, it says `with no fairness`.
+- **A `P ~> Q` whose `P` no run reaches.** TLC runs once more for each `P ~> Q`, with `~P` as an invariant under the
+  rule's `\A`, and without the bound on steps. With no state that breaks it, the rule checked nothing: exit code 1,
+  with its line. One value of the `\A` that reaches `P` is enough.
 - **A run of TLC that ran out of time,** after 600 seconds. Exit code 2, and nothing saved. The report says how far TLC
   got by its last count, which it makes every minute: the step, the states it found, and the states whose moves it hadn't
   tried yet. It names the actions that made the most moves, and says how much processor time TLC got in those 600
@@ -906,8 +912,9 @@ revision. `pnk check` reads it, and never runs TLC on a design itself. It is sta
 with another build of Pinky. Pinky establishes its revision from its own files: in a Git checkout with no change, it is
 the commit. A release installed from RubyGems, such as `0.1.0`, has its version instead, since RubyGems never lets a
 version be used twice. A checkout with a local change and a `.dev` gem have neither, and their result never counts. The
-result also lists the conditions that never refused and the limits that were never tried. Commit the file with the
-spec.
+result also lists the conditions that never refused, the limits that were never tried, each rule about a run with the
+fairness that it holds under, and each `P ~> Q` that checked nothing. The progress report of `pnk check` names that
+fairness on the rule's row. Commit the file with the spec.
 
 **What it refuses,** each with exit code 2, and nothing saved:
 
@@ -929,6 +936,7 @@ spec.
   `P ~> Q` or `[][A]_v`, and `P` and `Q` are each about one state. Such a rule, as `~<>(pass = 1) => <>(pass = 0)`, could
   hold with nothing checked. The check follows each definition that the rule calls, with its arguments, its `LET`s, and
   another module's definitions through `INSTANCE`;
+- a `P ~> Q` inside a `LET`: Pinky can't look for a run that reaches its `P` yet;
 - in the `.cfg`, anything but `INIT Init` and `NEXT Next` or `SPECIFICATION Spec`, the values of the constants, a smaller
   number for a limit (between 0 and the spec's own), one `CONSTRAINT` that is exactly `TLCGet("level") <= N`, `CHECK_DEADLOCK FALSE`, and the rules.
   A `VIEW`, a `SYMMETRY` or another constraint could hide a broken rule;
